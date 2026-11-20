@@ -397,6 +397,14 @@ export function PortfolioPerformance({
       }),
     [locale],
   )
+  const ratioFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    [locale],
+  )
   const formatExcess = (value: number | null | undefined) =>
     value == null
       ? '—'
@@ -412,7 +420,7 @@ export function PortfolioPerformance({
   const formatRiskPercent = (value: number | null | undefined) =>
     value == null ? '—' : mask(percentFormatter.format(value))
   const formatRiskRatio = (value: number | null | undefined) =>
-    value == null ? '—' : value.toFixed(2)
+    value == null ? '—' : ratioFormatter.format(value)
 
   const chooseBenchmark = (benchmark: BenchmarkMatch) => {
     if (selectedKeys.has(benchmarkKey(benchmark))) return
