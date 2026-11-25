@@ -18,6 +18,8 @@ import type {
   WorkspaceStatus,
   Passkey,
   PasskeyOptionsResponse,
+  AccessToken,
+  AccessTokenCreated,
   AppSetting,
   Category,
   CategoryRuleUsage,
@@ -429,6 +431,31 @@ export const quotas = {
   mine: async (): Promise<MyQuotas> => {
     const { data } = await api.get('/quotas/mine')
     return data
+  },
+}
+
+// Access tokens. Created, listed, and revoked in the active workspace (the
+// request's X-Workspace-Id). An owner's list includes every member's tokens.
+export const accessTokens = {
+  /** Every scope a token can carry, as `<resource>:read` or `<resource>:write`. */
+  scopes: async (): Promise<string[]> => {
+    const { data } = await api.get('/access-tokens/scopes')
+    return data.scopes
+  },
+  list: async (): Promise<AccessToken[]> => {
+    const { data } = await api.get('/access-tokens')
+    return data
+  },
+  create: async (body: {
+    name: string
+    scopes: string[]
+    expires_in_days: number | null
+  }): Promise<AccessTokenCreated> => {
+    const { data } = await api.post('/access-tokens', body)
+    return data
+  },
+  revoke: async (id: string): Promise<void> => {
+    await api.delete(`/access-tokens/${id}`)
   },
 }
 
