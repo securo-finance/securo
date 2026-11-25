@@ -100,6 +100,7 @@ function renderSwitcher(
       onChangePassword={vi.fn()}
       onTwoFactor={vi.fn()}
       onPasskeys={vi.fn()}
+      onAccessTokens={vi.fn()}
       onBackup={handlers.onBackup ?? vi.fn()}
       onAccessLog={handlers.onAccessLog ?? vi.fn()}
       onUsageLimits={onUsageLimits}
