@@ -77,3 +77,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0062](0062-workspace-invitations.md) | Joining a workspace takes an invitation the person accepts |
 | [0063](0063-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
 | [0064](0064-managed-instance-one-assistant-per-workspace.md) | A managed instance gives each workspace one assistant, with no agent builder |
+| [0065](0065-portfolio-risk-metrics.md) | Portfolio risk metrics come from the same flow-adjusted returns as the Performance chart |
