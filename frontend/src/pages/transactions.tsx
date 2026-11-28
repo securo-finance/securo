@@ -241,7 +241,7 @@ export default function TransactionsPage() {
   const { data: filterGroup } = useQuery({
     queryKey: ['groups', filterGroupId],
     queryFn: () => groupsApi.get(filterGroupId),
-    enabled: !!filterGroupId,
+    enabled: !!filterGroupId && hasModule('split_groups'),
   })
 
   // Used to resolve the group name on shared transaction rows.
@@ -249,6 +249,7 @@ export default function TransactionsPage() {
     queryKey: ['groups', 'all'],
     queryFn: () => groupsApi.list(true),
     staleTime: 60_000,
+    enabled: hasModule('split_groups'),
   })
   const groupNameById = useMemo(() => {
     const map = new Map<string, string>()
@@ -624,11 +625,13 @@ export default function TransactionsPage() {
   const { data: payeesList } = useQuery({
     queryKey: ['payees'],
     queryFn: payeesApi.list,
+    enabled: hasModule('payees'),
   })
 
   const { data: recurringList } = useQuery({
     queryKey: ['recurring'],
     queryFn: recurring.list,
+    enabled: hasModule('recurring'),
   })
   const recurringById = useMemo(
     () => new Map((recurringList ?? []).map(item => [item.id, item])),
