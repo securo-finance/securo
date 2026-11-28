@@ -2404,6 +2404,10 @@
     "chartDrawMode": "Diagrammdarstellung",
     "chartStacked": "Gestapelt",
     "chartLines": "Linien",
+    "chartPeriod": "Diagrammzeitraum",
+    "rangeAll": "Gesamt",
+    "chartInvested": "Netto investiert",
+    "chartInvestedHint": "Netto eingesetztes Geld: Käufe und Gebühren abzüglich der Verkaufserlöse, zum Wechselkurs des jeweiligen Tages",
     "portfolioValue": "Portfoliowert",
     "tabPerformance": "Performance",
     "performanceTitle": "Portfolio-Performance",
@@ -3807,6 +3811,7 @@
     "planIntro": "Das ändert sich in diesem Workspace:",
     "planFailed": "Konnte nicht laden, was sich ändern würde.",
     "planChanged": "Seit dieser Vorschau hat sich etwas geändert. Prüfe sie erneut.",
+    "runnerUnavailable": "Der Plugin-Runner ist nicht erreichbar. Stelle sicher, dass der Plugins-Dienst läuft, und versuche es erneut.",
     "privacy": "Dieses Plugin fügt diesem Workspace nur Daten hinzu. Es wird nichts irgendwohin gesendet.",
     "history": "Transaktionen behalten ihre bisherigen Kategorien.",
     "confirm": {
@@ -4489,6 +4494,9 @@
     "empty": "Keine administrativen Aktionen erfasst.",
     "actionUpdate": "Konto geändert",
     "actionDelete": "Konto gelöscht",
+    "actionWorkspaceStatus": "Status des Arbeitsbereichs geändert",
+    "targetWorkspace": "Arbeitsbereich {{name}}",
+    "statusChange": "Status {{from}} → {{to}}",
     "actionOther": "Konto geändert",
     "by": "Von {{email}}",
     "target": "Konto {{email}}",
@@ -4510,5 +4518,28 @@
     "failed": "Ihre Entscheidung konnte nicht gespeichert werden",
     "replaced": "Der Administrator hat eine neue Anfrage gesendet. Prüfe die neue Adresse, bevor du annimmst",
     "withdrawn": "Die Anfrage wurde zurückgezogen. Dein Konto behält seine aktuelle Adresse"
+  }
+,
+  "workspaceStatus": {
+    "notice": "Dieser Arbeitsbereich ist gesperrt. Du kannst alles lesen und exportieren, aber nichts ändern.",
+    "error": "Dieser Arbeitsbereich ist gesperrt: Er kann gelesen und exportiert, aber nicht geändert werden.",
+    "title": "Arbeitsbereiche",
+    "description": "Ein gesperrter Arbeitsbereich kann gelesen und exportiert, aber nicht geändert werden, und seine Bankverbindungen werden nicht mehr synchronisiert.",
+    "search": "Nach Name oder E-Mail des Eigentümers suchen...",
+    "empty": "Keine Arbeitsbereiche gefunden",
+    "active": "Aktiv",
+    "suspended": "Gesperrt",
+    "suspend": "Sperren",
+    "reactivate": "Reaktivieren",
+    "suspendNamed": "{{name}} sperren",
+    "reactivateNamed": "{{name}} reaktivieren",
+    "confirmTitle": "{{name}} sperren?",
+    "confirmDescription": "Die Mitglieder können weiterhin lesen und exportieren, aber bis zur Reaktivierung nichts ändern. Auch geplante Aufgaben werden angehalten.",
+    "reasonLabel": "Grund für diese Änderung",
+    "reasonPlaceholder": "Warum dieser Arbeitsbereich geändert wird",
+    "reactivateTitle": "{{name}} reaktivieren?",
+    "reactivateDescription": "Seine Mitglieder können wieder etwas ändern, und geplante Aufgaben laufen dort weiter, wo sie angehalten wurden.",
+    "range": "{{from}}–{{to}} von {{total}}",
+    "updated": "Arbeitsbereich aktualisiert"
   }
 }

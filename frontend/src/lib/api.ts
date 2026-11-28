@@ -12,6 +12,9 @@ import type {
   AdminUser,
   AdminAccessLogList,
   AdminUserList,
+  AdminWorkspace,
+  AdminWorkspaceList,
+  WorkspaceStatus,
   Passkey,
   PasskeyOptionsResponse,
   AppSetting,
@@ -146,6 +149,7 @@ import type {
   DocumentExtraction,
   DocumentKind,
   DocumentReceiptTransaction,
+  PortfolioInvestedPoint,
 } from '@/types'
 
 const api = axios.create({
@@ -1750,6 +1754,14 @@ export const assets = {
     const { data } = await api.get('/assets/portfolio-trend')
     return data
   },
+  portfolioInvested: async (assetGroupIds?: string[] | null): Promise<PortfolioInvestedPoint[]> => {
+    const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
+    const { data } = await api.get('/assets/portfolio-invested', {
+      params: hasGroups ? { asset_group_ids: assetGroupIds } : {},
+      paramsSerializer: { indexes: null as null },
+    })
+    return data
+  },
   benchmarkSearch: async (q: string, limit = 15): Promise<BenchmarkMatch[]> => {
     const { data } = await api.get('/assets/benchmarks/search', { params: { q, limit } })
     return data
@@ -2310,6 +2322,18 @@ export const admin = {
   },
   instanceMode: async (): Promise<InstanceMode> => {
     const { data } = await api.get('/admin/instance-mode')
+    return data
+  },
+  listWorkspaces: async (params?: { search?: string; page?: number; limit?: number }): Promise<AdminWorkspaceList> => {
+    const { data } = await api.get('/admin/workspaces', { params })
+    return data
+  },
+  updateWorkspaceStatus: async (
+    id: string,
+    status: WorkspaceStatus,
+    reason: string,
+  ): Promise<AdminWorkspace> => {
+    const { data } = await api.patch(`/admin/workspaces/${id}/status`, { status, reason })
     return data
   },
   providerSettings: async (): Promise<ProviderSettingStatus[]> => {

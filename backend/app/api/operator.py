@@ -19,7 +19,7 @@ from app.core.rate_limit import client_ip
 from app.models.user import User
 from app.models.workspace import WorkspaceKind
 from app.schemas.invoice import IssuerTaxIdInput
-from app.services import operator_account_service, quota_service
+from app.services import operator_account_service, quota_service, user_removal_service
 
 router = APIRouter(prefix="/api/operator", tags=["operator"])
 
@@ -84,8 +84,9 @@ class FitCheckRead(BaseModel):
 
 
 async def _user(session: AsyncSession, user_id: uuid.UUID) -> User:
+    """The account, or 404; a deleted person's closed shell (ADR 0047) is no account."""
     user = await session.get(User, user_id)
-    if user is None:
+    if user is None or user_removal_service.is_removed(user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
 
