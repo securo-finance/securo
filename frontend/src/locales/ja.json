@@ -2396,6 +2396,10 @@
     "chartDrawMode": "チャートの描画",
     "chartStacked": "積み上げ",
     "chartLines": "折れ線",
+    "chartPeriod": "チャートの期間",
+    "rangeAll": "全期間",
+    "chartInvested": "純投資額",
+    "chartInvestedHint": "純投入額：購入と手数料から売却で得た金額を差し引いたもの（各日の為替レート換算）",
     "portfolioValue": "ポートフォリオ価値",
     "total": "合計",
     "confirmRegenerateTitle": "価値を再生成しますか?",
@@ -3799,6 +3803,7 @@
     "planIntro": "このワークスペースで変わる内容:",
     "planFailed": "変更内容を読み込めませんでした。",
     "planChanged": "このプレビューの後に変更がありました。もう一度確認してください。",
+    "runnerUnavailable": "プラグインランナーに接続できません。プラグインサービスが起動していることを確認して、もう一度お試しください。",
     "privacy": "このプラグインはこのワークスペースにデータを追加するだけです。どこにも送信されません。",
     "history": "取引は現在のカテゴリを保持します。",
     "confirm": {
@@ -4436,6 +4441,9 @@
     "empty": "管理者操作は記録されていません。",
     "actionUpdate": "アカウントを更新しました",
     "actionDelete": "アカウントを削除しました",
+    "actionWorkspaceStatus": "ワークスペースの状態が変更されました",
+    "targetWorkspace": "ワークスペース: {{name}}",
+    "statusChange": "状態: {{from}} → {{to}}",
     "actionOther": "アカウントを更新しました",
     "by": "実行者: {{email}}",
     "target": "アカウント: {{email}}",
@@ -4485,5 +4493,28 @@
     "none": "{{label}}:このインスタンスでのこのアカウントの上限は0のため、追加できません。",
     "ownerNone": "{{label}}:このインスタンスでのこのワークスペースの所有者の上限は0のため、追加できません。",
     "reachedGeneric": "このアカウントは利用上限のいずれかに達しました。"
+  }
+,
+  "workspaceStatus": {
+    "notice": "このワークスペースは停止中です。すべての閲覧とエクスポートはできますが、変更はできません。",
+    "error": "このワークスペースは停止中のため、閲覧とエクスポートはできますが変更はできません。",
+    "title": "ワークスペース",
+    "description": "停止中のワークスペースは閲覧とエクスポートのみ可能で、変更はできず、銀行連携の同期も止まります。",
+    "search": "名前または所有者のメールで検索...",
+    "empty": "ワークスペースが見つかりません",
+    "active": "有効",
+    "suspended": "停止中",
+    "suspend": "停止",
+    "reactivate": "再開",
+    "suspendNamed": "{{name}}を停止",
+    "reactivateNamed": "{{name}}を再開",
+    "confirmTitle": "{{name}}を停止しますか?",
+    "confirmDescription": "メンバーは引き続き閲覧とエクスポートができますが、再開するまで何も変更できません。予定された処理も止まります。",
+    "reasonLabel": "この変更の理由",
+    "reasonPlaceholder": "このワークスペースを変更する理由",
+    "reactivateTitle": "{{name}}を再開しますか?",
+    "reactivateDescription": "メンバーは再び変更できるようになり、予定された処理は止まったところから再開します。",
+    "range": "{{total}}件中 {{from}}–{{to}}件",
+    "updated": "ワークスペースを更新しました"
   }
 }
