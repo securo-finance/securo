@@ -2437,6 +2437,8 @@
     "chartLines": "Линии",
     "chartPeriod": "Период графика",
     "rangeAll": "Всё",
+    "chartInvested": "Чистые вложения",
+    "chartInvestedHint": "Чистые вложения: покупки и комиссии за вычетом выручки от продаж, по курсу каждого дня",
     "portfolioValue": "Стоимость портфеля",
     "tabPerformance": "Доходность",
     "performanceTitle": "Доходность портфеля",

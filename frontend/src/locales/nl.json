@@ -2400,6 +2400,8 @@
     "chartLines": "Lijnen",
     "chartPeriod": "Grafiekperiode",
     "rangeAll": "Alles",
+    "chartInvested": "Netto geïnvesteerd",
+    "chartInvestedHint": "Netto ingelegd geld: aankopen en kosten minus de opbrengst van verkopen, tegen de wisselkoers van elke dag",
     "portfolioValue": "Portefeuillewaarde",
     "total": "Totaal",
     "confirmRegenerateTitle": "Waarden opnieuw genereren?",

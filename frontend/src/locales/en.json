@@ -2398,6 +2398,8 @@
     "chartLines": "Lines",
     "chartPeriod": "Chart period",
     "rangeAll": "All",
+    "chartInvested": "Net invested",
+    "chartInvestedHint": "Net money put in: buys and fees minus what sales brought in, at each day's exchange rate",
     "portfolioValue": "Portfolio Value",
     "tabPerformance": "Performance",
     "performanceTitle": "Portfolio Performance",

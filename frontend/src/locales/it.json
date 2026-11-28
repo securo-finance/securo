@@ -2407,6 +2407,8 @@
     "chartLines": "Linee",
     "chartPeriod": "Periodo del grafico",
     "rangeAll": "Tutto",
+    "chartInvested": "Investito netto",
+    "chartInvestedHint": "Denaro netto investito: acquisti e commissioni meno il ricavato delle vendite, al cambio di ogni giorno",
     "portfolioValue": "Valore del portafoglio",
     "tabPerformance": "Rendimento",
     "performanceTitle": "Rendimento del portafoglio",

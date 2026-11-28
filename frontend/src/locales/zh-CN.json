@@ -2398,6 +2398,8 @@
     "chartLines": "折线",
     "chartPeriod": "图表时间范围",
     "rangeAll": "全部",
+    "chartInvested": "净投入",
+    "chartInvestedHint": "净投入资金：买入与手续费减去卖出所得，按当日汇率折算",
     "portfolioValue": "投资组合价值",
     "tabPerformance": "收益表现",
     "performanceTitle": "投资组合表现",

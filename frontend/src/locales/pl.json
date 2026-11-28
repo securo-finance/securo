@@ -2505,6 +2505,8 @@
     "chartLines": "Linie",
     "chartPeriod": "Okres wykresu",
     "rangeAll": "Wszystko",
+    "chartInvested": "Zainwestowane netto",
+    "chartInvestedHint": "Wpłacone netto: zakupy i opłaty minus wpływy ze sprzedaży, po kursie z każdego dnia",
     "portfolioValue": "Wartość portfela",
     "tabPerformance": "Wyniki",
     "performanceTitle": "Wyniki portfela",

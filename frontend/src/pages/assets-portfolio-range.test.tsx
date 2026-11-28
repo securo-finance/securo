@@ -51,7 +51,7 @@ vi.mock('recharts', async (importOriginal) => {
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
-  assets: { list: vi.fn(), portfolioTrend: vi.fn() },
+  assets: { list: vi.fn(), portfolioTrend: vi.fn(), portfolioInvested: vi.fn() },
   assetGroups: { list: vi.fn() },
   currencies: { list: vi.fn() },
   fxRates: { status: vi.fn() },
@@ -108,6 +108,7 @@ beforeEach(() => {
   api.accounts.list.mockResolvedValue([])
   api.assets.list.mockResolvedValue([])
   api.assets.portfolioTrend.mockResolvedValue(TREND_DATA)
+  api.assets.portfolioInvested.mockResolvedValue([])
   api.assetGroups.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
   api.fxRates.status.mockResolvedValue({ configured: false })
@@ -205,12 +206,30 @@ describe('Portfolio chart period selector', () => {
     const { user } = renderWithProviders(<AssetsPage />)
 
     const rangeBar = await screen.findByTestId('assets-range-bar')
+    await user.click(screen.getByRole('button', { name: t('assets.chartByAsset') }))
     expect(screen.getByText('Index ETF')).toBeVisible()
 
     await user.click(within(rangeBar).getByRole('button', { name: t('reports.range3m') }))
     expect(screen.getByText(t('reports.noData'))).toBeVisible()
     expect(screen.getByTestId('portfolio-chart-total')).toHaveTextContent('$0.00')
     expect(screen.queryByText('Index ETF')).not.toBeInTheDocument()
+  })
+
+  it('carries forward _invested values when filtering by period', async () => {
+    api.assets.portfolioInvested.mockResolvedValue([
+      { date: '2025-06-01', amount: 1200 },
+      { date: '2026-10-01', amount: 1900 },
+    ])
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    const rangeBar = await screen.findByTestId('assets-range-bar')
+    await user.click(within(rangeBar).getByRole('button', { name: t('reports.rangeYtd') }))
+    expect(captured.chartData[0]).toMatchObject({ date: '2026-01-01', _total: 1500, _invested: 1200 })
+    expect(captured.chartData[captured.chartData.length - 1]).toMatchObject({
+      date: '2026-11-28',
+      _total: 2500,
+      _invested: 1900,
+    })
   })
 
   it('reads tooltip data from payload[0].payload even when label is a string', async () => {

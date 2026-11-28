@@ -2400,6 +2400,8 @@
     "chartLines": "Vonalak",
     "chartPeriod": "Grafikon időszaka",
     "rangeAll": "Összes",
+    "chartInvested": "Nettó befektetve",
+    "chartInvestedHint": "Nettó befektetett pénz: vásárlások és díjak mínusz az eladásokból befolyt összeg, az adott napi árfolyamon",
     "portfolioValue": "Portfólió értéke",
     "tabPerformance": "Teljesítmény",
     "performanceTitle": "Portfólió teljesítménye",
