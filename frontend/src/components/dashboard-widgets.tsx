@@ -14,6 +14,7 @@ import { monthLastDay, shiftMonth } from '@/lib/month-utils'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAssistant } from '@/contexts/assistant-context'
+import { useHasModule } from '@/contexts/workspace-context'
 import { AccountIcon } from '@/components/account-icon'
 import { CategoryIcon } from '@/components/category-icon'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -103,10 +104,12 @@ export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const { mask } = usePrivacyMode()
+  const hasModule = useHasModule()
   const { data: summary, isLoading, isError, refetch } = useSummary(scope)
   const { data: comparison, isLoading: budgetsLoading, isError: budgetsError, refetch: refetchBudgets } = useQuery({
     queryKey: ['budgets', 'comparison', scope.month],
     queryFn: () => budgets.comparison(`${scope.month}-01`),
+    enabled: hasModule('budgets'),
   })
   const money = (value: number) => mask(formatCurrency(value, scope.currency, locale))
   const spent = expensesOf(summary)

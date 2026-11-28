@@ -48,7 +48,7 @@ import { ConnectionSettingsDialog } from '@/components/connection-settings-dialo
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
-import { useWorkspace } from '@/contexts/workspace-context'
+import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
@@ -949,6 +949,7 @@ export function AccountDialog({
   const { t } = useTranslation()
   const { user } = useAuth()
   const timeZone = useEffectiveTimezone()
+  const hasModule = useHasModule()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
@@ -958,7 +959,7 @@ export function AccountDialog({
   const { data: assetsList } = useQuery({
     queryKey: ['assets'],
     queryFn: () => assets.list(),
-    enabled: open,
+    enabled: open && hasModule('assets'),
   })
   const [name, setName] = useState(account?.name ?? '')
   const [displayName, setDisplayName] = useState(account?.display_name ?? '')

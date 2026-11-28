@@ -7,7 +7,7 @@ import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/forma
 import { amountToCents, parseCents } from '@/lib/mortgage-split'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
-import { WorkspaceContext } from '@/contexts/workspace-context'
+import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { accounts as accountsApi, assets as assetsApi, currencies as currenciesApi, transactions as transactionsApi, settings as settingsApi, payees as payeesApi, rules as rulesApi, categories as categoriesApi, categoryGroups as categoryGroupsApi, mortgagePayments as mortgagePaymentsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
@@ -565,6 +565,10 @@ function TransactionForm({
   const dateLocale = useDateLocale()
   const displayLocale = useDisplayLocale()
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
+  const hasModule = useHasModule()
+  // Off the workspace's module list the payee routes answer 404, so the
+  // field is left out instead of offering a picker that cannot load or save.
+  const showPayees = hasModule('payees')
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
     queryFn: currenciesApi.list,
@@ -573,6 +577,7 @@ function TransactionForm({
   const { data: payeesList } = useQuery({
     queryKey: ['payees'],
     queryFn: payeesApi.list,
+    enabled: showPayees,
   })
   const seed = transaction ?? duplicateDraft
   const canWrite = useContext(WorkspaceContext)?.canWrite ?? false
@@ -902,7 +907,7 @@ function TransactionForm({
   const { data: rulesList, isLoading: rulesLoading } = useQuery({
     queryKey: ['rules'],
     queryFn: rulesApi.list,
-    enabled: !!transaction && !!onCreateRule,
+    enabled: !!transaction && !!onCreateRule && hasModule('rules'),
   })
   // Hidden categories can still be the target of an existing rule; the picker's
   // grouping and the rule editor's "current category" lookup both need them.
@@ -1800,60 +1805,62 @@ function TransactionForm({
           hideAmounts={hideAmounts}
         />
       )}
-      <div className={cn("grid gap-4", isSynced ? "grid-cols-1" : "grid-cols-2")}>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor={`${id}-payee`} id={`${id}-payee-label`}>{t('payees.payee')}</Label>
-            {/* Creating and editing the record without leaving the form
-                (#1069): the payees page owns the full form, so it is the
-                same one, opened on this transaction's payee. */}
-            {canWrite && (
-              <div className="flex items-center gap-0.5">
-                {selectedPayee && (
+      <div className={cn("grid gap-4", isSynced || !showPayees ? "grid-cols-1" : "grid-cols-2")}>
+        {showPayees && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={`${id}-payee`} id={`${id}-payee-label`}>{t('payees.payee')}</Label>
+              {/* Creating and editing the record without leaving the form
+                  (#1069): the payees page owns the full form, so it is the
+                  same one, opened on this transaction's payee. */}
+              {canWrite && (
+                <div className="flex items-center gap-0.5">
+                  {selectedPayee && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7"
+                      aria-label={t('payees.edit')}
+                      title={t('payees.edit')}
+                      onClick={() => {
+                        setPayeeFormTarget(selectedPayee)
+                        setPayeeFormOpen(true)
+                      }}
+                    >
+                      <Pencil size={13} />
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     className="size-7"
-                    aria-label={t('payees.edit')}
-                    title={t('payees.edit')}
+                    aria-label={t('payees.add')}
+                    title={t('payees.add')}
                     onClick={() => {
-                      setPayeeFormTarget(selectedPayee)
+                      setPayeeFormTarget(null)
                       setPayeeFormOpen(true)
                     }}
                   >
-                    <Pencil size={13} />
+                    <Plus size={13} />
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label={t('payees.add')}
-                  title={t('payees.add')}
-                  onClick={() => {
-                    setPayeeFormTarget(null)
-                    setPayeeFormOpen(true)
-                  }}
-                >
-                  <Plus size={13} />
-                </Button>
-              </div>
+                </div>
+              )}
+            </div>
+            <PayeeSelect
+              id={`${id}-payee`}
+              labelledBy={`${id}-payee-label`}
+              value={payeeId}
+              onChange={setPayeeId}
+              payees={selectablePayees}
+              creatable
+            />
+            {isSynced && transaction?.payee && (
+              <p className="text-xs text-muted-foreground">{t('payees.rawPayee')}: {transaction.payee}</p>
             )}
           </div>
-          <PayeeSelect
-            id={`${id}-payee`}
-            labelledBy={`${id}-payee-label`}
-            value={payeeId}
-            onChange={setPayeeId}
-            payees={selectablePayees}
-            creatable
-          />
-          {isSynced && transaction?.payee && (
-            <p className="text-xs text-muted-foreground">{t('payees.rawPayee')}: {transaction.payee}</p>
-          )}
-        </div>
+        )}
         {!isSynced && (
           <div className="space-y-2">
             <Label htmlFor={`${id}-account`}>{t('transactions.account')}</Label>
@@ -2363,6 +2370,7 @@ function MortgagePaymentEditor({
     [accounts, transaction.currency],
   )
   const account = accounts.find(item => item.id === transaction.account_id)
+  const hasModule = useHasModule()
   const { data } = useQuery({
     queryKey: ['mortgage-payment', transaction.id],
     queryFn: () => mortgagePaymentsApi.get(transaction.id),
@@ -2376,7 +2384,7 @@ function MortgagePaymentEditor({
   const { data: propertyAssets } = useQuery({
     queryKey: ['assets'],
     queryFn: () => assetsApi.list(),
-    enabled: loans.some(loan => Boolean(loan.secured_asset_id)),
+    enabled: hasModule('assets') && loans.some(loan => Boolean(loan.secured_asset_id)),
   })
   const refreshMortgageData = async () => {
     invalidateFinancialQueries(queryClient)
