@@ -130,6 +130,32 @@ it('keeps Next off while a search is still loading', async () => {
   await waitFor(() => expect(screen.queryByText(/of 120/)).not.toBeInTheDocument())
 })
 
+it('moves back to the last page left when the list shrinks under it', async () => {
+  const many = (page: number) =>
+    Array.from({ length: 50 }, (_, i) => ({ ...home, id: `w${page}-${i}`, name: `Workspace ${page}-${i}` }))
+  let total = 100
+  vi.mocked(admin.listWorkspaces).mockImplementation(async (params) => {
+    const page = params?.page ?? 1
+    return { items: (page - 1) * 50 < total ? many(page) : [], total }
+  })
+
+  const { user } = renderWithProviders(<WorkspaceStatusSettings />)
+  expect(await screen.findByText('1–50 of 100')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(await screen.findByText('51–100 of 100')).toBeVisible()
+
+  // Fifty workspaces were archived meanwhile; the list is read again.
+  total = 50
+  await user.click(screen.getByRole('button', { name: 'Suspend Workspace 2-0' }))
+  const dialog = await screen.findByRole('dialog')
+  await user.type(within(dialog).getByLabelText('Reason for this change'), 'Audit in progress')
+  await user.click(within(dialog).getByRole('button', { name: 'Suspend' }))
+
+  expect(await screen.findByText('Workspace 1-0')).toBeVisible()
+  expect(admin.listWorkspaces).toHaveBeenLastCalledWith({ search: undefined, page: 1, limit: 50 })
+  expect(screen.queryByText('No workspaces found')).not.toBeInTheDocument()
+})
+
 it('pages through the workspaces past the first fifty, and a search starts over', async () => {
   const many = (page: number) =>
     Array.from({ length: page === 3 ? 20 : 50 }, (_, i) => ({
