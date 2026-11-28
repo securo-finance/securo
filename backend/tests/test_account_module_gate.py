@@ -10,10 +10,12 @@ from __future__ import annotations
 import pytest
 from httpx import AsyncClient
 from pydantic import SecretStr
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import mcp_server.tools  # noqa: F401  (registers the tools)
 from app.core.config import get_settings
+from app.models.transaction_split import TransactionSplit
 from app.services import module_limit_service
 from app.services.module_service import ModuleId
 from mcp_server.auth import CallContext, ToolAccessDenied
@@ -91,6 +93,54 @@ async def test_a_module_on_the_list_stays_open(
     headers = {**auth_headers, "X-Workspace-Id": str(test_workspace.id)}
     assert (await client.get("/api/goals", headers=headers)).status_code == 200
     assert (await client.get("/api/budgets", headers=headers)).status_code == 404
+
+
+async def test_bulk_add_to_group_is_part_of_split_groups(
+    monkeypatch,
+    client: AsyncClient,
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    auth_headers,
+    test_transactions,
+):
+    """The route lives on the transactions router but writes split rows, so
+    with split_groups off it answers 404 like /api/groups and writes nothing."""
+    headers = {**auth_headers, "X-Workspace-Id": str(test_workspace.id)}
+    created = await client.post(
+        "/api/groups", json={"name": "Trip", "default_currency": "BRL"}, headers=headers
+    )
+    assert created.status_code in (200, 201), created.text
+    group_id = created.json()["id"]
+    for name in ("Ana", "Bia"):
+        member = await client.post(
+            f"/api/groups/{group_id}/members", json={"name": name}, headers=headers
+        )
+        assert member.status_code in (200, 201), member.text
+    body = {
+        "transaction_ids": [str(test_transactions[0].id)],
+        "group_id": group_id,
+        "share_type": "equal",
+    }
+
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    user_id = test_user.id  # read before expire_all() drops the loaded row
+    await module_limit_service.set_limit(session, user_id, _without(ModuleId.SPLIT_GROUPS))
+    await session.commit()
+    # The group requests above loaded the workspace into this shared session;
+    # drop that copy so the request reads the list just written onto it.
+    session.expire_all()
+    refused = await client.patch("/api/transactions/bulk-add-to-group", json=body, headers=headers)
+    assert refused.status_code == 404, refused.text
+    assert await session.scalar(select(func.count()).select_from(TransactionSplit)) == 0
+
+    # With the module back on, the same request goes through.
+    await module_limit_service.set_limit(session, user_id, None)
+    await session.commit()
+    session.expire_all()
+    allowed = await client.patch("/api/transactions/bulk-add-to-group", json=body, headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    assert await session.scalar(select(func.count()).select_from(TransactionSplit)) == 2  # one per member
 
 
 def test_every_gated_tool_exists():
