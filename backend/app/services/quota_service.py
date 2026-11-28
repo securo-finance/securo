@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import row_security
 from app.core.app_clock import get_timezone, today_in
 from app.core.config import get_settings
+from app.core.feature_flags import feature_flag
 from app.models.app_settings import AppSetting
 from app.models.bank_connection import BankConnection
 from app.models.user_quota import UserQuota
@@ -197,7 +198,11 @@ async def count_assistant_messages(
     Archived workspaces still count: a message spent stays spent.
     `agent_messages` sits behind row security through its conversation, so
     with it on the count comes from a definer function, as for connections.
+    With the agents module off there are no messages to count: zero, without
+    importing it or touching its tables (ADR 0004).
     """
+    if not feature_flag("AGENTS_ENABLED"):
+        return 0
     zone = await get_timezone(session)
     start, end = _month(zone, today or today_in(zone))
     if row_security.enabled() and session.get_bind().dialect.name == "postgresql":
