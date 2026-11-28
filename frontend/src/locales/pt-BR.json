@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Desenho do gráfico",
     "chartStacked": "Empilhado",
     "chartLines": "Linhas",
+    "chartPeriod": "Período do gráfico",
+    "rangeAll": "Tudo",
     "chartInvested": "Investido líquido",
     "chartInvestedHint": "Dinheiro líquido aportado: compras e taxas menos o que as vendas renderam, na cotação de cada dia",
     "portfolioValue": "Valor do Patrimônio",

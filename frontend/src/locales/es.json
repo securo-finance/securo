@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Trazado del gráfico",
     "chartStacked": "Apilado",
     "chartLines": "Líneas",
+    "chartPeriod": "Período del gráfico",
+    "rangeAll": "Todo",
     "chartInvested": "Invertido neto",
     "chartInvestedHint": "Dinero neto aportado: compras y comisiones menos lo cobrado en ventas, al cambio de cada día",
     "portfolioValue": "Valor de la cartera",

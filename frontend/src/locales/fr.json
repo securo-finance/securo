@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Tracé du graphique",
     "chartStacked": "Empilé",
     "chartLines": "Lignes",
+    "chartPeriod": "Période du graphique",
+    "rangeAll": "Tout",
     "chartInvested": "Investi net",
     "chartInvestedHint": "Argent net investi : achats et frais moins le produit des ventes, au taux de change de chaque jour",
     "portfolioValue": "Valeur du portefeuille",

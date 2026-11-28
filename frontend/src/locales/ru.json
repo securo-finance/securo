@@ -2435,6 +2435,8 @@
     "chartDrawMode": "Отображение графика",
     "chartStacked": "С накоплением",
     "chartLines": "Линии",
+    "chartPeriod": "Период графика",
+    "rangeAll": "Всё",
     "chartInvested": "Чистые вложения",
     "chartInvestedHint": "Чистые вложения: покупки и комиссии за вычетом выручки от продаж, по курсу каждого дня",
     "portfolioValue": "Стоимость портфеля",
