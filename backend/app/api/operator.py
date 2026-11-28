@@ -26,6 +26,7 @@ from app.services import (
     notification_service,
     operator_account_service,
     quota_service,
+    user_removal_service,
 )
 from app.services.module_service import ModuleId
 
@@ -141,8 +142,9 @@ class FitCheckRead(BaseModel):
 
 
 async def _user(session: AsyncSession, user_id: uuid.UUID) -> User:
+    """The account, or 404; a deleted person's closed shell (ADR 0047) is no account."""
     user = await session.get(User, user_id)
-    if user is None:
+    if user is None or user_removal_service.is_removed(user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
 
