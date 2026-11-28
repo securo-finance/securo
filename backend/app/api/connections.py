@@ -386,6 +386,8 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
         plugin_connection = await plugin_connections.sync(session, plugin_connection)
     except quota_service.SyncPausedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if plugin_connection.status == "needs_auth":
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=plugin_connection.last_error or "Sign in again.")
     if plugin_connection.status == "error":

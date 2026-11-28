@@ -541,7 +541,9 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     """Run the plugin's `sync` once and record how it went.
 
     One sync per connection at a time (the schedule, "sync now" and the first
-    sync can meet): a second one returns the connection as it is.
+    sync can meet): a second one returns the connection as it is. Raises
+    `WorkspaceSuspendedError` when the workspace was suspended while the
+    plugin ran: its new secrets are kept, its cursor and status are not.
 
     Raises `quota_service.SyncPausedError` before the plugin runs while the
     workspace's creator is above the connection number past the operator's
@@ -651,8 +653,9 @@ async def _write_payload(
         except connection_service.WorkspaceSuspendedError:
             # Suspended while this run waited for the connection lock: nothing
             # is written into the workspace, and the cursor is not kept, so the
-            # next run fetches the same payload again.
-            return
+            # next run fetches the same payload again. The caller is told, so
+            # it never reports the run as a refresh.
+            raise
         except quota_service.SyncPausedError:
             # The operator's date came while the plugin ran (ADR 0055): a pause,
             # not a failure. The kept secrets stay, the cursor does not move, and
