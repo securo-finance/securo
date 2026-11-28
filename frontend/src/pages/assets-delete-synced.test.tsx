@@ -7,7 +7,7 @@ import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
-  assets: { list: vi.fn(), portfolioTrend: vi.fn(), delete: vi.fn() },
+  assets: { list: vi.fn(), archivedCount: vi.fn(), portfolioTrend: vi.fn(), delete: vi.fn() },
   assetGroups: { list: vi.fn() },
   currencies: { list: vi.fn() },
   fxRates: { status: vi.fn() },
@@ -53,6 +53,7 @@ function asset(overrides: Partial<Asset>): Asset {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
   api.assets.delete.mockResolvedValue(undefined)
   api.assetGroups.list.mockResolvedValue([])
@@ -69,9 +70,10 @@ describe('Deleting an asset a bank connection imported', () => {
     renderWithProviders(<AssetsPage />)
 
     await screen.findByText('CDB Banco')
-    const deleteButton = screen.getByRole('button', { name: t('common.delete') })
-    expect(deleteButton).toBeEnabled()
-    await user.click(deleteButton)
+    await user.click(screen.getByRole('button', { name: `${t('common.more')}: CDB Banco` }))
+    const deleteItem = await screen.findByRole('menuitem', { name: t('common.delete') })
+    expect(deleteItem).not.toHaveAttribute('data-disabled')
+    await user.click(deleteItem)
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(t('assets.confirmDeleteSynced'))).toBeVisible()
@@ -90,7 +92,8 @@ describe('Deleting an asset a bank connection imported', () => {
     renderWithProviders(<AssetsPage />)
 
     await screen.findByText('CDB Banco')
-    await user.click(screen.getByRole('button', { name: t('common.delete') }))
+    await user.click(screen.getByRole('button', { name: `${t('common.more')}: CDB Banco` }))
+    await user.click(await screen.findByRole('menuitem', { name: t('common.delete') }))
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(t('assets.confirmDelete'))).toBeVisible()

@@ -7,7 +7,7 @@ import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
-  assets: { list: vi.fn(), portfolioTrend: vi.fn() },
+  assets: { list: vi.fn(), archivedCount: vi.fn(), portfolioTrend: vi.fn() },
   assetGroups: { list: vi.fn() },
   currencies: { list: vi.fn() },
   fxRates: { status: vi.fn() },
@@ -75,6 +75,7 @@ function expectNoStaleWarning() {
 beforeEach(() => {
   vi.clearAllMocks()
   timezone.value = 'UTC'
+  api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
   api.assetGroups.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
@@ -119,9 +120,11 @@ describe('Assets provider value freshness badge', () => {
         sell_date: todayInTimezone('UTC'),
       }),
     ])
+    // Sold holdings sit in a collapsed section until it is opened.
+    localStorage.setItem('securo:assets:showSold', '1')
     renderWithProviders(<AssetsPage />)
 
-    expect(await screen.findByText(t('assets.sold'))).toBeVisible()
+    expect(await screen.findByText('Frozen CDB')).toBeVisible()
     expectNoStaleWarning()
   })
 

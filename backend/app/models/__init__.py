@@ -1,6 +1,7 @@
 from app.models.user import User
 from app.models.access_token import AccessToken
 from app.models.passkey import UserPasskey
+from app.models.user_quota import UserQuota
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
@@ -25,8 +26,10 @@ from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.document_extraction import DocumentExtraction, WorkspaceDocumentAiSettings
+from app.models.notification import Notification, NotificationDelivery, NotificationPreference
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.app_settings import AppSetting
+from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
 from app.models.goal import Goal
 from app.models.credit_card_bill import CreditCardBill
 from app.models.group import Group, GroupMember
@@ -60,10 +63,14 @@ from app.core import workspace_autostamp  # noqa: F401, E402
 
 __all__ = [
     "DocumentExtraction",
+    "Notification",
+    "NotificationDelivery",
+    "NotificationPreference",
     "WorkspaceDocumentAiSettings",
     "AccessToken",
     "User",
     "UserPasskey",
+    "UserQuota",
     "Workspace",
     "WorkspaceMember",
     "WorkspaceTaxId",
@@ -94,6 +101,8 @@ __all__ = [
     "PayeeMapping",
     "PayeeTaxId",
     "AppSetting",
+    "AdminAccessLog",
+    "AdminAccessLogViewer",
     "Goal",
     "CreditCardBill",
     "Group",

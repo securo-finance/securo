@@ -43,7 +43,7 @@ from app.plugins import logos, runner, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
 from app.plugins.provider import PluginPayloadProvider, provider_name
-from app.services import access_token_service, oauth_state
+from app.services import access_token_service, notification_service, oauth_state, quota_service
 
 logger = logging.getLogger(__name__)
 
@@ -129,12 +129,17 @@ async def create(
     """A new connection, and the sign-in link when the integration uses OAuth."""
     record, manifest = await _installed(session, workspace_id, plugin_id)
     integration = _integration(manifest, integration_key)
+    if integration.is_provider:
+        # It brings a bank connection, which counts toward the account's limit (ADR 0049).
+        await quota_service.check_new_bank_connection(session, workspace_id)
     config, secrets = _split(integration, values)
     name = name.strip() or localized(integration.name, lang)
 
     if manifest.api_scopes:
         # The token shows in the workspace's access tokens, named after the
-        # plugin, and is revoked with the connection.
+        # plugin, and is revoked with the connection. It stays in this
+        # transaction: the connection and its bank row commit with it, so the
+        # quota lock taken above covers the insert it guards (ADR 0049).
         token, raw = await access_token_service.create_token(
             session,
             workspace_id=workspace_id,
@@ -143,6 +148,7 @@ async def create(
             name=f"{localized(manifest.name, lang)}: {name}"[:100],
             scopes=[s.scope for s in manifest.api_scopes],
             expires_in_days=None,
+            commit=False,
         )
         secrets[_API_TOKEN] = raw
         token_id: uuid.UUID | None = token.id
@@ -671,6 +677,7 @@ def rate_limited(connection: PluginConnection) -> bool:
 
 async def _mirror_status(session: AsyncSession, connection: PluginConnection) -> None:
     """The bank connection shows the plugin connection's health (its last sync is the pipeline's)."""
+    await notification_service.connection_changed(session, connection)
     if connection.bank_connection_id is None:
         return
     bank = await session.get(BankConnection, connection.bank_connection_id)
@@ -875,6 +882,7 @@ async def delete(session: AsyncSession, connection: PluginConnection) -> None:
     await _drop_bank(session, connection, keep_records=False)
     await _revoke_token(session, connection)
     await _drop_routines(session, connection)
+    await notification_service.connection_changed(session, connection, removed=True)
     await session.delete(connection)
     await session.commit()
 
@@ -891,6 +899,7 @@ async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
         await _drop_bank(session, connection, keep_records=True)
         await _revoke_token(session, connection)
         await _drop_routines(session, connection)
+        await notification_service.connection_changed(session, connection, removed=True)
         await session.delete(connection)
         count += 1
     return count
@@ -920,6 +929,7 @@ async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, manife
             await _drop_bank(session, connection, keep_records=True)
             await _revoke_token(session, connection)
             await _drop_routines(session, connection)
+            await notification_service.connection_changed(session, connection, removed=True)
             await session.delete(connection)
             continue
         if integration.is_provider and connection.bank_connection_id is None and connection.created_by is not None:
