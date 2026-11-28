@@ -18,7 +18,7 @@ from app.models.plugin_connection import PluginConnection, PluginConnectionRouti
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.models.workspace import Workspace
+from app.models.workspace import Workspace, WorkspaceMember
 from app.providers.base import AccountData, TransactionData
 from app.providers.market_price import LatestClose
 from app.schemas.group import GroupCreate, GroupMemberCreate
@@ -214,6 +214,7 @@ async def test_the_list_names_and_finds_a_managed_workspace_by_its_manager(
         id=uuid.uuid4(), name="Managed home", kind="personal", managed_by_user_id=manager.id
     )
     session.add(managed)
+    session.add(WorkspaceMember(workspace_id=test_workspace.id, user_id=manager.id, role="viewer"))
     await session.commit()
 
     for term in (manager.email, "manager@", managed.name):
