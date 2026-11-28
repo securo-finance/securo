@@ -647,13 +647,16 @@ def _blended_benchmark_returns(
     component_series: list[tuple[list[tuple[date, float]], float]],
     start_date: date,
     end_date: date,
-    extra_dates: set[date],
+    rebalance_dates: set[date],
 ) -> list[tuple[date, float]]:
     """Daily-rebalanced constant-weight blended cumulative return series.
 
     Each component is ``(pairs_in_primary_currency, weight_fraction)`` with
-    weights summing to 1.0. Prices forward-fill from each component's baseline
-    on or before ``start_date``; if any component lacks a positive baseline,
+    weights summing to 1.0. Rebalances only on ``{start_date, end_date}`` plus
+    ``rebalance_dates`` within the window (each component's own native close
+    dates), using the latest converted price on or before each date so other
+    benchmarks or portfolio dates cannot inject intermediate FX rebalancing.
+    If any component lacks a positive baseline on or before ``start_date``,
     returns ``[]``.
     """
     if not component_series:
@@ -667,13 +670,7 @@ def _blended_benchmark_returns(
 
     dates = sorted(
         {start_date, end_date}
-        | {
-            point_date
-            for pairs, _ in component_series
-            for point_date, _ in pairs
-            if start_date <= point_date <= end_date
-        }
-        | {point_date for point_date in extra_dates if start_date <= point_date <= end_date}
+        | {d for d in rebalance_dates if start_date <= d <= end_date}
     )
     first_date = dates[0]
     indexes: list[int] = []
@@ -1402,6 +1399,9 @@ async def get_portfolio_performance_multi(
             ):
                 source_errors[key] = "no_data"
                 continue
+            rebalance_dates = {
+                point.date for ckey in comp_keys for point in raw_histories[ckey]
+            }
             returns = _blended_benchmark_returns(
                 [
                     (converted_histories[ckey], float(comp.weight) / 100.0)
@@ -1409,7 +1409,7 @@ async def get_portfolio_performance_multi(
                 ],
                 benchmark_start,
                 last_date,
-                portfolio_dates,
+                rebalance_dates,
             )
             if returns:
                 benchmark_returns[key] = returns

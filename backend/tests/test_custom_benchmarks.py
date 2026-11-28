@@ -17,6 +17,7 @@ from app.schemas.asset import (
     CustomBenchmarkRead,
     CustomBenchmarkUpdate,
 )
+from app.services import backup_service
 from app.services.custom_benchmark_service import (
     MAX_CUSTOM_BENCHMARKS_PER_WORKSPACE,
     create_custom_benchmark,
@@ -319,3 +320,80 @@ async def test_workspace_isolation_for_custom_benchmarks(
     still_there = await session.get(CustomBenchmark, benchmark_a.id)
     assert still_there is not None
     assert still_there.name == "Workspace A Blend"
+
+
+@pytest.mark.asyncio
+async def test_custom_benchmark_backup_restore_round_trip_remaps_benchmark_id(
+    session: AsyncSession,
+    test_workspace: Workspace,
+    test_user: User,
+):
+    created = await create_custom_benchmark(
+        session,
+        test_workspace.id,
+        _payload(
+            name="Backup Blend",
+            components=[
+                _component(
+                    provider="yahoo",
+                    symbol="IWDA.AS",
+                    name="MSCI World",
+                    exchange="AMS",
+                    weight=Decimal("75.00"),
+                ),
+                _component(
+                    provider="b3",
+                    symbol="IBOV",
+                    name="Ibovespa",
+                    exchange="B3",
+                    weight=Decimal("25.00"),
+                ),
+            ],
+        ),
+    )
+    orig_id = created.id
+    orig_component_ids = {c.id for c in created.components}
+    await session.commit()
+
+    backup_zip = await backup_service.build_backup_zip(
+        session,
+        test_workspace,
+        content=backup_service.BackupContent.both,
+    )
+    result = await backup_service.restore_backup_bytes(
+        session,
+        data=backup_zip,
+        target_user_id=test_user.id,
+        current_workspace=test_workspace,
+        content=backup_service.BackupContent.both,
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+
+    assert result.workspace_id != test_workspace.id
+    assert result.restored_counts["custom_benchmarks"] == 1
+    assert result.restored_counts["custom_benchmark_components"] == 2
+
+    restored_benchmarks = await list_custom_benchmarks(session, result.workspace_id)
+    assert len(restored_benchmarks) == 1
+    restored = restored_benchmarks[0]
+    assert restored.id != orig_id
+    assert restored.workspace_id == result.workspace_id
+    assert restored.name == "Backup Blend"
+    assert len(restored.components) == 2
+
+    for comp in restored.components:
+        assert comp.id not in orig_component_ids
+        assert comp.workspace_id == result.workspace_id
+        assert comp.benchmark_id == restored.id
+
+    assert [
+        (c.provider, c.symbol, c.name, c.exchange, c.weight, c.position)
+        for c in restored.components
+    ] == [
+        ("yahoo", "IWDA.AS", "MSCI World", "AMS", Decimal("75.00"), 0),
+        ("b3", "IBOV", "Ibovespa", "B3", Decimal("25.00"), 1),
+    ]
+
+    # Source workspace benchmark remains untouched.
+    source_benchmarks = await list_custom_benchmarks(session, test_workspace.id)
+    assert [b.id for b in source_benchmarks] == [orig_id]

@@ -1822,7 +1822,7 @@ def test_blended_benchmark_returns_80_20_two_steps():
         [(series_a, 0.8), (series_b, 0.2)],
         day0,
         day2,
-        set(),
+        {day0, day1, day2},
     )
 
     assert [d for d, _ in returns] == [day0, day1, day2]
@@ -1838,7 +1838,7 @@ def test_blended_benchmark_returns_50_50_identical_series():
         [(series, 0.5), (series, 0.5)],
         day0,
         day1,
-        set(),
+        {day0, day1},
     )
 
     assert returns == [(day0, 0.0), (day1, pytest.approx(25.0))]
@@ -2152,3 +2152,123 @@ async def test_custom_benchmark_workspace_isolation(
     assert metric.source_error == "no_data"
     assert metric.benchmark_return is None
     assert metric.excess_return is None
+
+
+@pytest.mark.asyncio
+async def test_custom_benchmark_fx_return_is_invariant_to_weekend_comparison_benchmark(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    friday = date(2026, 1, 2)
+    saturday = date(2026, 1, 3)
+    monday = date(2026, 1, 5)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="EUR Cash Fund",
+        type="fund",
+        currency="EUR",
+        valuation_method="manual",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=friday,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=monday,
+                source="manual",
+            ),
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("1.00"),
+                date=friday,
+                source="manual",
+            ),
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("1.05"),
+                date=saturday,
+                source="manual",
+            ),
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("1.10"),
+                date=monday,
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    cb = await create_custom_benchmark(
+        session,
+        test_workspace.id,
+        _cb_payload("50/50 FX", [("yahoo", "USD_ETF", "50.00"), ("yahoo", "EUR_ETF", "50.00")]),
+    )
+    provider = MultiHistoryProvider(
+        {
+            "USD_ETF": [
+                BenchmarkHistoryPoint(friday, 100.0, "USD"),
+                BenchmarkHistoryPoint(monday, 100.0, "USD"),
+            ],
+            "EUR_ETF": [
+                BenchmarkHistoryPoint(friday, 100.0, "EUR"),
+                BenchmarkHistoryPoint(monday, 100.0, "EUR"),
+            ],
+            "BTC-USD": [
+                BenchmarkHistoryPoint(friday, 100.0, "USD"),
+                BenchmarkHistoryPoint(saturday, 102.0, "USD"),
+                BenchmarkHistoryPoint(monday, 105.0, "USD"),
+            ],
+        }
+    )
+
+    alone = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "EUR",
+        [("custom", str(cb.id))],
+        "3m",
+        end_date=monday,
+        provider=provider,  # type: ignore[arg-type]
+    )
+    with_btc = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "EUR",
+        [("custom", str(cb.id)), ("yahoo", "BTC-USD")],
+        "3m",
+        end_date=monday,
+        provider=provider,  # type: ignore[arg-type]
+    )
+
+    alone_metric = alone.benchmarks[0]
+    with_btc_metric = with_btc.benchmarks[0]
+    btc_metric = with_btc.benchmarks[1]
+    assert alone_metric.source_error is None
+    assert with_btc_metric.source_error is None
+    assert btc_metric.source_error is None
+    # USD_ETF in EUR: +10%, EUR_ETF: 0% -> 0.5 * 10% + 0.5 * 0% = +5.00% regardless of BTC-USD's Saturday close.
+    assert alone_metric.benchmark_return == pytest.approx(5.0)
+    assert with_btc_metric.benchmark_return == pytest.approx(5.0)
+    assert with_btc_metric.excess_return == pytest.approx(-5.0)
+    assert with_btc_metric.excess_return == alone_metric.excess_return
+    custom_key = f"custom:{cb.id}"
+    sat_point = next(p for p in with_btc.points if p.date == saturday)
+    assert sat_point.benchmarks[custom_key] == pytest.approx(0.0)
+    assert with_btc.points[-1].benchmarks[custom_key] == pytest.approx(5.0)
