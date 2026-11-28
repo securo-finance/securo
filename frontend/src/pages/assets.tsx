@@ -2815,7 +2815,7 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
               axisLine={false}
               tickLine={false}
               tickMargin={8}
-              minTickGap={24}
+              minTickGap={8}
               tickFormatter={(value: number) =>
                 new Date(value).toLocaleDateString(dateLoc, {
                   timeZone: 'UTC',
