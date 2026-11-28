@@ -76,6 +76,8 @@ who need the `access_token` for `/item/remove` can request a list of active
 
 ## Zero third-party dependencies
 
-`plaid_plugin.py` uses Python's standard library only (`urllib.request`,
-`json`, `decimal`, `datetime`) and talks only to `production.plaid.com` and
-`sandbox.plaid.com` through `plugins-egress`.
+`plaid_plugin.py` uses Python's standard library only (`urllib.request`, `ssl`,
+`json`, `decimal`, `datetime`), disables HTTP 3xx redirects so POST bodies
+carrying credentials are never forwarded, caps response sizes, redacts
+credentials/tokens from error messages, and talks only to
+`production.plaid.com` and `sandbox.plaid.com` through `plugins-egress`.

@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
 from sqlalchemy import delete, exists, func, or_, select, update
@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
+from app.core.currency import same_currency
 from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
 from app.models.asset_group import AssetGroup
@@ -26,8 +27,10 @@ from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.category import Category
+from app.models.document_extraction import DocumentExtraction
+from app.models.group_settlement import GroupSettlement
 from app.models.institution import Institution
-from app.models.invoice import Invoice, InvoiceAllocation
+from app.models.invoice import Invoice, InvoiceAllocation, InvoiceDeduction
 from app.models.invoice_schedule import InvoiceSchedule
 from app.models.goal import Goal
 from app.models.collection import collection_asset_groups
@@ -112,8 +115,10 @@ async def _remember_linked_card(
     known_numbers: dict[uuid.UUID, set[str]],
 ) -> None:
     """Register a provider-discovered card final once per credit-card account."""
-    if account.type != "credit_card" or not masked_number:
+    cleaned = (masked_number or "").strip()
+    if account.type != "credit_card" or not cleaned:
         return
+    masked_number = cleaned
     account_numbers = known_numbers.setdefault(account.id, set())
     if masked_number in account_numbers:
         return
@@ -2455,6 +2460,7 @@ async def _run_first_import(
             if txn.replaces_external_id and txn.status == "posted"
         }
         seen_external_ids: set[str] = set()
+        claimed_replaced_ids: set[str] = set()
         for txn_data in transactions_data:
             # Providers should return each external transaction once, but an
             # upstream pagination bug can repeat a page. This account was just
@@ -2481,6 +2487,7 @@ async def _run_first_import(
                 user_currency=user_currency,
                 bills_by_external_id=bills_by_external_id,
                 known_linked_card_numbers=known_linked_card_numbers,
+                claimed_replaced_ids=claimed_replaced_ids,
             )
             if replaced is not None:
                 continue
@@ -2639,6 +2646,8 @@ async def _run_first_import(
         await _drop_finance_charges_with_twins(session, account)
         await sync_opening_balance_for_connected_account(session, account)
 
+    incremental = getattr(provider, "incremental_account_ids", None)
+    incremental_ext_ids = incremental if isinstance(incremental, set) else set()
     await _set_aside_card_mirrors(
         session,
         connection,
@@ -2647,6 +2656,7 @@ async def _run_first_import(
             account.id
             for account, acc_data in accounts
             if _feed_came_whole(provider, acc_data.external_id)
+            and acc_data.external_id not in incremental_ext_ids
         },
     )
 
@@ -2992,6 +3002,13 @@ async def _refresh_account_charge(
         return
     if transaction.status == "posted" and txn_data.status == "pending":
         return
+    if transaction.amount_primary_typed is not None:
+        # Preserve the user's typed primary conversion; only update the
+        # bank's charge in the account's currency (ADR 0027, ADR 0031).
+        await stamp_account_amount(
+            session, transaction, bank_amount=charged, recompute=True
+        )
+        return
     if user_currency is None:
         owner = await session.get(User, transaction.user_id)
         user_currency = owner.primary_currency if owner else get_settings().default_currency
@@ -3011,7 +3028,7 @@ async def _refresh_provider_values(
     payee_source: str,
     account_currency: str,
     user_currency: str,
-) -> None:
+) -> Optional[uuid.UUID]:
     """Take a provider's correction of a known transaction (#1398).
 
     Some issuers send a card charge in a provisional form first (a credit
@@ -3023,20 +3040,20 @@ async def _refresh_provider_values(
     which merges the new payload into ``raw_data``.
     """
     if transaction.source != "sync":
-        return
+        return None
     await _refresh_account_charge(
         session, transaction, txn_data,
         account_currency=account_currency, user_currency=user_currency,
     )
     if not isinstance(provider, BankProvider):
-        return
+        return None
     previous = (
         provider.parse_raw_transaction(transaction.raw_data, payee_source)
         if isinstance(transaction.raw_data, dict)
         else None
     )
     if previous is None:
-        return
+        return None
 
     # Compare at the column's scale: a plugin may send more decimals than
     # `Numeric(15, 2)` keeps, and an unrounded side never matches (or, the
@@ -3059,7 +3076,7 @@ async def _refresh_provider_values(
             )
             await category_line_service.rescale_lines(session, transaction, old_amount)
 
-    await _refresh_payee(session, transaction, previous.payee, txn_data.payee)
+    return await _refresh_payee(session, transaction, previous.payee, txn_data.payee)
 
 
 async def _refresh_payee(
@@ -4039,6 +4056,27 @@ def _differs_from_sync(raw: dict, key: str, value: Optional[uuid.UUID]) -> bool:
     return recorded != (str(value) if value else "")
 
 
+_DB_IN_BATCH_SIZE = 500
+
+
+def _synced_amount_or_type_edited(tx: Transaction, raw: dict) -> bool:
+    """Whether a plugin row's stored amount or type differs from what the plugin last sent."""
+    sent = raw.get(SYNCED_TEXT)
+    if not isinstance(sent, dict):
+        return False
+    sent_type = sent.get("type")
+    if isinstance(sent_type, str) and sent_type and tx.type != sent_type:
+        return True
+    sent_amount = sent.get("amount")
+    if sent_amount is not None:
+        try:
+            if column_amount(Decimal(str(tx.amount))) != column_amount(Decimal(str(sent_amount))):
+                return True
+        except (ArithmeticError, ValueError):
+            return False
+    return False
+
+
 def _holds_user_work(tx: Transaction) -> bool:
     """Whether a row carries something only the user put there.
 
@@ -4061,11 +4099,17 @@ def _holds_user_work(tx: Transaction) -> bool:
         return True
     if _notes_differ_from_sync(raw, tx.notes):
         return True
+    if _synced_amount_or_type_edited(tx, raw):
+        return True
     if (
         tx.reporting_date_override is not None
         or tx.effective_bill_date is not None
         or tx.recurring_transaction_id is not None
         or tx.amount_primary_typed is not None
+        or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+        or tx.exclude_from_pnl
+        or tx.is_paid is False
+        or tx.is_flagged
     ):
         return True
     if tx.has_category_lines:
@@ -4136,6 +4180,95 @@ async def _expire_cancelled_holds(
             await session.delete(tx)
 
 
+async def _rescale_group_splits(
+    session: AsyncSession, tx: Transaction, old_amount: Decimal
+) -> None:
+    """Keep shared group splits summing to ``tx.amount`` after a pending hold
+    settles for a different amount (e.g. restaurant tip, ADR 0058)."""
+    cent = Decimal("0.01")
+    new_total = column_amount(Decimal(str(tx.amount)).copy_abs())
+    old_total = column_amount(Decimal(str(old_amount)).copy_abs())
+    if new_total == old_total:
+        return
+    splits = list(
+        (
+            await session.execute(
+                select(TransactionSplit)
+                .where(TransactionSplit.transaction_id == tx.id)
+                .order_by(TransactionSplit.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not splits:
+        return
+    share_type = splits[0].share_type
+    n = len(splits)
+    if share_type == "equal":
+        per = (new_total / n).quantize(cent, rounding=ROUND_DOWN)
+        extra = int((new_total - per * n) / cent)
+        amounts = [per + cent if i >= n - extra else per for i in range(n)]
+    elif share_type == "percent":
+        weights = [Decimal(str(s.share_pct or 0)) for s in splits]
+        if sum(weights, Decimal(0)) <= 0:
+            return
+        amounts = category_line_service._distribute(new_total, weights, allow_zero=True)
+    else:
+        weights = [Decimal(str(s.share_amount)).copy_abs() for s in splits]
+        if sum(weights, Decimal(0)) <= 0:
+            return
+        amounts = category_line_service._distribute(new_total, weights, allow_zero=True)
+    for split, amount in zip(splits, amounts):
+        split.share_amount = amount
+    await session.flush()
+
+
+async def _reconcile_settled_links(
+    session: AsyncSession,
+    tx: Transaction,
+    *,
+    old_amount: Decimal,
+    old_type: str,
+) -> None:
+    """Maintain linked-record invariants when a replaced pending row changes amount or type."""
+    if column_amount(Decimal(str(tx.amount))) != column_amount(Decimal(str(old_amount))):
+        await _rescale_group_splits(session, tx, old_amount)
+    if tx.type != old_type:
+        if tx.has_category_lines:
+            try:
+                await category_line_service.validate_existing_lines(session, tx)
+            except ValueError:
+                # Card credit cannot carry a transfer-category line; undo the split
+                # and keep the largest part's category (same fallback as rescale_lines).
+                await session.refresh(tx, ["category_lines"])
+                if tx.category_lines:
+                    largest = max(
+                        tx.category_lines, key=lambda line: (line.amount, -line.position)
+                    )
+                    tx.category_id = largest.category_id
+                tx.category_lines.clear()
+                tx.has_category_lines = False
+                await session.flush()
+        if tx.transfer_pair_id is not None:
+            paired_rows = list(
+                (
+                    await session.execute(
+                        select(Transaction).where(
+                            Transaction.transfer_pair_id == tx.transfer_pair_id,
+                            Transaction.id != tx.id,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if any(paired.type == tx.type for paired in paired_rows):
+                tx.transfer_pair_id = None
+                for paired in paired_rows:
+                    paired.transfer_pair_id = None
+
+
 async def _settle_replaced_pending(
     session: AsyncSession,
     provider,
@@ -4149,6 +4282,7 @@ async def _settle_replaced_pending(
     user_currency: str,
     bills_by_external_id: dict,
     known_linked_card_numbers: dict[uuid.UUID, set[str]],
+    claimed_replaced_ids: Optional[set[str]] = None,
 ) -> Optional[Transaction]:
     """Upgrade the exact pending transaction named by ``txn_data.replaces_external_id``.
 
@@ -4157,6 +4291,8 @@ async def _settle_replaced_pending(
     settled amount (tips, holds) or posting date shifted.
     """
     if not txn_data.replaces_external_id or txn_data.status != "posted":
+        return None
+    if claimed_replaced_ids is not None and txn_data.replaces_external_id in claimed_replaced_ids:
         return None
     result = await session.execute(
         select(Transaction)
@@ -4171,13 +4307,24 @@ async def _settle_replaced_pending(
     pending_tx = result.scalars().first()
     if pending_tx is None:
         return None
+    if claimed_replaced_ids is not None:
+        claimed_replaced_ids.add(txn_data.replaces_external_id)
     if pending_tx.is_ignored:
         return pending_tx
 
     manual_description = await read_description_is_manual(session, pending_tx)
-    payee_was_empty = pending_tx.payee_id is None
+    had_payee = bool(pending_tx.payee)
+    had_user_edited = bool(
+        isinstance(pending_tx.raw_data, dict) and pending_tx.raw_data.get(USER_EDITED_KEY)
+    )
     amount_before = pending_tx.amount
-    incoming_currency = (txn_data.currency or "").strip().upper() or None
+    type_before = pending_tx.type
+    previous = (
+        provider.parse_raw_transaction(pending_tx.raw_data, payee_source)
+        if isinstance(provider, BankProvider) and isinstance(pending_tx.raw_data, dict)
+        else None
+    )
+    incoming_currency = (txn_data.currency or account_currency or "").strip().upper() or None
     currency_changed = bool(
         incoming_currency and incoming_currency != (pending_tx.currency or "").upper()
     )
@@ -4206,7 +4353,7 @@ async def _settle_replaced_pending(
             apply_effective_date(
                 pending_tx, account, bill_due_date=bill.due_date if bill else None
             )
-    await _refresh_provider_values(
+    linked_payee_id = await _refresh_provider_values(
         session,
         provider,
         pending_tx,
@@ -4215,12 +4362,49 @@ async def _settle_replaced_pending(
         account_currency=account_currency,
         user_currency=user_currency,
     )
-    if (date_changed or currency_changed) and pending_tx.amount == amount_before:
+    # When settling via `replaces_external_id`, the posted amount is bank truth
+    # even for providers without `parse_raw_transaction` or when the user had
+    # previously edited `type` on the pending hold.
+    if pending_tx.type != txn_data.type and (
+        previous is None or txn_data.type != previous.type
+    ):
+        pending_tx.type = txn_data.type
+    if column_amount(Decimal(str(pending_tx.amount))) != column_amount(txn_data.amount):
+        old_amount = pending_tx.amount
+        pending_tx.amount = txn_data.amount
+        pending_tx.amount_primary_typed = None
+        pending_tx.amount_primary_typed_currency = None
+        converted = _bank_converted_amount(txn_data, account_currency, user_currency)
+        await _stamp_synced_primary_amount(
+            session,
+            pending_tx.user_id,
+            pending_tx,
+            converted,
+            txn_data.amount_in_account_currency,
+            restamp_account=True,
+        )
+        await category_line_service.rescale_lines(session, pending_tx, old_amount)
+
+    amount_changed = column_amount(Decimal(str(pending_tx.amount))) != column_amount(
+        Decimal(str(amount_before))
+    )
+    if (date_changed or currency_changed) and not amount_changed:
         user_kept_account_amount = (
             pending_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
         )
         if pending_tx.amount_primary_typed is None:
             converted = _bank_converted_amount(txn_data, account_currency, user_currency)
+            if (
+                converted is None
+                and not currency_changed
+                and txn_data.amount_in_account_currency is None
+                and pending_tx.amount_account is not None
+                and pending_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_BANK
+                and same_currency(account_currency, user_currency)
+                and not same_currency(pending_tx.currency, account_currency)
+                and pending_tx.amount
+            ):
+                converted = pending_tx.amount_account
             await _stamp_synced_primary_amount(
                 session,
                 pending_tx.user_id,
@@ -4242,20 +4426,29 @@ async def _settle_replaced_pending(
                 bank_amount=txn_data.amount_in_account_currency,
                 recompute=(pending_tx.amount_account_source is None),
             )
+    await _reconcile_settled_links(
+        session, pending_tx, old_amount=amount_before, old_type=type_before
+    )
     _merge_sync_metadata(pending_tx, txn_data, replace_external_id=True)
     pending_tx.status = "posted"
-    if pending_tx.payee and pending_tx.payee_id is None:
+    if (
+        not had_payee
+        and not had_user_edited
+        and pending_tx.payee
+        and pending_tx.payee_id is None
+    ):
         pending_tx.payee_id = (
             await get_or_create_payee(
                 session, user_id, pending_tx.payee, workspace_id=workspace_id
             )
         ).id
+        linked_payee_id = pending_tx.payee_id
     await apply_rules_to_settled_transaction(
         session,
         user_id,
         pending_tx,
         manual_description=manual_description,
-        synced_payee_id=pending_tx.payee_id if payee_was_empty else None,
+        synced_payee_id=linked_payee_id,
     )
     _relink_bill(pending_tx, txn_data, account, bills_by_external_id)
     await _remember_linked_card(
@@ -4274,8 +4467,8 @@ def _holds_user_work_for_removed(
 
     Pending rows carry ``SYNC_CATEGORY_KEY`` from insert, so ``_holds_user_work``
     is exact for them. Posted plugin rows do not stamp ``SYNC_CATEGORY_KEY``,
-    so we check ``SYNCED_TEXT`` for payee/notes/payee_id edits and keep any
-    categorized or FX-typed posted row (preserving manual or bulk edits).
+    so we check ``SYNCED_TEXT`` for payee/notes/type/amount/payee_id edits and
+    keep any categorized, FX-typed, excluded, or unpaid posted row.
     """
     raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
     if tx.status == "pending" or SYNC_CATEGORY_KEY in raw:
@@ -4289,10 +4482,15 @@ def _holds_user_work_for_removed(
         or tx.has_category_lines
         or tx.category_id is not None
         or tx.amount_primary_typed is not None
+        or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+        or tx.exclude_from_pnl
+        or tx.is_paid is False
         or tx.original_description is None
     ):
         return True
     if tx.description != tx.original_description and not tx.description_is_rule_managed:
+        return True
+    if _synced_amount_or_type_edited(tx, raw):
         return True
     sent = raw.get(SYNCED_TEXT)
     if isinstance(sent, dict):
@@ -4325,8 +4523,8 @@ async def _delete_removed_transactions(
     Runs after the transaction upsert pass so a pending row upgraded via
     ``replaces_external_id`` already carries its posted ``external_id`` and is
     left untouched. Rows the user edited, flagged, ignored, paired as a
-    transfer, attached a file to, split in a group or allocated to an invoice
-    are preserved.
+    transfer, attached a file to, split in a group, linked to a settlement,
+    receipt, mortgage breakdown, or allocated to an invoice are preserved.
     """
     candidate_ids = [
         ext_id
@@ -4335,19 +4533,22 @@ async def _delete_removed_transactions(
     ]
     if not candidate_ids:
         return
-    result = await session.execute(
-        select(Transaction)
-        .where(
-            Transaction.account_id == account_id,
-            Transaction.source == "sync",
-            Transaction.external_id.in_(candidate_ids),
-            Transaction.is_ignored.is_(False),
-            Transaction.transfer_pair_id.is_(None),
-            Transaction.is_flagged.is_(False),
+    candidates: list[Transaction] = []
+    for start in range(0, len(candidate_ids), _DB_IN_BATCH_SIZE):
+        batch = candidate_ids[start : start + _DB_IN_BATCH_SIZE]
+        result = await session.execute(
+            select(Transaction)
+            .where(
+                Transaction.account_id == account_id,
+                Transaction.source == "sync",
+                Transaction.external_id.in_(batch),
+                Transaction.is_ignored.is_(False),
+                Transaction.transfer_pair_id.is_(None),
+                Transaction.is_flagged.is_(False),
+            )
+            .with_for_update()
         )
-        .with_for_update()
-    )
-    candidates = list(result.scalars().all())
+        candidates.extend(result.scalars().all())
     payee_cache: dict[tuple[uuid.UUID, str], Optional[uuid.UUID]] = {}
     gone: list[Transaction] = []
     for tx in candidates:
@@ -4380,25 +4581,34 @@ async def _rows_with_links(
 ) -> set[uuid.UUID]:
     """The rows among ``transaction_ids`` something else hangs off.
 
-    A file, a group share or an invoice payment would go with the row:
-    deleting an allocated hold would reopen the invoice, and a deleted row
-    loses what the user attached to it.
+    A file, a group share or settlement, a mortgage breakdown, a confirmed
+    receipt, or an invoice payment/deduction would go with or lose its link to
+    the row: deleting an allocated hold would reopen the invoice, and a deleted
+    row loses what the user attached to it.
     """
     if not transaction_ids:
         return set()
     kept: set[uuid.UUID] = set()
-    for column in (
+    columns = (
         TransactionAttachment.transaction_id,
         TransactionSplit.transaction_id,
         InvoiceAllocation.transaction_id,
+        InvoiceDeduction.transaction_id,
         MortgagePaymentAllocation.payment_transaction_id,
-    ):
-        kept.update(
-            tx_id for tx_id in (await session.execute(
-                select(column).where(column.in_(transaction_ids))
-            )).scalars()
-            if tx_id is not None
-        )
+        MortgagePaymentAllocation.loan_transaction_id,
+        GroupSettlement.transaction_id,
+        GroupSettlement.receiver_transaction_id,
+        DocumentExtraction.transaction_id,
+    )
+    for start in range(0, len(transaction_ids), _DB_IN_BATCH_SIZE):
+        batch = transaction_ids[start : start + _DB_IN_BATCH_SIZE]
+        for column in columns:
+            kept.update(
+                tx_id for tx_id in (await session.execute(
+                    select(column).where(column.in_(batch))
+                )).scalars()
+                if tx_id is not None
+            )
     return kept
 
 
@@ -5537,6 +5747,13 @@ async def sync_connection(
                 for txn in transactions_data
                 if txn.replaces_external_id and txn.status == "posted"
             }
+            if superseded_pending_ids:
+                posted_txn_external_ids = {
+                    txn.external_id for txn in transactions_data if txn.status == "posted"
+                }
+                live_txn_external_ids[account.id] -= (
+                    superseded_pending_ids - posted_txn_external_ids
+                )
             # A booked entry can claim the pending hold it settles only on an
             # Enable Banking connection (Path 6 of `_find_synced_duplicate`).
             # A fetch cut short, or one whose pages stopped before the last,
@@ -5558,6 +5775,7 @@ async def sync_connection(
                 and not is_incremental
             )
             hold_live_ids = live_txn_external_ids[account.id] if claims_holds else None
+            claimed_replaced_ids: set[str] = set()
             for txn_data in transactions_data:
                 if txn_data.status == "pending" and txn_data.external_id in superseded_pending_ids:
                     continue
@@ -5636,6 +5854,7 @@ async def sync_connection(
                     user_currency=user_currency,
                     bills_by_external_id=bills_by_external_id,
                     known_linked_card_numbers=known_linked_card_numbers,
+                    claimed_replaced_ids=claimed_replaced_ids,
                 )
                 if replaced_tx is not None:
                     if not replaced_tx.is_ignored and replaced_tx.external_id:

@@ -1091,3 +1091,269 @@ plugin = Plugin()
         await connections.finish_oauth(
             session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_busy, params={}
         )
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "",
+        "http://auth.example.com/start",
+        "javascript:alert(1)",
+        "https://",
+        "https:///path-without-host",
+        "https:opaque",
+        "https://user:pass@auth.example.com/start",
+        " https://auth.example.com/start",
+        "https://auth.example.com/start\r\nInjected: 1",
+        "https://auth.example.com/start\x00",
+        "https://good.example.com\\@evil.example.com/start",
+        "https://[::1/start",
+        "https://auth.example.com:99999/start",
+        "https://auth.example.com/" + "a" * 5000,
+        None,
+        123,
+    ],
+)
+def test_validate_authorize_url_rejects_unsafe_links(bad_url):
+    with pytest.raises(connections.PluginConnectionError, match="https sign-in link"):
+        connections._validate_authorize_url(bad_url)
+
+
+def test_validate_authorize_url_accepts_clean_https():
+    url = "https://hosted.plaid.com/link/token?foo=bar&baz=1"
+    assert connections._validate_authorize_url(url) == url
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"state": "   "},
+        {"state": "bad\nstate"},
+        {"state": "bad state"},
+        {"state": "ok", "code": "abc\x00def"},
+        {"state": "ok", "params": {"": "v"}},
+        {"state": "ok", "params": {"k\x00": "v"}},
+        {"state": "ok", "params": {"k": "v\x00"}},
+        {"state": "ok", "params": {"k" * 129: "v"}},
+        {"state": "ok", "params": {"k": "v" * 4097}},
+        {"state": "ok", "params": {f"k{i}": "v" for i in range(33)}},
+    ],
+)
+def test_oauth_callback_schema_rejects_malformed_inputs(payload):
+    from app.schemas.plugin import PluginOAuthCallback
+
+    with pytest.raises(ValidationError):
+        PluginOAuthCallback(**payload)
+
+
+@pytest.mark.asyncio
+async def test_finish_oauth_rejects_malformed_state_payloads_without_crashing(
+    session: AsyncSession, ids, states
+):
+    workspace_id, user_id = ids
+    for bad_connection_id in (None, "", "not-a-uuid", 12345):
+        key = uuid.uuid4().hex
+        states[key] = {
+            "kind": "plugin",
+            "user_id": str(user_id),
+            "workspace_id": str(workspace_id),
+            "connection_id": bad_connection_id,
+        }
+        with pytest.raises(connections.PluginConnectionError, match="expired"):
+            await connections.finish_oauth(
+                session, workspace_id=workspace_id, user_id=user_id, code=None, state=key, params={}
+            )
+
+    missing_key = uuid.uuid4().hex
+    states[missing_key] = {
+        "kind": "plugin",
+        "user_id": str(user_id),
+        "workspace_id": str(workspace_id),
+    }
+    with pytest.raises(connections.PluginConnectionError, match="expired"):
+        await connections.finish_oauth(
+            session, workspace_id=workspace_id, user_id=user_id, code=None, state=missing_key, params={}
+        )
+
+
+@pytest.mark.asyncio
+async def test_oauth_state_binding_blocks_superseded_sign_in_and_cleans_up_failed_starts(
+    session: AsyncSession, ids, states, sync_locks, monkeypatch
+):
+    """Starting sign-in twice binds the connection to the newest state so an
+    earlier callback cannot exchange against or clobber the newer handshake,
+    and failed starts never leak unused state tokens."""
+    workspace_id, user_id = ids
+    plugin_record = WorkspacePlugin(
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        name=MANIFEST["name"],
+        version=MANIFEST["version"],
+        commit=V1,
+        manifest=copy.deepcopy(MANIFEST),
+    )
+    session.add(plugin_record)
+    connection = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="signin",
+        name="Hosted",
+        status="needs_auth",
+        config={"client": "c1"},
+        secrets=vault.seal({}),
+        state={},
+        sync_minutes=30,
+        failures=4,
+        last_error="AuthError: expired",
+        created_by=user_id,
+    )
+    non_oauth = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="keys",
+        name="Keys",
+        status="active",
+        config={},
+        secrets=vault.seal({"api_key": "sk_1"}),
+        state={},
+        sync_minutes=60,
+        failures=0,
+        created_by=user_id,
+    )
+    session.add_all([connection, non_oauth])
+    await session.commit()
+
+    # Non-OAuth integrations are refused cleanly and leave no state in Redis.
+    with pytest.raises(connections.PluginConnectionError, match="doesn't use sign-in"):
+        await connections.start_oauth(session, non_oauth, user_id=user_id)
+    assert states == {}
+
+    # Busy lock refuses with ConnectionBusy and leaves no state in Redis.
+    lock_key = f"plugin-sync:{connection.id}"
+    sync_locks.add(lock_key)
+    with pytest.raises(connections.ConnectionBusy, match="syncing right now"):
+        await connections.start_oauth(session, connection, user_id=user_id)
+    sync_locks.discard(lock_key)
+    assert states == {}
+
+    call_count = 0
+
+    async def fake_call(_session, conn, method, _params, _record=None, **_kw):
+        nonlocal call_count
+        opened = vault.unseal(conn.secrets)
+        if method == "oauth_url":
+            call_count += 1
+            return {
+                "url": f"https://hosted.example.com/link/{call_count}",
+                "secrets": {"pending_link_token": f"link-tok-{call_count}"},
+            }, opened
+        if method == "oauth_exchange":
+            return {
+                "secrets": {
+                    "access_token": "acc-" + opened["pending_link_token"],
+                    "pending_link_token": None,
+                }
+            }, opened
+        raise AssertionError(f"unexpected method {method}")
+
+    monkeypatch.setattr(connections, "_call", fake_call)
+
+    # Start sign-in three times: state_1 and state_2 are superseded by state_3.
+    _, state_1 = await connections.start_oauth(session, connection, user_id=user_id)
+    _, state_2 = await connections.start_oauth(session, connection, user_id=user_id)
+    _, state_3 = await connections.start_oauth(session, connection, user_id=user_id)
+    assert vault.unseal(connection.secrets)["pending_link_token"] == "link-tok-3"
+
+    # Stale state_1 is rejected and cannot touch link-tok-3.
+    with pytest.raises(connections.PluginConnectionError, match="expired"):
+        await connections.finish_oauth(
+            session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_1, params={}
+        )
+    assert state_1 not in states
+    assert vault.unseal(connection.secrets)["pending_link_token"] == "link-tok-3"
+
+    # Active state_3 succeeds, exchanges link-tok-3, and resets failures to 0.
+    finished = await connections.finish_oauth(
+        session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_3, params={}
+    )
+    unsealed = vault.unseal(finished.secrets)
+    assert unsealed["access_token"] == "acc-link-tok-3"
+    assert "pending_link_token" not in unsealed
+    assert finished.status == "pending"
+    assert finished.failures == 0
+    assert finished.last_error is None
+
+    # Stale state_2 arriving AFTER state_3 finished is still rejected.
+    with pytest.raises(connections.PluginConnectionError, match="expired"):
+        await connections.finish_oauth(
+            session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_2, params={}
+        )
+    assert state_2 not in states
+
+
+@pytest.mark.asyncio
+async def test_api_oauth_callback_returns_409_when_busy_and_preserves_state(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, ids, states, sync_locks, monkeypatch
+):
+    monkeypatch.setenv("PLUGINS_ENABLED", "true")
+    monkeypatch.setattr("app.api.plugins._queue_sync", lambda _cid: None)
+    workspace_id, user_id = ids
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=MANIFEST["name"],
+            version=MANIFEST["version"],
+            commit=V1,
+            manifest=copy.deepcopy(MANIFEST),
+        )
+    )
+    connection = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="signin",
+        name="BusyHosted",
+        status="needs_auth",
+        config={"client": "c1"},
+        secrets=vault.seal({}),
+        state={},
+        sync_minutes=30,
+        failures=0,
+        created_by=user_id,
+    )
+    session.add(connection)
+    await session.commit()
+
+    async def fake_call(_session, conn, method, _params, _record=None, **_kw):
+        opened = vault.unseal(conn.secrets)
+        if method == "oauth_url":
+            return {"url": "https://hosted.example.com/busy"}, opened
+        if method == "oauth_exchange":
+            return {"secrets": {"access_token": "tok-busy"}}, opened
+        raise AssertionError(f"unexpected method {method}")
+
+    monkeypatch.setattr(connections, "_call", fake_call)
+    _, state = await connections.start_oauth(session, connection, user_id=user_id)
+
+    lock_key = f"plugin-sync:{connection.id}"
+    sync_locks.add(lock_key)
+    busy = await client.post(
+        "/api/plugins/oauth/callback",
+        headers=auth_headers,
+        json={"state": state, "params": {"status": "success"}},
+    )
+    assert busy.status_code == 409
+    assert state in states
+
+    sync_locks.discard(lock_key)
+    retried = await client.post(
+        "/api/plugins/oauth/callback",
+        headers=auth_headers,
+        json={"state": state, "params": {"status": "success"}},
+    )
+    assert retried.status_code == 200
+    assert retried.json()["status"] == "pending"
+    assert state not in states

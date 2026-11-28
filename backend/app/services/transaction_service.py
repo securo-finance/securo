@@ -2620,7 +2620,7 @@ def _check_category_lines_update(
 
 
 def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
-    """Note on a synced row that the user changed its category or payee, so
+    """Note on a synced row that the user changed a user-managed field, so
     neither pending-hold expiry nor incremental removal drops that work (#1232).
     Recorded at the edit because the final value alone cannot show it: the
     user may clear it, or change it and change it back."""
@@ -2628,7 +2628,7 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
         return
     if not any(
         field in row_update and row_update[field] != getattr(row, field)
-        for field in ("category_id", "payee_id")
+        for field in ("category_id", "payee_id", "type", "exclude_from_pnl", "is_paid")
     ):
         return
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}

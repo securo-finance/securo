@@ -12,9 +12,12 @@ the plugin runner's `HTTPS_PROXY` egress proxy automatically.
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import re
+import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -24,16 +27,27 @@ PLAID_ENVIRONMENTS: dict[str, str] = {
     "production": "https://production.plaid.com",
     "sandbox": "https://sandbox.plaid.com",
 }
+_PLAID_API_HOSTS = frozenset(
+    (urllib.parse.urlsplit(url).hostname or "").lower() for url in PLAID_ENVIRONMENTS.values()
+)
 PLAID_API_VERSION = "2020-09-14"
 HTTP_TIMEOUT_SECONDS = 30.0
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_ERROR_BYTES = 64 * 1024
 DEFAULT_DAYS_REQUESTED = 730
 MAX_DAYS_REQUESTED = 730
 SYNC_PAGE_COUNT = 500
+MAX_SYNC_PAGES = 100
 MAX_SYNC_TRANSACTIONS = 20_000
 MAX_SYNC_REMOVED = 20_000
 MAX_SYNC_HOLDINGS = 5_000
 MAX_SYNC_TRADES = 20_000
 MAX_MUTATION_RETRIES = 3
+
+# Column bounds matching Securo's contract.py (_fits(whole, places))
+_MONEY_LIMIT = Decimal(10) ** 13
+_UNITS_LIMIT = Decimal(10) ** 9
+_TRADE_LIMIT = Decimal(10) ** 12
 
 # Plaid error codes that require the user to re-authenticate via Hosted Link
 # Update Mode or fix their Plaid credentials.
@@ -51,12 +65,14 @@ _AUTH_ERROR_CODES = frozenset({
     "INVALID_API_KEYS",
     "INVALID_CLIENT_ID",
     "ITEM_NOT_FOUND",
+    "ITEM_CONCURRENTLY_DELETED",
 })
 
 # Plaid error codes indicating an optional product is unavailable or not
 # consented for this item/institution — safe to skip when allow_unsupported=True.
 _UNSUPPORTED_PRODUCT_CODES = frozenset({
     "PRODUCTS_NOT_SUPPORTED",
+    "PRODUCT_NOT_ENABLED",
     "NO_INVESTMENT_ACCOUNTS",
     "NO_LIABILITY_ACCOUNTS",
     "NO_ACCOUNTS",
@@ -65,15 +81,37 @@ _UNSUPPORTED_PRODUCT_CODES = frozenset({
     "INVALID_PRODUCT",
 })
 
+# Errors when an existing access_token cannot initialize Update Mode and must
+# fall back to creating a fresh Item via Hosted Link.
+_UPDATE_MODE_RESET_CODES = frozenset({
+    "INVALID_ACCESS_TOKEN",
+    "ITEM_NOT_FOUND",
+    "ITEM_CONCURRENTLY_DELETED",
+})
+
+_EXPIRED_LINK_CODES = frozenset({
+    "INVALID_LINK_TOKEN",
+    "LINK_TOKEN_EXPIRED",
+    "INVALID_PUBLIC_TOKEN",
+})
+
 _VALID_PRODUCTS = frozenset({"transactions", "investments", "liabilities"})
 _ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
-_LOAN_TERM_RE = re.compile(r"(\d+)\s*(year|yr|month|mo)", re.IGNORECASE)
+_LOAN_TERM_RE = re.compile(r"(\d+)[\s-]*(year|yr|month|mo)", re.IGNORECASE)
+_PLAID_TOKEN_RE = re.compile(
+    r"\b(?:access|public|link)-(?:production|sandbox|development)-[A-Za-z0-9_-]+\b"
+)
+_SSL_CONTEXT = ssl.create_default_context()
 
 Requester = Callable[[str, dict[str, Any]], dict[str, Any]]
 
 
 class NeedsAuth(Exception):
     """Credentials or item login require user action in Plaid Link Update Mode."""
+
+    def __init__(self, message: str, *, error_code: str = "") -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class RateLimited(Exception):
@@ -97,6 +135,18 @@ class PlaidAPIError(Exception):
         self.error_code = error_code
 
 
+def _redact(text: str, *sensitive: Any) -> str:
+    cleaned = _PLAID_TOKEN_RE.sub("[REDACTED]", text)
+    values = [
+        str(val).strip()
+        for val in sensitive
+        if isinstance(val, str) and len(val.strip()) >= 4
+    ]
+    for value in sorted(set(values), key=len, reverse=True):
+        cleaned = cleaned.replace(value, "[REDACTED]")
+    return cleaned
+
+
 def _decimal(value: Any) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
@@ -110,24 +160,58 @@ def _decimal(value: Any) -> Decimal | None:
     return parsed if parsed.is_finite() else None
 
 
+def _quantize_fit(value: Decimal, quantum: Decimal, limit: Decimal) -> Decimal | None:
+    try:
+        quantized = value.quantize(quantum, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return None
+    if not quantized.is_finite() or abs(quantized) >= limit:
+        return None
+    if quantized == 0:
+        return Decimal(0).quantize(quantum)
+    return quantized
+
+
+def _format_decimal_trim(quantized: Decimal) -> str:
+    text = f"{quantized:f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _money_fit(value: Decimal | None) -> str | None:
+    if value is None:
+        return None
+    quantized = _quantize_fit(value, Decimal("0.01"), _MONEY_LIMIT)
+    return f"{quantized:f}" if quantized is not None else None
+
+
 def _money_str(value: Decimal) -> str:
-    return f"{value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP):f}"
+    formatted = _money_fit(value)
+    if formatted is None:
+        raise ValueError("monetary value exceeds Securo contract limits")
+    return formatted
+
+
+def _units_fit(value: Decimal | None, *, limit: Decimal = _UNITS_LIMIT) -> str | None:
+    if value is None:
+        return None
+    quantized = _quantize_fit(value, Decimal("0.000001"), limit)
+    return _format_decimal_trim(quantized) if quantized is not None else None
 
 
 def _units_str(value: Decimal) -> str:
-    quantized = value.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
-    text = f"{quantized:f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text or "0"
+    formatted = _units_fit(value, limit=_UNITS_LIMIT)
+    if formatted is None:
+        raise ValueError("unit value exceeds Securo contract limits")
+    return formatted
 
 
 def _rate_str(value: Decimal) -> str:
-    quantized = value.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
-    text = f"{quantized:f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return text or "0"
+    quantized = _quantize_fit(value, Decimal("0.000001"), Decimal(1000))
+    if quantized is None:
+        raise ValueError("interest rate exceeds Securo contract limits")
+    return _format_decimal_trim(quantized)
 
 
 def _iso_date(value: Any) -> str | None:
@@ -138,6 +222,27 @@ def _iso_date(value: Any) -> str | None:
         return dt.date.fromisoformat(raw).isoformat()
     except ValueError:
         return None
+
+
+_ISO_FRAC_RE = re.compile(r"(\.\d{6})\d+")
+
+
+def _parse_iso_timestamp(value: Any) -> dt.datetime | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    if raw.endswith(("Z", "z")):
+        raw = raw[:-1] + "+00:00"
+    raw = _ISO_FRAC_RE.sub(r"\1", raw)
+    try:
+        parsed = dt.datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
 
 
 def _day_of_month(value: Any) -> int | None:
@@ -189,6 +294,16 @@ def _parse_csv(raw: Any, default: list[str]) -> list[str]:
     return items or list(default)
 
 
+def _country_codes(config: Any) -> list[str]:
+    codes = list(dict.fromkeys(c.upper() for c in _parse_csv(config.get("country_codes"), ["US"])))
+    invalid = [c for c in codes if not (len(c) == 2 and c.isascii() and c.isalpha())]
+    if invalid:
+        raise ValueError(
+            f"country_codes must be 2-letter ISO country codes (invalid: {', '.join(invalid)})"
+        )
+    return codes
+
+
 def _days_requested(config: Any) -> int:
     raw = config.get("days_requested")
     if raw is None or str(raw).strip() == "":
@@ -207,7 +322,92 @@ def _base_url(config: Any) -> str:
     return PLAID_ENVIRONMENTS[env]
 
 
+_HOSTNAME_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
+)
+
+
+def _has_control_or_space(text: str) -> bool:
+    return any(ch.isspace() or ord(ch) < 32 or ord(ch) == 0x7F for ch in text)
+
+
+def _validate_api_url(url: str) -> None:
+    if not isinstance(url, str) or not url or _has_control_or_space(url):
+        raise ValueError("Invalid Plaid API URL")
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise ValueError("Invalid Plaid API URL") from None
+    host = (parts.hostname or "").lower()
+    if (
+        parts.scheme != "https"
+        or "\\" in parts.netloc
+        or host not in _PLAID_API_HOSTS
+        or port not in (None, 443)
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise ValueError("Plaid API URL must use https on an allowed Plaid host")
+
+
+def _is_valid_hosted_link_url(url: Any) -> bool:
+    if not isinstance(url, str) or not url or _has_control_or_space(url):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return (
+        parts.scheme == "https"
+        and "\\" not in parts.netloc
+        and bool(_HOSTNAME_RE.fullmatch(host))
+        and (host == "plaid.com" or host.endswith(".plaid.com"))
+        and port in (None, 443)
+        and parts.username is None
+        and parts.password is None
+    )
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Disable HTTP 3xx redirects so POST bodies carrying secrets are never forwarded."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+def _build_opener() -> urllib.request.OpenerDirector:
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.HTTPSHandler(context=_SSL_CONTEXT),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        _NoRedirectHandler(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
 def _default_requester(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    _validate_api_url(url)
+    sensitive = (
+        payload.get("client_id"),
+        payload.get("secret"),
+        payload.get("access_token"),
+        payload.get("public_token"),
+        payload.get("link_token"),
+    )
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
         url,
@@ -219,19 +419,40 @@ def _default_requester(url: str, payload: dict[str, Any]) -> dict[str, Any]:
             "Plaid-Version": PLAID_API_VERSION,
         },
     )
+    opener = _build_opener()
     try:
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
-            raw = response.read().decode("utf-8")
-            return json.loads(raw) if raw else {}
+        with opener.open(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+            raw_bytes = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                raise RuntimeError("Plaid API response exceeded size limit")
+            if not raw_bytes:
+                return {}
+            try:
+                parsed = json.loads(raw_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                raise RuntimeError("Plaid API returned an invalid JSON response") from None
+            if not isinstance(parsed, dict):
+                raise RuntimeError("Plaid API returned a non-object JSON response")
+            return parsed
     except urllib.error.HTTPError as exc:
+        status_code = exc.code
         raw_body = ""
         try:
-            raw_body = exc.read().decode("utf-8", errors="replace")
+            raw_body = exc.read(MAX_ERROR_BYTES).decode("utf-8", errors="replace")
         except OSError:
             pass
+        finally:
+            try:
+                exc.close()
+            except OSError:
+                pass
+        if 300 <= status_code < 400:
+            raise RuntimeError(
+                f"Plaid API returned an unexpected HTTP {status_code} redirect"
+            ) from None
         error_type = ""
         error_code = ""
-        display = f"Plaid HTTP {exc.code}"
+        display = f"Plaid HTTP {status_code}"
         try:
             parsed = json.loads(raw_body) if raw_body else {}
             if isinstance(parsed, dict):
@@ -239,17 +460,23 @@ def _default_requester(url: str, payload: dict[str, Any]) -> dict[str, Any]:
                 error_code = str(parsed.get("error_code") or "")
                 msg = parsed.get("display_message") or parsed.get("error_message")
                 if msg:
-                    display = f"{error_code or f'HTTP {exc.code}'}: {msg}"
+                    display = f"{error_code or f'HTTP {status_code}'}: {msg}"
         except ValueError:
             pass
         raise PlaidAPIError(
-            display,
-            status_code=exc.code,
+            _redact(display, *sensitive),
+            status_code=status_code,
             error_type=error_type,
             error_code=error_code,
         ) from None
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"Could not reach Plaid API: {exc.reason}") from None
+        raise RuntimeError(
+            _redact(f"Could not reach Plaid API: {exc.reason}", *sensitive)
+        ) from None
+    except (TimeoutError, http.client.HTTPException, OSError) as exc:
+        raise RuntimeError(
+            _redact(f"Plaid API network error: {type(exc).__name__}", *sensitive)
+        ) from None
 
 
 def _map_account_type(plaid_type: Any, plaid_subtype: Any) -> str:
@@ -315,8 +542,9 @@ def _format_provider_category(txn: dict[str, Any]) -> str | None:
         primary = str(pfc.get("primary") or "").strip()
         detailed = str(pfc.get("detailed") or "").strip()
         if detailed and primary and detailed.startswith(f"{primary}_"):
-            detail = detailed[len(primary) + 1 :].replace("_", " ").title()
-            label = f"{primary.replace('_', ' ').title()} - {detail}"
+            detail = detailed[len(primary) + 1 :].strip("_").replace("_", " ").title()
+            primary_label = primary.replace("_", " ").title()
+            label = f"{primary_label} - {detail}" if detail else primary_label
         elif primary:
             label = primary.replace("_", " ").title()
         elif detailed:
@@ -327,14 +555,14 @@ def _format_provider_category(txn: dict[str, Any]) -> str | None:
             return label[:100]
     legacy = txn.get("category")
     if isinstance(legacy, list) and legacy:
-        label = " - ".join(str(part).strip() for part in legacy if part)
+        label = " - ".join(str(part).strip() for part in legacy if part and str(part).strip())
         if label:
             return label[:100]
     return None
 
 
 def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
-    ext_id = str(txn.get("transaction_id") or "").strip()
+    ext_id = str(txn.get("transaction_id") or "").strip()[:255]
     if not ext_id:
         return None
     raw_amount = _decimal(txn.get("amount"))
@@ -342,7 +570,9 @@ def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
         return None
     # Plaid sign convention: positive = outflow (debit), negative = inflow (credit).
     txn_type = "credit" if raw_amount < 0 else "debit"
-    amount = raw_amount.copy_abs()
+    formatted_amount = _money_fit(raw_amount.copy_abs())
+    if formatted_amount is None:
+        return None
     txn_date = _iso_date(txn.get("date")) or _iso_date(txn.get("authorized_date"))
     if not txn_date:
         return None
@@ -350,7 +580,7 @@ def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
     merchant = str(txn.get("merchant_name") or "").strip()
     name = str(txn.get("name") or "").strip()
     original = str(txn.get("original_description") or "").strip()
-    description = (merchant or name or original or "Transaction")[:500]
+    description = ((merchant or name or original or "Transaction")[:500]).strip() or "Transaction"
 
     counterparties = txn.get("counterparties")
     counterparty_name = ""
@@ -361,7 +591,7 @@ def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
                 break
     payee = (merchant or counterparty_name or None)
     if payee:
-        payee = payee[:200]
+        payee = payee[:200].strip() or None
 
     # Put the fuller bank statement text in notes when merchant_name shortened description.
     note_source = original or name
@@ -373,14 +603,14 @@ def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
 
     is_pending = bool(txn.get("pending"))
     status = "pending" if is_pending else "posted"
-    replaces = str(txn.get("pending_transaction_id") or "").strip() or None
+    replaces = str(txn.get("pending_transaction_id") or "").strip()[:255] or None
     if is_pending or replaces == ext_id:
         replaces = None
 
     record: dict[str, Any] = {
-        "external_id": ext_id[:255],
+        "external_id": ext_id,
         "description": description,
-        "amount": _money_str(amount),
+        "amount": formatted_amount,
         "date": txn_date,
         "type": txn_type,
         "status": status,
@@ -398,7 +628,7 @@ def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
     if category:
         record["provider_category"] = category
     if replaces:
-        record["replaces_external_id"] = replaces[:255]
+        record["replaces_external_id"] = replaces
     return record
 
 
@@ -422,6 +652,13 @@ class PlaidPlugin:
             raise NeedsAuth("Plaid client_id and secret are required")
         url = f"{_base_url(context.config)}{endpoint}"
         payload = {"client_id": client_id, "secret": secret, **body}
+        sensitive = (
+            client_id,
+            secret,
+            body.get("access_token"),
+            body.get("public_token"),
+            body.get("link_token"),
+        )
         try:
             return self._requester(url, payload)
         except PlaidAPIError as exc:
@@ -431,22 +668,68 @@ class PlaidPlugin:
                 return None
             if exc.error_code in _AUTH_ERROR_CODES:
                 raise NeedsAuth(
-                    f"Plaid sign-in needed ({exc.error_code}); reconnect your institution."
+                    f"Plaid sign-in needed ({exc.error_code}); reconnect your institution.",
+                    error_code=exc.error_code,
                 ) from None
+            redacted = _redact(str(exc), *sensitive)
+            if redacted != str(exc):
+                raise PlaidAPIError(
+                    redacted,
+                    status_code=exc.status_code,
+                    error_type=exc.error_type,
+                    error_code=exc.error_code,
+                ) from None
+            raise
+        except RuntimeError as exc:
+            redacted = _redact(str(exc), *sensitive)
+            if redacted != str(exc):
+                raise RuntimeError(redacted) from None
             raise
 
     # ------------------------------------------------------------------
     # Hosted Link sign-in & Update Mode
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _create_products_body(config: Any) -> dict[str, Any]:
+        raw_products = list(
+            dict.fromkeys(p.lower() for p in _parse_csv(config.get("products"), ["transactions"]))
+        )
+        unknown = [p for p in raw_products if p not in _VALID_PRODUCTS]
+        if unknown:
+            raise ValueError(
+                f"Unsupported Plaid product(s): {', '.join(unknown)} "
+                "(allowed: investments, liabilities, transactions)"
+            )
+        primary_products = raw_products or ["transactions"]
+        enable_investments = _bool_config(config, "enable_investments", True)
+        enable_liabilities = _bool_config(config, "enable_liabilities", True)
+        if "investments" in primary_products and not enable_investments:
+            raise ValueError("products includes 'investments' while enable_investments is false")
+        if "liabilities" in primary_products and not enable_liabilities:
+            raise ValueError("products includes 'liabilities' while enable_liabilities is false")
+        optional_products: list[str] = []
+        if enable_investments and "investments" not in primary_products:
+            optional_products.append("investments")
+        if enable_liabilities and "liabilities" not in primary_products:
+            optional_products.append("liabilities")
+        if "transactions" not in primary_products:
+            optional_products.append("transactions")
+        extra: dict[str, Any] = {"products": primary_products}
+        if optional_products:
+            extra["optional_products"] = optional_products
+        if "transactions" in primary_products or "transactions" in optional_products:
+            extra["transactions"] = {"days_requested": _days_requested(config)}
+        return extra
+
     def oauth_url(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
         """Create a Plaid Hosted Link session (new item or Update Mode reconnect)."""
         redirect_uri = str(params.get("redirect_uri") or "").strip()
         client_user_id = str(context.securo.get("connection_id") or "securo-user")
         client_name = str(context.config.get("client_name") or "Securo").strip() or "Securo"
-        country_codes = [c.upper() for c in _parse_csv(context.config.get("country_codes"), ["US"])]
+        country_codes = _country_codes(context.config)
 
-        body: dict[str, Any] = {
+        base_body: dict[str, Any] = {
             "client_name": client_name[:30],
             "language": "en",
             "country_codes": country_codes,
@@ -455,44 +738,37 @@ class PlaidPlugin:
         }
 
         existing_access_token = str(context.secrets.get("access_token") or "").strip()
+        fell_back_to_create = False
         if existing_access_token:
             # Update Mode: fixes ITEM_LOGIN_REQUIRED without creating a new Item.
-            body["access_token"] = existing_access_token
+            update_body = {**base_body, "access_token": existing_access_token}
+            try:
+                response = self._call_plaid(context, "/link/token/create", update_body) or {}
+            except NeedsAuth as exc:
+                if exc.error_code not in _UPDATE_MODE_RESET_CODES:
+                    raise
+                # The stored access_token is gone or from a different Plaid environment;
+                # fall back to a fresh Hosted Link session so reconnect isn't deadlocked.
+                fell_back_to_create = True
+                create_body = {**base_body, **self._create_products_body(context.config)}
+                response = self._call_plaid(context, "/link/token/create", create_body) or {}
         else:
-            primary_products = [
-                p.lower()
-                for p in _parse_csv(context.config.get("products"), ["transactions"])
-                if p.lower() in _VALID_PRODUCTS
-            ]
-            if not primary_products:
-                primary_products = ["transactions"]
-            enable_investments = _bool_config(context.config, "enable_investments", True)
-            enable_liabilities = _bool_config(context.config, "enable_liabilities", True)
-            if "investments" in primary_products and not enable_investments:
-                raise ValueError("products includes 'investments' while enable_investments is false")
-            if "liabilities" in primary_products and not enable_liabilities:
-                raise ValueError("products includes 'liabilities' while enable_liabilities is false")
-            optional_products: list[str] = []
-            if enable_investments and "investments" not in primary_products:
-                optional_products.append("investments")
-            if enable_liabilities and "liabilities" not in primary_products:
-                optional_products.append("liabilities")
-            if "transactions" not in primary_products:
-                optional_products.append("transactions")
-            body["products"] = primary_products
-            if optional_products:
-                body["optional_products"] = optional_products
-            if "transactions" in primary_products or "transactions" in optional_products:
-                body["transactions"] = {"days_requested": _days_requested(context.config)}
+            create_body = {**base_body, **self._create_products_body(context.config)}
+            response = self._call_plaid(context, "/link/token/create", create_body) or {}
 
-        response = self._call_plaid(context, "/link/token/create", body) or {}
         hosted_url = response.get("hosted_link_url")
-        link_token = response.get("link_token")
-        if not isinstance(hosted_url, str) or not hosted_url.startswith("https://") or not link_token:
-            raise RuntimeError("Plaid did not return a Hosted Link URL")
+        raw_link_token = response.get("link_token")
+        link_token = raw_link_token.strip() if isinstance(raw_link_token, str) else ""
+        if not _is_valid_hosted_link_url(hosted_url) or not link_token:
+            raise RuntimeError("Plaid did not return a valid Hosted Link URL")
+        secrets_out: dict[str, Any] = {"pending_link_token": link_token}
+        if fell_back_to_create:
+            secrets_out["pending_link_mode"] = "create"
+        elif "pending_link_mode" in context.secrets:
+            secrets_out["pending_link_mode"] = None
         return {
             "url": hosted_url,
-            "secrets": {"pending_link_token": str(link_token)},
+            "secrets": secrets_out,
         }
 
     def oauth_exchange(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -503,111 +779,161 @@ class PlaidPlugin:
             raise RuntimeError("Plaid Link was closed before finishing")
 
         existing_access_token = str(context.secrets.get("access_token") or "").strip()
+        existing_item_id = str(context.secrets.get("item_id") or "").strip()
         pending_link_token = str(context.secrets.get("pending_link_token") or "").strip()
+        has_pending_mode = "pending_link_mode" in context.secrets
+        pending_link_mode = str(context.secrets.get("pending_link_mode") or "").strip().lower()
+        allow_update_completion = bool(existing_access_token) and pending_link_mode != "create"
 
-        public_token = str(params.get("code") or callback_params.get("public_token") or "").strip()
+        sensitive = (
+            context.config.get("client_id"),
+            context.secrets.get("secret"),
+            existing_access_token,
+            pending_link_token,
+        )
+
+        # When pending_link_token is present, /link/token/get is authoritative so
+        # untrusted query parameters cannot bypass an incomplete Hosted Link session.
+        public_token = (
+            ""
+            if pending_link_token
+            else str(params.get("code") or callback_params.get("public_token") or "").strip()
+        )
         institution_name: str | None = None
         institution_id: str | None = None
 
         if pending_link_token:
-            token_info = self._call_plaid(
-                context, "/link/token/get", {"link_token": pending_link_token}
-            ) or {}
-            sessions = token_info.get("link_sessions") or []
-            if not sessions and not public_token:
+            try:
+                token_info = self._call_plaid(
+                    context, "/link/token/get", {"link_token": pending_link_token}
+                ) or {}
+            except PlaidAPIError as exc:
+                if exc.error_code in _EXPIRED_LINK_CODES:
+                    raise RuntimeError(
+                        "Plaid Hosted Link session expired; start sign-in again."
+                    ) from None
+                raise
+            raw_sessions = token_info.get("link_sessions")
+            sessions = raw_sessions if isinstance(raw_sessions, list) else []
+            if not sessions:
                 raise RuntimeError("Plaid Hosted Link session has not completed yet")
-            if sessions:
-                dict_sessions = [s for s in sessions if isinstance(s, dict)]
-                finished_sessions = [
-                    (idx, s)
-                    for idx, s in enumerate(dict_sessions)
-                    if s.get("finished_at")
-                    or s.get("exit") is not None
-                    or s.get("on_exit") is not None
-                    or (
-                        isinstance(s.get("results"), dict)
-                        and bool(s["results"].get("item_add_results"))
-                    )
-                    or isinstance(s.get("on_success"), dict)
-                ]
-                if finished_sessions:
-                    finished_sessions.sort(
-                        key=lambda item: (str(item[1].get("finished_at") or ""), item[0])
-                    )
-                    latest = finished_sessions[-1][1]
-                else:
-                    latest = dict_sessions[-1] if dict_sessions else {}
-                exit_info = (
-                    latest.get("exit")
-                    if latest.get("exit") is not None
-                    else latest.get("on_exit")
+            dict_sessions = [s for s in sessions if isinstance(s, dict)]
+            finished_sessions = [
+                (idx, s)
+                for idx, s in enumerate(dict_sessions)
+                if s.get("finished_at")
+                or s.get("exit") is not None
+                or s.get("on_exit") is not None
+                or (
+                    isinstance(s.get("results"), dict)
+                    and bool(s["results"].get("item_add_results"))
                 )
-                if exit_info is not None:
-                    err = exit_info.get("error") if isinstance(exit_info, dict) else None
-                    if isinstance(err, dict) and err:
-                        msg = (
-                            err.get("display_message")
-                            or err.get("error_message")
-                            or "Link exited with error"
-                        )
-                        raise RuntimeError(f"Plaid Link failed: {msg}")
-                    raise RuntimeError("Plaid Link was closed before finishing")
+                or isinstance(s.get("on_success"), dict)
+            ]
+            if finished_sessions:
+                min_utc = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
 
-                results = latest.get("results") or {}
-                item_adds = results.get("item_add_results") or []
-                if item_adds and isinstance(item_adds[0], dict):
-                    first = item_adds[0]
-                    if not public_token:
-                        public_token = str(first.get("public_token") or "").strip()
-                    inst = first.get("institution")
-                    if isinstance(inst, dict):
-                        institution_name = str(inst.get("name") or "").strip() or None
-                        institution_id = str(inst.get("institution_id") or "").strip() or None
-                elif isinstance(latest.get("on_success"), dict):
-                    on_success = latest["on_success"]
-                    if not public_token:
-                        public_token = str(on_success.get("public_token") or "").strip()
-                    meta = on_success.get("metadata")
-                    inst = meta.get("institution") if isinstance(meta, dict) else None
-                    if isinstance(inst, dict):
-                        institution_name = str(inst.get("name") or "").strip() or None
-                        institution_id = str(inst.get("institution_id") or "").strip() or None
-                elif existing_access_token:
-                    # Update Mode completes without issuing a new public_token.
-                    if not latest.get("finished_at"):
-                        raise RuntimeError("Plaid Update Mode session did not finish")
-                    return {
-                        "secrets": {
-                            "access_token": existing_access_token,
-                            "pending_link_token": None,
-                        }
-                    }
+                def _session_sort_key(item: tuple[int, dict[str, Any]]) -> tuple[bool, dt.datetime, int]:
+                    idx, sess = item
+                    parsed_ts = _parse_iso_timestamp(sess.get("finished_at"))
+                    return (parsed_ts is not None, parsed_ts or min_utc, idx)
+
+                finished_sessions.sort(key=_session_sort_key)
+                latest = finished_sessions[-1][1]
+            else:
+                latest = dict_sessions[-1] if dict_sessions else {}
+            exit_info = (
+                latest.get("exit")
+                if latest.get("exit") is not None
+                else latest.get("on_exit")
+            )
+            if exit_info is not None:
+                err = exit_info.get("error") if isinstance(exit_info, dict) else None
+                if isinstance(err, dict) and err:
+                    msg = (
+                        err.get("display_message")
+                        or err.get("error_message")
+                        or "Link exited with error"
+                    )
+                    raise RuntimeError(_redact(f"Plaid Link failed: {msg}", *sensitive))
+                raise RuntimeError("Plaid Link was closed before finishing")
+
+            raw_results = latest.get("results")
+            results = raw_results if isinstance(raw_results, dict) else {}
+            raw_item_adds = results.get("item_add_results")
+            item_adds = raw_item_adds if isinstance(raw_item_adds, list) else []
+            if item_adds and isinstance(item_adds[0], dict):
+                first = item_adds[0]
+                public_token = str(first.get("public_token") or "").strip()
+                inst = first.get("institution")
+                if isinstance(inst, dict):
+                    institution_name = str(inst.get("name") or "").strip() or None
+                    institution_id = str(inst.get("institution_id") or "").strip() or None
+            elif isinstance(latest.get("on_success"), dict):
+                on_success = latest["on_success"]
+                public_token = str(on_success.get("public_token") or "").strip()
+                meta = on_success.get("metadata")
+                inst = meta.get("institution") if isinstance(meta, dict) else None
+                if isinstance(inst, dict):
+                    institution_name = str(inst.get("name") or "").strip() or None
+                    institution_id = str(inst.get("institution_id") or "").strip() or None
+            elif allow_update_completion:
+                # Update Mode completes without issuing a new public_token.
+                if not latest.get("finished_at"):
+                    raise RuntimeError("Plaid Update Mode session did not finish")
+                secrets_out: dict[str, Any] = {
+                    "access_token": existing_access_token,
+                    "pending_link_token": None,
+                }
+                if has_pending_mode:
+                    secrets_out["pending_link_mode"] = None
+                return {"secrets": secrets_out}
 
         if not public_token:
-            if existing_access_token:
+            if allow_update_completion:
                 raise RuntimeError("Plaid Update Mode could not be verified")
             raise RuntimeError("Plaid Hosted Link did not return a public token")
 
-        exchanged = self._call_plaid(
-            context, "/item/public_token/exchange", {"public_token": public_token}
-        ) or {}
+        try:
+            exchanged = self._call_plaid(
+                context, "/item/public_token/exchange", {"public_token": public_token}
+            ) or {}
+        except PlaidAPIError as exc:
+            if exc.error_code in _EXPIRED_LINK_CODES:
+                raise RuntimeError(
+                    "Plaid Hosted Link session expired; start sign-in again."
+                ) from None
+            raise
         access_token = str(exchanged.get("access_token") or "").strip()
         item_id = str(exchanged.get("item_id") or "").strip()
         if not access_token:
             raise RuntimeError("Plaid did not return an access token")
 
         next_state = dict(params.get("connection_state") or {})
+        item_replaced = bool(
+            (existing_access_token and access_token != existing_access_token)
+            or (existing_item_id and item_id and item_id != existing_item_id)
+        )
+        if item_replaced:
+            # A /transactions/sync cursor belongs strictly to the previous Plaid Item.
+            next_state.pop("transactions_cursor", None)
+            next_state.pop("institution_name", None)
+            next_state.pop("institution_id", None)
         if institution_name:
             next_state["institution_name"] = institution_name
         if institution_id:
             next_state["institution_id"] = institution_id
 
+        secrets_out = {
+            "access_token": access_token,
+            "item_id": item_id or None,
+            "pending_link_token": None,
+        }
+        if has_pending_mode:
+            secrets_out["pending_link_mode"] = None
+
         return {
-            "secrets": {
-                "access_token": access_token,
-                "item_id": item_id or None,
-                "pending_link_token": None,
-            },
+            "secrets": secrets_out,
             "state": next_state,
         }
 
@@ -621,7 +947,7 @@ class PlaidPlugin:
         inst_id = str(item.get("institution_id") or state.get("institution_id") or "").strip() or None
         inst_name = str(state.get("institution_name") or "").strip() or None
         if inst_id and not inst_name:
-            country_codes = [c.upper() for c in _parse_csv(context.config.get("country_codes"), ["US"])]
+            country_codes = _country_codes(context.config)
             try:
                 resp = self._call_plaid(
                     context,
@@ -649,11 +975,11 @@ class PlaidPlugin:
         """
         for _attempt in range(MAX_MUTATION_RETRIES):
             cursor = initial_cursor
-            committed_cursor = initial_cursor
             txns_by_account: dict[str, dict[str, dict[str, Any]]] = {}
             removed_by_account: dict[str, set[str]] = {}
             total_txns = 0
             total_removed = 0
+            pages = 0
             mutation_restarted = False
 
             while True:
@@ -681,14 +1007,20 @@ class PlaidPlugin:
                 if resp is None:
                     return {}, {}, initial_cursor, "unsupported"
 
-                page_added = list(resp.get("added") or []) + list(resp.get("modified") or [])
-                page_removed = list(resp.get("removed") or [])
+                pages += 1
+                raw_added = resp.get("added")
+                raw_modified = resp.get("modified")
+                raw_removed = resp.get("removed")
+                page_added = (raw_added if isinstance(raw_added, list) else []) + (
+                    raw_modified if isinstance(raw_modified, list) else []
+                )
+                page_removed = raw_removed if isinstance(raw_removed, list) else []
                 next_page_cursor = str(resp.get("next_cursor") or "")
                 has_more = bool(resp.get("has_more"))
 
                 if (
                     resp.get("transactions_update_status") == "NOT_READY"
-                    and committed_cursor == initial_cursor
+                    and pages == 1
                     and total_txns == 0
                     and total_removed == 0
                     and not page_added
@@ -698,21 +1030,10 @@ class PlaidPlugin:
                 ):
                     return {}, {}, initial_cursor, "not_ready"
 
-                # Respect Securo's contract caps by stopping at the previous
-                # page boundary when adding this page would exceed the limit.
-                if (
-                    (committed_cursor != initial_cursor or total_txns > 0 or total_removed > 0)
-                    and (
-                        total_txns + len(page_added) > MAX_SYNC_TRANSACTIONS
-                        or total_removed + len(page_removed) > MAX_SYNC_REMOVED
-                    )
-                ):
-                    break
-
                 for raw_txn in page_added:
                     if not isinstance(raw_txn, dict):
                         continue
-                    acc_id = str(raw_txn.get("account_id") or "").strip()
+                    acc_id = str(raw_txn.get("account_id") or "").strip()[:255]
                     built = _build_transaction(raw_txn)
                     if not acc_id or built is None:
                         continue
@@ -720,40 +1041,81 @@ class PlaidPlugin:
                     bucket = txns_by_account.setdefault(acc_id, {})
                     if ext_id not in bucket:
                         total_txns += 1
+                        if total_txns > MAX_SYNC_TRANSACTIONS:
+                            raise RuntimeError(
+                                f"Plaid /transactions/sync exceeded {MAX_SYNC_TRANSACTIONS} transactions "
+                                "in a single sync; keeping previous cursor"
+                            )
                     bucket[ext_id] = built
-                    if acc_id in removed_by_account and ext_id in removed_by_account[acc_id]:
-                        removed_by_account[acc_id].discard(ext_id)
-                        total_removed -= 1
+                    for rem_key in (acc_id, "*"):
+                        rem_set = removed_by_account.get(rem_key)
+                        if rem_set is not None and ext_id in rem_set:
+                            rem_set.discard(ext_id)
+                            total_removed -= 1
 
                 for rem in page_removed:
                     if not isinstance(rem, dict):
                         continue
-                    rem_id = str(rem.get("transaction_id") or "").strip()
+                    rem_id = str(rem.get("transaction_id") or "").strip()[:255]
                     if not rem_id:
                         continue
-                    acc_id = str(rem.get("account_id") or "").strip() or "*"
-                    if acc_id in txns_by_account and rem_id in txns_by_account[acc_id]:
+                    acc_id = str(rem.get("account_id") or "").strip()[:255] or "*"
+                    if acc_id == "*":
+                        for bucket in txns_by_account.values():
+                            if rem_id in bucket:
+                                del bucket[rem_id]
+                                total_txns -= 1
+                    elif acc_id in txns_by_account and rem_id in txns_by_account[acc_id]:
                         del txns_by_account[acc_id][rem_id]
                         total_txns -= 1
                     rem_bucket = removed_by_account.setdefault(acc_id, set())
                     if rem_id not in rem_bucket:
                         rem_bucket.add(rem_id)
                         total_removed += 1
+                        if total_removed > MAX_SYNC_REMOVED:
+                            raise RuntimeError(
+                                f"Plaid /transactions/sync exceeded {MAX_SYNC_REMOVED} removed "
+                                "transactions in a single sync; keeping previous cursor"
+                            )
 
                 if has_more and (not next_page_cursor or next_page_cursor == cursor):
                     raise RuntimeError(
                         "Plaid /transactions/sync returned has_more=True without advancing next_cursor"
                     )
+                if has_more and pages >= MAX_SYNC_PAGES:
+                    # Never save a mid-pagination cursor: Plaid requires pulling through
+                    # has_more=False so the saved cursor remains stable across mutations.
+                    raise RuntimeError(
+                        f"Plaid /transactions/sync exceeded {MAX_SYNC_PAGES} pages without finishing; "
+                        "keeping previous cursor"
+                    )
                 cursor = next_page_cursor or cursor
-                committed_cursor = cursor
                 if not has_more:
                     break
 
             if not mutation_restarted:
+                deduped_txns: dict[str, list[dict[str, Any]]] = {}
+                for acc_id, rows in txns_by_account.items():
+                    posted_ids = {
+                        row["external_id"]
+                        for row in rows.values()
+                        if row.get("status") == "posted"
+                    }
+                    seen_replaces: set[str] = set()
+                    acc_rows: list[dict[str, Any]] = []
+                    for row in rows.values():
+                        rep = row.get("replaces_external_id")
+                        if rep:
+                            if rep in seen_replaces or rep in posted_ids:
+                                row = {k: v for k, v in row.items() if k != "replaces_external_id"}
+                            else:
+                                seen_replaces.add(rep)
+                        acc_rows.append(row)
+                    deduped_txns[acc_id] = acc_rows
                 return (
-                    {acc: list(rows.values()) for acc, rows in txns_by_account.items()},
+                    deduped_txns,
                     {acc: sorted(ids) for acc, ids in removed_by_account.items()},
-                    committed_cursor,
+                    cursor,
                     "ready",
                 )
 
@@ -776,12 +1138,19 @@ class PlaidPlugin:
             raise
         if not resp:
             return {}
-        liabilities = resp.get("liabilities") or {}
+        raw_liabilities = resp.get("liabilities")
+        liabilities = raw_liabilities if isinstance(raw_liabilities, dict) else {}
         by_account: dict[str, dict[str, Any]] = {}
         for kind in ("credit", "student", "mortgage", "loan", "line_of_credit"):
-            for entry in liabilities.get(kind) or []:
-                if isinstance(entry, dict) and entry.get("account_id"):
-                    by_account[str(entry["account_id"])] = {"kind": kind, "data": entry}
+            entries = liabilities.get(kind)
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                acc_id = str(entry.get("account_id") or "").strip()[:255]
+                if acc_id:
+                    by_account[acc_id] = {"kind": kind, "data": entry}
         return by_account
 
     def _fetch_investments(
@@ -805,23 +1174,24 @@ class PlaidPlugin:
         if resp is None:
             return None, {}
 
+        raw_securities = resp.get("securities")
         securities: dict[str, dict[str, Any]] = {
-            str(s["security_id"]): s
-            for s in resp.get("securities") or []
-            if isinstance(s, dict) and s.get("security_id")
+            str(s["security_id"]).strip(): s
+            for s in (raw_securities if isinstance(raw_securities, list) else [])
+            if isinstance(s, dict) and str(s.get("security_id") or "").strip()
         }
 
-        trades_by_key = self._fetch_investment_trades(context, access_token)
-
         holdings: list[dict[str, Any]] = []
+        holding_keys: list[tuple[str, str]] = []
         auto_invested: dict[str, Decimal] = {}
         seen_holding_ids: set[str] = set()
         incomplete = False
 
-        for raw in resp.get("holdings") or []:
+        raw_holdings = resp.get("holdings")
+        for raw in raw_holdings if isinstance(raw_holdings, list) else []:
             if not isinstance(raw, dict):
                 continue
-            acc_id = str(raw.get("account_id") or "").strip()
+            acc_id = str(raw.get("account_id") or "").strip()[:255]
             sec_id = str(raw.get("security_id") or "").strip()
             if not acc_id or not sec_id:
                 continue
@@ -832,8 +1202,9 @@ class PlaidPlugin:
                 continue
 
             current_value = _decimal(raw.get("institution_value"))
-            if current_value is None:
-                # A live position without a current valuation cannot be omitted
+            formatted_value = _units_fit(current_value, limit=_UNITS_LIMIT)
+            if current_value is None or formatted_value is None:
+                # A live position without a representable valuation cannot be omitted
                 # from a full snapshot without Securo archiving the existing asset.
                 incomplete = True
                 break
@@ -858,33 +1229,42 @@ class PlaidPlugin:
                     continue
             else:
                 currency = acc_currency
+
+            holding_name = (
+                str(sec.get("name") or "").strip()
+                or str(sec.get("ticker_symbol") or "").strip()
+                or sec_id
+            )[:255]
             holding: dict[str, Any] = {
                 "external_id": ext_id,
-                "name": str(sec.get("name") or sec.get("ticker_symbol") or sec_id).strip()[:255],
+                "name": holding_name,
                 "type": _map_holding_type(sec.get("type")),
                 "currency": currency,
-                "current_value": _units_str(current_value),
+                "current_value": formatted_value,
                 "account_external_id": acc_id,
             }
-            if acc_info.get("name"):
-                holding["account_name"] = str(acc_info["name"])[:255]
-            qty = _decimal(raw.get("quantity"))
-            if qty is not None:
-                holding["quantity"] = _units_str(qty)
+            acc_name = str(acc_info.get("name") or "").strip()
+            if acc_name:
+                holding["account_name"] = acc_name[:255]
+            qty_str = _units_fit(_decimal(raw.get("quantity")), limit=_UNITS_LIMIT)
+            if qty_str is not None:
+                holding["quantity"] = qty_str
             price = _decimal(raw.get("institution_price"))
             if price is not None and price >= 0:
-                holding["unit_price"] = _units_str(price)
+                price_str = _units_fit(price, limit=_TRADE_LIMIT)
+                if price_str is not None:
+                    holding["unit_price"] = price_str
             cost_basis = _decimal(raw.get("cost_basis"))
             if cost_basis is not None and cost_basis >= 0:
-                holding["purchase_price"] = _money_str(cost_basis)
+                cost_str = _money_fit(cost_basis)
+                if cost_str is not None:
+                    holding["purchase_price"] = cost_str
             ticker = str(sec.get("ticker_symbol") or "").strip().upper()[:32]
             if ticker:
                 holding["ticker"] = ticker
             isin = _valid_isin(sec.get("isin"))
             if isin:
                 holding["isin"] = isin
-            if trades_by_key is not None:
-                holding["trades"] = trades_by_key.get((acc_id, sec_id), [])
 
             if current_value > 0 and currency != acc_currency:
                 # The holding is valued in a different currency from its owning
@@ -897,6 +1277,7 @@ class PlaidPlugin:
                 incomplete = True
                 break
             holdings.append(holding)
+            holding_keys.append((acc_id, sec_id))
             if current_value > 0 and currency == acc_currency:
                 auto_invested[acc_id] = auto_invested.get(acc_id, Decimal(0)) + current_value
 
@@ -905,10 +1286,22 @@ class PlaidPlugin:
             # each investment account's gross balance as auto_invested_balance
             # so Securo deducts those retained holdings without double-counting.
             return None, {}
+
+        if holdings:
+            trades_by_key = self._fetch_investment_trades(
+                context, access_token, set(holding_keys)
+            )
+            if trades_by_key is not None:
+                for holding, key in zip(holdings, holding_keys, strict=True):
+                    holding["trades"] = trades_by_key.get(key, [])
+
         return holdings, auto_invested
 
     def _fetch_investment_trades(
-        self, context: Any, access_token: str
+        self,
+        context: Any,
+        access_token: str,
+        active_keys: set[tuple[str, str]] | None = None,
     ) -> dict[tuple[str, str], list[dict[str, Any]]] | None:
         end_date = dt.datetime.now(dt.timezone.utc).date()
         start_date = end_date - dt.timedelta(days=_days_requested(context.config))
@@ -916,6 +1309,7 @@ class PlaidPlugin:
         seen_ids: set[str] = set()
         offset = 0
         total_trades = 0
+        pages = 0
 
         while True:
             try:
@@ -937,43 +1331,64 @@ class PlaidPlugin:
             if resp is None:
                 return None
 
-            rows = resp.get("investment_transactions") or []
+            pages += 1
+            raw_rows = resp.get("investment_transactions")
+            rows = raw_rows if isinstance(raw_rows, list) else []
             for raw in rows:
                 if not isinstance(raw, dict):
                     continue
                 tx_type = str(raw.get("type") or "").strip().lower()
                 if tx_type not in ("buy", "sell"):
                     continue
-                acc_id = str(raw.get("account_id") or "").strip()
+                acc_id = str(raw.get("account_id") or "").strip()[:255]
                 sec_id = str(raw.get("security_id") or "").strip()
                 ext_id = str(raw.get("investment_transaction_id") or "").strip()[:255]
                 trade_date = _iso_date(raw.get("date"))
-                qty = _decimal(raw.get("quantity"))
-                price = _decimal(raw.get("price"))
                 if not acc_id or not sec_id or not ext_id or not trade_date:
                     continue
-                if ext_id in seen_ids or qty is None or qty == 0 or price is None or price < 0:
+                if active_keys is not None and (acc_id, sec_id) not in active_keys:
+                    continue
+                if ext_id in seen_ids:
+                    continue
+                qty = _decimal(raw.get("quantity"))
+                price = _decimal(raw.get("price"))
+                if qty is None or price is None or price < 0:
+                    continue
+                qty_quantized = _quantize_fit(
+                    qty.copy_abs(), Decimal("0.000001"), _TRADE_LIMIT
+                )
+                price_str = _units_fit(price, limit=_TRADE_LIMIT)
+                if qty_quantized is None or qty_quantized <= 0 or price_str is None:
                     continue
                 if total_trades >= MAX_SYNC_TRADES:
-                    return trades_by_key
+                    # Omit trades instead of publishing a half-truncated trade ledger.
+                    return None
                 seen_ids.add(ext_id)
                 fee = _decimal(raw.get("fees"))
                 trade: dict[str, Any] = {
                     "external_id": ext_id,
                     "kind": tx_type,
                     "date": trade_date,
-                    "quantity": _units_str(qty.copy_abs()),
-                    "price": _units_str(price),
+                    "quantity": _format_decimal_trim(qty_quantized),
+                    "price": price_str,
                 }
                 if fee is not None and fee != 0:
-                    trade["fee"] = _money_str(fee.copy_abs())
+                    fee_str = _money_fit(fee.copy_abs())
+                    if fee_str is not None and fee_str != "0.00":
+                        trade["fee"] = fee_str
                 trades_by_key.setdefault((acc_id, sec_id), []).append(trade)
                 total_trades += 1
 
             offset += len(rows)
-            total_available = int(resp.get("total_investment_transactions") or 0)
+            raw_total = resp.get("total_investment_transactions")
+            try:
+                total_available = int(raw_total) if raw_total is not None else 0
+            except (TypeError, ValueError):
+                total_available = 0
             if not rows or offset >= total_available:
                 break
+            if pages >= MAX_SYNC_PAGES:
+                return None
 
         return trades_by_key
 
@@ -988,8 +1403,9 @@ class PlaidPlugin:
 
         if kind == "credit" and account_payload["type"] == "credit_card":
             min_pay = _decimal(data.get("minimum_payment_amount"))
-            if min_pay is not None and min_pay >= 0:
-                account_payload["minimum_payment"] = _money_str(min_pay)
+            min_pay_str = _money_fit(min_pay) if min_pay is not None and min_pay >= 0 else None
+            if min_pay_str is not None:
+                account_payload["minimum_payment"] = min_pay_str
             due_day = _day_of_month(data.get("next_payment_due_date"))
             if due_day is not None:
                 account_payload["payment_due_day"] = due_day
@@ -997,17 +1413,17 @@ class PlaidPlugin:
             if close_day is not None:
                 account_payload["statement_close_day"] = close_day
             stmt_date = _iso_date(data.get("last_statement_issue_date"))
-            stmt_balance = _decimal(data.get("last_statement_balance"))
+            stmt_balance_str = _money_fit(_decimal(data.get("last_statement_balance")))
             due_date = _iso_date(data.get("next_payment_due_date")) or stmt_date
-            if stmt_date and stmt_balance is not None and due_date:
+            if stmt_date and stmt_balance_str is not None and due_date:
                 bill: dict[str, Any] = {
-                    "external_id": f"plaid-stmt-{account_payload['external_id']}-{stmt_date}"[:255],
+                    "external_id": f"plaid-stmt-{account_payload['external_id'][:230]}-{stmt_date}",
                     "due_date": due_date,
-                    "total_amount": _money_str(stmt_balance),
+                    "total_amount": stmt_balance_str,
                     "currency": currency,
                 }
-                if min_pay is not None and min_pay >= 0:
-                    bill["minimum_payment"] = _money_str(min_pay)
+                if min_pay_str is not None:
+                    bill["minimum_payment"] = min_pay_str
                 account_payload["bills"] = [bill]
 
         elif kind == "student" and account_payload["type"] == "loan":
@@ -1022,7 +1438,9 @@ class PlaidPlugin:
                 account_payload["loan_amortization"] = "price"
             orig_amt = _decimal(data.get("origination_principal_amount"))
             if orig_amt is not None and orig_amt > 0:
-                account_payload["loan_original_amount"] = _money_str(orig_amt)
+                orig_str = _money_fit(orig_amt)
+                if orig_str is not None and orig_str != "0.00":
+                    account_payload["loan_original_amount"] = orig_str
             rate = _decimal(data.get("interest_rate_percentage"))
             if rate is not None and Decimal(0) <= rate <= Decimal(100):
                 account_payload["loan_interest_rate"] = _rate_str(rate)
@@ -1035,14 +1453,18 @@ class PlaidPlugin:
                 account_payload["payment_due_day"] = due_day
             min_pay = _decimal(data.get("minimum_payment_amount"))
             if min_pay is not None and min_pay >= 0:
-                account_payload["minimum_payment"] = _money_str(min_pay)
+                min_pay_str = _money_fit(min_pay)
+                if min_pay_str is not None:
+                    account_payload["minimum_payment"] = min_pay_str
 
         elif kind == "mortgage" and account_payload["type"] == "loan":
             account_payload["loan_kind"] = "mortgage"
             account_payload["loan_amortization"] = "price"
             orig_amt = _decimal(data.get("origination_principal_amount"))
             if orig_amt is not None and orig_amt > 0:
-                account_payload["loan_original_amount"] = _money_str(orig_amt)
+                orig_str = _money_fit(orig_amt)
+                if orig_str is not None and orig_str != "0.00":
+                    account_payload["loan_original_amount"] = orig_str
             interest = data.get("interest_rate") if isinstance(data.get("interest_rate"), dict) else {}
             rate = _decimal(interest.get("percentage"))
             if rate is not None and Decimal(0) <= rate <= Decimal(100):
@@ -1056,7 +1478,9 @@ class PlaidPlugin:
                 account_payload["payment_due_day"] = due_day
             next_pmt = _decimal(data.get("next_monthly_payment"))
             if next_pmt is not None and next_pmt >= 0:
-                account_payload["minimum_payment"] = _money_str(next_pmt)
+                pmt_str = _money_fit(next_pmt)
+                if pmt_str is not None:
+                    account_payload["minimum_payment"] = pmt_str
 
         elif kind == "loan" and account_payload["type"] == "loan":
             freq = str(data.get("payment_frequency") or "").strip().lower() or None
@@ -1064,7 +1488,9 @@ class PlaidPlugin:
                 account_payload["loan_amortization"] = "price"
             orig_amt = _decimal(data.get("origination_principal_amount"))
             if orig_amt is not None and orig_amt > 0:
-                account_payload["loan_original_amount"] = _money_str(orig_amt)
+                orig_str = _money_fit(orig_amt)
+                if orig_str is not None and orig_str != "0.00":
+                    account_payload["loan_original_amount"] = orig_str
             interest = data.get("interest_rate") if isinstance(data.get("interest_rate"), dict) else {}
             rate = _decimal(interest.get("percentage"))
             if rate is not None and Decimal(0) <= rate <= Decimal(100):
@@ -1083,7 +1509,9 @@ class PlaidPlugin:
                 account_payload["payment_due_day"] = due_day
             next_pmt = _decimal(data.get("next_payment_amount"))
             if next_pmt is not None and next_pmt >= 0:
-                account_payload["minimum_payment"] = _money_str(next_pmt)
+                pmt_str = _money_fit(next_pmt)
+                if pmt_str is not None:
+                    account_payload["minimum_payment"] = pmt_str
 
         elif kind == "line_of_credit":
             due_day = _day_of_month(data.get("next_payment_due_date"))
@@ -1092,27 +1520,36 @@ class PlaidPlugin:
             min_pay = _decimal(data.get("minimum_payment_amount"))
             if min_pay is None:
                 min_pay = _decimal(data.get("next_payment_amount"))
-            if min_pay is not None and min_pay >= 0:
-                account_payload["minimum_payment"] = _money_str(min_pay)
-            if account_payload["type"] == "credit_card":
+            min_pay_str = _money_fit(min_pay) if min_pay is not None and min_pay >= 0 else None
+            if min_pay_str is not None:
+                account_payload["minimum_payment"] = min_pay_str
+            if account_payload["type"] == "loan":
+                interest = data.get("interest_rate") if isinstance(data.get("interest_rate"), dict) else {}
+                rate = _decimal(interest.get("percentage"))
+                if rate is not None and Decimal(0) <= rate <= Decimal(100):
+                    account_payload["loan_interest_rate"] = _rate_str(rate)
+                    account_payload["loan_rate_period"] = "yearly_nominal"
+            elif account_payload["type"] == "credit_card":
                 limit = _decimal(data.get("credit_limit"))
                 if limit is not None and limit >= 0 and "credit_limit" not in account_payload:
-                    account_payload["credit_limit"] = _money_str(limit)
+                    limit_str = _money_fit(limit)
+                    if limit_str is not None:
+                        account_payload["credit_limit"] = limit_str
                 close_day = _day_of_month(data.get("last_statement_issue_date"))
                 if close_day is not None:
                     account_payload["statement_close_day"] = close_day
                 stmt_date = _iso_date(data.get("last_statement_issue_date"))
-                stmt_balance = _decimal(data.get("last_statement_balance"))
+                stmt_balance_str = _money_fit(_decimal(data.get("last_statement_balance")))
                 due_date = _iso_date(data.get("next_payment_due_date")) or stmt_date
-                if stmt_date and stmt_balance is not None and due_date:
+                if stmt_date and stmt_balance_str is not None and due_date:
                     bill = {
-                        "external_id": f"plaid-stmt-{account_payload['external_id']}-{stmt_date}"[:255],
+                        "external_id": f"plaid-stmt-{account_payload['external_id'][:230]}-{stmt_date}",
                         "due_date": due_date,
-                        "total_amount": _money_str(stmt_balance),
+                        "total_amount": stmt_balance_str,
                         "currency": currency,
                     }
-                    if min_pay is not None and min_pay >= 0:
-                        bill["minimum_payment"] = _money_str(min_pay)
+                    if min_pay_str is not None:
+                        bill["minimum_payment"] = min_pay_str
                     account_payload["bills"] = [bill]
 
     def sync(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -1123,7 +1560,8 @@ class PlaidPlugin:
 
         state = dict(params.get("state") or {})
         accounts_resp = self._call_plaid(context, "/accounts/get", {"access_token": access_token}) or {}
-        raw_accounts = accounts_resp.get("accounts") or []
+        raw_accounts_field = accounts_resp.get("accounts")
+        raw_accounts = raw_accounts_field if isinstance(raw_accounts_field, list) else []
         raw_item = accounts_resp.get("item")
         item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else {}
         inst_id, inst_name = self._resolve_institution(context, item, state)
@@ -1138,16 +1576,22 @@ class PlaidPlugin:
         has_investment_accounts = False
 
         for raw in raw_accounts:
-            if not isinstance(raw, dict) or not raw.get("account_id"):
+            if not isinstance(raw, dict):
                 continue
-            acc_id = str(raw["account_id"]).strip()
+            acc_id = str(raw.get("account_id") or "").strip()[:255]
+            if not acc_id:
+                continue
             acc_type = _map_account_type(raw.get("type"), raw.get("subtype"))
             balances = raw.get("balances") if isinstance(raw.get("balances"), dict) else {}
             currency = _currency(
                 balances.get("iso_currency_code") or balances.get("unofficial_currency_code"),
                 "USD",
             )
-            name = str(raw.get("name") or raw.get("official_name") or "Account").strip()[:255]
+            name = (
+                str(raw.get("name") or "").strip()
+                or str(raw.get("official_name") or "").strip()
+                or "Account"
+            )[:255]
             accounts_by_id[acc_id] = {
                 "raw": raw,
                 "type": acc_type,
@@ -1196,6 +1640,7 @@ class PlaidPlugin:
 
         wildcard_removed = removed_by_account.get("*", [])
         accounts_payload: list[dict[str, Any]] = []
+        total_emitted_removed = 0
 
         for acc_id, info in accounts_by_id.items():
             raw = info["raw"]
@@ -1204,10 +1649,14 @@ class PlaidPlugin:
             currency = info["currency"]
             current_balance = _decimal(balances.get("current"))
             available_balance = _decimal(balances.get("available"))
-            balance = current_balance if current_balance is not None else (available_balance or Decimal(0))
+            balance = (
+                current_balance
+                if current_balance is not None
+                else (available_balance if available_balance is not None else Decimal(0))
+            )
 
             entry: dict[str, Any] = {
-                "external_id": acc_id[:255],
+                "external_id": acc_id,
                 "name": info["name"],
                 "type": acc_type,
                 "balance": _money_str(balance),
@@ -1227,18 +1676,24 @@ class PlaidPlugin:
             if acc_type == "credit_card":
                 limit = _decimal(balances.get("limit"))
                 if limit is not None and limit >= 0:
-                    entry["credit_limit"] = _money_str(limit)
+                    limit_str = _money_fit(limit)
+                    if limit_str is not None:
+                        entry["credit_limit"] = limit_str
                 # Only report available_credit when current balance is absent;
                 # Securo derives debt as `credit_limit - available_credit` when both are set.
                 if current_balance is None and available_balance is not None and available_balance >= 0:
-                    entry["available_credit"] = _money_str(available_balance)
+                    avail_str = _money_fit(available_balance)
+                    if avail_str is not None:
+                        entry["available_credit"] = avail_str
             elif acc_type == "loan":
                 entry["loan_kind"] = _map_loan_kind(raw.get("subtype"))
             elif acc_type == "investment":
                 if current_balance is not None:
                     auto_inv = auto_invested_by_account.get(acc_id)
                     if auto_inv is not None and auto_inv > 0:
-                        entry["auto_invested_balance"] = _money_str(auto_inv)
+                        auto_str = _money_fit(auto_inv)
+                        if auto_str is not None:
+                            entry["auto_invested_balance"] = auto_str
                     elif holdings_payload is None and current_balance > 0:
                         # Plaid investment account balances include securities when `current`
                         # is present (`available` is cash only, so never deduct when `current`
@@ -1246,7 +1701,9 @@ class PlaidPlugin:
                         # cross-currency holding, cap, or product unavailable), cap
                         # auto_invested_balance at `current` so Securo deducts retained live
                         # holdings without double-counting net worth or pushing cash negative.
-                        entry["auto_invested_balance"] = _money_str(current_balance)
+                        auto_str = _money_fit(current_balance)
+                        if auto_str is not None:
+                            entry["auto_invested_balance"] = auto_str
 
             liability = liabilities_by_account.get(acc_id)
             if liability is not None:
@@ -1261,6 +1718,12 @@ class PlaidPlugin:
                         for rid in dict.fromkeys([*removed_by_account.get(acc_id, []), *wildcard_removed])
                         if rid not in tx_ext_ids
                     ]
+                    total_emitted_removed += len(acc_removed)
+                    if total_emitted_removed > MAX_SYNC_REMOVED:
+                        raise RuntimeError(
+                            f"Plaid /transactions/sync exceeded {MAX_SYNC_REMOVED} removed "
+                            "transactions across accounts; keeping previous cursor"
+                        )
                     entry["incremental"] = True
                     entry["transactions"] = acc_txns
                     if acc_removed:

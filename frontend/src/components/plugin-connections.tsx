@@ -22,7 +22,7 @@ import { useWorkspace } from '@/contexts/workspace-context'
 import { plugins as pluginsApi } from '@/lib/api'
 import { localized } from '@/lib/localized-text'
 import { intervalLabel, relativeDate } from '@/lib/plugin-format'
-import { rememberPluginOAuthState } from '@/lib/plugin-oauth'
+import { clearPluginOAuthState, isSafeAuthorizeUrl, rememberPluginOAuthState } from '@/lib/plugin-oauth'
 import { cn } from '@/lib/utils'
 import type { InstalledPlugin, PluginConnection, PluginField, PluginFileValue, PluginIntegration } from '@/types'
 
@@ -100,11 +100,16 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
   const authorizeMutation = useMutation({
     mutationFn: pluginsApi.authorize,
     onSuccess: ({ authorize_url, oauth_state }) => {
+      if (!isSafeAuthorizeUrl(authorize_url)) {
+        clearPluginOAuthState()
+        toast.error(t('plugins.oauth.failed'))
+        return
+      }
       if (oauth_state && !rememberPluginOAuthState(oauth_state)) {
         toast.error(t('plugins.oauth.storageFailed'))
         return
       }
-      if (!oauth_state) rememberPluginOAuthState(null)
+      if (!oauth_state) clearPluginOAuthState()
       window.location.assign(authorize_url)
     },
     onError: (err) => toast.error(errorMessage(err, t('common.error'))),
@@ -316,18 +321,29 @@ export function PluginConnectionDialog({
       }
       const updated = await pluginsApi.updateValues(connection.id, { name, values })
       if (integration?.auth !== 'oauth') return { connection: updated, authorize_url: null }
-      const { authorize_url, oauth_state } = await pluginsApi.authorize(connection.id)
-      return { connection: updated, authorize_url, oauth_state }
+      try {
+        const { authorize_url, oauth_state } = await pluginsApi.authorize(connection.id)
+        return { connection: updated, authorize_url, oauth_state }
+      } catch (err) {
+        onDone(updated)
+        throw err
+      }
     },
     onSuccess: ({ connection: saved, authorize_url, oauth_state }) => {
       onDone(saved)
       if (authorize_url) {
+        if (!isSafeAuthorizeUrl(authorize_url)) {
+          clearPluginOAuthState()
+          toast.error(t('plugins.oauth.failed'))
+          onClose()
+          return
+        }
         if (oauth_state && !rememberPluginOAuthState(oauth_state)) {
           toast.error(t('plugins.oauth.storageFailed'))
           onClose()
           return
         }
-        if (!oauth_state) rememberPluginOAuthState(null)
+        if (!oauth_state) clearPluginOAuthState()
         window.location.assign(authorize_url)
         return
       }

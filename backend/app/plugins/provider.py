@@ -87,7 +87,7 @@ class PluginPayloadProvider(BankProvider):
             return None
         return TransactionData(
             external_id="", description="", amount=amount, date=date.min, type=str(sent.get("type") or ""),
-            payee=sent.get("payee"), notes=sent.get("notes"),
+            payee=None if payee_source == "none" else sent.get("payee"), notes=sent.get("notes"),
         )
 
     async def get_oauth_url(self, redirect_uri: str, state: str, flow_params: Optional[dict] = None) -> str:
@@ -122,6 +122,13 @@ class PluginPayloadProvider(BankProvider):
         if payee_source == "none":
             for transaction in transactions:
                 transaction.payee = None
+                if isinstance(transaction.raw_data, dict):
+                    sent = transaction.raw_data.get(SYNCED_TEXT)
+                    if isinstance(sent, dict):
+                        transaction.raw_data = {
+                            **transaction.raw_data,
+                            SYNCED_TEXT: {**sent, "payee": None},
+                        }
         return transactions
 
     async def get_bills(self, credentials: dict, account_external_id: str) -> list[BillData]:

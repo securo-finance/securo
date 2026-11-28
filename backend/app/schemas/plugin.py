@@ -312,14 +312,30 @@ class PluginOAuthCallback(BaseModel):
     state: str = Field(min_length=1, max_length=256)
     params: dict[str, str] = Field(default_factory=dict)
 
+    @field_validator("code")
+    @classmethod
+    def _clean_code(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("invalid authorization code")
+        return value
+
+    @field_validator("state")
+    @classmethod
+    def _clean_state(cls, value: str) -> str:
+        if not value.strip() or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+            raise ValueError("invalid OAuth state")
+        return value
+
     @field_validator("params")
     @classmethod
     def _bounded_params(cls, value: dict[str, str]) -> dict[str, str]:
         if len(value) > 32:
             raise ValueError("too many callback parameters")
         for key, item in value.items():
-            if len(key) > 128 or len(item) > 4096:
-                raise ValueError("callback parameter too long")
+            if not key or len(key) > 128 or len(item) > 4096:
+                raise ValueError("callback parameter invalid or too long")
+            if "\x00" in key or "\x00" in item:
+                raise ValueError("callback parameter contains invalid characters")
         return value
 
 

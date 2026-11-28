@@ -180,6 +180,8 @@ async def _connection_guarded(call):
         return await call
     except connections.ConnectionNotFound:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    except connections.ConnectionBusy as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except (connections.PluginConnectionError, AccessTokenError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
     except runner.PluginCallFailed as exc:

@@ -342,6 +342,97 @@ def test_incremental_sync_replacement_removals_and_loan_terms_parse_cleanly():
             lambda d: d["accounts"][0].update(loan_term_months=601),
             "loan_term_months",
         ),
+        (
+            lambda d: d["accounts"][0]["transactions"][0].update(external_id="   "),
+            "blank",
+        ),
+        (
+            lambda d: d["accounts"][0]["transactions"][0].update(replaces_external_id="   "),
+            "blank",
+        ),
+        (
+            lambda d: d["accounts"][0].update(removed_transaction_ids=["   "]),
+            "blank",
+        ),
+        (
+            lambda d: d["accounts"][0].update(incremental=True, transactions=None),
+            "incremental requires transactions to be a list",
+        ),
+        (
+            lambda d: d["accounts"][0]["transactions"].extend([
+                {
+                    "external_id": "p1",
+                    "replaces_external_id": "hold-dup",
+                    "description": "Charge 1",
+                    "amount": "10.00",
+                    "date": "2026-11-16",
+                    "type": "debit",
+                    "status": "posted",
+                },
+                {
+                    "external_id": "p2",
+                    "replaces_external_id": "hold-dup",
+                    "description": "Charge 2",
+                    "amount": "12.00",
+                    "date": "2026-11-16",
+                    "type": "debit",
+                    "status": "posted",
+                },
+            ]),
+            "replaces_external_id must be unique",
+        ),
+        (
+            lambda d: d["accounts"][0]["transactions"].append({
+                "external_id": "p-bad",
+                "replaces_external_id": "t1",
+                "description": "Refers to posted tx",
+                "amount": "12.34",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            }),
+            "cannot reference a posted transaction",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_original_amount="0.001"),
+            "0.01",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_interest_rate="-0.01"),
+            "loan_interest_rate",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_interest_rate="NaN"),
+            "loan_interest_rate",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_interest_rate="Infinity"),
+            "loan_interest_rate",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_interest_rate="5.1234567"),
+            "loan_interest_rate",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_interest_rate=True),
+            "booleans",
+        ),
+        (
+            lambda d: d["accounts"][0].update(loan_term_months=True),
+            "boolean",
+        ),
+        (
+            lambda d: d["accounts"][0].update(payment_due_day=True),
+            "boolean",
+        ),
+        (
+            lambda d: d["accounts"][0].update(minimum_payment=True),
+            "booleans",
+        ),
+        (
+            lambda d: d.update(contract=True),
+            "boolean",
+        ),
     ],
     ids=[
         "replace-on-pending",
@@ -354,11 +445,51 @@ def test_incremental_sync_replacement_removals_and_loan_terms_parse_cleanly():
         "float-loan-rate",
         "loan-rate-over-100",
         "loan-term-over-600",
+        "blank-external-id",
+        "blank-replaces-external-id",
+        "blank-removed-id",
+        "incremental-without-transactions",
+        "duplicate-replaces-external-id",
+        "replace-references-posted-in-batch",
+        "subcent-loan-original-amount",
+        "negative-loan-rate",
+        "nan-loan-rate",
+        "inf-loan-rate",
+        "excess-precision-loan-rate",
+        "bool-loan-rate",
+        "bool-loan-term",
+        "bool-payment-due-day",
+        "bool-minimum-payment",
+        "bool-contract",
     ],
 )
 def test_invalid_incremental_and_loan_fields_are_refused(change, message):
     with pytest.raises(PayloadError, match=message):
         parse_payload(_payload(change), ALL)
+
+
+def test_blank_masked_numbers_normalize_to_none_and_zero_loan_rate_is_valid():
+    payload = parse_payload(
+        _payload(
+            lambda d: (
+                d["accounts"][0].update(
+                    masked_number="   ",
+                    loan_interest_rate="0",
+                    removed_transaction_ids=["pending-old"],
+                ),
+                d["accounts"][0]["transactions"][0].update(
+                    card_masked_number="  ",
+                    replaces_external_id="pending-old",
+                ),
+            )
+        ),
+        ALL,
+    )
+    assert payload is not None and payload.accounts and payload.accounts[0].transactions
+    assert payload.accounts[0].masked_number is None
+    assert payload.accounts[0].loan_interest_rate == Decimal("0")
+    assert payload.accounts[0].transactions[0].card_masked_number is None
+    assert payload.accounts[0].transactions[0].replaces_external_id == "pending-old"
 
 
 def test_removed_transaction_ids_require_transactions_in_provides_and_respect_cap(monkeypatch):

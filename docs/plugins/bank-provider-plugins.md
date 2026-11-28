@@ -198,14 +198,16 @@ unknown fields are refused. The rules that catch people out:
 - **Cursor-based incremental feeds** ([ADR 0058](../adr/0058-plugin-hosted-signin-and-incremental-sync.md)):
   set `incremental: true` on an account whose `transactions` list is a delta
   from a cursor (such as Plaid `/transactions/sync`) rather than a full
-  date-window snapshot. Securo advances `last_sync_at` normally while skipping
-  window-based hold expiry and phantom-duplicate cleanup. Send explicit
-  deletions in `removed_transaction_ids` (unique, disjoint from `transactions`;
-  include `"transactions": []` on removal-only deltas, since omitting
-  `transactions` alongside `removed_transaction_ids` is refused; Securo deletes
-  only untouched synced rows) and link a newly posted entry to
-  the pending entry it settles via `replaces_external_id` so the pending row
-  upgrades in place even when the settled amount or date changed.
+  date-window snapshot (`incremental: true` requires `transactions` to be a
+  list, e.g. `[]` on empty or removal-only deltas). Securo advances
+  `last_sync_at` normally while skipping window-based hold expiry and
+  phantom-duplicate cleanup. Send explicit deletions in
+  `removed_transaction_ids` (unique, disjoint from `transactions`; Securo
+  deletes only untouched synced rows) and link a newly posted entry to the
+  pending entry it settles via `replaces_external_id` (posted rows only,
+  unique per account, never self-referential or targeting a posted row in the
+  same batch) so the pending row upgrades in place even when the settled
+  amount or date changed.
 - **Loan contract terms**: `loan` accounts may optionally include `loan_kind`,
   `loan_original_amount`, `loan_interest_rate`, `loan_rate_period`,
   `loan_term_months`, `loan_first_payment_date`, `loan_amortization`,

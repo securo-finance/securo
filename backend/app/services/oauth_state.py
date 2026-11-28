@@ -33,31 +33,29 @@ async def store_state(payload: dict[str, Any]) -> str:
     return state
 
 
-async def peek_state(state: str) -> Optional[dict[str, Any]]:
-    """Read OAuth state without consuming it (e.g., before acquiring a lock)."""
-    if not state:
-        return None
-    redis = await get_redis()
-    key = f"{STATE_KEY_PREFIX}{state}"
-    raw = await redis.get(key)
+def _decode_state(raw: Any) -> Optional[dict[str, Any]]:
     if raw is None:
         return None
     try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
         return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+async def peek_state(state: str) -> Optional[dict[str, Any]]:
+    """Read OAuth state without consuming it (e.g., before acquiring a lock)."""
+    if not isinstance(state, str) or not state:
+        return None
+    redis = await get_redis()
+    key = f"{STATE_KEY_PREFIX}{state}"
+    return _decode_state(await redis.get(key))
 
 
 async def consume_state(state: str) -> Optional[dict[str, Any]]:
     """One-shot retrieval — deletes the key in the same round trip."""
-    if not state:
+    if not isinstance(state, str) or not state:
         return None
     redis = await get_redis()
     key = f"{STATE_KEY_PREFIX}{state}"
-    raw = await redis.getdel(key)
-    if raw is None:
-        return None
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return None
+    return _decode_state(await redis.getdel(key))

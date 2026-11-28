@@ -65,11 +65,26 @@ LoanAmortization = Literal["price", "sac"]
 #: The asset types a holding may name; they pick its icon on the Assets page.
 HoldingType = Literal["stock", "etf", "fund", "crypto", "investment"]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
-ExternalId = Annotated[str, Field(min_length=1, max_length=255)]
+def _non_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("must not be blank")
+    return value
+
+
+def _no_bool(value: Any) -> Any:
+    if isinstance(value, bool):
+        raise ValueError("must be an integer, not a boolean")
+    return value
+
+
+ExternalId = Annotated[str, Field(min_length=1, max_length=255), AfterValidator(_non_blank)]
+ContractInt = Annotated[int, BeforeValidator(_no_bool)]
 
 
 def _no_float(value: Any) -> Any:
     # Floats lose cents on the way; amounts travel as strings (or integers).
+    if isinstance(value, bool):
+        raise ValueError("send amounts as strings, not booleans")
     if isinstance(value, float):
         raise ValueError("send amounts as strings, not floats")
     return value
@@ -99,8 +114,14 @@ Money = Annotated[
     Field(allow_inf_nan=False, max_digits=13 + 8, decimal_places=8),
     _fits(13, 2),
 ]
+def _positive_cents(value: Decimal) -> Decimal:
+    if column_amount(value) <= 0:
+        raise ValueError("must be at least 0.01 after rounding")
+    return value
+
+
 PositiveMoney = Annotated[Money, Field(ge=0)]
-PositiveStrictMoney = Annotated[Money, Field(gt=0)]
+PositiveStrictMoney = Annotated[Money, Field(gt=0), AfterValidator(_positive_cents)]
 #: Loan interest rate percentage: Numeric(9, 6), 0..100.
 LoanRate = Annotated[
     Decimal,
@@ -174,12 +195,14 @@ class Transaction(_Model):
     notes: str | None = Field(default=None, max_length=1000)
     """Text the list doesn't show but search and rules read: the bank's full purpose, a reference, an order number."""
     raw_data: dict[str, Any] | None = None
-    installment_number: int | None = Field(default=None, ge=1)
-    total_installments: int | None = Field(default=None, ge=1)
+    installment_number: ContractInt | None = Field(default=None, ge=1)
+    total_installments: ContractInt | None = Field(default=None, ge=1)
     installment_total_amount: PositiveMoney | None = None
     installment_purchase_date: _date | None = None
     bill_external_id: ExternalId | None = None
-    card_masked_number: str | None = Field(default=None, max_length=4)
+    card_masked_number: Annotated[str | None, BeforeValidator(_blank_is_none)] = Field(
+        default=None, max_length=4
+    )
     """The last four characters of the card used for this charge, never the PAN."""
     replaces_external_id: ExternalId | None = None
     """The `external_id` of an earlier pending transaction that this posted transaction settles (ADR 0058)."""
@@ -247,12 +270,14 @@ class Account(_Model):
     balance: Money
     currency: Currency
     credit_limit: PositiveMoney | None = None
-    statement_close_day: int | None = Field(default=None, ge=1, le=31)
-    payment_due_day: int | None = Field(default=None, ge=1, le=31)
+    statement_close_day: ContractInt | None = Field(default=None, ge=1, le=31)
+    payment_due_day: ContractInt | None = Field(default=None, ge=1, le=31)
     minimum_payment: PositiveMoney | None = None
     card_brand: str | None = Field(default=None, max_length=50)
     card_level: str | None = Field(default=None, max_length=50)
-    masked_number: str | None = Field(default=None, max_length=4)
+    masked_number: Annotated[str | None, BeforeValidator(_blank_is_none)] = Field(
+        default=None, max_length=4
+    )
     """The last four characters only, never the full number."""
     shared_balance_group: str | None = Field(default=None, max_length=100)
     stable_external_id: ExternalId | None = None
@@ -271,7 +296,7 @@ class Account(_Model):
     loan_original_amount: PositiveStrictMoney | None = None
     loan_interest_rate: LoanRate | None = None
     loan_rate_period: LoanRatePeriod | None = None
-    loan_term_months: int | None = Field(default=None, ge=1, le=600)
+    loan_term_months: ContractInt | None = Field(default=None, ge=1, le=600)
     loan_first_payment_date: _date | None = None
     loan_amortization: LoanAmortization | None = None
     incremental: bool = False
@@ -286,6 +311,21 @@ class Account(_Model):
         _check_unique("transactions", self.transactions)
         _check_unique("bills", self.bills)
         _check_unique("reserved_balances", self.reserved_balances, ("external_id", "currency"))
+        if self.incremental and self.transactions is None:
+            raise ValueError("incremental requires transactions to be a list")
+        if self.transactions:
+            replacements = [
+                t.replaces_external_id
+                for t in self.transactions
+                if t.replaces_external_id is not None
+            ]
+            if len(replacements) != len(set(replacements)):
+                raise ValueError("transactions: replaces_external_id must be unique")
+            posted_ids = {t.external_id for t in self.transactions if t.status == "posted"}
+            if posted_ids & set(replacements):
+                raise ValueError(
+                    "transactions: replaces_external_id cannot reference a posted transaction"
+                )
         if self.removed_transaction_ids is not None:
             if self.transactions is None:
                 raise ValueError("removed_transaction_ids requires transactions to be a list")
@@ -362,7 +402,7 @@ class Holding(_Model):
 
 
 class Payload(_Model):
-    contract: int
+    contract: ContractInt
     accounts: list[Account] | None = None
     holdings: list[Holding] | None = None
 

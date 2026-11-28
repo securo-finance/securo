@@ -80,3 +80,13 @@ async def test_peek_reads_without_consuming(fake_redis):
     consumed = await oauth_state.consume_state(state)
     assert consumed == first_peek
     assert await oauth_state.peek_state(state) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", ["{not-json", "null", "[]", "123", '"plain-string"'])
+async def test_corrupt_or_non_dict_payloads_return_none(fake_redis, raw):
+    key = f"{oauth_state.STATE_KEY_PREFIX}bad-state"
+    fake_redis.store[key] = raw
+    assert await oauth_state.peek_state("bad-state") is None
+    assert await oauth_state.consume_state("bad-state") is None
+    assert key not in fake_redis.store

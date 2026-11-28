@@ -35,7 +35,7 @@
         "name": "Plaid",
         "description": {
           "en": "Connect an institution through Plaid Hosted Link. Use your Plaid client_id and secret (Sandbox or Production). For loan-only servicers (e.g. Nelnet) set Products to liabilities; for brokerages (e.g. M1 Finance) set Products to investments.",
-          "pt-BR": "Conecte uma instituição via Plaid Hosted Link. Informe seu client_id e secret do Plaid (Sandbox ou Produção)."
+          "pt-BR": "Conecte uma instituição via Plaid Hosted Link. Informe seu client_id e secret do Plaid (Sandbox ou Produção). Para financiamentos exclusivos (ex.: Nelnet) defina Produtos como liabilities; para corretoras (ex.: M1 Finance) defina Produtos como investments."
         },
         "auth": "oauth",
         "fields": [

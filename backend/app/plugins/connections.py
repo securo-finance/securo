@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import logging
 import secrets as secrets_module
 import uuid
@@ -49,6 +50,8 @@ logger = logging.getLogger(__name__)
 
 #: Keys of `secrets` that belong to Securo, not to the plugin.
 _API_TOKEN = "__securo_api_token"
+_OAUTH_STATE_HASH = "__securo_oauth_state_hash"
+_MAX_AUTHORIZE_URL_LENGTH = 4096
 #: Longest wait after repeated failures before the next scheduled sync.
 _MAX_BACKOFF = timedelta(hours=24)
 STATUSES = ("pending", "active", "error", "needs_auth")
@@ -61,6 +64,10 @@ _BANK_GONE = "its bank connection is gone; remove it and connect again"
 
 class PluginConnectionError(Exception):
     """The request can't be carried out; the message is safe to show."""
+
+
+class ConnectionBusy(PluginConnectionError):
+    """The connection's per-connection lock is held right now; callers may retry shortly."""
 
 
 class ConnectionNotFound(Exception):
@@ -204,6 +211,7 @@ async def create_with_oauth(
     await _follow_routines(session, connection, integration)
     await session.commit()
     await session.refresh(connection)
+    connection_id = connection.id
     link: str | None = None
     state: str | None = None
     if integration.auth == "oauth":
@@ -211,7 +219,10 @@ async def create_with_oauth(
             link, state = await start_oauth(session, connection, user_id=user_id, record=record)
         except Exception:
             # Without a sign-in link the connection can't be finished: don't leave it (or its token) behind.
-            await delete(session, connection)
+            await session.rollback()
+            stale = await session.get(PluginConnection, connection_id)
+            if stale is not None:
+                await delete(session, stale)
             raise
     return connection, link, state
 
@@ -286,7 +297,7 @@ async def update_values(
     """
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
-        raise PluginConnectionError("this connection is syncing right now; try again in a moment")
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
     try:
         await session.refresh(connection)
         return await _update_values(session, connection, name=name, values=values)
@@ -494,6 +505,41 @@ async def _reinstall(record: WorkspacePlugin) -> bool:
         return False
 
 
+def _state_hash(state: str) -> str:
+    return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+
+async def _discard_oauth_state(state: str) -> None:
+    try:
+        await oauth_state.consume_state(state)
+    except Exception:  # noqa: BLE001 - best-effort cleanup must not mask the primary error
+        logger.debug("Couldn't discard OAuth state", exc_info=True)
+
+
+def _validate_authorize_url(url: Any) -> str:
+    """Require an unambiguous, browser-safe https:// sign-in URL."""
+    if not isinstance(url, str) or not url or len(url) > _MAX_AUTHORIZE_URL_LENGTH:
+        raise PluginConnectionError("the plugin didn't return an https sign-in link")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+        raise PluginConnectionError("the plugin didn't return an https sign-in link")
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        raise PluginConnectionError("the plugin didn't return an https sign-in link") from None
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or not hostname
+        or "\\" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise PluginConnectionError("the plugin didn't return an https sign-in link")
+    return url
+
+
 async def _new_oauth_state(connection: PluginConnection, user_id: uuid.UUID) -> str:
     return await oauth_state.store_state(
         {
@@ -520,14 +566,32 @@ async def authorize_url(
     on the connection so ``oauth_exchange`` can read them when the browser
     returns. Holds ``plugin-sync:{connection.id}`` and refreshes the connection
     first so saving handshake state cannot overwrite a token rotated by a
-    concurrent sync.
+    concurrent sync. Also binds the active state token digest to the connection
+    so an earlier sign-in callback cannot exchange against newer handshake state.
     """
+    if record is None:
+        record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
+    elif record.manifest:
+        manifest = parse_manifest(record.manifest)
+    else:
+        raise PluginConnectionError(f"{connection.plugin_id} isn't installed in this workspace")
+    if _integration(manifest, connection.integration).auth != "oauth":
+        raise PluginConnectionError("this connection doesn't use sign-in")
+
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
-        raise PluginConnectionError("this connection is syncing right now; try again in a moment")
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+    owned_token: str | None = None
     try:
-        await session.refresh(connection)
-        token = state or await _new_oauth_state(connection, user_id)
+        refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+        if refreshed is None or refreshed.workspace_id != connection.workspace_id:
+            raise ConnectionNotFound
+        connection = refreshed
+        if state is None:
+            owned_token = await _new_oauth_state(connection, user_id)
+            token = owned_token
+        else:
+            token = state
         result, secrets = await _call(
             session,
             connection,
@@ -539,16 +603,19 @@ async def authorize_url(
             },
             record,
         )
-        url = result.get("url") if isinstance(result, dict) else result
-        if not isinstance(url, str) or urlsplit(url).scheme != "https":
-            raise PluginConnectionError("the plugin didn't return an https sign-in link")
+        url = _validate_authorize_url(result.get("url") if isinstance(result, dict) else result)
+        bound_secrets = {**secrets, _OAUTH_STATE_HASH: _state_hash(token)}
+        connection.secrets = vault.seal(bound_secrets)
         if isinstance(result, dict) and (
             isinstance(result.get("secrets"), dict) or isinstance(result.get("state"), dict)
         ):
-            _keep(connection, result, secrets)
-            await session.commit()
+            _keep(connection, result, bound_secrets)
+        await session.commit()
+        owned_token = None
         return url
     finally:
+        if owned_token is not None:
+            await _discard_oauth_state(owned_token)
         await _release(lock)
 
 
@@ -561,19 +628,31 @@ async def start_oauth(
 ) -> tuple[str, str]:
     """Start a sign-in flow and return ``(authorize_url, state)``."""
     token = await _new_oauth_state(connection, user_id)
-    url = await authorize_url(session, connection, user_id=user_id, record=record, state=token)
+    try:
+        url = await authorize_url(session, connection, user_id=user_id, record=record, state=token)
+    except Exception:
+        await _discard_oauth_state(token)
+        raise
     return url, token
 
 
-def _valid_oauth_state(
+def _oauth_state_connection_id(
     payload: dict[str, Any] | None, *, user_id: uuid.UUID, workspace_id: uuid.UUID
-) -> bool:
-    return bool(
-        payload
-        and payload.get("kind") == "plugin"
-        and payload.get("user_id") == str(user_id)
-        and payload.get("workspace_id") == str(workspace_id)
-    )
+) -> uuid.UUID | None:
+    if (
+        not isinstance(payload, dict)
+        or payload.get("kind") != "plugin"
+        or payload.get("user_id") != str(user_id)
+        or payload.get("workspace_id") != str(workspace_id)
+    ):
+        return None
+    raw_connection_id = payload.get("connection_id")
+    if not isinstance(raw_connection_id, str):
+        return None
+    try:
+        return uuid.UUID(raw_connection_id)
+    except ValueError:
+        return None
 
 
 async def finish_oauth(
@@ -586,18 +665,32 @@ async def finish_oauth(
     params: dict[str, str] | None = None,
 ) -> PluginConnection:
     payload = await oauth_state.peek_state(state)
-    if not _valid_oauth_state(payload, user_id=user_id, workspace_id=workspace_id):
+    connection_id = _oauth_state_connection_id(payload, user_id=user_id, workspace_id=workspace_id)
+    if connection_id is None:
         raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
-    assert payload is not None
-    connection = await get_connection(session, workspace_id, uuid.UUID(payload["connection_id"]))
+    connection = await get_connection(session, workspace_id, connection_id)
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
-        raise PluginConnectionError("this connection is syncing right now; try again in a moment")
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
     try:
-        consumed = await oauth_state.consume_state(state)
-        if not _valid_oauth_state(consumed, user_id=user_id, workspace_id=workspace_id):
+        refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+        if refreshed is None or refreshed.workspace_id != workspace_id:
+            raise ConnectionNotFound
+        connection = refreshed
+        try:
+            current_secrets = vault.unseal(connection.secrets)
+        except vault.SealBroken as exc:
+            raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
+        active_hash = current_secrets.get(_OAUTH_STATE_HASH)
+        if active_hash is not None and (
+            not isinstance(active_hash, str)
+            or not secrets_module.compare_digest(active_hash, _state_hash(state))
+        ):
+            await _discard_oauth_state(state)
             raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
-        await session.refresh(connection)
+        consumed = await oauth_state.consume_state(state)
+        if _oauth_state_connection_id(consumed, user_id=user_id, workspace_id=workspace_id) != connection.id:
+            raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
         result, secrets = await _call(
             session,
             connection,
@@ -609,8 +702,12 @@ async def finish_oauth(
                 "connection_state": dict(connection.state or {}),
             },
         )
+        if _OAUTH_STATE_HASH in secrets:
+            secrets = {**secrets, _OAUTH_STATE_HASH: ""}
+            connection.secrets = vault.seal(secrets)
         signed_in = _keep(connection, result, secrets)
         connection.status = "pending"
+        connection.failures = 0
         connection.last_error = None
         if signed_in:
             await _forget_bank_failure(session, connection)

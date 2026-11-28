@@ -5,12 +5,41 @@
  */
 const PLUGIN_OAUTH_STATE_KEY = 'securo:pluginOAuthState'
 
+function hasControlOrWhitespace(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+/**
+ * Defense-in-depth check before redirecting the browser to a sign-in URL
+ * returned by a plugin: require an unambiguous `https:` URL with a hostname
+ * and no embedded credentials or control/whitespace characters.
+ */
+export function isSafeAuthorizeUrl(url: string): boolean {
+  if (!url || hasControlOrWhitespace(url)) return false
+  try {
+    const parsed = new URL(url)
+    return (
+      parsed.protocol === 'https:' &&
+      Boolean(parsed.hostname) &&
+      parsed.username === '' &&
+      parsed.password === ''
+    )
+  } catch {
+    return false
+  }
+}
+
 export function rememberPluginOAuthState(state: string | null | undefined): boolean {
   try {
     if (state) sessionStorage.setItem(PLUGIN_OAUTH_STATE_KEY, state)
     else sessionStorage.removeItem(PLUGIN_OAUTH_STATE_KEY)
     return true
   } catch {
+    clearPluginOAuthState()
     return false
   }
 }

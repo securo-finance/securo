@@ -1849,3 +1849,860 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
     assert accts["acc-cad"].balance == Decimal("1400.00")
     assert accts["acc-avail"].balance == Decimal("250.00")
     assert await _rows(session, Asset, connection_id=bank.id) == []
+
+
+def test_plaid_http_requester_blocks_redirects_oversized_responses_bad_urls_and_redacts_secrets(
+    monkeypatch,
+):
+    """_default_requester must refuse non-Plaid/http URLs, disable HTTP 3xx
+    redirects so POST secrets are never forwarded, cap response size, reject
+    malformed JSON, and redact secrets/tokens from all raised errors."""
+    import email.message
+    import urllib.error
+    import urllib.request
+
+    mod = _module()
+
+    # 1. URL validation blocks plain HTTP, non-Plaid hosts, creds, non-443 ports, backslashes, DEL, malformed IPv6.
+    for bad_url in (
+        "http://sandbox.plaid.com/accounts/get",
+        "https://evil.example/accounts/get",
+        "https://sandbox.plaid.com.evil.example/accounts/get",
+        "https://evil.com\\.plaid.com/accounts/get",
+        "https://user:pass@sandbox.plaid.com/accounts/get",
+        "https://sandbox.plaid.com:8443/accounts/get",
+        "https://sandbox.plaid.com/accounts/get\r\nX-Inject: 1",
+        "https://sandbox.plaid.com/accounts/get\x7f",
+        "https://[::1/accounts/get",
+        "file:///etc/passwd",
+    ):
+        with pytest.raises(ValueError, match="Plaid API URL"):
+            mod._default_requester(bad_url, {"client_id": "cid-1", "secret": "sec-1"})
+
+    # 2. _NoRedirectHandler refuses 301/302/307/308 redirects cleanly instead of following.
+    handler = mod._NoRedirectHandler()
+    req = urllib.request.Request("https://sandbox.plaid.com/accounts/get", method="POST")
+    for code in (301, 302, 303, 307, 308):
+        assert (
+            handler.redirect_request(
+                req,
+                io.BytesIO(b""),
+                code,
+                "Redirect",
+                email.message.Message(),
+                "https://evil.example/steal",
+            )
+            is None
+        )
+
+    class _FakeOpener:
+        def __init__(self, behavior):
+            self._behavior = behavior
+
+        def open(self, request, timeout=None):
+            return self._behavior(request, timeout)
+
+    class _FakeResp:
+        def __init__(self, data: bytes):
+            self._buf = io.BytesIO(data)
+
+        def read(self, n: int = -1) -> bytes:
+            return self._buf.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # 3. 307 HTTPError raised by opener turns into a redirect RuntimeError.
+    def raise_307(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            307,
+            "Temporary Redirect",
+            email.message.Message(),
+            io.BytesIO(b""),
+        )
+
+    monkeypatch.setattr(mod, "_build_opener", lambda: _FakeOpener(raise_307))
+    with pytest.raises(RuntimeError, match="HTTP 307 redirect"):
+        mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
+
+    # 4. Oversized response body raises size-limit RuntimeError without full read.
+    monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 32)
+    monkeypatch.setattr(
+        mod, "_build_opener", lambda: _FakeOpener(lambda r, t: _FakeResp(b"{" + b"a" * 64 + b"}"))
+    )
+    with pytest.raises(RuntimeError, match="exceeded size limit"):
+        mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
+
+    # 5. Non-JSON and non-object JSON responses raise clean RuntimeErrors.
+    monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 1024)
+    monkeypatch.setattr(
+        mod, "_build_opener", lambda: _FakeOpener(lambda r, t: _FakeResp(b"<html>502</html>"))
+    )
+    with pytest.raises(RuntimeError, match="invalid JSON"):
+        mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
+
+    monkeypatch.setattr(
+        mod, "_build_opener", lambda: _FakeOpener(lambda r, t: _FakeResp(b"[1, 2, 3]"))
+    )
+    with pytest.raises(RuntimeError, match="non-object JSON"):
+        mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
+
+    # 6. Secret/token/client_id redaction in HTTPError and URLError messages.
+    leaked_payload = {
+        "client_id": "client-id-secret-42",
+        "secret": "plaid-super-secret-99",
+        "access_token": "access-sandbox-aaaaaaaa-1111",
+        "public_token": "public-sandbox-bbbbbbbb-2222",
+        "link_token": "link-sandbox-cccccccc-3333",
+    }
+
+    def raise_leaky_http(request, timeout):
+        err_json = json.dumps(
+            {
+                "error_type": "INVALID_INPUT",
+                "error_code": "INVALID_FIELD",
+                "error_message": (
+                    "Bad client-id-secret-42 secret plaid-super-secret-99 "
+                    "tok access-sandbox-aaaaaaaa-1111 public-sandbox-bbbbbbbb-2222 "
+                    "link-sandbox-cccccccc-3333"
+                ),
+            }
+        ).encode("utf-8")
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "Bad Request", email.message.Message(), io.BytesIO(err_json)
+        )
+
+    monkeypatch.setattr(mod, "_build_opener", lambda: _FakeOpener(raise_leaky_http))
+    with pytest.raises(mod.PlaidAPIError) as exc_info:
+        mod._default_requester("https://sandbox.plaid.com/accounts/get", leaked_payload)
+    err_text = str(exc_info.value)
+    for sensitive_val in leaked_payload.values():
+        assert sensitive_val not in err_text
+    assert "[REDACTED]" in err_text
+
+    def raise_leaky_url(request, timeout):
+        raise urllib.error.URLError("proxy refused plaid-super-secret-99 and access-production-zzzz")
+
+    monkeypatch.setattr(mod, "_build_opener", lambda: _FakeOpener(raise_leaky_url))
+    with pytest.raises(RuntimeError) as url_exc:
+        mod._default_requester("https://sandbox.plaid.com/accounts/get", leaked_payload)
+    assert "plaid-super-secret-99" not in str(url_exc.value)
+    assert "access-production-zzzz" not in str(url_exc.value)
+
+
+def test_plaid_hosted_link_url_validation_update_fallback_timestamps_and_cursor_reset():
+    """Verify Hosted Link security & spec edge cases:
+    - hosted_link_url restricted to https://*.plaid.com without creds/whitespace
+    - invalid products / country_codes rejected before calling Plaid
+    - Update Mode fallback on ITEM_NOT_FOUND/INVALID_ACCESS_TOKEN starts fresh create mode
+      and refuses empty Update Mode completion
+    - sub-second ISO-8601 finished_at sorting ('.5Z' > 'Z')
+    - untrusted query-string public_token cannot bypass an incomplete Hosted Link session
+    - replacing an Item clears stale transactions_cursor; expired link tokens fail cleanly
+    """
+    mod = _module()
+
+    def _ctx(secrets: dict[str, Any], config: dict[str, Any] | None = None):
+        return type(
+            "Context",
+            (),
+            {
+                "secrets": MappingProxyType(secrets),
+                "config": MappingProxyType(
+                    {"client_id": "client-id-1234", "environment": "sandbox", **(config or {})}
+                ),
+                "securo": MappingProxyType({"connection_id": "conn-1"}),
+            },
+        )()
+
+    # 1. hosted_link_url validation: accept secure.plaid.com & hosted.plaid.com, reject others.
+    assert mod._is_valid_hosted_link_url("https://secure.plaid.com/hl/abc123")
+    assert mod._is_valid_hosted_link_url("https://hosted.plaid.com/link/tok")
+    for bad_hosted in (
+        "http://secure.plaid.com/hl/abc",
+        "https://evil.example/hl/abc",
+        "https://plaid.com.evil.example/hl/abc",
+        "https://evil.com\\.plaid.com/link",
+        "https://[::1/link",
+        "https://user:pw@secure.plaid.com/hl/abc",
+        "https://secure.plaid.com:8443/hl/abc",
+        "https://secure.plaid.com/hl/abc\nfoo",
+        "https://secure.plaid.com/hl/abc\x7ffoo",
+        "javascript:alert(1)",
+        "",
+        None,
+    ):
+        assert not mod._is_valid_hosted_link_url(bad_hosted)
+
+    with pytest.raises(RuntimeError, match="valid Hosted Link URL"):
+        mod.PlaidPlugin(
+            requester=lambda u, p: {"hosted_link_url": "https://evil.example/phish", "link_token": "link-sandbox-1"}
+        ).oauth_url({"redirect_uri": "https://securo.example/plugins/oauth/callback"}, _ctx({"secret": "sec-1234"}))
+
+    # 2. Unsupported product names and invalid country codes rejected before API call.
+    with pytest.raises(ValueError, match="Unsupported Plaid product"):
+        mod.PlaidPlugin(requester=lambda u, p: {}).oauth_url(
+            {}, _ctx({"secret": "sec-1234"}, {"products": "transactons"})
+        )
+    with pytest.raises(ValueError, match="2-letter ISO"):
+        mod.PlaidPlugin(requester=lambda u, p: {}).oauth_url(
+            {}, _ctx({"secret": "sec-1234"}, {"country_codes": "USA"})
+        )
+
+    # 3. Update Mode fallback on ITEM_NOT_FOUND -> retries in create mode & marks pending_link_mode="create".
+    create_calls: list[dict[str, Any]] = []
+
+    def fallback_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        create_calls.append(payload)
+        if "access_token" in payload:
+            raise mod.PlaidAPIError(
+                "ITEM_NOT_FOUND: item gone",
+                status_code=400,
+                error_type="ITEM_ERROR",
+                error_code="ITEM_NOT_FOUND",
+            )
+        return {
+            "link_token": "link-sandbox-fresh",
+            "hosted_link_url": "https://secure.plaid.com/hl/fresh",
+        }
+
+    url_res = mod.PlaidPlugin(requester=fallback_req).oauth_url(
+        {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+        _ctx({"secret": "sec-1234", "access_token": "access-sandbox-dead"}),
+    )
+    assert len(create_calls) == 2
+    assert "access_token" in create_calls[0]
+    assert "access_token" not in create_calls[1] and create_calls[1]["products"] == ["transactions"]
+    assert url_res["url"] == "https://secure.plaid.com/hl/fresh"
+    assert url_res["secrets"] == {"pending_link_token": "link-sandbox-fresh", "pending_link_mode": "create"}
+
+    # With pending_link_mode="create", an empty item_add_results must NOT pass as Update Mode!
+    with pytest.raises(RuntimeError, match="did not return a public token"):
+        mod.PlaidPlugin(
+            requester=lambda u, p: {
+                "link_sessions": [{"finished_at": "2026-11-27T12:00:00Z", "results": {"item_add_results": []}}]
+            }
+        ).oauth_exchange(
+            {"params": {}},
+            _ctx(
+                {
+                    "secret": "sec-1234",
+                    "access_token": "access-sandbox-dead",
+                    "pending_link_token": "link-sandbox-fresh",
+                    "pending_link_mode": "create",
+                }
+            ),
+        )
+
+    # Completing fresh create mode replaces access_token, clears pending_link_mode, and drops stale cursor!
+    def fresh_exchange(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/link/token/get"):
+            return {
+                "link_sessions": [
+                    {
+                        "finished_at": "2026-11-27T12:00:00Z",
+                        "results": {
+                            "item_add_results": [
+                                {
+                                    "public_token": "public-sandbox-new-item",
+                                    "institution": {"institution_id": "ins_new", "name": "New Bank"},
+                                }
+                            ]
+                        },
+                    }
+                ]
+            }
+        return {"access_token": "access-sandbox-new-item", "item_id": "item-new"}
+
+    exchanged = mod.PlaidPlugin(requester=fresh_exchange).oauth_exchange(
+        {
+            "params": {},
+            "connection_state": {
+                "transactions_cursor": "old-item-cursor",
+                "institution_id": "ins_old",
+                "institution_name": "Old Bank",
+            },
+        },
+        _ctx(
+            {
+                "secret": "sec-1234",
+                "access_token": "access-sandbox-dead",
+                "item_id": "item-old",
+                "pending_link_token": "link-sandbox-fresh",
+                "pending_link_mode": "create",
+            }
+        ),
+    )
+    assert exchanged["secrets"] == {
+        "access_token": "access-sandbox-new-item",
+        "item_id": "item-new",
+        "pending_link_token": None,
+        "pending_link_mode": None,
+    }
+    assert "transactions_cursor" not in exchanged["state"]
+    assert exchanged["state"]["institution_name"] == "New Bank"
+
+    # 4. Fractional second ISO-8601 finished_at sorting: '.5Z' is AFTER 'Z' (ASCII '.' < 'Z' trap!).
+    def fractional_sessions(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "link_sessions": [
+                {
+                    "link_session_id": "ls-later-frac-exit",
+                    "finished_at": "2026-11-27T12:00:00.5000001Z",
+                    "exit": {"error": None, "metadata": {}},
+                },
+                {
+                    "link_session_id": "ls-earlier-whole-ok",
+                    "finished_at": "2026-11-27T12:00:00Z",
+                    "results": {
+                        "item_add_results": [
+                            {"public_token": "public-sandbox-old", "institution": {"name": "Old"}}
+                        ]
+                    },
+                },
+            ]
+        }
+
+    with pytest.raises(RuntimeError, match="closed before finishing"):
+        mod.PlaidPlugin(requester=fractional_sessions).oauth_exchange(
+            {"params": {}},
+            _ctx({"secret": "sec-1234", "pending_link_token": "link-sandbox-frac"}),
+        )
+
+    # 5. Spoofed query-string public_token cannot bypass empty link_sessions when pending_link_token is set.
+    with pytest.raises(RuntimeError, match="has not completed yet"):
+        mod.PlaidPlugin(requester=lambda u, p: {"link_sessions": []}).oauth_exchange(
+            {"code": "public-sandbox-spoofed", "params": {"public_token": "public-sandbox-spoofed"}},
+            _ctx({"secret": "sec-1234", "pending_link_token": "link-sandbox-active"}),
+        )
+
+    # 6. INVALID_LINK_TOKEN maps to clean expiration message without leaking link_token.
+    def expired_link(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        raise mod.PlaidAPIError(
+            "INVALID_LINK_TOKEN: token link-sandbox-secret-tok expired",
+            status_code=400,
+            error_type="INVALID_INPUT",
+            error_code="INVALID_LINK_TOKEN",
+        )
+
+    with pytest.raises(RuntimeError, match="session expired") as exp_err:
+        mod.PlaidPlugin(requester=expired_link).oauth_exchange(
+            {"params": {}},
+            _ctx({"secret": "sec-1234", "pending_link_token": "link-sandbox-secret-tok"}),
+        )
+    assert "link-sandbox-secret-tok" not in str(exp_err.value)
+
+
+def test_plaid_transactions_sync_edge_cases_caps_replacements_and_contract_compliance(monkeypatch):
+    """Verify /transactions/sync reliability & contract compliance across:
+    - repeated mutation exhaustion preserves saved cursor
+    - MAX_SYNC_PAGES and MAX_SYNC_TRANSACTIONS/MAX_SYNC_REMOVED refuse to advance cursor when truncated
+    - modified updating existing txns does not falsely trip MAX_SYNC_TRANSACTIONS
+    - duplicate/cross-page added/modified/removed + wildcard '*' removal + >255 char IDs
+    - pending_transaction_id self-ref (incl. post-truncation), duplicate replaces, posted target
+    - negative/zero/NaN/Infinity/string/huge amounts, authorized_date fallback, long text truncation
+    """
+    from app.plugins.contract import parse_payload
+
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+            "config": MappingProxyType({"client_id": "client-1234", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    checking_accounts = {
+        "item": {},
+        "accounts": [
+            {
+                "account_id": "acc-1",
+                "name": "   ",
+                "official_name": "Official Checking",
+                "type": "depository",
+                "subtype": "checking",
+                "balances": {"current": 0, "iso_currency_code": "USD"},
+            }
+        ],
+    }
+
+    # 1. Repeated TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION exhausts retries cleanly without advancing cursor.
+    mutation_attempts = 0
+
+    def always_mutating(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal mutation_attempts
+        if url.endswith("/accounts/get"):
+            return checking_accounts
+        if payload.get("cursor") == "cur-saved":
+            return {"added": [], "modified": [], "removed": [], "next_cursor": "cur-page-1", "has_more": True}
+        mutation_attempts += 1
+        raise mod.PlaidAPIError(
+            "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+            status_code=400,
+            error_type="TRANSACTIONS_ERROR",
+            error_code="TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+        )
+
+    saved_state = {"transactions_cursor": "cur-saved"}
+    with pytest.raises(RuntimeError, match="changed repeatedly during pagination"):
+        mod.PlaidPlugin(requester=always_mutating).sync({"state": saved_state}, ctx)
+    assert mutation_attempts == mod.MAX_MUTATION_RETRIES
+    assert saved_state["transactions_cursor"] == "cur-saved"
+
+    # 2. MAX_SYNC_PAGES cap with has_more=True raises and NEVER advances cursor!
+    monkeypatch.setattr(mod, "MAX_SYNC_PAGES", 2)
+    page_num = 0
+
+    def runaway_pages(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal page_num
+        if url.endswith("/accounts/get"):
+            return checking_accounts
+        page_num += 1
+        return {
+            "added": [],
+            "modified": [],
+            "removed": [],
+            "next_cursor": f"cur-runaway-{page_num}",
+            "has_more": True,
+        }
+
+    with pytest.raises(RuntimeError, match="keeping previous cursor"):
+        mod.PlaidPlugin(requester=runaway_pages).sync({"state": {"transactions_cursor": "cur-saved"}}, ctx)
+    assert page_num == 2
+
+    # 3. MAX_SYNC_TRANSACTIONS checks deduplicated count: adding 2 then modifying 2 fits cap=2,
+    #    while adding a 3rd exceeds cap=2 and raises without advancing cursor.
+    monkeypatch.setattr(mod, "MAX_SYNC_PAGES", 10)
+    monkeypatch.setattr(mod, "MAX_SYNC_TRANSACTIONS", 2)
+
+    def modify_within_cap(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return checking_accounts
+        if not payload.get("cursor"):
+            return {
+                "added": [
+                    {"transaction_id": "t1", "account_id": "acc-1", "amount": 10, "date": "2026-11-01", "name": "A"},
+                    {"transaction_id": "t2", "account_id": "acc-1", "amount": 20, "date": "2026-11-02", "name": "B"},
+                ],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "p1",
+                "has_more": True,
+            }
+        return {
+            "added": [],
+            "modified": [
+                {"transaction_id": "t1", "account_id": "acc-1", "amount": 11, "date": "2026-11-01", "name": "A2"},
+                {"transaction_id": "t2", "account_id": "acc-1", "amount": 22, "date": "2026-11-02", "name": "B2"},
+            ],
+            "removed": [],
+            "next_cursor": "cur-done",
+            "has_more": False,
+        }
+
+    cap_ok = mod.PlaidPlugin(requester=modify_within_cap).sync({"state": {}}, ctx)
+    assert cap_ok["state"]["transactions_cursor"] == "cur-done"
+    assert len(cap_ok["data"]["accounts"][0]["transactions"]) == 2
+
+    def exceed_cap(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return checking_accounts
+        return {
+            "added": [
+                {"transaction_id": f"t{i}", "account_id": "acc-1", "amount": 10, "date": "2026-11-01", "name": f"T{i}"}
+                for i in range(3)
+            ],
+            "modified": [],
+            "removed": [],
+            "next_cursor": "cur-bad",
+            "has_more": False,
+        }
+
+    with pytest.raises(RuntimeError, match="exceeded 2 transactions"):
+        mod.PlaidPlugin(requester=exceed_cap).sync({"state": {"transactions_cursor": "cur-orig"}}, ctx)
+
+    # 4. Rich multi-page edge cases: duplicates, wildcard removal, long IDs (>255),
+    #    replaces_external_id edge cases (self-ref post-truncation, duplicate pending ref,
+    #    target posted in same batch), pending modified & removed across pages,
+    #    zero/negative/NaN/Inf/string/huge amounts, authorized_date fallback, long strings.
+    monkeypatch.setattr(mod, "MAX_SYNC_TRANSACTIONS", 20_000)
+    long_prefix = "x" * 255
+    long_rem_id = "r" * 300
+
+    def complex_sync(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return checking_accounts
+        if not payload.get("cursor"):
+            return {
+                "added": [
+                    # Will be modified then removed on page 2
+                    {
+                        "transaction_id": "tx-pend-vanish",
+                        "account_id": "acc-1",
+                        "amount": 40,
+                        "date": "2026-11-10",
+                        "name": "Pending Hold",
+                        "pending": True,
+                    },
+                    # Will be removed via wildcard '*' on page 2
+                    {
+                        "transaction_id": "tx-wild-gone",
+                        "account_id": "acc-1",
+                        "amount": 15,
+                        "date": "2026-11-10",
+                        "name": "Wildcard Gone",
+                        "pending": True,
+                    },
+                    # Long ID >255 chars whose pending_transaction_id collides after [:255]
+                    {
+                        "transaction_id": f"{long_prefix}-aaa",
+                        "pending_transaction_id": f"{long_prefix}-bbb",
+                        "account_id": "acc-1",
+                        "amount": "12.34",
+                        "date": None,
+                        "authorized_date": "2026-11-11",
+                        "merchant_name": "M" * 600,
+                        "original_description": "N" * 1500,
+                        "personal_finance_category": {"primary": "FOOD_AND_DRINK", "detailed": "FOOD_AND_DRINK_"},
+                        "pending": False,
+                    },
+                    # Two posted txns referencing the same pending_transaction_id
+                    {
+                        "transaction_id": "tx-split-1",
+                        "pending_transaction_id": "tx-shared-pend",
+                        "account_id": "acc-1",
+                        "amount": 30,
+                        "date": "2026-11-12",
+                        "name": "Split 1",
+                        "pending": False,
+                    },
+                    {
+                        "transaction_id": "tx-split-2",
+                        "pending_transaction_id": "tx-shared-pend",
+                        "account_id": "acc-1",
+                        "amount": 20,
+                        "date": "2026-11-12",
+                        "name": "Split 2",
+                        "pending": False,
+                    },
+                    # Posted txn whose pending_transaction_id points to another posted txn in same batch
+                    {
+                        "transaction_id": "tx-post-target",
+                        "account_id": "acc-1",
+                        "amount": 5,
+                        "date": "2026-11-12",
+                        "name": "Already Posted",
+                        "pending": False,
+                    },
+                    {
+                        "transaction_id": "tx-bad-ref-posted",
+                        "pending_transaction_id": "tx-post-target",
+                        "account_id": "acc-1",
+                        "amount": 5,
+                        "date": "2026-11-12",
+                        "name": "Bad Ref",
+                        "pending": False,
+                    },
+                    # Edge amounts: zero, -0.001 (must not format '-0.00'), NaN, Inf, huge (skipped)
+                    {"transaction_id": "tx-zero", "account_id": "acc-1", "amount": 0, "date": "2026-11-12", "name": "Zero"},
+                    {"transaction_id": "tx-tiny-neg", "account_id": "acc-1", "amount": -0.001, "date": "2026-11-12", "name": "Tiny"},
+                    {"transaction_id": "tx-nan", "account_id": "acc-1", "amount": "NaN", "date": "2026-11-12", "name": "NaN"},
+                    {"transaction_id": "tx-inf", "account_id": "acc-1", "amount": "Infinity", "date": "2026-11-12", "name": "Inf"},
+                    {"transaction_id": "tx-huge", "account_id": "acc-1", "amount": "1e30", "date": "2026-11-12", "name": "Huge"},
+                ],
+                "modified": [],
+                "removed": [{"transaction_id": long_rem_id, "account_id": "acc-1"}],
+                "next_cursor": "p-complex-1",
+                "has_more": True,
+            }
+        return {
+            "added": [],
+            "modified": [
+                {
+                    "transaction_id": "tx-pend-vanish",
+                    "account_id": "acc-1",
+                    "amount": 42,
+                    "date": "2026-11-11",
+                    "name": "Pending Hold Updated",
+                    "pending": True,
+                }
+            ],
+            "removed": [
+                {"transaction_id": "tx-pend-vanish", "account_id": "acc-1"},
+                {"transaction_id": "tx-wild-gone", "account_id": ""},
+            ],
+            "next_cursor": "cur-complex-done",
+            "has_more": False,
+        }
+
+    complex_res = mod.PlaidPlugin(requester=complex_sync).sync({"state": {}}, ctx)
+    # Entire payload must pass Securo's strict contract validator!
+    parsed = parse_payload(complex_res["data"], ["accounts", "transactions"])
+    assert parsed is not None and parsed.accounts is not None
+    acc = parsed.accounts[0]
+    assert acc.name == "Official Checking"
+    assert acc.balance == Decimal("0.00")
+
+    by_id = {t.external_id: t for t in (acc.transactions or [])}
+    assert "tx-pend-vanish" not in by_id
+    assert "tx-wild-gone" not in by_id
+    assert "tx-nan" not in by_id and "tx-inf" not in by_id and "tx-huge" not in by_id
+    assert set(acc.removed_transaction_ids or []) == {"tx-pend-vanish", "tx-wild-gone", long_rem_id[:255]}
+    # Post-truncation self-reference cleared; authorized_date used; truncation obeys limits.
+    long_tx = by_id[long_prefix]
+    assert long_tx.replaces_external_id is None
+    assert long_tx.date.isoformat() == "2026-11-11"
+    assert len(long_tx.description) == 500
+    assert long_tx.payee is not None and len(long_tx.payee) == 200
+    assert long_tx.notes is not None and len(long_tx.notes) == 1000
+    assert long_tx.provider_category == "Food And Drink"
+    # Only one posted tx keeps replaces_external_id="tx-shared-pend"; posted target dropped.
+    assert by_id["tx-split-1"].replaces_external_id == "tx-shared-pend"
+    assert by_id["tx-split-2"].replaces_external_id is None
+    assert by_id["tx-bad-ref-posted"].replaces_external_id is None
+    assert by_id["tx-zero"].amount == Decimal("0.00")
+    assert by_id["tx-tiny-neg"].amount == Decimal("0.00")
+    assert complex_res["data"]["accounts"][0]["transactions"]
+    tiny_raw = next(t for t in complex_res["data"]["accounts"][0]["transactions"] if t["external_id"] == "tx-tiny-neg")
+    assert tiny_raw["amount"] == "0.00"
+
+
+def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
+    """Verify investments & liabilities edge cases:
+    - short position (negative institution_value), missing security entry, whitespace security name,
+      oversized quantity omitted, dust trade quantity (1e-7) skipped cleanly
+    - trade pagination across 2 pages; MAX_SYNC_TRADES truncation omits trades cleanly
+    - empty holdings skips /investments/transactions/get call
+    - PRODUCT_NOT_ENABLED treated as unsupported on optional endpoints
+    - HELOC line_of_credit on loan account populates loan_interest_rate; hyphenated '30-year' term parsed
+    """
+    from app.plugins.contract import parse_payload
+
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+            "config": MappingProxyType({"client_id": "client-1234", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    trade_calls = 0
+
+    def rich_edge_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal trade_calls
+        if url.endswith("/accounts/get"):
+            return {
+                "item": {},
+                "accounts": [
+                    {
+                        "account_id": "acc-inv",
+                        "name": "Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 1500.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-heloc",
+                        "name": "Home Equity Line",
+                        "type": "loan",
+                        "subtype": "home equity",
+                        "balances": {"current": 24000.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-mort-hyphen",
+                        "name": "Hyphen Mortgage",
+                        "type": "loan",
+                        "subtype": "mortgage",
+                        "balances": {"current": 180000.0, "iso_currency_code": "USD"},
+                    },
+                ],
+            }
+        if url.endswith("/transactions/sync"):
+            raise mod.PlaidAPIError(
+                "PRODUCT_NOT_ENABLED",
+                status_code=400,
+                error_type="ITEM_ERROR",
+                error_code="PRODUCT_NOT_ENABLED",
+            )
+        if url.endswith("/liabilities/get"):
+            return {
+                "liabilities": {
+                    "credit": [],
+                    "student": [],
+                    "mortgage": [
+                        {
+                            "account_id": "acc-mort-hyphen",
+                            "origination_principal_amount": 0.001,  # rounds to 0.00 -> must be omitted!
+                            "interest_rate": {"percentage": 5.5, "type": "fixed"},
+                            "loan_term": "30-year",
+                            "next_monthly_payment": 1100.0,
+                            "next_payment_due_date": "2026-12-01",
+                        }
+                    ],
+                    "line_of_credit": [
+                        {
+                            "account_id": "acc-heloc",
+                            "interest_rate": {"percentage": 8.25, "type": "variable"},
+                            "minimum_payment_amount": None,
+                            "next_payment_amount": 180.0,
+                            "next_payment_due_date": "2026-12-05",
+                        }
+                    ],
+                }
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {
+                "securities": [
+                    {
+                        "security_id": "sec-short",
+                        "name": "   ",
+                        "ticker_symbol": "TSLA",
+                        "type": "equity",
+                        "is_cash_equivalent": False,
+                    },
+                    {
+                        "security_id": "sec-meme",
+                        "name": "Meme Coin",
+                        "type": "cryptocurrency",
+                        "is_cash_equivalent": False,
+                    },
+                ],
+                "holdings": [
+                    # Short position: negative institution_value & negative quantity, does not inflate auto_invested
+                    {
+                        "account_id": "acc-inv",
+                        "security_id": "sec-short",
+                        "quantity": -2,
+                        "institution_price": 250.0,
+                        "institution_value": -500.0,
+                        "iso_currency_code": "USD",
+                    },
+                    # Missing security entry in `securities`
+                    {
+                        "account_id": "acc-inv",
+                        "security_id": "sec-missing",
+                        "quantity": 5,
+                        "institution_price": 200.0,
+                        "institution_value": 1000.0,
+                        "iso_currency_code": "USD",
+                    },
+                    # Huge quantity (> 10^9 Units limit) -> quantity omitted, holding still valid!
+                    {
+                        "account_id": "acc-inv",
+                        "security_id": "sec-meme",
+                        "quantity": 5_000_000_000,
+                        "institution_price": 0.000001,
+                        "institution_value": 250.0,
+                        "iso_currency_code": "USD",
+                    },
+                ],
+            }
+        if url.endswith("/investments/transactions/get"):
+            trade_calls += 1
+            offset = payload["options"]["offset"]
+            if offset == 0:
+                return {
+                    "total_investment_transactions": 3,
+                    "investment_transactions": [
+                        # Dust quantity rounds to 0 -> must be skipped so Trade.quantity > 0 holds!
+                        {
+                            "investment_transaction_id": "inv-dust",
+                            "account_id": "acc-inv",
+                            "security_id": "sec-missing",
+                            "date": "2026-11-01",
+                            "type": "buy",
+                            "quantity": 0.0000001,
+                            "price": 100.0,
+                        },
+                        {
+                            "investment_transaction_id": "inv-p1",
+                            "account_id": "acc-inv",
+                            "security_id": "sec-missing",
+                            "date": "2026-11-02",
+                            "type": "buy",
+                            "quantity": 2,
+                            "price": 200.0,
+                            "fees": 1.5,
+                        },
+                    ],
+                }
+            return {
+                "total_investment_transactions": 3,
+                "investment_transactions": [
+                    {
+                        "investment_transaction_id": "inv-p2",
+                        "account_id": "acc-inv",
+                        "security_id": "sec-missing",
+                        "date": "2026-11-03",
+                        "type": "buy",
+                        "quantity": 3,
+                        "price": 200.0,
+                    }
+                ],
+            }
+        raise AssertionError(url)
+
+    res = mod.PlaidPlugin(requester=rich_edge_req).sync({"state": {}}, ctx)
+    parsed = parse_payload(res["data"], ["accounts", "transactions", "bills", "holdings", "trades"])
+    assert parsed is not None and parsed.accounts is not None and parsed.holdings is not None
+    assert trade_calls == 2
+
+    accts = {a.external_id: a for a in parsed.accounts}
+    # Only positive holdings (1000 + 250 = 1250) deducted, not negative short (-500).
+    assert accts["acc-inv"].auto_invested_balance == Decimal("1250.00")
+    assert accts["acc-heloc"].loan_interest_rate == Decimal("8.25")
+    assert accts["acc-heloc"].loan_rate_period == "yearly_nominal"
+    assert accts["acc-heloc"].minimum_payment == Decimal("180.00")
+    assert accts["acc-mort-hyphen"].loan_term_months == 360
+    assert accts["acc-mort-hyphen"].loan_original_amount is None
+
+    holdings = {h.external_id: h for h in parsed.holdings}
+    assert holdings["acc-inv:sec-short"].name == "TSLA"
+    assert holdings["acc-inv:sec-short"].current_value == Decimal("-500")
+    assert holdings["acc-inv:sec-missing"].name == "sec-missing"
+    assert [t.external_id for t in (holdings["acc-inv:sec-missing"].trades or [])] == ["inv-p1", "inv-p2"]
+    assert holdings["acc-inv:sec-meme"].quantity is None
+
+    # Truncated trades (exceeding MAX_SYNC_TRADES) omit `trades` instead of returning partial history.
+    monkeypatch.setattr(mod, "MAX_SYNC_TRADES", 1)
+    res_trunc = mod.PlaidPlugin(requester=rich_edge_req).sync({"state": {}}, ctx)
+    assert all("trades" not in h for h in res_trunc["data"]["holdings"])
+
+    # Empty holdings skips /investments/transactions/get entirely.
+    inv_txn_called = False
+
+    def empty_holdings_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal inv_txn_called
+        if url.endswith("/accounts/get"):
+            return {
+                "item": {},
+                "accounts": [
+                    {
+                        "account_id": "acc-inv",
+                        "name": "Empty Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 100.0, "iso_currency_code": "USD"},
+                    }
+                ],
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {"securities": [], "holdings": []}
+        if url.endswith("/investments/transactions/get"):
+            inv_txn_called = True
+            return {"total_investment_transactions": 0, "investment_transactions": []}
+        raise AssertionError(url)
+
+    empty_res = mod.PlaidPlugin(requester=empty_holdings_req).sync({"state": {}}, ctx)
+    assert empty_res["data"]["holdings"] == []
+    assert inv_txn_called is False
