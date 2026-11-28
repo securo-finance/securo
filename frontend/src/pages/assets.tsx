@@ -93,6 +93,15 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { getAssetProfit } from '@/lib/asset-profit'
 import { getStaleProviderValueDate } from '@/lib/asset-provider-freshness'
 import { getAssetValuePrimary, getPortfolioShare, getPortfolioTotalPrimary } from '@/lib/asset-portfolio-share'
+import {
+  PORTFOLIO_RANGE_OPTIONS,
+  filterPortfolioTrend,
+  loadPortfolioRange,
+  portfolioRangeWindow,
+  savePortfolioRange,
+  type PortfolioRangeKey,
+} from '@/lib/asset-portfolio-range'
+import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
 import { formatCurrency } from '@/lib/format'
@@ -1865,6 +1874,8 @@ export default function AssetsPage() {
           locale={locale}
           dateLocale={dateLocale}
           mask={mask}
+          today={today ?? localDateString()}
+          fyStartMonth={(workspace?.tax_jurisdiction ?? '').toUpperCase() === 'IN' ? 4 : 1}
         />
       )}
 
@@ -2554,13 +2565,15 @@ export default function AssetsPage() {
 // The theme's series colors, as every chart uses them.
 const PORTFOLIO_COLORS = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`)
 
-function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: dateLoc, mask }: {
+function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: dateLoc, mask, today, fyStartMonth }: {
   data: { assets: { id: string; name: string; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }
   wallets: AssetGroup[]
   currency: string
   locale: string
   dateLocale: string
   mask: (v: string) => string
+  today: string
+  fyStartMonth: number
 }) {
   const { t } = useTranslation()
   // Default to wallet mode: with many synced CDBs the asset view turns
@@ -2571,6 +2584,16 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
   const [mode, setMode] = useState<'wallet' | 'asset'>('wallet')
   const [drawMode, setDrawMode] = useState<'stacked' | 'lines'>('stacked')
   const isStacked = drawMode === 'stacked'
+  const [rangeKey, setRangeKey] = useState<PortfolioRangeKey>(loadPortfolioRange)
+
+  useEffect(() => {
+    savePortfolioRange(rangeKey)
+  }, [rangeKey])
+
+  const activeWindow = useMemo(
+    () => portfolioRangeWindow(rangeKey, today, fyStartMonth),
+    [rangeKey, today, fyStartMonth],
+  )
 
   const formatCompact = (v: number) => {
     const abs = Math.abs(v)
@@ -2652,20 +2675,50 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
 
     return { series: s, displayTrend: newTrend }
   }, [mode, data, wallets, t])
+  const filteredTrend = useMemo(
+    () =>
+      filterPortfolioTrend(
+        displayTrend as Array<Record<string, unknown> & { date: string }>,
+        activeWindow,
+      ),
+    [displayTrend, activeWindow],
+  )
+  const chartData = useMemo(
+    () =>
+      filteredTrend.map(
+        (row): Record<string, unknown> & { date: string; time: number } => ({
+          ...row,
+          time: dateToTimestamp(row.date),
+        }),
+      ),
+    [filteredTrend],
+  )
+  const startTime = chartData[0]?.time ?? 0
+  const endTime = chartData[chartData.length - 1]?.time ?? 0
+  const shortSpan = chartData.length >= 2 && isShortSpan(startTime, endTime)
+  const xTicks = useMemo(
+    () => (chartData.length >= 2 ? timeAxisTicks(startTime, endTime) : undefined),
+    [chartData.length, startTime, endTime],
+  )
   const sortedSeries = useMemo(() => {
-    const lastRow = displayTrend[displayTrend.length - 1]
+    const lastRow = filteredTrend[filteredTrend.length - 1] ?? displayTrend[displayTrend.length - 1]
     if (!lastRow) return series
     return [...series].sort((a, b) => {
       const av = Math.abs((lastRow[a.key] as number) ?? 0)
       const bv = Math.abs((lastRow[b.key] as number) ?? 0)
       return bv - av || a.name.localeCompare(b.name)
     })
-  }, [series, displayTrend])
+  }, [series, filteredTrend, displayTrend])
+  const displayedTotal = filteredTrend.length > 0
+    ? Number(filteredTrend[filteredTrend.length - 1]._total ?? 0)
+    : activeWindow
+      ? 0
+      : data.total
 
   return (
     <div className="border border-border rounded-xl bg-card shadow-sm p-5">
       <div className="flex flex-col gap-3 mb-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           <h3 className="text-sm font-semibold text-foreground">{t('assets.portfolioValue')}</h3>
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label={t('assets.chartGroupMode')} className="inline-flex items-center rounded-lg border border-border p-0.5 bg-muted/40">
@@ -2704,18 +2757,45 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
                 {t('assets.chartLines')}
               </button>
             </div>
+            <div
+              role="group"
+              aria-label={t('assets.chartPeriod')}
+              data-testid="assets-range-bar"
+              className="inline-flex max-w-full items-center overflow-x-auto rounded-lg border border-border p-0.5 bg-muted/40"
+            >
+              {PORTFOLIO_RANGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={rangeKey === opt.key}
+                  onClick={() => setRangeKey(opt.key)}
+                  className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                    rangeKey === opt.key
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {t(opt.labelKey)}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="text-start sm:text-end">
+        <div className="text-start sm:text-end shrink-0">
           <span className="text-xs text-muted-foreground">{t('assets.total')}</span>
-          <p className="text-lg font-bold tabular-nums text-foreground">
-            {mask(formatCurrency(data.total, currency, loc))}
+          <p className="text-lg font-bold tabular-nums text-foreground" data-testid="portfolio-chart-total">
+            {mask(formatCurrency(displayedTotal, currency, loc))}
           </p>
         </div>
       </div>
+      {filteredTrend.length === 0 ? (
+        <div className="h-56 flex items-center justify-center text-sm text-muted-foreground">
+          {t('reports.noData')}
+        </div>
+      ) : (
       <div className="h-56">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={displayTrend} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
+          <AreaChart data={chartData} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
             <defs>
               {isStacked && sortedSeries.map(s => (
                 <linearGradient key={s.key} id={`portfolio-grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
@@ -2726,11 +2806,24 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
             </defs>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" strokeOpacity={0.5} />
             <XAxis
-              dataKey="date"
+              dataKey="time"
+              type="number"
+              scale="time"
+              domain={['dataMin', 'dataMax']}
+              ticks={xTicks}
               tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={dateTickFormatter(displayTrend.map(row => String(row.date)), dateLoc)}
+              tickMargin={8}
+              minTickGap={24}
+              tickFormatter={(value: number) =>
+                new Date(value).toLocaleDateString(dateLoc, {
+                  timeZone: 'UTC',
+                  ...(shortSpan
+                    ? { day: 'numeric', month: 'short' }
+                    : { month: 'short', year: '2-digit' }),
+                })
+              }
             />
             <YAxis
               tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
@@ -2742,7 +2835,7 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
             <RechartsTooltip
               content={({ active, payload, label }) => {
                 if (!active || !payload?.length) return null
-                const row = displayTrend.find(r => r.date === label)
+                const row = chartData.find(r => r.time === label)
                 const dateTotal = row ? ((row._total as number) ?? 0) : 0
                 const items = sortedSeries
                   .map(s => {
@@ -2754,7 +2847,7 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
                 return (
                   <div style={{ background: 'var(--card)', color: 'var(--foreground)', border: '1px solid var(--border)', borderRadius: '0.75rem', fontSize: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', padding: '10px 12px' }}>
                     <p style={{ fontWeight: 600, marginBottom: 6 }}>
-                      {new Date(label + 'T00:00:00').toLocaleDateString(dateLoc, { day: 'numeric', month: 'long', year: 'numeric' })}
+                      {row ? new Date(row.date + 'T00:00:00').toLocaleDateString(dateLoc, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}
                     </p>
                     {items.map(item => (
                       <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 16, marginBottom: 2 }}>
@@ -2794,6 +2887,7 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
           </AreaChart>
         </ResponsiveContainer>
       </div>
+      )}
       {/* Legend */}
       <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 px-1">
         {sortedSeries.map(s => (

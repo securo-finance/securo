@@ -2396,6 +2396,8 @@
     "chartDrawMode": "चार्ट रेखांकन",
     "chartStacked": "स्टैक्ड",
     "chartLines": "रेखाएँ",
+    "chartPeriod": "चार्ट अवधि",
+    "rangeAll": "सभी",
     "portfolioValue": "पोर्टफ़ोलियो मूल्य",
     "total": "कुल",
     "confirmRegenerateTitle": "मूल्य दोबारा बनाएँ?",

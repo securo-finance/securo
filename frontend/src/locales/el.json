@@ -2396,6 +2396,8 @@
     "chartDrawMode": "Σχεδίαση γραφήματος",
     "chartStacked": "Σωρευτικό",
     "chartLines": "Γραμμές",
+    "chartPeriod": "Περίοδος γραφήματος",
+    "rangeAll": "Όλα",
     "portfolioValue": "Αξία χαρτοφυλακίου",
     "total": "Σύνολο",
     "confirmRegenerateTitle": "Επανυπολογισμός αξιών;",

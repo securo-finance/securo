@@ -2435,6 +2435,8 @@
     "chartDrawMode": "Отображение графика",
     "chartStacked": "С накоплением",
     "chartLines": "Линии",
+    "chartPeriod": "Период графика",
+    "rangeAll": "Всё",
     "portfolioValue": "Стоимость портфеля",
     "tabPerformance": "Доходность",
     "performanceTitle": "Доходность портфеля",

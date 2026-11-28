@@ -2548,6 +2548,8 @@
     "chartDrawMode": "Vykreslení grafu",
     "chartStacked": "Skládaný",
     "chartLines": "Čáry",
+    "chartPeriod": "Období grafu",
+    "rangeAll": "Vše",
     "portfolioValue": "Hodnota portfolia",
     "tabPerformance": "Výkonnost",
     "performanceTitle": "Výkonnost portfolia",

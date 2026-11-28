@@ -2396,6 +2396,8 @@
     "chartDrawMode": "图表样式",
     "chartStacked": "堆叠",
     "chartLines": "折线",
+    "chartPeriod": "图表时间范围",
+    "rangeAll": "全部",
     "portfolioValue": "投资组合价值",
     "tabPerformance": "收益表现",
     "performanceTitle": "投资组合表现",

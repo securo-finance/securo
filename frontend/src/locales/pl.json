@@ -2503,6 +2503,8 @@
     "chartDrawMode": "Sposób rysowania wykresu",
     "chartStacked": "Skumulowany",
     "chartLines": "Linie",
+    "chartPeriod": "Okres wykresu",
+    "rangeAll": "Wszystko",
     "portfolioValue": "Wartość portfela",
     "tabPerformance": "Wyniki",
     "performanceTitle": "Wyniki portfela",

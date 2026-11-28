@@ -2397,6 +2397,8 @@
     "chartDrawMode": "Diagrammdarstellung",
     "chartStacked": "Gestapelt",
     "chartLines": "Linien",
+    "chartPeriod": "Diagrammzeitraum",
+    "rangeAll": "Alle",
     "portfolioValue": "Portfoliowert",
     "tabPerformance": "Performance",
     "performanceTitle": "Portfolio-Performance",

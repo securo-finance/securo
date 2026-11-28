@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Visualizzazione grafico",
     "chartStacked": "Impilato",
     "chartLines": "Linee",
+    "chartPeriod": "Periodo del grafico",
+    "rangeAll": "Tutto",
     "portfolioValue": "Valore del portafoglio",
     "tabPerformance": "Rendimento",
     "performanceTitle": "Rendimento del portafoglio",

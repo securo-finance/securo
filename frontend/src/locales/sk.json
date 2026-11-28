@@ -2530,6 +2530,8 @@
     "chartDrawMode": "Vykreslenie grafu",
     "chartStacked": "Skladané",
     "chartLines": "Čiary",
+    "chartPeriod": "Obdobie grafu",
+    "rangeAll": "Všetko",
     "portfolioValue": "Hodnota portfólia",
     "total": "Spolu",
     "confirmRegenerateTitle": "Prepočítať hodnoty?",

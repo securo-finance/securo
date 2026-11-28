@@ -2398,6 +2398,8 @@
     "chartDrawMode": "Diagram megjelenítése",
     "chartStacked": "Halmozott",
     "chartLines": "Vonalak",
+    "chartPeriod": "Grafikon időszaka",
+    "rangeAll": "Összes",
     "portfolioValue": "Portfólió értéke",
     "tabPerformance": "Teljesítmény",
     "performanceTitle": "Portfólió teljesítménye",

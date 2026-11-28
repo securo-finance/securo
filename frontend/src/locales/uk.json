@@ -2435,6 +2435,8 @@
     "chartDrawMode": "Відображення графіка",
     "chartStacked": "Накопичено",
     "chartLines": "Лінії",
+    "chartPeriod": "Період графіка",
+    "rangeAll": "Усе",
     "portfolioValue": "Вартість портфеля",
     "tabPerformance": "Дохідність",
     "performanceTitle": "Дохідність портфеля",

@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Desenho do gráfico",
     "chartStacked": "Empilhado",
     "chartLines": "Linhas",
+    "chartPeriod": "Período do gráfico",
+    "rangeAll": "Tudo",
     "portfolioValue": "Valor do Patrimônio",
     "tabPerformance": "Performance",
     "performanceTitle": "Performance da carteira",

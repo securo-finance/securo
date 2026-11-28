@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Tracé du graphique",
     "chartStacked": "Empilé",
     "chartLines": "Lignes",
+    "chartPeriod": "Période du graphique",
+    "rangeAll": "Tout",
     "portfolioValue": "Valeur du portefeuille",
     "tabPerformance": "Performance",
     "performanceTitle": "Performance du portefeuille",
