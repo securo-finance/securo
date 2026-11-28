@@ -147,7 +147,7 @@ async def update_workspace(
     member = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
-    await workspace_status_service.require_not_suspended(session, workspace_id)
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
     workspace = await session.get(Workspace, workspace_id)
     if workspace is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -321,7 +321,7 @@ async def change_member_role(
     await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
-    await workspace_status_service.require_not_suspended(session, workspace_id)
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
     member = await workspace_service.update_member_role(
         session, workspace_id, member_user_id, body.role
     )

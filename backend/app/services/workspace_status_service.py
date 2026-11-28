@@ -69,9 +69,26 @@ async def hold_active(
     return {row.id for row in rows if row.status == WORKSPACE_ACTIVE}
 
 
-async def require_not_suspended(session: AsyncSession, workspace_id: uuid.UUID) -> None:
-    """For the workspace routes that check ownership instead of the write gate."""
-    if await is_suspended(session, workspace_id):
+async def require_not_suspended(
+    session: AsyncSession, workspace_id: uuid.UUID, *, lock: bool = False
+) -> None:
+    """For the workspace routes that check ownership instead of the write gate.
+
+    With `lock`, the workspace row is locked for update until the caller
+    commits, the same lock `set_status` and the owner changes take: a
+    suspension waits for the change, or commits first and is read here. The
+    lock is exclusive so that a route which locks the row again for update
+    later in the same transaction never has to upgrade a shared lock, which
+    two parallel requests would deadlock on.
+    """
+    if lock:
+        status = await session.scalar(
+            select(Workspace.status).where(Workspace.id == workspace_id).with_for_update()
+        )
+        suspended = status is not None and status != WORKSPACE_ACTIVE
+    else:
+        suspended = await is_suspended(session, workspace_id)
+    if suspended:
         raise HTTPException(status_code=403, detail=SUSPENDED_DETAIL)
 
 
@@ -151,8 +168,9 @@ async def set_status(
             ip,
             changes={"status": {"from": previous, "to": status}},
         )
-    await session.commit()
+    # Read before the commit: a failed lookup then leaves the status as it was.
     people = await _people(session, [workspace])
+    await session.commit()
     return workspace, people[workspace.id]
 
 
