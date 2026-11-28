@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 
 import AssetsPage from '@/pages/assets'
 import { dateToTimestamp } from '@/lib/portfolio-performance-utils'
@@ -215,21 +215,42 @@ describe('Portfolio chart period selector', () => {
     expect(screen.queryByText('Index ETF')).not.toBeInTheDocument()
   })
 
-  it('carries forward _invested values when filtering by period', async () => {
+  it('recomputes _invested at synthetic window boundary dates', async () => {
     api.assets.portfolioInvested.mockResolvedValue([
       { date: '2025-06-01', amount: 1200 },
+      { date: '2025-09-01', amount: 1600 },
       { date: '2026-10-01', amount: 1900 },
     ])
     const { user } = renderWithProviders(<AssetsPage />)
 
     const rangeBar = await screen.findByTestId('assets-range-bar')
     await user.click(within(rangeBar).getByRole('button', { name: t('reports.rangeYtd') }))
-    expect(captured.chartData[0]).toMatchObject({ date: '2026-01-01', _total: 1500, _invested: 1200 })
+    // 2026-01-01 boundary row copies 2025-06-01's valuation (1500),
+    // but must pick up the 2025-09-01 invested amount (1600).
+    expect(captured.chartData[0]).toMatchObject({ date: '2026-01-01', _total: 1500, _invested: 1600 })
     expect(captured.chartData[captured.chartData.length - 1]).toMatchObject({
       date: '2026-11-28',
       _total: 2500,
       _invested: 1900,
     })
+  })
+
+  it('derives headline gain/loss from the filtered period endpoint', async () => {
+    api.assets.portfolioTrend.mockResolvedValue({
+      assets: [{ id: 'a1', name: 'Index ETF', type: 'etf', group_id: null }],
+      trend: [
+        { date: '2026-11-20', a1: 2500, _total: 2500 },
+        { date: '2027-01-15', a1: 4000, _total: 4000 },
+      ],
+      total: 4000,
+    })
+    api.assets.portfolioInvested.mockResolvedValue([{ date: '2026-01-01', amount: 500 }])
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    const rangeBar = await screen.findByTestId('assets-range-bar')
+    await user.click(within(rangeBar).getByRole('button', { name: t('reports.range3m') }))
+    expect(screen.getByTestId('portfolio-chart-total')).toHaveTextContent('$2,500.00')
+    expect(screen.getByText('+$2,000.00')).toBeVisible()
   })
 
   it('reads tooltip data from payload[0].payload even when label is a string', async () => {
@@ -243,5 +264,8 @@ describe('Portfolio chart period selector', () => {
       label: String(row.time),
     })
     expect(node).not.toBeNull()
+    const { container } = render(<>{node}</>)
+    expect(within(container).getByText('November 20, 2026')).toBeVisible()
+    expect(within(container).getByText('$2,500.00')).toBeVisible()
   })
 })

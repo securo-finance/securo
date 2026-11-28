@@ -22,13 +22,13 @@ export const PORTFOLIO_RANGE_OPTIONS: readonly PortfolioRangeOption[] = [
   { key: 'all', labelKey: 'assets.rangeAll' },
 ]
 
-const STORAGE_KEY = 'securo:assets:portfolioRange'
+const PORTFOLIO_RANGE_STORAGE = 'securo:assets:portfolioRange'
 
 const VALID_KEYS = new Set<PortfolioRangeKey>(['3m', '6m', 'ytd', '1y', '3y', '5y', 'all'])
 
 export function loadPortfolioRange(): PortfolioRangeKey {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(PORTFOLIO_RANGE_STORAGE)
     if (raw && VALID_KEYS.has(raw as PortfolioRangeKey)) {
       return raw as PortfolioRangeKey
     }
@@ -38,9 +38,9 @@ export function loadPortfolioRange(): PortfolioRangeKey {
   }
 }
 
-export function savePortfolioRange(key: PortfolioRangeKey): void {
+export function savePortfolioRange(range: PortfolioRangeKey): void {
   try {
-    localStorage.setItem(STORAGE_KEY, key)
+    localStorage.setItem(PORTFOLIO_RANGE_STORAGE, range)
   } catch {
     // Storage unavailable (private mode or quota)
   }

@@ -2610,8 +2610,6 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
     [rangeKey, today, fyStartMonth],
   )
   const hasInvested = (invested?.length ?? 0) > 0
-  const lastInvested = hasInvested ? invested![invested!.length - 1].amount : 0
-  const gain = Math.round((data.total - lastInvested) * 100) / 100 || 0
 
   const formatCompact = (v: number) => {
     const abs = Math.abs(v)
@@ -2707,17 +2705,16 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
 
     return { series: s, displayTrend: newTrend }
   }, [mode, data, wallets, t])
-  const rowsWithInvested = useMemo(
+  const filteredTrend = useMemo(
     () =>
       withInvested(
-        displayTrend as { date: string }[],
+        filterPortfolioTrend(
+          displayTrend as Array<Record<string, unknown> & { date: string }>,
+          activeWindow,
+        ),
         invested ?? [],
       ) as Array<Record<string, unknown> & { date: string }>,
-    [displayTrend, invested],
-  )
-  const filteredTrend = useMemo(
-    () => filterPortfolioTrend(rowsWithInvested, activeWindow),
-    [rowsWithInvested, activeWindow],
+    [displayTrend, invested, activeWindow],
   )
   const chartData = useMemo(
     () =>
@@ -2759,6 +2756,12 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
     : activeWindow
       ? 0
       : data.total
+  const displayedInvested = filteredTrend.length > 0
+    ? Number(filteredTrend[filteredTrend.length - 1]._invested ?? 0)
+    : activeWindow
+      ? 0
+      : (hasInvested ? invested![invested!.length - 1].amount : 0)
+  const gain = Math.round((displayedTotal - displayedInvested) * 100) / 100 || 0
   const showInvestedLine = isStacked && hasInvested
 
   return (
@@ -2846,7 +2849,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
             <div className="mt-1 space-y-0.5 text-[11px] tabular-nums">
               <p className="text-muted-foreground">
                 {t('assets.chartInvested')}{' '}
-                <span className="font-medium text-foreground">{mask(formatCurrency(lastInvested, currency, loc))}</span>
+                <span className="font-medium text-foreground">{mask(formatCurrency(displayedInvested, currency, loc))}</span>
               </p>
               <p className="text-muted-foreground">
                 {t('assets.gainLoss')}{' '}
