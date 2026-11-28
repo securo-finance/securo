@@ -32,6 +32,7 @@ from app.services import (
     connection_service,
     fx_rate_service,
     recurring_transaction_service,
+    workspace_service,
     workspace_status_service,
 )
 from tests.test_workspace_status import _bank, _bank_provider
@@ -276,6 +277,10 @@ async def test_a_rate_fetched_during_a_sync_commits_nothing_early(
             select(func.count()).select_from(Transaction)
             .where(Transaction.workspace_id == workspace.id)
         )
+        accounts = await later.scalar(
+            select(func.count()).select_from(Account)
+            .where(Account.workspace_id == workspace.id)
+        )
     # All or nothing. A suspension that committed while the sync was paused
     # stops it with no row kept; one left waiting lets the sync finish first.
     # Rows the sync already inserted hold a key-share lock on the workspace
@@ -284,10 +289,43 @@ async def test_a_rate_fetched_during_a_sync_commits_nothing_early(
     # test_workspace_status.py.
     if suspended_first:
         assert raised is not None
-        assert rows == 0
+        assert (rows, accounts) == (0, 0)
     else:
         assert raised is None
-        assert rows > 0
+        assert rows > 0 and accounts > 0
+
+
+@pytest.mark.asyncio
+async def test_a_suspension_waits_for_a_role_change_that_passed_the_check(
+    postgres_sessions, clean_db,
+):
+    """The owner routes check the status under the row lock their change keeps:
+    a suspension that lands after the check waits for the change's commit."""
+    owner, admin, viewer = _user("owner"), _user("admin", is_superuser=True), _user("viewer")
+    workspace = Workspace(id=uuid.uuid4(), name="Held")
+    async with postgres_sessions() as session:
+        session.add_all([owner, admin, viewer, workspace])
+        await session.flush()
+        session.add_all([
+            WorkspaceMember(workspace_id=workspace.id, user_id=owner.id, role="owner"),
+            WorkspaceMember(workspace_id=workspace.id, user_id=viewer.id, role="viewer"),
+        ])
+        await session.commit()
+
+    async with postgres_sessions() as route:
+        await workspace_status_service.require_not_suspended(route, workspace.id, lock=True)
+        suspending, admin_pid = await _suspend(postgres_sessions, workspace.id, admin.id)
+        try:
+            await _waits_or_ends(postgres_sessions, suspending, admin_pid)
+            assert not suspending.done()
+            await workspace_service.update_member_role(route, workspace.id, viewer.id, "editor")
+            await route.commit()
+        finally:
+            await asyncio.wait_for(suspending, timeout=30)
+
+    async with postgres_sessions() as later:
+        status = await later.scalar(select(Workspace.status).where(Workspace.id == workspace.id))
+    assert status == "suspended"
 
 
 async def _no_pairs(*_args, **_kwargs):
