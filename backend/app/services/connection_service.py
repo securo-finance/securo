@@ -20,6 +20,7 @@ from app.core.money import (
     CENTS,
     MAX_MONEY_AMOUNT,
     MoneyOutOfRange,
+    as_stored_amount,
     bounded_asset_value,
     bounded_fx_rate,
     quantize_bounded_conversion,
@@ -5700,8 +5701,12 @@ async def _sync_connection(
                     # charged currency.
                     currency_changed = placeholder.currency != incoming_currency
                     placeholder.currency = incoming_currency
+                    amount_changed = (
+                        as_stored_amount(Decimal(str(placeholder.amount)))
+                        != as_stored_amount(Decimal(str(txn_data.amount)))
+                    )
                     if (
-                        placeholder.amount != txn_data.amount
+                        amount_changed
                         or converted is not None
                         or txn_data.amount_in_account_currency is not None
                         or currency_changed
