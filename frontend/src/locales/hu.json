@@ -4480,6 +4480,7 @@
     "reactivate": "Újraaktiválás",
     "suspendNamed": "{{name}} felfüggesztése",
     "reactivateNamed": "{{name}} újraaktiválása",
+    "managedBy": "kezeli: {{email}}",
     "confirmTitle": "Felfüggeszti ezt: {{name}}?",
     "confirmDescription": "A tagok továbbra is olvashatnak és exportálhatnak, de az újraaktiválásig semmit sem módosíthatnak. Az ütemezett feladatok is leállnak.",
     "reasonLabel": "A módosítás oka",

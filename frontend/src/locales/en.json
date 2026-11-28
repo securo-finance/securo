@@ -4480,6 +4480,7 @@
     "reactivate": "Reactivate",
     "suspendNamed": "Suspend {{name}}",
     "reactivateNamed": "Reactivate {{name}}",
+    "managedBy": "managed by {{email}}",
     "confirmTitle": "Suspend {{name}}?",
     "confirmDescription": "Its members keep reading and exporting, but can't change anything until it is reactivated. Scheduled work stops too.",
     "reasonLabel": "Reason for this change",
