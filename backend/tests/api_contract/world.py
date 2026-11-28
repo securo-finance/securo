@@ -90,6 +90,13 @@ STEPS: list[Step] = [
     Step("asset_group_id", "POST", "/api/asset-groups", lambda w: {"name": "Brokerage"}),
     Step("asset_id", "POST", "/api/assets",
          lambda w: {"name": "House", "type": "real_estate", "currency": "USD"}),
+    Step("benchmark_id", "POST", "/api/assets/benchmarks/custom", lambda w: {
+        "name": "World Blend",
+        "components": [
+            {"provider": "yahoo", "symbol": "SPY", "name": "SPDR S&P 500", "weight": "80.00"},
+            {"provider": "yahoo", "symbol": "AGG", "name": "iShares Core Agg", "weight": "20.00"},
+        ],
+    }),
     Step("value_id", "POST", "/api/assets/{asset_id}/values", lambda w: {"amount": 250000, "date": DAY}),
     Step("collection_id", "POST", "/api/collections", lambda w: {"name": "Trip"}),
     Step("product_id", "POST", "/api/products", lambda w: {"name": "Consulting hour"}),

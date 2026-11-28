@@ -20,6 +20,7 @@ from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.custom_benchmark import CustomBenchmark
 from app.models.fx_rate import FxRate
 from app.providers.benchmark import (
     BenchmarkHistoryPoint,
@@ -34,7 +35,7 @@ from app.schemas.asset import (
     PortfolioPerformancePoint,
     PortfolioPerformanceRead,
 )
-from app.services import asset_service
+from app.services import asset_service, custom_benchmark_service
 from app.services.fx_rate_service import convert
 
 
@@ -629,6 +630,86 @@ def _benchmark_index_returns(
     return output
 
 
+_BENCHMARK_ERROR_PRIORITY: dict[BenchmarkSourceError, int] = {
+    "rate_limited": 0,
+    "unavailable": 1,
+    "no_fx_rate": 2,
+    "no_data": 3,
+}
+
+
+def _component_start(pairs: list[tuple[date, float]], portfolio_start: date) -> date:
+    baseline = _last_on_or_before(pairs, portfolio_start)
+    return max(portfolio_start, baseline[0] if baseline is not None else pairs[0][0])
+
+
+def _blended_benchmark_returns(
+    component_series: list[tuple[list[tuple[date, float]], float]],
+    start_date: date,
+    end_date: date,
+    extra_dates: set[date],
+) -> list[tuple[date, float]]:
+    """Daily-rebalanced constant-weight blended cumulative return series.
+
+    Each component is ``(pairs_in_primary_currency, weight_fraction)`` with
+    weights summing to 1.0. Prices forward-fill from each component's baseline
+    on or before ``start_date``; if any component lacks a positive baseline,
+    returns ``[]``.
+    """
+    if not component_series:
+        return []
+    baselines: list[tuple[date, float]] = []
+    for pairs, _ in component_series:
+        baseline = _last_on_or_before(pairs, start_date)
+        if baseline is None or baseline[1] <= 0:
+            return []
+        baselines.append(baseline)
+
+    dates = sorted(
+        {start_date, end_date}
+        | {
+            point_date
+            for pairs, _ in component_series
+            for point_date, _ in pairs
+            if start_date <= point_date <= end_date
+        }
+        | {point_date for point_date in extra_dates if start_date <= point_date <= end_date}
+    )
+    first_date = dates[0]
+    indexes: list[int] = []
+    prev_prices: list[float] = []
+    for (pairs, _), baseline in zip(component_series, baselines, strict=True):
+        index = 0
+        price = baseline[1]
+        while index < len(pairs) and pairs[index][0] <= first_date:
+            price = pairs[index][1]
+            index += 1
+        indexes.append(index)
+        prev_prices.append(price)
+
+    growth = 1.0
+    output: list[tuple[date, float]] = [(first_date, 0.0)]
+    for point_date in dates[1:]:
+        blended_return = 0.0
+        for i, (pairs, weight) in enumerate(component_series):
+            index = indexes[i]
+            price = prev_prices[i]
+            while index < len(pairs) and pairs[index][0] <= point_date:
+                price = pairs[index][1]
+                index += 1
+            indexes[i] = index
+            prev_price = prev_prices[i]
+            if prev_price > 0:
+                component_return = -1.0 if price <= 0 else (price / prev_price) - 1.0
+            else:
+                component_return = 0.0
+            blended_return += weight * component_return
+            prev_prices[i] = price
+        growth = max(growth * (1.0 + blended_return), 0.0)
+        output.append((point_date, (growth - 1.0) * 100.0))
+    return output
+
+
 T = TypeVar("T")
 
 
@@ -1074,38 +1155,83 @@ async def get_portfolio_performance_multi(
             ],
         )
 
-    native_histories: dict[str, list[BenchmarkHistoryPoint]] = {}
     source_errors: dict[str, BenchmarkSourceError] = {}
-    if benchmarks:
+    custom_id_by_key: dict[str, uuid.UUID] = {}
+    for provider_name, symbol in benchmarks:
+        if provider_name != "custom":
+            continue
+        key = f"{provider_name}:{symbol}"
+        try:
+            custom_id_by_key[key] = uuid.UUID(symbol)
+        except ValueError:
+            source_errors[key] = "no_data"
+
+    loaded_custom: dict[str, CustomBenchmark] = {}
+    if custom_id_by_key:
+        custom_by_id = await custom_benchmark_service.get_custom_benchmarks_by_ids(
+            session, workspace_id, list(custom_id_by_key.values())
+        )
+        for key, cb_id in custom_id_by_key.items():
+            cb = custom_by_id.get(cb_id)
+            if cb is None or not cb.components:
+                source_errors[key] = "no_data"
+            else:
+                loaded_custom[key] = cb
+
+    required_series: list[tuple[str, str]] = []
+    seen_series: set[tuple[str, str]] = set()
+
+    def _add_series(comp_provider: str, comp_symbol: str) -> None:
+        series_key = (comp_provider, comp_symbol.upper())
+        if series_key not in seen_series:
+            seen_series.add(series_key)
+            required_series.append(series_key)
+
+    for provider_name, symbol in benchmarks:
+        if provider_name in {"yahoo", "b3"}:
+            _add_series(provider_name, symbol)
+        elif provider_name == "custom":
+            cb = loaded_custom.get(f"{provider_name}:{symbol}")
+            if cb is not None:
+                for comp in cb.components:
+                    _add_series(comp.provider, comp.symbol)
+
+    raw_histories: dict[tuple[str, str], list[BenchmarkHistoryPoint]] = {}
+    raw_errors: dict[tuple[str, str], BenchmarkSourceError] = {}
+    if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
-                    provider_name,
-                    symbol,
+                    comp_provider,
+                    comp_symbol,
                     requested_start - timedelta(days=7),
                     last_date,
                 )
-                for provider_name, symbol in benchmarks
+                for comp_provider, comp_symbol in required_series
             ),
             return_exceptions=True,
         )
-        for (provider_name, symbol), history in zip(benchmarks, histories, strict=True):
-            key = f"{provider_name}:{symbol}"
+        for series_key, history in zip(required_series, histories, strict=True):
             if isinstance(history, BenchmarkProviderError):
-                source_errors[key] = (
+                raw_errors[series_key] = (
                     "rate_limited"
                     if isinstance(history, BenchmarkRateLimitedError)
                     else "unavailable"
                 )
-                logger.warning("Benchmark source failed for %s: %s", key, history)
+                logger.warning(
+                    "Benchmark source failed for %s:%s: %s",
+                    series_key[0],
+                    series_key[1],
+                    history,
+                )
             elif isinstance(history, BaseException):
                 raise history
             elif len(history) < 2:
-                source_errors[key] = "no_data"
+                raw_errors[series_key] = "no_data"
             else:
-                native_histories[key] = history
+                raw_histories[series_key] = history
 
     raw_trend: list[dict] = trend["trend"]
     trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
@@ -1210,39 +1336,86 @@ async def get_portfolio_performance_multi(
     # still needs that day's rate, not the last portfolio date's.
     comparison_dates = portfolio_dates | {
         point.date
-        for history in native_histories.values()
+        for history in raw_histories.values()
         for point in history
         if portfolio_start <= point.date <= last_date
     }
-    for key, history in native_histories.items():
+    converted_histories: dict[tuple[str, str], list[tuple[date, float]]] = {}
+    for series_key, history in raw_histories.items():
         pairs = await _in_portfolio_currency(
             session, history, primary_currency, on_dates=comparison_dates
         )
         if pairs is None:
-            source_errors[key] = "no_fx_rate"
+            raw_errors[series_key] = "no_fx_rate"
             continue
-        close_dates = [point.date for point in history]
-        # Compared from the portfolio's start when the benchmark has a close
-        # on or before it (the look-back covers weekends and holidays), else
-        # from its own first close.
-        baseline = _last_on_or_before(pairs, portfolio_start)
-        benchmark_start = max(portfolio_start, baseline[0] if baseline is not None else pairs[0][0])
-        # Closes from the look-back alone would carry the last one forward
-        # as a flat 0%: the benchmark needs a close inside its own window.
-        if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
-            source_errors[key] = "no_data"
+        converted_histories[series_key] = pairs
+
+    for provider_name, symbol in benchmarks:
+        key = f"{provider_name}:{symbol}"
+        if key in source_errors:
             continue
-        returns = _benchmark_index_returns(
-            pairs,
-            benchmark_start,
-            last_date,
-            portfolio_dates,
-        )
-        if returns:
-            benchmark_returns[key] = returns
-            benchmark_starts[key] = benchmark_start
-        else:
-            source_errors[key] = "no_data"
+        if provider_name in {"yahoo", "b3"}:
+            series_key = (provider_name, symbol.upper())
+            if series_key in raw_errors:
+                source_errors[key] = raw_errors[series_key]
+                continue
+            pairs = converted_histories[series_key]
+            close_dates = [point.date for point in raw_histories[series_key]]
+            # Compared from the portfolio's start when the benchmark has a close
+            # on or before it (the look-back covers weekends and holidays), else
+            # from its own first close.
+            benchmark_start = _component_start(pairs, portfolio_start)
+            # Closes from the look-back alone would carry the last one forward
+            # as a flat 0%: the benchmark needs a close inside its own window.
+            if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
+                source_errors[key] = "no_data"
+                continue
+            returns = _benchmark_index_returns(
+                pairs,
+                benchmark_start,
+                last_date,
+                portfolio_dates,
+            )
+            if returns:
+                benchmark_returns[key] = returns
+                benchmark_starts[key] = benchmark_start
+            else:
+                source_errors[key] = "no_data"
+        elif provider_name == "custom":
+            cb = loaded_custom[key]
+            comp_keys = [(comp.provider, comp.symbol.upper()) for comp in cb.components]
+            comp_errors = [raw_errors[ckey] for ckey in comp_keys if ckey in raw_errors]
+            if comp_errors:
+                source_errors[key] = min(
+                    comp_errors, key=lambda err: _BENCHMARK_ERROR_PRIORITY[err]
+                )
+                continue
+            benchmark_start = max(
+                _component_start(converted_histories[ckey], portfolio_start)
+                for ckey in comp_keys
+            )
+            if any(
+                not any(
+                    benchmark_start < point.date <= last_date for point in raw_histories[ckey]
+                )
+                for ckey in comp_keys
+            ):
+                source_errors[key] = "no_data"
+                continue
+            returns = _blended_benchmark_returns(
+                [
+                    (converted_histories[ckey], float(comp.weight) / 100.0)
+                    for comp, ckey in zip(cb.components, comp_keys, strict=True)
+                ],
+                benchmark_start,
+                last_date,
+                portfolio_dates,
+            )
+            if returns:
+                benchmark_returns[key] = returns
+                benchmark_starts[key] = benchmark_start
+            else:
+                source_errors[key] = "no_data"
 
     points = _fill_aligned_series_multi(
         portfolio_returns,
