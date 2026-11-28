@@ -129,6 +129,28 @@ def _matches_manual_rule(item, rule: dict) -> bool:
     )
 
 
+def _paid_on_day(tx_date: date, day: int) -> bool:
+    """Whether a deposit is the one due on a fixed day of the month.
+
+    A day that falls on a weekend is paid on the Friday before or the Monday
+    after, whatever the rule's own weekend setting says: banks move it either way.
+    """
+    for month_shift in (-1, 0, 1):
+        month_index = tx_date.year * 12 + tx_date.month - 1 + month_shift
+        year, month = divmod(month_index, 12)
+        month += 1
+        due = date(year, month, min(day, calendar.monthrange(year, month)[1]))
+        if tx_date == due:
+            return True
+        weekday = due.weekday()
+        if weekday >= calendar.SATURDAY:
+            friday = due - timedelta(days=weekday - calendar.FRIDAY)
+            monday = due + timedelta(days=7 - weekday)
+            if tx_date in (friday, monday):
+                return True
+    return False
+
+
 async def _semimonthly_payroll_duplicates(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -167,12 +189,12 @@ async def _semimonthly_payroll_duplicates(
         if len(dates) != len(item.sample_transaction_ids):
             continue
         # A real biweekly schedule drifts around the month. Require every
-        # sampled deposit to land on exactly one of the two fixed monthly days.
+        # sampled deposit to land on exactly one of the two fixed monthly days,
+        # or on the business day next to one that fell on a weekend.
         first = second = 0
         for tx_date in dates:
-            last_day = calendar.monthrange(tx_date.year, tx_date.month)[1]
-            on_first = tx_date.day == min(first_day, last_day)
-            on_second = tx_date.day == min(second_day, last_day)
+            on_first = _paid_on_day(tx_date, first_day)
+            on_second = _paid_on_day(tx_date, second_day)
             first += int(on_first and not on_second)
             second += int(on_second and not on_first)
         if first >= 2 and second >= 2 and first + second == len(dates):
@@ -307,8 +329,7 @@ async def generate_cashflow_forecast(
             and r.account_id is not None
             and name_key
             and r.frequency == "monthly"
-            and r.end_date is None
-            and r.weekend_adjustment == "none"
+            and (r.end_date is None or r.end_date > today)
             and r.next_occurrence <= today + timedelta(days=31)
         ):
             monthly_income_days.setdefault((r.account_id, name_key, amount), []).append(
