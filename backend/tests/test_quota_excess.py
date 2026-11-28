@@ -120,7 +120,9 @@ async def test_off_the_managed_instance_the_date_does_nothing(session, test_user
     await quota_service.check_sync(session, test_workspace.id)
 
 
-async def test_a_plugin_sync_pauses_before_the_plugin_runs(managed, session, ids, provider_catalog, plugin_runner):
+async def test_a_plugin_sync_pauses_before_the_plugin_runs(
+    managed, session, ids, provider_catalog, plugin_runner, monkeypatch
+):
     workspace_id, user_id = ids
     connection = await provider_plugins._provider_connection(session, ids)
     synced_at = connection.last_sync_at
@@ -128,8 +130,19 @@ async def test_a_plugin_sync_pauses_before_the_plugin_runs(managed, session, ids
     user = await session.get(User, user_id)
     assert workspace is not None and user is not None
     await _above(session, user, workspace, date=_now() - timedelta(minutes=1))
+    # The write inside the sync checks again, so the error alone would not
+    # show that the plugin never ran.
+    ran: list[str] = []
+    real_call = plugin_connections._call
+
+    async def watched_call(session, connection, method, *args, **kwargs):
+        ran.append(method)
+        return await real_call(session, connection, method, *args, **kwargs)
+
+    monkeypatch.setattr(plugin_connections, "_call", watched_call)
     with pytest.raises(quota_service.SyncPausedError):
         await plugin_connections.sync(session, connection)
+    assert ran == []
     await session.refresh(connection)
     assert connection.last_sync_at == synced_at and connection.status != "needs_auth"
 

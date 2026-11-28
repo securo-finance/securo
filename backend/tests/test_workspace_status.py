@@ -182,8 +182,11 @@ async def test_the_owner_cannot_lift_it_through_the_workspace_route(
 
 
 async def test_the_list_finds_by_name_and_by_owner(
-    client, admin_auth_headers, test_workspace, test_user
+    client, admin_auth_headers, test_workspace, test_user, session
 ):
+    # Matched by "100%_none" if the % and _ were read as wildcards.
+    session.add(Workspace(id=uuid.uuid4(), name="100XAnone"))
+    await session.commit()
     for term in (test_workspace.name, test_user.email):
         resp = await client.get(
             "/api/admin/workspaces", params={"search": term}, headers=admin_auth_headers
@@ -466,6 +469,20 @@ async def test_the_scheduled_bank_sync(session, test_user, test_workspace, statu
         result = await sync_tasks._sync_all()
     assert one.await_count == calls
     assert result["synced"] == calls
+
+
+async def test_a_connection_skipped_after_the_selection_is_not_counted(
+    session, test_user, test_workspace
+):
+    """Suspended after the run picked the connection: `_sync_one` skips it."""
+    session.add(_bank(test_user, test_workspace.id))
+    await session.commit()
+    with (
+        patch.object(sync_tasks, "_make_session_maker", lambda: (_Engine(), lambda: session)),
+        patch.object(sync_tasks, "_sync_one", new_callable=AsyncMock, return_value=None),
+    ):
+        result = await sync_tasks._sync_all()
+    assert result["synced"] == 0
 
 
 @pytest.mark.parametrize("status,calls", [("suspended", 0), ("active", 1)])
