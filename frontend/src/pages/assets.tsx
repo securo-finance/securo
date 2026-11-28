@@ -2585,10 +2585,10 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
   const [drawMode, setDrawMode] = useState<'stacked' | 'lines'>('stacked')
   const isStacked = drawMode === 'stacked'
   const [rangeKey, setRangeKey] = useState<PortfolioRangeKey>(loadPortfolioRange)
-
-  useEffect(() => {
-    savePortfolioRange(rangeKey)
-  }, [rangeKey])
+  const selectRange = (next: PortfolioRangeKey) => {
+    setRangeKey(next)
+    savePortfolioRange(next)
+  }
 
   const activeWindow = useMemo(
     () => portfolioRangeWindow(rangeKey, today, fyStartMonth),
@@ -2695,10 +2695,19 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
   )
   const startTime = chartData[0]?.time ?? 0
   const endTime = chartData[chartData.length - 1]?.time ?? 0
-  const shortSpan = chartData.length >= 2 && isShortSpan(startTime, endTime)
+  const isSinglePoint = chartData.length === 1
+  const shortSpan = isSinglePoint || (chartData.length >= 2 && isShortSpan(startTime, endTime))
+  const xDomain: [number | 'dataMin', number | 'dataMax'] = isSinglePoint
+    ? [startTime - 86_400_000, startTime + 86_400_000]
+    : ['dataMin', 'dataMax']
   const xTicks = useMemo(
-    () => (chartData.length >= 2 ? timeAxisTicks(startTime, endTime) : undefined),
-    [chartData.length, startTime, endTime],
+    () =>
+      isSinglePoint
+        ? [startTime]
+        : chartData.length >= 2
+          ? timeAxisTicks(startTime, endTime)
+          : undefined,
+    [isSinglePoint, chartData.length, startTime, endTime],
   )
   const sortedSeries = useMemo(() => {
     const lastRow = filteredTrend[filteredTrend.length - 1] ?? displayTrend[displayTrend.length - 1]
@@ -2768,8 +2777,8 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
                   key={opt.key}
                   type="button"
                   aria-pressed={rangeKey === opt.key}
-                  onClick={() => setRangeKey(opt.key)}
-                  className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  onClick={() => selectRange(opt.key)}
+                  className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     rangeKey === opt.key
                       ? 'bg-card text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -2809,7 +2818,7 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
               dataKey="time"
               type="number"
               scale="time"
-              domain={['dataMin', 'dataMax']}
+              domain={xDomain}
               ticks={xTicks}
               tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
               axisLine={false}
@@ -2833,13 +2842,14 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
               tickFormatter={(v: number) => mask(formatCompact(v))}
             />
             <RechartsTooltip
-              content={({ active, payload, label }) => {
+              content={({ active, payload }) => {
                 if (!active || !payload?.length) return null
-                const row = chartData.find(r => r.time === label)
-                const dateTotal = row ? ((row._total as number) ?? 0) : 0
+                const row = payload[0]?.payload as (Record<string, unknown> & { date: string; time: number }) | undefined
+                if (!row) return null
+                const dateTotal = (row._total as number) ?? 0
                 const items = sortedSeries
                   .map(s => {
-                    const val = row ? ((row[s.key] as number) ?? 0) : 0
+                    const val = (row[s.key] as number) ?? 0
                     return { key: s.key, name: s.name, value: val, color: s.color }
                   })
                   .filter(item => item.value !== 0)
@@ -2847,7 +2857,7 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
                 return (
                   <div style={{ background: 'var(--card)', color: 'var(--foreground)', border: '1px solid var(--border)', borderRadius: '0.75rem', fontSize: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', padding: '10px 12px' }}>
                     <p style={{ fontWeight: 600, marginBottom: 6 }}>
-                      {row ? new Date(row.date + 'T00:00:00').toLocaleDateString(dateLoc, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}
+                      {new Date(row.date + 'T00:00:00').toLocaleDateString(dateLoc, { day: 'numeric', month: 'long', year: 'numeric' })}
                     </p>
                     {items.map(item => (
                       <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 16, marginBottom: 2 }}>
@@ -2889,14 +2899,16 @@ function PortfolioChart({ data, wallets, currency, locale: loc, dateLocale: date
       </div>
       )}
       {/* Legend */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 px-1">
-        {sortedSeries.map(s => (
-          <div key={s.key} className="flex items-center gap-1.5">
-            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-            <span className="text-[11px] text-muted-foreground">{s.name}</span>
-          </div>
-        ))}
-      </div>
+      {filteredTrend.length > 0 && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 px-1">
+          {sortedSeries.map(s => (
+            <div key={s.key} className="flex items-center gap-1.5">
+              <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+              <span className="text-[11px] text-muted-foreground">{s.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

@@ -29,12 +29,8 @@ const VALID_KEYS = new Set<PortfolioRangeKey>(['3m', '6m', 'ytd', '1y', '3y', '5
 export function loadPortfolioRange(): PortfolioRangeKey {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return 'all'
-    if (VALID_KEYS.has(raw as PortfolioRangeKey)) return raw as PortfolioRangeKey
-    // Backwards compatibility with any earlier JSON-encoded value.
-    const parsed = JSON.parse(raw) as { key?: unknown } | null
-    if (parsed && typeof parsed === 'object' && VALID_KEYS.has(parsed.key as PortfolioRangeKey)) {
-      return parsed.key as PortfolioRangeKey
+    if (raw && VALID_KEYS.has(raw as PortfolioRangeKey)) {
+      return raw as PortfolioRangeKey
     }
     return 'all'
   } catch {
@@ -84,14 +80,12 @@ export function portfolioRangeWindow(
 }
 
 /**
- * Slice a fill-forwarded, ascending portfolio trend to `[window.from, window.to]`.
+ * Slice a fill-forwarded portfolio trend to `[window.from, window.to]`.
  *
- * Because the backend only emits dates where an asset's value changed, a
- * portfolio whose value stayed flat across the start of the window would lose
- * its opening point if filtered naively. We carry forward the latest row before
- * `window.from` onto `window.from`, and if no points fell inside the window at
- * all we also anchor `window.to` so Recharts draws a flat line instead of a
- * single dot.
+ * Because the backend only emits dates where an asset's value changed, we carry
+ * forward the latest row before `window.from` onto `window.from`, and extend
+ * the final in-window value flat to `window.to` when the last recorded update
+ * predates the end of the window.
  */
 export function filterPortfolioTrend<T extends { date: string }>(
   trend: readonly T[],
@@ -104,10 +98,13 @@ export function filterPortfolioTrend<T extends { date: string }>(
   let prev: T | null = null
   for (const row of trend) {
     if (row.date < window.from) {
-      prev = row
+      if (!prev || row.date >= prev.date) prev = row
     } else if (row.date <= window.to) {
       inRange.push(row)
     }
+  }
+  if (inRange.length > 1) {
+    inRange.sort((a, b) => a.date.localeCompare(b.date))
   }
 
   const result: T[] = []
@@ -116,8 +113,8 @@ export function filterPortfolioTrend<T extends { date: string }>(
   }
   result.push(...inRange)
 
-  if (result.length === 1 && result[0].date < window.to) {
-    result.push({ ...result[0], date: window.to })
+  if (result.length > 0 && result[result.length - 1].date < window.to) {
+    result.push({ ...result[result.length - 1], date: window.to })
   }
 
   return result

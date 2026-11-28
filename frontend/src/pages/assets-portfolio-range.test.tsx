@@ -2,9 +2,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 
 import AssetsPage from '@/pages/assets'
+import { dateToTimestamp } from '@/lib/portfolio-performance-utils'
 import { renderWithProviders, t } from '@/test/utils'
 
-const capturedChartData = vi.hoisted(() => ({ current: [] as Array<Record<string, unknown>> }))
+const captured = vi.hoisted(() => ({
+  chartData: [] as Array<Record<string, unknown>>,
+  xAxisProps: null as null | {
+    domain?: unknown
+    ticks?: number[]
+    tickFormatter?: (value: number) => string
+  },
+  tooltipContent: null as null | ((props: {
+    active?: boolean
+    payload?: Array<{ payload: Record<string, unknown> }>
+    label?: string | number
+  }) => React.ReactNode),
+}))
+
+const workspaceMock = vi.hoisted(() => ({
+  current: { id: 'ws-1', tax_jurisdiction: 'US' as string | null },
+}))
 
 vi.mock('recharts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('recharts')>()
@@ -12,8 +29,22 @@ vi.mock('recharts', async (importOriginal) => {
     ...actual,
     ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     AreaChart: ({ data, children }: { data: Array<Record<string, unknown>>; children: React.ReactNode }) => {
-      capturedChartData.current = data
+      captured.chartData = data
       return <div data-testid="portfolio-area-chart" data-points={data.length}>{children}</div>
+    },
+    XAxis: (props: { domain?: unknown; ticks?: number[]; tickFormatter?: (value: number) => string }) => {
+      captured.xAxisProps = props
+      return null
+    },
+    Tooltip: (props: {
+      content?: (args: {
+        active?: boolean
+        payload?: Array<{ payload: Record<string, unknown> }>
+        label?: string | number
+      }) => React.ReactNode
+    }) => {
+      captured.tooltipContent = props.content ?? null
+      return null
     },
   }
 })
@@ -46,7 +77,7 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { is_superuser: false, preferences: { currency_display: 'USD' } } }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: false, current: { id: 'ws-1', tax_jurisdiction: 'US' } }),
+  useWorkspace: () => ({ canWrite: false, current: workspaceMock.current }),
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeWalletIds: null }),
@@ -70,7 +101,10 @@ const TREND_DATA = {
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
-  capturedChartData.current = []
+  captured.chartData = []
+  captured.xAxisProps = null
+  captured.tooltipContent = null
+  workspaceMock.current = { id: 'ws-1', tax_jurisdiction: 'US' }
   api.accounts.list.mockResolvedValue([])
   api.assets.list.mockResolvedValue([])
   api.assets.portfolioTrend.mockResolvedValue(TREND_DATA)
@@ -80,12 +114,14 @@ beforeEach(() => {
 })
 
 describe('Portfolio chart period selector', () => {
-  it('defaults to All and filters the chart when a preset is clicked', async () => {
+  it('defaults to All without writing to localStorage and filters when a preset is clicked', async () => {
     const { user } = renderWithProviders(<AssetsPage />)
 
     const rangeBar = await screen.findByTestId('assets-range-bar')
     expect(within(rangeBar).getByRole('button', { name: t('assets.rangeAll') })).toHaveAttribute('aria-pressed', 'true')
-    expect(capturedChartData.current.map((r) => r.date)).toEqual([
+    expect(localStorage.getItem('securo:assets:portfolioRange')).toBeNull()
+    expect(screen.getByTestId('portfolio-chart-total')).toHaveTextContent('$2,500.00')
+    expect(captured.chartData.map((r) => r.date)).toEqual([
       '2024-06-01',
       '2025-06-01',
       '2026-01-15',
@@ -95,21 +131,25 @@ describe('Portfolio chart period selector', () => {
 
     await user.click(within(rangeBar).getByRole('button', { name: t('reports.rangeYtd') }))
     expect(within(rangeBar).getByRole('button', { name: t('reports.rangeYtd') })).toHaveAttribute('aria-pressed', 'true')
-    expect(capturedChartData.current.map((r) => r.date)).toEqual([
+    expect(localStorage.getItem('securo:assets:portfolioRange')).toBe('ytd')
+    expect(captured.chartData.map((r) => r.date)).toEqual([
       '2026-01-01',
       '2026-01-15',
       '2026-10-01',
       '2026-11-20',
+      '2026-11-28',
     ])
-    expect(capturedChartData.current[0]._total).toBe(1500)
+    expect(captured.chartData[0]._total).toBe(1500)
+    expect(captured.chartData[captured.chartData.length - 1]._total).toBe(2500)
 
     await user.click(within(rangeBar).getByRole('button', { name: t('reports.range3m') }))
-    expect(capturedChartData.current.map((r) => r.date)).toEqual([
+    expect(captured.chartData.map((r) => r.date)).toEqual([
       '2026-08-28',
       '2026-10-01',
       '2026-11-20',
+      '2026-11-28',
     ])
-    expect(capturedChartData.current[0]._total).toBe(1800)
+    expect(captured.chartData[0]._total).toBe(1800)
   })
 
   it('remembers the selected range across remounts', async () => {
@@ -124,5 +164,65 @@ describe('Portfolio chart period selector', () => {
 
     const nextRangeBar = await screen.findByTestId('assets-range-bar')
     expect(within(nextRangeBar).getByRole('button', { name: t('reports.range6m') })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('uses April financial year start for YTD in Indian workspaces', async () => {
+    workspaceMock.current = { id: 'ws-in', tax_jurisdiction: 'IN' }
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    const rangeBar = await screen.findByTestId('assets-range-bar')
+    await user.click(within(rangeBar).getByRole('button', { name: t('reports.rangeYtd') }))
+    expect(captured.chartData.map((r) => r.date)).toEqual([
+      '2026-04-01',
+      '2026-10-01',
+      '2026-11-20',
+      '2026-11-28',
+    ])
+    expect(captured.chartData[0]._total).toBe(1800)
+  })
+
+  it('pads the time axis domain and formats the day for a 1-point series', async () => {
+    api.assets.portfolioTrend.mockResolvedValue({
+      assets: [{ id: 'a1', name: 'Index ETF', type: 'etf', group_id: null }],
+      trend: [{ date: '2026-11-28', a1: 3200, _total: 3200 }],
+      total: 3200,
+    })
+    renderWithProviders(<AssetsPage />)
+
+    await screen.findByTestId('portfolio-area-chart')
+    const ts = dateToTimestamp('2026-11-28')
+    expect(captured.xAxisProps?.domain).toEqual([ts - 86_400_000, ts + 86_400_000])
+    expect(captured.xAxisProps?.ticks).toEqual([ts])
+    expect(captured.xAxisProps?.tickFormatter?.(ts)).toContain('28')
+  })
+
+  it('hides the legend and shows empty state when no points fall in the selected period', async () => {
+    api.assets.portfolioTrend.mockResolvedValue({
+      assets: [{ id: 'a1', name: 'Index ETF', type: 'etf', group_id: null }],
+      trend: [{ date: '2027-01-15', a1: 4000, _total: 4000 }],
+      total: 4000,
+    })
+    const { user } = renderWithProviders(<AssetsPage />)
+
+    const rangeBar = await screen.findByTestId('assets-range-bar')
+    expect(screen.getByText('Index ETF')).toBeVisible()
+
+    await user.click(within(rangeBar).getByRole('button', { name: t('reports.range3m') }))
+    expect(screen.getByText(t('reports.noData'))).toBeVisible()
+    expect(screen.getByTestId('portfolio-chart-total')).toHaveTextContent('$0.00')
+    expect(screen.queryByText('Index ETF')).not.toBeInTheDocument()
+  })
+
+  it('reads tooltip data from payload[0].payload even when label is a string', async () => {
+    renderWithProviders(<AssetsPage />)
+    await screen.findByTestId('portfolio-area-chart')
+
+    const row = captured.chartData[captured.chartData.length - 1]
+    const node = captured.tooltipContent?.({
+      active: true,
+      payload: [{ payload: row }],
+      label: String(row.time),
+    })
+    expect(node).not.toBeNull()
   })
 })
