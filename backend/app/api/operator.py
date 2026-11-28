@@ -105,6 +105,17 @@ class ExcessDate(BaseModel):
             return value
         raise ValueError("must be an ISO 8601 date, like 2026-12-03 or 2026-12-03T00:00:00Z")
 
+    @field_validator("effective_at")
+    @classmethod
+    def _in_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        # Stored in UTC; an offset that moves the moment past year 9999 or before year 1 can't be.
+        if value is None:
+            return None
+        try:
+            return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError("must fall between years 1 and 9999 once read in UTC") from None
+
 
 async def _read(session: AsyncSession, user_id: uuid.UUID) -> QuotaRead:
     """The limits that hold for the account, with their source and the excess date of its own row."""

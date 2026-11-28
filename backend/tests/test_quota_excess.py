@@ -256,10 +256,13 @@ async def test_the_operator_sets_the_date_and_the_account_is_told(
         {},
         {"effective": "2026-12-03"},
         {"effective_at": "2026-12-03", "extra": 1},
+        {"effective_at": "9999-12-31T23:59:59-03:00"},
+        {"effective_at": "0001-01-01T00:00:00+01:00"},
     ],
     ids=[
         "int-yyyymmdd", "digits-yyyymmdd", "epoch-int", "epoch-digits", "epoch-float",
         "bool", "words", "empty", "misspelt-key", "extra-field",
+        "past-year-9999-in-utc", "before-year-1-in-utc",
     ],
 )
 async def test_the_excess_date_takes_only_an_iso_date(
