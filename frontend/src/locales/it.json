@@ -2405,6 +2405,8 @@
     "chartDrawMode": "Visualizzazione grafico",
     "chartStacked": "Impilato",
     "chartLines": "Linee",
+    "chartPeriod": "Periodo del grafico",
+    "rangeAll": "Tutto",
     "chartInvested": "Investito netto",
     "chartInvestedHint": "Denaro netto investito: acquisti e commissioni meno il ricavato delle vendite, al cambio di ogni giorno",
     "portfolioValue": "Valore del portafoglio",
@@ -3816,6 +3818,7 @@
     "planIntro": "Ecco cosa cambia in questo spazio di lavoro:",
     "planFailed": "Impossibile caricare cosa cambierebbe.",
     "planChanged": "Qualcosa è cambiato da questa anteprima. Controllala di nuovo.",
+    "runnerUnavailable": "Impossibile raggiungere il runner dei plugin. Assicurati che il servizio dei plugin sia in esecuzione e riprova.",
     "privacy": "Questo plugin aggiunge solo dati a questo spazio di lavoro. Nulla viene inviato altrove.",
     "history": "Le transazioni mantengono le categorie che hanno già.",
     "confirm": {
