@@ -324,6 +324,7 @@ export function PluginConnectionDialog({
       if (authorize_url) {
         if (oauth_state && !rememberPluginOAuthState(oauth_state)) {
           toast.error(t('plugins.oauth.storageFailed'))
+          onClose()
           return
         }
         if (!oauth_state) rememberPluginOAuthState(null)

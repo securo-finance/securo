@@ -565,6 +565,17 @@ async def start_oauth(
     return url, token
 
 
+def _valid_oauth_state(
+    payload: dict[str, Any] | None, *, user_id: uuid.UUID, workspace_id: uuid.UUID
+) -> bool:
+    return bool(
+        payload
+        and payload.get("kind") == "plugin"
+        and payload.get("user_id") == str(user_id)
+        and payload.get("workspace_id") == str(workspace_id)
+    )
+
+
 async def finish_oauth(
     session: AsyncSession,
     *,
@@ -574,19 +585,18 @@ async def finish_oauth(
     state: str,
     params: dict[str, str] | None = None,
 ) -> PluginConnection:
-    payload = await oauth_state.consume_state(state)
-    if (
-        not payload
-        or payload.get("kind") != "plugin"
-        or payload.get("user_id") != str(user_id)
-        or payload.get("workspace_id") != str(workspace_id)
-    ):
+    payload = await oauth_state.peek_state(state)
+    if not _valid_oauth_state(payload, user_id=user_id, workspace_id=workspace_id):
         raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
+    assert payload is not None
     connection = await get_connection(session, workspace_id, uuid.UUID(payload["connection_id"]))
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
         raise PluginConnectionError("this connection is syncing right now; try again in a moment")
     try:
+        consumed = await oauth_state.consume_state(state)
+        if not _valid_oauth_state(consumed, user_id=user_id, workspace_id=workspace_id):
+            raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
         await session.refresh(connection)
         result, secrets = await _call(
             session,

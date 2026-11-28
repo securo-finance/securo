@@ -526,6 +526,7 @@ describe('PluginConnections: files and routines', () => {
       await user.type(screen.getByLabelText('Client ID'), 'cid-2')
       await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.oauth.storageFailed')))
+      await waitFor(() => expect(screen.queryByLabelText('Client ID')).not.toBeInTheDocument())
       expect(assign).not.toHaveBeenCalled()
     } finally {
       setItemSpy.mockRestore()

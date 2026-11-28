@@ -199,10 +199,14 @@ def states(monkeypatch) -> dict:
         store[key] = payload
         return key
 
+    async def peek(state):
+        return store.get(state)
+
     async def take(state):
         return store.pop(state, None)
 
     monkeypatch.setattr(oauth_state, "store_state", put)
+    monkeypatch.setattr(oauth_state, "peek_state", peek)
     monkeypatch.setattr(oauth_state, "consume_state", take)
     return store
 
@@ -1053,7 +1057,8 @@ plugin = Plugin()
     assert unsealed["refresh_token"] == "rot-2"
     assert unsealed["pending_link_token"] == "link-tok-2"
 
-    # 3. finish_oauth also holds the per-connection lock and refreshes rotated secrets.
+    # 3. finish_oauth also holds the per-connection lock, keeps state intact when
+    # busy so the callback can retry, consumes it once accepted, and refreshes rotated secrets.
     _, state_busy = await connections.start_oauth(session, connection, user_id=user_id)
     sync_locks.add(lock_key)
     with pytest.raises(connections.PluginConnectionError, match="syncing right now"):
@@ -1061,9 +1066,10 @@ plugin = Plugin()
             session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_busy, params={}
         )
     sync_locks.discard(lock_key)
+    assert state_busy in states
 
-    # Rotate an extra secret in DB before finish_oauth; oauth_exchange keeps it when merging.
-    _, state_ok = await connections.start_oauth(session, connection, user_id=user_id)
+    # Rotate an extra secret in DB before retrying with the same state_busy;
+    # oauth_exchange keeps it when merging and consumes state_busy once.
     rotated_extra = vault.seal({**vault.unseal(connection.secrets), "rotated_key": "fresh-3"})
     await session.execute(
         update(PluginConnection)
@@ -1074,9 +1080,14 @@ plugin = Plugin()
     await session.commit()
 
     finished = await connections.finish_oauth(
-        session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_ok, params={}
+        session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_busy, params={}
     )
     unsealed_after = vault.unseal(finished.secrets)
     assert unsealed_after["rotated_key"] == "fresh-3"
     assert unsealed_after["refresh_token"] == "rot-1"
     assert "pending_link_token" not in unsealed_after
+    assert state_busy not in states
+    with pytest.raises(connections.PluginConnectionError, match="expired"):
+        await connections.finish_oauth(
+            session, workspace_id=workspace_id, user_id=user_id, code=None, state=state_busy, params={}
+        )

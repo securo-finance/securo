@@ -1173,6 +1173,7 @@ async def test_an_oauth_return_without_new_secrets_keeps_the_reason_on_the_bank(
     async def exchange(session, connection, method, params):
         return {"secrets": {}}, vault.unseal(connection.secrets)
 
+    monkeypatch.setattr(connections.oauth_state, "peek_state", consume)
     monkeypatch.setattr(connections.oauth_state, "consume_state", consume)
     monkeypatch.setattr(connections, "_call", exchange)
     await connections.finish_oauth(session, workspace_id=workspace_id, user_id=user_id, code="c", state="s")
