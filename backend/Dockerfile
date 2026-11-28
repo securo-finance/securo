@@ -20,7 +20,8 @@ WORKDIR /app
 # uv checks every download against the hashes recorded in the lock, so the
 # image only ever contains the exact audited versions. Extras (dev) are left
 # out. This layer is cached until pyproject.toml or uv.lock change; the cache
-# mount keeps downloads across builds even then.
+# mount keeps downloads across builds even then. `RUN --mount` needs BuildKit
+# (the default in Docker Engine 23+ and Docker Desktop; Podman supports it too).
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \

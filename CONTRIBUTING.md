@@ -7,6 +7,7 @@ Thanks for your interest in contributing to Securo! This guide will help you get
 1. Fork the repository
 2. Clone your fork: `git clone https://github.com/your-username/securo.git`
 3. Start the stack: `docker compose up --build`
+   - The backend image uses `RUN --mount` (a dependency cache), which needs BuildKit. Docker Engine 23+ and Docker Desktop use it by default, and Podman supports it too. The legacy builder (`DOCKER_BUILDKIT=0`) fails on it; unset that variable to build.
 4. Open [http://localhost:3000](http://localhost:3000)
 
 ## Where to Start
