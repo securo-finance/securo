@@ -40,6 +40,9 @@ export function WorkspaceStatusSettings() {
   // While a page loads, the total shown is the previous search's: it may count
   // pages the new results do not have.
   const lastPage = page >= pages || isPlaceholderData
+  // The list shrank under this page (workspaces archived, say): go to the
+  // last page it still has, or the screen shows an empty list with no pager.
+  if (data && !isPlaceholderData && page > pages) setPage(pages)
   const update = useMutation({
     mutationFn: ({ id, status, reason }: { id: string; status: WorkspaceStatus; reason: string }) =>
       admin.updateWorkspaceStatus(id, status, reason),

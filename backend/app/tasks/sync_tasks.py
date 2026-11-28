@@ -285,6 +285,9 @@ async def _sync_stale(session_maker) -> dict:
                     attempt_started_at=attempt_started_at,
                 )
                 continue
+            if outcome is None:
+                # Skipped: no workspace, or suspended since the selection.
+                continue
             synced += 1
 
     return {

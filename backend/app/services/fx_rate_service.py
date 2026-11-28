@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import NamedTuple, Optional
 
 from sqlalchemy import select, desc, func
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -358,6 +359,10 @@ async def _resolve_rate(
             logger.debug("FX provider not configured; using stored rates for %s", target)
         except FxProviderQuotaExceeded:
             remember_quota_exceeded(target)
+        except DBAPIError:
+            # Storing or reading the rates failed (a deadlock on the upsert,
+            # say), not the provider: the next conversion asks again.
+            logger.warning("Could not store the FX rates for %s", target, exc_info=True)
         except Exception:
             _remember_failure(target)
             logger.warning("On-demand FX rate sync failed for %s", target, exc_info=True)

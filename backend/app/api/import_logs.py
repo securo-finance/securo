@@ -3,6 +3,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -14,7 +16,10 @@ from app.models.transaction import Transaction
 from app.schemas.import_log import ImportLogRead
 from app.services import asset_import_service
 
-router = APIRouter(prefix="/api/import-logs", tags=["import-logs"])
+router = APIRouter(
+    prefix="/api/import-logs", tags=["import-logs"],
+    dependencies=[Depends(require_module(ModuleId.IMPORT))],
+)
 
 
 @router.get("", response_model=list[ImportLogRead])
