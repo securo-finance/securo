@@ -3101,7 +3101,7 @@ async def _run_first_import(
                 ).scalars()
                 if ext_id is not None
             }
-        for txn_data in transactions_data:
+        for txn_data in _order_sync_batch(transactions_data, connection.provider):
             # Providers should return each external transaction once, but an
             # upstream pagination bug can repeat a page.
             if txn_data.external_id in seen_external_ids:
@@ -4657,6 +4657,239 @@ def _booked_rekey_matches_candidate(
     )
 
 
+def _has_eb_entry_reference(txn_data) -> bool:
+    raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+    ref = raw.get("entry_reference")
+    return isinstance(ref, str) and ref.strip() not in ("", "0")
+
+
+def _order_sync_batch(
+    transactions_data: Sequence[TransactionData], provider: Optional[str]
+) -> Sequence[TransactionData]:
+    """Process reference-bearing Enable Banking entries before reference-less
+    ones so Path 4a resolves and claims its stored rows before Path 4b pairs
+    remaining reference-less purchases, regardless of provider payload order."""
+    if provider != "enable_banking" or len(transactions_data) < 2:
+        return transactions_data
+    with_ref = [t for t in transactions_data if _has_eb_entry_reference(t)]
+    if not with_ref or len(with_ref) == len(transactions_data):
+        return transactions_data
+    without_ref = [t for t in transactions_data if not _has_eb_entry_reference(t)]
+    return [*with_ref, *without_ref]
+
+
+def _exact_booked_rekey_description(candidate: Transaction, txn_data) -> bool:
+    stored = " ".join(
+        (candidate.original_description or candidate.description or "").strip().lower().split()
+    )
+    incoming = " ".join((txn_data.description or "").strip().lower().split())
+    return bool(stored) and stored == incoming
+
+
+async def _resolve_booked_rekey_component(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    target_txn: TransactionData,
+    initial_candidates: list[Transaction],
+    unmatched_batch: list[TransactionData],
+    incoming_external_ids: set[str],
+    *,
+    provider: Optional[str],
+    claimed_booked_ids: Optional[set[uuid.UUID]],
+) -> Optional[Transaction]:
+    """Resolve one-to-one Path 4b booked rekey pairings for the connected
+    component containing ``target_txn``.
+
+    Expands the bipartite component across compatible unmatched batch entries
+    and unclaimed stored candidates, fails closed if an unresolved Enable
+    Banking reference-bearing entry competes for any candidate or if component
+    sizes disagree, prioritizes unique exact description matches, iteratively
+    peels forced unique edges (handling asymmetric missing-payee pairs), and
+    falls back to deterministic ``(created_at, id)`` order only for remaining
+    indistinguishable complete-bipartite groups.
+    """
+    is_eb = provider == "enable_banking"
+    eligible_items: list[TransactionData] = []
+    eb_ref_items: list[TransactionData] = []
+    for item in unmatched_batch:
+        if item.status != "posted":
+            continue
+        if is_eb and _has_eb_entry_reference(item):
+            eb_ref_items.append(item)
+        else:
+            eligible_items.append(item)
+
+    batch_order = {item.external_id: idx for idx, item in enumerate(eligible_items)}
+    if target_txn.external_id not in batch_order:
+        batch_order[target_txn.external_id] = len(batch_order)
+        eligible_items.append(target_txn)
+
+    comp_items: dict[str, TransactionData] = {target_txn.external_id: target_txn}
+    comp_cands: dict[uuid.UUID, Transaction] = {c.id: c for c in initial_candidates}
+    expanded_items: set[str] = {target_txn.external_id}
+
+    changed = True
+    while changed:
+        changed = False
+        cands_snapshot = list(comp_cands.values())
+        for item in eligible_items:
+            if item.external_id in comp_items:
+                continue
+            if any(
+                _booked_rekey_matches_candidate(cand, item, provider=provider)
+                for cand in cands_snapshot
+            ):
+                comp_items[item.external_id] = item
+                changed = True
+        for ext_id in list(comp_items):
+            if ext_id in expanded_items:
+                continue
+            expanded_items.add(ext_id)
+            item_cands = await _find_booked_rekey_candidates(
+                session,
+                account_id,
+                comp_items[ext_id],
+                incoming_external_ids,
+                provider=provider,
+                claimed_ids=claimed_booked_ids,
+            )
+            for cand in item_cands:
+                if cand.id not in comp_cands:
+                    comp_cands[cand.id] = cand
+                    changed = True
+
+    cands_list = sorted(
+        comp_cands.values(), key=lambda c: (c.created_at, c.id)
+    )
+    if is_eb and eb_ref_items:
+        for ref_item in eb_ref_items:
+            if any(
+                _booked_rekey_matches_candidate(cand, ref_item, provider=provider)
+                for cand in cands_list
+            ):
+                return None
+
+    items_list = sorted(
+        comp_items.values(), key=lambda item: batch_order[item.external_id]
+    )
+    if len(items_list) != len(cands_list):
+        return None
+
+    edges: dict[str, set[uuid.UUID]] = {
+        item.external_id: {
+            cand.id
+            for cand in cands_list
+            if _booked_rekey_matches_candidate(cand, item, provider=provider)
+        }
+        for item in items_list
+    }
+    exact_edges: dict[str, set[uuid.UUID]] = {
+        item.external_id: {
+            cid
+            for cid in edges[item.external_id]
+            if _exact_booked_rekey_description(comp_cands[cid], item)
+        }
+        for item in items_list
+    }
+
+    assigned: dict[str, Transaction] = {}
+    rem_items = list(items_list)
+    rem_cands = list(cands_list)
+
+    while rem_items:
+        rem_cand_ids = {c.id for c in rem_cands}
+
+        # Priority 1: peel forced degree-1 edges on either side of the bipartite
+        # component (required in every valid 1-to-1 matching; handles asymmetric
+        # missing-payee / partial-evidence pairs without stealing sole targets).
+        adj_i = {
+            item.external_id: [
+                c for c in rem_cands if c.id in edges[item.external_id]
+            ]
+            for item in rem_items
+        }
+        adj_c = {
+            c.id: [
+                item for item in rem_items if c.id in edges[item.external_id]
+            ]
+            for c in rem_cands
+        }
+        if any(not adj_i[i.external_id] for i in rem_items) or any(
+            not adj_c[c.id] for c in rem_cands
+        ):
+            return None
+
+        forced_pairs: dict[str, Transaction] = {}
+        used_cands: set[uuid.UUID] = set()
+        for item in rem_items:
+            if len(adj_i[item.external_id]) == 1:
+                cand = adj_i[item.external_id][0]
+                if cand.id in used_cands:
+                    return None
+                forced_pairs[item.external_id] = cand
+                used_cands.add(cand.id)
+        for cand in rem_cands:
+            if len(adj_c[cand.id]) == 1:
+                item = adj_c[cand.id][0]
+                existing_cand = forced_pairs.get(item.external_id)
+                if existing_cand is not None:
+                    if existing_cand.id != cand.id:
+                        return None
+                    continue
+                if cand.id in used_cands:
+                    return None
+                forced_pairs[item.external_id] = cand
+                used_cands.add(cand.id)
+        if forced_pairs:
+            assigned.update(forced_pairs)
+            rem_items = [i for i in rem_items if i.external_id not in forced_pairs]
+            rem_cands = [c for c in rem_cands if c.id not in used_cands]
+            continue
+
+        # Priority 2: among remaining degree >= 2 rows, reserve unique 1-to-1
+        # exact description matches before falling back to creation order.
+        exact_by_item = {
+            item.external_id: [
+                c for c in rem_cands if c.id in exact_edges[item.external_id]
+            ]
+            for item in rem_items
+        }
+        exact_by_cand: dict[uuid.UUID, list[TransactionData]] = {
+            c.id: [
+                item for item in rem_items if c.id in exact_edges[item.external_id]
+            ]
+            for c in rem_cands
+        }
+        forced_exact: dict[str, Transaction] = {}
+        claimed_exact_cands: set[uuid.UUID] = set()
+        for item in rem_items:
+            cands = exact_by_item[item.external_id]
+            if (
+                len(cands) == 1
+                and len(exact_by_cand[cands[0].id]) == 1
+                and cands[0].id not in claimed_exact_cands
+            ):
+                forced_exact[item.external_id] = cands[0]
+                claimed_exact_cands.add(cands[0].id)
+        if forced_exact:
+            assigned.update(forced_exact)
+            rem_items = [i for i in rem_items if i.external_id not in forced_exact]
+            rem_cands = [c for c in rem_cands if c.id not in claimed_exact_cands]
+            continue
+
+        # Priority 3: remaining rows are completely indistinguishable under the
+        # matching predicate — pair deterministically by (created_at, id).
+        if all(edges[i.external_id] >= rem_cand_ids for i in rem_items):
+            for item, cand in zip(rem_items, rem_cands):
+                assigned[item.external_id] = cand
+            break
+
+        # Non-peelable partial ambiguity: fail closed.
+        return None
+
+    return assigned.get(target_txn.external_id)
+
+
 async def _find_booked_rekey_candidates(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -5075,34 +5308,18 @@ async def _find_synced_duplicate(
             if txn_data.external_id not in seen_batch_ids:
                 unmatched_batch.append(txn_data)
 
-            incoming_group = [
-                item
-                for item in unmatched_batch
-                if any(
-                    _booked_rekey_matches_candidate(
-                        cand, item, provider=provider
-                    )
-                    for cand in booked_matches
-                )
-            ]
-            has_eb_ref_peer = provider == "enable_banking" and any(
-                isinstance(item.raw_data, dict)
-                and isinstance(item.raw_data.get("entry_reference"), str)
-                and item.raw_data["entry_reference"].strip() not in ("", "0")
-                for item in incoming_group
+            matched_cand = await _resolve_booked_rekey_component(
+                session,
+                account_id,
+                txn_data,
+                booked_matches,
+                unmatched_batch,
+                incoming_external_ids,
+                provider=provider,
+                claimed_booked_ids=claimed_booked_ids,
             )
-            if (
-                not has_eb_ref_peer
-                and len(incoming_group) == len(booked_matches)
-                and all(
-                    _booked_rekey_matches_candidate(
-                        cand, item, provider=provider
-                    )
-                    for cand in booked_matches
-                    for item in incoming_group
-                )
-            ):
-                return booked_matches[0]
+            if matched_cand is not None:
+                return matched_cand
 
     # Path 5: local import history from before the account was connected.
     # Posting lag and statement exports can shift the date or shorten the
@@ -6955,7 +7172,7 @@ async def _sync_connection(
                     ).scalars()
                     if ext_id is not None
                 }
-            for txn_data in transactions_data:
+            for txn_data in _order_sync_batch(transactions_data, connection.provider):
                 await _remember_linked_card(
                     session, account, txn_data.card_masked_number, known_linked_card_numbers
                 )
@@ -7550,7 +7767,11 @@ async def _sync_connection(
         sync_outcome: SyncOutcome
         if not rate_limited_accounts:
             sync_outcome = "refreshed"
-            if not incomplete_fetch_account_ids and (accounts_data or connection_had_links):
+            if not incomplete_fetch_account_ids and (
+                accounts_data
+                or connection_had_links
+                or connection.last_sync_at is not None
+            ):
                 connection.last_sync_at = datetime.now(timezone.utc)
             # A successful read ends any scheduler backoff (app.tasks.sync_tasks).
             current_settings = connection.settings or {}

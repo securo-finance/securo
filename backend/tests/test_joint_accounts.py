@@ -4009,7 +4009,7 @@ async def test_migrated_pluggy_link_rejects_name_only_rebind_while_simplefin_and
         connection_id=pluggy_conn.id,
         external_id="pluggy-old-fp",
         masked_number="9887",
-        account_fingerprint=pluggy_fp,
+        account_fingerprint=None,
         stable_external_id=None,
         name="FP Checking",
         type="checking",
@@ -4224,90 +4224,112 @@ def test_migration_148_backfill_unique_and_fails_loudly_on_duplicate_conn_ext():
             )
         )
 
+    # Case 0: Offline PostgreSQL SQL generation (`alembic upgrade 147:148 --sql`)
+    # must succeed without calling fetchall() and emit both the duplicate check
+    # and the targeted backfill insert.
+    import io
+
+    pg_sql_buf = io.StringIO()
+    pg_offline_ctx = MigrationContext.configure(
+        url="postgresql://",
+        opts={"as_sql": True, "output_buffer": pg_sql_buf},
+    )
+    with Operations.context(pg_offline_ctx):
+        mig.upgrade()
+    emitted_sql = pg_sql_buf.getvalue()
+    assert "RAISE EXCEPTION" in emitted_sql
+    assert "ON CONFLICT (account_id, connection_id) DO NOTHING" in emitted_sql
+
     # Case 1: Unique accounts (including NULL external_id fallback and manual account)
     engine_ok = sa.create_engine("sqlite:///:memory:")
-    with engine_ok.begin() as conn:
-        _create_pre_148_schema(conn)
-        ws_id = uuid.uuid4().hex
-        conn_id = uuid.uuid4().hex
-        acc1_id = uuid.uuid4().hex
-        acc2_id = uuid.uuid4().hex
-        acc_null_ext_id = uuid.uuid4().hex
-        acc_manual_id = uuid.uuid4().hex
-        last_sync = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
+    try:
+        with engine_ok.begin() as conn:
+            _create_pre_148_schema(conn)
+            ws_id = uuid.uuid4().hex
+            conn_id = uuid.uuid4().hex
+            acc1_id = uuid.uuid4().hex
+            acc2_id = uuid.uuid4().hex
+            acc_null_ext_id = uuid.uuid4().hex
+            acc_manual_id = uuid.uuid4().hex
+            last_sync = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
 
-        conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
-        conn.execute(
-            sa.text("INSERT INTO bank_connections (id, last_sync_at) VALUES (:id, :ts)"),
-            {"id": conn_id, "ts": last_sync.isoformat()},
-        )
-        conn.execute(
-            sa.text(
-                "INSERT INTO accounts (id, workspace_id, connection_id, external_id, stable_external_id) "
-                "VALUES (:id, :ws, :cid, :ext, :st)"
-            ),
-            [
-                {"id": acc1_id, "ws": ws_id, "cid": conn_id, "ext": "ext-1", "st": "st-1"},
-                {"id": acc2_id, "ws": ws_id, "cid": conn_id, "ext": "ext-2", "st": None},
-                {"id": acc_null_ext_id, "ws": ws_id, "cid": conn_id, "ext": None, "st": None},
-                {"id": acc_manual_id, "ws": ws_id, "cid": None, "ext": None, "st": None},
-            ],
-        )
-
-        ctx = MigrationContext.configure(conn)
-        with Operations.context(ctx):
-            mig.upgrade()
-
-        links = conn.execute(
-            sa.text(
-                "SELECT account_id, connection_id, external_id, stable_external_id, "
-                "is_primary_feed, status, last_synced_at "
-                "FROM account_connection_links ORDER BY account_id"
+            conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
+            conn.execute(
+                sa.text("INSERT INTO bank_connections (id, last_sync_at) VALUES (:id, :ts)"),
+                {"id": conn_id, "ts": last_sync.isoformat()},
             )
-        ).fetchall()
-        assert len(links) == 3
-        by_acc = {row[0]: row for row in links}
-        assert set(by_acc) == {acc1_id, acc2_id, acc_null_ext_id}
-        assert by_acc[acc1_id][2] == "ext-1"
-        assert by_acc[acc1_id][3] == "st-1"
-        assert by_acc[acc2_id][2] == "ext-2"
-        assert by_acc[acc_null_ext_id][2] == acc_null_ext_id
-        assert all(row[4] == 1 and row[5] == "active" and row[6] is not None for row in links)
+            conn.execute(
+                sa.text(
+                    "INSERT INTO accounts (id, workspace_id, connection_id, external_id, stable_external_id) "
+                    "VALUES (:id, :ws, :cid, :ext, :st)"
+                ),
+                [
+                    {"id": acc1_id, "ws": ws_id, "cid": conn_id, "ext": "ext-1", "st": "st-1"},
+                    {"id": acc2_id, "ws": ws_id, "cid": conn_id, "ext": "ext-2", "st": None},
+                    {"id": acc_null_ext_id, "ws": ws_id, "cid": conn_id, "ext": None, "st": None},
+                    {"id": acc_manual_id, "ws": ws_id, "cid": None, "ext": None, "st": None},
+                ],
+            )
+
+            ctx = MigrationContext.configure(conn)
+            with Operations.context(ctx):
+                mig.upgrade()
+
+            links = conn.execute(
+                sa.text(
+                    "SELECT account_id, connection_id, external_id, stable_external_id, "
+                    "is_primary_feed, status, last_synced_at "
+                    "FROM account_connection_links ORDER BY account_id"
+                )
+            ).fetchall()
+            assert len(links) == 3
+            by_acc = {row[0]: row for row in links}
+            assert set(by_acc) == {acc1_id, acc2_id, acc_null_ext_id}
+            assert by_acc[acc1_id][2] == "ext-1"
+            assert by_acc[acc1_id][3] == "st-1"
+            assert by_acc[acc2_id][2] == "ext-2"
+            assert by_acc[acc_null_ext_id][2] == acc_null_ext_id
+            assert all(row[4] == 1 and row[5] == "active" and row[6] is not None for row in links)
+    finally:
+        engine_ok.dispose()
 
     # Case 2: Duplicate (connection_id, external_id) fails loudly with exact IDs
     engine_dup = sa.create_engine("sqlite:///:memory:")
-    with engine_dup.begin() as conn:
-        _create_pre_148_schema(conn)
-        ws_id = uuid.uuid4().hex
-        conn_id = uuid.uuid4().hex
-        dup_acc_1 = uuid.uuid4().hex
-        dup_acc_2 = uuid.uuid4().hex
+    try:
+        with engine_dup.begin() as conn:
+            _create_pre_148_schema(conn)
+            ws_id = uuid.uuid4().hex
+            conn_id = uuid.uuid4().hex
+            dup_acc_1 = uuid.uuid4().hex
+            dup_acc_2 = uuid.uuid4().hex
 
-        conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
-        conn.execute(
-            sa.text("INSERT INTO bank_connections (id, last_sync_at) VALUES (:id, NULL)"),
-            {"id": conn_id},
-        )
-        conn.execute(
-            sa.text(
-                "INSERT INTO accounts (id, workspace_id, connection_id, external_id, stable_external_id) "
-                "VALUES (:id, :ws, :cid, :ext, NULL)"
-            ),
-            [
-                {"id": dup_acc_1, "ws": ws_id, "cid": conn_id, "ext": "dup-ext-1"},
-                {"id": dup_acc_2, "ws": ws_id, "cid": conn_id, "ext": "dup-ext-1"},
-            ],
-        )
+            conn.execute(sa.text("INSERT INTO workspaces (id) VALUES (:id)"), {"id": ws_id})
+            conn.execute(
+                sa.text("INSERT INTO bank_connections (id, last_sync_at) VALUES (:id, NULL)"),
+                {"id": conn_id},
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO accounts (id, workspace_id, connection_id, external_id, stable_external_id) "
+                    "VALUES (:id, :ws, :cid, :ext, NULL)"
+                ),
+                [
+                    {"id": dup_acc_1, "ws": ws_id, "cid": conn_id, "ext": "dup-ext-1"},
+                    {"id": dup_acc_2, "ws": ws_id, "cid": conn_id, "ext": "dup-ext-1"},
+                ],
+            )
 
-        ctx = MigrationContext.configure(conn)
-        with Operations.context(ctx):
-            with pytest.raises(RuntimeError) as exc_info:
-                mig.upgrade()
-        msg = str(exc_info.value)
-        assert conn_id in msg
-        assert "dup-ext-1" in msg
-        assert dup_acc_1 in msg
-        assert dup_acc_2 in msg
+            ctx = MigrationContext.configure(conn)
+            with Operations.context(ctx):
+                with pytest.raises(RuntimeError) as exc_info:
+                    mig.upgrade()
+            msg = str(exc_info.value)
+            assert conn_id in msg
+            assert "dup-ext-1" in msg
+            assert dup_acc_1 in msg
+            assert dup_acc_2 in msg
+    finally:
+        engine_dup.dispose()
 
 
 @pytest.mark.asyncio
@@ -4682,6 +4704,9 @@ def test_hash_account_identifier_rejects_short_masked_prefixes():
         "XXX1234",
         "XX1234",
         "XXXX 1234",
+        "XX 1234 XX",
+        "XX-1234-XX",
+        "XXX 1234 XXX",
         "** 1234",
         "•• 1234",
     ):
@@ -4873,23 +4898,476 @@ async def test_regular_sync_new_account_keeps_full_balance_when_transaction_fetc
     assert assets == []
 
     # Next sync succeeds: balance deducts 400 and holding commits together.
+    saved_conn_id = conn.id
     mock_provider.get_transactions = AsyncMock(return_value=[])
     p1, p2, p3 = _patch_sync_helpers()
     with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
-        await connection_service.sync_connection(session, conn.id, ws_id, uid)
+        await connection_service.sync_connection(session, saved_conn_id, ws_id, uid)
 
-    session.expunge_all()
+    await session.rollback()
     acc_after = (
         await session.execute(
             select(Account).where(
-                Account.connection_id == conn.id,
+                Account.connection_id == saved_conn_id,
                 Account.external_id == "reg-auto-acc-1",
             )
         )
     ).scalar_one()
     assert acc_after.balance == Decimal("600.00")
     assets_after = (
-        await session.execute(select(Asset).where(Asset.connection_id == conn.id))
+        await session.execute(select(Asset).where(Asset.connection_id == saved_conn_id))
     ).scalars().all()
     assert len(assets_after) == 1
     assert assets_after[0].external_id == "reg-auto-holding-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_first", [False, True])
+async def test_failover_pairs_asymmetric_missing_payee_booked_group_one_to_one(
+    session: AsyncSession, test_user: User, test_workspace, missing_first: bool
+):
+    """Under failover dedup, stored Alpha and Beta debits matching incoming
+    Alpha and missing-payee rows must resolve uniquely 1-to-1 regardless of
+    incoming batch order instead of inserting duplicates."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    t1 = datetime(2026, 10, 20, 9, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 10, 20, 10, 0, tzinfo=timezone.utc)
+
+    conn_b = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id=f"pluggy-asym-{missing_first}",
+        institution_name="Banco Joint",
+        credentials={"item_id": "item-asym", "connector_id": 201},
+        status="active",
+        created_at=t1,
+    )
+    session.add(conn_b)
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_b.id,
+        external_id="acc-asym-b",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="BRL",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn_b.id,
+            external_id="acc-asym-b",
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    conn_b.settings = {connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY: [str(acc.id)]}
+
+    old_alpha = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-alpha",
+        description="City Market Purchase",
+        original_description="City Market Purchase",
+        payee="Alpha",
+        notes="Alpha note",
+        amount=Decimal("25.00"),
+        currency="BRL",
+        date=date(2026, 10, 20),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t1,
+    )
+    old_beta = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-beta",
+        description="City Market Purchase",
+        original_description="City Market Purchase",
+        payee="Beta",
+        notes="Beta note",
+        amount=Decimal("25.00"),
+        currency="BRL",
+        date=date(2026, 10, 20),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t2,
+    )
+    session.add_all([old_alpha, old_beta])
+    await session.commit()
+
+    inc_alpha = TransactionData(
+        external_id="new-alpha",
+        description="City Market Purchase",
+        payee="Alpha",
+        amount=Decimal("25.00"),
+        date=date(2026, 10, 20),
+        type="debit",
+        currency="BRL",
+        status="posted",
+    )
+    inc_missing = TransactionData(
+        external_id="new-missing",
+        description="City Market Purchase",
+        payee=None,
+        amount=Decimal("25.00"),
+        date=date(2026, 10, 20),
+        type="debit",
+        currency="BRL",
+        status="posted",
+    )
+    batch = [inc_missing, inc_alpha] if missing_first else [inc_alpha, inc_missing]
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn_b.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-asym-b",
+                name="Joint Checking",
+                type="checking",
+                balance=Decimal("500.00"),
+                currency="BRL",
+            )
+        ]
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=batch)
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn_b.id, ws_id, uid)
+
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert len(rows) == 2
+    by_id = {r.id: r for r in rows}
+    assert by_id[old_alpha.id].external_id == "new-alpha"
+    assert by_id[old_alpha.id].notes == "Alpha note"
+    assert by_id[old_beta.id].external_id == "new-missing"
+    assert by_id[old_beta.id].notes == "Beta note"
+
+
+@pytest.mark.asyncio
+async def test_failover_reserves_unique_exact_description_matches_before_creation_order(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """When two purchases share 9/10 description words (fuzzy overlap >= 0.9)
+    but each has a unique exact description match, exact matches must be
+    reserved before falling back to creation order so notes/categories never swap."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    t1 = datetime(2026, 10, 21, 9, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 10, 21, 10, 0, tzinfo=timezone.utc)
+
+    desc_1 = "Downtown Specialty Coffee Roasters Main Street Plaza Store Terminal One"
+    desc_2 = "Downtown Specialty Coffee Roasters Main Street Plaza Store Terminal Two"
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-exact-priority",
+        institution_name="Banco Joint",
+        credentials={"item_id": "item-ep", "connector_id": 201},
+        status="active",
+        created_at=t1,
+    )
+    session.add(conn)
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id="acc-ep",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="BRL",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn.id,
+            external_id="acc-ep",
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    conn.settings = {connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY: [str(acc.id)]}
+
+    old_1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-ep-1",
+        description=desc_1,
+        original_description=desc_1,
+        notes="Terminal One note",
+        amount=Decimal("18.00"),
+        currency="BRL",
+        date=date(2026, 10, 21),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t1,
+    )
+    old_2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-ep-2",
+        description=desc_2,
+        original_description=desc_2,
+        notes="Terminal Two note",
+        amount=Decimal("18.00"),
+        currency="BRL",
+        date=date(2026, 10, 21),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t2,
+    )
+    session.add_all([old_1, old_2])
+    await session.commit()
+
+    # Incoming arrives newest-first: desc_2 before desc_1.
+    inc_2 = TransactionData(
+        external_id="new-ep-2",
+        description=desc_2,
+        amount=Decimal("18.00"),
+        date=date(2026, 10, 21),
+        type="debit",
+        currency="BRL",
+        status="posted",
+    )
+    inc_1 = TransactionData(
+        external_id="new-ep-1",
+        description=desc_1,
+        amount=Decimal("18.00"),
+        date=date(2026, 10, 21),
+        type="debit",
+        currency="BRL",
+        status="posted",
+    )
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-ep",
+                name="Joint Checking",
+                type="checking",
+                balance=Decimal("500.00"),
+                currency="BRL",
+            )
+        ]
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=[inc_2, inc_1])
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn.id, ws_id, uid)
+
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert len(rows) == 2
+    by_id = {r.id: r for r in rows}
+    assert by_id[old_1.id].external_id == "new-ep-1"
+    assert by_id[old_1.id].notes == "Terminal One note"
+    assert by_id[old_2.id].external_id == "new-ep-2"
+    assert by_id[old_2.id].notes == "Terminal Two note"
+
+
+@pytest.mark.asyncio
+async def test_enable_banking_resolves_ref_bearing_before_refless_regardless_of_order(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """In a complete Enable Banking batch containing both a reference-bearing
+    and a reference-less rekeyed purchase with the same date/amount/description,
+    the reference-bearing entry must resolve first even when the reference-less
+    entry appears earlier in the payload."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    t1 = datetime(2026, 10, 22, 9, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 10, 22, 10, 0, tzinfo=timezone.utc)
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-ref-order",
+        institution_name="NordicBank",
+        credentials={"session_id_enc": "enc-ref-order"},
+        status="active",
+        created_at=t1,
+    )
+    session.add(conn)
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id="eb-acc-ref-order",
+        name="Euro Checking",
+        type="checking",
+        balance=Decimal("400.00"),
+        currency="EUR",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn.id,
+            external_id="eb-acc-ref-order",
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+
+    old_with_ref = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="eb-old-ref",
+        description="Corner Bistro",
+        original_description="Corner Bistro",
+        notes="Ref row",
+        amount=Decimal("10.00"),
+        currency="EUR",
+        date=date(2026, 10, 22),
+        type="debit",
+        source="sync",
+        status="posted",
+        raw_data={"entry_reference": "REF-777", "booking_date": "2026-10-22"},
+        created_at=t1,
+    )
+    old_no_ref = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="eb-old-noref",
+        description="Corner Bistro",
+        original_description="Corner Bistro",
+        notes="No-ref row",
+        amount=Decimal("10.00"),
+        currency="EUR",
+        date=date(2026, 10, 22),
+        type="debit",
+        source="sync",
+        status="posted",
+        raw_data={"booking_date": "2026-10-22"},
+        created_at=t2,
+    )
+    session.add_all([old_with_ref, old_no_ref])
+    await session.commit()
+
+    # Reference-less purchase appears BEFORE the reference-bearing purchase.
+    inc_no_ref = TransactionData(
+        external_id="eb-new-noref",
+        description="Corner Bistro",
+        amount=Decimal("10.00"),
+        date=date(2026, 10, 22),
+        type="debit",
+        currency="EUR",
+        status="posted",
+        raw_data={"booking_date": "2026-10-22"},
+    )
+    inc_with_ref = TransactionData(
+        external_id="eb-new-ref",
+        description="Corner Bistro",
+        amount=Decimal("10.00"),
+        date=date(2026, 10, 22),
+        type="debit",
+        currency="EUR",
+        status="posted",
+        raw_data={"entry_reference": "REF-777", "booking_date": "2026-10-22"},
+    )
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="eb-acc-ref-order",
+                name="Euro Checking",
+                type="checking",
+                balance=Decimal("400.00"),
+                currency="EUR",
+            )
+        ]
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=[inc_no_ref, inc_with_ref])
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+    mock_provider.incomplete_accounts = set()
+    mock_provider.truncated_accounts = set()
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn.id, ws_id, uid)
+
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert len(rows) == 2
+    by_id = {r.id: r for r in rows}
+    assert by_id[old_with_ref.id].external_id == "eb-new-ref"
+    assert by_id[old_with_ref.id].notes == "Ref row"
+    assert by_id[old_no_ref.id].external_id == "eb-new-noref"
+    assert by_id[old_no_ref.id].notes == "No-ref row"

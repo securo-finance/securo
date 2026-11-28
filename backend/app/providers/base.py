@@ -270,6 +270,11 @@ def hash_account_identifier_with_fallbacks(
         or len(set(cleaned)) <= 1
         or (cleaned.startswith("XX") and len(cleaned.lstrip("X")) < min_length)
         or (cleaned.endswith("XX") and len(cleaned.rstrip("X")) < min_length)
+        or (
+            cleaned.startswith("XX")
+            and cleaned.endswith("XX")
+            and len(cleaned.strip("X")) < min_length
+        )
     ):
         return None, ()
     from app.core.config import get_settings

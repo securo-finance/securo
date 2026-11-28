@@ -21,6 +21,65 @@ branch_labels = None
 depends_on = None
 
 
+_PG_DUPLICATE_CHECK_SQL = """
+DO $$
+DECLARE
+    conflict_list text;
+BEGIN
+    SELECT string_agg(
+        format(
+            '(connection_id=%s, external_id=%L, account_ids=[%s])',
+            dup.connection_id,
+            dup.ext_id,
+            dup.account_ids
+        ),
+        '; '
+    )
+    INTO conflict_list
+    FROM (
+        SELECT
+            a.connection_id,
+            COALESCE(a.external_id, CAST(a.id AS TEXT)) AS ext_id,
+            string_agg(CAST(a.id AS TEXT), ', ' ORDER BY CAST(a.id AS TEXT)) AS account_ids
+        FROM accounts a
+        JOIN bank_connections bc ON bc.id = a.connection_id
+        WHERE a.connection_id IS NOT NULL
+        GROUP BY a.connection_id, COALESCE(a.external_id, CAST(a.id AS TEXT))
+        HAVING COUNT(*) > 1
+        ORDER BY a.connection_id, ext_id
+    ) dup;
+
+    IF conflict_list IS NOT NULL THEN
+        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 148: %', conflict_list;
+    END IF;
+END $$;
+"""
+
+_PG_BACKFILL_SQL = """
+INSERT INTO account_connection_links (
+    id, workspace_id, account_id, connection_id,
+    external_id, stable_external_id, account_fingerprint,
+    is_primary_feed, status, last_synced_at, created_at
+)
+SELECT
+    gen_random_uuid(),
+    a.workspace_id,
+    a.id,
+    a.connection_id,
+    COALESCE(a.external_id, CAST(a.id AS TEXT)),
+    a.stable_external_id,
+    NULL,
+    true,
+    'active',
+    bc.last_sync_at,
+    now()
+FROM accounts a
+JOIN bank_connections bc ON bc.id = a.connection_id
+WHERE a.connection_id IS NOT NULL
+ON CONFLICT (account_id, connection_id) DO NOTHING
+"""
+
+
 def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     """Fail loudly if two accounts share a ``(connection_id, external_id)``.
 
@@ -67,9 +126,34 @@ def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     )
 
 
-def _backfill_account_connection_links(bind: sa.Connection) -> None:
+def _backfill_account_connection_links() -> None:
+    ctx = op.get_context()
+    if ctx.dialect.name == "postgresql":
+        # Emit pure SQL so both live PostgreSQL upgrades and offline script
+        # generation (`alembic upgrade 147:148 --sql`) enforce the check and
+        # backfill without calling `fetchall()` on a mock/offline bind.
+        op.execute(sa.text(_PG_DUPLICATE_CHECK_SQL))
+        op.execute(sa.text(_PG_BACKFILL_SQL))
+        return
+
+    if ctx.as_sql:
+        return
+
+    bind = op.get_bind()
     _check_duplicate_connection_external_ids(bind)
-    if bind.dialect.name == "postgresql":
+    rows = bind.execute(
+        sa.text(
+            """
+            SELECT a.workspace_id, a.id, a.connection_id,
+                   a.external_id, a.stable_external_id, bc.last_sync_at
+            FROM accounts a
+            JOIN bank_connections bc ON bc.id = a.connection_id
+            WHERE a.connection_id IS NOT NULL
+            """
+        )
+    ).fetchall()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for ws_id, acc_id, conn_id, ext_id, stable_id, last_sync in rows:
         bind.execute(
             sa.text(
                 """
@@ -77,66 +161,25 @@ def _backfill_account_connection_links(bind: sa.Connection) -> None:
                     id, workspace_id, account_id, connection_id,
                     external_id, stable_external_id, account_fingerprint,
                     is_primary_feed, status, last_synced_at, created_at
+                ) VALUES (
+                    :id, :ws_id, :acc_id, :conn_id,
+                    :ext_id, :stable_id, NULL,
+                    1, 'active', :last_sync, :created_at
                 )
-                SELECT
-                    gen_random_uuid(),
-                    a.workspace_id,
-                    a.id,
-                    a.connection_id,
-                    COALESCE(a.external_id, CAST(a.id AS TEXT)),
-                    a.stable_external_id,
-                    NULL,
-                    true,
-                    'active',
-                    bc.last_sync_at,
-                    now()
-                FROM accounts a
-                JOIN bank_connections bc ON bc.id = a.connection_id
-                WHERE a.connection_id IS NOT NULL
                 ON CONFLICT (account_id, connection_id) DO NOTHING
                 """
-            )
+            ),
+            {
+                "id": uuid.uuid4().hex,
+                "ws_id": ws_id,
+                "acc_id": acc_id,
+                "conn_id": conn_id,
+                "ext_id": ext_id if ext_id is not None else str(acc_id),
+                "stable_id": stable_id,
+                "last_sync": last_sync,
+                "created_at": now_iso,
+            },
         )
-    else:
-        rows = bind.execute(
-            sa.text(
-                """
-                SELECT a.workspace_id, a.id, a.connection_id,
-                       a.external_id, a.stable_external_id, bc.last_sync_at
-                FROM accounts a
-                JOIN bank_connections bc ON bc.id = a.connection_id
-                WHERE a.connection_id IS NOT NULL
-                """
-            )
-        ).fetchall()
-        now = datetime.now(timezone.utc)
-        for ws_id, acc_id, conn_id, ext_id, stable_id, last_sync in rows:
-            bind.execute(
-                sa.text(
-                    """
-                    INSERT INTO account_connection_links (
-                        id, workspace_id, account_id, connection_id,
-                        external_id, stable_external_id, account_fingerprint,
-                        is_primary_feed, status, last_synced_at, created_at
-                    ) VALUES (
-                        :id, :ws_id, :acc_id, :conn_id,
-                        :ext_id, :stable_id, NULL,
-                        1, 'active', :last_sync, :created_at
-                    )
-                    ON CONFLICT (account_id, connection_id) DO NOTHING
-                    """
-                ),
-                {
-                    "id": uuid.uuid4().hex,
-                    "ws_id": ws_id,
-                    "acc_id": acc_id,
-                    "conn_id": conn_id,
-                    "ext_id": ext_id if ext_id is not None else str(acc_id),
-                    "stable_id": stable_id,
-                    "last_sync": last_sync,
-                    "created_at": now,
-                },
-            )
 
 
 def upgrade() -> None:
@@ -242,7 +285,7 @@ def upgrade() -> None:
         sqlite_where=sa.text("is_primary_feed IS TRUE AND status = 'active'"),
     )
 
-    _backfill_account_connection_links(op.get_bind())
+    _backfill_account_connection_links()
 
 
 def downgrade() -> None:
