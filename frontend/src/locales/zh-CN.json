@@ -4474,6 +4474,7 @@
     "reactivate": "重新启用",
     "suspendNamed": "暂停 {{name}}",
     "reactivateNamed": "重新启用 {{name}}",
+    "managedBy": "由 {{email}} 管理",
     "confirmTitle": "暂停 {{name}}？",
     "confirmDescription": "成员仍可查看和导出，但在重新启用之前无法进行任何更改。计划任务也会停止。",
     "reasonLabel": "变更原因",

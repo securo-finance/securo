@@ -4476,6 +4476,7 @@
     "reactivate": "Reaktivieren",
     "suspendNamed": "{{name}} sperren",
     "reactivateNamed": "{{name}} reaktivieren",
+    "managedBy": "verwaltet von {{email}}",
     "confirmTitle": "{{name}} sperren?",
     "confirmDescription": "Die Mitglieder können weiterhin lesen und exportieren, aber bis zur Reaktivierung nichts ändern. Auch geplante Aufgaben werden angehalten.",
     "reasonLabel": "Grund für diese Änderung",

@@ -40,6 +40,8 @@ export interface AdminWorkspace {
   status_changed_at: string | null
   /** Emails of the members with the owner role. */
   owners: string[]
+  /** Email of the account that manages it; a managed workspace may have no owner member. */
+  manager: string | null
 }
 
 export interface AdminWorkspaceList {

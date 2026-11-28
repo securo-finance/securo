@@ -198,6 +198,48 @@ async def test_the_list_finds_by_name_and_by_owner(
     assert none.json() == {"items": [], "total": 0}
 
 
+async def test_the_list_names_and_finds_a_managed_workspace_by_its_manager(
+    client, session, admin_auth_headers, test_workspace, test_user
+):
+    """A managed workspace may have no owner member: its manager answers for it (#676)."""
+    manager = User(
+        id=uuid.uuid4(), email="manager@example.com", hashed_password="x", is_active=True, is_verified=True
+    )
+    session.add(manager)
+    await session.flush()
+    managed = Workspace(
+        id=uuid.uuid4(), name="Managed home", kind="personal", managed_by_user_id=manager.id
+    )
+    session.add(managed)
+    await session.commit()
+
+    for term in (manager.email, "manager@", managed.name):
+        resp = await client.get(
+            "/api/admin/workspaces", params={"search": term}, headers=admin_auth_headers
+        )
+        assert resp.status_code == 200, resp.text
+        found = [w for w in resp.json()["items"] if w["id"] == str(managed.id)]
+        assert found, term
+        assert found[0]["owners"] == [] and found[0]["manager"] == manager.email
+
+    # A workspace with no manager answers null, and the manager's search
+    # does not bring in workspaces they only belong to elsewhere.
+    resp = await client.get(
+        "/api/admin/workspaces", params={"search": manager.email}, headers=admin_auth_headers
+    )
+    assert [w["id"] for w in resp.json()["items"]] == [str(managed.id)]
+    resp = await client.get(
+        "/api/admin/workspaces", params={"search": test_user.email}, headers=admin_auth_headers
+    )
+    [own] = [w for w in resp.json()["items"] if w["id"] == str(test_workspace.id)]
+    assert own["manager"] is None
+
+    # The status answer carries the manager as well.
+    resp = await _set(client, admin_auth_headers, managed.id, "suspended")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["manager"] == manager.email and resp.json()["owners"] == []
+
+
 # --- what a suspended workspace keeps and loses ----------------------------
 
 

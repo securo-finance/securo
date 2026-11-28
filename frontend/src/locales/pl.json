@@ -4637,6 +4637,7 @@
     "reactivate": "Przywróć",
     "suspendNamed": "Zawieś {{name}}",
     "reactivateNamed": "Przywróć {{name}}",
+    "managedBy": "zarządza: {{email}}",
     "confirmTitle": "Zawiesić {{name}}?",
     "confirmDescription": "Członkowie nadal mogą czytać i eksportować, ale nie mogą nic zmienić do czasu przywrócenia. Zaplanowane zadania też się zatrzymują.",
     "reasonLabel": "Powód tej zmiany",

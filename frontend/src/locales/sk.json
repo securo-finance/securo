@@ -4671,6 +4671,7 @@
     "reactivate": "Obnoviť",
     "suspendNamed": "Pozastaviť {{name}}",
     "reactivateNamed": "Obnoviť {{name}}",
+    "managedBy": "spravuje {{email}}",
     "confirmTitle": "Pozastaviť {{name}}?",
     "confirmDescription": "Členovia môžu ďalej čítať a exportovať, ale do obnovenia nemôžu nič meniť. Zastavia sa aj naplánované úlohy.",
     "reasonLabel": "Dôvod tejto zmeny",

@@ -4515,6 +4515,7 @@
     "reactivate": "הפעלה מחדש",
     "suspendNamed": "השעיית {{name}}",
     "reactivateNamed": "הפעלה מחדש של {{name}}",
+    "managedBy": "בניהול {{email}}",
     "confirmTitle": "להשעות את {{name}}?",
     "confirmDescription": "החברים ימשיכו לקרוא ולייצא, אבל לא יוכלו לשנות דבר עד להפעלה מחדש. גם משימות מתוזמנות נעצרות.",
     "reasonLabel": "הסיבה לשינוי הזה",

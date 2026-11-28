@@ -4490,6 +4490,7 @@
     "reactivate": "Riattiva",
     "suspendNamed": "Sospendi {{name}}",
     "reactivateNamed": "Riattiva {{name}}",
+    "managedBy": "gestito da {{email}}",
     "confirmTitle": "Sospendere {{name}}?",
     "confirmDescription": "I membri possono ancora leggere ed esportare, ma non modificare nulla fino alla riattivazione. Si fermano anche le attività pianificate.",
     "reasonLabel": "Motivo di questa modifica",
