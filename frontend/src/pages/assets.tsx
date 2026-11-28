@@ -1847,6 +1847,7 @@ export default function AssetsPage() {
           locale={locale}
           dateLocale={dateLocale}
           mask={mask}
+          canWrite={canWrite}
           canManage={canManage}
         />
       ) : (
