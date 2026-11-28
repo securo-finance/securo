@@ -524,7 +524,7 @@ function TransactionForm({
   onDelete,
   onUnlinkTransfer,
   onIgnoreChanged,
-  onCreateRule,
+  onCreateRule: onCreateRuleProp,
   onCancel,
   loading,
   error,
@@ -569,6 +569,8 @@ function TransactionForm({
   // Off the workspace's module list the payee routes answer 404, so the
   // field is left out instead of offering a picker that cannot load or save.
   const showPayees = hasModule('payees')
+  // Same for rules: with the module off the rule actions are not offered.
+  const onCreateRule = hasModule('rules') ? onCreateRuleProp : undefined
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
     queryFn: currenciesApi.list,
@@ -907,7 +909,7 @@ function TransactionForm({
   const { data: rulesList, isLoading: rulesLoading } = useQuery({
     queryKey: ['rules'],
     queryFn: rulesApi.list,
-    enabled: !!transaction && !!onCreateRule && hasModule('rules'),
+    enabled: !!transaction && !!onCreateRule,
   })
   // Hidden categories can still be the target of an existing rule; the picker's
   // grouping and the rule editor's "current category" lookup both need them.
@@ -2023,7 +2025,8 @@ function TransactionForm({
           group debt; splitting it would create circular accounting
           (the share would settle a debt that this debit is already
           settling). Hide the section entirely in that case. */}
-      {transaction?.source !== 'settlement' && !splitByCategory && (
+      {/* The split reads and saves groups, so it needs that module. */}
+      {transaction?.source !== 'settlement' && !splitByCategory && hasModule('split_groups') && (
         <TransactionSplitsSection
           amount={parseAmountInput(amount, displayLocale) ?? 0}
           currency={currency}
