@@ -6,6 +6,7 @@ leave it out of their queries with `in_active_workspace`, and hold it active
 with `hold_active` where they write.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
@@ -96,21 +97,29 @@ async def list_workspaces(
     search: Optional[str] = None,
     page: int = 1,
     limit: int = 50,
-) -> tuple[list[tuple[Workspace, list[str]]], int]:
-    """Every workspace that is not archived, with its owners' emails."""
+) -> tuple[list[tuple[Workspace, "People"]], int]:
+    """Every workspace that is not archived, with who answers for it.
+
+    A managed workspace may have no member with the owner role: its manager
+    acts with owner rights from outside the roster (ADR 0003), so the list
+    names them and the search finds the workspace by their email too.
+    """
     conditions = [Workspace.is_archived.is_(False)]
     if search:
         # Two queries, for the same GUID/UUID reason as
         # `workspace_service.list_members`.
-        matching_users = await session.scalars(
-            select(User.id).where(User.email.icontains(search, autoescape=True))  # type: ignore[attr-defined]
-        )
+        matching = (
+            await session.scalars(
+                select(User.id).where(User.email.icontains(search, autoescape=True))  # type: ignore[attr-defined]
+            )
+        ).all()
         owned_by_match = select(WorkspaceMember.workspace_id).where(
-            WorkspaceMember.role == "owner", WorkspaceMember.user_id.in_(matching_users.all())
+            WorkspaceMember.role == "owner", WorkspaceMember.user_id.in_(matching)
         )
         conditions.append(
             Workspace.name.icontains(search, autoescape=True)
             | Workspace.id.in_(owned_by_match)
+            | Workspace.managed_by_user_id.in_(matching)
         )
     total = await session.scalar(select(func.count()).select_from(Workspace).where(*conditions))
     workspaces = list(
@@ -122,8 +131,8 @@ async def list_workspaces(
             .limit(limit)
         )
     )
-    owners = await _owner_emails(session, [w.id for w in workspaces])
-    return [(w, owners.get(w.id, [])) for w in workspaces], total or 0
+    people = await _people(session, workspaces)
+    return [(w, people[w.id]) for w in workspaces], total or 0
 
 
 async def set_status(
@@ -134,7 +143,7 @@ async def set_status(
     actor_id: uuid.UUID,
     reason: str,
     ip: Optional[str] = None,
-) -> Optional[tuple[Workspace, list[str]]]:
+) -> Optional[tuple[Workspace, "People"]]:
     """Suspend or reactivate a workspace, and record who did it and why.
 
     The record goes in the same commit as the change (ADR 0042): either the
@@ -160,24 +169,34 @@ async def set_status(
             changes={"status": {"from": previous, "to": status}},
         )
     # Read before the commit: a failed lookup then leaves the status as it was.
-    owners = await _owner_emails(session, [workspace.id])
+    people = await _people(session, [workspace])
     await session.commit()
-    return workspace, owners.get(workspace.id, [])
+    return workspace, people[workspace.id]
 
 
-async def _owner_emails(
-    session: AsyncSession, workspace_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, list[str]]:
+@dataclass(frozen=True)
+class People:
+    """Who answers for a workspace: its owners' emails, and its manager's when it is managed."""
+
+    owners: list[str]
+    manager: Optional[str] = None
+
+
+async def _people(session: AsyncSession, workspaces: list[Workspace]) -> dict[uuid.UUID, People]:
     rows = await session.execute(
         select(WorkspaceMember.workspace_id, WorkspaceMember.user_id).where(
-            WorkspaceMember.workspace_id.in_(workspace_ids), WorkspaceMember.role == "owner"
+            WorkspaceMember.workspace_id.in_([w.id for w in workspaces]), WorkspaceMember.role == "owner"
         )
     )
     members = rows.all()
-    users = await session.scalars(select(User).where(User.id.in_({m.user_id for m in members})))  # type: ignore[attr-defined]
+    user_ids = {m.user_id for m in members} | {w.managed_by_user_id for w in workspaces if w.managed_by_user_id}
+    users = await session.scalars(select(User).where(User.id.in_(user_ids)))  # type: ignore[attr-defined]
     emails = {u.id: u.email for u in users}
     owners: dict[uuid.UUID, list[str]] = {}
     for workspace_id, user_id in members:
         if user_id in emails:
             owners.setdefault(workspace_id, []).append(emails[user_id])
-    return {workspace_id: sorted(found) for workspace_id, found in owners.items()}
+    return {
+        w.id: People(owners=sorted(owners.get(w.id, [])), manager=emails.get(w.managed_by_user_id))
+        for w in workspaces
+    }

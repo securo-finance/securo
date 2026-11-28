@@ -4547,6 +4547,7 @@
     "reactivate": "Reativar",
     "suspendNamed": "Suspender {{name}}",
     "reactivateNamed": "Reativar {{name}}",
+    "managedBy": "gerido por {{email}}",
     "confirmTitle": "Suspender {{name}}?",
     "confirmDescription": "Os membros continuam lendo e exportando, mas não podem alterar nada até a reativação. As tarefas agendadas também param.",
     "reasonLabel": "Motivo desta alteração",

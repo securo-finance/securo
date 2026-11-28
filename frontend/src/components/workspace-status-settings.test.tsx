@@ -20,6 +20,7 @@ const home: AdminWorkspace = {
   status: 'active',
   status_changed_at: null,
   owners: ['owner@example.com'],
+  manager: null,
 }
 const suspendedHome: AdminWorkspace = { ...home, status: 'suspended' }
 
@@ -75,6 +76,25 @@ it('reactivates a suspended workspace and drops the badge', async () => {
   )
   expect(await screen.findByRole('button', { name: 'Suspend Home' })).toBeVisible()
   expect(screen.queryByText('Suspended')).not.toBeInTheDocument()
+})
+
+it('names who manages a workspace that has no owner member', async () => {
+  // A managed workspace answers for itself through its manager (#676): with no
+  // owner on the roster, the row would otherwise be blank.
+  const managed: AdminWorkspace = {
+    ...home,
+    id: 'w3',
+    name: 'Shared home',
+    owners: [],
+    manager: 'ana@example.com',
+  }
+  const both: AdminWorkspace = { ...home, id: 'w4', name: 'Office', manager: 'ana@example.com' }
+  vi.mocked(admin.listWorkspaces).mockResolvedValue({ items: [home, managed, both], total: 3 })
+
+  renderWithProviders(<WorkspaceStatusSettings />)
+  expect(await screen.findByText('managed by ana@example.com')).toBeVisible()
+  expect(screen.getByText('owner@example.com, managed by ana@example.com')).toBeVisible()
+  expect(screen.getByText('owner@example.com')).toBeVisible()
 })
 
 it('searches on the server and shows what the search returned', async () => {

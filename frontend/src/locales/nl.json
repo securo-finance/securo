@@ -4534,6 +4534,7 @@
     "reactivate": "Heractiveren",
     "suspendNamed": "{{name}} opschorten",
     "reactivateNamed": "{{name}} heractiveren",
+    "managedBy": "beheerd door {{email}}",
     "confirmTitle": "{{name}} opschorten?",
     "confirmDescription": "Leden kunnen blijven lezen en exporteren, maar niets wijzigen tot de werkruimte wordt geheractiveerd. Ook geplande taken stoppen.",
     "reasonLabel": "Reden voor deze wijziging",

@@ -4532,6 +4532,7 @@
     "reactivate": "再開",
     "suspendNamed": "{{name}}を停止",
     "reactivateNamed": "{{name}}を再開",
+    "managedBy": "管理者: {{email}}",
     "confirmTitle": "{{name}}を停止しますか?",
     "confirmDescription": "メンバーは引き続き閲覧とエクスポートができますが、再開するまで何も変更できません。予定された処理も止まります。",
     "reasonLabel": "この変更の理由",

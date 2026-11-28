@@ -4547,6 +4547,7 @@
     "reactivate": "Reactivar",
     "suspendNamed": "Suspender {{name}}",
     "reactivateNamed": "Reactivar {{name}}",
+    "managedBy": "gestionado por {{email}}",
     "confirmTitle": "¿Suspender {{name}}?",
     "confirmDescription": "Sus miembros pueden seguir leyendo y exportando, pero no cambiar nada hasta que se reactive. Las tareas programadas también se detienen.",
     "reasonLabel": "Motivo de este cambio",
