@@ -4,6 +4,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -33,7 +35,10 @@ from app.services import (
     settlement_service,
 )
 
-router = APIRouter(prefix="/api/groups", tags=["groups"])
+router = APIRouter(
+    prefix="/api/groups", tags=["groups"],
+    dependencies=[Depends(require_module(ModuleId.SPLIT_GROUPS))],
+)
 
 
 @router.get("", response_model=list[GroupRead])

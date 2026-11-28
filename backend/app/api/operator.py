@@ -10,7 +10,7 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -114,13 +114,21 @@ async def fit_check(
 
 
 class ModuleLimitValues(BaseModel):
-    """Null is every module; a list is the only modules the account's workspaces get."""
+    """Null is every module; a list is the only modules the account's workspaces get.
 
-    modules: Optional[list[ModuleId]] = None
+    `modules` has no default and unknown fields are refused: a body of `{}` or
+    a misspelt key would otherwise read as null and lift every limit. An
+    explicit `{"modules": null}` is the only way to clear the list.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    modules: Optional[list[ModuleId]]
 
 
-class ModuleLimitRead(ModuleLimitValues):
+class ModuleLimitRead(BaseModel):
     user_id: uuid.UUID
+    modules: Optional[list[ModuleId]] = None
 
 
 @router.get(
