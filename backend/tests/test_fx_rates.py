@@ -306,6 +306,27 @@ class TestResolveRate:
         assert warnings
         assert warnings[0].exc_info is not None
 
+    @pytest.mark.asyncio
+    async def test_a_database_error_is_not_cached_as_a_provider_failure(
+        self, session: AsyncSession, clean_db
+    ):
+        """A deadlock on the upsert says nothing about the provider: the next
+        conversion for that date asks again."""
+        from sqlalchemy.exc import OperationalError
+
+        from app.services import fx_rate_service
+        from app.services.fx_rate_service import _resolve_rate
+
+        fx_rate_service.reset_fx_failure_cache()
+        with patch(
+            "app.services.fx_rate_service.sync_rates",
+            side_effect=OperationalError("INSERT", {}, Exception("deadlock detected")),
+        ):
+            rate = await _resolve_rate(session, "EUR", "BRL")
+
+        assert rate is None
+        assert fx_rate_service._failed_dates == {}
+
 
 class TestOnDemandFetchDiscipline:
     """Issue #624: an on-demand fetch is not repeated and old dates sample monthly."""
