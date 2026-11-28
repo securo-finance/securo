@@ -174,9 +174,12 @@ function CustomBenchmarkForm({
         : assets.createCustomBenchmark(payload, workspaceId),
     onSuccess: (saved) => {
       const isNew = !editing
-      queryClient.invalidateQueries({ queryKey: ['custom-benchmarks', workspaceId] })
+      queryClient.setQueryData<CustomBenchmark[]>(['custom-benchmarks', workspaceId], (prev = []) =>
+        isNew ? [...prev, saved] : prev.map((item) => (item.id === saved.id ? saved : item)),
+      )
+      void queryClient.invalidateQueries({ queryKey: ['custom-benchmarks', workspaceId] })
       if (!isNew) {
-        queryClient.invalidateQueries({ queryKey: ['asset-performance', workspaceId] })
+        void queryClient.invalidateQueries({ queryKey: ['asset-performance', workspaceId] })
       }
       toast.success(
         t(isNew ? 'assets.customBenchmarkCreated' : 'assets.customBenchmarkUpdated', {
@@ -247,8 +250,9 @@ function CustomBenchmarkForm({
   }
 
   const totalPercent = Number((totalBps / 100).toFixed(2))
-  const totalStatusTone =
-    totalBps === 10_000
+  const totalStatusTone = hasInvalidNonEmptyWeight
+    ? 'text-rose-600 dark:text-rose-400'
+    : totalBps === 10_000
       ? 'text-emerald-700 dark:text-emerald-400'
       : totalBps > 10_000
         ? 'text-rose-600 dark:text-rose-400'

@@ -180,7 +180,7 @@ export function PortfolioPerformance({
   const customBenchmarks = useQuery({
     queryKey: ['custom-benchmarks', workspaceId],
     queryFn: () => assets.listCustomBenchmarks(workspaceId),
-    enabled: benchmarksEnabled,
+    enabled: !flagsLoading && benchmarksEnabled,
     staleTime: 5 * 60 * 1000,
   })
   const customBenchmarksList = useMemo(
@@ -193,7 +193,7 @@ export function PortfolioPerformance({
   )
 
   useEffect(() => {
-    if (!benchmarksEnabled || !customBenchmarks.data) return
+    if (!benchmarksEnabled || !customBenchmarks.data || customBenchmarks.isFetching) return
     let changed = false
     const next: BenchmarkMatch[] = []
     for (const item of storedBenchmarks) {
@@ -217,7 +217,14 @@ export function PortfolioPerformance({
       setSelected(next)
       writeBenchmarkSelections(workspaceId, next)
     }
-  }, [benchmarksEnabled, customBenchmarks.data, customBenchmarksById, storedBenchmarks, workspaceId])
+  }, [
+    benchmarksEnabled,
+    customBenchmarks.data,
+    customBenchmarks.isFetching,
+    customBenchmarksById,
+    storedBenchmarks,
+    workspaceId,
+  ])
   // Reopen on whatever was selected last time in this workspace.
   const [lastSelection] = useState(() => readLastSelection(workspaceId))
   const [period, setPeriod] = useState<PortfolioPerformancePeriod>(lastSelection?.period ?? '1y')

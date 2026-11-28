@@ -1192,6 +1192,140 @@ describe('PortfolioPerformance', () => {
       ),
     )
   })
+
+  it('keeps a newly created custom benchmark selected while listCustomBenchmarks refetch is pending', async () => {
+    const customId = '44444444-4444-4444-4444-444444444444'
+    const createdBenchmark: CustomBenchmark = {
+      id: customId,
+      name: '50/50 Global',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS', weight: 50 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS', weight: 50 },
+      ],
+    }
+    let resolveRefetch!: (value: CustomBenchmark[]) => void
+    vi.mocked(assets.benchmarkSearch)
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS' },
+      ])
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS' },
+      ])
+    vi.mocked(assets.createCustomBenchmark).mockResolvedValue(createdBenchmark)
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(
+        () =>
+          new Promise<CustomBenchmark[]>((resolve) => {
+            resolveRefetch = resolve
+          }),
+      )
+    vi.mocked(assets.performance).mockImplementation(async (selected) => ({
+      ...performanceData,
+      benchmarks: selected.map((item) => ({
+        key: `${item.provider}:${item.symbol}`,
+        symbol: item.symbol,
+        provider: item.provider,
+        benchmark_return: 9.5,
+        excess_return: 3.0,
+        start_date: '2026-01-07',
+      })),
+      points: [
+        {
+          date: '2026-01-07',
+          portfolio: 0,
+          benchmark: null,
+          benchmarks: Object.fromEntries(selected.map((item) => [`${item.provider}:${item.symbol}`, 0])),
+        },
+        {
+          date: '2026-09-29',
+          portfolio: 12.5,
+          benchmark: null,
+          benchmarks: Object.fromEntries(selected.map((item) => [`${item.provider}:${item.symbol}`, 9.5])),
+        },
+      ],
+    }))
+
+    const { user } = renderPerformance({ canWrite: true })
+    await screen.findByText('+12.50%')
+    await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(1))
+
+    await user.click(screen.getByRole('button', { name: /^Compare$/ }))
+    await user.click(screen.getByRole('button', { name: 'Create custom benchmark' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create custom benchmark' })
+    await user.type(within(dialog).getByLabelText('Benchmark name'), '50/50 Global')
+
+    const searchInput = within(dialog).getByLabelText('Add component')
+    await user.type(searchInput, 'IWDA')
+    await user.click(await within(dialog).findByRole('button', { name: /iShares Core MSCI World/ }))
+    await user.type(searchInput, 'AGGH')
+    await user.click(
+      await within(dialog).findByRole('button', { name: /iShares Core Global Aggregate Bond/ }),
+    )
+
+    // Weights with >2 decimals that round to 100% still show an error tone instead of green.
+    const iwdaWeight = within(dialog).getByLabelText('Weight for iShares Core MSCI World (%)')
+    const agghWeight = within(dialog).getByLabelText(
+      'Weight for iShares Core Global Aggregate Bond (%)',
+    )
+    await user.type(iwdaWeight, '50.004')
+    await user.type(agghWeight, '49.996')
+    const totalIndicator = within(dialog).getByText('Total: 100%')
+    expect(totalIndicator).not.toHaveClass('text-emerald-700')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Split equally' }))
+    expect(within(dialog).getByText('Total: 100%')).toHaveClass('text-emerald-700')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(assets.createCustomBenchmark).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(2))
+
+    // Even before the refetch resolves, the created benchmark stays selected and is requested.
+    await waitFor(() =>
+      expect(assets.performance).toHaveBeenLastCalledWith(
+        [{ provider: 'custom', symbol: customId, name: '50/50 Global', exchange: null }],
+        '1y',
+        null,
+        undefined,
+        undefined,
+        workspaceId,
+      ),
+    )
+    expect(readBenchmarkSelections(workspaceId)).toEqual([
+      { provider: 'custom', symbol: customId, name: '50/50 Global', exchange: null },
+    ])
+    const comparisons = await screen.findByRole('complementary', { name: 'Benchmarks' })
+    expect(within(comparisons).getByText('50/50 Global')).toBeInTheDocument()
+    expect(within(comparisons).getByText('50% IWDA.AS · 50% AGGH.AS')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveRefetch([createdBenchmark])
+    })
+    expect(readBenchmarkSelections(workspaceId)).toEqual([
+      { provider: 'custom', symbol: customId, name: '50/50 Global', exchange: null },
+    ])
+  })
+
+  it('does not fetch custom benchmarks while feature flags are loading or benchmarks are disabled', async () => {
+    let answerInfo!: (value: Awaited<ReturnType<typeof info.get>>) => void
+    vi.mocked(info.get).mockReturnValue(
+      new Promise((resolve) => {
+        answerInfo = resolve
+      }),
+    )
+
+    renderPerformance()
+    await waitFor(() => expect(info.get).toHaveBeenCalledTimes(1))
+    expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
+
+    await act(async () => {
+      answerInfo({ features: { agents: false, performance_benchmarks: false } })
+    })
+    await screen.findByText('+12.50%')
+    expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
+  })
 })
 
 /**
