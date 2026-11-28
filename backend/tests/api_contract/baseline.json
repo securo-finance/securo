@@ -507,6 +507,7 @@
   "PUT /api/assets/order": 422,
   "PUT /api/mortgage-payments/{payment_id}": 422,
   "PUT /api/notifications/preferences/{kind}/{channel}": 422,
+  "PUT /api/operator/quotas/{user_id}/excess-date": 404,
   "PUT /api/reconciliation/rules/{node}/order": 422,
   "PUT /api/ui/layouts/{surface}": 422
  },
