@@ -125,6 +125,8 @@ export default function TransactionsPage() {
   // answer 404 when the module is off, so the actions are not offered then.
   const groupsOn = hasModule('split_groups')
   const rulesOn = hasModule('rules')
+  // Same for "Make recurring", which saves through the recurring routes.
+  const recurringOn = hasModule('recurring')
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -1948,7 +1950,7 @@ export default function TransactionsPage() {
                     showUnread
                     onSelect={toggleSelect}
                     onMakeRecurring={
-                      canWrite && !tx.is_shared && !tx.virtual
+                      canWrite && recurringOn && !tx.is_shared && !tx.virtual
                         && !tx.transfer_pair_id && !tx.recurring_transaction_id
                         ? setRecurringSource
                         : undefined
@@ -2102,7 +2104,7 @@ export default function TransactionsPage() {
                         </ContextMenuItem>
                       )}
 
-                      {selectedSingleTx && !selectedSingleTx.transfer_pair_id
+                      {selectedSingleTx && recurringOn && !selectedSingleTx.transfer_pair_id
                         && !selectedSingleTx.recurring_transaction_id && (
                         <ContextMenuItem onSelect={() => setRecurringSource(selectedSingleTx)}>
                           <Repeat className="me-2 h-4 w-4" />

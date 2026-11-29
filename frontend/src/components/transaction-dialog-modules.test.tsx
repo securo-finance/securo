@@ -99,4 +99,17 @@ describe('TransactionDialog with modules off', () => {
     expect(screen.queryByRole('button', { name: t('transactions.ruleActions') })).not.toBeInTheDocument()
     expect(off.listRules).not.toHaveBeenCalled()
   })
+
+  // Saving a recurring entry goes through the recurring routes, which answer
+  // 404 with the module off: the transaction was saved and the form stayed open.
+  it('offers make recurring on a new transaction when the recurring module is on', async () => {
+    renderWith([])
+    expect(await screen.findByLabelText(t('transactions.makeRecurring'))).toBeInTheDocument()
+  })
+
+  it('leaves make recurring out when the recurring module is off', async () => {
+    renderWith(['recurring'])
+    expect(await screen.findByLabelText(t('transactions.makeInstallment'))).toBeInTheDocument()
+    expect(screen.queryByLabelText(t('transactions.makeRecurring'))).not.toBeInTheDocument()
+  })
 })

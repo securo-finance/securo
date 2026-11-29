@@ -133,4 +133,22 @@ describe('transactions with modules off', () => {
     expect(screen.queryByTitle(t('transactions.addToGroup'))).not.toBeInTheDocument()
     expect(screen.queryByTitle(t('transactions.createRule'))).not.toBeInTheDocument()
   })
+
+  // "Make recurring" saves through the recurring routes.
+  it('offers make recurring on a row when the recurring module is on', async () => {
+    renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    fireEvent.contextMenu(await screen.findByText('Bakery'))
+    expect(await screen.findByText(t('transactions.makeRecurring'))).toBeInTheDocument()
+  })
+
+  it('leaves make recurring out when the recurring module is off', async () => {
+    modules.off = ['recurring']
+    renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    fireEvent.contextMenu(await screen.findByText('Bakery'))
+    // The menu is open: its delete item is drawn.
+    expect(await screen.findByRole('menuitem', { name: t('common.delete') })).toBeInTheDocument()
+    expect(screen.queryByText(t('transactions.makeRecurring'))).not.toBeInTheDocument()
+  })
 })
