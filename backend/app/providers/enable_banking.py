@@ -1118,11 +1118,13 @@ class EnableBankingProvider(BankProvider):
         # EB doesn't include balances in the session payload; fetch separately.
         balance = Decimal("0")
         available_credit: Optional[Decimal] = None
+        non_card_balance: Optional[Decimal] = None
         try:
             bal_resp = await self._request("GET", f"/accounts/{uid}/balances")
             balances = bal_resp.get("balances") or []
             if is_card:
                 balance, available_credit, picked = _card_balance(balances, credit_limit)
+                non_card_balance = _balance_decimal(_pick_balance(balances))
             else:
                 picked = _pick_balance(balances)
                 balance = _balance_decimal(picked)
@@ -1153,6 +1155,7 @@ class EnableBankingProvider(BankProvider):
             currency=currency,
             credit_limit=credit_limit,
             available_credit=available_credit,
+            non_card_balance=non_card_balance,
             masked_number=mask_last4(_account_identifier(raw)),
             # From the session payload: `uid` is scoped to one session, this
             # hash is what lets a later session find the same account again.

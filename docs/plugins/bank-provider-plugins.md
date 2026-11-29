@@ -191,6 +191,10 @@ unknown fields are refused. The rules that catch people out:
   refused whole. Reserved balances can't be split across syncs: a reported
   list is the account's whole set, and reserves missing from it are deleted.
 - `masked_number` is the last four characters only.
+- A transaction's `card_masked_number` is the last four letters or digits of
+  the card used for that charge, never the full number. Securo shows it on the
+  transaction and, on a credit-card account, links the card to the account, as
+  it does for a native provider.
 - An account's logo is either `institution_logo` (a key of the manifest's
   `logos`) or `institution_logo_url` (https, on a host declared in
   `network`), never both.

@@ -442,8 +442,13 @@ async def enable_holding_trades(session: AsyncSession, workspace_id: uuid.UUID) 
     await session.commit()
 
 
-def _account_balance(acc_data: AccountData, deducted: dict[str, Decimal]) -> Decimal:
-    """Balance to store for a synced account.
+def _account_balance(
+    acc_data: AccountData, account_type: str, deducted: dict[str, Decimal]
+) -> Decimal:
+    """Balance to store for a synced account stored as ``account_type``.
+
+    A row stored as another type than the card the provider read it as keeps
+    its own type, so it reads the balance a non-card account would.
 
     Some banks auto-apply idle cash to an investment and the provider reports
     that money both inside the account balance and as a holding (issue #843);
@@ -454,10 +459,13 @@ def _account_balance(acc_data: AccountData, deducted: dict[str, Decimal]) -> Dec
     keeps the full reported balance so the money is never dropped from net
     worth.
     """
+    balance = acc_data.balance
+    if account_type != "credit_card" and acc_data.non_card_balance is not None:
+        balance = acc_data.non_card_balance
     amount = deducted.get(acc_data.external_id)
     if not amount or acc_data.auto_invested_balance <= 0:
-        return acc_data.balance
-    return acc_data.balance - amount
+        return balance
+    return balance - amount
 
 
 def _new_account_balance(
@@ -467,7 +475,7 @@ def _new_account_balance(
     return _provider_to_internal_balance(
         provider,
         acc_data.type,
-        _account_balance(acc_data, deducted),
+        _account_balance(acc_data, acc_data.type, deducted),
         available_credit=acc_data.available_credit,
         credit_limit=acc_data.credit_limit if acc_data.type == "credit_card" else None,
     )
@@ -5165,7 +5173,7 @@ async def _sync_connection(
                 account.balance = _provider_to_internal_balance(
                     connection.provider,
                     account.type,
-                    _account_balance(acc_data, auto_invested_deducted),
+                    _account_balance(acc_data, account.type, auto_invested_deducted),
                     available_credit=acc_data.available_credit,
                     # The limit the row will hold after this sync: a card that
                     # only reports its free credit needs it to state the debt
@@ -5233,7 +5241,7 @@ async def _sync_connection(
                     balance=_provider_to_internal_balance(
                         connection.provider,
                         acc_data.type,
-                        _account_balance(acc_data, auto_invested_deducted),
+                        _account_balance(acc_data, acc_data.type, auto_invested_deducted),
                         available_credit=acc_data.available_credit,
                         credit_limit=acc_data.credit_limit if is_cc else None,
                     ),
