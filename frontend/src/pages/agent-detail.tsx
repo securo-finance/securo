@@ -6,6 +6,7 @@ import { ArrowLeft, Edit2, Trash2, Plus, MessageSquare } from 'lucide-react'
 import { ConversationRow } from '@/components/agents/conversation-row'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { agents } from '@/lib/api'
 import { AgentFormDialog } from '@/components/agents/agent-form-dialog'
@@ -21,6 +22,7 @@ export default function AgentDetailPage() {
   const qc = useQueryClient()
   const { canWrite } = useWorkspace()
   const [editOpen, setEditOpen] = useState(false)
+  const [conversationPickerOpen, setConversationPickerOpen] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
   // Increments on every sidebar click so the chat input refocuses even
   // when the conversation id didn't actually change (e.g. clicking "+"
@@ -28,6 +30,7 @@ export default function AgentDetailPage() {
   const [focusSignal, setFocusSignal] = useState(0)
   const pickConversation = (id: string | null) => {
     setConversationId(id)
+    setConversationPickerOpen(false)
     setFocusSignal((n) => n + 1)
   }
 
@@ -68,15 +71,22 @@ export default function AgentDetailPage() {
   if (isLoading) return <div className="p-6 text-sm text-muted-foreground">{t('agents.loading')}</div>
   if (!agent) return <div className="p-6 text-sm text-muted-foreground">{t('agents.detail.notFound')}</div>
 
+  const conversationRows = (conversations ?? []).map((conversation) => (
+    <ConversationRow
+      key={conversation.id}
+      conv={conversation}
+      agentId={id}
+      active={conversationId === conversation.id}
+      onPick={() => pickConversation(conversation.id)}
+      onDeleted={() => {
+        if (conversationId === conversation.id) pickConversation(null)
+      }}
+    />
+  ))
+
   return (
-    // Height has to account for the AppLayout's chrome around <Outlet />:
-    //   - mobile sticky header  = h-14 (3.5rem)
-    //   - p-6 wrapper top+bottom = 3rem
-    // Without subtracting both, the input bar gets pushed past the viewport
-    // and the user has to scroll the whole page — which they don't want.
-    // overflow-hidden ensures only the messages div inside ChatPanel scrolls.
-    <div className="flex flex-col h-[calc(100dvh-6.5rem)] lg:h-[calc(100dvh-3rem)] overflow-hidden">
-      <div className="border-b px-4 py-3 flex items-center gap-3">
+    <div className="flex h-[max(28rem,calc(100dvh-9rem))] flex-col lg:h-[max(30rem,calc(100dvh-7rem))]">
+      <div className="grid shrink-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2 border-b py-3 sm:flex sm:gap-3 sm:px-4">
         <Button size="icon" variant="ghost" onClick={() => navigate('/agents')} title={t('common.back')} aria-label={t('common.back')}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
@@ -87,13 +97,13 @@ export default function AgentDetailPage() {
           <span className="font-semibold">{agent.name[0]}</span>
         </div>
         <div className="min-w-0 flex-1">
-          <div className="font-semibold truncate">{agent.name}</div>
+          <h1 className="break-words font-semibold">{agent.name}</h1>
           <div className="text-xs text-muted-foreground truncate">
             {providerLabel} · {modelLabel} · temp {agent.temperature}
           </div>
         </div>
         {canWrite && (
-          <>
+          <div className="col-span-3 flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
             <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
               <Edit2 className="h-3.5 w-3.5 me-1.5" /> {t('agents.detail.edit')}
             </Button>
@@ -108,20 +118,39 @@ export default function AgentDetailPage() {
             >
               <Trash2 className="h-3.5 w-3.5 me-1.5" /> {t('agents.detail.delete')}
             </Button>
-          </>
+          </div>
         )}
       </div>
 
       <Tabs defaultValue="chat" className="flex-1 flex flex-col min-h-0">
-        <div className="px-4 pt-3">
-          <TabsList>
-            <TabsTrigger value="chat">{t('agents.detail.tabs.chat')}</TabsTrigger>
-            <TabsTrigger value="knowledge">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
-            <TabsTrigger value="tools">{t('agents.detail.tabs.tools')}</TabsTrigger>
+        <div className="shrink-0 pt-3 sm:px-4">
+          <TabsList className="max-w-full max-sm:h-auto max-sm:flex-wrap">
+            <TabsTrigger value="chat" className="max-sm:whitespace-normal">{t('agents.detail.tabs.chat')}</TabsTrigger>
+            <TabsTrigger value="knowledge" className="max-sm:whitespace-normal">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
+            <TabsTrigger value="tools" className="max-sm:whitespace-normal">{t('agents.detail.tabs.tools')}</TabsTrigger>
           </TabsList>
         </div>
 
-        <TabsContent value="chat" className="flex-1 flex min-h-0 mt-3">
+        <TabsContent value="chat" className="mt-3 flex min-h-0 flex-1 flex-col md:flex-row">
+          <div className="shrink-0 pb-2 md:hidden">
+            <Popover open={conversationPickerOpen} onOpenChange={setConversationPickerOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm">
+                  <MessageSquare className="size-4" />
+                  {t('agents.detail.conversations')}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] p-1">
+                <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => pickConversation(null)}>
+                  <Plus className="size-4" />
+                  {t('agents.detail.newConversation')}
+                </Button>
+                <div className="max-h-48 overflow-y-auto">
+                  {conversationRows}
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
           <aside className="hidden md:flex md:w-64 border-e flex-col min-h-0">
             <div className="px-3 pt-2 pb-1 flex items-center justify-between shrink-0">
               <span className="text-xs uppercase tracking-wider text-muted-foreground">{t('agents.detail.conversations')}</span>
@@ -143,18 +172,7 @@ export default function AgentDetailPage() {
                   <span className="truncate">{t('agents.detail.newConversation')}</span>
                 </button>
               )}
-              {(conversations ?? []).map((c) => (
-                <ConversationRow
-                  key={c.id}
-                  conv={c}
-                  agentId={id}
-                  active={conversationId === c.id}
-                  onPick={() => pickConversation(c.id)}
-                  onDeleted={() => {
-                    if (conversationId === c.id) pickConversation(null)
-                  }}
-                />
-              ))}
+              {conversationRows}
             </div>
           </aside>
           <div className="flex-1 min-w-0">

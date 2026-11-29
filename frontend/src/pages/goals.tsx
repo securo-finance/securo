@@ -242,12 +242,14 @@ export default function GoalsPage() {
       />
 
       {/* Status filter */}
-      <div className="flex items-center gap-2 mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         {['active', 'completed', 'paused', 'archived', ''].map((s) => (
           <button
             key={s}
             onClick={() => setStatusFilter(s)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+            type="button"
+            aria-pressed={statusFilter === s}
+            className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 ${
               statusFilter === s
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-muted text-muted-foreground hover:text-foreground'
@@ -283,14 +285,14 @@ export default function GoalsPage() {
 
               return (
                 <div key={goal.id} className="px-4 sm:px-5 py-4 hover:bg-muted/50 transition-colors">
-                  <div className="flex items-start gap-4">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 sm:flex sm:gap-4">
                     {/* Icon */}
                     <CategoryIcon icon={goal.icon} color={goal.color} size="lg" />
 
                     {/* Content */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-semibold text-foreground truncate">{goal.name}</span>
+                      <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
+                        <span className="min-w-0 basis-full break-words text-sm font-semibold text-foreground sm:basis-auto sm:truncate">{goal.name}</span>
                         <StatusBadge status={goal.status} t={t} />
                         <OnTrackBadge status={goal.on_track} t={t} />
                       </div>
@@ -344,7 +346,7 @@ export default function GoalsPage() {
 
                     {/* Actions */}
                     {canWrite && (
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="col-start-2 flex shrink-0 flex-wrap items-center gap-1 max-sm:[&>button]:grid max-sm:[&>button]:size-9 max-sm:[&>button]:place-items-center">
                         {goal.status === 'active' && (
                           <button
                             className="p-1.5 rounded-md text-muted-foreground hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors"

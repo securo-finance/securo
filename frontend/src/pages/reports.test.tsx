@@ -867,41 +867,43 @@ describe('Reports page arranged from the library', () => {
   })
 })
 
-describe('Reports page period bar on a phone', () => {
-  const TABS = ['Net Worth', 'Income vs Expenses', 'Cash Flow', 'Money Map']
+describe('Reports page controls on a phone', () => {
+  const matchMedia = window.matchMedia
 
-  it('keeps the presets in a bar that scrolls instead of widening the page', async () => {
-    // Two years of data: the year picker shows up, which is the widest the bar
-    // gets on a phone.
+  beforeEach(() => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === '(width < 40rem)',
+    }))
+  })
+
+  afterEach(() => vi.mocked(window.matchMedia).mockRestore())
+
+  it('lets users change the report, year, and interval with the compact controls', async () => {
     api.reports.dataRange.mockResolvedValue({ min_date: '2024-01-01', max_date: '2026-09-12' })
     const { user } = renderWithProviders(<ReportsPage />)
-    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    const report = screen.getByRole('combobox', { name: t('nav.reports') })
+    const range = screen.getByRole('combobox', { name: t('assets.colDates') })
+    const interval = screen.getByRole('combobox', { name: t('recurring.frequency') })
 
-    // The tab bar is the row that ends with the button to choose reports.
-    const tabBar = screen.getByRole('button', { name: t('library.manageReports') }).parentElement!
-    for (const tab of TABS) {
-      await user.click(within(tabBar).getByRole('button', { name: tab }))
-      const bar = screen.queryByTestId('reports-range-bar')
-      expect(bar, `${tab} keeps the range bar`).not.toBeNull()
-      // The bar stays inside the page and scrolls inside itself. A row that
-      // grew past the viewport instead made the whole page scroll sideways.
-      expect(bar).toHaveClass('min-w-0', 'max-w-full', 'overflow-x-auto')
-      // The buttons keep their width, so the overflow belongs to the bar.
-      const buttons = within(bar!).getAllByRole('button')
-      expect(buttons.length).toBeGreaterThanOrEqual(3)
-      for (const button of buttons) expect(button).toHaveClass('shrink-0')
-      // The two that fell off the screen are still there to reach, in the tabs
-      // that offer them: Cash Flow has no custom range and no year picker.
-      if (tab !== 'Cash Flow') {
-        expect(within(bar!).getByRole('button', { name: t('reports.customRange') })).toBeInTheDocument()
-        expect(
-          within(bar!).getByRole('button', { name: new RegExp(`^(${t('reports.year')})`) }),
-        ).toBeInTheDocument()
-      }
-    }
+    expect(screen.getByRole('heading', { name: t('nav.reports'), level: 1 })).toBeInTheDocument()
+    expect(within(report).getByRole('option', { name: t('reports.moneyMap') })).toBeInTheDocument()
+    expect(within(interval).getByRole('option', { name: t('assets.monthly') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('reports.customRange') })).toBeInTheDocument()
+    await within(range).findByRole('option', { name: '2024' })
+    await user.selectOptions(range, 'year:2024')
+    await user.selectOptions(interval, 'weekly')
+    expect(range).toHaveValue('year:2024')
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('2024')
+    expect(interval).toHaveValue('weekly')
+
+    await user.selectOptions(report, 'cash_flow')
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: t('reports.customRange') })).not.toBeInTheDocument()
+    expect(within(range).queryByRole('option', { name: '2024' })).not.toBeInTheDocument()
+    expect(within(interval).queryByRole('option', { name: t('assets.yearly') })).not.toBeInTheDocument()
   })
 })
-
 
 describe('Reports page: a plugin\'s report', () => {
   beforeEach(() => {
