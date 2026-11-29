@@ -35,5 +35,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Before 140 a row with no numbers reads as an exemption, so a row the
+    # date alone created would leave its account unlimited after a rollback.
+    op.execute("DELETE FROM user_quotas WHERE has_limits = false")
     op.drop_column("user_quotas", "has_limits")
     op.drop_column("user_quotas", "excess_effective_at")

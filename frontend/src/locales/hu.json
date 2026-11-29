@@ -4472,7 +4472,7 @@
   },
   "quota": {
     "aboveTitle": "A fiókod túllépi a korlátait",
-    "aboveTitleFrom": "A fiókod {{date}} naptól túllépi a korlátait",
+    "aboveTitleFrom": "A fiókod túllépi a korlátait. Ez {{date}} naptól lép életbe",
     "syncPaused": "A banki szinkronizálás szünetel, amíg a korláton belülre nem kerülsz.",
     "hint": "Semmit sem törlünk helyetted. Amint a korlátokon belül vagy, minden úgy működik, mint korábban.",
     "counter": {

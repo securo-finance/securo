@@ -39,7 +39,7 @@ it('tells the date before it comes, and the pause once it has', () => {
     data: { effective_at: '2026-12-15T00:00:00Z', in_effect: false, sync_paused: false, counters: [connections] },
   }
   expect(describeNotification(upcoming, text)).toEqual({
-    title: 'Your account is above its limits from 2026-12-15',
+    title: 'Your account is above its limits. This takes effect on 2026-12-15',
     detail: 'Bank connections: 3 of 1, remove 2',
   })
   const paused: AppNotification = { ...upcoming, data: { ...upcoming.data, in_effect: true, sync_paused: true } }
@@ -97,7 +97,7 @@ it('refreshes the standing while it is shown', async () => {
     renderWithProviders(<QuotaExcessBanner />)
     await vi.advanceTimersByTimeAsync(0)
     expect(screen.queryByText('Bank sync is paused until you are within your limit.')).not.toBeInTheDocument()
-    expect(screen.getByText(/Your account is above its limits from/)).toBeInTheDocument()
+    expect(screen.getByText(/Your account is above its limits\. This takes effect on/)).toBeInTheDocument()
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
     expect(api.mine).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1000)
