@@ -495,7 +495,7 @@ export default function InvoicesPage() {
                       </div>
                       {/* The number and date fold in here on small screens
                           rather than disappearing with their columns. */}
-                      <div className="sm:hidden text-xs text-muted-foreground tabular-nums mt-0.5">
+                      <div className="mt-0.5 break-words text-xs tabular-nums text-muted-foreground sm:hidden">
                         {displayNumber(invoice, settings?.number_prefix) ?? t('invoices.noNumber')}
                         {' · '}
                         {showDate(invoice.due_date)}

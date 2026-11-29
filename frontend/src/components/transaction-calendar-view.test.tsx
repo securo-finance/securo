@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { TransactionCalendarView } from '@/components/transaction-calendar-view'
 import { renderWithProviders, t } from '@/test/utils'
@@ -53,7 +53,9 @@ const emptyDay: TransactionCalendarDay = {
   items: [],
 }
 
-function MobileCalendar() {
+function MobileCalendar({ onOpenTransaction = vi.fn() }: {
+  onOpenTransaction?: ComponentProps<typeof TransactionCalendarView>['onOpenTransaction']
+}) {
   const [selectedDate, setSelectedDate] = useState(emptyDay.date)
   return (
     <TransactionCalendarView
@@ -81,7 +83,7 @@ function MobileCalendar() {
       mask={(value) => value}
       selectedDate={selectedDate}
       onSelectedDateChange={setSelectedDate}
-      onOpenTransaction={vi.fn()}
+      onOpenTransaction={onOpenTransaction}
       userCurrency="USD"
       dateBasis="reporting"
       onDateBasisChange={vi.fn()}
@@ -89,14 +91,17 @@ function MobileCalendar() {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
-
-it('shows the selected day in a mobile dialog and returns focus to the date on close', async () => {
+beforeEach(() => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...matchMedia(query),
     matches: query === '(width < 64rem)',
   }))
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+it('shows the selected day in a mobile dialog and returns focus to the date on close', async () => {
   const { user } = renderWithProviders(<MobileCalendar />)
   const date = screen.getByRole('button', { name: /July 2, 2026/ })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -109,4 +114,17 @@ it('shows the selected day in a mobile dialog and returns focus to the date on c
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await waitFor(() => expect(date).toHaveFocus())
   expect(date).toHaveAttribute('aria-pressed', 'true')
+})
+
+it('passes the calendar date as the focus target when a transaction opens', async () => {
+  const onOpenTransaction = vi.fn()
+  const { user } = renderWithProviders(<MobileCalendar onOpenTransaction={onOpenTransaction} />)
+  const date = screen.getByRole('button', { name: /July 2, 2026/ })
+  await user.click(date)
+  const details = screen.getByRole('dialog', { name: 'Thursday, July 2' })
+  await user.click(within(details).getByRole('button', { name: /Grocery shopping/ }))
+
+  expect(onOpenTransaction).toHaveBeenCalledWith(item.id, date)
+  await waitFor(() => expect(details).not.toBeInTheDocument())
+  expect(date).toBeInTheDocument()
 })
