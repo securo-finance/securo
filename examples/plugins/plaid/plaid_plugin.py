@@ -1806,7 +1806,9 @@ class PlaidPlugin:
 
             # Only report available_credit when current balance is absent AND this
             # response supplies credit_limit (never let Securo subtract a fresh
-            # available_credit from a stale stored limit).
+            # available_credit from a stale stored limit). Also cache the derived
+            # debt (`credit_limit - available_credit`) so a later missing-limit
+            # response does not revert to an older cached balance.
             if (
                 acc_type == "credit_card"
                 and current_balance is None
@@ -1817,6 +1819,10 @@ class PlaidPlugin:
                 avail_str = _money_fit(available_balance)
                 if avail_str is not None:
                     entry["available_credit"] = avail_str
+                    derived_str = _money_fit(Decimal(entry["credit_limit"]) - Decimal(avail_str))
+                    if derived_str is not None:
+                        entry["balance"] = derived_str
+                        next_cc_balances[acc_id] = derived_str
 
             if acc_type in ("checking", "savings", "credit_card", "wallet", "loan"):
                 if txns_status == "ready":

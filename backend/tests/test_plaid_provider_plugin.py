@@ -3047,7 +3047,8 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
                 "balances": {"current": None, "limit": None, "available": 5500.0, "iso_currency_code": "USD"},
             }
         ],
-        # Sync 4: current=None, limit=5000, available=4500 -> emits BOTH credit_limit and available_credit
+        # Sync 4: current=None, limit=5000, available=4500 -> emits BOTH credit_limit and available_credit,
+        #         derives debt 500.00, and updates state["credit_card_balances"] to "500.00"
         [
             {
                 "account_id": "acc-cc",
@@ -3057,7 +3058,17 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
                 "balances": {"current": None, "limit": 5000.0, "available": 4500.0, "iso_currency_code": "USD"},
             }
         ],
-        # Sync 5: card gone -> credit_card_balances pruned from state
+        # Sync 5: current=None, limit=None, available=5500 -> reuses derived "500.00" (NOT stale "320.50")!
+        [
+            {
+                "account_id": "acc-cc",
+                "name": "Card",
+                "type": "credit",
+                "subtype": "credit card",
+                "balances": {"current": None, "limit": None, "available": 5500.0, "iso_currency_code": "USD"},
+            }
+        ],
+        # Sync 6: card gone -> credit_card_balances pruned from state
         [
             {
                 "account_id": "acc-chk",
@@ -3118,12 +3129,14 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
     )
     assert stored_balance_after_s3 == Decimal("320.50")
 
-    # Sync 4: current=None, limit=5000, available=4500 -> emits both so core derives 500.00 debt
+    # Sync 4: current=None, limit=5000, available=4500 -> emits both so core derives 500.00 debt and caches it
     r4 = plugin.sync({"state": r3["state"]}, ctx)
     p4 = parse_payload(r4["data"], ["accounts", "transactions"])
     assert p4 is not None and p4.accounts is not None
+    assert p4.accounts[0].balance == Decimal("500.00")
     assert p4.accounts[0].credit_limit == Decimal("5000.00")
     assert p4.accounts[0].available_credit == Decimal("4500.00")
+    assert r4["state"]["credit_card_balances"] == {"acc-cc": "500.00"}
     derived_balance = _provider_to_internal_balance(
         "plugin:your-name/plaid",
         "credit_card",
@@ -3133,9 +3146,18 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
     )
     assert derived_balance == Decimal("500.00")
 
-    # Sync 5 (pruning closed card)
+    # Sync 5: current=None, limit=None, available=5500 -> reuses derived "500.00" (NOT stale "320.50")
     r5 = plugin.sync({"state": r4["state"]}, ctx)
-    assert "credit_card_balances" not in r5["state"]
+    assert "available_credit" not in r5["data"]["accounts"][0]
+    p5 = parse_payload(r5["data"], ["accounts", "transactions"])
+    assert p5 is not None and p5.accounts is not None
+    assert p5.accounts[0].balance == Decimal("500.00")
+    assert p5.accounts[0].available_credit is None
+    assert r5["state"]["credit_card_balances"] == {"acc-cc": "500.00"}
+
+    # Sync 6 (pruning closed card)
+    r6 = plugin.sync({"state": r5["state"]}, ctx)
+    assert "credit_card_balances" not in r6["state"]
 
 
 def test_plaid_bool_config_rejects_unrecognized_strings_before_api_calls():
