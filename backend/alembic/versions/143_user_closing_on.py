@@ -5,8 +5,8 @@ when it is undone. While set, the account reads and exports and writes
 nothing; on or after it, the operator may delete the account as ADR 0047
 says. Null for every account today.
 
-Revision ID: 141
-Revises: 140
+Revision ID: 143
+Revises: 142
 """
 
 from typing import Sequence, Union
@@ -14,8 +14,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "141"
-down_revision: Union[str, None] = "140"
+revision: str = "143"
+down_revision: Union[str, None] = "142"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
