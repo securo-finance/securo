@@ -122,6 +122,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/operator/quotas/{user_id}/fit-check"): "operator-token-gated read of the account's counts",
     ("PUT", "/api/operator/modules/{user_id}"): "operator-token-gated per-account module list, no user",
     ("POST", "/api/operator/accounts"): "operator-token-gated opening of a new account, no user (#1965)",
+    ("POST", "/api/operator/accounts/{user_id}/first-access-link"): "operator-token-gated resend of the first-access link (#1967)",
     ("PUT", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
     ("DELETE", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
 }
@@ -132,6 +133,7 @@ OPERATOR_ROUTES = {
     ("POST", "/api/operator/quotas/{user_id}/fit-check"),
     ("PUT", "/api/operator/modules/{user_id}"),
     ("POST", "/api/operator/accounts"),
+    ("POST", "/api/operator/accounts/{user_id}/first-access-link"),
     ("PUT", "/api/operator/quota-defaults"),
     ("DELETE", "/api/operator/quota-defaults"),
 }
