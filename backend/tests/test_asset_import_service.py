@@ -1986,19 +1986,19 @@ async def test_the_size_check_reads_the_price_stored_under_the_lock(
 async def test_a_quantity_with_more_decimals_than_the_column_is_stored_rounded(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):
-    """`asset_transactions.quantity` keeps six decimals, so the ledger the
-    import checks is the one the database stores: a seventh is rounded here,
+    """`asset_transactions.quantity` keeps eight decimals, so the ledger the
+    import checks is the one the database stores: a ninth is rounded here,
     not by whichever database the code happens to run on."""
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price",
-        "AAPL,2026-01-15,0.1234567,100.00",
+        "AAPL,2026-01-15,0.123456785,100.00",
     ), provider)
 
     assert summary["imported"] == 1
     stored = await _only_asset(session, test_workspace)
-    assert stored.units == Decimal("0.123457")
+    assert stored.units == Decimal("0.12345679")
     row = (await session.execute(select(AssetTransaction))).scalar_one()
-    assert row.quantity == Decimal("0.123457")
+    assert row.quantity == Decimal("0.12345679")
 
 
 @pytest.mark.asyncio
@@ -2007,13 +2007,34 @@ async def test_reuploading_an_order_with_more_decimals_than_the_column_keeps_is_
 ):
     """Duplicate matching reads the quantity the ledger stores, so the same
     order looks the same on the second upload instead of being added twice."""
-    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,0.1234567,100.00")
+    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,0.123456785,100.00")
     await _import(session, test_workspace, test_user, content, provider)
     summary = await _import(session, test_workspace, test_user, content, provider)
 
     assert summary["imported"] == 0
     assert summary["skipped"] == 1
-    assert (await _only_asset(session, test_workspace)).units == Decimal("0.123457")
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.12345679")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quantity", ["0.24488414", "0.244884495"])
+async def test_reupload_reports_a_legacy_rounded_order_as_a_possible_duplicate(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, quantity
+):
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,100.00",
+    ), provider)
+    [row] = await _ledger(session)
+    row.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", f"AAPL,2026-01-15,{quantity},100.00",
+    ), provider)
+
+    assert summary["imported"] == 0
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.244884")
 
 
 @pytest.mark.asyncio
@@ -2037,11 +2058,11 @@ async def test_a_quantity_too_large_for_the_column_is_reported_against_its_row(
 async def test_a_trade_that_rounds_to_no_units_is_reported_against_its_row(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):
-    """0.0000004 units round to none in the column: booking the row would take
+    """0.000000004 units round to none in the column: booking the row would take
     its fee and no units, so it is named like any other bad quantity."""
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price,fee",
-        "AAPL,2026-01-15,0.0000004,100.00,1",
+        "AAPL,2026-01-15,0.000000004,100.00,1",
         "AAPL,2026-02-15,5,100.00,",
     ), provider)
 
