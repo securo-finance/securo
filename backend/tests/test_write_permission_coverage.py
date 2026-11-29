@@ -123,6 +123,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("PUT", "/api/operator/quotas/{user_id}/excess-date"): "operator-token-gated date an excess takes effect (ADR 0055)",
     ("PUT", "/api/operator/modules/{user_id}"): "operator-token-gated per-account module list, no user",
     ("POST", "/api/operator/accounts"): "operator-token-gated opening of a new account, no user (#1965)",
+    ("POST", "/api/operator/accounts/{user_id}/first-access-link"): "operator-token-gated resend of the first-access link (#1967)",
     ("PUT", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
     ("DELETE", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
 }
@@ -134,6 +135,7 @@ OPERATOR_ROUTES = {
     ("PUT", "/api/operator/quotas/{user_id}/excess-date"),
     ("PUT", "/api/operator/modules/{user_id}"),
     ("POST", "/api/operator/accounts"),
+    ("POST", "/api/operator/accounts/{user_id}/first-access-link"),
     ("PUT", "/api/operator/quota-defaults"),
     ("DELETE", "/api/operator/quota-defaults"),
 }
