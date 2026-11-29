@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildInstallmentSeriesInput,
   hasNonStatusChange,
+  isInstallmentSeriesRow,
   isManualInstallmentSeriesRow,
 } from './installment-series'
 import type { InstallmentSeriesFormInput } from './installment-series'
@@ -152,6 +153,65 @@ describe('isManualInstallmentSeriesRow', () => {
       installment_number: null,
       total_installments: 3,
     })).toBe(false)
+  })
+})
+
+describe('isInstallmentSeriesRow', () => {
+  it('recognizes provider-synced multi-installment rows carrying the backend fingerprint', () => {
+    expect(isInstallmentSeriesRow({
+      installment_number: 2,
+      total_installments: 6,
+      installment_purchase_date: '2026-01-15',
+    })).toBe(true)
+  })
+
+  it('recognizes manual installment series rows and last installments', () => {
+    expect(isInstallmentSeriesRow({
+      installment_number: 3,
+      total_installments: 3,
+      installment_purchase_date: '2026-01-15',
+    })).toBe(true)
+  })
+
+  it('rejects rows missing installment_purchase_date (backend _is_installment returns false)', () => {
+    expect(isInstallmentSeriesRow({
+      installment_number: 2,
+      total_installments: 6,
+      installment_purchase_date: null,
+    })).toBe(false)
+    expect(isInstallmentSeriesRow({
+      installment_number: 2,
+      total_installments: 6,
+      installment_purchase_date: '',
+    })).toBe(false)
+  })
+
+  it('rejects single-installment rows (1/1)', () => {
+    expect(isInstallmentSeriesRow({
+      installment_number: 1,
+      total_installments: 1,
+      installment_purchase_date: '2026-01-15',
+    })).toBe(false)
+  })
+
+  it('rejects rows with incomplete installment metadata or null input', () => {
+    expect(isInstallmentSeriesRow({
+      installment_number: null,
+      total_installments: 6,
+      installment_purchase_date: '2026-01-15',
+    })).toBe(false)
+    expect(isInstallmentSeriesRow({
+      installment_number: 2,
+      total_installments: null,
+      installment_purchase_date: '2026-01-15',
+    })).toBe(false)
+    expect(isInstallmentSeriesRow({
+      installment_number: null,
+      total_installments: null,
+      installment_purchase_date: null,
+    })).toBe(false)
+    expect(isInstallmentSeriesRow(null)).toBe(false)
+    expect(isInstallmentSeriesRow(undefined)).toBe(false)
   })
 })
 

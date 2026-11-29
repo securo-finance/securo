@@ -31,10 +31,9 @@ export interface InstallmentSeriesFormInput {
 }
 
 /**
- * Scope prompts are only meaningful for installment series created by the
- * manual installment endpoint. Provider-synced rows may carry installment
- * metadata, but they are independent bank transactions and must be edited
- * or deleted one at a time.
+ * Edit-scope prompts are only meaningful for installment series created by the
+ * manual installment endpoint. Provider-synced rows carry bank-owned amounts
+ * and dates (and lack a unique series id), so they are edited one at a time.
  *
  * The series id is the signal, not `source`: bank sync absorbs a matching
  * manual row by flipping its `source` to "sync" (connection_service's fuzzy
@@ -52,6 +51,36 @@ export function isManualInstallmentSeriesRow(
     tx.installment_number != null &&
     tx.total_installments != null &&
     tx.total_installments > 1
+  )
+}
+
+/**
+ * Whether a transaction carries an installment fingerprint that the backend's
+ * scoped delete (`DELETE /api/transactions/{id}?apply_to=this|future|all`)
+ * can expand to sibling installments.
+ *
+ * Mirrors `_is_installment` in `backend/app/services/transaction_service.py`
+ * (`installment_number`, `total_installments`, and `installment_purchase_date`
+ * all set), plus `total_installments > 1` so single-installment rows (1/1) do
+ * not prompt for a scope. Covers both manual series (matched server-side by
+ * `installment_series_id`) and provider-synced installment rows (matched by
+ * account, purchase date, and total installments when `installment_series_id`
+ * is null).
+ */
+export function isInstallmentSeriesRow(
+  tx:
+    | Pick<
+        Transaction,
+        'installment_number' | 'total_installments' | 'installment_purchase_date'
+      >
+    | null
+    | undefined,
+): boolean {
+  return (
+    tx?.installment_number != null &&
+    tx.total_installments != null &&
+    tx.total_installments > 1 &&
+    Boolean(tx.installment_purchase_date)
   )
 }
 
