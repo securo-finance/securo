@@ -1,4 +1,4 @@
-"""The operator closes an account on a managed instance: schedule, then delete (#1974, ADR 0058)."""
+"""The operator closes an account on a managed instance: schedule, then delete (#1974, ADR 0059)."""
 
 from __future__ import annotations
 
@@ -20,12 +20,18 @@ from app.models.access_token import AccessToken
 from app.models.account import Account
 from app.models.admin_access_log import AdminAccessLog
 from app.models.bank_connection import BankConnection
+from app.models.notification import Notification
 from app.models.plugin_connection import PluginConnection
 from app.models.transaction import Transaction
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
-from app.services import account_closing_service, backup_service, user_removal_service
+from app.services import (
+    account_closing_service,
+    backup_service,
+    notification_service,
+    user_removal_service,
+)
 from app.services.workspace_status_service import CLOSING_DETAIL
 from mcp_server.auth import CallContext
 
@@ -245,6 +251,55 @@ def test_mcp_writes_follow_the_same_rule():
     assert ctx.can_write
     ctx.closing = True
     assert not ctx.can_write
+
+
+async def _closing_notices(session: AsyncSession) -> list[Notification]:
+    session.expunge_all()
+    rows = await session.execute(
+        select(Notification).where(Notification.kind == notification_service.ACCOUNT_CLOSING)
+    )
+    return sorted(rows.scalars(), key=lambda row: str(row.workspace_id))
+
+
+@pytest.mark.asyncio
+async def test_the_person_is_told_the_day_in_every_workspace_they_are_in(
+    managed, operator, client: AsyncClient, session: AsyncSession, clean_db
+):
+    person = await _person(session, "closing@example.com")
+    other = await _person(session, "other@example.com")
+    own = await _workspace(session, "Own", {person: "owner"})
+    shared = await _workspace(session, "Shared", {other: "owner", person: "viewer"})
+    day = app_today() + timedelta(days=10)
+
+    assert (await _schedule(client, operator, person.id, day)).status_code == 200
+    notices = await _closing_notices(session)
+    # Their own and the one where they only read; `_person` may have made a personal one too.
+    assert {n.user_id for n in notices} == {person.id}
+    assert {own.id, shared.id} <= {n.workspace_id for n in notices}
+    assert all(n.data == {"closing_on": day.isoformat()} and n.resolved_at is None for n in notices)
+
+    # Moved: a notice of its own, the old one over.
+    later = day + timedelta(days=5)
+    await _schedule(client, operator, person.id, later)
+    open_days = {n.data["closing_on"] for n in await _closing_notices(session) if n.resolved_at is None}
+    assert open_days == {later.isoformat()}
+
+    # The scheduled check says the same, and the other member hears nothing.
+    await notification_service.evaluate_workspace(session, shared.id)
+    notices = await _closing_notices(session)
+    assert {n.user_id for n in notices} == {person.id}
+    assert {n.data["closing_on"] for n in notices if n.resolved_at is None} == {later.isoformat()}
+
+    assert (await _cancel(client, operator, person.id)).status_code == 200
+    assert all(n.resolved_at is not None for n in await _closing_notices(session))
+
+
+@pytest.mark.asyncio
+async def test_off_a_managed_instance_nothing_is_told(session: AsyncSession, test_user: User, test_workspace):
+    test_user.closing_on = app_today() + timedelta(days=3)
+    await session.commit()
+    await notification_service.evaluate_workspace(session, test_workspace.id)
+    assert await _closing_notices(session) == []
 
 
 @pytest.mark.asyncio

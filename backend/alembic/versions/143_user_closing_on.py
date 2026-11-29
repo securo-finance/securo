@@ -1,6 +1,6 @@
 """the date a managed instance's operator closes an account on
 
-Set when the operator schedules the closing (#1974, ADR 0058) and cleared
+Set when the operator schedules the closing (#1974, ADR 0059) and cleared
 when it is undone. While set, the account reads and exports and writes
 nothing; on or after it, the operator may delete the account as ADR 0047
 says. Null for every account today.

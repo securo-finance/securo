@@ -71,4 +71,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0055](0055-quota-excess-pauses-sync.md) | An excess over the limits pauses sync, only after a date the operator sets |
 | [0056](0056-operator-quota-defaults.md) | An account with no limits of its own follows the operator's defaults |
 | [0057](0057-account-reads-its-usage-limits.md) | An account can read its own usage limits |
-| [0058](0058-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |
+| [0059](0059-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |

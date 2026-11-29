@@ -4591,6 +4591,10 @@
       "quota_excess": {
         "label": "Limity konta",
         "hint": "Twoje konto przekracza jeden z limitów."
+      },
+      "account_closing": {
+        "label": "Zamknięcie konta",
+        "hint": "Ustalono lub zmieniono dzień zamknięcia Twojego konta."
       }
     },
     "group": {
@@ -4671,6 +4675,12 @@
     "none": "{{label}}: limit tego konta w tej instancji wynosi 0, więc nie można nic dodać.",
     "ownerNone": "{{label}}: właściciel tej przestrzeni roboczej ma w tej instancji limit 0, więc nie można nic dodać.",
     "reachedGeneric": "To konto osiągnęło jeden ze swoich limitów użycia."
+  },
+  "accountClosing": {
+    "title": "Twoje konto zostanie zamknięte {{date}}",
+    "detail": "Do tego czasu możesz wszystko przeglądać i eksportować, ale nic nie można zmienić.",
+    "notice": "Twoje konto zostanie zamknięte {{date}}. Do tego czasu możesz wszystko przeglądać i eksportować, ale nic nie można zmienić.",
+    "error": "To konto jest zamykane, więc można je przeglądać i eksportować, ale nie zmieniać."
   },
   "workspaceStatus": {
     "notice": "Ta przestrzeń robocza jest zawieszona. Możesz wszystko czytać i eksportować, ale niczego nie można zmienić.",

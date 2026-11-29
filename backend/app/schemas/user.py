@@ -25,7 +25,7 @@ class UserRead(schemas.BaseUser[uuid.UUID]):
     #: An address an administrator asked for, waiting for this person to
     #: accept it (#556). Signing in still uses ``email`` until then.
     pending_email: Optional[str] = None
-    #: The day the operator closes this account on (ADR 0058); until then it
+    #: The day the operator closes this account on (ADR 0059); until then it
     #: reads and exports and writes nothing.
     closing_on: Optional[date] = None
 

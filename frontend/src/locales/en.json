@@ -4429,6 +4429,10 @@
       "quota_excess": {
         "label": "Account limits",
         "hint": "Your account is above one of its limits."
+      },
+      "account_closing": {
+        "label": "Account closing",
+        "hint": "The day your account closes on was set or changed."
       }
     },
     "group": {
@@ -4509,6 +4513,12 @@
     "none": "{{label}}: this account's limit is 0 on this instance, so none can be added.",
     "ownerNone": "{{label}}: this workspace's owner has a limit of 0 on this instance, so none can be added.",
     "reachedGeneric": "This account has reached one of its usage limits."
+  },
+  "accountClosing": {
+    "title": "Your account closes on {{date}}",
+    "detail": "Until then you can read and export everything, but nothing can be changed.",
+    "notice": "Your account closes on {{date}}. Until then you can read and export everything, but nothing can be changed.",
+    "error": "This account is being closed, so it can be read and exported but not changed."
   },
   "workspaceStatus": {
     "notice": "This workspace is suspended. You can read and export everything in it, but nothing can be changed.",

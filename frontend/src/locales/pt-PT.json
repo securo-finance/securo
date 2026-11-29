@@ -4443,6 +4443,10 @@
       "quota_excess": {
         "label": "Limites da conta",
         "hint": "A sua conta está acima de um dos limites."
+      },
+      "account_closing": {
+        "label": "Encerramento da conta",
+        "hint": "O dia de encerramento da sua conta foi definido ou alterado."
       }
     },
     "group": {
@@ -4523,6 +4527,12 @@
     "none": "{{label}}: o limite desta conta nesta instância é 0, por isso não é possível adicionar nenhum.",
     "ownerNone": "{{label}}: o proprietário deste espaço de trabalho tem limite 0 nesta instância, por isso não é possível adicionar nenhum.",
     "reachedGeneric": "Esta conta atingiu um dos seus limites de utilização."
+  },
+  "accountClosing": {
+    "title": "A sua conta será encerrada a {{date}}",
+    "detail": "Até lá, pode ler e exportar tudo, mas nada pode ser alterado.",
+    "notice": "A sua conta será encerrada a {{date}}. Até lá, pode ler e exportar tudo, mas nada pode ser alterado.",
+    "error": "Esta conta está a ser encerrada, por isso pode ser lida e exportada, mas não alterada."
   },
   "workspaceStatus": {
     "notice": "Este espaço de trabalho está suspenso. Pode ler e exportar tudo, mas nada pode ser alterado.",

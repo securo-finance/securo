@@ -1,4 +1,4 @@
-"""The operator closes an account on a managed instance (#1974, ADR 0058).
+"""The operator closes an account on a managed instance (#1974, ADR 0059).
 
 Two steps, so one mistaken call deletes nothing. Scheduling sets the day the
 account closes on: until then it reads and exports and writes nothing.
@@ -110,6 +110,15 @@ def _day(value: Optional[date]) -> Optional[str]:
     return value.isoformat() if value else None
 
 
+async def _tell(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """The person's notice of the day, in the same commit as the change."""
+    # Imported here: notification_service reaches the connection services too.
+    from app.services import notification_service
+
+    await session.flush()
+    await notification_service.closing_changed(session, user_id)
+
+
 async def schedule(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -135,6 +144,7 @@ async def schedule(
             )
         )
     to_settle = await user_removal_service.workspaces_to_settle(session, user.id)
+    await _tell(session, user.id)
     await session.commit()
     return Scheduled(user=user, closing_on=closing_on, to_settle=to_settle)
 
@@ -152,6 +162,7 @@ async def cancel(
         )
     )
     user.closing_on = None
+    await _tell(session, user.id)
     await session.commit()
     return Scheduled(user=user, closing_on=None)
 
@@ -163,7 +174,7 @@ async def end_outside_access(session: AsyncSession, workspace_ids: list[uuid.UUI
     leaves them; plugin connections have the access tokens they act with
     revoked. No bank provider here offers a call that revokes the access at
     the provider, so the consent the person gave there ends when it expires
-    or when they withdraw it at the bank (ADR 0058).
+    or when they withdraw it at the bank (ADR 0059).
     """
     if not workspace_ids:
         return

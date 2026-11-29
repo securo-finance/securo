@@ -55,6 +55,7 @@ BACKUP_FAILED: NotificationKind = "backup_failed"
 GROUP_EXPENSE: NotificationKind = "group_expense"
 GROUP_SETTLEMENT: NotificationKind = "group_settlement"
 QUOTA_EXCESS: NotificationKind = "quota_excess"
+ACCOUNT_CLOSING: NotificationKind = "account_closing"
 
 #: Kinds that only inform: told once, where it happens, and done once read.
 _EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT)
@@ -81,6 +82,8 @@ _KINDS: dict[NotificationKind, _Kind] = {
     GROUP_SETTLEMENT: _Kind(ModuleId.SPLIT_GROUPS, writers=False),
     BACKUP_FAILED: _Kind(),
     QUOTA_EXCESS: _Kind(managed=True),
+    # The person can no longer write anywhere, so it is not for writers only.
+    ACCOUNT_CLOSING: _Kind(writers=False, managed=True),
 }
 
 #: Failures only the person can end; the others may pass on their own, so they
@@ -938,6 +941,59 @@ async def quota_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
             await session.flush()
 
 
+# --- An account the operator is closing (ADR 0059) ---------------------------
+
+
+async def _closing_wanted(session: AsyncSession, workspace_id: uuid.UUID) -> list[_Wanted]:
+    """Members of this workspace whose account the operator scheduled to close.
+
+    Told in every workspace the person is in, since none of them takes their
+    writes any more; over once the operator undoes it. The day is in the key,
+    so a moved day is a notice of its own.
+    """
+    if not get_settings().managed_instance:
+        return []
+    member_ids = (
+        await session.execute(select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id))
+    ).scalars().all()
+    if not member_ids:
+        return []
+    # Not a join: users.id is stored in another form on SQLite (see list_members).
+    users = (
+        await session.execute(
+            select(User).where(User.id.in_(member_ids), User.closing_on.is_not(None), User.is_active.is_(True))
+        )
+    ).unique().scalars()
+    wanted = []
+    for user in users:
+        if user.closing_on is None:
+            continue
+        closing_on = user.closing_on.isoformat()
+        wanted.append(_Wanted(user.id, f"{ACCOUNT_CLOSING}:{closing_on}", {"closing_on": closing_on}))
+    return sorted(wanted, key=lambda item: str(item.user_id))
+
+
+async def _check_closing(session: AsyncSession, workspace: Workspace) -> None:
+    await _reconcile(session, workspace.id, ACCOUNT_CLOSING, await _closing_wanted(session, workspace.id))
+
+
+async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Tell the person now, in every workspace they are in, after the operator writes. Does not commit."""
+    rows = await session.execute(
+        select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
+    )
+    workspace_ids = set(rows.scalars().all())
+    if not workspace_ids:
+        return
+    live = await session.execute(
+        select(Workspace.id).where(Workspace.id.in_(workspace_ids), Workspace.is_archived.is_(False))
+    )
+    for workspace_id in sorted(live.scalars().all(), key=str):
+        async with row_security.bound(session, workspace_id):
+            await _reconcile(session, workspace_id, ACCOUNT_CLOSING, await _closing_wanted(session, workspace_id))
+            await session.flush()
+
+
 # --- Scheduled --------------------------------------------------------------
 
 _CHECKS = (
@@ -950,6 +1006,7 @@ _CHECKS = (
     _check_group_events,
     _check_backups,
     _check_quota,
+    _check_closing,
 )
 
 

@@ -475,7 +475,7 @@ async def resend_first_access_link(
     return FirstAccessLinkRead(link=access.link)
 
 
-# --- Closing an account (#1974, ADR 0058) ---------------------------------------
+# --- Closing an account (#1974, ADR 0059) ---------------------------------------
 
 
 class ClosingReason(BaseModel):

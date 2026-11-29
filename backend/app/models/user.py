@@ -65,7 +65,7 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     )
 
     # The day a managed instance's operator closes this account on (#1974,
-    # ADR 0058). While set the account reads and exports and writes nothing.
+    # ADR 0059). While set the account reads and exports and writes nothing.
     closing_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True, default=None)
 
     preferences: Mapped[Optional[dict]] = mapped_column(

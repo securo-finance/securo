@@ -205,8 +205,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const role = current?.role ?? null
   const canManage = role === 'owner' || role === 'manager'
+  // An account the operator is closing writes in no workspace (ADR 0059).
   const canWrite =
     current?.status !== 'suspended' &&
+    !user?.closing_on &&
     (role === 'owner' || role === 'manager' || role === 'editor')
 
   const enabledModules = useMemo(

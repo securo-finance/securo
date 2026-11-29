@@ -41,7 +41,7 @@ class CallContext:
     role: Optional[str] = None
     # The workspace is suspended (ADR 0052), set by `authorize_call` too.
     suspended: bool = False
-    # The user's account is being closed (ADR 0058), set by `authorize_call` too.
+    # The user's account is being closed (ADR 0059), set by `authorize_call` too.
     closing: bool = False
 
     @property
@@ -80,6 +80,7 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
         get_membership,
         is_workspace_manager,
     )
+    from app.services.workspace_status_service import account_write_refusal
 
     user = await session.get(User, ctx.user_id)
     if user is None or not user.is_active:
@@ -108,7 +109,7 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
     ctx.workspace_id = workspace_id
     ctx.role = role
     ctx.suspended = workspace.status != WORKSPACE_ACTIVE
-    ctx.closing = user.closing_on is not None
+    ctx.closing = account_write_refusal(user) is not None
     return workspace_id
 
 
