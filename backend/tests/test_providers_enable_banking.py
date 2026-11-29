@@ -563,6 +563,27 @@ async def test_card_balance_without_a_usable_amount_does_not_hide_the_other_type
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("balances,expected", [
+    # bunq calls its current and savings accounts CARD and reports only ITAV.
+    ([_balance("ITAV", "812.50")], "812.50"),
+    ([_balance("CLBD", "-100.00"), _balance("ITAV", "4900.00")], "-100.00"),
+])
+async def test_card_also_carries_the_reading_of_a_non_card_account(
+    eb_keys, balances, expected
+):
+    """A CARD account may be stored as another type, which the sync keeps over
+    the bank's label. Such a row reads its balance as every non-card account
+    does, so the card reading travels with that one."""
+    provider = EnableBankingProvider()
+    handler = _card_bank(balances)
+
+    with _patch_client(provider, handler):
+        accounts = await provider.get_accounts(_card_credentials())
+
+    assert accounts[0].non_card_balance == Decimal(expected)
+
+
+@pytest.mark.asyncio
 async def test_background_sync_does_not_claim_a_cached_credit_limit(eb_keys):
     """A background sync reads the cached details and never calls /details. It
     reports the free credit and no limit, so the debt is stated against the
