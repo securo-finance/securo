@@ -4472,7 +4472,7 @@
   },
   "quota": {
     "aboveTitle": "Your account is above its limits",
-    "aboveTitleFrom": "Your account is above its limits from {{date}}",
+    "aboveTitleFrom": "Your account is above its limits. This takes effect on {{date}}",
     "syncPaused": "Bank sync is paused until you are within your limit.",
     "hint": "Nothing is removed on your behalf. Once you are within your limits, everything works as before.",
     "counter": {

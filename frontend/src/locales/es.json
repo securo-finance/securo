@@ -4487,7 +4487,7 @@
   },
   "quota": {
     "aboveTitle": "Tu cuenta supera sus límites",
-    "aboveTitleFrom": "Tu cuenta supera sus límites a partir del {{date}}",
+    "aboveTitleFrom": "Tu cuenta supera sus límites. Esto se aplica a partir del {{date}}",
     "syncPaused": "La sincronización bancaria está en pausa hasta que estés dentro del límite.",
     "hint": "No se elimina nada por ti. En cuanto estés dentro de los límites, todo vuelve a funcionar como antes.",
     "counter": {
