@@ -181,9 +181,10 @@ async def delete_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
 
-def _workspace_read(workspace: Workspace, owners: list[str]) -> AdminWorkspaceRead:
+def _workspace_read(workspace: Workspace, people: workspace_status_service.People) -> AdminWorkspaceRead:
     item = AdminWorkspaceRead.model_validate(workspace)
-    item.owners = owners
+    item.owners = people.owners
+    item.manager = people.manager
     return item
 
 
@@ -196,7 +197,7 @@ async def list_workspaces(
     _user: User = Depends(current_superuser),
 ):
     rows, total = await workspace_status_service.list_workspaces(session, search, page, limit)
-    return AdminWorkspaceList(items=[_workspace_read(w, o) for w, o in rows], total=total)
+    return AdminWorkspaceList(items=[_workspace_read(w, p) for w, p in rows], total=total)
 
 
 @router.patch("/workspaces/{workspace_id}/status", response_model=AdminWorkspaceRead)

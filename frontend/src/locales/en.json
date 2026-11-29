@@ -4528,6 +4528,7 @@
     "reactivateTitle": "Reactivate {{name}}?",
     "reactivateDescription": "Its members can change things again, and scheduled work resumes where it stopped.",
     "range": "{{from}}–{{to}} of {{total}}",
-    "updated": "Workspace updated"
+    "updated": "Workspace updated",
+    "managedBy": "managed by {{email}}"
   }
 }

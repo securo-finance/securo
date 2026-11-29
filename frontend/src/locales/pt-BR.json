@@ -4543,6 +4543,7 @@
     "reactivateTitle": "Reativar {{name}}?",
     "reactivateDescription": "Os membros voltam a poder alterar, e as tarefas agendadas retomam de onde pararam.",
     "range": "{{from}}–{{to}} de {{total}}",
-    "updated": "Espaço de trabalho atualizado"
+    "updated": "Espaço de trabalho atualizado",
+    "managedBy": "gerido por {{email}}"
   }
 }

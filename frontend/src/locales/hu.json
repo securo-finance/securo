@@ -4528,6 +4528,7 @@
     "reactivateTitle": "Újraaktiválja ezt: {{name}}?",
     "reactivateDescription": "A tagok ismét módosíthatnak dolgokat, és az ütemezett feladatok onnan folytatódnak, ahol megálltak.",
     "range": "{{from}}–{{to}} / {{total}}",
-    "updated": "Munkaterület frissítve"
+    "updated": "Munkaterület frissítve",
+    "managedBy": "kezeli: {{email}}"
   }
 }
