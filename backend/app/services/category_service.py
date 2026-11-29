@@ -96,6 +96,7 @@ async def create_default_categories(
             icon=data["icon"],
             color=data["color"],
             is_system=True,
+            source_key=key,
             group_id=group.id if group else None,
             treat_as_transfer=data.get("treat_as_transfer", False),
         )
@@ -691,6 +692,17 @@ async def delete_category(
         await _transfer_category_references(
             session, workspace_id, category_id, transfer_to_id
         )
+        if (
+            category.is_system
+            and category.source is None
+            and category.source_key in DEFAULT_CATEGORIES
+            and destination.is_system
+            and destination.source is None
+            and destination.source_key is None
+        ):
+            # Merging a duplicate default category back into a renamed pre-migration
+            # default preserves the canonical key on the surviving row (#466).
+            destination.source_key = category.source_key
     else:
         usage = await get_category_usage(session, workspace_id, category_id)
         if not usage.is_empty:

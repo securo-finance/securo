@@ -232,8 +232,9 @@ def find_pack_rule(
     only when it is exactly what installing the pack produced: same name,
     conditions and priority, and the same actions with the category being
     this workspace's copy of the pack's default one (`category_names` maps
-    category ids to names). An edited rule never matches, and neither does a
-    rule two packs could equally have produced.
+    category ids to canonical default keys or display names). An edited rule
+    never matches, and neither does a rule two packs could equally have
+    produced.
     """
     matches = []
     for pack in built_in_packs().values():
@@ -262,6 +263,6 @@ def _same_actions(actions: Any, expected: list[dict[str, Any]], category_names: 
             continue
         default = DEFAULT_CATEGORIES.get(want["value"])
         category = category_names.get(str(action.get("value")))
-        if default is None or category not in name_variants(default):
+        if default is None or (category != want["value"] and category not in name_variants(default)):
             return False
     return True
