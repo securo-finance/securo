@@ -2994,11 +2994,16 @@ def test_plaid_sync_refetches_accounts_for_missing_delta_account_and_keeps_curso
 
 
 def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_saved_balance():
-    """A credit card with current=null, limit=null, available=4500 must NEVER
-    fall back balance to available (free credit). On first sync it sends
-    balance='0.00' + available_credit='4500.00'; after observing current=320.50,
-    a later sync with current=null reuses balance='320.50' and prunes closed cards."""
+    """A credit card with current=null, limit=null must NEVER fall back balance
+    to available (free credit) and must NOT emit available_credit without a
+    same-response limit (preventing stale-limit subtraction after limit hikes):
+    - current=null, limit=null, available=4500 on first sync -> balance='0.00', no available_credit
+    - after current=320.50, limit=5000 -> later current=null, limit=null, available=5500
+      reuses balance='320.50' with no available_credit (core keeps 320.50 debt, not -500!)
+    - current=null, limit=5000, available=4500 -> emits BOTH credit_limit='5000.00' and available_credit='4500.00'
+    - closed card is pruned from state['credit_card_balances']."""
     from app.plugins.contract import parse_payload
+    from app.services.connection_service import _provider_to_internal_balance
 
     mod = _module()
     ctx = type(
@@ -3012,7 +3017,7 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
     )()
 
     card_balances_queue: list[list[dict[str, Any]]] = [
-        # Sync 1: current=None, limit=None, available=4500 on first sync -> balance="0.00", available_credit="4500.00"
+        # Sync 1: current=None, limit=None, available=4500 on first sync -> balance="0.00", NO available_credit
         [
             {
                 "account_id": "acc-cc",
@@ -3022,7 +3027,7 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
                 "balances": {"current": None, "limit": None, "available": 4500.0, "iso_currency_code": "USD"},
             }
         ],
-        # Sync 2: current=320.50 reported -> balance="320.50" & cached in state["credit_card_balances"]
+        # Sync 2: current=320.50, limit=5000 reported -> balance="320.50" & cached in state["credit_card_balances"]
         [
             {
                 "account_id": "acc-cc",
@@ -3032,17 +3037,27 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
                 "balances": {"current": 320.50, "limit": 5000.0, "available": 4500.0, "iso_currency_code": "USD"},
             }
         ],
-        # Sync 3: current=None, limit=None, available=4500 again -> reuses cached "320.50", available_credit="4500.00"
+        # Sync 3: current=None, limit=None, available=5500 (limit increased but omitted) -> reuses "320.50", NO available_credit
         [
             {
                 "account_id": "acc-cc",
                 "name": "Card",
                 "type": "credit",
                 "subtype": "credit card",
-                "balances": {"current": None, "limit": None, "available": 4500.0, "iso_currency_code": "USD"},
+                "balances": {"current": None, "limit": None, "available": 5500.0, "iso_currency_code": "USD"},
             }
         ],
-        # Sync 4: card gone -> credit_card_balances pruned from state
+        # Sync 4: current=None, limit=5000, available=4500 -> emits BOTH credit_limit and available_credit
+        [
+            {
+                "account_id": "acc-cc",
+                "name": "Card",
+                "type": "credit",
+                "subtype": "credit card",
+                "balances": {"current": None, "limit": 5000.0, "available": 4500.0, "iso_currency_code": "USD"},
+            }
+        ],
+        # Sync 5: card gone -> credit_card_balances pruned from state
         [
             {
                 "account_id": "acc-chk",
@@ -3067,30 +3082,107 @@ def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_
 
     plugin = mod.PlaidPlugin(requester=req)
 
-    # Sync 1
+    # Sync 1: no limit -> balance="0.00" and NO available_credit
     r1 = plugin.sync({"state": {}}, ctx)
+    assert "available_credit" not in r1["data"]["accounts"][0]
     p1 = parse_payload(r1["data"], ["accounts", "transactions"])
     assert p1 is not None and p1.accounts is not None
     assert p1.accounts[0].balance == Decimal("0.00")
-    assert p1.accounts[0].available_credit == Decimal("4500.00")
+    assert p1.accounts[0].available_credit is None
     assert "credit_card_balances" not in r1["state"]
 
-    # Sync 2
+    # Sync 2: current=320.50, limit=5000 -> cached
     r2 = plugin.sync({"state": r1["state"]}, ctx)
     p2 = parse_payload(r2["data"], ["accounts", "transactions"])
     assert p2 is not None and p2.accounts is not None
     assert p2.accounts[0].balance == Decimal("320.50")
+    assert p2.accounts[0].credit_limit == Decimal("5000.00")
     assert p2.accounts[0].available_credit is None
     assert r2["state"]["credit_card_balances"] == {"acc-cc": "320.50"}
 
-    # Sync 3
+    # Sync 3: current=None, limit=None, available=5500 -> reuses 320.50, NO available_credit (stale 5000 limit won't yield -500!)
     r3 = plugin.sync({"state": r2["state"]}, ctx)
+    assert "available_credit" not in r3["data"]["accounts"][0]
     p3 = parse_payload(r3["data"], ["accounts", "transactions"])
     assert p3 is not None and p3.accounts is not None
     assert p3.accounts[0].balance == Decimal("320.50")
-    assert p3.accounts[0].available_credit == Decimal("4500.00")
+    assert p3.accounts[0].available_credit is None
     assert r3["state"]["credit_card_balances"] == {"acc-cc": "320.50"}
+    # Confirm Securo core keeps 320.50 debt even when the DB account still carries stored credit_limit=5000.
+    stored_balance_after_s3 = _provider_to_internal_balance(
+        "plugin:your-name/plaid",
+        "credit_card",
+        p3.accounts[0].balance,
+        available_credit=p3.accounts[0].available_credit,
+        credit_limit=Decimal("5000.00"),
+    )
+    assert stored_balance_after_s3 == Decimal("320.50")
 
-    # Sync 4 (pruning closed card)
+    # Sync 4: current=None, limit=5000, available=4500 -> emits both so core derives 500.00 debt
     r4 = plugin.sync({"state": r3["state"]}, ctx)
-    assert "credit_card_balances" not in r4["state"]
+    p4 = parse_payload(r4["data"], ["accounts", "transactions"])
+    assert p4 is not None and p4.accounts is not None
+    assert p4.accounts[0].credit_limit == Decimal("5000.00")
+    assert p4.accounts[0].available_credit == Decimal("4500.00")
+    derived_balance = _provider_to_internal_balance(
+        "plugin:your-name/plaid",
+        "credit_card",
+        p4.accounts[0].balance,
+        available_credit=p4.accounts[0].available_credit,
+        credit_limit=p4.accounts[0].credit_limit,
+    )
+    assert derived_balance == Decimal("500.00")
+
+    # Sync 5 (pruning closed card)
+    r5 = plugin.sync({"state": r4["state"]}, ctx)
+    assert "credit_card_balances" not in r5["state"]
+
+
+def test_plaid_bool_config_rejects_unrecognized_strings_before_api_calls():
+    """Typoed or invalid boolean config values (e.g. 'flase', 'maybe') on
+    enable_investments / enable_liabilities must raise ValueError before calling
+    /link/token/create or /accounts/get so paid add-ons are never silently enabled."""
+    mod = _module()
+
+    # Valid true/false literals, native bools, and blank/None default preservation.
+    for true_val in (True, "true", "TRUE", " 1 ", "yes", "On"):
+        assert mod._bool_config({"enable_investments": true_val}, "enable_investments", default=False) is True
+    for false_val in (False, "false", "FALSE", " 0 ", "no", "Off"):
+        assert mod._bool_config({"enable_investments": false_val}, "enable_investments", default=True) is False
+    for blank_val in (None, "", "   "):
+        assert mod._bool_config({"enable_investments": blank_val}, "enable_investments", default=False) is False
+        assert mod._bool_config({"enable_investments": blank_val}, "enable_investments", default=True) is True
+
+    calls: list[str] = []
+
+    def fail_if_called(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        calls.append(url)
+        raise AssertionError(f"Plaid API must not be called on invalid bool config: {url}")
+
+    plugin = mod.PlaidPlugin(requester=fail_if_called)
+
+    for key in ("enable_investments", "enable_liabilities"):
+        for bad_val in ("flase", "maybe", "2", "enabled"):
+            ctx = type(
+                "Context",
+                (),
+                {
+                    "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+                    "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox", key: bad_val}),
+                    "securo": MappingProxyType({"connection_id": "conn-1"}),
+                },
+            )()
+            create_ctx = type(
+                "Context",
+                (),
+                {
+                    "secrets": MappingProxyType({"secret": "sec-1234"}),
+                    "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox", key: bad_val}),
+                    "securo": MappingProxyType({"connection_id": "conn-1"}),
+                },
+            )()
+            with pytest.raises(ValueError, match=key):
+                plugin.oauth_url({"redirect_uri": "https://securo.example/plugins/oauth/callback"}, create_ctx)
+            with pytest.raises(ValueError, match=key):
+                plugin.sync({"state": {}}, ctx)
+    assert calls == []

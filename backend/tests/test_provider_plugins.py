@@ -2291,10 +2291,11 @@ async def test_omitted_holdings_deducts_retained_investment_holdings_and_handles
     )
     await session.commit()
 
-    # 2. Second sync omits holdings (holdings=None):
-    #    - inv-1 caps auto_invested_balance at 2300 (below stored 2500) -> deducts 2300 -> 450 cash
-    #    - inv-cash omits auto_invested_balance (cash-only brokerage) -> keeps 500 cash (not -500!)
-    omitted = {
+    # 2a. Uncapped omitted-holdings sync (auto_invested_balance=2750 >= stored 2500):
+    #     proves every exclusion (short -150, archived 900, sold 700, EUR 300,
+    #     valueless h-vxus) affects the balance (2750 - 2500 = 250 cash), while
+    #     inv-cash omits auto_invested_balance and keeps 500 cash.
+    omitted_uncapped: dict[str, Any] = {
         "contract": 1,
         "accounts": [
             {
@@ -2303,7 +2304,7 @@ async def test_omitted_holdings_deducts_retained_investment_holdings_and_handles
                 "type": "investment",
                 "balance": "2750.00",
                 "currency": "USD",
-                "auto_invested_balance": "2300.00",
+                "auto_invested_balance": "2750.00",
                 "incremental": True,
                 "transactions": [],
             },
@@ -2327,6 +2328,19 @@ async def test_omitted_holdings_deducts_retained_investment_holdings_and_handles
             },
         ],
     }
+    await _pipeline(session, bank_connection, omitted_uncapped, test_user)
+    accounts_after_uncapped = {
+        a.external_id: a for a in await _rows(session, Account, connection_id=bank_connection.id)
+    }
+    # Eligible positive USD holdings sum to 2500 (excluding short -150, archived, sold, EUR, valueless).
+    assert accounts_after_uncapped["inv-1"].balance == Decimal("250.00")
+    assert accounts_after_uncapped["inv-cash"].balance == Decimal("500.00")
+    assert accounts_after_uncapped["chk-1"].balance == Decimal("1000.00")
+
+    # 2b. Capped omitted-holdings sync (auto_invested_balance=2300 < stored 2500):
+    #     proves min(retained_holdings, cap) clips the deduction to 2300 -> 450 cash.
+    omitted = copy.deepcopy(omitted_uncapped)
+    omitted["accounts"][0]["auto_invested_balance"] = "2300.00"
     await _pipeline(session, bank_connection, omitted, test_user)
     accounts_after_omitted = {
         a.external_id: a for a in await _rows(session, Account, connection_id=bank_connection.id)
@@ -3490,8 +3504,11 @@ async def test_phantom_cleanup_preserves_removed_rows_protected_by_user_work_or_
     session: AsyncSession, bank_connection, test_user
 ):
     """On a non-incremental reply that still lists a paired sibling, rows
-    explicitly named in `removed_transaction_ids` and preserved by user edits
-    or flags must not be deleted afterward by `_cleanup_phantom_duplicates`."""
+    preserved by user edits, flags, or linked records must survive both the
+    removal sync and subsequent non-incremental syncs that no longer repeat
+    `removed_transaction_ids`, while genuine untouched phantoms are removed."""
+    from app.models.transaction_attachment import TransactionAttachment
+
     first = payload_data(
         transactions=[
             {
@@ -3518,6 +3535,22 @@ async def test_phantom_cleanup_preserves_removed_rows_protected_by_user_work_or_
                 "type": "debit",
                 "status": "posted",
             },
+            {
+                "external_id": "sib-linked",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "sib-phantom",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            },
         ],
         holdings=None,
     )
@@ -3528,10 +3561,23 @@ async def test_phantom_cleanup_preserves_removed_rows_protected_by_user_work_or_
     by_ext["sib-paired"].transfer_pair_id = uuid.uuid4()
     by_ext["sib-edited"].notes = "User kept this debit"
     by_ext["sib-flagged"].is_flagged = True
+    session.add(
+        TransactionAttachment(
+            id=uuid.uuid4(),
+            transaction_id=by_ext["sib-linked"].id,
+            workspace_id=bank_connection.workspace_id,
+            user_id=test_user.id,
+            filename="receipt.pdf",
+            content_type="application/pdf",
+            size=128,
+            storage_key=f"{bank_connection.workspace_id}/receipt.pdf",
+        )
+    )
     await session.commit()
 
-    # Non-incremental reply (`incremental=False`): only `sib-paired` stays live,
-    # while `sib-edited` and `sib-flagged` are explicitly removed.
+    # Sync 2: non-incremental reply (`incremental=False`): only `sib-paired`
+    # stays live, while protected rows are explicitly removed and `sib-phantom`
+    # is an untouched duplicate that should still be cleaned up.
     second = payload_data(
         transactions=[
             {
@@ -3545,11 +3591,36 @@ async def test_phantom_cleanup_preserves_removed_rows_protected_by_user_work_or_
         ],
         holdings=None,
     )
-    second["accounts"][0]["removed_transaction_ids"] = ["sib-edited", "sib-flagged"]
+    second["accounts"][0]["removed_transaction_ids"] = ["sib-edited", "sib-flagged", "sib-linked"]
     await _pipeline(session, bank_connection, second, test_user)
 
-    remaining = {r.external_id for r in await _rows(session, Transaction, account_id=account_id)}
-    assert remaining == {"sib-paired", "sib-edited", "sib-flagged"}
+    remaining_after_removal = {
+        r.external_id for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    assert remaining_after_removal == {"sib-paired", "sib-edited", "sib-flagged", "sib-linked"}
+
+    # Sync 3: a later non-incremental sync no longer mentions the removed IDs
+    # (so `protected_transaction_ids` is empty), yet the paired sibling stays
+    # live. User-edited, flagged, and linked rows must STILL survive cleanup.
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "sib-paired",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    await _pipeline(session, bank_connection, third, test_user)
+
+    remaining_after_later_sync = {
+        r.external_id for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    assert remaining_after_later_sync == {"sib-paired", "sib-edited", "sib-flagged", "sib-linked"}
 
 
 @pytest.mark.asyncio
@@ -3663,3 +3734,244 @@ async def test_replaces_external_id_keeps_transfer_pair_when_both_legs_flip_in_s
     assert after_b.id == leg_b_id and after_b.type == "debit"
     assert after_a.transfer_pair_id == pair_id
     assert after_b.transfer_pair_id == pair_id
+
+
+@pytest.mark.asyncio
+async def test_replaces_external_id_amount_change_clears_or_restamps_stale_bank_account_amount(
+    session: AsyncSession, bank_connection, test_user
+):
+    """When a foreign hold with a bank-sourced `amount_account` settles at a
+    different amount without a new `amount_in_account_currency`:
+    - without an FX rate, stale `amount_account`/`amount_primary` are cleared so
+      the row stays honestly unconverted (ADR 0027, #353) instead of keeping the
+      old hold's USD figure;
+    - with an FX rate, `amount_account` and `amount_primary` restamp from the
+      rate (and `amount_account_source` clears from `'bank'` to `None`);
+    - an unchanged-amount sibling hold still keeps its bank-sourced charge."""
+    from app.models.fx_rate import FxRate
+
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "USD"}
+    await session.commit()
+
+    # Sync 1 (no FX rates stored): two EUR holds on a USD account and one EUR
+    # hold on a third-currency GBP account, each carrying a bank account charge.
+    first = {
+        "contract": 1,
+        "accounts": [
+            {
+                "external_id": "usd-card-fx",
+                "name": "US Card",
+                "type": "credit_card",
+                "balance": "44.00",
+                "currency": "USD",
+                "transactions": [
+                    {
+                        "external_id": "hold-amt-no-rate",
+                        "description": "Paris Bistro",
+                        "amount": "20.00",
+                        "currency": "EUR",
+                        "amount_in_account_currency": "22.00",
+                        "date": "2026-11-14",
+                        "type": "debit",
+                        "status": "pending",
+                    },
+                    {
+                        "external_id": "hold-same-amt",
+                        "description": "Paris Museum",
+                        "amount": "20.00",
+                        "currency": "EUR",
+                        "amount_in_account_currency": "22.00",
+                        "date": "2026-11-14",
+                        "type": "debit",
+                        "status": "pending",
+                    },
+                ],
+            },
+            {
+                "external_id": "gbp-card-fx",
+                "name": "UK Card",
+                "type": "credit_card",
+                "balance": "18.00",
+                "currency": "GBP",
+                "transactions": [
+                    {
+                        "external_id": "hold-gbp-no-rate",
+                        "description": "Lyon Cafe",
+                        "amount": "20.00",
+                        "currency": "EUR",
+                        "amount_in_account_currency": "18.00",
+                        "date": "2026-11-14",
+                        "type": "debit",
+                        "status": "pending",
+                    }
+                ],
+            },
+        ],
+    }
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    accounts = {a.external_id: a for a in await _rows(session, Account, connection_id=bank_connection.id)}
+    usd_acc_id, gbp_acc_id = accounts["usd-card-fx"].id, accounts["gbp-card-fx"].id
+    usd_before = {r.external_id: r for r in await _rows(session, Transaction, account_id=usd_acc_id)}
+    assert usd_before["hold-amt-no-rate"].amount_account == Decimal("22.00")
+    assert usd_before["hold-amt-no-rate"].amount_account_source == "bank"
+    (gbp_before,) = await _rows(session, Transaction, account_id=gbp_acc_id)
+    assert gbp_before.amount_account == Decimal("18.00")
+    assert gbp_before.amount_account_source == "bank"
+
+    # Sync 2 (still no FX rates): amount-changed holds settle without a bank
+    # charge -> stale bank charges clear; unchanged-amount hold shifts date and
+    # keeps its bank charge.
+    second = {
+        "contract": 1,
+        "accounts": [
+            {
+                "external_id": "usd-card-fx",
+                "name": "US Card",
+                "type": "credit_card",
+                "balance": "48.00",
+                "currency": "USD",
+                "incremental": True,
+                "transactions": [
+                    {
+                        "external_id": "posted-amt-no-rate",
+                        "replaces_external_id": "hold-amt-no-rate",
+                        "description": "Paris Bistro",
+                        "amount": "24.00",
+                        "currency": "EUR",
+                        "date": "2026-11-16",
+                        "type": "debit",
+                        "status": "posted",
+                    },
+                    {
+                        "external_id": "posted-same-amt",
+                        "replaces_external_id": "hold-same-amt",
+                        "description": "Paris Museum",
+                        "amount": "20.00",
+                        "currency": "EUR",
+                        "date": "2026-11-16",
+                        "type": "debit",
+                        "status": "posted",
+                    },
+                ],
+                "removed_transaction_ids": ["hold-amt-no-rate", "hold-same-amt"],
+            },
+            {
+                "external_id": "gbp-card-fx",
+                "name": "UK Card",
+                "type": "credit_card",
+                "balance": "22.00",
+                "currency": "GBP",
+                "incremental": True,
+                "transactions": [
+                    {
+                        "external_id": "posted-gbp-no-rate",
+                        "replaces_external_id": "hold-gbp-no-rate",
+                        "description": "Lyon Cafe",
+                        "amount": "24.00",
+                        "currency": "EUR",
+                        "date": "2026-11-16",
+                        "type": "debit",
+                        "status": "posted",
+                    }
+                ],
+                "removed_transaction_ids": ["hold-gbp-no-rate"],
+            },
+        ],
+    }
+    await _pipeline(session, bank_connection, second, test_user, provides=["accounts", "transactions"])
+    usd_after = {r.external_id: r for r in await _rows(session, Transaction, account_id=usd_acc_id)}
+    changed_no_rate = usd_after["posted-amt-no-rate"]
+    assert changed_no_rate.amount == Decimal("24.00")
+    assert changed_no_rate.amount_account is None
+    assert changed_no_rate.amount_account_source is None
+    assert changed_no_rate.amount_primary is None
+    assert changed_no_rate.fx_rate_used is None
+
+    same_amt = usd_after["posted-same-amt"]
+    assert same_amt.amount == Decimal("20.00")
+    assert same_amt.amount_account == Decimal("22.00")
+    assert same_amt.amount_account_source == "bank"
+    assert same_amt.amount_primary == Decimal("22.00")
+
+    (gbp_after,) = await _rows(session, Transaction, account_id=gbp_acc_id)
+    assert gbp_after.amount == Decimal("24.00")
+    assert gbp_after.amount_account is None
+    assert gbp_after.amount_account_source is None
+    assert gbp_after.amount_primary is None
+
+    # Sync 3 & 4 (with EUR FX rate stored: 1 USD = 0.8 EUR -> 1 EUR = 1.25 USD):
+    # settling a EUR 20 hold (bank charge USD 22) to EUR 24 without a bank charge
+    # restamps both `amount_primary` and `amount_account` from the FX rate (30.00)
+    # and drops the stale `'bank'` source tag.
+    session.add(
+        FxRate(
+            base_currency="USD",
+            quote_currency="EUR",
+            date=date(2026, 11, 16),
+            rate=Decimal("0.8"),
+            source="test",
+        )
+    )
+    await session.commit()
+
+    third = {
+        "contract": 1,
+        "accounts": [
+            {
+                "external_id": "usd-card-fx",
+                "name": "US Card",
+                "type": "credit_card",
+                "balance": "70.00",
+                "currency": "USD",
+                "incremental": True,
+                "transactions": [
+                    {
+                        "external_id": "hold-amt-with-rate",
+                        "description": "Nice Bakery",
+                        "amount": "20.00",
+                        "currency": "EUR",
+                        "amount_in_account_currency": "22.00",
+                        "date": "2026-11-16",
+                        "type": "debit",
+                        "status": "pending",
+                    }
+                ],
+            }
+        ],
+    }
+    await _pipeline(session, bank_connection, third, test_user, provides=["accounts", "transactions"])
+
+    fourth = {
+        "contract": 1,
+        "accounts": [
+            {
+                "external_id": "usd-card-fx",
+                "name": "US Card",
+                "type": "credit_card",
+                "balance": "78.00",
+                "currency": "USD",
+                "incremental": True,
+                "transactions": [
+                    {
+                        "external_id": "posted-amt-with-rate",
+                        "replaces_external_id": "hold-amt-with-rate",
+                        "description": "Nice Bakery",
+                        "amount": "24.00",
+                        "currency": "EUR",
+                        "date": "2026-11-16",
+                        "type": "debit",
+                        "status": "posted",
+                    }
+                ],
+                "removed_transaction_ids": ["hold-amt-with-rate"],
+            }
+        ],
+    }
+    await _pipeline(session, bank_connection, fourth, test_user, provides=["accounts", "transactions"])
+    usd_final = {r.external_id: r for r in await _rows(session, Transaction, account_id=usd_acc_id)}
+    restamped = usd_final["posted-amt-with-rate"]
+    assert restamped.amount == Decimal("24.00")
+    assert restamped.amount_primary == Decimal("30.00")
+    assert restamped.amount_account == Decimal("30.00")
+    assert restamped.amount_account_source is None
+    assert restamped.fx_rate_used == Decimal("1.25")

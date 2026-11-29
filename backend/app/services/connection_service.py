@@ -3074,10 +3074,16 @@ async def _refresh_provider_values(
         transaction.type = txn_data.type
         if incoming[0] != stored[0]:
             transaction.amount = txn_data.amount
-            # A conversion typed for the old amount no longer holds (ADR 0031).
-            # A type-only correction keeps the amount, so the conversion stays.
+            # Prior conversions and account charges belonged to the old amount;
+            # clear them so a missing bank charge or FX rate leaves the row
+            # unconverted (ADR 0027, ADR 0031, #353) rather than retaining stale
+            # figures for the new amount.
+            transaction.amount_primary = None
+            transaction.fx_rate_used = None
             transaction.amount_primary_typed = None
             transaction.amount_primary_typed_currency = None
+            transaction.amount_account = None
+            transaction.amount_account_source = None
             converted = _bank_converted_amount(txn_data, account_currency, user_currency)
             await _stamp_synced_primary_amount(
                 session, transaction.user_id, transaction, converted,
@@ -4092,7 +4098,9 @@ def _synced_amount_or_type_edited(tx: Transaction, raw: dict) -> bool:
     return False
 
 
-def _holds_user_work(tx: Transaction) -> bool:
+def _holds_user_work(
+    tx: Transaction, *, require_original_description: bool = True
+) -> bool:
     """Whether a row carries something only the user put there.
 
     A manual entry the sync adopted is the user's whatever its text, and so
@@ -4100,7 +4108,8 @@ def _holds_user_work(tx: Transaction) -> bool:
     set by the edit even when the value later went back to the sync's). An
     edited description shows as it differing from the bank's text in
     `original_description`; a row whose provenance is unknown (no
-    `original_description`) counts as the user's too. So does a category,
+    `original_description`) counts as the user's when
+    ``require_original_description`` is set. So does a category,
     payee or notes other than the ones the sync recorded when it stored the
     row (`SYNC_CATEGORY_KEY`, `SYNC_PAYEE_KEY`, `SYNC_NOTES_KEY`), which also
     catches a bulk recategorization and a cleared value.
@@ -4130,7 +4139,7 @@ def _holds_user_work(tx: Transaction) -> bool:
     if tx.has_category_lines:
         return True
     if tx.original_description is None:
-        return True
+        return require_original_description
     return tx.description != tx.original_description and not tx.description_is_rule_managed
 
 
@@ -4406,10 +4415,16 @@ async def _settle_replaced_pending(
     amount_changed = column_amount(Decimal(str(amount_before))) != column_amount(txn_data.amount)
     if amount_changed:
         pending_tx.amount = txn_data.amount
+        # Prior conversions and account charges belonged to the old amount; clear
+        # them so a missing bank charge or FX rate leaves the row unconverted
+        # (ADR 0027, ADR 0031, #353) instead of keeping stale figures for the
+        # settled amount.
+        pending_tx.amount_primary = None
+        pending_tx.fx_rate_used = None
         pending_tx.amount_primary_typed = None
         pending_tx.amount_primary_typed_currency = None
-        if pending_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER:
-            pending_tx.amount_account_source = None
+        pending_tx.amount_account = None
+        pending_tx.amount_account_source = None
         converted = _bank_converted_amount(txn_data, account_currency, user_currency)
         await _stamp_synced_primary_amount(
             session,
@@ -4526,8 +4541,9 @@ def _holds_user_work_for_removed(
     *,
     expected_payee_id: Optional[uuid.UUID] = None,
     check_payee_id: bool = False,
+    require_original_description: bool = True,
 ) -> bool:
-    """Whether a row named in ``removed_transaction_ids`` carries user work.
+    """Whether a synced row carries user work that prevents automated deletion.
 
     Pending rows carry ``SYNC_CATEGORY_KEY`` from insert, so ``_holds_user_work``
     is exact for them. Posted plugin rows do not stamp ``SYNC_CATEGORY_KEY``,
@@ -4536,7 +4552,9 @@ def _holds_user_work_for_removed(
     """
     raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
     if tx.status == "pending" or SYNC_CATEGORY_KEY in raw:
-        return _holds_user_work(tx)
+        return _holds_user_work(
+            tx, require_original_description=require_original_description
+        )
     if raw.get(ADOPTED_MANUAL_KEY) or raw.get(USER_EDITED_KEY):
         return True
     if (
@@ -4549,10 +4567,14 @@ def _holds_user_work_for_removed(
         or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
         or tx.exclude_from_pnl
         or tx.is_paid is False
-        or tx.original_description is None
+        or (require_original_description and tx.original_description is None)
     ):
         return True
-    if tx.description != tx.original_description and not tx.description_is_rule_managed:
+    if (
+        tx.original_description is not None
+        and tx.description != tx.original_description
+        and not tx.description_is_rule_managed
+    ):
         return True
     if _synced_amount_or_type_edited(tx, raw):
         return True
@@ -4572,7 +4594,38 @@ def _holds_user_work_for_removed(
         elif tx.payee_id is None:
             return True
         return False
-    return bool(tx.payee_id is not None or (tx.notes or "").strip())
+    if (tx.notes or "").strip():
+        return True
+    if tx.payee_id is None:
+        return False
+    if check_payee_id:
+        return tx.payee_id != expected_payee_id
+    return True
+
+
+async def _expected_synced_payee_id(
+    session: AsyncSession,
+    tx: Transaction,
+    payee_cache: dict[tuple[uuid.UUID, str], Optional[uuid.UUID]],
+    *,
+    fallback_to_tx_payee: bool = False,
+) -> tuple[Optional[uuid.UUID], bool]:
+    """Resolve the payee entity id expected from the provider's payee text."""
+    raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
+    sent = raw.get(SYNCED_TEXT)
+    if isinstance(sent, dict):
+        payee_name = (sent.get("payee") or "").strip()
+    elif fallback_to_tx_payee:
+        payee_name = (tx.payee or "").strip()
+    else:
+        payee_name = ""
+    if not payee_name:
+        return None, False
+    cache_key = (tx.workspace_id, payee_name.casefold())
+    if cache_key not in payee_cache:
+        payee_row = await find_payee_by_name(session, tx.workspace_id, payee_name)
+        payee_cache[cache_key] = payee_row.id if payee_row else None
+    return payee_cache[cache_key], True
 
 
 async def _delete_removed_transactions(
@@ -4618,20 +4671,13 @@ async def _delete_removed_transactions(
         if tx.is_ignored or tx.transfer_pair_id is not None or tx.is_flagged:
             preserved.add(tx.id)
             continue
-        raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
-        sent = raw.get(SYNCED_TEXT)
-        sent_payee = (sent.get("payee") or "").strip() if isinstance(sent, dict) else ""
-        expected_payee_id: Optional[uuid.UUID] = None
-        if sent_payee:
-            cache_key = (tx.workspace_id, sent_payee.casefold())
-            if cache_key not in payee_cache:
-                payee_row = await find_payee_by_name(session, tx.workspace_id, sent_payee)
-                payee_cache[cache_key] = payee_row.id if payee_row else None
-            expected_payee_id = payee_cache[cache_key]
+        expected_payee_id, check_payee_id = await _expected_synced_payee_id(
+            session, tx, payee_cache
+        )
         if _holds_user_work_for_removed(
             tx,
             expected_payee_id=expected_payee_id,
-            check_payee_id=bool(sent_payee),
+            check_payee_id=check_payee_id,
         ):
             preserved.add(tx.id)
         else:
@@ -4797,11 +4843,14 @@ async def _cleanup_phantom_duplicates(
             Transaction.account_id.in_(account_ids),
             Transaction.source == "sync",
             Transaction.transfer_pair_id.is_(None),
+            Transaction.is_ignored.is_(False),
+            Transaction.is_flagged.is_(False),
         )
     )
     unmatched = list(unmatched_result.scalars().all())
 
-    touched: set[uuid.UUID] = set()
+    payee_cache: dict[tuple[uuid.UUID, str], Optional[uuid.UUID]] = {}
+    phantom_candidates: list[Transaction] = []
     for tx in unmatched:
         if protected_transaction_ids and tx.id in protected_transaction_ids:
             continue
@@ -4821,6 +4870,7 @@ async def _cleanup_phantom_duplicates(
                 Transaction.id != tx.id,
             )
         )
+        matched_sibling = False
         for sibling in sibling_result.scalars():
             if tx.external_id != sibling.external_id and tx.external_id in promoted:
                 continue
@@ -4834,9 +4884,30 @@ async def _cleanup_phantom_duplicates(
                 sibling.original_description or sibling.description,
                 tx.original_description or tx.description,
             ) >= 0.9:
-                await session.delete(tx)
-                touched.add(tx.account_id)
+                matched_sibling = True
                 break
+        if not matched_sibling:
+            continue
+        expected_payee_id, check_payee_id = await _expected_synced_payee_id(
+            session, tx, payee_cache, fallback_to_tx_payee=True
+        )
+        if _holds_user_work_for_removed(
+            tx,
+            expected_payee_id=expected_payee_id,
+            check_payee_id=check_payee_id,
+            require_original_description=False,
+        ):
+            continue
+        phantom_candidates.append(tx)
+
+    touched: set[uuid.UUID] = set()
+    if phantom_candidates:
+        kept = await _rows_with_links(session, [tx.id for tx in phantom_candidates])
+        for tx in phantom_candidates:
+            if tx.id in kept:
+                continue
+            await session.delete(tx)
+            touched.add(tx.account_id)
 
     return touched
 

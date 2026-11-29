@@ -199,14 +199,16 @@ unknown fields are refused. The rules that catch people out:
   set `incremental: true` on an account whose `transactions` list is a delta
   from a cursor (such as Plaid `/transactions/sync`) rather than a full
   date-window snapshot (`incremental: true` requires `transactions` to be a
-  list, e.g. `[]` on empty or removal-only deltas). Securo advances
-  `last_sync_at` normally while skipping window-based hold expiry and
-  phantom-duplicate cleanup. Send explicit deletions in
-  `removed_transaction_ids` (unique, disjoint from `transactions`; a
-  removal-only reply must send `"transactions": []` alongside
-  `removed_transaction_ids`, whether or not `incremental` is set; Securo
-  deletes only untouched synced rows) and link a newly posted entry to the
-  pending entry it settles via `replaces_external_id` (posted rows only,
+  list, e.g. `[]` on empty deltas). Securo advances `last_sync_at` normally
+  while skipping window-based hold expiry and phantom-duplicate cleanup. Send
+  explicit deletions in `removed_transaction_ids` (unique, disjoint from
+  `transactions`, requiring `transactions` to be a list; Securo deletes only
+  untouched synced rows). A removal-only delta must set both
+  `"incremental": true` and `"transactions": []` alongside
+  `removed_transaction_ids`—sending `"transactions": []` without
+  `"incremental": true` represents an empty full window and lets
+  `complete_feed` expire unrelated pending holds. Link a newly posted entry to
+  the pending entry it settles via `replaces_external_id` (posted rows only,
   unique per account, never self-referential or targeting a posted row in the
   same batch) so the pending row upgrades in place even when the settled
   amount or date changed.

@@ -280,11 +280,24 @@ def _valid_isin(value: Any) -> str | None:
     return cleaned if _ISIN_RE.fullmatch(cleaned) else None
 
 
-def _bool_config(config: Any, key: str, default: bool = True) -> bool:
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def _bool_config(config: Any, key: str, default: bool = False) -> bool:
     raw = config.get(key)
-    if raw is None or str(raw).strip() == "":
+    if raw is None:
         return default
-    return str(raw).strip().lower() not in ("0", "false", "no", "off")
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    if not text:
+        return default
+    if text in _TRUE_VALUES:
+        return True
+    if text in _FALSE_VALUES:
+        return False
+    raise ValueError(f"{key} must be a boolean value (true/false)")
 
 
 def _parse_csv(raw: Any, default: list[str]) -> list[str]:
@@ -1767,12 +1780,6 @@ class PlaidPlugin:
                     limit_str = _money_fit(limit)
                     if limit_str is not None:
                         entry["credit_limit"] = limit_str
-                # Only report available_credit when current balance is absent;
-                # Securo derives debt as `credit_limit - available_credit` when both are set.
-                if current_balance is None and available_balance is not None and available_balance >= 0:
-                    avail_str = _money_fit(available_balance)
-                    if avail_str is not None:
-                        entry["available_credit"] = avail_str
             elif acc_type == "loan":
                 entry["loan_kind"] = _map_loan_kind(raw.get("subtype"))
             elif acc_type == "investment":
@@ -1796,6 +1803,20 @@ class PlaidPlugin:
             liability = liabilities_by_account.get(acc_id)
             if liability is not None:
                 self._apply_liability(entry, liability, currency)
+
+            # Only report available_credit when current balance is absent AND this
+            # response supplies credit_limit (never let Securo subtract a fresh
+            # available_credit from a stale stored limit).
+            if (
+                acc_type == "credit_card"
+                and current_balance is None
+                and "credit_limit" in entry
+                and available_balance is not None
+                and available_balance >= 0
+            ):
+                avail_str = _money_fit(available_balance)
+                if avail_str is not None:
+                    entry["available_credit"] = avail_str
 
             if acc_type in ("checking", "savings", "credit_card", "wallet", "loan"):
                 if txns_status == "ready":
