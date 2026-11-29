@@ -179,6 +179,7 @@
   "GET /api/mortgage-payments/{payment_id}": 401,
   "GET /api/notifications": 401,
   "GET /api/notifications/preferences": 401,
+  "GET /api/operator/accounts": 404,
   "GET /api/operator/modules/{user_id}": 404,
   "GET /api/operator/quota-defaults": 404,
   "GET /api/operator/quotas/{user_id}": 404,
@@ -423,6 +424,7 @@
   "PUT /api/operator/modules/{user_id}": 404,
   "PUT /api/operator/quota-defaults": 404,
   "PUT /api/operator/quotas/{user_id}": 404,
+  "PUT /api/operator/quotas/{user_id}/excess-date": 404,
   "PUT /api/plugins/connections/{connection_id}/values": 404,
   "PUT /api/reconciliation/rules/{node}/order": 401,
   "PUT /api/ui/layouts/{surface}": 401
@@ -512,6 +514,7 @@
   "PUT /api/mortgage-payments/{payment_id}": 422,
   "PUT /api/notifications/preferences/{kind}/{channel}": 422,
   "PUT /api/operator/modules/{user_id}": 404,
+  "PUT /api/operator/quotas/{user_id}/excess-date": 404,
   "PUT /api/reconciliation/rules/{node}/order": 422,
   "PUT /api/ui/layouts/{surface}": 422
  },
@@ -694,6 +697,7 @@
   "GET /api/mortgage-payments/{payment_id}": 404,
   "GET /api/notifications": 200,
   "GET /api/notifications/preferences": 200,
+  "GET /api/operator/accounts": 404,
   "GET /api/operator/modules/{user_id}": 404,
   "GET /api/operator/quota-defaults": 404,
   "GET /api/operator/quotas/{user_id}": 404,
@@ -937,6 +941,7 @@
   "PUT /api/operator/modules/{user_id}": 404,
   "PUT /api/operator/quota-defaults": 404,
   "PUT /api/operator/quotas/{user_id}": 404,
+  "PUT /api/operator/quotas/{user_id}/excess-date": 404,
   "PUT /api/plugins/connections/{connection_id}/values": 404,
   "PUT /api/reconciliation/rules/{node}/order": 400,
   "PUT /api/ui/layouts/{surface}": 200
@@ -1136,6 +1141,7 @@
   "PUT /api/mortgage-payments/{payment_id}": 422,
   "PUT /api/operator/modules/{user_id}": 404,
   "PUT /api/operator/quotas/{user_id}": 404,
+  "PUT /api/operator/quotas/{user_id}/excess-date": 404,
   "PUT /api/plugins/connections/{connection_id}/values": 404
  },
  "viewer": {
@@ -1366,6 +1372,7 @@
   "PUT /api/operator/modules/{user_id}": 404,
   "PUT /api/operator/quota-defaults": 404,
   "PUT /api/operator/quotas/{user_id}": 404,
+  "PUT /api/operator/quotas/{user_id}/excess-date": 404,
   "PUT /api/plugins/connections/{connection_id}/values": 404,
   "PUT /api/reconciliation/rules/{node}/order": 403,
   "PUT /api/ui/layouts/{surface}": 200

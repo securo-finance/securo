@@ -108,6 +108,7 @@ import type {
   MarketSymbolQuote,
   BenchmarkMatch,
   HoldingTradeImport,
+  PerformanceMethod,
   PortfolioPerformance,
   PortfolioPerformancePeriod,
   Attachment,
@@ -424,7 +425,7 @@ export const accessLog = {
   },
 }
 
-// The account's own usage limits on a managed instance (ADR 0049)
+// The account's own usage limits on a managed instance (ADR 0049, ADR 0055)
 export const quotas = {
   mine: async (): Promise<MyQuotas> => {
     const { data } = await api.get('/quotas/mine')
@@ -1755,6 +1756,7 @@ export const assets = {
     selectedAssetGroupIds?: string[],
     assetIds?: string[],
     workspaceId?: string | null,
+    method: PerformanceMethod = 'twr',
   ): Promise<PortfolioPerformance> => {
     const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
     const { data } = await api.get('/assets/performance', {
@@ -1767,6 +1769,7 @@ export const assets = {
             }
           : {}),
         period,
+        method,
         ...(hasGroups ? { asset_group_ids: assetGroupIds } : {}),
         ...(selectedAssetGroupIds?.length
           ? { selected_asset_group_ids: selectedAssetGroupIds }

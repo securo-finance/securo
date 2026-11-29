@@ -32,7 +32,7 @@ from app.schemas.bank_connection import (
     ReauthUrlResponse,
     ReconnectTokenResponse,
 )
-from app.services import connection_service
+from app.services import connection_service, quota_service
 from app.services.transfer_detection_service import detect_transfer_pairs, unlink_transfer_pair
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -238,6 +238,8 @@ async def sync_connection(
         }
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except quota_service.SyncPausedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=e.detail())
     except connection_service.ConnectionDisconnectedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except connection_service.WorkspaceSuspendedError as e:
@@ -386,6 +388,8 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
         )
     try:
         plugin_connection = await plugin_connections.sync(session, plugin_connection)
+    except quota_service.SyncPausedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
     except connection_service.WorkspaceSuspendedError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if plugin_connection.status == "needs_auth":

@@ -2451,6 +2451,10 @@
     "performanceRangeStartMarked": "已将 {{date}} 标记为时段起点。请移动至结束日期并按 Enter 或空格键。",
     "performanceBenchmarkFrom": "自 {{date}} 起",
     "performanceCashFlowHint": "时间加权税前收益率：将每个周期剔除资金转入和转出后的变动复利累计。资金转入与转出不会计入盈亏。",
+    "performanceMethod": "收益计算方法",
+    "performanceMethodTimeWeighted": "时间加权",
+    "performanceMethodMoneyWeighted": "资金加权",
+    "performanceMoneyWeightedHint": "资金加权税前收益率（IRR）：使期初持有的价值，加上转入资金、减去转出资金，增长为当前持仓价值的单一收益率，按资金实际投资的时间复利计算。与时间加权收益率不同，时机会影响结果：在上涨前投入资金会提高收益率，在下跌前投入则会降低收益率。每个基准都按同样方式衡量，就像相同金额在相同日期转入或转出该基准一样。",
     "performanceDashboardHint": "此处的历史数值可能与仪表盘有所不同。导入交易记录后，资产页面会根据交易重建已连接持仓的历史走势，且本标签页衡量的是扣除所得税前的毛值；而仪表盘保留的是银行在各日期上报的余额。",
     "performanceBenchmarkCurrencyHint": "以其他币种计价的指数会按每日汇率换算为您的投资组合币种，因此其收益包含汇率波动，与您自己的外币持仓一致。",
     "performanceTradeImportHint": "导入已连接投资的申购与赎回历史，使收益精准对应每笔交易。将在下次同步时生效，并会增加对银行连接的请求次数。",
@@ -4446,6 +4450,10 @@
       "backup_failed": {
         "label": "备份",
         "hint": "定时备份失败时通知。"
+      },
+      "quota_excess": {
+        "label": "账号限额",
+        "hint": "你的账号已超出某项限额。"
       }
     },
     "group": {
@@ -4487,6 +4495,46 @@
     "replaced": "管理员发送了新的更改请求，请先核对新邮箱地址再确认接受",
     "withdrawn": "该请求已被撤回，你的账号将继续使用当前邮箱地址"
   },
+  "quota": {
+    "aboveTitle": "你的账号已超出限额",
+    "aboveTitleFrom": "你的账号已超出限额。自 {{date}} 起生效",
+    "syncPaused": "银行同步已暂停，直到你回到限额以内。",
+    "hint": "系统不会替你删除任何内容。回到限额以内后，一切将恢复如常。",
+    "counter": {
+      "max_bank_connections": "银行连接：{{current}} / {{maximum}}，需移除 {{excess}} 个",
+      "max_personal_workspaces": "个人工作区：{{current}} / {{maximum}}，需移除 {{excess}} 个",
+      "max_business_workspaces": "企业工作区：{{current}} / {{maximum}}，需移除 {{excess}} 个",
+      "max_members_per_workspace": "单个工作区成员：{{current}} / {{maximum}}，需移除 {{excess}} 位"
+    },
+    "title": "使用限额",
+    "menu": "使用限额",
+    "description": "此账号在本实例上可以创建的内容。没有限额的计数项不会列出。",
+    "loadError": "无法加载使用限额",
+    "usage": "{{current}} / {{maximum}}",
+    "membersHint": "按你成员最多的工作区计算，不包括你自己",
+    "learnMore": "了解更多",
+    "counters": {
+      "max_personal_workspaces": "个人工作区",
+      "max_business_workspaces": "商业工作区",
+      "max_bank_connections": "银行连接",
+      "max_members_per_workspace": "每个工作区的成员",
+      "max_assistant_messages_per_month": "本月助手消息"
+    },
+    "reached": {
+      "max_personal_workspaces": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区，直到少于 {{maximum}} 个后再新建。",
+      "max_business_workspaces": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区，直到少于 {{maximum}} 个后再新建。",
+      "max_bank_connections": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接，直到少于 {{maximum}} 个后再添加。",
+      "max_members_per_workspace": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员，直到少于 {{maximum}} 名后再添加。",
+      "max_assistant_messages_per_month": "本月 {{maximum}} 条助手消息的限额已用完。下个月第一天将重新开始计算。"
+    },
+    "ownerReached": {
+      "max_bank_connections": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；当所有者的连接少于 {{maximum}} 个时即可添加新连接。",
+      "max_members_per_workspace": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员，直到少于 {{maximum}} 名后才能再添加。"
+    },
+    "none": "{{label}}：此账号在本实例上的限额为 0，因此无法添加。",
+    "ownerNone": "{{label}}：此工作区的所有者在本实例上的限额为 0，因此无法添加。",
+    "reachedGeneric": "此账号已达到其某项使用限额。"
+  },
   "workspaceStatus": {
     "notice": "此工作区已被暂停。你可以查看和导出其中的所有内容，但无法进行任何更改。",
     "error": "此工作区已被暂停，只能查看和导出，无法更改。",
@@ -4500,7 +4548,6 @@
     "reactivate": "重新启用",
     "suspendNamed": "暂停 {{name}}",
     "reactivateNamed": "重新启用 {{name}}",
-    "managedBy": "由 {{email}} 管理",
     "confirmTitle": "暂停 {{name}}？",
     "confirmDescription": "成员仍可查看和导出，但在重新启用之前无法进行任何更改。计划任务也会停止。",
     "reasonLabel": "变更原因",
@@ -4508,34 +4555,7 @@
     "reactivateTitle": "重新启用 {{name}}？",
     "reactivateDescription": "成员将可以重新进行更改，计划任务会从停止处继续。",
     "range": "第 {{from}}–{{to}} 条，共 {{total}} 条",
-    "updated": "工作区已更新"
-  },
-  "quota": {
-    "title": "使用限额",
-    "menu": "使用限额",
-    "description": "此账号在本实例上可以创建的内容。没有限额的计数项不会列出。",
-    "loadError": "无法加载使用限额",
-    "usage": "{{current}} / {{maximum}}",
-    "membersHint": "按你成员最多的工作区计算，不包括你自己",
-    "learnMore": "了解更多",
-    "counters": {
-      "max_personal_workspaces": "个人工作区",
-      "max_business_workspaces": "商业工作区",
-      "max_bank_connections": "银行连接",
-      "max_members_per_workspace": "每个工作区的成员"
-    },
-    "reached": {
-      "max_personal_workspaces": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区，直到少于 {{maximum}} 个后再新建。",
-      "max_business_workspaces": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区，直到少于 {{maximum}} 个后再新建。",
-      "max_bank_connections": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接，直到少于 {{maximum}} 个后再添加。",
-      "max_members_per_workspace": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员，直到少于 {{maximum}} 名后再添加。"
-    },
-    "ownerReached": {
-      "max_bank_connections": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；当所有者的连接少于 {{maximum}} 个时即可添加新连接。",
-      "max_members_per_workspace": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员，直到少于 {{maximum}} 名后才能再添加。"
-    },
-    "none": "{{label}}：此账号在本实例上的限额为 0，因此无法添加。",
-    "ownerNone": "{{label}}：此工作区的所有者在本实例上的限额为 0，因此无法添加。",
-    "reachedGeneric": "此账号已达到其某项使用限额。"
+    "updated": "工作区已更新",
+    "managedBy": "由 {{email}} 管理"
   }
 }

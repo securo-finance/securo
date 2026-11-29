@@ -2453,6 +2453,10 @@
     "performanceRangeStartMarked": "Az időszak eleje megjelölve: {{date}}. Lépj a záró dátumra, és nyomj Entert vagy szóközt.",
     "performanceBenchmarkFrom": "{{date}} óta",
     "performanceCashFlowHint": "Időarányos bruttó hozam: minden időszak változása a befizetések és kivonások nélkül, egymásra halmozva. A befizetések és kivonások soha nem számítanak nyereségnek vagy veszteségnek.",
+    "performanceMethod": "Számítási módszer",
+    "performanceMethodTimeWeighted": "Időarányos",
+    "performanceMethodMoneyWeighted": "Pénzarányos",
+    "performanceMoneyWeightedHint": "Pénzarányos bruttó hozam (IRR): az az egyetlen ráta, amellyel a meglévő állomány a befizetésekkel együtt és a kivonások nélkül a befektetések mostani értékére nő, a befektetett idő alatt kamatos kamattal. Az időarányos hozammal szemben számít az időzítés: egy emelkedés előtti befizetés növeli, egy esés előtti csökkenti. Minden összehasonlító indexet ugyanígy mérünk, mintha ugyanazok az összegek ugyanazokon a napokon kerültek volna bele vagy ki belőle.",
     "performanceDashboardHint": "A múltbeli értékek itt eltérhetnek az Áttekintés oldaltól. Az ügyletek importálása után az Eszközök oldal azokból építi újra egy csatolt befektetés előzményeit, ez a lap pedig bruttó, jövedelemadó előtti értékeket mér. Az Áttekintés megtartja a bank által az egyes napokon jelentett egyenlegeket.",
     "performanceBenchmarkCurrencyHint": "A más pénznemben jegyzett indexeket a portfóliód pénznemére váltjuk át az adott napi árfolyamon, így a hozamuk tartalmazza a deviza mozgását, ugyanúgy, mint a saját külföldi befektetéseidnél.",
     "performanceTradeImportHint": "Importáld a csatolt befektetéseid vételi és visszaváltási előzményeit, hogy a hozam pontosan kövesse az egyes ügyleteket. Az importálás a következő szinkronizáláskor indul, és további kéréseket küld a banki kapcsolataidnak.",
@@ -4446,6 +4450,10 @@
       "backup_failed": {
         "label": "Biztonsági mentések",
         "hint": "Egy ütemezett biztonsági mentés sikertelen."
+      },
+      "quota_excess": {
+        "label": "Fiókkorlátok",
+        "hint": "A fiókod túllépi az egyik korlátját."
       }
     },
     "group": {
@@ -4488,6 +4496,16 @@
     "withdrawn": "A kérést visszavonták. A fiókja megtartja a jelenlegi címét"
   },
   "quota": {
+    "aboveTitle": "A fiókod túllépi a korlátait",
+    "aboveTitleFrom": "A fiókod túllépi a korlátait. Ez {{date}} naptól lép életbe",
+    "syncPaused": "A banki szinkronizálás szünetel, amíg a korláton belülre nem kerülsz.",
+    "hint": "Semmit sem törlünk helyetted. Amint a korlátokon belül vagy, minden úgy működik, mint korábban.",
+    "counter": {
+      "max_bank_connections": "Banki kapcsolatok: {{current}} / {{maximum}}, távolíts el {{excess}} darabot",
+      "max_personal_workspaces": "Személyes munkaterületek: {{current}} / {{maximum}}, távolíts el {{excess}} darabot",
+      "max_business_workspaces": "Üzleti munkaterületek: {{current}} / {{maximum}}, távolíts el {{excess}} darabot",
+      "max_members_per_workspace": "Tagok egy munkaterületen: {{current}} / {{maximum}}, távolíts el {{excess}} főt"
+    },
     "title": "Használati korlátok",
     "menu": "Használati korlátok",
     "description": "Mit hozhat létre ez a fiók ezen a példányon. A korlát nélküli számlálók nem jelennek meg.",
@@ -4499,13 +4517,15 @@
       "max_personal_workspaces": "Személyes munkaterületek",
       "max_business_workspaces": "Üzleti munkaterületek",
       "max_bank_connections": "Banki kapcsolatok",
-      "max_members_per_workspace": "Tagok munkaterületenként"
+      "max_members_per_workspace": "Tagok munkaterületenként",
+      "max_assistant_messages_per_month": "Üzenetek az asszisztensnek ebben a hónapban"
     },
     "reached": {
       "max_personal_workspaces": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
       "max_business_workspaces": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
       "max_bank_connections": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
-      "max_members_per_workspace": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat."
+      "max_members_per_workspace": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
+      "max_assistant_messages_per_month": "Elérte az e havi {{maximum}} asszisztensüzenetes korlátot. A következő hónap első napján újraindul."
     },
     "ownerReached": {
       "max_bank_connections": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak kevesebb van, mint {{maximum}}.",
@@ -4514,8 +4534,7 @@
     "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "reachedGeneric": "Ez a fiók elérte az egyik használati korlátját."
-  }
-,
+  },
   "workspaceStatus": {
     "notice": "Ez a munkaterület fel van függesztve. Mindent olvashat és exportálhat, de semmi sem módosítható.",
     "error": "Ez a munkaterület fel van függesztve: olvasható és exportálható, de nem módosítható.",
@@ -4529,7 +4548,6 @@
     "reactivate": "Újraaktiválás",
     "suspendNamed": "{{name}} felfüggesztése",
     "reactivateNamed": "{{name}} újraaktiválása",
-    "managedBy": "kezeli: {{email}}",
     "confirmTitle": "Felfüggeszti ezt: {{name}}?",
     "confirmDescription": "A tagok továbbra is olvashatnak és exportálhatnak, de az újraaktiválásig semmit sem módosíthatnak. Az ütemezett feladatok is leállnak.",
     "reasonLabel": "A módosítás oka",
@@ -4537,6 +4555,7 @@
     "reactivateTitle": "Újraaktiválja ezt: {{name}}?",
     "reactivateDescription": "A tagok ismét módosíthatnak dolgokat, és az ütemezett feladatok onnan folytatódnak, ahol megálltak.",
     "range": "{{from}}–{{to}} / {{total}}",
-    "updated": "Munkaterület frissítve"
+    "updated": "Munkaterület frissítve",
+    "managedBy": "kezeli: {{email}}"
   }
 }

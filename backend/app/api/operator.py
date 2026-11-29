@@ -3,14 +3,16 @@
 Outside the customer's admin on purpose: on a hosted instance the customer's
 administrator is a superuser (ADR 0045), and the per-account limits are the
 operator's. Guarded by OPERATOR_TOKEN alone; unset, these routes answer 404 as
-if they did not exist.
+if they did not exist. The account lookup also needs MANAGED_INSTANCE on.
 """
 import hmac
+import re
 import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import UserManager, get_user_manager
@@ -19,11 +21,12 @@ from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.rate_limit import RateLimiter, client_ip
 from app.models.user import User
-from app.models.workspace import WorkspaceKind
+from app.models.workspace import WorkspaceKind, WorkspaceStatus
 from app.schemas.invoice import IssuerTaxIdInput
 from app.services import (
     email_service,
     module_limit_service,
+    notification_service,
     operator_account_service,
     quota_service,
     user_removal_service,
@@ -87,6 +90,7 @@ class QuotaValues(BaseModel):
     max_business_workspaces: Limit = Field(default=None, ge=0, le=_INT32_MAX)
     max_bank_connections: Limit = Field(default=None, ge=0, le=_INT32_MAX)
     max_members_per_workspace: Limit = Field(default=None, ge=0, le=_INT32_MAX)
+    max_assistant_messages_per_month: Limit = Field(default=None, ge=0, le=_INT32_MAX)
 
 
 LimitsSource = quota_service.Source
@@ -97,12 +101,61 @@ class QuotaRead(QuotaValues):
 
     user_id: uuid.UUID
     source: LimitsSource
+    #: After this moment an excess has an effect (ADR 0055); null, never.
+    excess_effective_at: Optional[datetime] = None
 
 
 class QuotaDefaultsRead(QuotaValues):
-    """Null on all four with `is_set` false: no default, accounts without a row are unbounded."""
+    """Null on every counter with `is_set` false: no default, accounts without a row are unbounded."""
 
     is_set: bool
+
+
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].+)?")
+
+
+class ExcessDate(BaseModel):
+    """When the account's excess starts to matter; an explicit null clears it.
+
+    Only an ISO 8601 date or date-time string is taken. Left to pydantic, a
+    number or a string of digits reads as seconds since 1970, so `20261203`
+    became a moment in 1970 and paused sync at once. The key is required and
+    nothing else is accepted, so `{}` or a typo cannot clear the date either.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    effective_at: Optional[datetime]
+
+    @field_validator("effective_at", mode="before")
+    @classmethod
+    def _iso_only(cls, value: object) -> object:
+        if value is None or isinstance(value, datetime):
+            return value
+        if isinstance(value, str) and _ISO_DATE.fullmatch(value.strip()):
+            return value
+        raise ValueError("must be an ISO 8601 date, like 2026-12-03 or 2026-12-03T00:00:00Z")
+
+    @field_validator("effective_at")
+    @classmethod
+    def _in_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        # Stored in UTC; an offset that moves the moment past year 9999 or before year 1 can't be.
+        if value is None:
+            return None
+        try:
+            return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError("must fall between years 1 and 9999 once read in UTC") from None
+
+
+async def _read(session: AsyncSession, user_id: uuid.UUID) -> QuotaRead:
+    """The limits that hold for the account, with their source and the excess date of its own row."""
+    limits, source = await quota_service.effective_limits(session, user_id)
+    quota = await quota_service.get_quota(session, user_id)
+    moment = quota.excess_effective_at if quota else None
+    if moment is not None and moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return QuotaRead(user_id=user_id, source=source, excess_effective_at=moment, **limits)
 
 
 class CounterFitRead(BaseModel):
@@ -129,8 +182,7 @@ async def _user(session: AsyncSession, user_id: uuid.UUID) -> User:
 @router.get("/quotas/{user_id}", response_model=QuotaRead, dependencies=[Depends(operator_only)])
 async def read_quota(user_id: uuid.UUID, session: AsyncSession = Depends(get_async_session)):
     await _user(session, user_id)
-    limits, source = await quota_service.effective_limits(session, user_id)
-    return QuotaRead(user_id=user_id, source=source, **limits)
+    return await _read(session, user_id)
 
 
 @router.put("/quotas/{user_id}", response_model=QuotaRead, dependencies=[Depends(operator_only)])
@@ -138,11 +190,24 @@ async def write_quota(
     user_id: uuid.UUID, body: QuotaValues, session: AsyncSession = Depends(get_async_session)
 ):
     await _user(session, user_id)
-    quota = await quota_service.set_quota(session, user_id, body.model_dump())
+    await quota_service.set_quota(session, user_id, body.model_dump())
+    await notification_service.quota_changed(session, user_id)
     await session.commit()
-    return QuotaRead(
-        user_id=user_id, source=quota_service.OWN, **{c: getattr(quota, c) for c in quota_service.COUNTERS}
-    )
+    return await _read(session, user_id)
+
+
+@router.put(
+    "/quotas/{user_id}/excess-date", response_model=QuotaRead, dependencies=[Depends(operator_only)]
+)
+async def write_excess_date(
+    user_id: uuid.UUID, body: ExcessDate, session: AsyncSession = Depends(get_async_session)
+):
+    """Set when an excess starts to have an effect, and tell the account now (ADR 0055)."""
+    await _user(session, user_id)
+    await quota_service.set_excess_date(session, user_id, body.effective_at)
+    await notification_service.quota_changed(session, user_id)
+    await session.commit()
+    return await _read(session, user_id)
 
 
 def _defaults_read(defaults: Optional[dict]) -> QuotaDefaultsRead:
@@ -407,3 +472,64 @@ async def resend_first_access_link(
     if access.message:
         background_tasks.add_task(email_service.deliver, access.message)
     return FirstAccessLinkRead(link=access.link)
+
+
+# --- Looking an account up (#1966) ---------------------------------------------
+
+
+class OwnedWorkspaceRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: str
+    is_archived: bool
+    # Whether the workspace takes writes (ADR 0052); unrelated to is_archived.
+    status: WorkspaceStatus
+    members: int
+
+
+class CounterUsageRead(BaseModel):
+    counter: str
+    current: int
+    maximum: Limit
+
+
+class AccountRead(BaseModel):
+    """Who the account is and what it holds in numbers; nothing from its workspaces."""
+
+    id: uuid.UUID
+    email: str
+    external_reference: Optional[str] = None
+    has_password: bool
+    is_active: bool
+    workspaces: list[OwnedWorkspaceRead]
+    usage: list[CounterUsageRead]
+
+
+@router.get("/accounts", response_model=AccountRead, dependencies=[Depends(managed_only), Depends(operator_only)])
+async def look_up_account(
+    user_id: Optional[uuid.UUID] = Query(default=None),
+    email: Optional[EmailStr] = Query(default=None),
+    external_reference: Optional[str] = Query(default=None, min_length=1, max_length=255),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """One account, by its id, its email or the operator's reference. Exactly one of them."""
+    if sum(k is not None for k in (user_id, email, external_reference)) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Look the account up by exactly one of user_id, email or external_reference.",
+        )
+    user = await operator_account_service.find_account(
+        session, user_id=user_id, email=email, external_reference=external_reference
+    )
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    view = await operator_account_service.describe(session, user)
+    return AccountRead(
+        id=user.id,
+        email=user.email,
+        external_reference=user.external_reference,
+        has_password=operator_account_service.password_is_set(user),
+        is_active=user.is_active,
+        workspaces=[OwnedWorkspaceRead(**vars(w)) for w in view.workspaces],
+        usage=[CounterUsageRead(**vars(u)) for u in view.usage],
+    )

@@ -94,8 +94,20 @@ export interface MyQuotas {
   enforced: boolean
   /** The operator's page about the limits, when it set one. */
   info_url: string | null
+  /** False when the account fits every limit, or has none. */
+  above: boolean
+  /** When an excess starts to have an effect (ADR 0055); null, never. */
+  effective_at: string | null
+  in_effect: boolean
+  /** Bank sync stops while the account holds more connections than its limit. */
+  sync_paused: boolean
   /** Only the bounded counters; an unbounded one is never listed. */
-  counters: QuotaUsage[]
+  counters: QuotaUsageExcess[]
+}
+
+/** A bounded counter with how many to remove to fit it. */
+export interface QuotaUsageExcess extends QuotaUsage {
+  excess: number
 }
 
 export interface Passkey {
@@ -1807,6 +1819,20 @@ export interface BenchmarkMatch {
 
 export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
 
+/** Time-weighted (how the holdings did) or money-weighted (how your money did). */
+export type PerformanceMethod = 'twr' | 'mwr'
+
+/** Per-point values and money moved, aligned with `points`, for range IRRs. */
+/** Money put in and money taken out on one date, both positive. */
+export type MoneyFlow = [number, number]
+
+export interface MoneyWeightedSeries {
+  values: number[]
+  flows: MoneyFlow[]
+  benchmark_values: Record<string, number[]>
+  benchmark_flows: Record<string, MoneyFlow[]>
+}
+
 export interface PortfolioPerformancePoint {
   date: string
   portfolio: number
@@ -1847,6 +1873,7 @@ export interface HoldingTradeImportIssue {
 export interface PortfolioPerformance {
   benchmark_symbol: string | null
   benchmark_provider: string | null
+  method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
   end_date: string
@@ -1855,6 +1882,7 @@ export interface PortfolioPerformance {
   excess_return: number | null
   benchmarks: BenchmarkPerformance[]
   points: PortfolioPerformancePoint[]
+  money_weighted?: MoneyWeightedSeries | null
 }
 
 export interface AssetPriceRefreshResult {
@@ -2844,6 +2872,20 @@ export type AppNotificationKind =
   | 'group_expense'
   | 'group_settlement'
   | 'backup_failed'
+  | 'quota_excess'
+
+export type QuotaCounter =
+  | 'max_personal_workspaces'
+  | 'max_business_workspaces'
+  | 'max_bank_connections'
+  | 'max_members_per_workspace'
+
+export interface QuotaCounterExcess {
+  counter: QuotaCounter
+  current: number
+  maximum: number | null
+  excess: number
+}
 
 export interface NotificationPreference {
   kind: AppNotificationKind
@@ -2907,6 +2949,10 @@ export type AppNotification = {
       }
     }
   | { kind: 'backup_failed'; data: { failed_at: string } }
+  | {
+      kind: 'quota_excess'
+      data: { effective_at: string; in_effect: boolean; sync_paused: boolean; counters: QuotaCounterExcess[] }
+    }
 )
 
 export interface AppNotificationList {
