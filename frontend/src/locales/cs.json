@@ -3233,6 +3233,8 @@
       "senderMissing": "Nenastaveno",
       "templatesTitle": "Zpráva pro obnovení",
       "templatesDescription": "To, co člověk čte. Proměnné: {app_name}, {link} a {minutes}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
+      "firstAccessTitle": "E-mail pro první přístup",
+      "firstAccessDescription": "Odesílá se, když se pro někoho otevře účet, aby si zvolil první heslo. Proměnné: {app_name}, {link} a {lifetime}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
       "subject": "Předmět",
       "body": "Tělo",
       "linkRequired": "Tělo musí obsahovat {link}.",

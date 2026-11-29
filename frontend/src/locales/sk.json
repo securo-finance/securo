@@ -3217,6 +3217,8 @@
       "senderMissing": "Nenastavené",
       "templatesTitle": "Správa na obnovenie",
       "templatesDescription": "To, čo človek číta. Premenné: {app_name}, {link} a {minutes}; {link} musí byť sám na vlastnom riadku a nič iné nesmie byť odkaz.",
+      "firstAccessTitle": "E-mail pre prvý prístup",
+      "firstAccessDescription": "Odosiela sa, keď sa pre niekoho otvorí účet, aby si zvolil prvé heslo. Premenné: {app_name}, {link} a {lifetime}; {link} musí byť sám na vlastnom riadku a nič iné nesmie byť odkaz.",
       "subject": "Predmet",
       "body": "Telo",
       "linkRequired": "Telo musí obsahovať {link}.",

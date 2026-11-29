@@ -3066,6 +3066,8 @@
       "senderMissing": "Non impostato",
       "templatesTitle": "Messaggio di recupero",
       "templatesDescription": "Quello che legge la persona. Variabili: {app_name}, {link} e {minutes}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
+      "firstAccessTitle": "Email di primo accesso",
+      "firstAccessDescription": "Inviata quando si apre un account per qualcuno, perché scelga la sua prima password. Variabili: {app_name}, {link} e {lifetime}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
       "subject": "Oggetto",
       "body": "Corpo",
       "linkRequired": "Il corpo deve contenere {link}.",

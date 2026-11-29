@@ -3080,6 +3080,8 @@
       "senderMissing": "לא הוגדר",
       "templatesTitle": "הודעת איפוס",
       "templatesDescription": "מה שהאדם קורא. משתנים: {app_name}, {link} ו-{minutes}; {link} חייב לעמוד לבדו בשורה משלו, ושום דבר אחר לא יכול להיות קישור.",
+      "firstAccessTitle": "אימייל גישה ראשונה",
+      "firstAccessDescription": "נשלח כשנפתח חשבון עבור מישהו, כדי שיבחר את הסיסמה הראשונה. משתנים: {app_name}, {link} ו-{lifetime}; {link} חייב לעמוד לבדו בשורה משלו, ושום דבר אחר לא יכול להיות קישור.",
       "subject": "נושא",
       "body": "גוף",
       "linkRequired": "הגוף חייב להכיל {link}.",

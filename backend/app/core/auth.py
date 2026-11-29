@@ -313,6 +313,10 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         except jwt.PyJWTError:
             raise exceptions.InvalidResetPasswordToken() from None
 
+    def is_first_access_token(self, token: str) -> bool:
+        """Whether the token is a valid first-access link (#1967), not a recovery one."""
+        return self._first_access_claims(token) is not None
+
     def _first_access_claims(self, token: str) -> Optional[dict]:
         """The claims of a first-access link, or None when the token is anything else."""
         try:

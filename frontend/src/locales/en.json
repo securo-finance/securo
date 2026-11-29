@@ -3051,6 +3051,8 @@
       "senderMissing": "Not set",
       "templatesTitle": "Recovery message",
       "templatesDescription": "What the person reads. Placeholders: {app_name}, {link} and {minutes}; {link} must be alone on a line of its own, and nothing else may be a link.",
+      "firstAccessTitle": "First-access message",
+      "firstAccessDescription": "Sent when an account is opened for someone, so they choose their first password. Placeholders: {app_name}, {link} and {lifetime}; {link} must be alone on a line of its own, and nothing else may be a link.",
       "subject": "Subject",
       "body": "Body",
       "linkRequired": "The body must contain {link}.",

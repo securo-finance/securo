@@ -3185,6 +3185,8 @@
       "senderMissing": "Nie ustawiono",
       "templatesTitle": "Wiadomość odzyskiwania",
       "templatesDescription": "To, co czyta osoba. Zmienne: {app_name}, {link} i {minutes}; {link} musi stać sam w osobnym wierszu, a nic innego nie może być linkiem.",
+      "firstAccessTitle": "E-mail pierwszego dostępu",
+      "firstAccessDescription": "Wysyłany, gdy ktoś otwiera konto dla innej osoby, aby wybrała pierwsze hasło. Zmienne: {app_name}, {link} i {lifetime}; {link} musi stać sam w osobnym wierszu, a nic innego nie może być linkiem.",
       "subject": "Temat",
       "body": "Treść",
       "linkRequired": "Treść musi zawierać {link}.",

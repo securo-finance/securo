@@ -348,11 +348,13 @@ async def _email_state(session: AsyncSession) -> EmailStateRead:
     """The state both endpoints answer with, read after any change."""
     settings = get_settings()
     saved = await admin_service.get_email_templates(session)
+    saved_first_access = await admin_service.get_first_access_templates(session)
     return EmailStateRead(
         enabled=settings.email_enabled,
         provider=settings.email_provider,
         sender=settings.email_from or settings.smtp_username,
         templates=email_service.effective_templates(saved),
+        first_access_templates=email_service.effective_first_access_templates(saved_first_access),
     )
 
 
@@ -372,7 +374,8 @@ async def update_email_state(
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(current_superuser),
 ):
-    """Replace the recovery templates, or clear them back to the built-in text.
+    """Replace the recovery and first-access templates, or clear them back to
+    the built-in text.
 
     The body is read here instead of through a model so a broken template
     answers 400 with what is wrong, rather than a schema error nobody can act
@@ -391,20 +394,31 @@ async def update_email_state(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The body must be a JSON object",
         )
-    # The field is required, even when empty: {} is a body that forgot it, and
-    # clearing is explicit ({"templates": {}}), so an empty object must not
-    # wipe the templates in use by accident.
-    if not isinstance(body, dict) or "templates" not in body or set(body) - {"templates"}:
+    # Both fields are required, even when empty: a body that forgot one must
+    # not wipe the templates in use by accident, and clearing is explicit
+    # ({"templates": {}, "first_access_templates": {}}).
+    fields = {"templates", "first_access_templates"}
+    if not isinstance(body, dict) or set(body) != fields:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The body takes one field, templates, keyed by language",
+            detail="The body takes two fields, templates and first_access_templates, "
+            "each keyed by language",
         )
     try:
         templates = email_service.validate_templates(body["templates"])
     except email_service.TemplateError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    try:
+        first_access_templates = email_service.validate_first_access_templates(
+            body["first_access_templates"]
+        )
+    except email_service.TemplateError as exc:
+        # Said apart, since both sets read "The en body ..." alike.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"First-access email: {exc}"
+        )
     await admin_service.update_email_templates(
-        session, templates, current_user.id, ip=client_ip(request)
+        session, templates, first_access_templates, current_user.id, ip=client_ip(request)
     )
     return await _email_state(session)
 

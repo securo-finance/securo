@@ -3051,6 +3051,8 @@
       "senderMissing": "未設定",
       "templatesTitle": "再設定メッセージ",
       "templatesDescription": "相手が読む内容です。変数: {app_name}、{link}、{minutes}。{link} は独立した行に単独で置き、それ以外はリンクにできません。",
+      "firstAccessTitle": "初回アクセスのメール",
+      "firstAccessDescription": "誰かのためにアカウントを開設したときに送られ、最初のパスワードを決めてもらいます。変数: {app_name}、{link}、{lifetime}。{link} は独立した行に単独で置き、それ以外はリンクにできません。",
       "subject": "件名",
       "body": "本文",
       "linkRequired": "本文に {link} が必要です。",

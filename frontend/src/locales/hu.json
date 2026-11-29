@@ -3051,6 +3051,8 @@
       "senderMissing": "Nincs beállítva",
       "templatesTitle": "Visszaállító üzenet",
       "templatesDescription": "Amit a személy olvas. Változók: {app_name}, {link} és {minutes}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
+      "firstAccessTitle": "Első hozzáférés e-mail",
+      "firstAccessDescription": "Akkor megy ki, amikor valakinek fiókot nyitnak, hogy kiválassza az első jelszavát. Változók: {app_name}, {link} és {lifetime}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
       "subject": "Tárgy",
       "body": "Törzs",
       "linkRequired": "A törzsnek tartalmaznia kell a {link} elemet.",

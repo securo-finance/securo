@@ -3053,6 +3053,8 @@
       "senderMissing": "Niet ingesteld",
       "templatesTitle": "Herstelbericht",
       "templatesDescription": "Wat de persoon leest. Variabelen: {app_name}, {link} en {minutes}; {link} moet alleen op een eigen regel staan en niets anders mag een link zijn.",
+      "firstAccessTitle": "E-mail voor eerste toegang",
+      "firstAccessDescription": "Verstuurd wanneer voor iemand een account wordt geopend, zodat die persoon een eerste wachtwoord kiest. Variabelen: {app_name}, {link} en {lifetime}; {link} moet alleen op een eigen regel staan en niets anders mag een link zijn.",
       "subject": "Onderwerp",
       "body": "Tekst",
       "linkRequired": "De tekst moet {link} bevatten.",
