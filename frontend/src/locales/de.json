@@ -4473,7 +4473,7 @@
   },
   "quota": {
     "aboveTitle": "Ihr Konto liegt über seinen Limits",
-    "aboveTitleFrom": "Ihr Konto liegt ab dem {{date}} über seinen Limits",
+    "aboveTitleFrom": "Ihr Konto liegt über seinen Limits. Das gilt ab dem {{date}}",
     "syncPaused": "Die Banksynchronisierung ist pausiert, bis Sie wieder innerhalb des Limits sind.",
     "hint": "Es wird nichts für Sie entfernt. Sobald Sie innerhalb der Limits sind, funktioniert alles wie vorher.",
     "counter": {

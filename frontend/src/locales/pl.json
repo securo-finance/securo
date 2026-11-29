@@ -4634,7 +4634,7 @@
   },
   "quota": {
     "aboveTitle": "Twoje konto przekracza limity",
-    "aboveTitleFrom": "Twoje konto przekracza limity od {{date}}",
+    "aboveTitleFrom": "Twoje konto przekracza limity. Zacznie to obowiązywać od {{date}}",
     "syncPaused": "Synchronizacja bankowa jest wstrzymana, dopóki nie zmieścisz się w limicie.",
     "hint": "Nic nie jest usuwane za Ciebie. Gdy zmieścisz się w limitach, wszystko działa jak wcześniej.",
     "counter": {

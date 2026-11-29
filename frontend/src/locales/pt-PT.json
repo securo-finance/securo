@@ -4486,7 +4486,7 @@
   },
   "quota": {
     "aboveTitle": "A sua conta está acima dos limites",
-    "aboveTitleFrom": "A sua conta está acima dos limites a partir de {{date}}",
+    "aboveTitleFrom": "A sua conta está acima dos limites. Isto passa a aplicar-se a {{date}}",
     "syncPaused": "A sincronização bancária está em pausa até ficar dentro do limite.",
     "hint": "Nada é removido em seu lugar. Assim que estiver dentro dos limites, tudo volta a funcionar como antes.",
     "counter": {

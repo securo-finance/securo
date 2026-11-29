@@ -4684,7 +4684,7 @@
   },
   "quota": {
     "aboveTitle": "Váš účet překračuje své limity",
-    "aboveTitleFrom": "Váš účet překračuje své limity od {{date}}",
+    "aboveTitleFrom": "Váš účet překračuje své limity. Platí to od {{date}}",
     "syncPaused": "Synchronizace s bankou je pozastavena, dokud se nevejdete do limitu.",
     "hint": "Nic se za vás neodstraňuje. Jakmile se vejdete do limitů, vše funguje jako dřív.",
     "counter": {

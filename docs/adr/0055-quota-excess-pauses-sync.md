@@ -23,9 +23,9 @@ Two lines frame the answer. ADR 0049 says the code never deletes, archives or ch
 
 **It ends by itself.** Every count is derived from rows each time, as in ADR 0049. The moment the account fits its numbers again, or the operator raises a number or clears the date, sync resumes with no one acting.
 
-**The person sees it.** `GET /api/quotas/mine` answers, on a managed instance only, where the signed-in account stands: the same per-counter numbers `check_fit` gives the operator (current, maximum, excess), the date, and whether sync is paused. Elsewhere it answers 404 as if it did not exist. The sidebar shows it once a date is set (`frontend/src/components/quota-excess-banner.tsx`). A notification of kind `quota_excess` (ADR 0041) goes to the account that created the workspace. It is raised when the date is set, raised again when the date comes, and ends when the account fits or the date is cleared (`notification_service._check_quota`). The kind exists only on a managed instance.
+**The person sees it.** `GET /api/quotas/mine` answers, on a managed instance only, where the signed-in account stands: the same per-counter numbers `check_fit` gives the operator (current, maximum, excess), the date, and whether sync is paused. Elsewhere it answers `enforced: false` and nothing else. The sidebar shows it once a date is set (`frontend/src/components/quota-excess-banner.tsx`). A notification of kind `quota_excess` (ADR 0041) goes to the account that created the workspace. It is raised when the date is set, raised again when the date comes, and ends when the account fits or the date is cleared (`notification_service._check_quota`). The kind exists only on a managed instance.
 
-**Off the managed instance nothing of this runs**, as in ADR 0049: `check_sync` returns at once, the route answers 404, and the notification kind is not offered.
+**Off the managed instance nothing of this runs**, as in ADR 0049: `check_sync` returns at once, the route answers `enforced: false`, and the notification kind is not offered.
 
 ## Consequences
 
@@ -35,5 +35,5 @@ Two lines frame the answer. ADR 0049 says the code never deletes, archives or ch
 
 ## Enforced by
 
-- `backend/tests/test_quota_excess.py`: no date means no effect; before the date, no effect; after it, sync is refused and the connections are untouched, both native and plugin; fitting again resumes sync; the manual sync answers 403; the operator route needs the token, refuses a body that is not an ISO date with `422` and converts an offset to UTC; the notification follows the date and ends when the account fits; the person's route exists only on a managed instance.
+- `backend/tests/test_quota_excess.py`: no date means no effect; before the date, no effect; after it, sync is refused and the connections are untouched, both native and plugin; fitting again resumes sync; the manual sync answers 403; the operator route needs the token, refuses a body that is not an ISO date with `422` and converts an offset to UTC; the notification follows the date and ends when the account fits; off a managed instance the person's route answers `enforced: false`.
 - `frontend/src/components/quota-excess-banner.test.tsx`: the banner shows only what is above, and nothing without a date or off a managed instance.

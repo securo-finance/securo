@@ -4472,7 +4472,7 @@
   },
   "quota": {
     "aboveTitle": "你的账号已超出限额",
-    "aboveTitleFrom": "自 {{date}} 起，你的账号已超出限额",
+    "aboveTitleFrom": "你的账号已超出限额。自 {{date}} 起生效",
     "syncPaused": "银行同步已暂停，直到你回到限额以内。",
     "hint": "系统不会替你删除任何内容。回到限额以内后，一切将恢复如常。",
     "counter": {

@@ -4474,7 +4474,7 @@
   },
   "quota": {
     "aboveTitle": "Je account zit boven zijn limieten",
-    "aboveTitleFrom": "Je account zit vanaf {{date}} boven zijn limieten",
+    "aboveTitleFrom": "Je account zit boven zijn limieten. Dit gaat in op {{date}}",
     "syncPaused": "Banksynchronisatie is gepauzeerd tot je binnen de limiet zit.",
     "hint": "Er wordt niets voor je verwijderd. Zodra je binnen de limieten zit, werkt alles weer zoals voorheen.",
     "counter": {
