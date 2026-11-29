@@ -691,7 +691,7 @@ class PlaidPlugin:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _create_products_body(config: Any) -> dict[str, Any]:
+    def _primary_products(config: Any) -> list[str]:
         raw_products = list(
             dict.fromkeys(p.lower() for p in _parse_csv(config.get("products"), ["transactions"]))
         )
@@ -701,9 +701,23 @@ class PlaidPlugin:
                 f"Unsupported Plaid product(s): {', '.join(unknown)} "
                 "(allowed: investments, liabilities, transactions)"
             )
-        primary_products = raw_products or ["transactions"]
-        enable_investments = _bool_config(config, "enable_investments", True)
-        enable_liabilities = _bool_config(config, "enable_liabilities", True)
+        return raw_products or ["transactions"]
+
+    @staticmethod
+    def _product_enabled(
+        config: Any, key: str, product: str, primary_products: list[str]
+    ) -> bool:
+        return _bool_config(config, key, default=product in primary_products)
+
+    @classmethod
+    def _create_products_body(cls, config: Any) -> dict[str, Any]:
+        primary_products = cls._primary_products(config)
+        enable_investments = cls._product_enabled(
+            config, "enable_investments", "investments", primary_products
+        )
+        enable_liabilities = cls._product_enabled(
+            config, "enable_liabilities", "liabilities", primary_products
+        )
         if "investments" in primary_products and not enable_investments:
             raise ValueError("products includes 'investments' while enable_investments is false")
         if "liabilities" in primary_products and not enable_liabilities:
@@ -915,8 +929,9 @@ class PlaidPlugin:
             or (existing_item_id and item_id and item_id != existing_item_id)
         )
         if item_replaced:
-            # A /transactions/sync cursor belongs strictly to the previous Plaid Item.
+            # A /transactions/sync cursor and cached card balances belong strictly to the previous Item.
             next_state.pop("transactions_cursor", None)
+            next_state.pop("credit_card_balances", None)
             next_state.pop("institution_name", None)
             next_state.pop("institution_id", None)
         if institution_name:
@@ -1552,24 +1567,10 @@ class PlaidPlugin:
                         bill["minimum_payment"] = min_pay_str
                     account_payload["bills"] = [bill]
 
-    def sync(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
-        """Run one incremental Plaid sync and return contract v1 records."""
-        access_token = str(context.secrets.get("access_token") or "").strip()
-        if not access_token:
-            raise NeedsAuth("Complete Plaid Hosted Link sign-in before syncing")
-
-        state = dict(params.get("state") or {})
-        accounts_resp = self._call_plaid(context, "/accounts/get", {"access_token": access_token}) or {}
-        raw_accounts_field = accounts_resp.get("accounts")
-        raw_accounts = raw_accounts_field if isinstance(raw_accounts_field, list) else []
-        raw_item = accounts_resp.get("item")
-        item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else {}
-        inst_id, inst_name = self._resolve_institution(context, item, state)
-        if inst_id:
-            state["institution_id"] = inst_id
-        if inst_name:
-            state["institution_name"] = inst_name
-
+    @staticmethod
+    def _parse_accounts(
+        raw_accounts: list[Any],
+    ) -> tuple[dict[str, dict[str, Any]], bool, bool, bool]:
         accounts_by_id: dict[str, dict[str, Any]] = {}
         has_txn_accounts = False
         has_liability_accounts = False
@@ -1606,6 +1607,41 @@ class PlaidPlugin:
             if acc_type == "investment":
                 has_investment_accounts = True
 
+        return accounts_by_id, has_txn_accounts, has_liability_accounts, has_investment_accounts
+
+    def sync(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
+        """Run one incremental Plaid sync and return contract v1 records."""
+        access_token = str(context.secrets.get("access_token") or "").strip()
+        if not access_token:
+            raise NeedsAuth("Complete Plaid Hosted Link sign-in before syncing")
+
+        primary_products = self._primary_products(context.config)
+        want_liabilities = self._product_enabled(
+            context.config, "enable_liabilities", "liabilities", primary_products
+        )
+        want_investments = self._product_enabled(
+            context.config, "enable_investments", "investments", primary_products
+        )
+
+        state = dict(params.get("state") or {})
+        accounts_resp = self._call_plaid(context, "/accounts/get", {"access_token": access_token}) or {}
+        raw_accounts_field = accounts_resp.get("accounts")
+        raw_accounts = raw_accounts_field if isinstance(raw_accounts_field, list) else []
+        raw_item = accounts_resp.get("item")
+        item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else {}
+        inst_id, inst_name = self._resolve_institution(context, item, state)
+        if inst_id:
+            state["institution_id"] = inst_id
+        if inst_name:
+            state["institution_name"] = inst_name
+
+        (
+            accounts_by_id,
+            has_txn_accounts,
+            has_liability_accounts,
+            has_investment_accounts,
+        ) = self._parse_accounts(raw_accounts)
+
         # 1. Incremental transactions via /transactions/sync
         txns_by_account: dict[str, list[dict[str, Any]]] = {}
         removed_by_account: dict[str, list[str]] = {}
@@ -1614,29 +1650,68 @@ class PlaidPlugin:
             txns_by_account, removed_by_account, next_cursor, txns_status = self._sync_transactions(
                 context, access_token, state.get("transactions_cursor")
             )
+            delta_account_ids = {
+                acc_id for acc_id, rows in txns_by_account.items() if rows
+            } | {
+                acc_id for acc_id, ids in removed_by_account.items() if acc_id != "*" and ids
+            }
+            if delta_account_ids - set(accounts_by_id):
+                # Refetch /accounts/get once if /transactions/sync surfaced an account
+                # not yet present in the earlier snapshot; fail without advancing cursor
+                # if any delta account is still absent so rows are never silently lost.
+                refetch_resp = (
+                    self._call_plaid(context, "/accounts/get", {"access_token": access_token}) or {}
+                )
+                refetch_raw = refetch_resp.get("accounts")
+                (
+                    accounts_by_id,
+                    has_txn_accounts,
+                    has_liability_accounts,
+                    has_investment_accounts,
+                ) = self._parse_accounts(refetch_raw if isinstance(refetch_raw, list) else [])
+                refetch_item = refetch_resp.get("item")
+                if isinstance(refetch_item, dict):
+                    inst_id, inst_name = self._resolve_institution(context, refetch_item, state)
+                    if inst_id:
+                        state["institution_id"] = inst_id
+                    if inst_name:
+                        state["institution_name"] = inst_name
+                if delta_account_ids - set(accounts_by_id):
+                    raise RuntimeError(
+                        "Plaid /transactions/sync referenced account(s) absent from /accounts/get; "
+                        "keeping previous cursor"
+                    )
             if next_cursor:
                 state["transactions_cursor"] = next_cursor
             elif (
                 txns_status == "not_ready"
                 and not state.get("transactions_cursor")
-                and not has_liability_accounts
-                and not has_investment_accounts
+                and not (has_liability_accounts and want_liabilities)
+                and not (has_investment_accounts and want_investments)
             ):
                 # Initial history is still being prepared by Plaid; retry next run.
                 return {"state": state, "data": None}
 
-        # 2. Credit & loan liabilities
+        # 2. Credit & loan liabilities (opt-in unless liabilities is a primary product)
         liabilities_by_account: dict[str, dict[str, Any]] = {}
-        if has_liability_accounts and _bool_config(context.config, "enable_liabilities", True):
+        if has_liability_accounts and want_liabilities:
             liabilities_by_account = self._fetch_liabilities(context, access_token)
 
-        # 3. Investment holdings & trades
+        # 3. Investment holdings & trades (opt-in unless investments is a primary product)
         holdings_payload: list[dict[str, Any]] | None = None
         auto_invested_by_account: dict[str, Decimal] = {}
-        if has_investment_accounts and _bool_config(context.config, "enable_investments", True):
+        if has_investment_accounts and want_investments:
             holdings_payload, auto_invested_by_account = self._fetch_investments(
                 context, access_token, accounts_by_id
             )
+
+        raw_cc_balances = state.get("credit_card_balances")
+        prev_cc_balances: dict[str, str] = (
+            {str(k): str(v) for k, v in raw_cc_balances.items()}
+            if isinstance(raw_cc_balances, dict)
+            else {}
+        )
+        next_cc_balances: dict[str, str] = {}
 
         wildcard_removed = removed_by_account.get("*", [])
         accounts_payload: list[dict[str, Any]] = []
@@ -1649,11 +1724,24 @@ class PlaidPlugin:
             currency = info["currency"]
             current_balance = _decimal(balances.get("current"))
             available_balance = _decimal(balances.get("available"))
-            balance = (
-                current_balance
-                if current_balance is not None
-                else (available_balance if available_balance is not None else Decimal(0))
-            )
+            if acc_type == "credit_card":
+                # Never fall back a credit card's debt balance to `available` (free credit).
+                if current_balance is not None:
+                    balance = current_balance
+                    next_cc_balances[acc_id] = _money_str(current_balance)
+                else:
+                    saved_cc_balance = _decimal(prev_cc_balances.get(acc_id))
+                    if saved_cc_balance is not None:
+                        balance = saved_cc_balance
+                        next_cc_balances[acc_id] = _money_str(saved_cc_balance)
+                    else:
+                        balance = Decimal(0)
+            else:
+                balance = (
+                    current_balance
+                    if current_balance is not None
+                    else (available_balance if available_balance is not None else Decimal(0))
+                )
 
             entry: dict[str, Any] = {
                 "external_id": acc_id,
@@ -1741,6 +1829,11 @@ class PlaidPlugin:
                 entry["transactions"] = []
 
             accounts_payload.append(entry)
+
+        if next_cc_balances:
+            state["credit_card_balances"] = next_cc_balances
+        else:
+            state.pop("credit_card_balances", None)
 
         data: dict[str, Any] = {
             "contract": 1,

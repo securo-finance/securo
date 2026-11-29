@@ -39,6 +39,19 @@ export default function PluginOAuthCallbackPage() {
   const [retryError, setRetryError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const invalidHandledRef = useRef(false)
+  const mountedRef = useRef(true)
+  const retryPendingRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (retryPendingRef.current) {
+        submitted.delete(retryPendingRef.current)
+        retryPendingRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (error || !state) {
@@ -58,6 +71,7 @@ export default function PluginOAuthCallbackPage() {
     ;(async () => {
       try {
         const connection = await pluginsApi.oauthCallback(code, state, callbackParams)
+        retryPendingRef.current = null
         clearPluginOAuthState()
         await queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
         invalidateSyncedRecords(queryClient)
@@ -70,10 +84,17 @@ export default function PluginOAuthCallbackPage() {
         if (isRetryableCallbackError(err)) {
           // The server preserved the single-use OAuth state (e.g. sync lock busy):
           // keep state in `submitted` and sessionStorage while the retry screen is shown
-          // so effect dep updates (like lazy locale loading) don't auto-resubmit.
+          // so effect dep updates (like lazy locale loading) don't auto-resubmit, but
+          // release `submitted` if this component unmounts (e.g. back/forward navigation).
+          if (!mountedRef.current) {
+            submitted.delete(state)
+            return
+          }
+          retryPendingRef.current = state
           setRetryError(message)
           return
         }
+        retryPendingRef.current = null
         submitted.delete(state)
         clearPluginOAuthState()
         navigate('/plugins', { replace: true })
@@ -91,6 +112,7 @@ export default function PluginOAuthCallbackPage() {
         <div className="flex items-center gap-2">
           <Button
             onClick={() => {
+              retryPendingRef.current = null
               if (state) submitted.delete(state)
               setRetryError(null)
               setAttempt((current) => current + 1)
@@ -101,6 +123,7 @@ export default function PluginOAuthCallbackPage() {
           <Button
             variant="ghost"
             onClick={() => {
+              retryPendingRef.current = null
               if (state) submitted.delete(state)
               clearPluginOAuthState()
               navigate('/plugins', { replace: true })

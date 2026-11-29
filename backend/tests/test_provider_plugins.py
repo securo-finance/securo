@@ -92,6 +92,7 @@ from decimal import Decimal  # noqa: E402
 
 from sqlalchemy import select  # noqa: E402
 
+from app.core.app_clock import app_today  # noqa: E402
 from app.models.account import Account  # noqa: E402
 from app.models.account_reserved_balance import AccountReservedBalance  # noqa: E402
 from app.models.asset import Asset  # noqa: E402
@@ -190,10 +191,15 @@ def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:
 
 
 def _txn(
-    external_id: str, *, status: str = "posted", notes: str | None = None, amount: str = "12.34"
+    external_id: str,
+    *,
+    status: str = "posted",
+    notes: str | None = None,
+    amount: str = "12.34",
+    tx_date: str = "2026-11-14",
 ) -> dict[str, Any]:
     txn = {"external_id": external_id, "description": "Example Shop", "amount": amount,
-           "date": "2026-11-14", "type": "debit", "status": status}
+           "date": tx_date, "type": "debit", "status": status}
     if notes is not None:
         txn["notes"] = notes
     return txn
@@ -247,16 +253,18 @@ async def test_a_cancelled_hold_with_the_providers_notes_still_goes(
     """Notes the plugin sent are not the user's work: a complete feed that
     drops the hold removes it. Notes the user changed (or cleared) keep it,
     also after a sync that still listed the hold with the plugin's notes."""
-    hold = _txn("h1", status="pending", notes="Hotel deposit")
-    await _complete_feed_sync(session, bank_connection, _account_txns(hold, _txn("k1", amount="99.00")), test_user)
+    recent = (app_today() - timedelta(days=2)).isoformat()
+    hold = _txn("h1", status="pending", notes="Hotel deposit", tx_date=recent)
+    keep = _txn("k1", amount="99.00", tx_date=recent)
+    await _complete_feed_sync(session, bank_connection, _account_txns(hold, keep), test_user)
     if edit is not None:
         row = next(r for r in await _rows(session, Transaction, external_id="h1"))
         row.notes = "Hotel deposit, refund due" if edit == "typed over" else None
         await session.commit()
     # A sync that still lists the hold, its notes unchanged, must not undo the edit.
-    await _complete_feed_sync(session, bank_connection, _account_txns(hold, _txn("k1", amount="99.00")), test_user)
+    await _complete_feed_sync(session, bank_connection, _account_txns(hold, keep), test_user)
 
-    await _complete_feed_sync(session, bank_connection, _account_txns(_txn("k1", amount="99.00")), test_user)
+    await _complete_feed_sync(session, bank_connection, _account_txns(keep), test_user)
 
     kept = {r.external_id for r in await _rows(session, Transaction)}
     assert kept == ({"k1"} if edit is None else {"h1", "k1"})
@@ -267,17 +275,19 @@ async def test_a_hold_whose_notes_grew_from_the_provider_still_goes(
     session: AsyncSession, bank_connection, test_user
 ):
     """Notes the plugin added on a later sync are still its own."""
+    recent = (app_today() - timedelta(days=2)).isoformat()
+    keep = _txn("k1", amount="99.00", tx_date=recent)
     await _complete_feed_sync(
-        session, bank_connection, _account_txns(_txn("h1", status="pending"), _txn("k1", amount="99.00")), test_user
+        session, bank_connection, _account_txns(_txn("h1", status="pending", tx_date=recent), keep), test_user
     )
     await _complete_feed_sync(
         session, bank_connection,
-        _account_txns(_txn("h1", status="pending", notes="Hotel deposit"), _txn("k1", amount="99.00")), test_user,
+        _account_txns(_txn("h1", status="pending", notes="Hotel deposit", tx_date=recent), keep), test_user,
     )
     row = next(r for r in await _rows(session, Transaction, external_id="h1"))
     assert row.notes == "Hotel deposit"
 
-    await _complete_feed_sync(session, bank_connection, _account_txns(_txn("k1", amount="99.00")), test_user)
+    await _complete_feed_sync(session, bank_connection, _account_txns(keep), test_user)
 
     assert {r.external_id for r in await _rows(session, Transaction)} == {"k1"}
 
@@ -2282,7 +2292,7 @@ async def test_omitted_holdings_deducts_retained_investment_holdings_and_handles
     await session.commit()
 
     # 2. Second sync omits holdings (holdings=None):
-    #    - inv-1 reports gross balance as auto_invested_balance cap -> deducts stored 2500 -> 250 cash
+    #    - inv-1 caps auto_invested_balance at 2300 (below stored 2500) -> deducts 2300 -> 450 cash
     #    - inv-cash omits auto_invested_balance (cash-only brokerage) -> keeps 500 cash (not -500!)
     omitted = {
         "contract": 1,
@@ -2293,7 +2303,7 @@ async def test_omitted_holdings_deducts_retained_investment_holdings_and_handles
                 "type": "investment",
                 "balance": "2750.00",
                 "currency": "USD",
-                "auto_invested_balance": "2750.00",
+                "auto_invested_balance": "2300.00",
                 "incremental": True,
                 "transactions": [],
             },
@@ -2321,8 +2331,8 @@ async def test_omitted_holdings_deducts_retained_investment_holdings_and_handles
     accounts_after_omitted = {
         a.external_id: a for a in await _rows(session, Account, connection_id=bank_connection.id)
     }
-    # Only h-vti's latest positive USD value (2500) is deducted -> 2750 - 2500 = 250.
-    assert accounts_after_omitted["inv-1"].balance == Decimal("250.00")
+    # Stored positive USD holdings sum to 2500, capped at auto_invested_balance=2300 -> 2750 - 2300 = 450.
+    assert accounts_after_omitted["inv-1"].balance == Decimal("450.00")
     assert accounts_after_omitted["inv-cash"].balance == Decimal("500.00")
     assert accounts_after_omitted["chk-1"].balance == Decimal("1000.00")
     assets_after_omitted = {
@@ -3298,3 +3308,358 @@ async def test_removed_transaction_ids_protects_all_links_user_flags_payee_none_
         "rem-unpaid",
         "rem-type-flipped",
     }
+
+
+@pytest.mark.asyncio
+async def test_replaces_external_id_settles_zero_foreign_hold_with_bank_account_amount(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Settling a 0.00 EUR hold on a USD account to 24.00 EUR with a bank-provided
+    `amount_in_account_currency` must not raise DivisionByZero and must stamp
+    accurate amount, amount_account, amount_primary, and fx_rate_used."""
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "USD"}
+    await session.commit()
+
+    pending = [
+        {
+            "external_id": "zero-eur-hold",
+            "description": "Card Check",
+            "amount": "0.00",
+            "currency": "EUR",
+            "date": "2026-11-14",
+            "type": "debit",
+            "status": "pending",
+        }
+    ]
+    await _pipeline(session, bank_connection, payload_data(transactions=pending, holdings=None), test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    (before,) = await _rows(session, Transaction, account_id=account_id)
+    before_id = before.id
+    assert before.amount == Decimal("0.00")
+
+    settled = [
+        {
+            "external_id": "zero-eur-posted",
+            "replaces_external_id": "zero-eur-hold",
+            "description": "Card Check",
+            "amount": "24.00",
+            "currency": "EUR",
+            "amount_in_account_currency": "26.00",
+            "date": "2026-11-16",
+            "type": "debit",
+            "status": "posted",
+        }
+    ]
+    delta = payload_data(transactions=settled, holdings=None)
+    delta["accounts"][0]["incremental"] = True
+    delta["accounts"][0]["removed_transaction_ids"] = ["zero-eur-hold"]
+    await _pipeline(session, bank_connection, delta, test_user)
+
+    (after,) = await _rows(session, Transaction, account_id=account_id)
+    assert after.id == before_id
+    assert after.status == "posted"
+    assert after.amount == Decimal("24.00")
+    assert after.currency == "EUR"
+    assert after.amount_account == Decimal("26.00")
+    assert after.amount_account_source == "bank"
+    assert after.amount_primary == Decimal("26.00")
+    assert after.fx_rate_used is not None
+    assert abs(after.fx_rate_used - (Decimal("26.00") / Decimal("24.00"))) < Decimal("1e-9")
+
+
+@pytest.mark.asyncio
+async def test_replaces_external_id_updates_sync_payee_key_for_subsequent_removal(
+    session: AsyncSession, bank_connection, test_user
+):
+    """When settlement updates or newly links a provider payee on a pending row,
+    `SYNC_PAYEE_KEY` tracks the settled payee so a later `removed_transaction_ids`
+    still deletes untouched rows while preserving a user-picked payee."""
+    from app.models.payee import Payee
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    user_payee = Payee(
+        user_id=test_user.id,
+        workspace_id=bank_connection.workspace_id,
+        name="My Custom Merchant",
+        source="manual",
+    )
+    session.add(user_payee)
+    await session.flush()
+    user_payee_id = user_payee.id
+
+    pending = [
+        {
+            "external_id": "hold-payee-changes",
+            "description": "SQ *PENDING",
+            "payee": "Square",
+            "amount": "12.00",
+            "date": "2026-11-14",
+            "type": "debit",
+            "status": "pending",
+        },
+        {
+            "external_id": "hold-payee-gained",
+            "description": "Pending Card Auth",
+            "amount": "18.00",
+            "date": "2026-11-14",
+            "type": "debit",
+            "status": "pending",
+        },
+        {
+            "external_id": "hold-user-payee",
+            "description": "SQ *USER EDITED",
+            "payee": "Square",
+            "amount": "22.00",
+            "date": "2026-11-14",
+            "type": "debit",
+            "status": "pending",
+        },
+    ]
+    await _pipeline(session, bank_connection, payload_data(transactions=pending, holdings=None), test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+
+    await transaction_service.update_transaction(
+        session,
+        by_ext["hold-user-payee"].id,
+        bank_connection.workspace_id,
+        test_user.id,
+        TransactionUpdate(payee_id=user_payee_id),
+    )
+
+    settled = [
+        {
+            "external_id": "posted-payee-changes",
+            "replaces_external_id": "hold-payee-changes",
+            "description": "Blue Bottle Coffee",
+            "payee": "Blue Bottle",
+            "amount": "12.00",
+            "date": "2026-11-16",
+            "type": "debit",
+            "status": "posted",
+        },
+        {
+            "external_id": "posted-payee-gained",
+            "replaces_external_id": "hold-payee-gained",
+            "description": "Corner Bistro",
+            "payee": "Corner Bistro",
+            "amount": "18.00",
+            "date": "2026-11-16",
+            "type": "debit",
+            "status": "posted",
+        },
+        {
+            "external_id": "posted-user-payee",
+            "replaces_external_id": "hold-user-payee",
+            "description": "Blue Bottle Coffee",
+            "payee": "Blue Bottle",
+            "amount": "22.00",
+            "date": "2026-11-16",
+            "type": "debit",
+            "status": "posted",
+        },
+    ]
+    delta_settle = payload_data(transactions=settled, holdings=None)
+    delta_settle["accounts"][0]["incremental"] = True
+    delta_settle["accounts"][0]["removed_transaction_ids"] = [
+        "hold-payee-changes",
+        "hold-payee-gained",
+        "hold-user-payee",
+    ]
+    await _pipeline(session, bank_connection, delta_settle, test_user)
+
+    delta_remove = payload_data(transactions=[], holdings=None)
+    delta_remove["accounts"][0]["incremental"] = True
+    delta_remove["accounts"][0]["removed_transaction_ids"] = [
+        "posted-payee-changes",
+        "posted-payee-gained",
+        "posted-user-payee",
+    ]
+    await _pipeline(session, bank_connection, delta_remove, test_user)
+
+    remaining = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert set(remaining) == {"posted-user-payee"}
+    assert remaining["posted-user-payee"].payee_id == user_payee_id
+
+
+@pytest.mark.asyncio
+async def test_phantom_cleanup_preserves_removed_rows_protected_by_user_work_or_flag(
+    session: AsyncSession, bank_connection, test_user
+):
+    """On a non-incremental reply that still lists a paired sibling, rows
+    explicitly named in `removed_transaction_ids` and preserved by user edits
+    or flags must not be deleted afterward by `_cleanup_phantom_duplicates`."""
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "sib-paired",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "sib-edited",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "sib-flagged",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    by_ext["sib-paired"].transfer_pair_id = uuid.uuid4()
+    by_ext["sib-edited"].notes = "User kept this debit"
+    by_ext["sib-flagged"].is_flagged = True
+    await session.commit()
+
+    # Non-incremental reply (`incremental=False`): only `sib-paired` stays live,
+    # while `sib-edited` and `sib-flagged` are explicitly removed.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "sib-paired",
+                "description": "Transfer Out",
+                "amount": "50.00",
+                "date": "2026-11-15",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["removed_transaction_ids"] = ["sib-edited", "sib-flagged"]
+    await _pipeline(session, bank_connection, second, test_user)
+
+    remaining = {r.external_id for r in await _rows(session, Transaction, account_id=account_id)}
+    assert remaining == {"sib-paired", "sib-edited", "sib-flagged"}
+
+
+@pytest.mark.asyncio
+async def test_replaces_external_id_keeps_transfer_pair_when_both_legs_flip_in_same_sync(
+    session: AsyncSession, bank_connection, test_user
+):
+    """When both legs of a paired pending transfer reverse direction in the same
+    sync, the deferred post-loop transfer check sees opposite final directions
+    and keeps the transfer pair linked."""
+    first = {
+        "contract": 1,
+        "accounts": [
+            {
+                "external_id": "xfer-acc-a",
+                "name": "Checking A",
+                "type": "checking",
+                "balance": "100.00",
+                "currency": "USD",
+                "transactions": [
+                    {
+                        "external_id": "hold-leg-a",
+                        "description": "Internal Move",
+                        "amount": "100.00",
+                        "date": "2026-11-14",
+                        "type": "debit",
+                        "status": "pending",
+                    }
+                ],
+            },
+            {
+                "external_id": "xfer-acc-b",
+                "name": "Savings B",
+                "type": "savings",
+                "balance": "200.00",
+                "currency": "USD",
+                "transactions": [
+                    {
+                        "external_id": "hold-leg-b",
+                        "description": "Internal Move",
+                        "amount": "100.00",
+                        "date": "2026-11-14",
+                        "type": "credit",
+                        "status": "pending",
+                    }
+                ],
+            },
+        ],
+    }
+    await _pipeline(session, bank_connection, first, test_user, provides=["accounts", "transactions"])
+    accounts = {a.external_id: a for a in await _rows(session, Account, connection_id=bank_connection.id)}
+    acc_a_id, acc_b_id = accounts["xfer-acc-a"].id, accounts["xfer-acc-b"].id
+    (leg_a,) = await _rows(session, Transaction, account_id=acc_a_id)
+    (leg_b,) = await _rows(session, Transaction, account_id=acc_b_id)
+    pair_id = uuid.uuid4()
+    leg_a.transfer_pair_id = pair_id
+    leg_b.transfer_pair_id = pair_id
+    leg_a_id, leg_b_id = leg_a.id, leg_b.id
+    await session.commit()
+
+    # Both legs settle with reversed directions in one sync.
+    second = {
+        "contract": 1,
+        "accounts": [
+            {
+                "external_id": "xfer-acc-a",
+                "name": "Checking A",
+                "type": "checking",
+                "balance": "300.00",
+                "currency": "USD",
+                "incremental": True,
+                "transactions": [
+                    {
+                        "external_id": "posted-leg-a",
+                        "replaces_external_id": "hold-leg-a",
+                        "description": "Internal Move",
+                        "amount": "100.00",
+                        "date": "2026-11-16",
+                        "type": "credit",
+                        "status": "posted",
+                    }
+                ],
+                "removed_transaction_ids": ["hold-leg-a"],
+            },
+            {
+                "external_id": "xfer-acc-b",
+                "name": "Savings B",
+                "type": "savings",
+                "balance": "0.00",
+                "currency": "USD",
+                "incremental": True,
+                "transactions": [
+                    {
+                        "external_id": "posted-leg-b",
+                        "replaces_external_id": "hold-leg-b",
+                        "description": "Internal Move",
+                        "amount": "100.00",
+                        "date": "2026-11-16",
+                        "type": "debit",
+                        "status": "posted",
+                    }
+                ],
+                "removed_transaction_ids": ["hold-leg-b"],
+            },
+        ],
+    }
+    await _pipeline(session, bank_connection, second, test_user, provides=["accounts", "transactions"])
+
+    (after_a,) = await _rows(session, Transaction, account_id=acc_a_id)
+    (after_b,) = await _rows(session, Transaction, account_id=acc_b_id)
+    assert after_a.id == leg_a_id and after_a.type == "credit"
+    assert after_b.id == leg_b_id and after_b.type == "debit"
+    assert after_a.transfer_pair_id == pair_id
+    assert after_b.transfer_pair_id == pair_id

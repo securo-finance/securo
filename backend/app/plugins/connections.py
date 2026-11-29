@@ -561,13 +561,15 @@ async def authorize_url(
 ) -> str:
     """The service's sign-in link for this connection, built by the plugin.
 
-    A plugin may return ``secrets`` and/or ``state`` alongside ``url`` (for
-    example a PKCE verifier or a Hosted Link token, ADR 0058); those are kept
-    on the connection so ``oauth_exchange`` can read them when the browser
-    returns. Holds ``plugin-sync:{connection.id}`` and refreshes the connection
-    first so saving handshake state cannot overwrite a token rotated by a
-    concurrent sync. Also binds the active state token digest to the connection
-    so an earlier sign-in callback cannot exchange against newer handshake state.
+    A plugin may return ``secrets`` and/or ``state`` alongside ``url`` (ADR 0058).
+    Store ephemeral handshake values that must survive a concurrent sync (for
+    example a PKCE verifier or a Hosted Link token) in ``secrets``, which
+    ``_keep`` merges key-by-key, whereas ``state`` replaces the connection's
+    cursor dict as a whole. Holds ``plugin-sync:{connection.id}`` and refreshes
+    the connection first so saving handshake values cannot overwrite a token
+    rotated by a concurrent sync. Also binds the active state token digest to
+    the connection so an earlier sign-in callback cannot exchange against newer
+    handshake state.
     """
     if record is None:
         record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
@@ -729,10 +731,12 @@ async def _forget_bank_failure(session: AsyncSession, connection: PluginConnecti
 
 
 def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> bool:
-    """Store what a call handed back: new secrets (merged) and a new cursor.
+    """Store what a call handed back: new secrets (merged) and a replacement cursor dict.
 
     A key set to ``None`` in ``secrets`` is removed from the sealed store,
     letting a plugin clean up ephemeral handshake values (e.g. a link token).
+    Because ``state`` replaces ``connection.state`` as a whole, plugins should
+    keep ephemeral sign-in handshake values in ``secrets`` rather than ``state``.
     Returns True when the call handed back at least one non-null secret of its
     own to store.
     """

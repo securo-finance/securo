@@ -2443,6 +2443,7 @@ async def _run_first_import(
     the authorization.
     """
     new_tx_ids: list[uuid.UUID] = []
+    type_flipped_tx_ids: list[uuid.UUID] = []
     known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
     for account, acc_data in accounts:
         bills_by_external_id = await _sync_credit_card_bills(
@@ -2488,6 +2489,7 @@ async def _run_first_import(
                 bills_by_external_id=bills_by_external_id,
                 known_linked_card_numbers=known_linked_card_numbers,
                 claimed_replaced_ids=claimed_replaced_ids,
+                type_flipped_tx_ids=type_flipped_tx_ids,
             )
             if replaced is not None:
                 continue
@@ -2645,6 +2647,8 @@ async def _run_first_import(
         # absorbed into this synthetic transaction.
         await _drop_finance_charges_with_twins(session, account)
         await sync_opening_balance_for_connected_account(session, account)
+
+    await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
 
     incremental = getattr(provider, "incremental_account_ids", None)
     incremental_ext_ids = incremental if isinstance(incremental, set) else set()
@@ -3041,11 +3045,11 @@ async def _refresh_provider_values(
     """
     if transaction.source != "sync":
         return None
-    await _refresh_account_charge(
-        session, transaction, txn_data,
-        account_currency=account_currency, user_currency=user_currency,
-    )
     if not isinstance(provider, BankProvider):
+        await _refresh_account_charge(
+            session, transaction, txn_data,
+            account_currency=account_currency, user_currency=user_currency,
+        )
         return None
     previous = (
         provider.parse_raw_transaction(transaction.raw_data, payee_source)
@@ -3053,6 +3057,10 @@ async def _refresh_provider_values(
         else None
     )
     if previous is None:
+        await _refresh_account_charge(
+            session, transaction, txn_data,
+            account_currency=account_currency, user_currency=user_currency,
+        )
         return None
 
     # Compare at the column's scale: a plugin may send more decimals than
@@ -3060,6 +3068,7 @@ async def _refresh_provider_values(
     # other way round, rewrites the amount on every sync).
     stored = (column_amount(Decimal(str(transaction.amount))), transaction.type)
     incoming = (column_amount(txn_data.amount), txn_data.type)
+    amount_updated = False
     if stored == (previous.amount, previous.type) and incoming != stored:
         old_amount = transaction.amount
         transaction.type = txn_data.type
@@ -3075,6 +3084,12 @@ async def _refresh_provider_values(
                 txn_data.amount_in_account_currency, restamp_account=True,
             )
             await category_line_service.rescale_lines(session, transaction, old_amount)
+            amount_updated = True
+    if not amount_updated:
+        await _refresh_account_charge(
+            session, transaction, txn_data,
+            account_currency=account_currency, user_currency=user_currency,
+        )
 
     return await _refresh_payee(session, transaction, previous.payee, txn_data.payee)
 
@@ -4224,6 +4239,48 @@ async def _rescale_group_splits(
     await session.flush()
 
 
+async def _unlink_same_direction_settled_transfers(
+    session: AsyncSession, tx_ids: Sequence[uuid.UUID]
+) -> None:
+    """Unlink any transfer pair whose legs ended up with the same direction
+    after pending->posted settlements flipped one leg without the other."""
+    if not tx_ids:
+        return
+    await session.flush()
+    rows = list(
+        (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.id.in_(set(tx_ids)),
+                    Transaction.transfer_pair_id.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    pair_ids = {row.transfer_pair_id for row in rows if row.transfer_pair_id is not None}
+    if not pair_ids:
+        return
+    paired = list(
+        (
+            await session.execute(
+                select(Transaction).where(Transaction.transfer_pair_id.in_(pair_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_pair: dict[uuid.UUID, list[Transaction]] = {}
+    for tx in paired:
+        if tx.transfer_pair_id is not None:
+            by_pair.setdefault(tx.transfer_pair_id, []).append(tx)
+    for legs in by_pair.values():
+        if len(legs) >= 2 and len({leg.type for leg in legs}) < 2:
+            for leg in legs:
+                leg.transfer_pair_id = None
+
+
 async def _reconcile_settled_links(
     session: AsyncSession,
     tx: Transaction,
@@ -4231,42 +4288,26 @@ async def _reconcile_settled_links(
     old_amount: Decimal,
     old_type: str,
 ) -> None:
-    """Maintain linked-record invariants when a replaced pending row changes amount or type."""
+    """Maintain per-transaction linked-record invariants when a replaced pending
+    row changes amount or type. Transfer-pair direction checks run after the
+    sync account loop so two legs flipping in the same sync stay linked."""
     if column_amount(Decimal(str(tx.amount))) != column_amount(Decimal(str(old_amount))):
         await _rescale_group_splits(session, tx, old_amount)
-    if tx.type != old_type:
-        if tx.has_category_lines:
-            try:
-                await category_line_service.validate_existing_lines(session, tx)
-            except ValueError:
-                # Card credit cannot carry a transfer-category line; undo the split
-                # and keep the largest part's category (same fallback as rescale_lines).
-                await session.refresh(tx, ["category_lines"])
-                if tx.category_lines:
-                    largest = max(
-                        tx.category_lines, key=lambda line: (line.amount, -line.position)
-                    )
-                    tx.category_id = largest.category_id
-                tx.category_lines.clear()
-                tx.has_category_lines = False
-                await session.flush()
-        if tx.transfer_pair_id is not None:
-            paired_rows = list(
-                (
-                    await session.execute(
-                        select(Transaction).where(
-                            Transaction.transfer_pair_id == tx.transfer_pair_id,
-                            Transaction.id != tx.id,
-                        )
-                    )
+    if tx.type != old_type and tx.has_category_lines:
+        try:
+            await category_line_service.validate_existing_lines(session, tx)
+        except ValueError:
+            # Card credit cannot carry a transfer-category line; undo the split
+            # and keep the largest part's category (same fallback as rescale_lines).
+            await session.refresh(tx, ["category_lines"])
+            if tx.category_lines:
+                largest = max(
+                    tx.category_lines, key=lambda line: (line.amount, -line.position)
                 )
-                .scalars()
-                .all()
-            )
-            if any(paired.type == tx.type for paired in paired_rows):
-                tx.transfer_pair_id = None
-                for paired in paired_rows:
-                    paired.transfer_pair_id = None
+                tx.category_id = largest.category_id
+            tx.category_lines.clear()
+            tx.has_category_lines = False
+            await session.flush()
 
 
 async def _settle_replaced_pending(
@@ -4283,6 +4324,7 @@ async def _settle_replaced_pending(
     bills_by_external_id: dict,
     known_linked_card_numbers: dict[uuid.UUID, set[str]],
     claimed_replaced_ids: Optional[set[str]] = None,
+    type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> Optional[Transaction]:
     """Upgrade the exact pending transaction named by ``txn_data.replaces_external_id``.
 
@@ -4314,6 +4356,7 @@ async def _settle_replaced_pending(
 
     manual_description = await read_description_is_manual(session, pending_tx)
     had_payee = bool(pending_tx.payee)
+    payee_id_before = pending_tx.payee_id
     had_user_edited = bool(
         isinstance(pending_tx.raw_data, dict) and pending_tx.raw_data.get(USER_EDITED_KEY)
     )
@@ -4353,27 +4396,20 @@ async def _settle_replaced_pending(
             apply_effective_date(
                 pending_tx, account, bill_due_date=bill.due_date if bill else None
             )
-    linked_payee_id = await _refresh_provider_values(
-        session,
-        provider,
-        pending_tx,
-        txn_data,
-        payee_source=payee_source,
-        account_currency=account_currency,
-        user_currency=user_currency,
-    )
-    # When settling via `replaces_external_id`, the posted amount is bank truth
-    # even for providers without `parse_raw_transaction` or when the user had
-    # previously edited `type` on the pending hold.
+    # Apply the settled type and amount BEFORE `_refresh_provider_values` so a
+    # 0.00 foreign hold settling with `amount_in_account_currency` never divides
+    # by the old zero amount in `_refresh_account_charge`.
     if pending_tx.type != txn_data.type and (
         previous is None or txn_data.type != previous.type
     ):
         pending_tx.type = txn_data.type
-    if column_amount(Decimal(str(pending_tx.amount))) != column_amount(txn_data.amount):
-        old_amount = pending_tx.amount
+    amount_changed = column_amount(Decimal(str(amount_before))) != column_amount(txn_data.amount)
+    if amount_changed:
         pending_tx.amount = txn_data.amount
         pending_tx.amount_primary_typed = None
         pending_tx.amount_primary_typed_currency = None
+        if pending_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER:
+            pending_tx.amount_account_source = None
         converted = _bank_converted_amount(txn_data, account_currency, user_currency)
         await _stamp_synced_primary_amount(
             session,
@@ -4383,11 +4419,24 @@ async def _settle_replaced_pending(
             txn_data.amount_in_account_currency,
             restamp_account=True,
         )
-        await category_line_service.rescale_lines(session, pending_tx, old_amount)
+        await category_line_service.rescale_lines(session, pending_tx, amount_before)
 
-    amount_changed = column_amount(Decimal(str(pending_tx.amount))) != column_amount(
-        Decimal(str(amount_before))
+    linked_payee_id = await _refresh_provider_values(
+        session,
+        provider,
+        pending_tx,
+        txn_data,
+        payee_source=payee_source,
+        account_currency=account_currency,
+        user_currency=user_currency,
     )
+    payee_cleared_by_sync = (
+        linked_payee_id is None
+        and not had_user_edited
+        and payee_id_before is not None
+        and pending_tx.payee_id is None
+    )
+
     if (date_changed or currency_changed) and not amount_changed:
         user_kept_account_amount = (
             pending_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
@@ -4429,6 +4478,11 @@ async def _settle_replaced_pending(
     await _reconcile_settled_links(
         session, pending_tx, old_amount=amount_before, old_type=type_before
     )
+    if pending_tx.type != type_before:
+        if type_flipped_tx_ids is not None:
+            type_flipped_tx_ids.append(pending_tx.id)
+        else:
+            await _unlink_same_direction_settled_transfers(session, [pending_tx.id])
     _merge_sync_metadata(pending_tx, txn_data, replace_external_id=True)
     pending_tx.status = "posted"
     if (
@@ -4443,6 +4497,16 @@ async def _settle_replaced_pending(
             )
         ).id
         linked_payee_id = pending_tx.payee_id
+    # Keep `SYNC_PAYEE_KEY` aligned when settlement itself linked, updated, or
+    # cleared the provider payee so a later `removed_transaction_ids` does not
+    # mistake the settled provider payee for user work.
+    if linked_payee_id is not None or payee_cleared_by_sync:
+        raw = pending_tx.raw_data if isinstance(pending_tx.raw_data, dict) else {}
+        if SYNC_PAYEE_KEY in raw or SYNC_CATEGORY_KEY in raw:
+            pending_tx.raw_data = {
+                **raw,
+                SYNC_PAYEE_KEY: str(linked_payee_id) if linked_payee_id is not None else "",
+            }
     await apply_rules_to_settled_transaction(
         session,
         user_id,
@@ -4517,14 +4581,15 @@ async def _delete_removed_transactions(
     removed_external_ids: Sequence[str],
     *,
     protected_external_ids: set[str],
-) -> None:
+) -> set[uuid.UUID]:
     """Delete synced rows the provider explicitly removed (ADR 0058).
 
     Runs after the transaction upsert pass so a pending row upgraded via
     ``replaces_external_id`` already carries its posted ``external_id`` and is
     left untouched. Rows the user edited, flagged, ignored, paired as a
     transfer, attached a file to, split in a group, linked to a settlement,
-    receipt, mortgage breakdown, or allocated to an invoice are preserved.
+    receipt, mortgage breakdown, or allocated to an invoice are preserved and
+    their IDs returned so downstream phantom cleanup cannot delete them either.
     """
     candidate_ids = [
         ext_id
@@ -4532,7 +4597,7 @@ async def _delete_removed_transactions(
         if ext_id and ext_id not in protected_external_ids
     ]
     if not candidate_ids:
-        return
+        return set()
     candidates: list[Transaction] = []
     for start in range(0, len(candidate_ids), _DB_IN_BATCH_SIZE):
         batch = candidate_ids[start : start + _DB_IN_BATCH_SIZE]
@@ -4542,16 +4607,17 @@ async def _delete_removed_transactions(
                 Transaction.account_id == account_id,
                 Transaction.source == "sync",
                 Transaction.external_id.in_(batch),
-                Transaction.is_ignored.is_(False),
-                Transaction.transfer_pair_id.is_(None),
-                Transaction.is_flagged.is_(False),
             )
             .with_for_update()
         )
         candidates.extend(result.scalars().all())
     payee_cache: dict[tuple[uuid.UUID, str], Optional[uuid.UUID]] = {}
+    preserved: set[uuid.UUID] = set()
     gone: list[Transaction] = []
     for tx in candidates:
+        if tx.is_ignored or tx.transfer_pair_id is not None or tx.is_flagged:
+            preserved.add(tx.id)
+            continue
         raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
         sent = raw.get(SYNCED_TEXT)
         sent_payee = (sent.get("payee") or "").strip() if isinstance(sent, dict) else ""
@@ -4562,18 +4628,22 @@ async def _delete_removed_transactions(
                 payee_row = await find_payee_by_name(session, tx.workspace_id, sent_payee)
                 payee_cache[cache_key] = payee_row.id if payee_row else None
             expected_payee_id = payee_cache[cache_key]
-        if not _holds_user_work_for_removed(
+        if _holds_user_work_for_removed(
             tx,
             expected_payee_id=expected_payee_id,
             check_payee_id=bool(sent_payee),
         ):
+            preserved.add(tx.id)
+        else:
             gone.append(tx)
-    if not gone:
-        return
-    kept = await _rows_with_links(session, [tx.id for tx in gone])
-    for tx in gone:
-        if tx.id not in kept:
-            await session.delete(tx)
+    if gone:
+        kept = await _rows_with_links(session, [tx.id for tx in gone])
+        for tx in gone:
+            if tx.id in kept:
+                preserved.add(tx.id)
+            else:
+                await session.delete(tx)
+    return preserved
 
 
 async def _rows_with_links(
@@ -4673,6 +4743,7 @@ async def _cleanup_phantom_duplicates(
     live_external_ids: Optional[dict[uuid.UUID, set[str]]] = None,
     skip_account_ids: Optional[set[uuid.UUID]] = None,
     promoted_external_ids: Optional[dict[uuid.UUID, set[str]]] = None,
+    protected_transaction_ids: Optional[set[uuid.UUID]] = None,
 ) -> set[uuid.UUID]:
     """Delete synced transactions that are phantom duplicates.
 
@@ -4732,6 +4803,8 @@ async def _cleanup_phantom_duplicates(
 
     touched: set[uuid.UUID] = set()
     for tx in unmatched:
+        if protected_transaction_ids and tx.id in protected_transaction_ids:
+            continue
         live = (live_external_ids or {}).get(tx.account_id)
         promoted = (promoted_external_ids or {}).get(tx.account_id, set())
         date_lo = tx.date - timedelta(days=1)
@@ -5414,6 +5487,8 @@ async def sync_connection(
         user = await session.get(User, user_id)
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
+        type_flipped_tx_ids: list[uuid.UUID] = []
+        protected_removed_tx_ids: set[uuid.UUID] = set()
         # Accounts whose balance and whole transaction feed this run read.
         # One skipped, throttled or cut short may be missing rows (a card
         # payment among them), so the card mirror check leaves it out.
@@ -5855,6 +5930,7 @@ async def sync_connection(
                     bills_by_external_id=bills_by_external_id,
                     known_linked_card_numbers=known_linked_card_numbers,
                     claimed_replaced_ids=claimed_replaced_ids,
+                    type_flipped_tx_ids=type_flipped_tx_ids,
                 )
                 if replaced_tx is not None:
                     if not replaced_tx.is_ignored and replaced_tx.external_id:
@@ -6251,11 +6327,13 @@ async def sync_connection(
                 else []
             )
             if removed_ids:
-                await _delete_removed_transactions(
-                    session,
-                    account.id,
-                    removed_ids,
-                    protected_external_ids=live_txn_external_ids[account.id],
+                protected_removed_tx_ids.update(
+                    await _delete_removed_transactions(
+                        session,
+                        account.id,
+                        removed_ids,
+                        protected_external_ids=live_txn_external_ids[account.id],
+                    )
                 )
 
             # A row an earlier version stored as posted from a cancelled entry
@@ -6267,6 +6345,8 @@ async def sync_connection(
             # SUM(all txs) keeps matching account.balance from the provider.
             await _drop_finance_charges_with_twins(session, account)
             await sync_opening_balance_for_connected_account(session, account)
+
+        await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
 
         # Every run, new rows or not: a purchase an earlier run could not
         # decide (its card or account skipped) is retried once both read.
@@ -6326,6 +6406,7 @@ async def sync_connection(
             skip_account_ids=(
                 incomplete_fetch_account_ids | incremental_account_ids | throttled_account_ids
             ),
+            protected_transaction_ids=protected_removed_tx_ids,
         )
 
         # The opening balances above were reconciled with the phantoms still

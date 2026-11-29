@@ -198,4 +198,52 @@ describe('PluginOAuthCallbackPage', () => {
     await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
     expect(peekPluginOAuthState()).toBeNull()
   })
+
+  it('resubmits cleanly if unmounted on the 409 retry screen and remounted later', async () => {
+    rememberPluginOAuthState('state-busy-remount')
+    const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: {} as never,
+      data: { detail: 'this connection is syncing right now; try again in a moment' },
+    })
+    api.plugins.oauthCallback
+      .mockRejectedValueOnce(busyError)
+      .mockResolvedValueOnce({
+        id: 'c-remount',
+        plugin_id: 'your-name/plaid',
+        integration: 'plaid',
+        name: 'Plaid',
+        status: 'pending',
+      })
+
+    const route = '/plugins/oauth/callback?status=success&link_session_id=ls-remount'
+    const first = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route },
+    )
+
+    await screen.findByRole('button', { name: t('common.retry') })
+    expect(peekPluginOAuthState()).toBe('state-busy-remount')
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+
+    // Leaving via in-app navigation and coming back (remount) must not stay stuck spinning.
+    first.unmount()
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route },
+    )
+
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2)
+    expect(peekPluginOAuthState()).toBeNull()
+  })
 })

@@ -34,8 +34,8 @@
         "key": "plaid",
         "name": "Plaid",
         "description": {
-          "en": "Connect an institution through Plaid Hosted Link. Use your Plaid client_id and secret (Sandbox or Production). For loan-only servicers (e.g. Nelnet) set Products to liabilities; for brokerages (e.g. M1 Finance) set Products to investments.",
-          "pt-BR": "Conecte uma instituição via Plaid Hosted Link. Informe seu client_id e secret do Plaid (Sandbox ou Produção). Para financiamentos exclusivos (ex.: Nelnet) defina Produtos como liabilities; para corretoras (ex.: M1 Finance) defina Produtos como investments."
+          "en": "Connect an institution through Plaid Hosted Link. Use your Plaid client_id and secret (Sandbox or Production). Optional Liabilities and Investments sync default to off to avoid Plaid add-on billing; opt in per connection, or set Products to liabilities (e.g. Nelnet) or investments (e.g. M1 Finance) for loan/brokerage-only institutions.",
+          "pt-BR": "Conecte uma instituição via Plaid Hosted Link. Informe seu client_id e secret do Plaid (Sandbox ou Produção). Passivos (Liabilities) e Investimentos (Investments) vêm desativados por padrão para evitar cobranças adicionais do Plaid; ative opcionalmente por conexão ou defina Produtos como liabilities (ex.: Nelnet) ou investments (ex.: M1 Finance) para instituições exclusivas."
         },
         "auth": "oauth",
         "fields": [
@@ -87,8 +87,8 @@
           {
             "key": "enable_investments",
             "label": {
-              "en": "Sync investment holdings & trades (true/false, default: true)",
-              "pt-BR": "Sincronizar investimentos e operações (true/false, padrão: true)"
+              "en": "Sync investment holdings & trades (true/false, default: false; opt-in to avoid Plaid add-on billing)",
+              "pt-BR": "Sincronizar investimentos e operações (true/false, padrão: false; opcional para evitar cobrança adicional do Plaid)"
             },
             "required": false,
             "secret": false
@@ -96,8 +96,8 @@
           {
             "key": "enable_liabilities",
             "label": {
-              "en": "Sync credit & loan liabilities (true/false, default: true)",
-              "pt-BR": "Sincronizar faturas e empréstimos (true/false, padrão: true)"
+              "en": "Sync credit & loan liabilities (true/false, default: false; opt-in to avoid Plaid add-on billing)",
+              "pt-BR": "Sincronizar faturas e empréstimos (true/false, padrão: false; opcional para evitar cobrança adicional do Plaid)"
             },
             "required": false,
             "secret": false

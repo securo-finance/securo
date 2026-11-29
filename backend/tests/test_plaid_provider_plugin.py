@@ -238,6 +238,13 @@ class FakePlaidServer:
             return {"institution": {"institution_id": payload["institution_id"], "name": name}}
 
         if endpoint == "/transactions/sync":
+            if self.liabilities_only:
+                raise self.mod.PlaidAPIError(
+                    "PRODUCTS_NOT_SUPPORTED",
+                    status_code=400,
+                    error_type="ITEM_ERROR",
+                    error_code="PRODUCTS_NOT_SUPPORTED",
+                )
             if self.product_not_ready:
                 raise self.mod.PlaidAPIError(
                     "PRODUCT_NOT_READY",
@@ -558,7 +565,13 @@ async def test_plaid_full_hosted_link_sync_liabilities_investments_and_update_mo
         plugin_id=PLUGIN,
         integration_key="plaid",
         name="Plaid All",
-        values={"client_id": "cid-1", "secret": "sec-secret-99", "environment": "sandbox"},
+        values={
+            "client_id": "cid-1",
+            "secret": "sec-secret-99",
+            "environment": "sandbox",
+            "enable_investments": "true",
+            "enable_liabilities": "true",
+        },
         lang="en",
     )
     assert link == "https://hosted.plaid.com/link/link-sandbox-1"
@@ -975,7 +988,14 @@ def test_plaid_sync_edge_cases_not_ready_unsupported_loan_txns_cursor_guard_and_
         (),
         {
             "secrets": MappingProxyType({"secret": "sec-1", "access_token": "acc-1"}),
-            "config": MappingProxyType({"client_id": "cid-1", "environment": "sandbox"}),
+            "config": MappingProxyType(
+                {
+                    "client_id": "cid-1",
+                    "environment": "sandbox",
+                    "enable_investments": "true",
+                    "enable_liabilities": "true",
+                }
+            ),
             "securo": MappingProxyType({}),
         },
     )()
@@ -1493,7 +1513,9 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
         (),
         {
             "secrets": MappingProxyType({"secret": "sec-1", "access_token": "acc-1"}),
-            "config": MappingProxyType({"client_id": "cid-1", "environment": "sandbox"}),
+            "config": MappingProxyType(
+                {"client_id": "cid-1", "environment": "sandbox", "enable_investments": "true"}
+            ),
             "securo": MappingProxyType({}),
         },
     )()
@@ -1645,7 +1667,12 @@ async def test_plaid_omitted_incomplete_holdings_retains_assets_and_cash_balance
         plugin_id=PLUGIN,
         integration_key="plaid",
         name="Plaid M1",
-        values={"client_id": "cid-1", "secret": "sec-secret-99", "environment": "sandbox"},
+        values={
+            "client_id": "cid-1",
+            "secret": "sec-secret-99",
+            "environment": "sandbox",
+            "enable_investments": "true",
+        },
         lang="en",
     )
     assert state is not None
@@ -1716,7 +1743,9 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
             (),
             {
                 "secrets": MappingProxyType({"secret": "sec-1", "access_token": "acc-1"}),
-                "config": MappingProxyType({"client_id": "cid-1", "environment": "sandbox"}),
+                "config": MappingProxyType(
+                    {"client_id": "cid-1", "environment": "sandbox", "enable_investments": "true"}
+                ),
                 "securo": MappingProxyType({}),
             },
         )()
@@ -1836,7 +1865,12 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
         plugin_id=PLUGIN,
         integration_key="plaid",
         name="Plaid Multi-CCY",
-        values={"client_id": "cid-1", "secret": "sec-secret-99", "environment": "sandbox"},
+        values={
+            "client_id": "cid-1",
+            "secret": "sec-secret-99",
+            "environment": "sandbox",
+            "enable_investments": "true",
+        },
         lang="en",
     )
     assert state is not None
@@ -2310,6 +2344,9 @@ def test_plaid_transactions_sync_edge_cases_caps_replacements_and_contract_compl
     cap_ok = mod.PlaidPlugin(requester=modify_within_cap).sync({"state": {}}, ctx)
     assert cap_ok["state"]["transactions_cursor"] == "cur-done"
     assert len(cap_ok["data"]["accounts"][0]["transactions"]) == 2
+    cap_txns = {t["external_id"]: t for t in cap_ok["data"]["accounts"][0]["transactions"]}
+    assert cap_txns["t1"]["amount"] == "11.00"
+    assert cap_txns["t2"]["amount"] == "22.00"
 
     def exceed_cap(url: str, payload: dict[str, Any]) -> dict[str, Any]:
         if url.endswith("/accounts/get"):
@@ -2491,7 +2528,14 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
         (),
         {
             "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
-            "config": MappingProxyType({"client_id": "client-1234", "environment": "sandbox"}),
+            "config": MappingProxyType(
+                {
+                    "client_id": "client-1234",
+                    "environment": "sandbox",
+                    "enable_investments": "true",
+                    "enable_liabilities": "true",
+                }
+            ),
             "securo": MappingProxyType({}),
         },
     )()
@@ -2706,3 +2750,347 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
     empty_res = mod.PlaidPlugin(requester=empty_holdings_req).sync({"state": {}}, ctx)
     assert empty_res["data"]["holdings"] == []
     assert inv_txn_called is False
+
+
+def test_plaid_optional_products_default_off_and_primary_products_enable_their_sync():
+    """enable_investments and enable_liabilities default to False so a standard
+    banking connection sends no optional_products and never calls /liabilities/get
+    or /investments/*, while setting products='investments' or 'liabilities' still
+    enables fetching that primary product even when the switch is left blank."""
+    mod = _module()
+
+    def _ctx(config: dict[str, Any], *, with_token: bool = False):
+        secrets = {"secret": "sec-1234"}
+        if with_token:
+            secrets["access_token"] = "access-sandbox-1"
+        return type(
+            "Context",
+            (),
+            {
+                "secrets": MappingProxyType(secrets),
+                "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox", **config}),
+                "securo": MappingProxyType({"connection_id": "conn-1"}),
+            },
+        )()
+
+    # 1. Default connection (products="transactions", switches blank): NO optional_products & NO add-on calls.
+    default_calls: list[tuple[str, dict[str, Any]]] = []
+
+    def default_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        default_calls.append((url, payload))
+        if url.endswith("/link/token/create"):
+            return {"link_token": "link-sandbox-def", "hosted_link_url": "https://secure.plaid.com/hl/def"}
+        if url.endswith("/accounts/get"):
+            return {
+                "item": {},
+                "accounts": [
+                    {
+                        "account_id": "acc-chk",
+                        "name": "Checking",
+                        "type": "depository",
+                        "subtype": "checking",
+                        "balances": {"current": 500.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-cc",
+                        "name": "Card",
+                        "type": "credit",
+                        "subtype": "credit card",
+                        "balances": {"current": 120.0, "limit": 2000.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-inv",
+                        "name": "Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 3000.0, "iso_currency_code": "USD"},
+                    },
+                ],
+            }
+        if url.endswith("/transactions/sync"):
+            return {"added": [], "modified": [], "removed": [], "next_cursor": "cur-1", "has_more": False}
+        raise AssertionError(f"Add-on endpoint must not be called by default: {url}")
+
+    plugin = mod.PlaidPlugin(requester=default_req)
+    plugin.oauth_url({"redirect_uri": "https://securo.example/plugins/oauth/callback"}, _ctx({"products": "transactions"}))
+    create_payload = default_calls[0][1]
+    assert create_payload["products"] == ["transactions"]
+    assert "optional_products" not in create_payload
+
+    sync_res = plugin.sync({"state": {}}, _ctx({"products": "transactions"}, with_token=True))
+    called_endpoints = [u.split("plaid.com", 1)[1] for u, _ in default_calls[1:]]
+    assert called_endpoints == ["/accounts/get", "/transactions/sync"]
+    assert "holdings" not in sync_res["data"]
+
+    # 2. Primary products="investments" with blank switches enables investments (not liabilities).
+    inv_calls: list[str] = []
+
+    def inv_primary_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        inv_calls.append(url.split("plaid.com", 1)[1])
+        if url.endswith("/link/token/create"):
+            assert payload["products"] == ["investments"]
+            assert payload["optional_products"] == ["transactions"]
+            return {"link_token": "link-sandbox-inv", "hosted_link_url": "https://secure.plaid.com/hl/inv"}
+        if url.endswith("/accounts/get"):
+            return {
+                "item": {},
+                "accounts": [
+                    {
+                        "account_id": "acc-inv",
+                        "name": "M1",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 1000.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-cc",
+                        "name": "Card",
+                        "type": "credit",
+                        "subtype": "credit card",
+                        "balances": {"current": 50.0, "iso_currency_code": "USD"},
+                    },
+                ],
+            }
+        if url.endswith("/transactions/sync"):
+            return {"added": [], "modified": [], "removed": [], "next_cursor": "cur-i", "has_more": False}
+        if url.endswith("/investments/holdings/get"):
+            return {"securities": [], "holdings": []}
+        raise AssertionError(f"Unexpected endpoint: {url}")
+
+    inv_plugin = mod.PlaidPlugin(requester=inv_primary_req)
+    inv_plugin.oauth_url({}, _ctx({"products": "investments"}))
+    inv_res = inv_plugin.sync({"state": {}}, _ctx({"products": "investments"}, with_token=True))
+    assert inv_res["data"]["holdings"] == []
+    assert "/investments/holdings/get" in inv_calls
+    assert "/liabilities/get" not in inv_calls
+
+
+def test_plaid_sync_refetches_accounts_for_missing_delta_account_and_keeps_cursor_if_still_absent():
+    """If /transactions/sync returns a delta for an account absent from the first
+    /accounts/get snapshot, sync() refetches /accounts/get once. If found, the
+    delta is emitted and cursor advances; if still absent, sync() raises with
+    'keeping previous cursor' so the cursor does NOT advance."""
+    from app.plugins.contract import parse_payload
+
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+            "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    # (a) Newly surfaced account appears on the single /accounts/get refetch -> succeeds & emits delta.
+    accounts_fetches = 0
+
+    def newly_surfaced_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal accounts_fetches
+        if url.endswith("/accounts/get"):
+            accounts_fetches += 1
+            accts = [
+                {
+                    "account_id": "acc-1",
+                    "name": "Checking",
+                    "type": "depository",
+                    "subtype": "checking",
+                    "balances": {"current": 100.0, "iso_currency_code": "USD"},
+                }
+            ]
+            if accounts_fetches >= 2:
+                accts.append(
+                    {
+                        "account_id": "acc-new",
+                        "name": "New Savings",
+                        "type": "depository",
+                        "subtype": "savings",
+                        "balances": {"current": 500.0, "iso_currency_code": "USD"},
+                    }
+                )
+            return {"item": {}, "accounts": accts}
+        if url.endswith("/transactions/sync"):
+            return {
+                "added": [
+                    {
+                        "transaction_id": "tx-new-acc",
+                        "account_id": "acc-new",
+                        "amount": -500.0,
+                        "iso_currency_code": "USD",
+                        "date": "2026-11-20",
+                        "name": "Opening Deposit",
+                        "pending": False,
+                    }
+                ],
+                "modified": [],
+                "removed": [],
+                "next_cursor": "cur-new-2",
+                "has_more": False,
+            }
+        raise AssertionError(url)
+
+    res = mod.PlaidPlugin(requester=newly_surfaced_req).sync({"state": {"transactions_cursor": "cur-1"}}, ctx)
+    assert accounts_fetches == 2
+    assert res["state"]["transactions_cursor"] == "cur-new-2"
+    parsed = parse_payload(res["data"], ["accounts", "transactions"])
+    assert parsed is not None and parsed.accounts is not None
+    by_acc = {a.external_id: a for a in parsed.accounts}
+    assert set(by_acc) == {"acc-1", "acc-new"}
+    assert [t.external_id for t in (by_acc["acc-new"].transactions or [])] == ["tx-new-acc"]
+
+    # (b) Account still absent after the single refetch -> raises 'keeping previous cursor' without advancing.
+    for delta_payload in (
+        {
+            "added": [
+                {
+                    "transaction_id": "tx-ghost",
+                    "account_id": "acc-ghost",
+                    "amount": 10.0,
+                    "date": "2026-11-20",
+                    "name": "Ghost Tx",
+                }
+            ],
+            "modified": [],
+            "removed": [],
+            "next_cursor": "cur-must-not-save",
+            "has_more": False,
+        },
+        {
+            "added": [],
+            "modified": [],
+            "removed": [{"transaction_id": "tx-ghost-rem", "account_id": "acc-ghost"}],
+            "next_cursor": "cur-must-not-save",
+            "has_more": False,
+        },
+    ):
+        refetch_count = 0
+
+        def still_missing_req(url: str, payload: dict[str, Any], dp=delta_payload) -> dict[str, Any]:
+            nonlocal refetch_count
+            if url.endswith("/accounts/get"):
+                refetch_count += 1
+                return {
+                    "item": {},
+                    "accounts": [
+                        {
+                            "account_id": "acc-1",
+                            "name": "Checking",
+                            "type": "depository",
+                            "subtype": "checking",
+                            "balances": {"current": 100.0, "iso_currency_code": "USD"},
+                        }
+                    ],
+                }
+            if url.endswith("/transactions/sync"):
+                return dp
+            raise AssertionError(url)
+
+        saved_state = {"transactions_cursor": "cur-prev"}
+        with pytest.raises(RuntimeError, match="keeping previous cursor"):
+            mod.PlaidPlugin(requester=still_missing_req).sync({"state": saved_state}, ctx)
+        assert refetch_count == 2
+        assert saved_state["transactions_cursor"] == "cur-prev"
+
+
+def test_plaid_credit_card_null_current_balance_never_uses_available_and_reuses_saved_balance():
+    """A credit card with current=null, limit=null, available=4500 must NEVER
+    fall back balance to available (free credit). On first sync it sends
+    balance='0.00' + available_credit='4500.00'; after observing current=320.50,
+    a later sync with current=null reuses balance='320.50' and prunes closed cards."""
+    from app.plugins.contract import parse_payload
+
+    mod = _module()
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+            "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    card_balances_queue: list[list[dict[str, Any]]] = [
+        # Sync 1: current=None, limit=None, available=4500 on first sync -> balance="0.00", available_credit="4500.00"
+        [
+            {
+                "account_id": "acc-cc",
+                "name": "Card",
+                "type": "credit",
+                "subtype": "credit card",
+                "balances": {"current": None, "limit": None, "available": 4500.0, "iso_currency_code": "USD"},
+            }
+        ],
+        # Sync 2: current=320.50 reported -> balance="320.50" & cached in state["credit_card_balances"]
+        [
+            {
+                "account_id": "acc-cc",
+                "name": "Card",
+                "type": "credit",
+                "subtype": "credit card",
+                "balances": {"current": 320.50, "limit": 5000.0, "available": 4500.0, "iso_currency_code": "USD"},
+            }
+        ],
+        # Sync 3: current=None, limit=None, available=4500 again -> reuses cached "320.50", available_credit="4500.00"
+        [
+            {
+                "account_id": "acc-cc",
+                "name": "Card",
+                "type": "credit",
+                "subtype": "credit card",
+                "balances": {"current": None, "limit": None, "available": 4500.0, "iso_currency_code": "USD"},
+            }
+        ],
+        # Sync 4: card gone -> credit_card_balances pruned from state
+        [
+            {
+                "account_id": "acc-chk",
+                "name": "Checking",
+                "type": "depository",
+                "subtype": "checking",
+                "balances": {"current": 100.0, "iso_currency_code": "USD"},
+            }
+        ],
+    ]
+    call_idx = 0
+
+    def req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal call_idx
+        if url.endswith("/accounts/get"):
+            accts = card_balances_queue[call_idx]
+            call_idx += 1
+            return {"item": {}, "accounts": accts}
+        if url.endswith("/transactions/sync"):
+            return {"added": [], "modified": [], "removed": [], "next_cursor": f"cur-{call_idx}", "has_more": False}
+        raise AssertionError(url)
+
+    plugin = mod.PlaidPlugin(requester=req)
+
+    # Sync 1
+    r1 = plugin.sync({"state": {}}, ctx)
+    p1 = parse_payload(r1["data"], ["accounts", "transactions"])
+    assert p1 is not None and p1.accounts is not None
+    assert p1.accounts[0].balance == Decimal("0.00")
+    assert p1.accounts[0].available_credit == Decimal("4500.00")
+    assert "credit_card_balances" not in r1["state"]
+
+    # Sync 2
+    r2 = plugin.sync({"state": r1["state"]}, ctx)
+    p2 = parse_payload(r2["data"], ["accounts", "transactions"])
+    assert p2 is not None and p2.accounts is not None
+    assert p2.accounts[0].balance == Decimal("320.50")
+    assert p2.accounts[0].available_credit is None
+    assert r2["state"]["credit_card_balances"] == {"acc-cc": "320.50"}
+
+    # Sync 3
+    r3 = plugin.sync({"state": r2["state"]}, ctx)
+    p3 = parse_payload(r3["data"], ["accounts", "transactions"])
+    assert p3 is not None and p3.accounts is not None
+    assert p3.accounts[0].balance == Decimal("320.50")
+    assert p3.accounts[0].available_credit == Decimal("4500.00")
+    assert r3["state"]["credit_card_balances"] == {"acc-cc": "320.50"}
+
+    # Sync 4 (pruning closed card)
+    r4 = plugin.sync({"state": r3["state"]}, ctx)
+    assert "credit_card_balances" not in r4["state"]

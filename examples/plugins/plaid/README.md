@@ -41,11 +41,19 @@ runner and exercises Hosted Link, Update Mode, `/transactions/sync`,
    and install this plugin from your catalog.
 4. Add a connection per institution:
    - **Standard banks & credit cards (e.g. Chase, PayPal)**: keep default
-     `products = transactions`. Investments and liabilities are requested as
-     `optional_products` so they sync automatically if supported.
+     `products = transactions` and leave `enable_investments` /
+     `enable_liabilities` blank (`false`). Both add-on switches default to off
+     so Plaid neither initializes nor bills for optional Liabilities or
+     Investments products unless you opt in.
+   - **Mixed institutions with bills, loans, or brokerages**: opt in explicitly
+     by setting `enable_liabilities = true` and/or `enable_investments = true`
+     so Plaid requests them as `optional_products` and syncs `/liabilities/get`
+     and/or `/investments/*`.
    - **Loan-only servicers (e.g. Nelnet)**: set `products = liabilities` so
-     Plaid Link includes institutions that do not support `/transactions/sync`.
-   - **Brokerage-only accounts (e.g. M1 Finance)**: set `products = investments`.
+     Plaid Link includes institutions that do not support `/transactions/sync`
+     (liabilities sync is enabled automatically without turning on investments).
+   - **Brokerage-only accounts (e.g. M1 Finance)**: set `products = investments`
+     (investments sync is enabled automatically without turning on liabilities).
 5. Complete Plaid Hosted Link in the redirected window. When Plaid redirects
    back to Securo, the plugin fetches the session via `/link/token/get`,
    exchanges the `public_token` for a sealed `access_token`, and triggers the

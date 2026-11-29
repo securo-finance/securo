@@ -940,7 +940,9 @@ class Plugin:
         return {"url": "https://hosted.example.com/start", "secrets": {"verifier": "pkce-1"}}
 
     def oauth_exchange(self, params, context):
-        return {"secrets": {"access_token": context.secrets["verifier"] + ":" + params["params"].get("status", ""), "verifier": None}}
+        if params["params"].get("status") != "success":
+            raise RuntimeError("expected callback status=success")
+        return {"secrets": {"access_token": context.secrets["verifier"] + ":" + params["params"]["status"], "verifier": None}}
 
     def sync(self, params, context):
         return {"state": {"ok": True}}
@@ -978,6 +980,11 @@ plugin = Plugin()
     )
     assert finished.status_code == 200
     assert finished.json()["status"] == "pending"
+    stored = await session.get(PluginConnection, uuid.UUID(body["connection"]["id"]), populate_existing=True)
+    assert stored is not None
+    unsealed = vault.unseal(stored.secrets)
+    assert unsealed["access_token"] == "pkce-1:success"
+    assert "verifier" not in unsealed
 
     reauth = await client.post(
         f"/api/plugins/connections/{body['connection']['id']}/authorize",
