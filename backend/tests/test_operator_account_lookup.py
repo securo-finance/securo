@@ -280,6 +280,6 @@ async def test_nothing_from_inside_a_workspace_reaches_the_answer(
     for leaked in ("Checking Secret Name", "12345", "Some Bank", "member@example.com", "BRL"):
         assert leaked not in text
     assert set(resp.json()) == {
-        "id", "email", "external_reference", "has_password", "is_active", "workspaces", "usage",
+        "id", "email", "external_reference", "has_password", "is_active", "suspended_at", "workspaces", "usage",
     }
     assert all(set(w) == {"id", "name", "kind", "is_archived", "status", "members"} for w in resp.json()["workspaces"])

@@ -51,6 +51,9 @@ def _workspace_read(workspace: Workspace, role: str | None) -> WorkspaceRead:
     would leave the frontend hiding modules the server enabled.
     """
     item = WorkspaceRead.model_validate(workspace)
+    # The person sees one notice whoever suspended it (ADR 0060).
+    if workspace_status_service.is_held(workspace):
+        item.status = "suspended"
     item.role = role
     item.enabled_modules = module_service.resolve_modules(workspace)
     return item
