@@ -144,10 +144,7 @@ async def aggregate(
     ).where(Transaction.workspace_id == ws_id)
 
     if exclude_ignored:
-        q = q.where(is_not_ignored()).where(
-            category_col.not_in(select(Category.id).where(Category.is_ignored.is_(True)))
-            | category_col.is_(None)
-        )
+        q = q.where(is_not_ignored(category_col))
     fd = parse_date(from_date)
     td = parse_date(to_date)
     if fd:

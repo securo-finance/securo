@@ -92,3 +92,27 @@ async def test_accounts_expose_cycle(session, ctx, test_account):
 async def test_unknown_accounting_mode_is_rejected(session, ctx):
     with pytest.raises(ToolInputError, match="accounting_mode"):
         await REGISTRY["aggregate"].handler(session=session, ctx=ctx, accounting_mode="due")
+
+
+async def test_ignored_category_part_uses_shared_filter(session, ctx, test_user, test_workspace, test_account):
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    counted = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Counted")
+    ignored = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Ignored part", is_ignored=True)
+    session.add_all([counted, ignored])
+    await session.commit()
+    row = await seed(session, test_user, test_workspace, test_account, amount=Decimal("100"),
+                     amount_primary=Decimal("100"), currency="BRL", has_category_lines=True)
+    session.add_all([
+        TransactionCategoryLine(workspace_id=test_workspace.id, transaction_id=row.id,
+                                category_id=counted.id, amount=Decimal("60"), position=0),
+        TransactionCategoryLine(workspace_id=test_workspace.id, transaction_id=row.id,
+                                category_id=ignored.id, amount=Decimal("40"), position=1),
+    ])
+    await session.commit()
+    aggregate = REGISTRY["aggregate"].handler
+    args = dict(session=session, ctx=ctx, group_by="account", accounting_mode="accrual")
+    assert (await aggregate(**args))["items"][0]["value"] == 100
+    result = await aggregate(**args, exclude_ignored=True)
+    assert result["items"][0]["value"] == 60
+    assert result["items"][0]["count"] == 1
