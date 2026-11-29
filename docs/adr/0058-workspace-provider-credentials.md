@@ -1,4 +1,4 @@
-# 0049. A workspace can use its own provider account, set by an instance admin
+# 0058. A workspace can use its own provider account, set by an instance admin
 
 - Status: Proposed
 - Date: 2026-11-26

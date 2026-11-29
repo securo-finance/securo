@@ -16,10 +16,12 @@ from app.core.app_clock import (
 )
 from app.worker import celery_app
 from app.core.config import get_settings
+from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.core.row_security import workspace_makers
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.services.asset_service import refresh_all_market_prices
+from app.services.workspace_status_service import hold_active, in_active_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,7 @@ async def _apply_growth_rules_in(session_maker) -> int:
                 Asset.growth_frequency.isnot(None),
                 Asset.is_archived == False,
                 Asset.sell_date.is_(None),
+                in_active_workspace(Asset.workspace_id),
             )
         )
         assets = list(result.scalars().all())
@@ -86,6 +89,14 @@ async def _apply_growth_rules_in(session_maker) -> int:
         for asset in assets:
             try:
                 async with session_maker() as session:
+                    # The selection above ran before this session opened: an
+                    # administrator may have suspended the workspace since,
+                    # and nothing is written into it (ADR 0052). Held active
+                    # until this asset's commit, so a suspension waits for it.
+                    if asset.workspace_id is not None and not await hold_active(
+                        session, [asset.workspace_id]
+                    ):
+                        continue
                     if asset.workspace_id not in todays:
                         todays[asset.workspace_id] = today_in(
                             await get_workspace_timezone(session, asset.workspace_id)
@@ -127,9 +138,22 @@ async def _apply_growth_rules_in(session_maker) -> int:
                         else:
                             break
 
+                        try:
+                            amount = bounded_asset_value(Decimal(str(round(current_amount, 6))))
+                        except MoneyOutOfRange as exc:
+                            # The rule outgrew the column: keep the values that
+                            # fit and stop here instead of failing the write at
+                            # flush and retrying the same growth every run
+                            # (issue #642).
+                            logger.warning(
+                                "Growth rule for asset %s stops at %s: %s",
+                                asset.id, next_due, exc,
+                            )
+                            break
+
                         new_value = AssetValue(
                             asset_id=asset.id,
-                            amount=Decimal(str(round(current_amount, 6))),
+                            amount=amount,
                             date=next_due,
                             source="rule",
                         )
@@ -174,10 +198,12 @@ async def _refresh_market_prices() -> dict[str, int]:
         for maker in await workspace_makers(session_maker):
             async with maker() as session, use_timezone(session, fresh=True):
                 done = await refresh_all_market_prices(session)
+            # A rate limit does not end the sweep: the workspaces after this
+            # one still get every close already in the shared cache, and the
+            # cooldown and the call throttle keep them from asking Yahoo for
+            # the rest while it refuses.
             for key, count in done.items():
                 total[key] = total.get(key, 0) + count
-            if done.get("rate_limited"):
-                break  # the provider is throttling: the next run picks up the rest
         return total
     finally:
         await engine.dispose()

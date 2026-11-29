@@ -1,4 +1,4 @@
-"""Changes to a provider's account run one at a time (ADR 0049).
+"""Changes to a provider's account run one at a time (ADR 0058).
 
 Each path takes the per-provider lock before it reads, so a change made in
 another transaction is either already committed or still to come, never in

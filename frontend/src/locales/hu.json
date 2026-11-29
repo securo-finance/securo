@@ -2373,9 +2373,9 @@
     "newWallet": "Új tárca",
     "editWallet": "Tárca szerkesztése",
     "deleteWallet": "Tárca törlése",
-    "reorderWallet": "Húzza az átrendezéshez: {{name}}",
-    "moveWalletUp": "Mozgatás felfelé",
-    "moveWalletDown": "Mozgatás lefelé",
+    "reorder": "Húzza az átrendezéshez: {{name}}",
+    "moveUp": "Mozgatás felfelé",
+    "moveDown": "Mozgatás lefelé",
     "walletName": "Név",
     "walletNamePlaceholder": "pl. Amerikai részvények, Hosszú távú kötvények",
     "walletColor": "Szín",
@@ -2398,6 +2398,10 @@
     "chartDrawMode": "Diagram megjelenítése",
     "chartStacked": "Halmozott",
     "chartLines": "Vonalak",
+    "chartPeriod": "Grafikon időszaka",
+    "rangeAll": "Összes",
+    "chartInvested": "Nettó befektetve",
+    "chartInvestedHint": "Nettó befektetett pénz: vásárlások és díjak mínusz az eladásokból befolyt összeg, az adott napi árfolyamon",
     "portfolioValue": "Portfólió értéke",
     "tabPerformance": "Teljesítmény",
     "performanceTitle": "Portfólió teljesítménye",
@@ -3820,6 +3824,7 @@
     "planIntro": "Ez változik ebben a munkaterületben:",
     "planFailed": "Nem sikerült betölteni, mi változna.",
     "planChanged": "Az előnézet óta valami megváltozott. Nézd át újra.",
+    "runnerUnavailable": "A bővítményfuttató nem érhető el. Győződj meg róla, hogy a bővítmények szolgáltatás fut, majd próbáld újra.",
     "privacy": "Ez a bővítmény csak adatokat ad ehhez a munkaterülethez. Semmi sem kerül elküldésre.",
     "history": "A tranzakciók megtartják a jelenlegi kategóriáikat.",
     "confirm": {
@@ -4457,6 +4462,9 @@
     "empty": "Nincs rögzített adminisztratív művelet.",
     "actionUpdate": "Fiók módosítva",
     "actionDelete": "Fiók törölve",
+    "actionWorkspaceStatus": "A munkaterület állapota módosult",
+    "targetWorkspace": "Munkaterület: {{name}}",
+    "statusChange": "Állapot: {{from}} → {{to}}",
     "actionOther": "Fiók módosítva",
     "by": "Végrehajtó: {{email}}",
     "target": "Fiók: {{email}}",
@@ -4478,5 +4486,57 @@
     "failed": "A döntését nem sikerült rögzíteni",
     "replaced": "Az adminisztrátor új kérést küldött. Elfogadás előtt ellenőrizze az új címet",
     "withdrawn": "A kérést visszavonták. A fiókja megtartja a jelenlegi címét"
+  },
+  "quota": {
+    "title": "Használati korlátok",
+    "menu": "Használati korlátok",
+    "description": "Mit hozhat létre ez a fiók ezen a példányon. A korlát nélküli számlálók nem jelennek meg.",
+    "loadError": "Nem sikerült betölteni a használati korlátokat",
+    "usage": "{{current}} / {{maximum}}",
+    "membersHint": "A legtelítettebb munkaterületén, önt nem számítva",
+    "learnMore": "További információ",
+    "counters": {
+      "max_personal_workspaces": "Személyes munkaterületek",
+      "max_business_workspaces": "Üzleti munkaterületek",
+      "max_bank_connections": "Banki kapcsolatok",
+      "max_members_per_workspace": "Tagok munkaterületenként"
+    },
+    "reached": {
+      "max_personal_workspaces": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
+      "max_business_workspaces": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
+      "max_bank_connections": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
+      "max_members_per_workspace": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat."
+    },
+    "ownerReached": {
+      "max_bank_connections": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak kevesebb van, mint {{maximum}}.",
+      "max_members_per_workspace": "Ez a munkaterület elérte a tulajdonosa tagkorlátját ({{maximum}}). Új tag hozzáadásához tagokat kell eltávolítani, amíg kevesebb nem marad, mint {{maximum}}."
+    },
+    "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
+    "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
+    "reachedGeneric": "Ez a fiók elérte az egyik használati korlátját."
+  }
+,
+  "workspaceStatus": {
+    "notice": "Ez a munkaterület fel van függesztve. Mindent olvashat és exportálhat, de semmi sem módosítható.",
+    "error": "Ez a munkaterület fel van függesztve: olvasható és exportálható, de nem módosítható.",
+    "title": "Munkaterületek",
+    "description": "A felfüggesztett munkaterület olvasható és exportálható, de nem módosítható, és a bankkapcsolatai nem szinkronizálódnak.",
+    "search": "Keresés név vagy a tulajdonos e-mail-címe alapján...",
+    "empty": "Nem található munkaterület",
+    "active": "Aktív",
+    "suspended": "Felfüggesztve",
+    "suspend": "Felfüggesztés",
+    "reactivate": "Újraaktiválás",
+    "suspendNamed": "{{name}} felfüggesztése",
+    "reactivateNamed": "{{name}} újraaktiválása",
+    "managedBy": "kezeli: {{email}}",
+    "confirmTitle": "Felfüggeszti ezt: {{name}}?",
+    "confirmDescription": "A tagok továbbra is olvashatnak és exportálhatnak, de az újraaktiválásig semmit sem módosíthatnak. Az ütemezett feladatok is leállnak.",
+    "reasonLabel": "A módosítás oka",
+    "reasonPlaceholder": "Miért módosul ez a munkaterület",
+    "reactivateTitle": "Újraaktiválja ezt: {{name}}?",
+    "reactivateDescription": "A tagok ismét módosíthatnak dolgokat, és az ütemezett feladatok onnan folytatódnak, ahol megálltak.",
+    "range": "{{from}}–{{to}} / {{total}}",
+    "updated": "Munkaterület frissítve"
   }
 }

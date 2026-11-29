@@ -28,7 +28,13 @@ from app.schemas.workspace import (
     WorkspaceRead,
     WorkspaceUpdate,
 )
-from app.services import account_lookup_service, module_service, workspace_service
+from app.services import (
+    account_lookup_service,
+    module_service,
+    quota_service,
+    workspace_service,
+    workspace_status_service,
+)
 from app.services.primary_restamp_service import (
     fetch_missing_today_rates,
     restamp_user_primary_amounts,
@@ -141,6 +147,7 @@ async def update_workspace(
     member = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
     workspace = await session.get(Workspace, workspace_id)
     if workspace is None:
         raise HTTPException(status_code=404, detail="Workspace not found")
@@ -209,6 +216,7 @@ async def invite_member(
     await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
+    await workspace_status_service.require_not_suspended(session, workspace_id)
 
     # Find the account without regard to case, the way sign-in resolves the
     # address: an account stored as `Ana@example.com` must be found when the
@@ -238,6 +246,10 @@ async def invite_member(
                 status_code=400,
                 detail="User not found. Provide a password to create them.",
             )
+        # Creating the account commits on its own, so the member limit is
+        # checked first: a refusal after it would leave a user with no
+        # workspace who can sign in with the password typed here.
+        await quota_service.check_new_member(session, workspace_id, None)
         try:
             create_payload = fu_schemas.BaseUserCreate(
                 email=body.email,
@@ -264,14 +276,26 @@ async def invite_member(
             await workspace_service.create_personal_workspace_for_user(session, target)
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Could not create user: {e}")
+        created_user_id = target.id
+    else:
+        created_user_id = None
 
-    member = await workspace_service.add_member(
-        session,
-        workspace_id=workspace_id,
-        user_id=target.id,
-        role=body.role,
-        invited_by_user_id=user.id,
-    )
+    try:
+        member = await workspace_service.add_member(
+            session,
+            workspace_id=workspace_id,
+            user_id=target.id,
+            role=body.role,
+            invited_by_user_id=user.id,
+        )
+    except HTTPException:
+        # The seat can go to a parallel invite between the check above and
+        # this one; the account made for this invite goes with the refusal.
+        if created_user_id is not None:
+            await session.rollback()
+            await workspace_service.drop_unattached_account(session, created_user_id)
+            await session.commit()
+        raise
     await session.commit()
     return MemberRead(
         id=member.id,
@@ -297,6 +321,7 @@ async def change_member_role(
     await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
     member = await workspace_service.update_member_role(
         session, workspace_id, member_user_id, body.role
     )

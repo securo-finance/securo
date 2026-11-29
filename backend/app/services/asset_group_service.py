@@ -15,6 +15,7 @@ from app.models.bank_connection import BankConnection
 from app.models.user import User
 from app.schemas.asset_group import AssetGroupCreate, AssetGroupRead, AssetGroupUpdate
 from app.services.fx_rate_service import convert_or_none
+from app.services.ordering import place_in_order
 
 
 async def ensure_group_in_workspace(
@@ -262,21 +263,33 @@ async def reorder_groups(
     only that subset's slots lets users rearrange what they see without moving
     hidden wallets unexpectedly. Normalizing all positions also repairs the
     duplicate/default positions left by older data.
+
+    The rows are locked in id order first: the positions are what concurrent
+    reorders change, so locking in position order lets two of them take the
+    same locks in different orders and deadlock. The slots are then read in
+    the database's own order, so names that tie on position keep the order
+    the database's collation gives them. Only the locked rows are read back:
+    a wallet created after the lock is left where it is, since renumbering it
+    would wait on a row lock this reorder doesn't hold.
     """
+    locked_ids = (
+        await session.execute(
+            select(AssetGroup.id)
+            .where(AssetGroup.workspace_id == workspace_id)
+            .order_by(AssetGroup.id)
+            .with_for_update()
+        )
+    ).scalars().all()
     result = await session.execute(
         select(AssetGroup)
-        .where(AssetGroup.workspace_id == workspace_id)
+        .where(AssetGroup.workspace_id == workspace_id, AssetGroup.id.in_(locked_ids))
         .order_by(AssetGroup.position, AssetGroup.name, AssetGroup.id)
-        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     groups = list(result.scalars().all())
-    groups_by_id = {group.id: group for group in groups}
-    if any(group_id not in groups_by_id for group_id in group_ids):
+    reordered = place_in_order(groups, group_ids)
+    if reordered is None:
         return False
-
-    selected_ids = set(group_ids)
-    selected = iter(groups_by_id[group_id] for group_id in group_ids)
-    reordered = [next(selected) if group.id in selected_ids else group for group in groups]
     for position, group in enumerate(reordered):
         group.position = position
 

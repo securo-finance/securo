@@ -4,6 +4,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import DashboardPage from '@/pages/dashboard'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import type { ModuleId } from '@/lib/modules'
 import { formatCompactCurrency, formatCurrency } from '@/lib/format'
 import { monthLabel } from '@/lib/month-utils'
 import { renderWithProviders, t } from '@/test/utils'
@@ -72,7 +74,8 @@ vi.mock('@/contexts/auth-context', () => ({
 
 const collectionFilter = vi.hoisted(() => ({ activeAccountIds: null as string[] | null, activeWalletIds: null as string[] | null }))
 
-vi.mock('@/contexts/collection-filter-context', () => ({
+vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/collection-filter-context')>(),
   useCollectionFilter: () => collectionFilter,
 }))
 
@@ -1386,4 +1389,40 @@ it('renders ReportingDateBadge on shifted credit-card rows in Dashboard Period T
   expect(await screen.findByText('October Cafe Charge')).toBeInTheDocument()
   expect(screen.getByText(/Reporting date:/)).toBeInTheDocument()
   expect(screen.getByText(/Bank date:/)).toBeInTheDocument()
+})
+
+// On a managed instance a module can be off, and its routes then answer 404.
+// The dashboard reads payees, groups, goals and budgets for its widgets and
+// the transaction form, so each is asked for only when its module is on.
+describe('Dashboard with modules off', () => {
+  function renderWithModules(off: ModuleId[]) {
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => !off.includes(id) }
+    return renderWithProviders(
+      <WorkspaceContext.Provider
+        value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}
+      >
+        <TooltipProvider><DashboardPage /></TooltipProvider>
+      </WorkspaceContext.Provider>,
+    )
+  }
+
+  it('reads payees, groups, goals and budgets when their modules are on', async () => {
+    renderWithModules([])
+    await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
+    await waitFor(() => expect(api.payees.list).toHaveBeenCalled())
+    expect(api.groups.list).toHaveBeenCalled()
+    await waitFor(() => expect(api.goals.summary).toHaveBeenCalled())
+    await waitFor(() => expect(api.budgets.comparison).toHaveBeenCalled())
+  })
+
+  it('asks nothing of a module that is off', async () => {
+    renderWithModules(['payees', 'split_groups', 'goals', 'budgets'])
+    await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
+    // The widgets that do load have answered by now.
+    await waitFor(() => expect(api.dashboard.spendingByCategory).toHaveBeenCalled())
+    expect(api.payees.list).not.toHaveBeenCalled()
+    expect(api.groups.list).not.toHaveBeenCalled()
+    expect(api.goals.summary).not.toHaveBeenCalled()
+    expect(api.budgets.comparison).not.toHaveBeenCalled()
+  })
 })
