@@ -2096,15 +2096,7 @@ export default function DashboardPage() {
         hasNext={!!editingTx && !!nextInQueue(editingTx.id)}
         categories={categoriesList ?? []}
         categoryGroups={categoryGroupsList ?? []}
-        accounts={(accountsList ?? []).map((a) => ({
-          id: a.id,
-          name: getAccountName(a),
-          display_name: a.display_name,
-          type: a.type,
-          currency: a.currency,
-          secured_asset_id: a.secured_asset_id,
-          loan_kind: a.loan_kind,
-        }))}
+        accounts={accountsList ?? []}
         onSave={(data, _recurring, _installment, _files, action) => {
           if (editingTx) updateMutation.mutate({ id: editingTx.id, ...data, action })
         }}

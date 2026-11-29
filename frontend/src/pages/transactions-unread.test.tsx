@@ -85,7 +85,8 @@ vi.mock('@/contexts/workspace-context', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/contexts/collection-filter-context', () => ({
+vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/collection-filter-context')>(),
   useCollectionFilter: () => ({
     collections: [], activeCollectionId: null, activeCollection: null,
     setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,
