@@ -93,6 +93,7 @@ from sqlalchemy import select  # noqa: E402
 
 from app.core.app_clock import app_today  # noqa: E402
 from app.models.account import Account  # noqa: E402
+from app.models.account_card import AccountCard  # noqa: E402
 from app.models.account_reserved_balance import AccountReservedBalance  # noqa: E402
 from app.models.asset import Asset  # noqa: E402
 from app.models.bank_connection import BankConnection  # noqa: E402
@@ -183,6 +184,20 @@ async def test_a_transaction_brings_its_notes(session: AsyncSession, bank_connec
     (account,) = await _rows(session, Account, connection_id=bank_connection.id)
     notes = {t.external_id: t.notes for t in await _rows(session, Transaction, account_id=account.id)}
     assert notes == {"t1": "Ihr Einkauf bei Example Shop, order 123-4567890", "t2": None}
+
+
+@pytest.mark.asyncio
+async def test_a_transaction_brings_the_card_it_was_charged_on(session: AsyncSession, bank_connection, test_user):
+    """One credit-card account can have several cards: the ending a plugin sends lands on the row and the account
+    learns the card, as for a native provider."""
+    data = payload_data(holdings=None)
+    data["accounts"][0].update(external_id="C1:BRL", name="Card", type="credit_card", currency="BRL")
+    data["accounts"][0]["transactions"][0]["card_masked_number"] = "4242"
+    await _pipeline(session, bank_connection, data, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    endings = {t.external_id: t.card_masked_number for t in await _rows(session, Transaction, account_id=account.id)}
+    assert endings == {"t1": "4242", "t2": None}
+    assert [c.masked_number for c in await _rows(session, AccountCard, account_id=account.id)] == ["4242"]
 
 
 def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:

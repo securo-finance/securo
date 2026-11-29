@@ -167,6 +167,10 @@ class Transaction(_Model):
     installment_total_amount: PositiveMoney | None = None
     installment_purchase_date: _date | None = None
     bill_external_id: ExternalId | None = None
+    card_masked_number: str | None = Field(default=None, pattern=r"^[0-9A-Za-z]{4}$")
+    """The last four characters of the card used for this charge, never the full number. One credit-card account
+    can have several cards (additional, virtual), so the ending belongs to the transaction; on a credit-card account
+    Securo also links the card to it."""
 
     def to_data(self) -> TransactionData:
         fields = self.model_dump(exclude={"provider_category"})
