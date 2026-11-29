@@ -147,6 +147,7 @@ function buildExtendedRuleConditions(
 export function TransactionDialog({
   open,
   onClose,
+  onCloseAutoFocus,
   transaction,
   categories,
   categoryGroups,
@@ -167,6 +168,7 @@ export function TransactionDialog({
 }: {
   open: boolean
   onClose: () => void
+  onCloseAutoFocus?: (event: Event) => void
   transaction: Transaction | null
   categories: Category[]
   categoryGroups: CategoryGroup[]
@@ -259,7 +261,7 @@ export function TransactionDialog({
   return (
     <>
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className={cn(
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={cn(
         // Bound the dialog to the viewport (dvh accounts for mobile browser
         // chrome) and make it a flex column so the inner scroll region works
         // on small screens, not just at the sm: breakpoint (issue #286).

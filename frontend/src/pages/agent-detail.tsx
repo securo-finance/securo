@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -23,12 +23,14 @@ export default function AgentDetailPage() {
   const { canWrite } = useWorkspace()
   const [editOpen, setEditOpen] = useState(false)
   const [conversationPickerOpen, setConversationPickerOpen] = useState(false)
+  const pickedFromConversationPopover = useRef(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
   // Increments on every sidebar click so the chat input refocuses even
   // when the conversation id didn't actually change (e.g. clicking "+"
   // while already on a null conversation).
   const [focusSignal, setFocusSignal] = useState(0)
   const pickConversation = (id: string | null) => {
+    pickedFromConversationPopover.current = conversationPickerOpen
     setConversationId(id)
     setConversationPickerOpen(false)
     setFocusSignal((n) => n + 1)
@@ -140,7 +142,14 @@ export default function AgentDetailPage() {
                   {t('agents.detail.conversations')}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] p-1">
+              <PopoverContent
+                align="start"
+                className="w-72 max-w-[calc(100vw-2rem)] p-1"
+                onCloseAutoFocus={(event) => {
+                  if (pickedFromConversationPopover.current) event.preventDefault()
+                  pickedFromConversationPopover.current = false
+                }}
+              >
                 <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => pickConversation(null)}>
                   <Plus className="size-4" />
                   {t('agents.detail.newConversation')}
@@ -175,7 +184,7 @@ export default function AgentDetailPage() {
               {conversationRows}
             </div>
           </aside>
-          <div className="flex-1 min-w-0">
+          <div className="min-h-0 min-w-0 flex-1">
             <ChatPanel
               agent={agent}
               conversationId={conversationId}

@@ -93,7 +93,7 @@ export function TransactionCalendarView({
   mask: (value: string) => string
   selectedDate: string
   onSelectedDateChange: (date: string) => void
-  onOpenTransaction: (id: string) => void
+  onOpenTransaction: (id: string, returnFocusTo?: HTMLButtonElement) => void
   accounts?: Account[]
   userCurrency: string
   dateBasis: CalendarDateBasis
@@ -177,11 +177,12 @@ export function TransactionCalendarView({
       accountById={accountById}
       userCurrency={userCurrency}
       onOpenTransaction={(id) => {
+        const returnFocusTo = compactGrid ? dayButton.current : null
         if (compactGrid) {
           dayButton.current = null
           setDayDetailsOpen(false)
         }
-        onOpenTransaction(id)
+        onOpenTransaction(id, returnFocusTo ?? undefined)
       }}
     />
   )

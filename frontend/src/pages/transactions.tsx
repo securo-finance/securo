@@ -189,6 +189,7 @@ export default function TransactionsPage() {
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [pendingTransferCategoryUpdate, setPendingTransferCategoryUpdate] =
     useState<PendingTransferCategoryUpdate | null>(null)
   // Manual installment-series scoped delete. Scoped edits are handled by the
@@ -753,13 +754,14 @@ export default function TransactionsPage() {
     },
   })
 
-  const openTransaction = (tx: Transaction) => {
+  const openTransaction = (tx: Transaction, returnFocusTo?: HTMLButtonElement) => {
     // A viewer can open the row but cannot clear its marker, and a shared row
     // belongs to another workspace: skip a write that is bound to fail and
     // keep the dialog opening as before (issue #636).
     if (tx.is_read === false && canWrite && !tx.is_shared) {
       markReadMutation.mutate({ id: tx.id, workspaceId: currentWorkspace?.id })
     }
+    editorReturnFocus.current = returnFocusTo ?? null
     setEditingTx(tx)
     setDialogOpen(true)
   }
@@ -1145,12 +1147,13 @@ export default function TransactionsPage() {
     setDialogOpen(true)
   }
 
-  const handleOpenCalendarTransaction = async (id: string) => {
+  const handleOpenCalendarTransaction = async (id: string, returnFocusTo?: HTMLButtonElement) => {
     try {
       const tx = await transactions.get(id)
       setDuplicateDraft(null)
-      openTransaction(tx)
+      openTransaction(tx, returnFocusTo)
     } catch {
+      if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true })
       toast.error(t('common.error'))
     }
   }
@@ -2549,6 +2552,13 @@ export default function TransactionsPage() {
       {/* Add/Edit Dialog */}
       <TransactionDialog
         open={dialogOpen}
+        onCloseAutoFocus={(event) => {
+          const target = editorReturnFocus.current
+          editorReturnFocus.current = null
+          if (!target?.isConnected) return
+          event.preventDefault()
+          target.focus({ preventScroll: true })
+        }}
         onClose={() => {
           setDialogOpen(false)
           setEditingTx(null)
