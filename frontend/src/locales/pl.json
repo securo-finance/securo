@@ -4587,6 +4587,10 @@
       "backup_failed": {
         "label": "Kopie zapasowe",
         "hint": "Zaplanowana kopia zapasowa nie powiodła się."
+      },
+      "quota_excess": {
+        "label": "Limity konta",
+        "hint": "Twoje konto przekracza jeden z limitów."
       }
     },
     "group": {
@@ -4629,6 +4633,16 @@
     "withdrawn": "Prośba została wycofana. Twoje konto zachowuje obecny adres"
   },
   "quota": {
+    "aboveTitle": "Twoje konto przekracza limity",
+    "aboveTitleFrom": "Twoje konto przekracza limity. Zacznie to obowiązywać od {{date}}",
+    "syncPaused": "Synchronizacja bankowa jest wstrzymana, dopóki nie zmieścisz się w limicie.",
+    "hint": "Nic nie jest usuwane za Ciebie. Gdy zmieścisz się w limitach, wszystko działa jak wcześniej.",
+    "counter": {
+      "max_bank_connections": "Połączenia bankowe: {{current}} z {{maximum}}, usuń {{excess}}",
+      "max_personal_workspaces": "Przestrzenie osobiste: {{current}} z {{maximum}}, usuń {{excess}}",
+      "max_business_workspaces": "Przestrzenie firmowe: {{current}} z {{maximum}}, usuń {{excess}}",
+      "max_members_per_workspace": "Członkowie w przestrzeni: {{current}} z {{maximum}}, usuń {{excess}}"
+    },
     "title": "Limity użycia",
     "menu": "Limity użycia",
     "description": "Co to konto może utworzyć w tej instancji. Liczniki bez limitu nie są wyświetlane.",
@@ -4640,13 +4654,15 @@
       "max_personal_workspaces": "Osobiste przestrzenie robocze",
       "max_business_workspaces": "Firmowe przestrzenie robocze",
       "max_bank_connections": "Połączenia bankowe",
-      "max_members_per_workspace": "Członkowie na przestrzeń roboczą"
+      "max_members_per_workspace": "Członkowie na przestrzeń roboczą",
+      "max_assistant_messages_per_month": "Wiadomości do asystenta w tym miesiącu"
     },
     "reached": {
       "max_personal_workspaces": "To konto osiągnęło limit osobistych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
       "max_business_workspaces": "To konto osiągnęło limit firmowych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
       "max_bank_connections": "To konto osiągnęło limit połączeń bankowych ({{maximum}}) w utworzonych przez siebie przestrzeniach roboczych. Usuwaj połączenia, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejne.",
-      "max_members_per_workspace": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejnego."
+      "max_members_per_workspace": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejnego.",
+      "max_assistant_messages_per_month": "Osiągnięto limit {{maximum}} wiadomości do asystenta w tym miesiącu. Zaczyna się od nowa pierwszego dnia następnego miesiąca."
     },
     "ownerReached": {
       "max_bank_connections": "Właściciel tej przestrzeni roboczej osiągnął limit połączeń bankowych ({{maximum}}). Każdy, kto może edytować tę przestrzeń roboczą, może usuwać jej połączenia; nowe zmieści się, gdy właściciel będzie miał ich mniej niż {{maximum}}.",
@@ -4655,8 +4671,7 @@
     "none": "{{label}}: limit tego konta w tej instancji wynosi 0, więc nie można nic dodać.",
     "ownerNone": "{{label}}: właściciel tej przestrzeni roboczej ma w tej instancji limit 0, więc nie można nic dodać.",
     "reachedGeneric": "To konto osiągnęło jeden ze swoich limitów użycia."
-  }
-,
+  },
   "workspaceStatus": {
     "notice": "Ta przestrzeń robocza jest zawieszona. Możesz wszystko czytać i eksportować, ale niczego nie można zmienić.",
     "error": "Ta przestrzeń robocza jest zawieszona: można ją czytać i eksportować, ale nie zmieniać.",
@@ -4670,7 +4685,6 @@
     "reactivate": "Przywróć",
     "suspendNamed": "Zawieś {{name}}",
     "reactivateNamed": "Przywróć {{name}}",
-    "managedBy": "zarządza: {{email}}",
     "confirmTitle": "Zawiesić {{name}}?",
     "confirmDescription": "Członkowie nadal mogą czytać i eksportować, ale nie mogą nic zmienić do czasu przywrócenia. Zaplanowane zadania też się zatrzymują.",
     "reasonLabel": "Powód tej zmiany",
@@ -4678,6 +4692,7 @@
     "reactivateTitle": "Przywrócić {{name}}?",
     "reactivateDescription": "Członkowie znów mogą zmieniać rzeczy, a zaplanowane zadania wznawiają się tam, gdzie się zatrzymały.",
     "range": "{{from}}–{{to}} z {{total}}",
-    "updated": "Przestrzeń robocza zaktualizowana"
+    "updated": "Przestrzeń robocza zaktualizowana",
+    "managedBy": "zarządza: {{email}}"
   }
 }

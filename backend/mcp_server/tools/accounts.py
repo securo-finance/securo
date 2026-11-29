@@ -52,6 +52,10 @@ async def list_accounts(
         item = {
             "id": str(r.get("id")) if r.get("id") else None,
             "name": r.get("name"),
+            "display_name": r.get("display_name"),
+            "statement_close_day": r.get("statement_close_day"),
+            "payment_due_day": r.get("payment_due_day"),
+            "shared_balance_group": r.get("shared_balance_group"),
             "type": r.get("type"),
             "currency": r.get("currency"),
             # `balance` in the serialized account is the stored column, which

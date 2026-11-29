@@ -4,6 +4,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -13,7 +15,10 @@ from app.core.workspace_context import (
 from app.schemas.goal import GoalCreate, GoalRead, GoalSummary, GoalUpdate
 from app.services import goal_service
 
-router = APIRouter(prefix="/api/goals", tags=["goals"])
+router = APIRouter(
+    prefix="/api/goals", tags=["goals"],
+    dependencies=[Depends(require_module(ModuleId.GOALS))],
+)
 
 
 @router.get("", response_model=list[GoalRead])

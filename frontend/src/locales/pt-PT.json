@@ -4439,6 +4439,10 @@
       "backup_failed": {
         "label": "Cópias de segurança",
         "hint": "Uma cópia de segurança agendada falhou."
+      },
+      "quota_excess": {
+        "label": "Limites da conta",
+        "hint": "A sua conta está acima de um dos limites."
       }
     },
     "group": {
@@ -4481,6 +4485,16 @@
     "withdrawn": "O pedido foi retirado. A sua conta mantém o endereço atual"
   },
   "quota": {
+    "aboveTitle": "A sua conta está acima dos limites",
+    "aboveTitleFrom": "A sua conta está acima dos limites. Isto passa a aplicar-se a {{date}}",
+    "syncPaused": "A sincronização bancária está em pausa até ficar dentro do limite.",
+    "hint": "Nada é removido em seu lugar. Assim que estiver dentro dos limites, tudo volta a funcionar como antes.",
+    "counter": {
+      "max_bank_connections": "Ligações bancárias: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_personal_workspaces": "Espaços pessoais: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_business_workspaces": "Espaços empresariais: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_members_per_workspace": "Membros num espaço: {{current}} de {{maximum}}, remova {{excess}}"
+    },
     "title": "Limites de utilização",
     "menu": "Limites de utilização",
     "description": "O que esta conta pode criar nesta instância. Contadores sem limite não são apresentados.",
@@ -4492,13 +4506,15 @@
       "max_personal_workspaces": "Espaços de trabalho pessoais",
       "max_business_workspaces": "Espaços de trabalho empresariais",
       "max_bank_connections": "Ligações bancárias",
-      "max_members_per_workspace": "Membros por espaço de trabalho"
+      "max_members_per_workspace": "Membros por espaço de trabalho",
+      "max_assistant_messages_per_month": "Mensagens ao assistente este mês"
     },
     "reached": {
       "max_personal_workspaces": "Esta conta atingiu o limite de {{maximum}} espaços de trabalho pessoais. Arquive espaços de trabalho até restarem menos de {{maximum}} e depois crie outro.",
       "max_business_workspaces": "Esta conta atingiu o limite de {{maximum}} espaços de trabalho empresariais. Arquive espaços de trabalho até restarem menos de {{maximum}} e depois crie outro.",
       "max_bank_connections": "Esta conta atingiu o limite de {{maximum}} ligações bancárias nos espaços de trabalho que criou. Remova ligações até restarem menos de {{maximum}} e depois adicione outra.",
-      "max_members_per_workspace": "Este espaço de trabalho atingiu o limite de {{maximum}} membros. Remova membros até restarem menos de {{maximum}} e depois adicione outro."
+      "max_members_per_workspace": "Este espaço de trabalho atingiu o limite de {{maximum}} membros. Remova membros até restarem menos de {{maximum}} e depois adicione outro.",
+      "max_assistant_messages_per_month": "O limite de {{maximum}} mensagens ao assistente deste mês foi atingido. Recomeça no primeiro dia do próximo mês."
     },
     "ownerReached": {
       "max_bank_connections": "O proprietário deste espaço de trabalho atingiu o limite de {{maximum}} ligações bancárias. Quem pode editar este espaço de trabalho pode remover as suas ligações; uma nova cabe quando o proprietário tiver menos de {{maximum}}.",
@@ -4507,8 +4523,7 @@
     "none": "{{label}}: o limite desta conta nesta instância é 0, por isso não é possível adicionar nenhum.",
     "ownerNone": "{{label}}: o proprietário deste espaço de trabalho tem limite 0 nesta instância, por isso não é possível adicionar nenhum.",
     "reachedGeneric": "Esta conta atingiu um dos seus limites de utilização."
-  }
-,
+  },
   "workspaceStatus": {
     "notice": "Este espaço de trabalho está suspenso. Pode ler e exportar tudo, mas nada pode ser alterado.",
     "error": "Este espaço de trabalho está suspenso: pode ser lido e exportado, mas não alterado.",
@@ -4522,7 +4537,6 @@
     "reactivate": "Reativar",
     "suspendNamed": "Suspender {{name}}",
     "reactivateNamed": "Reativar {{name}}",
-    "managedBy": "gerido por {{email}}",
     "confirmTitle": "Suspender {{name}}?",
     "confirmDescription": "Os membros continuam a ler e a exportar, mas não podem alterar nada até à reativação. As tarefas agendadas também param.",
     "reasonLabel": "Motivo desta alteração",
@@ -4530,6 +4544,7 @@
     "reactivateTitle": "Reativar {{name}}?",
     "reactivateDescription": "Os membros voltam a poder alterar e as tarefas agendadas retomam de onde pararam.",
     "range": "{{from}}–{{to}} de {{total}}",
-    "updated": "Espaço de trabalho atualizado"
+    "updated": "Espaço de trabalho atualizado",
+    "managedBy": "gerido por {{email}}"
   }
 }

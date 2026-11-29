@@ -1,10 +1,15 @@
-"""The operator opens an account on a managed instance (#1965).
+"""The operator opens an account on a managed instance (#1965) and looks it up (#1966).
 
 One call writes the person, their workspaces and their limits in one
 transaction, so no account ever exists without its limits. The account is born
 with no password anyone knows: it cannot be signed in to until the person sets
 one (#1967). The operator's reference is unique, and a retry with the same
 reference and address answers the account it already opened.
+
+The lookup carries who the account is, the workspaces it created and its
+limits next to the current counts, and nothing from inside a workspace. The
+counts come from `quota_service.check_fit`, the same functions the limits are
+enforced with, so the lookup and a refusal can never disagree.
 """
 from __future__ import annotations
 
@@ -12,18 +17,29 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Optional, Sequence
 
 from fastapi_users.password import PasswordHelper
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.account import Account
 from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
 from app.models.user import User
 from app.models.workspace import Workspace
-from app.services import account_lookup_service, invoice_service, quota_service, workspace_service
+from app.services import (
+    account_lookup_service,
+    email_service,
+    invoice_service,
+    quota_service,
+    user_removal_service,
+    workspace_service,
+)
+
+if TYPE_CHECKING:
+    from app.core.auth import UserManager
 
 #: Who acted, in the record (ADR 0042): the operator is no account.
 OPERATOR_ACTOR = "operator"
@@ -226,3 +242,110 @@ async def open_account(
         raise
     return OpenedAccount(user=user, workspaces=opened, created=True)
 
+
+# --- The first access (#1967) ---------------------------------------------------
+
+FirstAccessDelivery = Literal["email", "response"]
+
+
+@dataclass(frozen=True)
+class FirstAccess:
+    """What the first access gives: a link to hand back, a message to send
+    after the response, or nothing, with `password_set` saying why not."""
+
+    link: Optional[str] = None
+    message: Optional[email_service.Email] = None
+    password_set: bool = False
+
+
+def first_access(
+    user_manager: UserManager, user: User, delivery: FirstAccessDelivery, *, send: bool = True
+) -> FirstAccess:
+    """The link that sets the account's first password, if it may have one.
+
+    Only an account with no password gets a link: once one is set, the
+    recovery screen is the way in. By email, only an active account, and only
+    when `send` (a retry of the call that opened the account sends nothing
+    again). The link is never logged: whoever holds it can take the account
+    until it is used.
+    """
+    if user.password_set_at is not None:
+        return FirstAccess(password_set=True)
+    link = email_service.password_reset_link(user_manager.first_access_token(user))
+    if delivery == "response":
+        return FirstAccess(link=link)
+    if not (send and user.is_active):
+        return FirstAccess()
+    settings = get_settings()
+    preferences = user.preferences if isinstance(user.preferences, dict) else {}
+    return FirstAccess(
+        message=email_service.first_access_email(
+            to=user.email,
+            link=link,
+            language=preferences.get("language"),
+            token_minutes=settings.first_access_token_minutes,
+            app_name=settings.app_name,
+        )
+    )
+
+
+# --- Looking an account up (#1966) ---------------------------------------------
+
+
+@dataclass(frozen=True)
+class OwnedWorkspace:
+    id: uuid.UUID
+    name: str
+    kind: str
+    is_archived: bool
+    status: str
+    members: int
+
+
+@dataclass(frozen=True)
+class CounterUsage:
+    counter: str
+    current: int
+    maximum: Optional[int]
+
+
+@dataclass(frozen=True)
+class AccountView:
+    user: User
+    workspaces: list[OwnedWorkspace]
+    usage: list[CounterUsage]
+
+
+async def find_account(
+    session: AsyncSession,
+    *,
+    user_id: Optional[uuid.UUID] = None,
+    email: Optional[str] = None,
+    external_reference: Optional[str] = None,
+) -> Optional[User]:
+    """The account, or None; a deleted person's closed shell (ADR 0047) is no account."""
+    user = None
+    if user_id is not None:
+        user = await session.get(User, user_id)
+    elif email is not None:
+        user = await account_lookup_service.find_account_by_email(session, email)
+    elif external_reference is not None:
+        user = await _by_reference(session, external_reference)
+    if user is None or user_removal_service.is_removed(user):
+        return None
+    return user
+
+
+def password_is_set(user: User) -> bool:
+    """Whether the person picked a password; an account the operator opened has none until then."""
+    return user.password_set_at is not None
+
+
+async def describe(session: AsyncSession, user: User) -> AccountView:
+    owned = await _owned_workspaces(session, user.id)
+    seats = await quota_service.count_members_of(session, [w.id for w in owned])
+    workspaces = [OwnedWorkspace(w.id, w.name, w.kind, w.is_archived, w.status, seats.get(w.id, 0)) for w in owned]
+    limits, _ = await quota_service.effective_limits(session, user.id)
+    fit = await quota_service.check_fit(session, user.id, limits)
+    usage = [CounterUsage(f.counter, f.current, f.target) for f in fit.counters]
+    return AccountView(user=user, workspaces=workspaces, usage=usage)
