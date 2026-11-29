@@ -6,11 +6,13 @@ operator's. Guarded by OPERATOR_TOKEN alone; unset, these routes answer 404 as
 if they did not exist.
 """
 import hmac
+import re
 import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import UserManager, get_user_manager
@@ -24,6 +26,7 @@ from app.schemas.invoice import IssuerTaxIdInput
 from app.services import (
     email_service,
     module_limit_service,
+    notification_service,
     operator_account_service,
     quota_service,
     user_removal_service,
@@ -97,12 +100,61 @@ class QuotaRead(QuotaValues):
 
     user_id: uuid.UUID
     source: LimitsSource
+    #: After this moment an excess has an effect (ADR 0055); null, never.
+    excess_effective_at: Optional[datetime] = None
 
 
 class QuotaDefaultsRead(QuotaValues):
     """Null on all four with `is_set` false: no default, accounts without a row are unbounded."""
 
     is_set: bool
+
+
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].+)?")
+
+
+class ExcessDate(BaseModel):
+    """When the account's excess starts to matter; an explicit null clears it.
+
+    Only an ISO 8601 date or date-time string is taken. Left to pydantic, a
+    number or a string of digits reads as seconds since 1970, so `20261203`
+    became a moment in 1970 and paused sync at once. The key is required and
+    nothing else is accepted, so `{}` or a typo cannot clear the date either.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    effective_at: Optional[datetime]
+
+    @field_validator("effective_at", mode="before")
+    @classmethod
+    def _iso_only(cls, value: object) -> object:
+        if value is None or isinstance(value, datetime):
+            return value
+        if isinstance(value, str) and _ISO_DATE.fullmatch(value.strip()):
+            return value
+        raise ValueError("must be an ISO 8601 date, like 2026-12-03 or 2026-12-03T00:00:00Z")
+
+    @field_validator("effective_at")
+    @classmethod
+    def _in_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        # Stored in UTC; an offset that moves the moment past year 9999 or before year 1 can't be.
+        if value is None:
+            return None
+        try:
+            return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError("must fall between years 1 and 9999 once read in UTC") from None
+
+
+async def _read(session: AsyncSession, user_id: uuid.UUID) -> QuotaRead:
+    """The limits that hold for the account, with their source and the excess date of its own row."""
+    limits, source = await quota_service.effective_limits(session, user_id)
+    quota = await quota_service.get_quota(session, user_id)
+    moment = quota.excess_effective_at if quota else None
+    if moment is not None and moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return QuotaRead(user_id=user_id, source=source, excess_effective_at=moment, **limits)
 
 
 class CounterFitRead(BaseModel):
@@ -129,8 +181,7 @@ async def _user(session: AsyncSession, user_id: uuid.UUID) -> User:
 @router.get("/quotas/{user_id}", response_model=QuotaRead, dependencies=[Depends(operator_only)])
 async def read_quota(user_id: uuid.UUID, session: AsyncSession = Depends(get_async_session)):
     await _user(session, user_id)
-    limits, source = await quota_service.effective_limits(session, user_id)
-    return QuotaRead(user_id=user_id, source=source, **limits)
+    return await _read(session, user_id)
 
 
 @router.put("/quotas/{user_id}", response_model=QuotaRead, dependencies=[Depends(operator_only)])
@@ -138,11 +189,24 @@ async def write_quota(
     user_id: uuid.UUID, body: QuotaValues, session: AsyncSession = Depends(get_async_session)
 ):
     await _user(session, user_id)
-    quota = await quota_service.set_quota(session, user_id, body.model_dump())
+    await quota_service.set_quota(session, user_id, body.model_dump())
+    await notification_service.quota_changed(session, user_id)
     await session.commit()
-    return QuotaRead(
-        user_id=user_id, source=quota_service.OWN, **{c: getattr(quota, c) for c in quota_service.COUNTERS}
-    )
+    return await _read(session, user_id)
+
+
+@router.put(
+    "/quotas/{user_id}/excess-date", response_model=QuotaRead, dependencies=[Depends(operator_only)]
+)
+async def write_excess_date(
+    user_id: uuid.UUID, body: ExcessDate, session: AsyncSession = Depends(get_async_session)
+):
+    """Set when an excess starts to have an effect, and tell the account now (ADR 0055)."""
+    await _user(session, user_id)
+    await quota_service.set_excess_date(session, user_id, body.effective_at)
+    await notification_service.quota_changed(session, user_id)
+    await session.commit()
+    return await _read(session, user_id)
 
 
 def _defaults_read(defaults: Optional[dict]) -> QuotaDefaultsRead:

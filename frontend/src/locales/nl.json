@@ -4427,6 +4427,10 @@
       "backup_failed": {
         "label": "Back-ups",
         "hint": "Een geplande back-up is mislukt."
+      },
+      "quota_excess": {
+        "label": "Accountlimieten",
+        "hint": "Je account zit boven een van zijn limieten."
       }
     },
     "group": {
@@ -4469,6 +4473,16 @@
     "withdrawn": "Het verzoek is ingetrokken. Je account behoudt het huidige adres"
   },
   "quota": {
+    "aboveTitle": "Je account zit boven zijn limieten",
+    "aboveTitleFrom": "Je account zit boven zijn limieten. Dit gaat in op {{date}}",
+    "syncPaused": "Banksynchronisatie is gepauzeerd tot je binnen de limiet zit.",
+    "hint": "Er wordt niets voor je verwijderd. Zodra je binnen de limieten zit, werkt alles weer zoals voorheen.",
+    "counter": {
+      "max_bank_connections": "Bankkoppelingen: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_personal_workspaces": "Persoonlijke werkruimtes: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_business_workspaces": "Zakelijke werkruimtes: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_members_per_workspace": "Leden in een werkruimte: {{current}} van {{maximum}}, verwijder er {{excess}}"
+    },
     "title": "Gebruikslimieten",
     "menu": "Gebruikslimieten",
     "description": "Wat dit account op deze instantie kan aanmaken. Tellers zonder limiet worden niet getoond.",
@@ -4495,8 +4509,7 @@
     "none": "{{label}}: de limiet van dit account op deze instantie is 0, dus er kan niets worden toegevoegd.",
     "ownerNone": "{{label}}: de eigenaar van deze werkruimte heeft op deze instantie een limiet van 0, dus er kan niets worden toegevoegd.",
     "reachedGeneric": "Dit account heeft een van zijn gebruikslimieten bereikt."
-  }
-,
+  },
   "workspaceStatus": {
     "notice": "Deze werkruimte is opgeschort. Je kunt alles lezen en exporteren, maar niets wijzigen.",
     "error": "Deze werkruimte is opgeschort: lezen en exporteren kan, wijzigen niet.",
@@ -4510,7 +4523,6 @@
     "reactivate": "Heractiveren",
     "suspendNamed": "{{name}} opschorten",
     "reactivateNamed": "{{name}} heractiveren",
-    "managedBy": "beheerd door {{email}}",
     "confirmTitle": "{{name}} opschorten?",
     "confirmDescription": "Leden kunnen blijven lezen en exporteren, maar niets wijzigen tot de werkruimte wordt geheractiveerd. Ook geplande taken stoppen.",
     "reasonLabel": "Reden voor deze wijziging",
@@ -4518,6 +4530,7 @@
     "reactivateTitle": "{{name}} heractiveren?",
     "reactivateDescription": "De leden kunnen weer dingen wijzigen, en geplande taken gaan verder waar ze stopten.",
     "range": "{{from}}–{{to}} van {{total}}",
-    "updated": "Werkruimte bijgewerkt"
+    "updated": "Werkruimte bijgewerkt",
+    "managedBy": "beheerd door {{email}}"
   }
 }
