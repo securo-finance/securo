@@ -50,9 +50,9 @@ async def _workspace(session: AsyncSession, creator: User, kind: str = "personal
 
 
 async def _held(session: AsyncSession, test_user, test_workspace) -> tuple[Workspace, Workspace]:
-    """Two more workspaces, a connection, a member, an account and a limits row."""
+    """Two more workspaces (one suspended), a connection, a member, an account and a limits row."""
     test_user.password_set_at = datetime.now(timezone.utc)
-    business = await _workspace(session, test_user, "business")
+    business = await _workspace(session, test_user, "business", status="suspended")
     archived = await _workspace(session, test_user, is_archived=True)
     session.add(BankConnection(
         workspace_id=test_workspace.id, user_id=test_user.id, provider="test",
@@ -115,10 +115,14 @@ async def test_by_id_answers_the_account_its_workspaces_and_its_numbers(
     assert set(by_id) == {str(test_workspace.id), str(business.id), str(archived.id)}
     assert by_id[str(test_workspace.id)] == {
         "id": str(test_workspace.id), "name": test_workspace.name, "kind": test_workspace.kind,
-        "is_archived": False, "members": 1,
+        "is_archived": False, "status": "active", "members": 1,
     }
     assert by_id[str(business.id)]["kind"] == "business"
+    # A suspended workspace (ADR 0052) says so: it is not archived, and it is not active.
+    assert by_id[str(business.id)]["status"] == "suspended"
+    assert by_id[str(business.id)]["is_archived"] is False
     assert by_id[str(archived.id)]["is_archived"] is True
+    assert by_id[str(archived.id)]["status"] == "active"
 
     usage = {u["counter"]: (u["current"], u["maximum"]) for u in body["usage"]}
     assert usage == {
@@ -277,4 +281,4 @@ async def test_nothing_from_inside_a_workspace_reaches_the_answer(
     assert set(resp.json()) == {
         "id", "email", "external_reference", "has_password", "is_active", "workspaces", "usage",
     }
-    assert all(set(w) == {"id", "name", "kind", "is_archived", "members"} for w in resp.json()["workspaces"])
+    assert all(set(w) == {"id", "name", "kind", "is_archived", "status", "members"} for w in resp.json()["workspaces"])

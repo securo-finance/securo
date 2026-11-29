@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.rate_limit import RateLimiter, client_ip
 from app.models.user import User
-from app.models.workspace import WorkspaceKind
+from app.models.workspace import WorkspaceKind, WorkspaceStatus
 from app.schemas.invoice import IssuerTaxIdInput
 from app.services import email_service, operator_account_service, quota_service, user_removal_service
 
@@ -370,6 +370,8 @@ class OwnedWorkspaceRead(BaseModel):
     name: str
     kind: str
     is_archived: bool
+    # Whether the workspace takes writes (ADR 0052); unrelated to is_archived.
+    status: WorkspaceStatus
     members: int
 
 

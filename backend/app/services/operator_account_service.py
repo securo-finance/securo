@@ -298,6 +298,7 @@ class OwnedWorkspace:
     name: str
     kind: str
     is_archived: bool
+    status: str
     members: int
 
 
@@ -343,7 +344,7 @@ def password_is_set(user: User) -> bool:
 async def describe(session: AsyncSession, user: User) -> AccountView:
     owned = await _owned_workspaces(session, user.id)
     seats = await quota_service.count_members_of(session, [w.id for w in owned])
-    workspaces = [OwnedWorkspace(w.id, w.name, w.kind, w.is_archived, seats.get(w.id, 0)) for w in owned]
+    workspaces = [OwnedWorkspace(w.id, w.name, w.kind, w.is_archived, w.status, seats.get(w.id, 0)) for w in owned]
     limits, _ = await quota_service.effective_limits(session, user.id)
     fit = await quota_service.check_fit(session, user.id, limits)
     usage = [CounterUsage(f.counter, f.current, f.target) for f in fit.counters]
