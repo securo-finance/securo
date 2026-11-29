@@ -71,9 +71,15 @@ def _value(column):
 
 
 def _row(table, **fixed):
+    # A column the table gives a default is left out, so the default applies.
+    # Filling it with a placeholder instead changes what the row means: a
+    # workspace's status would stop being `active` (ADR 0052) and every job
+    # that skips suspended workspaces would skip this one too.
     values = {
         c.name: _value(c) for c in table.columns
-        if c.name not in fixed and (not c.nullable or c.primary_key)
+        if c.name not in fixed
+        and (not c.nullable or c.primary_key)
+        and (c.primary_key or (c.default is None and c.server_default is None))
     }
     return values | fixed
 
@@ -231,6 +237,31 @@ async def test_shared_expense_is_read_only_for_the_member(stack):
             assert (await session.execute(
                 table.update().where(table.c.id == shared).values(description="x")
             )).rowcount == 0
+
+
+async def test_the_quota_counts_connections_across_workspaces_and_reads_nothing_else(stack):
+    """ADR 0049: bound to one workspace, the request still learns how many
+    connections every workspace its user created holds, and only that number."""
+    from app.services import quota_service
+
+    await _seed(stack)
+    user = uuid.uuid4()
+    async with _unchecked(stack) as session:
+        await session.execute(TABLES["workspaces"].update().values(created_by_user_id=user))
+    connections = TABLES["bank_connections"]
+    async with stack.bound(A)() as session:
+        assert await session.scalar(select(func.count()).select_from(connections)) == 1
+        assert await quota_service.count_bank_connections(session, user) == 2
+        assert await quota_service.count_bank_connections(session, uuid.uuid4()) == 0
+    async with _unchecked(stack) as session:
+        await session.execute(TABLES["workspaces"].update().where(TABLES["workspaces"].c.id == B).values(is_archived=True))
+    async with stack.bound(A)() as session:
+        assert await quota_service.count_bank_connections(session, user) == 1
+    async with stack.owner() as session:
+        public = await session.scalar(text(
+            "SELECT has_function_privilege('public', 'securo_owned_bank_connections(uuid)', 'EXECUTE')"
+        ))
+        assert public is False
 
 
 async def test_jobs_run_one_workspace_at_a_time(stack):

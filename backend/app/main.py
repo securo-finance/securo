@@ -46,6 +46,8 @@ from app.api.invoices import router as invoices_router
 from app.api.mortgage_payments import router as mortgage_payments_router
 from app.api.products import router as products_router
 from app.api.public_invoices import router as public_invoices_router
+from app.api.operator import router as operator_router
+from app.api.quotas import router as quotas_router
 from app.api.notifications import router as notifications_router
 from app.api.payees import router as payees_router
 from app.api.settings import router as settings_router
@@ -115,6 +117,21 @@ async def _load_stored_secret_key() -> None:
         await asyncio.sleep(5)
 
 
+async def _check_plugin_runner() -> None:
+    """Probe the configured plugin runner at startup and warn if it can't be reached."""
+    try:
+        from app.plugins import runner
+
+        if not await runner.reachable(force=True):
+            logger.warning(
+                "Startup: plugin runner is configured (%s) but could not be reached. "
+                "Plugins with code will be unavailable until the plugins service is running.",
+                get_settings().plugins_runner_url,
+            )
+    except Exception:
+        logger.exception("Startup: plugin runner reachability check failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Agents on means the API mints MCP tokens and the MCP server accepts
@@ -148,8 +165,18 @@ async def lifespan(app: FastAPI):
     # Background pre-warm of the Tesouro cache (non-blocking; gated to BRL
     # instances inside the helper). Kept on app.state so it isn't GC'd.
     app.state.tesouro_warm_task = asyncio.create_task(_warm_tesouro_cache())
+
+    from app.core.feature_flags import feature_flag
+    from app.plugins import runner
+
+    if feature_flag("PLUGINS_ENABLED") and runner.configured():
+        app.state.plugin_runner_check_task = asyncio.create_task(_check_plugin_runner())
     yield
     # Shutdown
+    task = getattr(app.state, "plugin_runner_check_task", None)
+    if task is not None and not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     await close_redis()
 
 
@@ -281,6 +308,8 @@ app.include_router(invoices_router)
 app.include_router(invoice_attachments_router)
 app.include_router(invoice_schedules_router)
 app.include_router(public_invoices_router)
+app.include_router(operator_router)
+app.include_router(quotas_router)
 app.include_router(products_router)
 app.include_router(settings_router)
 app.include_router(workspaces_router)

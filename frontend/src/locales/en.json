@@ -2382,9 +2382,9 @@
     "newWallet": "New Wallet",
     "editWallet": "Edit wallet",
     "deleteWallet": "Delete wallet",
-    "reorderWallet": "Drag to reorder {{name}}",
-    "moveWalletUp": "Move up",
-    "moveWalletDown": "Move down",
+    "reorder": "Drag to reorder {{name}}",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
     "walletName": "Name",
     "walletNamePlaceholder": "e.g. US Stocks, Long-term fixed income",
     "walletColor": "Color",
@@ -2407,6 +2407,10 @@
     "chartDrawMode": "Chart drawing",
     "chartStacked": "Stacked",
     "chartLines": "Lines",
+    "chartPeriod": "Chart period",
+    "rangeAll": "All",
+    "chartInvested": "Net invested",
+    "chartInvestedHint": "Net money put in: buys and fees minus what sales brought in, at each day's exchange rate",
     "portfolioValue": "Portfolio Value",
     "tabPerformance": "Performance",
     "performanceTitle": "Portfolio Performance",
@@ -3810,6 +3814,7 @@
     "planIntro": "This is what changes in this workspace:",
     "planFailed": "Couldn't load what this would change.",
     "planChanged": "Something changed since this preview. Review it again.",
+    "runnerUnavailable": "The plugin runner can't be reached. Make sure the plugins service is running and try again.",
     "privacy": "This plugin only adds data to this workspace. Nothing is sent anywhere.",
     "history": "Transactions keep the categories they already have.",
     "confirm": {
@@ -4447,6 +4452,9 @@
     "empty": "No administrative actions recorded.",
     "actionUpdate": "Account updated",
     "actionDelete": "Account deleted",
+    "actionWorkspaceStatus": "Workspace status changed",
+    "targetWorkspace": "Workspace {{name}}",
+    "statusChange": "Status {{from}} → {{to}}",
     "actionOther": "Account changed",
     "by": "By {{email}}",
     "target": "Account {{email}}",
@@ -4468,5 +4476,57 @@
     "failed": "Could not record your decision",
     "replaced": "The administrator sent a new request. Check the new address before accepting",
     "withdrawn": "The request was withdrawn. Your account keeps its current address"
+  },
+  "quota": {
+    "title": "Usage limits",
+    "menu": "Usage limits",
+    "description": "What this account can create on this instance. Counters without a limit are not listed.",
+    "loadError": "Could not load the usage limits",
+    "usage": "{{current}} of {{maximum}}",
+    "membersHint": "In your fullest workspace, not counting you",
+    "learnMore": "Learn more",
+    "counters": {
+      "max_personal_workspaces": "Personal workspaces",
+      "max_business_workspaces": "Business workspaces",
+      "max_bank_connections": "Bank connections",
+      "max_members_per_workspace": "Members per workspace"
+    },
+    "reached": {
+      "max_personal_workspaces": "This account has reached its limit of {{maximum}} personal workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
+      "max_business_workspaces": "This account has reached its limit of {{maximum}} business workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
+      "max_bank_connections": "This account has reached its limit of {{maximum}} bank connections across the workspaces it created. Remove connections until fewer than {{maximum}} are left, then add another.",
+      "max_members_per_workspace": "This workspace has reached its limit of {{maximum}} members. Remove members until fewer than {{maximum}} are left, then add another."
+    },
+    "ownerReached": {
+      "max_bank_connections": "This workspace's owner has reached their limit of {{maximum}} bank connections. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has fewer than {{maximum}}.",
+      "max_members_per_workspace": "This workspace has reached its owner's limit of {{maximum}} members. Members have to be removed until fewer than {{maximum}} are left to add another."
+    },
+    "none": "{{label}}: this account's limit is 0 on this instance, so none can be added.",
+    "ownerNone": "{{label}}: this workspace's owner has a limit of 0 on this instance, so none can be added.",
+    "reachedGeneric": "This account has reached one of its usage limits."
+  }
+,
+  "workspaceStatus": {
+    "notice": "This workspace is suspended. You can read and export everything in it, but nothing can be changed.",
+    "error": "This workspace is suspended, so it can be read and exported but not changed.",
+    "title": "Workspaces",
+    "description": "A suspended workspace can be read and exported, but not changed, and its bank connections stop syncing.",
+    "search": "Search by name or owner's email...",
+    "empty": "No workspaces found",
+    "active": "Active",
+    "suspended": "Suspended",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate",
+    "suspendNamed": "Suspend {{name}}",
+    "reactivateNamed": "Reactivate {{name}}",
+    "managedBy": "managed by {{email}}",
+    "confirmTitle": "Suspend {{name}}?",
+    "confirmDescription": "Its members keep reading and exporting, but can't change anything until it is reactivated. Scheduled work stops too.",
+    "reasonLabel": "Reason for this change",
+    "reasonPlaceholder": "Why this workspace is being changed",
+    "reactivateTitle": "Reactivate {{name}}?",
+    "reactivateDescription": "Its members can change things again, and scheduled work resumes where it stopped.",
+    "range": "{{from}}–{{to}} of {{total}}",
+    "updated": "Workspace updated"
   }
 }
