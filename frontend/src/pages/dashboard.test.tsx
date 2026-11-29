@@ -72,7 +72,8 @@ vi.mock('@/contexts/auth-context', () => ({
 
 const collectionFilter = vi.hoisted(() => ({ activeAccountIds: null as string[] | null, activeWalletIds: null as string[] | null }))
 
-vi.mock('@/contexts/collection-filter-context', () => ({
+vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/collection-filter-context')>(),
   useCollectionFilter: () => collectionFilter,
 }))
 
