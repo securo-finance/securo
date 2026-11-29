@@ -40,6 +40,8 @@ export interface AdminWorkspace {
   status_changed_at: string | null
   /** Emails of the members with the owner role. */
   owners: string[]
+  /** Email of the account that manages it; a managed workspace may have no owner member. */
+  manager: string | null
 }
 
 export interface AdminWorkspaceList {
@@ -78,6 +80,22 @@ export interface AdminAccessLogEntry {
 export interface AdminAccessLogList {
   items: AdminAccessLogEntry[]
   total: number
+}
+
+/** One limited counter of the account and what it holds now (ADR 0049). */
+export interface QuotaUsage {
+  counter: string
+  current: number
+  maximum: number
+}
+
+/** The account's own limits. `enforced` false: the instance sets none. */
+export interface MyQuotas {
+  enforced: boolean
+  /** The operator's page about the limits, when it set one. */
+  info_url: string | null
+  /** Only the bounded counters; an unbounded one is never listed. */
+  counters: QuotaUsage[]
 }
 
 export interface Passkey {
