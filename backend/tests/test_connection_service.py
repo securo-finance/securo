@@ -9778,6 +9778,55 @@ async def test_sync_states_an_enable_banking_card_debt_from_the_stored_limit(
 
 
 @pytest.mark.asyncio
+async def test_sync_reads_an_enable_banking_card_on_a_checking_row_as_checking(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """bunq labels its current accounts CARD and reports only their available
+    balance. The row is kept as checking, so it stores the balance a checking
+    account reads, not the zero debt the card reading gives without a limit."""
+    conn = BankConnection(
+        id=uuid.uuid4(), user_id=test_user.id, provider="enable_banking",
+        external_id=f"ext-eb-{uuid.uuid4().hex[:8]}",
+        institution_name="bunq", credentials={"session_id": "sess"},
+        status="active", last_sync_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.commit()
+
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="bunq-1", name="bunq",
+        type="checking", balance=Decimal("0.00"), currency="EUR",
+    )
+    session.add(account)
+    await session.commit()
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"session_id": "sess"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="bunq-1", name="bunq", type="credit_card",
+            balance=Decimal("0"), currency="EUR",
+            available_credit=Decimal("812.50"),
+            non_card_balance=Decimal("812.50"),
+        ),
+    ])
+    mock_provider.get_transactions = AsyncMock(return_value=[])
+    mock_provider.get_bills = AsyncMock(return_value=[])
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await session.refresh(account)
+    assert account.type == "checking"
+    assert account.balance == Decimal("812.50")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["simplefin", "pluggy", "enable_banking"])
 @pytest.mark.parametrize("account_type,provider_type,reported,stored", [
     # No override: a checking account keeps the provider's balance verbatim.
