@@ -1464,9 +1464,38 @@ async def test_propose_update_and_archive_assets_and_refusals(
     )
     assert archived.get("applied") is True
     assert archived["updated_count"] == 1
+    assert archived["asset_ids"] == [str(manual_asset.id)]
     assert archived["missing_ids"] == [missing_id]
     await session.refresh(manual_asset)
     assert manual_asset.is_archived is True
+
+    # Preview keeps `affected` as only assets needing change, while `asset_ids`
+    # carries every matched asset ID so browser Apply matches direct apply.
+    second_manual = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Gold Watch",
+        type="valuable",
+        currency="USD",
+        valuation_method="manual",
+        source="manual",
+        is_archived=False,
+    )
+    session.add(second_manual)
+    await session.commit()
+
+    mixed_preview = await archive_h(
+        session=session,
+        ctx=ext_ctx,
+        asset_ids=[str(manual_asset.id), str(second_manual.id)],
+        is_archived=True,
+        apply=False,
+    )
+    assert mixed_preview.get("error") is None
+    assert mixed_preview["affected_count"] == 1
+    assert [a["id"] for a in mixed_preview["affected"]] == [str(second_manual.id)]
+    assert mixed_preview["asset_ids"] == [str(manual_asset.id), str(second_manual.id)]
 
 
 async def test_propose_asset_purchase_backfill_and_refusals(
@@ -1561,6 +1590,20 @@ async def test_propose_asset_purchase_backfill_and_refusals(
         values=[{"date": "2025-03-01", "amount": 1000.0}, {"date": "2025-03-01", "amount": 1100.0}],
     )
     assert "duplicate value date" in dup["error"]
+
+    # Out-of-range purchase_price is rejected before building a backfill preview
+    from app.core.money import MAX_MONEY_AMOUNT
+
+    too_large_preview = await backfill_h(
+        session=session,
+        ctx=ext_ctx,
+        asset_id=str(manual_usd.id),
+        purchase_price=10_000_000_000_000.0,
+        apply=False,
+    )
+    assert "error" in too_large_preview
+    assert str(MAX_MONEY_AMOUNT) in too_large_preview["error"]
+    assert "kind" not in too_large_preview
 
     # 1. Dry-run preview (apply omitted / False) must leave DB untouched
     valid_backfill_kwargs = dict(
@@ -1919,9 +1962,39 @@ async def test_asset_update_date_validation_and_atomic_rest_routes(
         json={"asset_ids": [str(manual_a.id)], "is_archived": True},
     )
     assert ok_archive.status_code == 200
-    assert ok_archive.json()["updated_count"] == 1
+    assert ok_archive.json() == {"updated_count": 1, "missing_ids": []}
     await session.refresh(manual_a)
     assert manual_a.is_archived is True
+
+    # Already-archived existing target is a successful 0-change no-op (no missing_ids)
+    noop_archive = await client.post(
+        "/api/assets/archive",
+        headers=auth_headers,
+        json={"asset_ids": [str(manual_a.id)], "is_archived": True},
+    )
+    assert noop_archive.status_code == 200
+    assert noop_archive.json() == {"updated_count": 0, "missing_ids": []}
+
+    # Missing/deleted target is reported separately in missing_ids
+    deleted_id = str(uuid.uuid4())
+    missing_archive = await client.post(
+        "/api/assets/archive",
+        headers=auth_headers,
+        json={"asset_ids": [deleted_id], "is_archived": True},
+    )
+    assert missing_archive.status_code == 200
+    assert missing_archive.json() == {"updated_count": 0, "missing_ids": [deleted_id]}
+
+    # Partial missing reports missing_ids while updating surviving targets
+    partial_archive = await client.post(
+        "/api/assets/archive",
+        headers=auth_headers,
+        json={"asset_ids": [str(manual_a.id), deleted_id], "is_archived": False},
+    )
+    assert partial_archive.status_code == 200
+    assert partial_archive.json() == {"updated_count": 1, "missing_ids": [deleted_id]}
+    await session.refresh(manual_a)
+    assert manual_a.is_archived is False
 
 
 async def test_asset_write_locks_refresh_stale_identity_map_rows(

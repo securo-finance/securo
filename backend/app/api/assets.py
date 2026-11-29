@@ -624,7 +624,7 @@ async def archive_assets_batch(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        updated_count = await asset_service.set_assets_archived(
+        updated_count, missing_ids = await asset_service.set_assets_archived(
             session,
             ctx.workspace.id,
             data.asset_ids,
@@ -635,7 +635,10 @@ async def archive_assets_batch(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         )
-    return AssetArchiveBatchResponse(updated_count=updated_count)
+    return AssetArchiveBatchResponse(
+        updated_count=updated_count,
+        missing_ids=missing_ids,
+    )
 
 
 @router.get("/{asset_id}", response_model=AssetRead)

@@ -3317,6 +3317,8 @@
       "applied": "toegepast",
       "apply": "Toepassen",
       "applyFailed": "Kan niet solliciteren",
+      "stale": "verouderd",
+      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
       "showRaw": "Gereedschapsdetails",
       "collision": "naam die al wordt gebruikt door {{name}}",
       "kind": {

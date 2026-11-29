@@ -3314,6 +3314,8 @@
       "applied": "applicata",
       "apply": "Applica",
       "applyFailed": "Impossibile applicare",
+      "stale": "obsoleta",
+      "staleTargets": "{{count}} asset di destinazione non esistono più — richiedi una nuova proposta",
       "showRaw": "Dettagli strumento",
       "collision": "nome già usato da {{name}}",
       "kind": {

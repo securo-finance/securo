@@ -3485,6 +3485,8 @@
       "applied": "použité",
       "apply": "Použiť",
       "applyFailed": "Nepodarilo sa použiť",
+      "stale": "zastarané",
+      "staleTargets": "{{count}} cieľových aktív už neexistuje — požiadajte o nový návrh",
       "showRaw": "Detaily nástroja",
       "collision": "názov už používa {{name}}",
       "kind": {

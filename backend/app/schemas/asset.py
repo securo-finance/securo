@@ -376,6 +376,7 @@ class AssetArchiveBatchRequest(BaseModel):
 
 class AssetArchiveBatchResponse(BaseModel):
     updated_count: int
+    missing_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class AssetPurchaseBackfillRequest(BaseModel):

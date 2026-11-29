@@ -3436,6 +3436,8 @@
       "applied": "zastosowano",
       "apply": "Zastosuj",
       "applyFailed": "Nie udało się zastosować",
+      "stale": "nieaktualna",
+      "staleTargets": "{{count}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
       "showRaw": "Szczegóły narzędzia",
       "collision": "nazwa już używana przez {{name}}",
       "kind": {

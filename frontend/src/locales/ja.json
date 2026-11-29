@@ -3315,6 +3315,8 @@
       "applied": "適用済み",
       "apply": "適用",
       "applyFailed": "適用に失敗しました",
+      "stale": "期限切れ",
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
       "showRaw": "ツールの詳細",
       "collision": "その名前はすでに{{name}}が使用しています",
       "kind": {

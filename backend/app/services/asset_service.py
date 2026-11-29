@@ -1537,16 +1537,21 @@ async def set_assets_archived(
     asset_ids: Sequence[uuid.UUID],
     *,
     is_archived: bool,
-) -> int:
-    """Atomically update `is_archived` across matching manual/growth assets."""
-    if not asset_ids:
-        return 0
+) -> tuple[int, list[uuid.UUID]]:
+    """Atomically update `is_archived` across matching manual/growth assets.
+
+    Returns ``(updated_count, missing_ids)`` where ``missing_ids`` preserves
+    deduplicated input order for requested IDs absent from ``workspace_id``.
+    """
+    requested_ids = list(dict.fromkeys(asset_ids))
+    if not requested_ids:
+        return 0, []
     rows = list(
         (
             await session.execute(
                 select(Asset)
                 .where(
-                    Asset.id.in_(list(asset_ids)),
+                    Asset.id.in_(requested_ids),
                     Asset.workspace_id == workspace_id,
                 )
                 .with_for_update()
@@ -1556,8 +1561,10 @@ async def set_assets_archived(
         .scalars()
         .all()
     )
+    found_ids = {a.id for a in rows}
+    missing_ids = [aid for aid in requested_ids if aid not in found_ids]
     if not rows:
-        return 0
+        return 0, missing_ids
 
     tx_counts_result = await session.execute(
         select(AssetTransaction.asset_id, func.count())
@@ -1579,7 +1586,7 @@ async def set_assets_archived(
             updated_count += 1
 
     await session.commit()
-    return updated_count
+    return updated_count, missing_ids
 
 
 async def backfill_asset_purchase_history(

@@ -3344,6 +3344,8 @@
       "applied": "הוחל",
       "apply": "החלה",
       "applyFailed": "ההחלה נכשלה",
+      "stale": "לא עדכנית",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
       "showRaw": "פרטי הכלי",
       "collision": "השם כבר בשימוש על ידי {{name}}",
       "kind": {

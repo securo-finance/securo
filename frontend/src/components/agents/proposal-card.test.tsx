@@ -634,6 +634,71 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     expect(updateAsset).not.toHaveBeenCalled()
   })
 
+  it('posts all matched asset_ids on archive_assets Apply while keeping affected for the summary', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 2, missing_ids: [] })
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-all-matched"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1', 'a2'],
+          affected_count: 1,
+          affected: [{ id: 'a2', name: 'Watch' }],
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Archive 1 asset\(s\): Watch/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(archiveAssetsBatch).toHaveBeenCalledWith(['a1', 'a2'], true),
+    )
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
+  })
+
+  it('marks archive_assets proposal stale when targets are missing, but accepts 0-change no-op when all exist', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 0, missing_ids: ['a1'] })
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-stale"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1'],
+          affected_count: 1,
+          affected: [{ id: 'a1', name: 'Deleted Car' }],
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
+    expect(screen.getByText(/1 target asset\(s\) no longer exist/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
+
+    // Zero-change no-op when every target still exists succeeds and marks Applied
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 0, missing_ids: [] })
+    const second = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-noop"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a2'],
+          affected_count: 1,
+          affected: [{ id: 'a2', name: 'Already Archived' }],
+        }}
+      />,
+    )
+    await second.user.click(second.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(second.getAllByText('applied').length).toBeGreaterThan(0))
+  })
+
   it('applies asset_purchase_backfill atomically via assets.backfill and tracks pending/retry/applied state', async () => {
     let resolveSecond!: (value: { asset: { id: string }; values_created: number }) => void
     backfillAsset

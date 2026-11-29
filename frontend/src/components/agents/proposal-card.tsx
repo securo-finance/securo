@@ -44,17 +44,30 @@ function persistApplied(toolCallId: string, ref?: string) {
   localStorage.setItem(APPLIED_KEY, JSON.stringify(all))
 }
 
+class StaleArchiveProposalError extends Error {
+  readonly missingCount: number
+  readonly updatedCount: number
+
+  constructor(missingIds: string[], updatedCount: number) {
+    super('stale archive proposal')
+    this.missingCount = missingIds.length
+    this.updatedCount = updatedCount
+  }
+}
+
 export function ProposalCard({ toolCallId, data }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
   const qc = useQueryClient()
   const initiallyApplied = loadApplied()[toolCallId]
   const [appliedAt, setAppliedAt] = useState<number | null>(initiallyApplied?.ts ?? null)
+  const [staleMessage, setStaleMessage] = useState<string | null>(null)
   const [showJson, setShowJson] = useState(false)
 
   const apply = useMutation({
     mutationFn: () => applyProposal(data),
     onSuccess: (ref) => {
+      setStaleMessage(null)
       persistApplied(toolCallId, typeof ref === 'string' ? ref : undefined)
       setAppliedAt(Date.now())
       toast.success(t('agents.proposal.applied'))
@@ -77,6 +90,23 @@ export function ProposalCard({ toolCallId, data }: Props) {
       ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
     },
     onError: (err: unknown) => {
+      if (err instanceof StaleArchiveProposalError) {
+        const msg = t('agents.proposal.staleTargets', { count: err.missingCount })
+        setStaleMessage(msg)
+        toast.error(msg)
+        if (err.updatedCount > 0) {
+          ;[
+            'dashboard',
+            'reports',
+            'assets',
+            'asset-groups',
+            'portfolio-trend',
+            'asset-values',
+            'asset-trend',
+          ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
+        }
+        return
+      }
       toast.error(extractApiError(err, t('agents.proposal.applyFailed')))
     },
   })
@@ -96,6 +126,7 @@ export function ProposalCard({ toolCallId, data }: Props) {
   const kind = data.kind
   const summary = renderSummary(kind, data, t, dateLocale)
   const isApplied = appliedAt !== null
+  const isStale = !isApplied && staleMessage !== null
 
   return (
     <div
@@ -103,13 +134,17 @@ export function ProposalCard({ toolCallId, data }: Props) {
         'rounded-md border text-sm overflow-hidden',
         isApplied
           ? 'border-emerald-300/40 bg-emerald-50/30 dark:bg-emerald-950/15'
-          : 'border-amber-300/50 bg-amber-50/40 dark:bg-amber-950/15',
+          : isStale
+            ? 'border-rose-300/50 bg-rose-50/40 dark:bg-rose-950/15'
+            : 'border-amber-300/50 bg-amber-50/40 dark:bg-amber-950/15',
       )}
     >
       <div className="px-3 py-2.5 flex items-start gap-3">
         <div className="shrink-0 mt-0.5">
           {isApplied ? (
             <Check className="h-4 w-4 text-emerald-600" />
+          ) : isStale ? (
+            <AlertCircle className="h-4 w-4 text-rose-600" />
           ) : (
             <Sparkles className="h-4 w-4 text-amber-600" />
           )}
@@ -122,13 +157,22 @@ export function ProposalCard({ toolCallId, data }: Props) {
                 'text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded',
                 isApplied
                   ? 'bg-emerald-200/70 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200'
-                  : 'bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
+                  : isStale
+                    ? 'bg-rose-200/70 text-rose-900 dark:bg-rose-900/40 dark:text-rose-200'
+                    : 'bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
               )}
             >
-              {isApplied ? t('agents.proposal.applied') : t('agents.proposal.label')}
+              {isApplied
+                ? t('agents.proposal.applied')
+                : isStale
+                  ? t('agents.proposal.stale')
+                  : t('agents.proposal.label')}
             </span>
           </div>
           <div className="mt-1 text-muted-foreground text-[13px] leading-snug">{summary}</div>
+          {isStale && (
+            <div className="mt-1 text-xs text-rose-700 dark:text-rose-300">{staleMessage}</div>
+          )}
           <SplitPreview proposed={data.proposed} />
         </div>
         <div className="shrink-0 flex items-center gap-1.5">
@@ -136,6 +180,11 @@ export function ProposalCard({ toolCallId, data }: Props) {
             <span className="text-xs text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
               <Check className="h-3.5 w-3.5" />
               {t('agents.proposal.applied')}
+            </span>
+          ) : isStale ? (
+            <span className="text-xs text-rose-700 dark:text-rose-300 inline-flex items-center gap-1">
+              <AlertCircle className="h-3.5 w-3.5" />
+              {t('agents.proposal.stale')}
             </span>
           ) : (
             <Button size="sm" onClick={() => apply.mutate()} disabled={apply.isPending}>
@@ -787,11 +836,15 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       return id
     }
     case 'archive_assets': {
-      const ids = data.affected?.length
-        ? data.affected.map((a) => a.id)
-        : (data.asset_ids ?? [])
+      const ids = data.asset_ids?.length
+        ? data.asset_ids
+        : (data.affected ?? []).map((a) => a.id)
       const targetArchived = data.is_archived ?? true
       const result = await assets.archiveBatch(ids, targetArchived)
+      const missingIds = result.missing_ids ?? []
+      if (missingIds.length > 0) {
+        throw new StaleArchiveProposalError(missingIds, result.updated_count)
+      }
       return `${result.updated_count} updated`
     }
     case 'asset_purchase_backfill': {

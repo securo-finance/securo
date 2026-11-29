@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.money import bounded_asset_value
+from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
@@ -642,27 +642,28 @@ async def propose_archive_assets(
         .all()
     )
     by_id = {a.id: a for a in rows}
+    matched_rows = [by_id[uid] for uid in parsed_ids if uid in by_id]
     missing_ids = [str(uid) for uid in parsed_ids if uid not in by_id]
-    if not rows:
+    if not matched_rows:
         return {"error": "no matching assets found"}
 
     tx_counts_result = await session.execute(
         select(AssetTransaction.asset_id, func.count())
         .where(
-            AssetTransaction.asset_id.in_([a.id for a in rows]),
+            AssetTransaction.asset_id.in_([a.id for a in matched_rows]),
             AssetTransaction.workspace_id == ws_id,
         )
         .group_by(AssetTransaction.asset_id)
     )
     tx_counts = {aid: int(cnt) for aid, cnt in tx_counts_result.all()}
 
-    for asset in rows:
+    for asset in matched_rows:
         refusal = _manual_asset_refusal(asset, tx_counts.get(asset.id, 0))
         if refusal:
             return {"error": f"{asset.name}: {refusal}"}
 
     target_state = bool(is_archived)
-    to_change = [a for a in rows if bool(a.is_archived) != target_state]
+    to_change = [a for a in matched_rows if bool(a.is_archived) != target_state]
     if not to_change:
         return {"error": "all selected assets already have that archive state"}
 
@@ -676,9 +677,11 @@ async def propose_archive_assets(
         }
         for a in to_change
     ]
+    matched_ids = [str(a.id) for a in matched_rows]
     preview = {
         "kind": "archive_assets",
         "is_archived": target_state,
+        "asset_ids": matched_ids,
         "affected_count": len(affected),
         "affected": affected,
         "missing_ids": missing_ids,
@@ -687,15 +690,25 @@ async def propose_archive_assets(
 
     if _can_apply(ctx, apply):
         try:
-            updated_count = await asset_service.set_assets_archived(
+            updated_count, apply_missing_ids = await asset_service.set_assets_archived(
                 session,
                 ws_id,
-                [a.id for a in rows],
+                [a.id for a in matched_rows],
                 is_archived=target_state,
             )
         except ValueError as exc:
             await session.rollback()
             return {**preview, "error": str(exc)}
+        if apply_missing_ids:
+            all_missing = list(
+                dict.fromkeys([*missing_ids, *(str(uid) for uid in apply_missing_ids)])
+            )
+            return {
+                **preview,
+                "missing_ids": all_missing,
+                "updated_count": updated_count,
+                "error": "one or more target assets no longer exist",
+            }
         return {**preview, "applied": True, "updated_count": updated_count}
 
     return preview
@@ -792,6 +805,9 @@ async def propose_asset_purchase_backfill(
         try:
             dec_purchase_price = _finite_decimal(
                 purchase_price, "purchase_price", allow_zero=True
+            )
+            dec_purchase_price = bounded_money(
+                dec_purchase_price, "purchase_price", allow_zero=True
             )
         except (ValueError, ArithmeticError) as exc:
             return {"error": str(exc)}

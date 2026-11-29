@@ -3315,6 +3315,8 @@
       "applied": "已应用",
       "apply": "应用",
       "applyFailed": "应用失败",
+      "stale": "已过期",
+      "staleTargets": "{{count}} 项目标资产已不存在 — 请请求新的提议",
       "showRaw": "工具详情",
       "collision": "名称已被 {{name}} 占用",
       "kind": {

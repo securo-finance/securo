@@ -3314,6 +3314,8 @@
       "applied": "aplicada",
       "apply": "Aplicar",
       "applyFailed": "No se pudo aplicar",
+      "stale": "desactualizada",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
       "showRaw": "Detalles de la herramienta",
       "collision": "el nombre ya está en uso por {{name}}",
       "kind": {

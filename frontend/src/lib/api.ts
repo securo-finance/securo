@@ -1733,7 +1733,7 @@ export const assets = {
   archiveBatch: async (
     assetIds: string[],
     isArchived = true,
-  ): Promise<{ updated_count: number }> => {
+  ): Promise<{ updated_count: number; missing_ids?: string[] }> => {
     const { data } = await api.post('/assets/archive', {
       asset_ids: assetIds,
       is_archived: isArchived,

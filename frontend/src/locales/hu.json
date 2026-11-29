@@ -3315,6 +3315,8 @@
       "applied": "alkalmazva",
       "apply": "Alkalmazás",
       "applyFailed": "Nem sikerült alkalmazni",
+      "stale": "elavult",
+      "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
       "showRaw": "Eszköz részletei",
       "collision": "a nevet már használja: {{name}}",
       "kind": {

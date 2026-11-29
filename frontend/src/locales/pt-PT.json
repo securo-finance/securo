@@ -3313,6 +3313,8 @@
       "applied": "aplicada",
       "apply": "Aplicar",
       "applyFailed": "Falha ao aplicar",
+      "stale": "desatualizada",
+      "staleTargets": "{{count}} ativo(s) de destino já não existem — peça uma nova proposta",
       "showRaw": "Detalhes da ferramenta",
       "collision": "nome já usado por {{name}}",
       "kind": {
