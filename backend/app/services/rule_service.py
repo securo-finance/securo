@@ -1,17 +1,19 @@
 # backend/app/services/rule_service.py
 import uuid
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.models.rule import Rule
 from app.models.category import Category
+from app.models.category_group import CategoryGroup
 from app.models.payee import Payee
+from app.models.rule import Rule
 from app.models.transaction import Transaction, provider_category_text
+from app.models.transaction_category_line import TransactionCategoryLine
 
 from app.schemas.rule import (
     RuleCreate,
@@ -31,6 +33,7 @@ from app.services.category_defaults import (
 from app.services.category_service import get_assignable_category_ids
 from app.services.rule_engine import (
     apply_rule_actions,
+    canonical_uuid_str,
     compile_rule_regex,
     evaluate_conditions,
 )
@@ -42,9 +45,11 @@ class DuplicateRuleError(Exception):
 
 
 _ALLOWED_CONDITION_FIELDS = {
-    "description", "payee", "notes", "amount", "type", "account_id", "payee_id", "date",
-    "status", "provider_category",
+    "description", "payee", "notes", "amount", "type", "account_id", "payee_id",
+    "category_id", "category_group_id", "date", "status", "provider_category",
 }
+_CATEGORY_CONDITION_FIELDS = {"category_id", "category_group_id"}
+_CATEGORY_CONDITION_OPS = {"equals", "not_equals"}
 # Status is a closed set, so only equality makes sense and the value must be one
 # of the statuses a transaction can carry.
 _STATUS_CONDITION_OPS = {"equals", "not_equals"}
@@ -118,6 +123,44 @@ async def validate_rule_definition(
                 "provider_category accepts only contains, not_contains, equals, "
                 "not_equals, starts_with, ends_with and regex"
             )
+        if field == "category_id":
+            if op not in _CATEGORY_CONDITION_OPS:
+                raise ValueError(
+                    f"Invalid condition: unsupported op {op!r} for field 'category_id'; "
+                    "category_id supports only 'equals' and 'not_equals'"
+                )
+            value = _rule_item_value(condition, "value")
+            canonical = canonical_uuid_str(value)
+            if canonical is None:
+                raise ValueError("Category not found")
+            category_id = uuid.UUID(canonical)
+            exists_result = await session.execute(
+                select(Category.id).where(
+                    Category.id == category_id,
+                    Category.workspace_id == workspace_id,
+                )
+            )
+            if exists_result.scalar_one_or_none() is None:
+                raise ValueError("Category not found")
+        elif field == "category_group_id":
+            if op not in _CATEGORY_CONDITION_OPS:
+                raise ValueError(
+                    f"Invalid condition: unsupported op {op!r} for field 'category_group_id'; "
+                    "category_group_id supports only 'equals' and 'not_equals'"
+                )
+            value = _rule_item_value(condition, "value")
+            canonical = canonical_uuid_str(value)
+            if canonical is None:
+                raise ValueError("Category group not found")
+            group_id = uuid.UUID(canonical)
+            exists_result = await session.execute(
+                select(CategoryGroup.id).where(
+                    CategoryGroup.id == group_id,
+                    CategoryGroup.workspace_id == workspace_id,
+                )
+            )
+            if exists_result.scalar_one_or_none() is None:
+                raise ValueError("Category group not found")
         if op == "regex":
             compile_rule_regex(str(_rule_item_value(condition, "value") or ""))
 
@@ -461,18 +504,111 @@ async def list_provider_categories(
     )
 
 
+def _normalize_category_condition_uuids(conditions: list[dict]) -> list[dict]:
+    """Canonicalize UUID strings on category/group conditions for consistent storage and lookup."""
+    normalized: list[dict] = []
+    for node in conditions or []:
+        nested = node.get("conditions") if isinstance(node, dict) else None
+        if isinstance(nested, list):
+            normalized.append({
+                **node,
+                "conditions": _normalize_category_condition_uuids(nested),
+            })
+            continue
+        if isinstance(node, dict) and node.get("field") in _CATEGORY_CONDITION_FIELDS:
+            canonical = canonical_uuid_str(node.get("value"))
+            if canonical is not None:
+                normalized.append({**node, "value": canonical})
+                continue
+        normalized.append(node)
+    return normalized
+
+
+def _export_conditions(
+    conditions: list,
+    category_names: dict[str, str],
+    group_names: dict[str, str],
+) -> list[dict]:
+    """Rewrite category/group condition UUIDs to names for portable export."""
+    exported: list[dict] = []
+    for node in conditions or []:
+        nested = node.get("conditions") if isinstance(node, dict) else None
+        if isinstance(nested, list):
+            exported.append({
+                **node,
+                "conditions": _export_conditions(nested, category_names, group_names),
+            })
+            continue
+        if isinstance(node, dict):
+            field_name = node.get("field")
+            canonical_val = canonical_uuid_str(node.get("value")) or str(node.get("value"))
+            if field_name == "category_id" and canonical_val in category_names:
+                exported.append({**node, "value": category_names[canonical_val]})
+                continue
+            if field_name == "category_group_id" and canonical_val in group_names:
+                exported.append({**node, "value": group_names[canonical_val]})
+                continue
+        exported.append(node)
+    return exported
+
+
+def _import_conditions(
+    conditions: list[dict],
+    categories_by_name: dict[str, str],
+    category_ids: set[str],
+    groups_by_name: dict[str, str],
+    group_ids: set[str],
+) -> tuple[list[dict], bool]:
+    """Resolve exported category/group names (or workspace UUIDs) back to IDs."""
+    resolved: list[dict] = []
+    for node in conditions or []:
+        nested = node.get("conditions") if isinstance(node, dict) else None
+        if isinstance(nested, list):
+            nested_resolved, missing = _import_conditions(
+                nested, categories_by_name, category_ids, groups_by_name, group_ids
+            )
+            if missing:
+                return [], True
+            resolved.append({**node, "conditions": nested_resolved})
+            continue
+        item = dict(node)
+        field_name = item.get("field")
+        raw_val = str(item.get("value"))
+        canonical_val = canonical_uuid_str(raw_val)
+        if field_name == "category_id":
+            cat_id = categories_by_name.get(raw_val) or (
+                canonical_val if canonical_val and canonical_val in category_ids else None
+            )
+            if not cat_id:
+                return [], True
+            item["value"] = cat_id
+        elif field_name == "category_group_id":
+            grp_id = groups_by_name.get(raw_val) or (
+                canonical_val if canonical_val and canonical_val in group_ids else None
+            )
+            if not grp_id:
+                return [], True
+            item["value"] = grp_id
+        resolved.append(item)
+    return resolved, False
+
+
 async def export_rules(session: AsyncSession, workspace_id: uuid.UUID) -> RuleExportPayload:
     """Return a portable JSON export of rules for a workspace.
 
-    Category actions are serialized by category name rather than UUID so the
-    file can be imported into another instance/workspace that has equivalent
-    category names but different database IDs.
+    Category actions and category/category-group conditions are serialized by
+    name rather than UUID so the file can be imported into another
+    instance/workspace that has equivalent names but different database IDs.
     """
     rules = await get_rules(session, workspace_id)
     category_result = await session.execute(
         select(Category).where(Category.workspace_id == workspace_id)
     )
     category_names = {str(cat.id): cat.name for cat in category_result.scalars().all()}
+    group_result = await session.execute(
+        select(CategoryGroup).where(CategoryGroup.workspace_id == workspace_id)
+    )
+    group_names = {str(grp.id): grp.name for grp in group_result.scalars().all()}
 
     exported_rules = []
     for rule in rules:
@@ -488,7 +624,7 @@ async def export_rules(session: AsyncSession, workspace_id: uuid.UUID) -> RuleEx
         exported_rules.append({
             "name": rule.name,
             "conditions_op": rule.conditions_op,
-            "conditions": rule.conditions or [],
+            "conditions": _export_conditions(rule.conditions or [], category_names, group_names),
             "actions": actions,
             "priority": rule.priority,
             "is_active": rule.is_active,
@@ -506,8 +642,8 @@ async def import_rules(
     """Import a portable rules payload into a workspace.
 
     Existing rules are only replaced when the caller explicitly passes
-    `overwrite=True`. Rules whose `set_category` target cannot be matched by
-    category name are skipped.
+    `overwrite=True`. Rules whose category or category-group references cannot
+    be matched are skipped.
     """
     existing = await get_rules(session, workspace_id)
     if existing and not overwrite:
@@ -516,7 +652,16 @@ async def import_rules(
     category_result = await session.execute(
         select(Category).where(Category.workspace_id == workspace_id)
     )
-    categories_by_name = {cat.name: str(cat.id) for cat in category_result.scalars().all()}
+    workspace_categories = list(category_result.scalars().all())
+    categories_by_name = {cat.name: str(cat.id) for cat in workspace_categories}
+    category_ids = {str(cat.id) for cat in workspace_categories}
+
+    group_result = await session.execute(
+        select(CategoryGroup).where(CategoryGroup.workspace_id == workspace_id)
+    )
+    workspace_groups = list(group_result.scalars().all())
+    groups_by_name = {grp.name: str(grp.id) for grp in workspace_groups}
+    group_ids = {str(grp.id) for grp in workspace_groups}
 
     imported = 0
     skipped = 0
@@ -528,6 +673,16 @@ async def import_rules(
             skipped += 1
             continue
         seen_names.add(incoming.name)
+        resolved_conditions, missing_condition_ref = _import_conditions(
+            [condition.model_dump() for condition in incoming.conditions],
+            categories_by_name,
+            category_ids,
+            groups_by_name,
+            group_ids,
+        )
+        if missing_condition_ref:
+            skipped += 1
+            continue
         resolved_actions = []
         missing_required_reference = False
         for action in incoming.actions:
@@ -546,7 +701,7 @@ async def import_rules(
             await validate_rule_definition(
                 session,
                 workspace_id,
-                [condition.model_dump() for condition in incoming.conditions],
+                resolved_conditions,
                 resolved_actions,
             )
         except ValueError:
@@ -557,7 +712,7 @@ async def import_rules(
             workspace_id=workspace_id,
             name=incoming.name,
             conditions_op=incoming.conditions_op,
-            conditions=[condition.model_dump() for condition in incoming.conditions],
+            conditions=resolved_conditions,
             actions=resolved_actions,
             priority=incoming.priority,
             is_active=incoming.is_active,
@@ -600,7 +755,7 @@ async def create_rule(
         workspace_id=workspace_id,
         name=data.name,
         conditions_op=data.conditions_op,
-        conditions=[c.model_dump() for c in data.conditions],
+        conditions=_normalize_category_condition_uuids([c.model_dump() for c in data.conditions]),
         actions=[a.model_dump() for a in data.actions],
         priority=data.priority,
         is_active=data.is_active,
@@ -629,7 +784,9 @@ async def update_rule(
             raise DuplicateRuleError(f"A rule named '{update_data['name']}' already exists")
 
     if data.conditions is not None:
-        update_data["conditions"] = [c.model_dump() for c in data.conditions]
+        update_data["conditions"] = _normalize_category_condition_uuids(
+            [c.model_dump() for c in data.conditions]
+        )
     if data.actions is not None:
         update_data["actions"] = [a.model_dump() for a in data.actions]
 
@@ -698,6 +855,7 @@ _PREVIEW_COLUMNS = (
 def _rule_preview(transaction: Transaction, *, include_raw_data: bool = True) -> Transaction:
     """Build a detached transaction-shaped object for side-effect-free rule evaluation."""
     return Transaction(
+        id=transaction.id,
         user_id=transaction.user_id,
         workspace_id=transaction.workspace_id,
         account_id=transaction.account_id,
@@ -715,6 +873,7 @@ def _rule_preview(transaction: Transaction, *, include_raw_data: bool = True) ->
         payee_id=transaction.payee_id,
         notes=transaction.notes,
         is_ignored=transaction.is_ignored,
+        has_category_lines=bool(transaction.has_category_lines),
         transfer_pair_id=transaction.transfer_pair_id,
         raw_data=transaction.raw_data if include_raw_data else None,
     )
@@ -905,6 +1064,63 @@ async def get_transfer_unsafe_category_ids(
     return set(result.scalars().all())
 
 
+def _conditions_use_fields(conditions: list, fields: set[str]) -> bool:
+    return any(
+        _rule_item_value(leaf, "field") in fields
+        for leaf in _flatten_conditions(conditions or [])
+    )
+
+
+def _rules_use_condition_fields(rules: Iterable[Rule], fields: set[str]) -> bool:
+    return any(_conditions_use_fields(rule.conditions or [], fields) for rule in rules)
+
+
+async def _get_category_group_map(
+    session: AsyncSession,
+    workspace_id: uuid.UUID | None,
+    *,
+    needed: bool,
+) -> dict[uuid.UUID, uuid.UUID | None]:
+    """Preload `category_id -> group_id` once so `category_group_id` conditions
+    never trigger lazy loads in async SQLAlchemy."""
+    if not needed or workspace_id is None:
+        return {}
+    result = await session.execute(
+        select(Category.id, Category.group_id).where(Category.workspace_id == workspace_id)
+    )
+    return {row.id: row.group_id for row in result}
+
+
+async def _get_split_category_ids(
+    session: AsyncSession,
+    workspace_id: uuid.UUID | None,
+    transactions: Iterable[Transaction],
+    *,
+    needed: bool,
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """Preload category-line category UUIDs for split transactions only when a
+    rule actually evaluates a category or category-group condition."""
+    if not needed:
+        return {}
+    split_tx_ids = [
+        tx.id for tx in transactions
+        if getattr(tx, "has_category_lines", False) and getattr(tx, "id", None) is not None
+    ]
+    if not split_tx_ids:
+        return {}
+    stmt = select(
+        TransactionCategoryLine.transaction_id,
+        TransactionCategoryLine.category_id,
+    ).where(TransactionCategoryLine.transaction_id.in_(split_tx_ids))
+    if workspace_id is not None:
+        stmt = stmt.where(TransactionCategoryLine.workspace_id == workspace_id)
+    result = await session.execute(stmt)
+    by_tx: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for tx_id, cat_id in result:
+        by_tx.setdefault(tx_id, []).append(cat_id)
+    return by_tx
+
+
 @dataclass(frozen=True)
 class WorkspaceRules:
     """What every rule pass in one workspace reads, loaded once for a batch.
@@ -919,6 +1135,7 @@ class WorkspaceRules:
     rules: tuple[Rule, ...]
     existing_payee_ids: frozenset[uuid.UUID]
     assignable_category_ids: frozenset[uuid.UUID]
+    category_group_map: Mapping[uuid.UUID, uuid.UUID | None] = field(default_factory=dict)
 
 
 async def load_workspace_rules(
@@ -937,6 +1154,11 @@ async def load_workspace_rules(
         existing_payee_ids=frozenset(await get_existing_rule_payee_ids(session, rules)),
         assignable_category_ids=frozenset(
             await get_assignable_category_ids(session, workspace_id)
+        ),
+        category_group_map=await _get_category_group_map(
+            session,
+            workspace_id,
+            needed=_rules_use_condition_fields(rules, {"category_group_id"}),
         ),
     )
 
@@ -964,6 +1186,7 @@ async def apply_rules_to_transaction(
         rules = workspace_rules.rules
         existing_payees = workspace_rules.existing_payee_ids
         assignable_categories = workspace_rules.assignable_category_ids
+        category_group_map = workspace_rules.category_group_map
     else:
         rule_filter = Rule.user_id == user_id
         if workspace_id is not None:
@@ -982,6 +1205,18 @@ async def apply_rules_to_transaction(
             if workspace_id is not None
             else None
         )
+        category_group_map = await _get_category_group_map(
+            session,
+            workspace_id,
+            needed=_rules_use_condition_fields(rules, {"category_group_id"}),
+        )
+
+    split_cats = await _get_split_category_ids(
+        session,
+        workspace_id,
+        [transaction],
+        needed=_rules_use_condition_fields(rules, _CATEGORY_CONDITION_FIELDS),
+    )
 
     # A row split across categories is categorized: its lines hold the
     # categories and its own category_id stays null.
@@ -994,10 +1229,17 @@ async def apply_rules_to_transaction(
         session, getattr(transaction, "workspace_id", None), [transaction]
     )
 
+    tx_split_categories = split_cats.get(transaction.id) if transaction.id else None
     for rule in rules:
         conditions = rule.conditions or []
         actions = rule.actions or []
-        if evaluate_conditions(rule.conditions_op, conditions, transaction):
+        if evaluate_conditions(
+            rule.conditions_op,
+            conditions,
+            transaction,
+            category_group_map=category_group_map,
+            split_category_ids=tx_split_categories,
+        ):
             category_set = apply_rule_actions(
                 actions,
                 transaction,
@@ -1086,10 +1328,21 @@ async def preview_rule(
     )
     transactions = result.scalars().all()
 
-    category_rows = await session.execute(
-        select(Category.id, Category.name).where(Category.workspace_id == workspace_id)
-    )
+    category_rows = (
+        await session.execute(
+            select(Category.id, Category.name, Category.group_id).where(
+                Category.workspace_id == workspace_id
+            )
+        )
+    ).all()
     category_names = {row.id: row.name for row in category_rows}
+    category_group_map = {row.id: row.group_id for row in category_rows}
+    split_cats = await _get_split_category_ids(
+        session,
+        workspace_id,
+        transactions,
+        needed=_conditions_use_fields(conditions or [], _CATEGORY_CONDITION_FIELDS),
+    )
 
     action_dicts = [
         action if isinstance(action, dict) else action.model_dump() for action in actions or []
@@ -1107,13 +1360,26 @@ async def preview_rule(
     sample: list[RulePreviewItem] = []
 
     for tx in transactions:
-        matches = evaluate_conditions(conditions_op, conditions or [], tx)
+        tx_split_categories = split_cats.get(tx.id)
+        matches = evaluate_conditions(
+            conditions_op,
+            conditions or [],
+            tx,
+            category_group_map=category_group_map,
+            split_category_ids=tx_split_categories,
+        )
         # A rule that renamed this row before should still recognise it, so a
         # miss is retried against the original text — same as apply_single_rule.
         if not matches and tx.original_description is not None:
             original_target = _rule_preview(tx, include_raw_data=needs_raw_data)
             original_target.description = tx.original_description
-            matches = evaluate_conditions(conditions_op, conditions or [], original_target)
+            matches = evaluate_conditions(
+                conditions_op,
+                conditions or [],
+                original_target,
+                category_group_map=category_group_map,
+                split_category_ids=tx_split_categories,
+            )
         if not matches:
             continue
         matched += 1
@@ -1197,17 +1463,39 @@ async def apply_single_rule(
 
     assignable_categories = await get_assignable_category_ids(session, workspace_id)
     existing_payees = await get_existing_rule_payee_ids(session, [rule])
+    category_group_map = await _get_category_group_map(
+        session,
+        workspace_id,
+        needed=_conditions_use_fields(conditions, {"category_group_id"}),
+    )
+    split_cats = await _get_split_category_ids(
+        session,
+        workspace_id,
+        transactions,
+        needed=_conditions_use_fields(conditions, _CATEGORY_CONDITION_FIELDS),
+    )
     transfer_unsafe_categories = await get_transfer_unsafe_category_ids(
         session, workspace_id, transactions
     )
     count = 0
     for tx in transactions:
-        matches = evaluate_conditions(rule.conditions_op, conditions, tx)
+        tx_split_categories = split_cats.get(tx.id)
+        matches = evaluate_conditions(
+            rule.conditions_op,
+            conditions,
+            tx,
+            category_group_map=category_group_map,
+            split_category_ids=tx_split_categories,
+        )
         if not matches and tx.original_description is not None:
             original_target = _rule_preview(tx)
             original_target.description = tx.original_description
             matches = evaluate_conditions(
-                rule.conditions_op, conditions, original_target
+                rule.conditions_op,
+                conditions,
+                original_target,
+                category_group_map=category_group_map,
+                split_category_ids=tx_split_categories,
             )
         if not matches:
             continue
@@ -1267,6 +1555,17 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
 
     assignable_categories = await get_assignable_category_ids(session, workspace_id)
     existing_payees = await get_existing_rule_payee_ids(session, rules)
+    category_group_map = await _get_category_group_map(
+        session,
+        workspace_id,
+        needed=_rules_use_condition_fields(rules, {"category_group_id"}),
+    )
+    split_cats = await _get_split_category_ids(
+        session,
+        workspace_id,
+        transactions,
+        needed=_rules_use_condition_fields(rules, _CATEGORY_CONDITION_FIELDS),
+    )
     transfer_unsafe_categories = await get_transfer_unsafe_category_ids(
         session, workspace_id, transactions
     )
@@ -1289,12 +1588,26 @@ async def apply_all_rules(session: AsyncSession, workspace_id: uuid.UUID) -> int
         matched = False
         # A split row keeps its lines through a re-apply.
         category_set = tx.has_category_lines
+        tx_split_categories = split_cats.get(tx.id)
         for rule in rules:
             conditions = rule.conditions or []
             actions = rule.actions or []
-            if evaluate_conditions(rule.conditions_op, conditions, tx):
+            if evaluate_conditions(
+                rule.conditions_op,
+                conditions,
+                tx,
+                category_group_map=category_group_map,
+                split_category_ids=tx_split_categories,
+            ):
                 if not matched:
-                    if not tx.has_category_lines:
+                    # Only clear an existing category when the matching rule
+                    # intends to re-categorize; otherwise a rule matching on
+                    # `category_id`/`category_group_id` to append notes or set a
+                    # payee would wipe the very category that triggered it.
+                    if not tx.has_category_lines and any(
+                        _rule_item_value(action, "op") == "set_category"
+                        for action in actions
+                    ):
                         tx.category_id = None
                     tx.notes = None
                     matched = True

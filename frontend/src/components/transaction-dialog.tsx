@@ -2414,6 +2414,7 @@ function TransactionForm({
           categories={categories}
           categoryGroups={categoryGroups}
           currentCategories={displayCategories}
+          currentCategoryGroups={displayCategoryGroups}
           accounts={sortedAccounts}
           payees={payeesList ?? []}
           onSave={(data) => updateRuleMutation.mutate(data)}

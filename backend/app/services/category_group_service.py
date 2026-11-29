@@ -7,12 +7,39 @@ from sqlalchemy.orm import selectinload
 
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
+from app.models.rule import Rule
 from app.schemas.category_group import CategoryGroupCreate, CategoryGroupUpdate
 from app.services.category_defaults import DEFAULT_GROUPS, localized_name
+from app.services.rule_engine import conditions_reference_id
 
 
 class CategoryGroupVisibilityError(ValueError):
     """Raised when visibility is changed for a user-created category group."""
+
+
+class CategoryGroupInUseError(ValueError):
+    """Raised when deleting a category group that is still referenced by rules."""
+
+
+async def get_rules_referencing_category_group(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    group_id: uuid.UUID,
+    *,
+    include_inactive: bool = True,
+) -> list[Rule]:
+    """Rules whose top-level or nested `category_group_id` conditions reference this group."""
+    filters = [Rule.workspace_id == workspace_id]
+    if not include_inactive:
+        filters.append(Rule.is_active.is_(True))
+    result = await session.execute(
+        select(Rule).where(*filters).order_by(Rule.priority, Rule.id)
+    )
+    return [
+        rule
+        for rule in result.scalars().all()
+        if conditions_reference_id(rule.conditions, "category_group_id", group_id)
+    ]
 
 
 def _resolve_group_name(key: str, lang: str) -> str:
@@ -114,6 +141,15 @@ async def delete_group(session: AsyncSession, group_id: uuid.UUID, workspace_id:
     group = await get_group(session, group_id, workspace_id)
     if not group:
         return False
+
+    referencing_rules = await get_rules_referencing_category_group(
+        session, workspace_id, group_id, include_inactive=True
+    )
+    if referencing_rules:
+        raise CategoryGroupInUseError(
+            "Category group is still referenced by rules and cannot be deleted. "
+            "Update or remove those rules first."
+        )
 
     # Unlink children before deleting
     await session.execute(
