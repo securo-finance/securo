@@ -571,6 +571,9 @@ function TransactionForm({
   const showPayees = hasModule('payees')
   // Same for rules: with the module off the rule actions are not offered.
   const onCreateRule = hasModule('rules') ? onCreateRuleProp : undefined
+  // And for recurring: with the module off its routes answer 404, so the
+  // form neither offers "Make recurring" nor sends a recurring entry.
+  const recurringOn = hasModule('recurring')
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
     queryFn: currenciesApi.list,
@@ -1330,7 +1333,7 @@ function TransactionForm({
               ...paybackPayload,
               ...categoryLinesPayload,
             } as TransactionEditPayload
-        const recurringData = isCreating && isRecurring
+        const recurringData = isCreating && isRecurring && recurringOn
           ? { frequency, end_date: endDate || undefined }
           : undefined
         const installmentData = isCreating && isInstallment && !isSynced && parsedAmount != null
@@ -2073,19 +2076,21 @@ function TransactionForm({
       {isCreating && !isSynced && (
         <div className="space-y-3 border rounded-md p-3">
           <div className="flex items-center gap-6">
-            <label htmlFor={`${id}-recurring`} className="flex items-center gap-2 cursor-pointer">
-              <input
-                id={`${id}-recurring`}
-                type="checkbox"
-                checked={isRecurring}
-                onChange={(e) => {
-                  setIsRecurring(e.target.checked)
-                  if (e.target.checked) setIsInstallment(false)
-                }}
-                className="rounded border-gray-300"
-              />
-              <span className="text-sm font-medium">{t('transactions.makeRecurring')}</span>
-            </label>
+            {recurringOn && (
+              <label htmlFor={`${id}-recurring`} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  id={`${id}-recurring`}
+                  type="checkbox"
+                  checked={isRecurring}
+                  onChange={(e) => {
+                    setIsRecurring(e.target.checked)
+                    if (e.target.checked) setIsInstallment(false)
+                  }}
+                  className="rounded border-gray-300"
+                />
+                <span className="text-sm font-medium">{t('transactions.makeRecurring')}</span>
+              </label>
+            )}
             <label htmlFor={`${id}-installment`} className="flex items-center gap-2 cursor-pointer">
               <input
                 id={`${id}-installment`}
@@ -2100,7 +2105,7 @@ function TransactionForm({
               <span className="text-sm font-medium">{t('transactions.makeInstallment')}</span>
             </label>
           </div>
-          {isRecurring && (
+          {isRecurring && recurringOn && (
             <div className="grid grid-cols-2 gap-4 pt-1">
               <div className="space-y-2">
                 <Label htmlFor={`${id}-frequency`}>{t('recurring.frequency')}</Label>
