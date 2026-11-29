@@ -90,7 +90,7 @@ export function StatementControls({ month, onMonthChange, settings, onSettingsCh
             <button
               type="button"
               aria-label={t('reports.statementSettings')}
-              className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground transition-colors"
+              className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
             >
               <SlidersHorizontal size={16} />
             </button>
@@ -240,15 +240,15 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
       const change = settings.showChange ? statementChange(value, values[i + 1], section) : null
       const isZero = Math.abs(value) < 0.005
       return (
-        <td key={ym} className="px-3 py-2.5 text-end whitespace-nowrap">
-          <div className="flex items-center justify-end gap-2.5">
+        <td key={ym} className="px-2 py-2.5 text-end whitespace-nowrap sm:px-3">
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2.5">
             {opts.row && !isZero && (
               <Hint label={t('reports.statementViewTransactions')}>
                 <button
                   type="button"
                   onClick={() => openDrillDown(opts.row!, ym)}
                   aria-label={t('reports.statementViewTransactions')}
-                  className="text-muted-foreground hover:text-foreground transition-colors"
+                  className="grid size-9 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground sm:size-auto"
                 >
                   <TextSearch size={15} />
                 </button>
@@ -278,28 +278,29 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
         <tr className="border-t border-border hover:bg-muted/30 transition-colors">
           <th
             scope="row"
-            className="sticky start-0 z-[1] bg-card px-3 sm:px-4 py-2 text-start font-normal max-w-[10.5rem] sm:max-w-xs"
+            className="sticky start-0 z-[1] max-w-[10.5rem] bg-card px-2 py-2 text-start font-normal sm:max-w-xs sm:px-4"
           >
-            <div className={cn('flex items-center gap-2.5 min-w-0', depth > 0 && 'ps-9')}>
+            <div className={cn('flex min-w-0 items-center gap-1.5 sm:gap-2.5', depth > 0 && 'ps-3 sm:ps-9')}>
               {isGroup ? (
                 <button
                   type="button"
                   onClick={() => toggleGroup(`${section}:${row.key}`)}
                   aria-expanded={isOpen}
                   aria-label={t('reports.statementToggleGroup', { name: label })}
-                  className="-ms-1 text-muted-foreground hover:text-foreground transition-colors"
+                  className="-ms-1 grid size-9 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground sm:size-auto"
                 >
                   <ChevronRight size={16} className={cn('transition-transform', isOpen && 'rotate-90 rtl:-rotate-90')} />
                 </button>
               ) : (
-                depth === 0 && <span className="w-[11px] shrink-0" aria-hidden="true" />
+                depth === 0 && <span className="hidden w-[11px] shrink-0 sm:inline" aria-hidden="true" />
               )}
               <CategoryIcon
                 icon={row.kind === 'uncategorized' ? 'circle-help' : row.icon}
                 color={row.kind === 'uncategorized' ? '#9CA3AF' : row.color}
                 size={depth > 0 ? 'sm' : 'md'}
+                className="max-sm:size-5 max-sm:[&>svg]:size-3"
               />
-              <span className="truncate text-foreground" title={label}>{label}</span>
+              <span className="min-w-0 text-foreground [overflow-wrap:anywhere] sm:truncate" title={label}>{label}</span>
             </div>
           </th>
           {renderValues(row.values, section, { row })}
@@ -317,7 +318,7 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
     return (
       <tbody>
         <tr className="bg-muted">
-          <th scope="col" className="sticky start-0 z-[1] bg-muted px-3 sm:px-4 py-2 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <th scope="col" className="sticky start-0 z-[1] bg-muted px-3 py-2 text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground max-sm:min-w-[8.5rem] sm:px-4">
             {title}
           </th>
           {columnIndexes.map((i) => (

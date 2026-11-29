@@ -3,6 +3,8 @@ import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/rem
 import { useTranslation } from 'react-i18next'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { formatDateRange } from '@/lib/date-range-format'
 import { useQuery } from '@tanstack/react-query'
 import {
   AreaChart,
@@ -250,7 +252,10 @@ function storedReportsRange(tab: ReportTab): ReportsRange | null {
   return { ...stored, interval, ...(isCustom ? {} : { from: '', to: '' }) }
 }
 
+const MOBILE_REPORT_SELECT = 'h-11 min-w-0 flex-1 rounded-lg border border-border bg-card ps-4 pe-3 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
 export default function ReportsPage() {
+  const compact = useMediaQuery('(width < 40rem)')
   const timeZone = useEffectiveTimezone()
   // Read through the context object so the page still renders outside a
   // WorkspaceProvider. Mirrors the backend's financial year start (April for
@@ -328,7 +333,7 @@ export default function ReportsPage() {
   const [cashFlowBaseline, setCashFlowBaseline] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [statementMonth, setStatementMonth] = useState(currentMonth)
-  const [statementSettings, setStatementSettings] = useState(loadStatementSettings)
+  const [statementSettings, setStatementSettings] = useState(() => loadStatementSettings(compact ? 1 : undefined))
   const updateStatementSettings = (next: StatementSettings) => {
     setStatementSettings(next)
     saveStatementSettings(next)
@@ -832,248 +837,318 @@ export default function ReportsPage() {
     return result
   })()
 
-  return (
-    <div>
-      <PageHeader
-        section={t('reports.section')}
-        title={currentTab.label ?? t(currentTab.labelKey)}
-        action={isStatement ? (
-          <StatementControls
-            month={statementMonth}
-            onMonthChange={setStatementMonth}
-            settings={statementSettings}
-            onSettingsChange={updateStatementSettings}
+  const selectPreset = (key: string) => {
+    setRangeKey(key)
+    setPeriodOffset(0)
+    setSelectedDate(null)
+  }
+
+  const displayedWindow = compact && !isCashFlow
+    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffset, { from: customFrom, to: customTo })
+    : null
+  const datePicker = (variant: 'segment' | 'icon') => (
+    <DateRangePicker
+      variant={variant}
+      active={isCustomRange}
+      from={customFrom}
+      to={customTo}
+      defaultFrom={customDefaults.from}
+      defaultTo={customDefaults.to}
+      disallowFuture
+      maxRangeYears={CUSTOM_RANGE_MAX_YEARS}
+      onChange={(from, to) => {
+        setCustomFrom(from)
+        setCustomTo(to)
+        selectPreset(from && to ? CUSTOM_RANGE_KEY : currentTab.fallbackRangeKey)
+      }}
+      label={t('reports.customRange')}
+      placeholder={t('reports.pickCustomRange')}
+      className={variant === 'icon' ? 'size-11' : undefined}
+    />
+  )
+  const periodNavigation = !isCashFlow && (
+    <div
+      className={compact ? 'flex items-center justify-between rounded-lg border border-border bg-card' : 'flex max-w-full items-center rounded-lg border border-border bg-card'}
+      data-testid="reports-period-nav"
+    >
+      <Hint label={t('reports.periodPrev')}>
+        <button
+          type="button"
+          aria-label={t('reports.periodPrev')}
+          onClick={() => { setPeriodOffset((o) => o - 1); setSelectedDate(null) }}
+          className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-s-lg px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground sm:min-h-0 sm:min-w-0"
+        >
+          <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+        </button>
+      </Hint>
+      <span className="min-w-0 break-words px-2 text-center text-xs font-semibold tabular-nums sm:min-w-24" data-testid="reports-period-label">
+        {compact && displayedWindow
+          ? formatDateRange(displayedWindow.from, displayedWindow.to, i18n.resolvedLanguage ?? i18n.language)
+          : periodLabel}
+      </span>
+      <Hint label={t('reports.periodNext')}>
+        <button
+          type="button"
+          aria-label={t('reports.periodNext')}
+          disabled={periodOffset === 0}
+          onClick={() => { setPeriodOffset((o) => o + 1); setSelectedDate(null) }}
+          className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-e-lg px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent sm:min-h-0 sm:min-w-0"
+        >
+          <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
+        </button>
+      </Hint>
+    </div>
+  )
+  const cashFlowEstimate = isCashFlow && (
+    <div
+      className={`flex items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors sm:py-1.5 ${
+        cashFlowBaseline
+          ? 'border-primary/40 bg-primary/10 text-primary'
+          : 'border-border bg-card text-muted-foreground'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setCashFlowBaseline((v) => !v)}
+        className="group flex min-h-11 items-center gap-2 transition-colors hover:text-foreground sm:min-h-0"
+        aria-pressed={cashFlowBaseline}
+      >
+        <span
+          className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors ${
+            // Keep the off track visible against the card and the white knob in both themes.
+            cashFlowBaseline
+              ? 'bg-primary group-hover:bg-primary/85'
+              : 'bg-muted-foreground group-hover:bg-foreground/70 dark:group-hover:bg-foreground/45'
+          }`}
+        >
+          <span
+            className={`inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow-sm transition-transform ${
+              cashFlowBaseline ? 'translate-x-3 rtl:-translate-x-3' : 'translate-x-0.5 rtl:-translate-x-0.5'
+            }`}
           />
-        ) : (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {isCashFlow && (
-              <div
-                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  cashFlowBaseline
-                    ? 'border-primary/40 bg-primary/10 text-primary'
-                    : 'border-border bg-card text-muted-foreground'
-                }`}
-              >
+        </span>
+        {t('reports.includeEstimate')}
+      </button>
+      <Hint label={t('reports.includeEstimateHelp')}>
+        <button
+          type="button"
+          aria-label={t('reports.includeEstimateHelp')}
+          className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+        >
+          <HelpCircle className="h-3.5 w-3.5" />
+        </button>
+      </Hint>
+    </div>
+  )
+  const rangeHints = isCashFlow ? FORWARD_RANGE_HINTS : RANGE_HINTS
+  const reportFilters = isStatement ? (
+    <StatementControls
+      month={statementMonth}
+      onMonthChange={setStatementMonth}
+      settings={statementSettings}
+      onSettingsChange={updateStatementSettings}
+    />
+  ) : compact ? (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <select
+          aria-label={t('assets.colDates')}
+          className={MOBILE_REPORT_SELECT}
+          value={activeYear === undefined ? rangeKey : `year:${activeYear}`}
+          onChange={(event) => {
+            const key = event.target.value
+            if (key.startsWith('year:')) handleYearPick(Number(key.slice(5)))
+            else selectPreset(key)
+          }}
+        >
+          {rangeOptions.map(({ key }) => (
+            <option key={key} value={key}>{t(`reports.${rangeHints[key] ?? RANGE_LABELS[key]}`)}</option>
+          ))}
+          {isCustomRange && activeYear === undefined && (
+            <option value={CUSTOM_RANGE_KEY}>{t('reports.customRange')}</option>
+          )}
+          {supportsCustomRange && yearOptions.length > 1 && (
+            <optgroup label={t('reports.year')}>
+              {yearOptions.map((year) => <option key={year} value={`year:${year}`}>{year}</option>)}
+            </optgroup>
+          )}
+        </select>
+        {supportsCustomRange && datePicker('icon')}
+        {!isMoneyMap && !isPluginReport && (
+          <select
+            aria-label={t('recurring.frequency')}
+            className={MOBILE_REPORT_SELECT}
+            value={interval}
+            onChange={(event) => { setInterval(event.target.value); setSelectedDate(null) }}
+          >
+            {intervalOptions.map((option) => (
+              <option key={option.key} value={option.value}>{t(`assets.${option.key}`)}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      {periodNavigation}
+      {cashFlowEstimate}
+    </div>
+  ) : (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {cashFlowEstimate}
+      <div
+        className="flex min-w-0 max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card"
+        data-testid="reports-range-bar"
+      >
+        {rangeOptions.map(({ key }) => {
+          const hint = rangeHints[key]
+          const button = (
+            <button
+              key={key}
+              onClick={() => selectPreset(key)}
+              aria-pressed={rangeKey === key}
+              className={`min-h-9 shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-0 ${
+                rangeKey === key
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+              }`}
+            >
+              {t(`reports.${RANGE_LABELS[key]}`)}
+            </button>
+          )
+          return hint ? <Hint key={key} label={t(`reports.${hint}`)}>{button}</Hint> : button
+        })}
+        {supportsCustomRange && datePicker('segment')}
+        {supportsCustomRange && yearOptions.length > 1 && (
+          <Popover>
+            <Hint label={t('reports.yearPickerHelp')}>
+              <PopoverTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setCashFlowBaseline((v) => !v)}
-                  className="group flex items-center gap-2 hover:text-foreground transition-colors"
-                  aria-pressed={cashFlowBaseline}
+                  aria-label={activeYear !== undefined ? `${t('reports.year')} ${activeYear}` : t('reports.year')}
+                  className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    activeYear !== undefined
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                  }`}
                 >
-                  <span
-                    className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors ${
-                      // Off, the track is muted-foreground so it holds 3:1 against the
-                      // card and the white knob in both themes (WCAG 1.4.11; bg-muted
-                      // gave 1.1:1). Hover moves it a step, still above 3:1.
-                      cashFlowBaseline
-                        ? 'bg-primary group-hover:bg-primary/85'
-                        : 'bg-muted-foreground group-hover:bg-foreground/70 dark:group-hover:bg-foreground/45'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow-sm transition-transform ${
-                        cashFlowBaseline ? 'translate-x-3 rtl:-translate-x-3' : 'translate-x-0.5 rtl:-translate-x-0.5'
-                      }`}
-                    />
-                  </span>
-                  {t('reports.includeEstimate')}
+                  <CalendarDays className="me-1 inline h-3.5 w-3.5" />
+                  {activeYear !== undefined ? activeYear : t('reports.year')}
                 </button>
-                {/* Only the "?" opens the explanation, and only it lights up. */}
-                <Hint label={t('reports.includeEstimateHelp')}>
+              </PopoverTrigger>
+            </Hint>
+            <PopoverContent align="start" className="w-auto p-1">
+              <div className="max-h-64 overflow-y-auto">
+                {yearOptions.map((year) => (
                   <button
+                    key={year}
                     type="button"
-                    aria-label={t('reports.includeEstimateHelp')}
-                    className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+                    onClick={() => handleYearPick(year)}
+                    className={`block w-full px-3 py-1.5 text-start text-xs font-semibold transition-colors ${
+                      activeYear === year
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                    }`}
                   >
-                    <HelpCircle className="h-3.5 w-3.5" />
+                    {year}
                   </button>
-                </Hint>
+                ))}
               </div>
-            )}
-            {/* On a phone the presets, the custom range and the year picker do
-                not fit in one row, and a row that cannot shrink pushes the whole
-                page sideways. The group keeps the viewport width and scrolls
-                inside itself instead. */}
-            <div
-              className="flex min-w-0 max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card"
-              data-testid="reports-range-bar"
+            </PopoverContent>
+          </Popover>
+        )}
+      </div>
+      {periodNavigation}
+      <div className={`flex items-center rounded-lg border border-border bg-card overflow-hidden ${isMoneyMap || isPluginReport ? 'hidden' : ''}`}>
+        {intervalOptions.map((opt) => (
+          <Hint key={opt.key} label={t(`reports.${INTERVAL_HINTS[opt.key]}`)}>
+            <button
+              onClick={() => { setInterval(opt.value); setSelectedDate(null) }}
+              className={`px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                interval === opt.value
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+              }`}
             >
-              {rangeOptions.map((opt) => {
-                const hint = (isCashFlow ? FORWARD_RANGE_HINTS : RANGE_HINTS)[opt.key]
-                const button = (
-                  <button
-                    key={opt.key}
-                    onClick={() => { setRangeKey(opt.key); setPeriodOffset(0); setSelectedDate(null) }}
-                    className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      rangeKey === opt.key
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                    }`}
-                  >
-                    {t(`reports.${RANGE_LABELS[opt.key]}`)}
-                  </button>
-                )
-                return hint ? (
-                  <Hint key={opt.key} label={t(`reports.${hint}`)}>{button}</Hint>
-                ) : button
-              })}
-              {supportsCustomRange && (
-                <DateRangePicker
-                  variant="segment"
-                  active={isCustomRange}
-                  from={customFrom}
-                  to={customTo}
-                  defaultFrom={customDefaults.from}
-                  defaultTo={customDefaults.to}
-                  disallowFuture
-                  maxRangeYears={CUSTOM_RANGE_MAX_YEARS}
-                  onChange={(f, to) => {
-                    setCustomFrom(f)
-                    setCustomTo(to)
-                    setPeriodOffset(0)
-                    setRangeKey(f && to ? CUSTOM_RANGE_KEY : currentTab.fallbackRangeKey)
-                    setSelectedDate(null)
-                  }}
-                  label={t('reports.customRange')}
-                  placeholder={t('reports.pickCustomRange')}
-                />
-              )}
-              {supportsCustomRange && yearOptions.length > 1 && (
-                <Popover>
-                  <Hint label={t('reports.yearPickerHelp')}>
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={activeYear !== undefined ? `${t('reports.year')} ${activeYear}` : t('reports.year')}
-                        className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          activeYear !== undefined
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                        }`}
-                      >
-                        <CalendarDays className="me-1 inline h-3.5 w-3.5" />
-                        {activeYear !== undefined ? activeYear : t('reports.year')}
-                      </button>
-                    </PopoverTrigger>
-                  </Hint>
-                  <PopoverContent align="start" className="w-auto p-1">
-                    <div className="max-h-64 overflow-y-auto">
-                      {yearOptions.map((year) => (
-                        <button
-                          key={year}
-                          type="button"
-                          onClick={() => handleYearPick(year)}
-                          className={`block w-full px-3 py-1.5 text-start text-xs font-semibold transition-colors ${
-                            activeYear === year
-                              ? 'bg-primary text-primary-foreground'
-                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                          }`}
-                        >
-                          {year}
-                        </button>
-                      ))}
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              )}
-            </div>
-            {/* Period navigation (issue #519): step the active window back and
-                forward through history, labeled with the period it shows. The
-                Cash Flow tab is a forward-only forecast, so it has no past to
-                step through. */}
-            {!isCashFlow && (
-              <div
-                className="flex items-center rounded-lg border border-border bg-card overflow-hidden"
-                data-testid="reports-period-nav"
-              >
-                <Hint label={t('reports.periodPrev')}>
-                  <button
-                    type="button"
-                    aria-label={t('reports.periodPrev')}
-                    onClick={() => { setPeriodOffset((o) => o - 1); setSelectedDate(null) }}
-                    className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                </Hint>
-                <span className="min-w-24 px-1 text-center text-xs font-semibold tabular-nums" data-testid="reports-period-label">
-                  {periodLabel}
-                </span>
-                <Hint label={t('reports.periodNext')}>
-                  <button
-                    type="button"
-                    aria-label={t('reports.periodNext')}
-                    disabled={periodOffset === 0}
-                    onClick={() => { setPeriodOffset((o) => o + 1); setSelectedDate(null) }}
-                    className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50 disabled:opacity-40 disabled:hover:bg-transparent"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </Hint>
-              </div>
-            )}
-            <div className={`flex items-center rounded-lg border border-border bg-card overflow-hidden ${isMoneyMap || isPluginReport ? 'hidden' : ''}`}>
-              {intervalOptions.map((opt) => (
-                <Hint key={opt.key} label={t(`reports.${INTERVAL_HINTS[opt.key]}`)}>
-                  <button
-                    onClick={() => { setInterval(opt.value); setSelectedDate(null) }}
-                    className={`px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      interval === opt.value
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                    }`}
-                  >
-                    {t(`reports.${INTERVAL_LABELS[opt.key]}`)}
-                  </button>
-                </Hint>
+              {t(`reports.${INTERVAL_LABELS[opt.key]}`)}
+            </button>
+          </Hint>
+        ))}
+      </div>
+    </div>
+  )
+  const manageReports = (
+    <Hint label={t('library.manageReports')}>
+      <Button
+        variant={compact ? 'outline' : 'ghost'}
+        size={compact ? 'icon' : 'sm'}
+        className={compact ? 'size-11 text-muted-foreground' : 'my-1 ms-auto h-8 shrink-0 gap-1.5 px-2 text-muted-foreground'}
+        aria-label={t('library.manageReports')}
+        onClick={() => openLibrary('reports')}
+      >
+        <LibraryBig aria-hidden="true" className="size-4" />
+        {!compact && <span>{t('library.manageReportsShort')}</span>}
+      </Button>
+    </Hint>
+  )
+
+  return (
+    <div>
+      {compact ? (
+        <header className="mb-4 space-y-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t('nav.reports')}</h1>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label={t('nav.reports')}
+              value={activeTab}
+              onChange={(event) => {
+                openedOnLayout.current = true
+                handleSelectTab(event.target.value)
+              }}
+              className={`${MOBILE_REPORT_SELECT} font-medium`}
+            >
+              {shownTabs.map((tab) => (
+                <option key={tab.key} value={tab.key} disabled={!tab.enabled}>
+                  {tab.label ?? t(tab.labelKey)}
+                </option>
+              ))}
+            </select>
+            {manageReports}
+          </div>
+          {reportFilters}
+        </header>
+      ) : (
+        <>
+          <PageHeader section={t('reports.section')} title={currentTab.label ?? t(currentTab.labelKey)} action={reportFilters} />
+          <div className="mb-5 flex items-start gap-1 border-b border-border">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              {shownTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => { if (tab.enabled) { openedOnLayout.current = true; handleSelectTab(tab.key) } }}
+                  disabled={!tab.enabled}
+                  aria-pressed={activeTab === tab.key}
+                  className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
+                    activeTab === tab.key
+                      ? 'text-foreground'
+                      : tab.enabled
+                        ? 'text-muted-foreground hover:text-foreground'
+                        : 'text-muted-foreground/50 cursor-not-allowed'
+                  }`}
+                >
+                  {tab.label ?? t(tab.labelKey)}
+                  {!tab.enabled && (
+                    <span className="ms-1.5 text-[10px] text-muted-foreground/50">
+                      {t('reports.comingSoon')}
+                    </span>
+                  )}
+                  {activeTab === tab.key && (
+                    <span className="absolute bottom-0 start-0 end-0 h-0.5 bg-primary rounded-full" />
+                  )}
+                </button>
               ))}
             </div>
+            {manageReports}
           </div>
-        )}
-      />
-
-      {/* Tab Bar */}
-      {/* Every report shows: tabs wrap on wider screens, and scroll by swipe on a phone. */}
-      <div className="flex items-start gap-1 mb-5 border-b border-border">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
-        {shownTabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => { if (tab.enabled) { openedOnLayout.current = true; handleSelectTab(tab.key) } }}
-            disabled={!tab.enabled}
-            className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
-              activeTab === tab.key
-                ? 'text-foreground'
-                : tab.enabled
-                  ? 'text-muted-foreground hover:text-foreground'
-                  : 'text-muted-foreground/50 cursor-not-allowed'
-            }`}
-          >
-            {tab.label ?? t(tab.labelKey)}
-            {!tab.enabled && (
-              <span className="ms-1.5 text-[10px] text-muted-foreground/50">
-                {t('reports.comingSoon')}
-              </span>
-            )}
-            {activeTab === tab.key && (
-              <span className="absolute bottom-0 start-0 end-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-        ))}
-        </div>
-        <Hint label={t('library.manageReports')}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ms-auto mt-1 mb-1 h-8 shrink-0 gap-1.5 px-2 text-muted-foreground"
-            aria-label={t('library.manageReports')}
-            onClick={() => openLibrary('reports')}
-          >
-            <LibraryBig size={15} />
-            <span className="hidden sm:inline">{t('library.manageReportsShort')}</span>
-          </Button>
-        </Hint>
-      </div>
+        </>
+      )}
 
       {isStatement && (noAccounts ? (
         <p className="py-10 text-center text-sm text-muted-foreground">{t('reports.noData')}</p>
@@ -1120,7 +1195,7 @@ export default function ReportsPage() {
           {isLoading ? (
             <div className="flex items-center gap-8">
               <Skeleton className="h-16 w-48" />
-              <div className="flex gap-6">
+              <div className="flex flex-wrap gap-3 sm:gap-6">
                 <Skeleton className="h-12 w-28" />
                 <Skeleton className="h-12 w-28" />
                 <Skeleton className="h-12 w-28" />
@@ -1251,7 +1326,7 @@ export default function ReportsPage() {
       <div className="bg-card rounded-xl border border-border shadow-sm mb-5">
         <div className="px-5 pt-5 pb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="text-sm font-semibold text-foreground">
-            {t(currentTab.labelKey)} · {t('reports.trend')}
+            {compact ? t('reports.trend') : `${t(currentTab.labelKey)} · ${t('reports.trend')}`}
           </p>
           {meta && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
@@ -1294,7 +1369,7 @@ export default function ReportsPage() {
             </div>
           )}
         </div>
-        <div className="px-1 pb-4" style={{ height: 320 }}>
+        <div className="h-60 px-1 pb-4 sm:h-80">
           {isLoading ? (
             <div className="px-4">
               <Skeleton className="h-full w-full" />
@@ -1327,7 +1402,7 @@ export default function ReportsPage() {
                       tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                       axisLine={false}
                       tickLine={false}
-                      width={64}
+                      width={compact ? 52 : 64}
                       tickCount={5}
                     />
                     <Tooltip
@@ -1427,7 +1502,7 @@ export default function ReportsPage() {
                   tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                   axisLine={false}
                   tickLine={false}
-                  width={64}
+                  width={compact ? 52 : 64}
                   tickCount={5}
                 />
                 <Tooltip
@@ -1482,7 +1557,7 @@ export default function ReportsPage() {
                   tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
                   axisLine={false}
                   tickLine={false}
-                  width={88}
+                  width={compact ? 56 : 88}
                   tickCount={5}
                 />
                 <Tooltip

@@ -1,6 +1,6 @@
 // frontend/src/components/page-header.tsx
 interface PageHeaderProps {
-  section: string
+  section: React.ReactNode
   title: string
   action?: React.ReactNode
 }

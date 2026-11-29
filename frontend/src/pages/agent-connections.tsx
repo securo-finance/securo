@@ -159,16 +159,14 @@ export default function AgentConnectionsPage() {
               return (
                 <div
                   key={c.id}
-                  // Wraps on narrow screens: the actions drop below the details
-                  // instead of squeezing the name down to a letter.
-                  className="flex flex-wrap items-start gap-3 px-4 sm:px-5 py-4 hover:bg-muted/50 transition-colors"
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-4 py-4 transition-colors hover:bg-muted/50 sm:flex sm:px-5"
                 >
                   <div className="h-10 w-10 rounded-md bg-muted flex items-center justify-center shrink-0">
                     <Plug className="h-5 w-5 text-muted-foreground" />
                   </div>
                   <div className="flex-1 min-w-[12rem]">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold truncate">{c.name}</span>
+                      <span className="min-w-0 break-words text-sm font-semibold sm:truncate">{c.name}</span>
                       <Badge variant="secondary" className="text-[10px] uppercase tracking-wider px-1.5 py-0">
                         {c.kind}
                       </Badge>
@@ -204,7 +202,7 @@ export default function AgentConnectionsPage() {
                     )}
                   </div>
                   {canWrite && (
-                    <div className="ml-auto flex items-center gap-1 shrink-0">
+                    <div className="col-span-2 flex flex-wrap items-center gap-1 sm:ml-auto sm:shrink-0">
                       {canManage && (
                         <Button
                           size="sm"
