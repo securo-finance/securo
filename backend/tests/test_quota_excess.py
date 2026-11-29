@@ -158,6 +158,45 @@ async def test_a_plugin_sync_the_date_reaches_mid_run_is_a_pause_not_a_failure(
     assert (await provider_plugins._bank(session, connection)).status == bank_status
 
 
+async def test_a_plugin_run_with_no_records_the_date_reaches_mid_run_keeps_the_cursor(
+    managed, session, ids, provider_catalog, plugin_runner, monkeypatch
+):
+    """A reply with no data never reaches the pipeline's check, so the plugin's own recheck holds the cursor."""
+    connection = await provider_plugins._provider_connection(session, ids, mode="pending")
+    before = (connection.status, connection.failures, connection.last_sync_at, dict(connection.state or {}))
+    calls = 0
+
+    async def date_comes_while_the_plugin_runs(session, workspace_id, now=None):
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise quota_service.SyncPausedError(2, 1)
+
+    monkeypatch.setattr(quota_service, "check_sync", date_comes_while_the_plugin_runs)
+    with pytest.raises(quota_service.SyncPausedError):
+        await plugin_connections.sync(session, connection)
+    assert calls == 2
+    await session.refresh(connection)
+    assert (connection.status, connection.failures, connection.last_sync_at, dict(connection.state or {})) == before
+
+
+async def test_my_standing_counts_once(managed, client: AsyncClient, session, test_user, test_workspace, auth_headers, monkeypatch):
+    """The flags and the counters come from one count, so they can't disagree."""
+    await _above(session, test_user, test_workspace, date=_now() - timedelta(minutes=1))
+    real = quota_service.check_fit
+    calls = 0
+
+    async def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(quota_service, "check_fit", counted)
+    body = (await client.get("/api/quotas/mine", headers=auth_headers)).json()
+    assert calls == 1
+    assert body["above"] is True and body["sync_paused"] is True
+
+
 async def test_a_moved_date_is_told_again_and_so_is_its_arrival(
     managed, session, test_user, test_workspace, monkeypatch
 ):
