@@ -524,7 +524,8 @@ async def set_excess_date(
     operator defaults (ADR 0056), or stays unbounded without them.
     """
     row: dict[str, object] = {
-        "excess_effective_at": _aware(moment) if moment is not None else None,
+        # Stored in UTC: a column without a zone keeps the wall time and drops the offset.
+        "excess_effective_at": _aware(moment).astimezone(timezone.utc) if moment is not None else None,
         "updated_at": datetime.now(timezone.utc),
     }
     insert = pg_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert

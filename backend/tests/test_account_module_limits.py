@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.import_log import ImportLog
 from app.models.user import User
 from app.models.user_module_limit import UserModuleLimit
 from app.models.workspace import Workspace
@@ -145,6 +146,29 @@ async def test_the_gate_answers_404_and_the_data_survives_off_and_on(
     restored = await client.get(f"/api/invoices/{invoice_id}", headers=headers)
     assert restored.status_code == 200, restored.text
     assert restored.json()["total"] in ("100.00", "100.0", 100.0)
+
+
+async def test_undoing_an_asset_order_import_needs_the_assets_module(
+    managed, client: AsyncClient, session: AsyncSession, test_user, test_workspace, auth_headers
+):
+    orders = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, entity="asset_orders",
+        filename="orders.csv", format="csv", transaction_count=0,
+    )
+    statement = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, entity="transactions",
+        filename="bank.csv", format="csv", transaction_count=0,
+    )
+    session.add_all([orders, statement])
+    await module_limit_service.set_limit(session, test_user.id, _without(ModuleId.ASSETS))
+    await session.commit()
+
+    refused = await client.delete(f"/api/import-logs/{orders.id}", headers=auth_headers)
+    assert refused.status_code == 404
+    assert await session.get(ImportLog, orders.id) is not None
+
+    undone = await client.delete(f"/api/import-logs/{statement.id}", headers=auth_headers)
+    assert undone.status_code == 204, undone.text
 
 
 async def test_without_operator_token_the_route_does_not_exist(

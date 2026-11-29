@@ -25,7 +25,9 @@ The repository is public, so what goes in it is only the mechanism: a neutral li
 
 **Turning a module off keeps its data.** Nothing is deleted or rewritten: the module resolves as off and its routes answer `404`. Putting it back on the list brings everything back.
 
-**Only the operator writes it**, through `GET` and `PUT /api/operator/modules/{user_id}` in `backend/app/api/operator.py`, guarded by `OPERATOR_TOKEN` like the quota routes: unset, they answer `404`; a wrong token, `403`. `PUT` with `modules: null` clears the list.
+**The gate is on the API, not only on the screens.** The routers of the modules a workspace can do without carry a router-wide `require_module`: `split_groups` (`backend/app/api/groups.py`), `budgets` (`budgets.py`), `assets` (`assets.py`, `asset_groups.py`), `goals` (`goals.py`), `recurring` (`recurring_transactions.py`), `rules` (`rules.py`), `payees` (`payees.py`) and `import` (`import_transactions.py`, `import_logs.py`), next to the invoice routers that already had it. The MCP tools of the same modules are mapped in `backend/mcp_server/tool_modules.py` and refused by `call_tool` in a workspace without the module. Transactions, accounts, categories and reports are what the rest of the app reads, so they stay ungated.
+
+**Only the operator writes it**, through `GET` and `PUT /api/operator/modules/{user_id}` in `backend/app/api/operator.py`, guarded by `OPERATOR_TOKEN` like the quota routes: unset, they answer `404`; a wrong token, `403`. `PUT` needs the `modules` key and refuses any other field with `422`, so a body of `{}` or a misspelt key cannot lift every limit; an explicit `modules: null` is the only way to clear the list.
 
 ## Consequences
 
@@ -35,4 +37,4 @@ The repository is public, so what goes in it is only the mechanism: a neutral li
 
 ## Enforced by
 
-`backend/tests/test_account_module_limits.py`: no list is every module; the switch off reads nothing; a module off the list is off in an owned workspace and still on in a workspace another account invited the user into; the list never grants what the kind does not; a workspace created later takes the list; a gated route answers `404` and its data survives off and on; the operator route answers `404` without `OPERATOR_TOKEN` and `403` to an instance superuser.
+`backend/tests/test_account_module_limits.py`: no list is every module; the switch off reads nothing; a module off the list is off in an owned workspace and still on in a workspace another account invited the user into; the list never grants what the kind does not; a workspace created later takes the list; a gated route answers `404` and its data survives off and on; the operator route answers `404` without `OPERATOR_TOKEN` and `403` to an instance superuser. `backend/tests/test_account_module_gate.py`: a read and a write route of every gated module answer `404` with the module off the list, and as on main with `MANAGED_INSTANCE` off or no list; the gated MCP tools are refused the same way and every mapped tool exists; `PUT` with `{}`, a misspelt key or an extra field answers `422` and leaves the list as it was.

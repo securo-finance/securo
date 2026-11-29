@@ -87,6 +87,9 @@ class AdminWorkspaceRead(BaseModel):
     status_changed_at: Optional[datetime] = None
     #: Emails of the members with the owner role.
     owners: list[str] = []
+    #: Email of the account that manages it (ADR 0003): it acts with owner
+    #: rights without being a member, so a managed workspace may have no owner.
+    manager: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

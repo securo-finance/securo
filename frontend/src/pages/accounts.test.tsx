@@ -59,6 +59,7 @@ vi.mock('@/contexts/auth-context', () => ({
 
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true, current: { id: 'ws-1', created_by_user_id: quota.creator } }),
+  useHasModule: () => () => true,
 }))
 
 vi.mock('@/hooks/use-timezone', () => ({

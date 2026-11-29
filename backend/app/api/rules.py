@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -29,7 +31,10 @@ from app.services import rule_packs
 from app.services.rule_packs import get_pack
 from app.services.rule_service import DuplicateRuleError
 
-router = APIRouter(prefix="/api/rules", tags=["rules"])
+router = APIRouter(
+    prefix="/api/rules", tags=["rules"],
+    dependencies=[Depends(require_module(ModuleId.RULES))],
+)
 
 
 def _normalize_condition(condition: dict) -> dict:

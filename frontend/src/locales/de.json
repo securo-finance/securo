@@ -4531,6 +4531,7 @@
     "reactivateTitle": "{{name}} reaktivieren?",
     "reactivateDescription": "Seine Mitglieder können wieder etwas ändern, und geplante Aufgaben laufen dort weiter, wo sie angehalten wurden.",
     "range": "{{from}}–{{to}} von {{total}}",
-    "updated": "Arbeitsbereich aktualisiert"
+    "updated": "Arbeitsbereich aktualisiert",
+    "managedBy": "verwaltet von {{email}}"
   }
 }

@@ -4545,6 +4545,7 @@
     "reactivateTitle": "Réactiver {{name}} ?",
     "reactivateDescription": "Ses membres peuvent de nouveau modifier les choses, et les tâches planifiées reprennent là où elles s'étaient arrêtées.",
     "range": "{{from}}–{{to}} sur {{total}}",
-    "updated": "Espace de travail mis à jour"
+    "updated": "Espace de travail mis à jour",
+    "managedBy": "géré par {{email}}"
   }
 }

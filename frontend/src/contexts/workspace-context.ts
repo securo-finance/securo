@@ -36,6 +36,17 @@ interface WorkspaceContextType {
 
 export const WorkspaceContext = createContext<WorkspaceContextType | null>(null)
 
+const everyModule = () => true
+
+/**
+ * `hasModule` for components that also render outside a WorkspaceProvider
+ * (the dashboard, the transaction dialog). With no provider there is no
+ * module list to go by, so every module counts as on.
+ */
+export function useHasModule(): (id: ModuleId) => boolean {
+  return useContext(WorkspaceContext)?.hasModule ?? everyModule
+}
+
 export function useWorkspace() {
   const ctx = useContext(WorkspaceContext)
   if (!ctx) {

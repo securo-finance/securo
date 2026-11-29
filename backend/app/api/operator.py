@@ -6,12 +6,13 @@ operator's. Guarded by OPERATOR_TOKEN alone; unset, these routes answer 404 as
 if they did not exist.
 """
 import hmac
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -81,10 +82,41 @@ class QuotaDefaultsRead(QuotaValues):
     is_set: bool
 
 
-class ExcessDate(BaseModel):
-    """When the account's excess starts to matter; null clears it."""
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].+)?")
 
-    effective_at: Optional[datetime] = None
+
+class ExcessDate(BaseModel):
+    """When the account's excess starts to matter; an explicit null clears it.
+
+    Only an ISO 8601 date or date-time string is taken. Left to pydantic, a
+    number or a string of digits reads as seconds since 1970, so `20261203`
+    became a moment in 1970 and paused sync at once. The key is required and
+    nothing else is accepted, so `{}` or a typo cannot clear the date either.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    effective_at: Optional[datetime]
+
+    @field_validator("effective_at", mode="before")
+    @classmethod
+    def _iso_only(cls, value: object) -> object:
+        if value is None or isinstance(value, datetime):
+            return value
+        if isinstance(value, str) and _ISO_DATE.fullmatch(value.strip()):
+            return value
+        raise ValueError("must be an ISO 8601 date, like 2026-12-03 or 2026-12-03T00:00:00Z")
+
+    @field_validator("effective_at")
+    @classmethod
+    def _in_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        # Stored in UTC; an offset that moves the moment past year 9999 or before year 1 can't be.
+        if value is None:
+            return None
+        try:
+            return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError("must fall between years 1 and 9999 once read in UTC") from None
 
 
 async def _read(session: AsyncSession, user_id: uuid.UUID) -> QuotaRead:
@@ -194,13 +226,21 @@ async def fit_check(
 
 
 class ModuleLimitValues(BaseModel):
-    """Null is every module; a list is the only modules the account's workspaces get."""
+    """Null is every module; a list is the only modules the account's workspaces get.
 
-    modules: Optional[list[ModuleId]] = None
+    `modules` has no default and unknown fields are refused: a body of `{}` or
+    a misspelt key would otherwise read as null and lift every limit. An
+    explicit `{"modules": null}` is the only way to clear the list.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    modules: Optional[list[ModuleId]]
 
 
-class ModuleLimitRead(ModuleLimitValues):
+class ModuleLimitRead(BaseModel):
     user_id: uuid.UUID
+    modules: Optional[list[ModuleId]] = None
 
 
 @router.get(
