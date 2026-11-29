@@ -1,4 +1,4 @@
-"""The operator's side of a managed instance (ADR 0049).
+"""The operator's side of a managed instance (ADR 0049, ADR 0054).
 
 Outside the customer's admin on purpose: on a hosted instance the customer's
 administrator is a superuser (ADR 0045), and the per-account limits are the
@@ -9,16 +9,54 @@ import hmac
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import UserManager, get_user_manager
+from app.core.auth_policy import local_auth_enabled
 from app.core.config import get_settings
 from app.core.database import get_async_session
+from app.core.rate_limit import RateLimiter, client_ip
 from app.models.user import User
-from app.services import quota_service
+from app.models.workspace import WorkspaceKind
+from app.schemas.invoice import IssuerTaxIdInput
+from app.services import (
+    email_service,
+    module_limit_service,
+    operator_account_service,
+    quota_service,
+    user_removal_service,
+)
+from app.services.module_service import ModuleId
 
 router = APIRouter(prefix="/api/operator", tags=["operator"])
+
+FirstAccessDelivery = operator_account_service.FirstAccessDelivery
+
+
+def _require_email() -> None:
+    """A link to send by email needs email on (ADR 0044)."""
+    if not get_settings().email_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "email_disabled",
+                "message": "Email is off on this instance: ask for the first-access link in the response.",
+            },
+        )
+
+
+def _require_local_auth() -> None:
+    """A first password is no way in where sign-in is OIDC only."""
+    if not local_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "local_auth_disabled",
+                "message": "Local sign-in is off on this instance: there is no first password to set.",
+            },
+        )
 
 
 def operator_only(request: Request) -> None:
@@ -28,6 +66,12 @@ def operator_only(request: Request) -> None:
     scheme, _, given = request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), expected.encode()):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operator token required")
+
+
+def managed_only() -> None:
+    """Off a managed instance the account routes do not exist (ADR 0004)."""
+    if not get_settings().managed_instance:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
 
 Limit = Optional[int]
@@ -45,8 +89,20 @@ class QuotaValues(BaseModel):
     max_members_per_workspace: Limit = Field(default=None, ge=0, le=_INT32_MAX)
 
 
+LimitsSource = quota_service.Source
+
+
 class QuotaRead(QuotaValues):
+    """The limits that hold for the account, and where they come from."""
+
     user_id: uuid.UUID
+    source: LimitsSource
+
+
+class QuotaDefaultsRead(QuotaValues):
+    """Null on all four with `is_set` false: no default, accounts without a row are unbounded."""
+
+    is_set: bool
 
 
 class CounterFitRead(BaseModel):
@@ -59,11 +115,13 @@ class CounterFitRead(BaseModel):
 class FitCheckRead(BaseModel):
     allowed: bool
     counters: list[CounterFitRead]
+    source: LimitsSource
 
 
 async def _user(session: AsyncSession, user_id: uuid.UUID) -> User:
+    """The account, or 404; a deleted person's closed shell (ADR 0047) is no account."""
     user = await session.get(User, user_id)
-    if user is None:
+    if user is None or user_removal_service.is_removed(user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
 
@@ -71,9 +129,8 @@ async def _user(session: AsyncSession, user_id: uuid.UUID) -> User:
 @router.get("/quotas/{user_id}", response_model=QuotaRead, dependencies=[Depends(operator_only)])
 async def read_quota(user_id: uuid.UUID, session: AsyncSession = Depends(get_async_session)):
     await _user(session, user_id)
-    quota = await quota_service.get_quota(session, user_id)
-    values = {c: getattr(quota, c) if quota else None for c in quota_service.COUNTERS}
-    return QuotaRead(user_id=user_id, **values)
+    limits, source = await quota_service.effective_limits(session, user_id)
+    return QuotaRead(user_id=user_id, source=source, **limits)
 
 
 @router.put("/quotas/{user_id}", response_model=QuotaRead, dependencies=[Depends(operator_only)])
@@ -83,7 +140,35 @@ async def write_quota(
     await _user(session, user_id)
     quota = await quota_service.set_quota(session, user_id, body.model_dump())
     await session.commit()
-    return QuotaRead(user_id=user_id, **{c: getattr(quota, c) for c in quota_service.COUNTERS})
+    return QuotaRead(
+        user_id=user_id, source=quota_service.OWN, **{c: getattr(quota, c) for c in quota_service.COUNTERS}
+    )
+
+
+def _defaults_read(defaults: Optional[dict]) -> QuotaDefaultsRead:
+    return QuotaDefaultsRead(is_set=defaults is not None, **(defaults or {}))
+
+
+@router.get("/quota-defaults", response_model=QuotaDefaultsRead, dependencies=[Depends(operator_only)])
+async def read_quota_defaults(session: AsyncSession = Depends(get_async_session)):
+    return _defaults_read(await quota_service.get_defaults(session))
+
+
+@router.put("/quota-defaults", response_model=QuotaDefaultsRead, dependencies=[Depends(operator_only)])
+async def write_quota_defaults(body: QuotaValues, session: AsyncSession = Depends(get_async_session)):
+    """The limits every account without a row of its own is held to. Rewrites no account."""
+    defaults = await quota_service.set_defaults(session, body.model_dump())
+    await session.commit()
+    return _defaults_read(defaults)
+
+
+@router.delete(
+    "/quota-defaults", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(operator_only)]
+)
+async def clear_quota_defaults(session: AsyncSession = Depends(get_async_session)):
+    """No default: accounts without a row are unbounded again."""
+    await quota_service.set_defaults(session, None)
+    await session.commit()
 
 
 @router.post(
@@ -100,4 +185,225 @@ async def fit_check(
     return FitCheckRead(
         allowed=result.allowed,
         counters=[CounterFitRead(**vars(f)) for f in result.counters],
+        source=result.source,
     )
+
+
+class ModuleLimitValues(BaseModel):
+    """Null is every module; a list is the only modules the account's workspaces get.
+
+    `modules` has no default and unknown fields are refused: a body of `{}` or
+    a misspelt key would otherwise read as null and lift every limit. An
+    explicit `{"modules": null}` is the only way to clear the list.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    modules: Optional[list[ModuleId]]
+
+
+class ModuleLimitRead(BaseModel):
+    user_id: uuid.UUID
+    modules: Optional[list[ModuleId]] = None
+
+
+@router.get(
+    "/modules/{user_id}", response_model=ModuleLimitRead, dependencies=[Depends(operator_only)]
+)
+async def read_module_limit(user_id: uuid.UUID, session: AsyncSession = Depends(get_async_session)):
+    await _user(session, user_id)
+    modules = await module_limit_service.get_limit(session, user_id)
+    return ModuleLimitRead(user_id=user_id, modules=modules)
+
+
+@router.put(
+    "/modules/{user_id}", response_model=ModuleLimitRead, dependencies=[Depends(operator_only)]
+)
+async def write_module_limit(
+    user_id: uuid.UUID, body: ModuleLimitValues, session: AsyncSession = Depends(get_async_session)
+):
+    """Set the account's list, copied onto every workspace it created. Rows are never touched."""
+    await _user(session, user_id)
+    modules = await module_limit_service.set_limit(session, user_id, body.modules)
+    await session.commit()
+    return ModuleLimitRead(user_id=user_id, modules=modules)
+
+
+# --- Opening an account (#1965) -------------------------------------------------
+
+
+class OpenWorkspace(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    kind: WorkspaceKind
+    default_currency: str = Field(min_length=3, max_length=3)
+    #: The language of the seeded categories and rules; the account's when left out.
+    locale: Optional[str] = Field(default=None, max_length=10)
+    legal_name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    tax_jurisdiction: Optional[str] = Field(default=None, max_length=10)
+    tax_ids: list[IssuerTaxIdInput] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def _legal_fields_belong_to_a_business(self) -> "OpenWorkspace":
+        if self.kind != "business" and (self.legal_name or self.tax_jurisdiction or self.tax_ids):
+            raise ValueError("legal_name, tax_jurisdiction and tax_ids are for a business workspace")
+        return self
+
+
+class OpenAccount(BaseModel):
+    email: EmailStr
+    #: The operator's own name for the account. Unique: a retry with the same
+    #: reference answers the account it already opened.
+    external_reference: str = Field(min_length=1, max_length=255)
+    language: str = Field(default="en", min_length=2, max_length=10)
+    workspaces: list[OpenWorkspace] = Field(min_length=1, max_length=20)
+    #: Left out, the account gets no limits of its own and follows the
+    #: instance's defaults.
+    quotas: Optional[QuotaValues] = None
+    #: How the person gets the link to set their password: by email (needs
+    #: EMAIL_ENABLED), or in this response for an instance that delivers it
+    #: some other way.
+    first_access: FirstAccessDelivery = "email"
+
+
+class OpenedWorkspaceRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: str
+    default_currency: str
+    locale: Optional[str] = None
+
+
+class OpenedAccountRead(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    external_reference: str
+    #: False when this reference had already opened the account: nothing changed.
+    created: bool
+    workspaces: list[OpenedWorkspaceRead]
+    quotas: QuotaValues
+    #: Only with `first_access: "response"` and while no password is set.
+    first_access_link: Optional[str] = None
+
+
+@router.post(
+    "/accounts",
+    response_model=OpenedAccountRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(managed_only), Depends(operator_only)],
+)
+async def open_account(
+    body: OpenAccount,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_async_session),
+    user_manager: UserManager = Depends(get_user_manager),
+):
+    """Open an account with its workspaces and limits in one transaction.
+
+    The account has no password anyone knows until the person sets one, with
+    the first-access link sent to its address or handed back in the response
+    (#1967). An email that already has an account is refused (`email_taken`),
+    never merged.
+    """
+    # Refused before anything is written: an account nobody can enter helps
+    # no one.
+    _require_local_auth()
+    if body.first_access == "email":
+        _require_email()
+    try:
+        opened = await operator_account_service.open_account(
+            session,
+            email=str(body.email),
+            external_reference=body.external_reference,
+            language=body.language,
+            workspaces=[
+                operator_account_service.WorkspaceRequest(
+                    name=w.name,
+                    kind=w.kind,
+                    default_currency=w.default_currency.upper(),
+                    locale=w.locale,
+                    legal_name=w.legal_name,
+                    tax_jurisdiction=w.tax_jurisdiction,
+                    tax_ids=[t.model_dump() for t in w.tax_ids],
+                )
+                for w in body.workspaces
+            ],
+            quotas=body.quotas.model_dump() if body.quotas is not None else None,
+            ip=client_ip(request),
+        )
+    except operator_account_service.OpenAccountError as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}
+        ) from exc
+    if not opened.created:
+        response.status_code = status.HTTP_200_OK
+    # A retry answers the account it already opened and sends nothing again;
+    # the resend route is there for that.
+    access = operator_account_service.first_access(
+        user_manager, opened.user, body.first_access, send=opened.created
+    )
+    if access.message:
+        background_tasks.add_task(email_service.deliver, access.message)
+    # The limits that hold for the account: its own row, else the defaults, else unbounded.
+    limits, _source = await quota_service.effective_limits(session, opened.user.id)
+    return OpenedAccountRead(
+        user_id=opened.user.id,
+        email=opened.user.email,
+        external_reference=opened.user.external_reference or body.external_reference,
+        created=opened.created,
+        workspaces=[OpenedWorkspaceRead.model_validate(w, from_attributes=True) for w in opened.workspaces],
+        quotas=QuotaValues(**limits),
+        first_access_link=access.link,
+    )
+
+
+# --- The first access (#1967) ---------------------------------------------------
+
+
+class FirstAccessLinkRequest(BaseModel):
+    delivery: FirstAccessDelivery = "email"
+
+
+class FirstAccessLinkRead(BaseModel):
+    #: Only when the link was asked for in the response.
+    link: Optional[str] = None
+
+
+first_access_rate_limit = RateLimiter(
+    max_requests=10, window_seconds=3600, scope="operator_first_access", unavailable_status=503
+)
+
+
+@router.post(
+    "/accounts/{user_id}/first-access-link",
+    response_model=FirstAccessLinkRead,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(managed_only), Depends(operator_only), Depends(first_access_rate_limit)],
+)
+async def resend_first_access_link(
+    user_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    body: FirstAccessLinkRequest = Body(default_factory=FirstAccessLinkRequest),
+    session: AsyncSession = Depends(get_async_session),
+    user_manager: UserManager = Depends(get_user_manager),
+):
+    """Send the first-access link again, for an account that has not set a password yet.
+
+    By email it answers the same 202 whether or not a message went out. Asked
+    in the response, an account that already set its password is refused with
+    `password_already_set`: there is no link to hand out.
+    """
+    user = await _user(session, user_id)
+    _require_local_auth()
+    if body.delivery == "email":
+        _require_email()
+    access = operator_account_service.first_access(user_manager, user, body.delivery)
+    if body.delivery == "response" and access.password_set:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "password_already_set", "message": "This account already has a password."},
+        )
+    if access.message:
+        background_tasks.add_task(email_service.deliver, access.message)
+    return FirstAccessLinkRead(link=access.link)

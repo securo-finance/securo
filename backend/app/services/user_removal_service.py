@@ -37,6 +37,7 @@ PERSONAL_TABLES = (
     "notification_preferences",
     "notifications",
     "ui_layouts",
+    "user_module_limits",
     "user_passkeys",
     "user_quotas",
     "workspace_members",
@@ -83,6 +84,12 @@ class SoleOwnerError(ValueError):
 def not_removed()-> sa.ColumnElement[bool]:
     # An active account is never hidden, whatever its address says.
     return or_(User.is_active.is_(True), User.email.not_like(_REMOVED_EMAIL_PATTERN))
+
+
+def is_removed(user: User) -> bool:
+    """`not_removed()` for a row already loaded: the closed shell of a deleted person."""
+    prefix, suffix = _REMOVED_EMAIL_PATTERN.split("%")
+    return not user.is_active and user.email.startswith(prefix) and user.email.endswith(suffix)
 
 
 def _table(name: str) -> sa.TableClause:

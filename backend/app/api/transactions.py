@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_today
 from app.core.currency import UnsupportedCurrency, normalize_currency_code
 from app.core.database import get_async_session
+from app.core.module_gate import require_module_write
 from app.core.money import MoneyOutOfRange
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -32,6 +33,7 @@ from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.transaction_calendar_service import get_transaction_calendar
 from app.services._query_filters import reporting_date_value
 from app.services.viewer_currency import viewer_currency
+from app.services.module_service import ModuleId
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -277,7 +279,10 @@ async def list_transactions(
     status: Optional[str] = Query(None, description="Filter by transaction status (posted|pending)"),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
-    include_opening_balance: bool = Query(False),
+    include_opening_balance: bool = Query(
+        False,
+        description="Include synthetic opening_balance rows in items and `total`; excluded by default so counts and lists omit account-seeding rows unless true",
+    ),
     include_running_balance: bool = Query(False, description="Fill running_balance per row (issue #1202): one account, `from` set, include_opening_balance, default order, and no filter beyond a credit card's statement window (`bill_id`/`unbilled_only`); null otherwise"),
     exclude_transfers: bool = Query(False),
     user_pnl_only: bool = Query(False, description="Return only rows that count toward dashboard/user income/expense totals"),
@@ -541,7 +546,9 @@ async def bulk_remove_tags(
 @router.patch("/bulk-add-to-group")
 async def bulk_add_to_group(
     data: BulkAddToGroupRequest,
-    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    # It writes split rows into a group, so it is part of split_groups even
+    # though it sits on the transactions router.
+    ctx: WorkspaceContext = Depends(require_module_write(ModuleId.SPLIT_GROUPS)),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:

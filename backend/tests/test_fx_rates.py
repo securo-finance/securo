@@ -306,6 +306,27 @@ class TestResolveRate:
         assert warnings
         assert warnings[0].exc_info is not None
 
+    @pytest.mark.asyncio
+    async def test_a_database_error_is_not_cached_as_a_provider_failure(
+        self, session: AsyncSession, clean_db
+    ):
+        """A deadlock on the upsert says nothing about the provider: the next
+        conversion for that date asks again."""
+        from sqlalchemy.exc import OperationalError
+
+        from app.services import fx_rate_service
+        from app.services.fx_rate_service import _resolve_rate
+
+        fx_rate_service.reset_fx_failure_cache()
+        with patch(
+            "app.services.fx_rate_service.sync_rates",
+            side_effect=OperationalError("INSERT", {}, Exception("deadlock detected")),
+        ):
+            rate = await _resolve_rate(session, "EUR", "BRL")
+
+        assert rate is None
+        assert fx_rate_service._failed_dates == {}
+
 
 class TestOnDemandFetchDiscipline:
     """Issue #624: an on-demand fetch is not repeated and old dates sample monthly."""
@@ -1061,6 +1082,28 @@ class TestSyncRates:
 
         mock_provider.fetch_historical.assert_awaited_once_with(target)
         assert count == 1
+
+    @pytest.mark.asyncio
+    async def test_sync_rates_leaves_the_commit_to_a_holding_job(self):
+        """Inside a job's transaction the rates go in a savepoint, uncommitted."""
+        from app.services.fx_rate_service import rates_in_callers_transaction, sync_rates
+
+        mock_provider = MagicMock()
+        mock_provider.name = "test_provider"
+        mock_provider.fetch_historical = AsyncMock(return_value={"BRL": Decimal("4.8")})
+        mock_session = AsyncMock()
+        mock_session.begin_nested = MagicMock()
+
+        with patch("app.services.fx_rate_service.OpenExchangeRatesProvider", return_value=mock_provider):
+            with rates_in_callers_transaction():
+                count = await sync_rates(mock_session, date(2025, 6, 15))
+            assert count == 1
+            mock_session.begin_nested.assert_called_once()
+            mock_session.commit.assert_not_awaited()
+
+            # Outside it, a refresh still commits its own rates.
+            await sync_rates(mock_session, date(2025, 6, 15))
+        mock_session.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_sync_rates_defaults_to_today(self):

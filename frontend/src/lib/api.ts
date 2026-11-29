@@ -11,7 +11,11 @@ import type {
   User,
   AdminUser,
   AdminAccessLogList,
+  MyQuotas,
   AdminUserList,
+  AdminWorkspace,
+  AdminWorkspaceList,
+  WorkspaceStatus,
   Passkey,
   PasskeyOptionsResponse,
   AppSetting,
@@ -91,6 +95,7 @@ import type {
   WorkspaceKind,
   WorkspaceMember,
   WorkspaceRole,
+  ArchivedAssetCounts,
   Asset,
   AssetGroup,
   AssetImportPreview,
@@ -143,6 +148,7 @@ import type {
   DocumentExtraction,
   DocumentKind,
   DocumentReceiptTransaction,
+  PortfolioInvestedPoint,
 } from '@/types'
 
 const api = axios.create({
@@ -415,6 +421,14 @@ export const auth = {
 export const accessLog = {
   mine: async (params?: { page?: number; limit?: number }): Promise<AdminAccessLogList> => {
     const { data } = await api.get('/access-log/mine', { params })
+    return data
+  },
+}
+
+// The account's own usage limits on a managed instance (ADR 0049)
+export const quotas = {
+  mine: async (): Promise<MyQuotas> => {
+    const { data } = await api.get('/quotas/mine')
     return data
   },
 }
@@ -1673,11 +1687,18 @@ export const dashboard = {
 export const assets = {
   // workspaceId pins the read to one workspace, for a caller whose cache
   // belongs to it while another tab may have switched the shared default.
+  reorder: async (assetIds: string[]): Promise<void> => {
+    await api.put('/assets/order', { asset_ids: assetIds })
+  },
   list: async (includeArchived = false, workspaceId?: string | null): Promise<Asset[]> => {
     const { data } = await api.get('/assets', {
       params: { include_archived: includeArchived },
       ...workspaceHeader(workspaceId),
     })
+    return data
+  },
+  archivedCount: async (): Promise<ArchivedAssetCounts> => {
+    const { data } = await api.get('/assets/archived-count')
     return data
   },
   get: async (id: string): Promise<Asset> => {
@@ -1714,6 +1735,14 @@ export const assets = {
   },
   portfolioTrend: async (): Promise<{ assets: { id: string; name: string; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }> => {
     const { data } = await api.get('/assets/portfolio-trend')
+    return data
+  },
+  portfolioInvested: async (assetGroupIds?: string[] | null): Promise<PortfolioInvestedPoint[]> => {
+    const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
+    const { data } = await api.get('/assets/portfolio-invested', {
+      params: hasGroups ? { asset_group_ids: assetGroupIds } : {},
+      paramsSerializer: { indexes: null as null },
+    })
     return data
   },
   benchmarkSearch: async (q: string, limit = 15): Promise<BenchmarkMatch[]> => {
@@ -2278,6 +2307,18 @@ export const admin = {
   },
   instanceMode: async (): Promise<InstanceMode> => {
     const { data } = await api.get('/admin/instance-mode')
+    return data
+  },
+  listWorkspaces: async (params?: { search?: string; page?: number; limit?: number }): Promise<AdminWorkspaceList> => {
+    const { data } = await api.get('/admin/workspaces', { params })
+    return data
+  },
+  updateWorkspaceStatus: async (
+    id: string,
+    status: WorkspaceStatus,
+    reason: string,
+  ): Promise<AdminWorkspace> => {
+    const { data } = await api.patch(`/admin/workspaces/${id}/status`, { status, reason })
     return data
   },
   providerSettings: async (): Promise<ProviderSettingStatus[]> => {
