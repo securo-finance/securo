@@ -296,4 +296,5 @@ async def test_a_link_for_an_address_changed_meanwhile_sets_no_password(
     user = await session.scalar(
         select(User).where(User.id == opened["user_id"]).execution_options(populate_existing=True)
     )
+    assert user is not None
     assert user.password_set_at is None
