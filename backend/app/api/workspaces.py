@@ -19,7 +19,7 @@ from app.core.database import get_async_session
 from app.core.row_security import bind_workspace
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.models.user import User
-from app.models.workspace import Workspace, WorkspaceMember
+from app.models.workspace import MANAGER_VIRTUAL_ROLE, Workspace, WorkspaceMember
 from app.schemas.workspace import (
     MemberInvite,
     MemberRead,
@@ -361,12 +361,12 @@ async def archive_workspace_endpoint(
 ):
     """Soft-delete: flips is_archived. Requires owner role. Refuses to
     archive the requester's last accessible workspace."""
-    await workspace_service.require_membership(
+    requester = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
     workspace = await workspace_service.archive_workspace(session, workspace_id, user.id)
     await session.commit()
-    return _workspace_read(workspace, "owner")
+    return _workspace_read(workspace, requester.role)
 
 
 @router.delete(
@@ -379,9 +379,9 @@ async def remove_workspace_member(
     session: AsyncSession = Depends(get_async_session),
     user: User = Depends(current_active_user),
 ):
-    # Owner can remove anyone; a non-owner can remove themselves only.
+    # Owner or external manager can remove anyone; other members can remove themselves only.
     requester = await workspace_service.require_membership(session, workspace_id, user.id)
-    if requester.role != "owner" and member_user_id != user.id:
+    if requester.role not in ("owner", MANAGER_VIRTUAL_ROLE) and member_user_id != user.id:
         raise HTTPException(status_code=403, detail="Only the owner can remove other members")
     await workspace_service.remove_member(session, workspace_id, member_user_id)
     await session.commit()
