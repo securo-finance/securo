@@ -36,8 +36,8 @@ export interface DateRangePickerProps {
    * its own) so it can sit inside a segmented control, e.g. a range-preset
    * button group, instead of appearing as a separate floating control.
    */
-  variant?: 'button' | 'segment'
-  /** Segment highlight state; ignored for variant 'button'. */
+  variant?: 'button' | 'segment' | 'icon'
+  /** Highlight state for the segment and icon triggers. */
   active?: boolean
   /**
    * Fired as soon as the popover starts opening — before the calendar is
@@ -177,16 +177,17 @@ export function DateRangePicker({
           <Button
             type="button"
             variant="outline"
-            size={size}
+            size={variant === 'icon' ? 'icon' : size}
             className={cn(
               'gap-1.5 whitespace-nowrap font-normal',
               !(from || to) && 'text-muted-foreground',
+              variant === 'icon' && active && 'border-primary/40 bg-primary/10 text-primary',
               className,
             )}
             aria-label={headerLabel}
           >
             <CalendarIcon size={14} />
-            {triggerLabel}
+            {variant !== 'icon' && triggerLabel}
           </Button>
         )}
       </PopoverTrigger>

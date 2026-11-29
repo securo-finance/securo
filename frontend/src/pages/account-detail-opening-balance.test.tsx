@@ -105,7 +105,7 @@ beforeEach(async () => {
 
 function description(text: string, mobile: boolean) {
   return screen.getByText(text, {
-    selector: mobile ? 'p.font-semibold' : 'span.font-semibold',
+    selector: mobile ? ':is(p, button).font-semibold' : 'span.font-semibold',
   })
 }
 
@@ -118,20 +118,24 @@ describe.each([false, true])('account-detail opening-balance description (mobile
     })
     await waitFor(() => expect(api.transactions.list).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryAllByText('Saldo inicial', {
-      selector: mobile ? 'p.font-semibold' : 'span.font-semibold',
+      selector: mobile ? ':is(p, button).font-semibold' : 'span.font-semibold',
     }).length).toBeGreaterThan(0))
 
     // The translated badge alone must not satisfy this: check the description element.
     expect(description('Opening balance', mobile)).toBeVisible()
     expect(screen.getAllByText('Opening balance')).toHaveLength(1)
     expect(description('Saldo inicial', mobile)).toBeVisible() // manual row, same stored text
+    if (mobile) {
+      expect(screen.queryByRole('button', { name: 'Opening balance' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Saldo inicial' })).toBeVisible()
+    }
     expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ include_opening_balance: true }))
     expect(items).toEqual(originalItems)
     captureAsgiRender('en')
 
     await act(async () => { await i18n.changeLanguage('pt-BR') })
     expect(screen.getAllByText('Saldo inicial', {
-      selector: mobile ? 'p.font-semibold' : 'span.font-semibold',
+      selector: mobile ? ':is(p, button).font-semibold' : 'span.font-semibold',
       exact: true,
     })).toHaveLength(2)
     captureAsgiRender('pt-BR')

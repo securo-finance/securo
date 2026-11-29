@@ -324,7 +324,7 @@ export default function WorkspaceSettingsPage() {
           />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl font-semibold truncate">{current.name}</h1>
+              <h1 className="min-w-0 break-words text-xl font-semibold">{current.name}</h1>
               {/* Fixed at creation, so it reads as identity, not a control. */}
               {kindLabelKey && (
                 <Badge variant="outline" className="text-[11px]">
@@ -529,7 +529,7 @@ export default function WorkspaceSettingsPage() {
 
       {/* Members card */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-muted-foreground" />
             <h2 className="text-base font-semibold">{t('workspace.members')}</h2>

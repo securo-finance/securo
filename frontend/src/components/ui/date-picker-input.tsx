@@ -59,7 +59,7 @@ function DatePickerInput({
             className,
           )}
         >
-          <CalendarIcon className="size-3.5 text-muted-foreground shrink-0" />
+          <CalendarIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span id={valueId}>{displayText}</span>
         </button>
       </PopoverTrigger>

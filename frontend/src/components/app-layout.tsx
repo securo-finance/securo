@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, lazy, Suspense } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import {
   getAccountName,
   sidebarAccountBalance,
@@ -60,6 +60,7 @@ import {
   Gauge,
   Palette,
   AlertCircle,
+  X,
 } from 'lucide-react'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -116,6 +117,8 @@ export function AppLayout() {
   useAppTheme()
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const mobileMenuTrigger = useRef<HTMLButtonElement>(null)
+  const mobileMenuClose = useRef<HTMLButtonElement>(null)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const { collapsed: desktopSidebarCollapsed, toggleCollapsed: toggleDesktopSidebar } = useSidebarState()
   const [accountsExpanded, setAccountsExpanded] = useState(true)
@@ -135,6 +138,20 @@ export function AppLayout() {
   useCommandPaletteHotkey(setPaletteOpen)
   // Tailwind's `lg`. Only the bell on screen mounts, as each one polls.
   const isDesktop = useMediaQuery('(min-width: 64rem)')
+  const mobileMenuOpen = !isDesktop && sidebarOpen
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const trigger = mobileMenuTrigger.current
+    mobileMenuClose.current?.focus()
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setSidebarOpen(false)
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('keydown', handleEscape)
+      if (trigger?.getClientRects().length) trigger.focus()
+    }
+  }, [mobileMenuOpen])
   const { agentsEnabled } = useFeatureFlags()
   const {
     hasModule,
@@ -260,11 +277,15 @@ export function AppLayout() {
     <LibraryProvider>
     <div className="min-h-dvh bg-background">
       {/* Mobile header */}
-      <header className="sticky top-0 z-40 flex h-14 items-center gap-3 bg-sidebar border-b border-sidebar-border px-4 lg:hidden">
+      <header inert={mobileMenuOpen} className="sticky top-0 z-40 flex h-14 items-center gap-1 bg-sidebar border-b border-sidebar-border px-2.5 lg:hidden">
         <button
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="text-sidebar-muted hover:text-sidebar-foreground transition-colors"
+          ref={mobileMenuTrigger}
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          className="grid size-10 shrink-0 place-items-center rounded-md text-sidebar-muted hover:text-sidebar-foreground transition-colors"
           aria-label={t('app.toggleMenu')}
+          aria-controls="app-sidebar"
+          aria-expanded={mobileMenuOpen}
         >
           <Menu size={20} />
         </button>
@@ -275,14 +296,14 @@ export function AppLayout() {
           title={t('nav.dashboard')}
         >
           <ShellLogo size={22} className="text-primary shrink-0" />
-          <span className="font-bold text-sidebar-foreground">
+          <span className={cn('font-bold text-sidebar-foreground', chatAvailable && 'max-[370px]:sr-only')}>
             {t('app.name')}
           </span>
         </Link>
-        <div className="ms-auto flex items-center gap-2">
+        <div className="ms-auto flex shrink-0 items-center">
           <button
             onClick={() => setPaletteOpen(true)}
-            className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+            className="grid size-10 place-items-center rounded-md text-sidebar-muted hover:text-sidebar-foreground transition-colors"
             title={t('cmdk.triggerAria')}
             aria-label={t('cmdk.triggerAria')}
           >
@@ -291,13 +312,13 @@ export function AppLayout() {
           {!isDesktop && (
             <NotificationBell
               size={18}
-              className="p-1 text-sidebar-muted transition-colors hover:text-sidebar-foreground"
+              className="grid size-10 place-items-center rounded-md text-sidebar-muted transition-colors hover:text-sidebar-foreground"
             />
           )}
           {chatAvailable && (
             <button
               onClick={() => setChatOpen(true)}
-              className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+              className="grid size-10 place-items-center rounded-md text-sidebar-muted hover:text-sidebar-foreground transition-colors"
               title={t('agents.globalChat.openHint')}
               aria-label={t('agents.globalChat.openHint')}
             >
@@ -306,8 +327,9 @@ export function AppLayout() {
           )}
           <button
             onClick={togglePrivacyMode}
-            className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+            className="grid size-10 place-items-center rounded-md text-sidebar-muted hover:text-sidebar-foreground transition-colors"
             title={privacyMode ? t('privacy.show') : t('privacy.hide')}
+            aria-label={privacyMode ? t('privacy.show') : t('privacy.hide')}
           >
             {privacyMode ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
@@ -330,7 +352,7 @@ export function AppLayout() {
 
       <div className="flex">
         {/* Sidebar overlay for mobile */}
-        {sidebarOpen && (
+        {mobileMenuOpen && (
           <div
             className="fixed inset-0 z-40 bg-black/50 lg:hidden"
             onClick={() => setSidebarOpen(false)}
@@ -339,10 +361,13 @@ export function AppLayout() {
 
         {/* Sidebar */}
         <aside
+          id="app-sidebar"
+          inert={!isDesktop && !mobileMenuOpen}
+          aria-hidden={!isDesktop && !mobileMenuOpen ? true : undefined}
           data-collapsed={desktopSidebarCollapsed}
           className={cn(
             'group/sidebar fixed inset-y-0 start-0 z-50 w-60 bg-sidebar border-e border-sidebar-border flex flex-col transform transition-[transform,width] duration-300 ease-in-out motion-reduce:transition-none lg:translate-x-0 shrink-0',
-            sidebarOpen ? 'translate-x-0' : 'max-lg:-translate-x-full max-lg:rtl:translate-x-full',
+            mobileMenuOpen ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full max-lg:rtl:translate-x-full',
             desktopSidebarCollapsed ? 'lg:w-16' : 'lg:w-60',
           )}
         >
@@ -377,6 +402,15 @@ export function AppLayout() {
               'flex items-center gap-0.5',
               desktopSidebarCollapsed && 'lg:flex-col lg:gap-1',
             )}>
+              <button
+                ref={mobileMenuClose}
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="grid size-10 place-items-center rounded-md text-sidebar-muted hover:bg-sidebar-accent lg:hidden"
+                aria-label={t('common.close')}
+              >
+                <X size={20} />
+              </button>
               <button
                 onClick={togglePrivacyMode}
                 className={cn(
@@ -656,7 +690,7 @@ export function AppLayout() {
         </aside>
 
         {/* Main content */}
-        <main className={cn(
+        <main inert={mobileMenuOpen} className={cn(
           'flex-1 min-w-0 min-h-dvh overflow-x-clip transition-[margin] duration-300 ease-in-out motion-reduce:transition-none',
           desktopSidebarCollapsed ? 'lg:ms-16' : 'lg:ms-60',
         )}>
@@ -685,7 +719,7 @@ export function AppLayout() {
               </div>
             </div>
           </div>
-          <div className="p-6 max-w-7xl mx-auto">
+          <div className="px-4 py-5 sm:p-6 max-w-7xl mx-auto">
             <WorkspaceSuspendedNotice />
             <Outlet />
           </div>
@@ -780,7 +814,7 @@ function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-8 w-8 rounded-full p-0" aria-label={t('common.userMenu')}>
+        <Button variant="ghost" className="relative size-10 rounded-full p-0" aria-label={t('common.userMenu')}>
           <Avatar className="h-8 w-8">
             <AvatarFallback
               className={
