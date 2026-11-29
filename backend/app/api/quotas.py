@@ -54,9 +54,13 @@ async def my_quotas(
             enforced=False, info_url=None, above=False, effective_at=None,
             in_effect=False, sync_paused=False, counters=[],
         )
-    limits, _ = await quota_service.effective_limits(session, user.id)
-    fit = await quota_service.check_fit(session, user.id, limits)
+    # One count for the flags and the counters: a second read could disagree with the first.
     standing = await quota_service.standing(session, user.id)
+    if standing is not None:
+        fit = standing.fit
+    else:
+        limits, _ = await quota_service.effective_limits(session, user.id)
+        fit = await quota_service.check_fit(session, user.id, limits)
     return MyQuotasRead(
         enforced=True,
         info_url=get_settings().quota_info_url.strip() or None,

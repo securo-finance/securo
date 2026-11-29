@@ -580,6 +580,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             _failed(connection, str(exc), needs_auth=False)
         else:
             if provides is None:
+                await _recheck_quota(session, connection, result, secrets)
                 _keep(connection, result, secrets)
                 _succeeded(connection)
             else:
@@ -671,8 +672,26 @@ async def _write_payload(
             _failed(refreshed, f"Securo couldn't save what the plugin returned ({type(exc).__name__})", needs_auth=False)
             return
         await session.refresh(connection)
+    else:
+        # No records, so the pipeline's check never ran: check here before the cursor moves.
+        await _recheck_quota(session, connection, reply, secrets)
     _keep(connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
+
+
+async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:
+    """Raise `SyncPausedError` when the operator's date came while the plugin ran (ADR 0055).
+
+    The plugin's new secrets are kept, so a rotated token is never lost; the
+    cursor and the status are not, as if the check at the start had refused.
+    """
+    try:
+        await quota_service.check_sync(session, connection.workspace_id)
+    except quota_service.SyncPausedError:
+        reply = result if isinstance(result, dict) else {}
+        _keep(connection, {"secrets": reply.get("secrets")}, secrets)
+        await session.commit()
+        raise
 
 
 def _succeeded(connection: PluginConnection) -> None:
