@@ -2317,6 +2317,7 @@ function TransactionForm({
           open={true}
           onClose={() => setExtendRuleTarget(null)}
           rule={extendRuleDialogProps.rule}
+          existingRules={rulesList}
           categories={categories}
           categoryGroups={categoryGroups}
           currentCategories={displayCategories}
