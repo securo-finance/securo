@@ -58,7 +58,7 @@ import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useAuth } from '@/contexts/auth-context'
-import { WorkspaceContext } from '@/contexts/workspace-context'
+import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import type { Rule, Transaction } from '@/types'
@@ -164,6 +164,8 @@ export default function DashboardPage() {
   const keptItems = dashboardLayout.items.filter((item) => !availableIds.has(item.id))
   // A widget that isn't on the dashboard doesn't load its data.
   const shows = (id: string) => dashboardLayout.ready && dashboardLayout.ids.includes(id)
+  // A module off the workspace's list answers 404, so its reads are skipped.
+  const hasModule = useHasModule()
 
   const greeting = (() => {
     const hour = new Date().getHours()
@@ -379,6 +381,7 @@ export default function DashboardPage() {
     queryKey: ['groups', 'all'],
     queryFn: () => groupsApi.list(true),
     staleTime: 60_000,
+    enabled: hasModule('split_groups'),
   })
   const groupNameById = useMemo(() => {
     const map = new Map<string, string>()
@@ -395,7 +398,7 @@ export default function DashboardPage() {
   const { data: budgetComparison } = useQuery({
     queryKey: ['budgets', 'comparison', selectedMonth],
     queryFn: () => budgets.comparison(monthParam),
-    enabled: shows('spending-by-category'),
+    enabled: shows('spending-by-category') && hasModule('budgets'),
   })
 
   const { data: categoriesList } = useQuery({
@@ -416,12 +419,13 @@ export default function DashboardPage() {
   const { data: payeesList } = useQuery({
     queryKey: ['payees'],
     queryFn: payeesApi.list,
+    enabled: hasModule('payees'),
   })
 
   const { data: goalsSummary } = useQuery({
     queryKey: ['goals', 'summary'],
     queryFn: () => goalsApi.summary(3),
-    enabled: shows('goals'),
+    enabled: shows('goals') && hasModule('goals'),
   })
 
   // Not useWorkspace(): the dashboard also renders outside a workspace provider.
