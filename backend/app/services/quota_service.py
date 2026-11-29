@@ -110,7 +110,8 @@ async def effective_limits(session: AsyncSession, user_id: uuid.UUID) -> tuple[L
     holds for the ones created after it.
     """
     quota = await get_quota(session, user_id)
-    if quota is not None:
+    # A row only the excess date created (ADR 0055) holds no numbers of its own.
+    if quota is not None and quota.has_limits:
         return {c: getattr(quota, c) for c in COUNTERS}, OWN
     defaults = await get_defaults(session)
     if defaults is not None:
@@ -356,6 +357,7 @@ async def set_quota(session: AsyncSession, user_id: uuid.UUID, values: Mapping[s
     update the row.
     """
     row: dict[str, object] = {counter: values.get(counter) for counter in COUNTERS}
+    row["has_limits"] = True
     row["updated_at"] = datetime.now(timezone.utc)
     insert = pg_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
     statement = insert(UserQuota).values(user_id=user_id, **row)
@@ -363,3 +365,111 @@ async def set_quota(session: AsyncSession, user_id: uuid.UUID, values: Mapping[s
     quota = await session.get(UserQuota, user_id, populate_existing=True)
     assert quota is not None
     return quota
+
+
+# --- An excess that stays (ADR 0055) -----------------------------------------
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def in_effect(quota: Optional[UserQuota], now: Optional[datetime] = None) -> bool:
+    """Whether the operator's date for this account has come."""
+    if quota is None or quota.excess_effective_at is None:
+        return False
+    return _aware(quota.excess_effective_at) <= (now or datetime.now(timezone.utc))
+
+
+class SyncPausedError(Exception):
+    """Sync was asked of a workspace whose creator holds more connections than their number."""
+
+    def __init__(self, current: int, maximum: int) -> None:
+        super().__init__("Sync is paused while this account is above its bank connection limit.")
+        self.current = current
+        self.maximum = maximum
+
+    def detail(self) -> dict:
+        return {
+            "code": "quota_sync_paused",
+            "counter": BANK_CONNECTIONS,
+            "current": self.current,
+            "maximum": self.maximum,
+            "message": str(self),
+        }
+
+
+async def check_sync(
+    session: AsyncSession, workspace_id: uuid.UUID, now: Optional[datetime] = None
+) -> None:
+    """Refuse a sync while the workspace's creator is above the connection number past the date.
+
+    Derived from the rows every time, so removing a connection ends the pause
+    with no one acting. Nothing is disconnected or deleted.
+    """
+    if not enforced():
+        return
+    owner = await _workspace_owner(session, workspace_id)
+    if owner is None:
+        return
+    quota = await get_quota(session, owner)
+    if not in_effect(quota, now):
+        return
+    limits, _ = await effective_limits(session, owner)
+    maximum = limits[BANK_CONNECTIONS]
+    if maximum is None:
+        return
+    current = await count_bank_connections(session, owner)
+    if current > maximum:
+        raise SyncPausedError(current, maximum)
+
+
+async def set_excess_date(
+    session: AsyncSession, user_id: uuid.UUID, moment: Optional[datetime]
+) -> UserQuota:
+    """Write the date after which an excess has an effect (None: never), in one upsert.
+
+    Leaves the four numbers as they are. An account with no row gets one that
+    holds only the date (`has_limits` false), so it keeps following the
+    operator defaults (ADR 0056), or stays unbounded without them.
+    """
+    row: dict[str, object] = {
+        # Stored in UTC: a column without a zone keeps the wall time and drops the offset.
+        "excess_effective_at": _aware(moment).astimezone(timezone.utc) if moment is not None else None,
+        "updated_at": datetime.now(timezone.utc),
+    }
+    insert = pg_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
+    statement = insert(UserQuota).values(user_id=user_id, has_limits=False, **row)
+    await session.execute(statement.on_conflict_do_update(index_elements=[UserQuota.user_id], set_=row))
+    quota = await session.get(UserQuota, user_id, populate_existing=True)
+    assert quota is not None
+    return quota
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Where an account stands against the limits that hold for it, as the person sees it."""
+
+    effective_at: Optional[datetime]
+    in_effect: bool
+    sync_paused: bool
+    fit: FitCheck
+
+
+async def standing(
+    session: AsyncSession, user_id: uuid.UUID, now: Optional[datetime] = None
+) -> Optional[Standing]:
+    """None when the account has no row: no date, so an excess has no effect."""
+    quota = await get_quota(session, user_id)
+    if quota is None:
+        return None
+    limits, _ = await effective_limits(session, user_id)
+    fit = await check_fit(session, user_id, limits)
+    effective = in_effect(quota, now)
+    connections = next(f for f in fit.counters if f.counter == BANK_CONNECTIONS)
+    return Standing(
+        effective_at=_aware(quota.excess_effective_at) if quota.excess_effective_at else None,
+        in_effect=effective,
+        sync_paused=effective and connections.excess > 0,
+        fit=fit,
+    )

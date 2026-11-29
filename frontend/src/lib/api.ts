@@ -424,7 +424,7 @@ export const accessLog = {
   },
 }
 
-// The account's own usage limits on a managed instance (ADR 0049)
+// The account's own usage limits on a managed instance (ADR 0049, ADR 0055)
 export const quotas = {
   mine: async (): Promise<MyQuotas> => {
     const { data } = await api.get('/quotas/mine')
