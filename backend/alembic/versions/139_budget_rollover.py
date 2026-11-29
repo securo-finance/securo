@@ -4,15 +4,15 @@ Adds opt-in ``rollover`` and one-month boundary ``reset_rollover`` booleans
 to ``budgets``, defaulting to ``false`` so existing budgets keep single-month
 behavior.
 
-Revision ID: 138
-Revises: 137
+Revision ID: 139
+Revises: 138
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "138"
-down_revision = "137"
+revision = "139"
+down_revision = "138"
 branch_labels = None
 depends_on = None
 
