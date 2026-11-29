@@ -405,6 +405,9 @@ ingress:
 
 httpRoute:
   enabled: false
+  annotations: {}
+    # gethomepage.dev/enabled: "true"
+    # gethomepage.dev/name: Securo
   parentRefs: []
   # - name: external-gateway
   #   namespace: gateway-system
