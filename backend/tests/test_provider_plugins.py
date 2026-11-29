@@ -91,6 +91,7 @@ from decimal import Decimal  # noqa: E402
 
 from sqlalchemy import select  # noqa: E402
 
+from app.core.app_clock import app_today  # noqa: E402
 from app.models.account import Account  # noqa: E402
 from app.models.account_reserved_balance import AccountReservedBalance  # noqa: E402
 from app.models.asset import Asset  # noqa: E402
@@ -191,8 +192,16 @@ def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:
 def _txn(
     external_id: str, *, status: str = "posted", notes: str | None = None, amount: str = "12.34"
 ) -> dict[str, Any]:
-    txn = {"external_id": external_id, "description": "Example Shop", "amount": amount,
-           "date": "2026-11-14", "type": "debit", "status": status}
+    # Keep the date inside the 14-day complete-feed sync window relative to
+    # `app_today()` (ADR 0009) so cancelled-hold expiry tests do not age out.
+    txn = {
+        "external_id": external_id,
+        "description": "Example Shop",
+        "amount": amount,
+        "date": (app_today() - timedelta(days=1)).isoformat(),
+        "type": "debit",
+        "status": status,
+    }
     if notes is not None:
         txn["notes"] = notes
     return txn

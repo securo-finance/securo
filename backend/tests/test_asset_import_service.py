@@ -2038,6 +2038,33 @@ async def test_reupload_reports_a_legacy_rounded_order_as_a_possible_duplicate(
 
 
 @pytest.mark.asyncio
+async def test_legacy_converted_duplicates_match_the_source_price(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    header = "ticker,date,quantity,price,currency"
+    await _import(session, test_workspace, test_user, _csv(
+        header, "AAPL,2026-01-15,0.244884,80,EUR",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        header,
+        "AAPL,2026-01-15,0.24488414,80,EUR",
+        "AAPL,2026-01-15,0.24488414,100,EUR",
+    ), provider)
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert [(tx.price, tx.source_price) for tx in await _ledger(session)] == [
+        (Decimal("100"), Decimal("80")),
+        (Decimal("125"), Decimal("100")),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_quantity_too_large_for_the_column_is_reported_against_its_row(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):

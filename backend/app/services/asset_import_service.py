@@ -652,8 +652,6 @@ def _fingerprints(rows: list[AssetTransaction]) -> dict[tuple, set[Optional[str]
             add(('external', tx.asset_id, ext), ext)
         row_key = _row_key(tx.asset_id, tx)
         add(row_key, ext)
-        if tx.legacy_quantity_precision:
-            add(('legacy', *row_key), ext)
         if tx.source_currency and tx.source_price is not None:
             source_key = ('source', *base, tx.source_currency, tx.source_price)
             add(source_key, ext)
@@ -661,6 +659,8 @@ def _fingerprints(rows: list[AssetTransaction]) -> dict[tuple, set[Optional[str]
                 add(('legacy', *source_key), ext)
         else:
             add(('plain', *base, tx.price), ext)
+            if tx.legacy_quantity_precision:
+                add(('legacy', *row_key), ext)
     return seen
 
 
@@ -717,15 +717,11 @@ def _matches_legacy_quantity(
         return False
     legacy = order.model_copy(update={'quantity': rounded})
     ext = order.external_id or None
-    return (
-        _same_order(seen, ('legacy', *_row_key(asset_id, legacy)), ext)
-        or (
-            source_currency is not None
-            and _same_order(
-                seen, ('legacy', 'source', *_order_key(asset_id, legacy), source_currency, legacy.price), ext,
-            )
-        )
-    )
+    if source_currency is not None:
+        key = ('legacy', 'source', *_order_key(asset_id, legacy), source_currency, legacy.price)
+    else:
+        key = ('legacy', *_row_key(asset_id, legacy))
+    return _same_order(seen, key, ext)
 
 
 def _stored_order(order: AssetOrderImport) -> AssetOrderImport:
