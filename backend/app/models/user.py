@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
 
 from fastapi_users.db import SQLAlchemyBaseUserTableUUID
-from sqlalchemy import JSON, Boolean, DateTime, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -63,6 +63,10 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     password_set_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True, default=None
     )
+
+    # The day a managed instance's operator closes this account on (#1974,
+    # ADR 0058). While set the account reads and exports and writes nothing.
+    closing_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True, default=None)
 
     preferences: Mapped[Optional[dict]] = mapped_column(
         JSON,

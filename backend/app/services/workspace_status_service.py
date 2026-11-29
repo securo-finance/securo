@@ -21,6 +21,8 @@ from app.models.workspace import WORKSPACE_ACTIVE, Workspace, WorkspaceMember
 #: Shown to the person whose write was refused; the frontend translates it by
 #: this exact text (`lib/api-error-translations.ts`).
 SUSPENDED_DETAIL = "This workspace is suspended, so it can be read and exported but not changed"
+#: The same for an account the operator is closing (ADR 0058).
+CLOSING_DETAIL = "This account is being closed, so it can be read and exported but not changed"
 
 
 def in_active_workspace(workspace_id: Any) -> ColumnElement[bool]:

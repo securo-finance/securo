@@ -398,7 +398,7 @@ async def test_a_member_cannot_be_promoted_while_they_are_deleted(postgres_sessi
         await session.commit()
 
         decided, finish = asyncio.Event(), asyncio.Event()
-        decide = user_removal_service._workspaces_to_delete
+        decide = user_removal_service.workspaces_to_delete
 
         async def paused(*args):
             found = await decide(*args)
@@ -406,7 +406,7 @@ async def test_a_member_cannot_be_promoted_while_they_are_deleted(postgres_sessi
             await finish.wait()
             return found
 
-        monkeypatch.setattr(user_removal_service, "_workspaces_to_delete", paused)
+        monkeypatch.setattr(user_removal_service, "workspaces_to_delete", paused)
 
         async def promote():
             async with postgres_sessions() as other:
