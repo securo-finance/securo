@@ -3,7 +3,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TransactionDialog } from '@/components/transaction-dialog'
-import { assets, categories, categoryGroups, currencies, groups, mortgagePayments, payees, rules, transactions } from '@/lib/api'
+import { CollectionFilterContext, type CollectionFilterValue } from '@/contexts/collection-filter-context'
+import { accounts, assets, categories, categoryGroups, currencies, groups, mortgagePayments, payees, rules, transactions } from '@/lib/api'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account, RecurringTransaction, Rule, Transaction } from '@/types'
 
@@ -869,30 +870,108 @@ function syncedTransaction(overrides: Partial<Transaction> = {}): Transaction {
 
 function renderSyncedDialog(
   transaction: Transaction,
-  accounts: Account[] = accountFixtures,
-  onSave = vi.fn(),
+  { accounts = accountFixtures, collectionFilter = null }: {
+    accounts?: Account[]
+    collectionFilter?: CollectionFilterValue | null
+  } = {},
 ) {
   vi.spyOn(currencies, 'list').mockResolvedValue([])
   vi.spyOn(payees, 'list').mockResolvedValue([])
   vi.spyOn(groups, 'list').mockResolvedValue([])
+  const onSave = vi.fn()
   return {
     onSave,
     ...renderWithProviders(
-      <TransactionDialog
-        open
-        onClose={vi.fn()}
-        transaction={transaction}
-        categories={[]}
-        categoryGroups={[]}
-        accounts={accounts}
-        onSave={onSave}
-        loading={false}
-        error={null}
-        isSynced
-      />,
+      <CollectionFilterContext.Provider value={collectionFilter}>
+        <TransactionDialog
+          open
+          onClose={vi.fn()}
+          transaction={transaction}
+          categories={[]}
+          categoryGroups={[]}
+          accounts={accounts}
+          onSave={onSave}
+          loading={false}
+          error={null}
+          isSynced
+        />
+      </CollectionFilterContext.Provider>,
     ),
   }
 }
+
+describe('TransactionDialog synced origin', () => {
+  it('shows all matching collections above the description independently of the active filter', () => {
+    const personal = {
+      id: 'personal', user_id: 'synthetic-user', name: 'Personal',
+      icon: 'folder', color: '#6e4bd1', position: 0,
+      account_ids: ['acc-a'], account_count: 1, wallet_ids: [], wallet_count: 0,
+    }
+    const cash = { ...personal, id: 'cash', name: 'Cash', position: 1 }
+    const other = { ...personal, id: 'other', name: 'Other collection', position: 2, account_ids: ['acc-z'] }
+    renderSyncedDialog(syncedTransaction(), {
+      collectionFilter: {
+        collections: [personal, cash, other],
+        activeCollectionId: personal.id,
+        activeCollection: personal,
+        setActiveCollectionId: vi.fn(),
+        activeAccountIds: personal.account_ids,
+        activeWalletIds: [],
+      },
+    })
+
+    const description = screen.getByRole('textbox', { name: t('transactions.description') })
+    const collectionLabel = screen.getByText(t('collections.title'))
+    const collectionList = within(collectionLabel.nextElementSibling as HTMLElement)
+    expect(description.compareDocumentPosition(collectionLabel)).toBe(Node.DOCUMENT_POSITION_PRECEDING)
+    expect(collectionList.getByText('Personal')).toBeVisible()
+    expect(collectionList.getByText('Cash')).toBeVisible()
+    expect(screen.queryByText('Other collection')).not.toBeInTheDocument()
+  })
+
+  it('shows the account before the description without sending an account change', async () => {
+    const getAccount = vi.spyOn(accounts, 'get')
+    const { onSave, user } = renderSyncedDialog(
+      syncedTransaction(),
+      { accounts: [{ ...accountFixtures[1], display_name: 'Household', institution_name: 'Alpha Bank', institution_logo_url: '/alpha-bank.png' }] },
+    )
+
+    const description = screen.getByRole('textbox', { name: t('transactions.description') })
+    const accountName = screen.getByText('Household')
+    expect(accountName).toBeVisible()
+    expect(description.compareDocumentPosition(accountName)).toBe(Node.DOCUMENT_POSITION_PRECEDING)
+    expect(screen.getByAltText('')).toHaveAttribute('src', '/alpha-bank.png')
+    expect(screen.getByText('Alpha Bank')).toBeVisible()
+    expect(getAccount).not.toHaveBeenCalled()
+    expect(screen.queryByRole('combobox', { name: t('transactions.account') })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    expect(onSave).toHaveBeenCalledOnce()
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('account_id')
+  })
+
+  it('retrieves an account absent from the active list and shows its mask when there is no display name', async () => {
+    const getAccount = vi.spyOn(accounts, 'get').mockResolvedValue({
+      ...accountFixtures[1],
+      masked_number: '5678',
+    })
+
+    renderSyncedDialog(syncedTransaction(), { accounts: [accountFixtures[0]] })
+
+    expect(await screen.findByText('Alpha Card •••• 5678')).toBeVisible()
+    expect(getAccount).toHaveBeenCalledWith('acc-a')
+    expect(screen.queryByText(t('transactions.card'))).not.toBeInTheDocument()
+  })
+
+  it('shows a missing-account state if the linked account cannot be retrieved', async () => {
+    vi.spyOn(accounts, 'get').mockRejectedValue(new Error('Account not found'))
+
+    renderSyncedDialog(syncedTransaction(), { accounts: [] })
+
+    expect(await screen.findByText(t('accounts.notFound'))).toBeVisible()
+  })
+})
 
 describe('TransactionDialog reporting date override', () => {
   it('submits reporting attribution without mutating the bank date', async () => {
@@ -928,7 +1007,7 @@ describe('TransactionDialog reporting date override', () => {
   })
 
   it('hides reporting attribution until the synced account is resolved', () => {
-    renderSyncedDialog(syncedTransaction(), [])
+    renderSyncedDialog(syncedTransaction(), { accounts: [] })
 
     expect(
       screen.queryByLabelText(t('transactions.reportingDatePlaceholder')),
