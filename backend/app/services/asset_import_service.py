@@ -658,9 +658,10 @@ def _fingerprints(rows: list[AssetTransaction]) -> dict[tuple, set[Optional[str]
             if tx.legacy_quantity_precision:
                 add(('legacy', *source_key), ext)
         else:
-            add(('plain', *base, tx.price), ext)
+            plain_key = ('plain', *base, tx.price)
+            add(plain_key, ext)
             if tx.legacy_quantity_precision:
-                add(('legacy', *row_key), ext)
+                add(('legacy', *plain_key), ext)
     return seen
 
 
@@ -717,11 +718,11 @@ def _matches_legacy_quantity(
         return False
     legacy = order.model_copy(update={'quantity': rounded})
     ext = order.external_id or None
-    if source_currency is not None:
-        key = ('legacy', 'source', *_order_key(asset_id, legacy), source_currency, legacy.price)
-    else:
-        key = ('legacy', *_row_key(asset_id, legacy))
-    return _same_order(seen, key, ext)
+    base = _order_key(asset_id, legacy)
+    return _same_order(seen, ('legacy', 'plain', *base, legacy.price), ext) or (
+        source_currency is not None
+        and _same_order(seen, ('legacy', 'source', *base, source_currency, legacy.price), ext)
+    )
 
 
 def _stored_order(order: AssetOrderImport) -> AssetOrderImport:
@@ -1223,8 +1224,9 @@ async def import_orders(
             # another order, even when both convert to the same number. Only
             # a row stored at the converted price without a recorded origin
             # could be this order, or another one: it is named, not dropped.
-            if asset is not None and _same_order(
-                seen, ('plain', *_order_key(asset.id, order), order.price), order.external_id or None,
+            if asset is not None and (
+                _same_order(seen, ('plain', *_order_key(asset.id, order), order.price), order.external_id or None)
+                or _matches_legacy_quantity(seen, asset.id, order, None, raw_order.quantity)
             ):
                 errors.append(AssetImportRowError(
                     row=order.row, reason='possible_duplicate', ticker=order.ticker,
