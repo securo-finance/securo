@@ -130,6 +130,7 @@ async def test_by_id_answers_the_account_its_workspaces_and_its_numbers(
         "max_business_workspaces": (1, None),
         "max_bank_connections": (1, 2),
         "max_members_per_workspace": (1, 5),
+        "max_assistant_messages_per_month": (0, None),
     }
 
 
