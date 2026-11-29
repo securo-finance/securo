@@ -120,7 +120,12 @@ export function WorkspaceStatusSettings() {
                       )}
                     </div>
                     <p className="truncate text-xs text-muted-foreground">
-                      {workspace.owners.join(', ')}
+                      {[
+                        ...workspace.owners,
+                        ...(workspace.manager
+                          ? [t('workspaceStatus.managedBy', { email: workspace.manager })]
+                          : []),
+                      ].join(', ')}
                     </p>
                   </div>
                   <Button

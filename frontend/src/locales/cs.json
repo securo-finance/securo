@@ -4742,6 +4742,7 @@
     "reactivateTitle": "Obnovit {{name}}?",
     "reactivateDescription": "Členové mohou znovu měnit věci a naplánované úlohy pokračují tam, kde se zastavily.",
     "range": "{{from}}–{{to}} z {{total}}",
-    "updated": "Pracovní prostor aktualizován"
+    "updated": "Pracovní prostor aktualizován",
+    "managedBy": "spravuje {{email}}"
   }
 }

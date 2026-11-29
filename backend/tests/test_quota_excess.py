@@ -256,6 +256,65 @@ async def test_the_operator_sets_the_date_and_the_account_is_told(
     assert await _open(session, user_id) == []
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"effective_at": 20261203},
+        {"effective_at": "20261203"},
+        {"effective_at": 1796256000},
+        {"effective_at": "1796256000"},
+        {"effective_at": 1796256000.5},
+        {"effective_at": True},
+        {"effective_at": "next week"},
+        {},
+        {"effective": "2026-12-03"},
+        {"effective_at": "2026-12-03", "extra": 1},
+        {"effective_at": "9999-12-31T23:59:59-03:00"},
+        {"effective_at": "0001-01-01T00:00:00+01:00"},
+    ],
+    ids=[
+        "int-yyyymmdd", "digits-yyyymmdd", "epoch-int", "epoch-digits", "epoch-float",
+        "bool", "words", "empty", "misspelt-key", "extra-field",
+        "past-year-9999-in-utc", "before-year-1-in-utc",
+    ],
+)
+async def test_the_excess_date_takes_only_an_iso_date(
+    managed, operator, client: AsyncClient, session, test_user, test_workspace, body
+):
+    """A number used to read as seconds since 1970 and pause sync at once (#678)."""
+    await _connections(session, test_workspace, test_user, 2)
+    await session.commit()
+    url = f"/api/operator/quotas/{test_user.id}"
+    assert (await client.put(url, json={"max_bank_connections": 1}, headers=operator)).status_code == 200
+    when = _now() + timedelta(days=14)
+    kept = await client.put(f"{url}/excess-date", json={"effective_at": when.isoformat()}, headers=operator)
+    assert kept.status_code == 200, kept.text
+
+    refused = await client.put(f"{url}/excess-date", json=body, headers=operator)
+    assert refused.status_code == 422, refused.text
+
+    after = (await client.get(url, headers=operator)).json()
+    assert datetime.fromisoformat(after["excess_effective_at"]) == when
+    assert after["max_bank_connections"] == 1
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("2026-12-03", datetime(2026, 12, 3, tzinfo=timezone.utc)),
+        ("2026-12-03T09:30:00Z", datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc)),
+        ("2026-12-03T09:30:00-03:00", datetime(2026, 12, 3, 12, 30, tzinfo=timezone.utc)),
+    ],
+)
+async def test_the_excess_date_takes_an_iso_date_or_date_time(
+    managed, operator, client: AsyncClient, test_user, given, expected
+):
+    url = f"/api/operator/quotas/{test_user.id}/excess-date"
+    resp = await client.put(url, json={"effective_at": given}, headers=operator)
+    assert resp.status_code == 200, resp.text
+    assert datetime.fromisoformat(resp.json()["excess_effective_at"]) == expected
+
+
 async def test_the_scheduled_check_ends_it_once_the_account_fits(managed, session, test_user, test_workspace):
     user_id, workspace_id = test_user.id, test_workspace.id
     rows = await _above(session, test_user, test_workspace, date=_now() - timedelta(minutes=1))

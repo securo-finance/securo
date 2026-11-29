@@ -4692,6 +4692,7 @@
     "reactivateTitle": "Przywrócić {{name}}?",
     "reactivateDescription": "Członkowie znów mogą zmieniać rzeczy, a zaplanowane zadania wznawiają się tam, gdzie się zatrzymały.",
     "range": "{{from}}–{{to}} z {{total}}",
-    "updated": "Przestrzeń robocza zaktualizowana"
+    "updated": "Przestrzeń robocza zaktualizowana",
+    "managedBy": "zarządza: {{email}}"
   }
 }

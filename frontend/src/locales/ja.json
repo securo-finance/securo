@@ -4530,6 +4530,7 @@
     "reactivateTitle": "{{name}}を再開しますか?",
     "reactivateDescription": "メンバーは再び変更できるようになり、予定された処理は止まったところから再開します。",
     "range": "{{total}}件中 {{from}}–{{to}}件",
-    "updated": "ワークスペースを更新しました"
+    "updated": "ワークスペースを更新しました",
+    "managedBy": "管理者: {{email}}"
   }
 }

@@ -4530,6 +4530,7 @@
     "reactivateTitle": "重新启用 {{name}}？",
     "reactivateDescription": "成员将可以重新进行更改，计划任务会从停止处继续。",
     "range": "第 {{from}}–{{to}} 条，共 {{total}} 条",
-    "updated": "工作区已更新"
+    "updated": "工作区已更新",
+    "managedBy": "由 {{email}} 管理"
   }
 }
