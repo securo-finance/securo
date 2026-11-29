@@ -7,6 +7,7 @@ the agents module on.
 """
 from __future__ import annotations
 
+import sys
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any, AsyncIterator
@@ -190,6 +191,24 @@ async def test_check_fit_reports_the_months_messages_but_never_an_excess(session
     counter = next(c for c in fit.counters if c.counter == ASSISTANT)
     assert (counter.current, counter.target, counter.excess) == (3, 1, 0)
     assert fit.allowed is True
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_counted_or_loaded_with_the_agents_module_off(
+    monkeypatch, session: AsyncSession
+):
+    """Off means free (ADR 0004): no import of the agents models, no query on their tables."""
+    owner = await _user(session, "owner@example.com")
+    conv = await _conversation(session, await _workspace(session, owner), owner)
+    await _messages(session, conv, 3, at=datetime.now(timezone.utc))
+    monkeypatch.setenv("AGENTS_ENABLED", "false")
+    # Importing the module now raises, so a count that still loads it fails here.
+    monkeypatch.setitem(sys.modules, "app.agents.models.conversation", None)
+
+    assert await quota_service.count_assistant_messages(session, owner.id) == 0
+    fit = await quota_service.check_fit(session, owner.id, {ASSISTANT: 1})
+    counter = next(c for c in fit.counters if c.counter == ASSISTANT)
+    assert (counter.current, counter.excess) == (0, 0)
 
 
 @pytest.mark.asyncio
