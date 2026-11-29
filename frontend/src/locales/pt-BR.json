@@ -4440,6 +4440,10 @@
       "backup_failed": {
         "label": "Backups",
         "hint": "Um backup agendado falhou."
+      },
+      "quota_excess": {
+        "label": "Limites da conta",
+        "hint": "Sua conta está acima de um dos limites."
       }
     },
     "group": {
@@ -4482,6 +4486,16 @@
     "withdrawn": "O pedido foi retirado. Sua conta mantém o endereço atual"
   },
   "quota": {
+    "aboveTitle": "Sua conta está acima dos limites",
+    "aboveTitleFrom": "Sua conta está acima dos limites. Isso passa a valer em {{date}}",
+    "syncPaused": "A sincronização bancária está pausada até você ficar dentro do limite.",
+    "hint": "Nada é removido no seu lugar. Assim que estiver dentro dos limites, tudo volta a funcionar como antes.",
+    "counter": {
+      "max_bank_connections": "Conexões bancárias: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_personal_workspaces": "Espaços pessoais: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_business_workspaces": "Espaços empresariais: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_members_per_workspace": "Membros em um espaço: {{current}} de {{maximum}}, remova {{excess}}"
+    },
     "title": "Limites de uso",
     "menu": "Limites de uso",
     "description": "O que esta conta pode criar nesta instância. Contadores sem limite não aparecem.",
@@ -4508,8 +4522,7 @@
     "none": "{{label}}: o limite desta conta nesta instância é 0, então não é possível adicionar nenhum.",
     "ownerNone": "{{label}}: o dono deste espaço de trabalho tem limite 0 nesta instância, então não é possível adicionar nenhum.",
     "reachedGeneric": "Esta conta atingiu um dos seus limites de uso."
-  }
-,
+  },
   "workspaceStatus": {
     "notice": "Este espaço de trabalho está suspenso. Você pode ler e exportar tudo, mas nada pode ser alterado.",
     "error": "Este espaço de trabalho está suspenso: dá para ler e exportar, mas não alterar.",
@@ -4523,7 +4536,6 @@
     "reactivate": "Reativar",
     "suspendNamed": "Suspender {{name}}",
     "reactivateNamed": "Reativar {{name}}",
-    "managedBy": "gerido por {{email}}",
     "confirmTitle": "Suspender {{name}}?",
     "confirmDescription": "Os membros continuam lendo e exportando, mas não podem alterar nada até a reativação. As tarefas agendadas também param.",
     "reasonLabel": "Motivo desta alteração",
@@ -4531,6 +4543,7 @@
     "reactivateTitle": "Reativar {{name}}?",
     "reactivateDescription": "Os membros voltam a poder alterar, e as tarefas agendadas retomam de onde pararam.",
     "range": "{{from}}–{{to}} de {{total}}",
-    "updated": "Espaço de trabalho atualizado"
+    "updated": "Espaço de trabalho atualizado",
+    "managedBy": "gerido por {{email}}"
   }
 }

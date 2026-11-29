@@ -19,6 +19,7 @@ from app.core.redis import close_redis
 from app.core.row_security import maker_for_row, workspace_makers
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.plugins import connections, runner
+from app.services import quota_service
 from app.services.connection_service import WorkspaceSuspendedError
 from app.services.workspace_status_service import is_suspended
 from app.worker import celery_app
@@ -54,6 +55,9 @@ async def sync_due(session: AsyncSession) -> int:
                 continue
             await connections.sync(session, connection)
             ran += 1
+        except quota_service.SyncPausedError:
+            # Above the account's connection number past the operator's date (ADR 0055).
+            logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
         except WorkspaceSuspendedError:
             # Suspended while the plugin ran: nothing was written, nothing to log.
             await session.rollback()
@@ -115,6 +119,8 @@ async def _sync_one(connection_id: str) -> None:
             ):
                 try:
                     await connections.sync(session, connection)
+                except quota_service.SyncPausedError:
+                    logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
                 except WorkspaceSuspendedError:
                     # Suspended while the plugin ran: nothing was written.
                     await session.rollback()
