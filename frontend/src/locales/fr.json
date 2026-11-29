@@ -2405,6 +2405,10 @@
     "chartDrawMode": "Tracé du graphique",
     "chartStacked": "Empilé",
     "chartLines": "Lignes",
+    "chartPeriod": "Période du graphique",
+    "rangeAll": "Tout",
+    "chartInvested": "Investi net",
+    "chartInvestedHint": "Argent net investi : achats et frais moins le produit des ventes, au taux de change de chaque jour",
     "portfolioValue": "Valeur du portefeuille",
     "tabPerformance": "Performance",
     "performanceTitle": "Performance du portefeuille",
@@ -3814,6 +3818,7 @@
     "planIntro": "Voici ce qui change dans cet espace de travail :",
     "planFailed": "Impossible de charger ce que cela changerait.",
     "planChanged": "Quelque chose a changé depuis cet aperçu. Vérifiez-le à nouveau.",
+    "runnerUnavailable": "Le moteur d'exécution des plugins est inaccessible. Vérifiez que le service des plugins est en cours d'exécution et réessayez.",
     "privacy": "Ce plugin ajoute uniquement des données à cet espace de travail. Rien n'est envoyé ailleurs.",
     "history": "Les transactions gardent les catégories qu'elles ont déjà.",
     "confirm": {
@@ -4451,6 +4456,9 @@
     "empty": "Aucune action administrative enregistrée.",
     "actionUpdate": "Compte modifié",
     "actionDelete": "Compte supprimé",
+    "actionWorkspaceStatus": "Statut de l'espace de travail modifié",
+    "targetWorkspace": "Espace de travail {{name}}",
+    "statusChange": "Statut {{from}} → {{to}}",
     "actionOther": "Compte modifié",
     "by": "Par {{email}}",
     "target": "Compte {{email}}",
@@ -4472,5 +4480,57 @@
     "failed": "Impossible d'enregistrer votre décision",
     "replaced": "L'administrateur a envoyé une nouvelle demande. Vérifiez la nouvelle adresse avant d'accepter",
     "withdrawn": "La demande a été retirée. Votre compte conserve son adresse actuelle"
+  },
+  "quota": {
+    "title": "Limites d'utilisation",
+    "menu": "Limites d'utilisation",
+    "description": "Ce que ce compte peut créer sur cette instance. Les compteurs sans limite ne sont pas affichés.",
+    "loadError": "Impossible de charger les limites d'utilisation",
+    "usage": "{{current}} sur {{maximum}}",
+    "membersHint": "Dans votre espace de travail le plus rempli, sans vous compter",
+    "learnMore": "En savoir plus",
+    "counters": {
+      "max_personal_workspaces": "Espaces de travail personnels",
+      "max_business_workspaces": "Espaces de travail professionnels",
+      "max_bank_connections": "Connexions bancaires",
+      "max_members_per_workspace": "Membres par espace de travail"
+    },
+    "reached": {
+      "max_personal_workspaces": "Ce compte a atteint sa limite de {{maximum}} espaces de travail personnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_business_workspaces": "Ce compte a atteint sa limite de {{maximum}} espaces de travail professionnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_bank_connections": "Ce compte a atteint sa limite de {{maximum}} connexions bancaires dans les espaces de travail qu'il a créés. Supprimez des connexions jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en une autre.",
+      "max_members_per_workspace": "Cet espace de travail a atteint sa limite de {{maximum}} membres. Retirez des membres jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en un autre."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Le propriétaire de cet espace de travail a atteint sa limite de {{maximum}} connexions bancaires. Toute personne pouvant modifier cet espace de travail peut supprimer ses connexions ; une nouvelle trouve sa place quand le propriétaire en a moins de {{maximum}}.",
+      "max_members_per_workspace": "Cet espace de travail a atteint la limite de {{maximum}} membres de son propriétaire. Pour en ajouter un autre, il faut retirer des membres jusqu'à ce qu'il en reste moins de {{maximum}}."
+    },
+    "none": "{{label}} : la limite de ce compte sur cette instance est de 0, aucun ajout n'est donc possible.",
+    "ownerNone": "{{label}} : le propriétaire de cet espace de travail a une limite de 0 sur cette instance, aucun ajout n'est donc possible.",
+    "reachedGeneric": "Ce compte a atteint l'une de ses limites d'utilisation."
+  }
+,
+  "workspaceStatus": {
+    "notice": "Cet espace de travail est suspendu. Vous pouvez tout lire et exporter, mais rien ne peut être modifié.",
+    "error": "Cet espace de travail est suspendu : il peut être lu et exporté, mais pas modifié.",
+    "title": "Espaces de travail",
+    "description": "Un espace suspendu peut être lu et exporté, mais pas modifié, et ses connexions bancaires ne se synchronisent plus.",
+    "search": "Rechercher par nom ou e-mail du propriétaire...",
+    "empty": "Aucun espace de travail trouvé",
+    "active": "Actif",
+    "suspended": "Suspendu",
+    "suspend": "Suspendre",
+    "reactivate": "Réactiver",
+    "suspendNamed": "Suspendre {{name}}",
+    "reactivateNamed": "Réactiver {{name}}",
+    "managedBy": "géré par {{email}}",
+    "confirmTitle": "Suspendre {{name}} ?",
+    "confirmDescription": "Ses membres peuvent toujours lire et exporter, mais ne peuvent rien modifier avant sa réactivation. Les tâches planifiées s'arrêtent aussi.",
+    "reasonLabel": "Motif de ce changement",
+    "reasonPlaceholder": "Pourquoi cet espace de travail est modifié",
+    "reactivateTitle": "Réactiver {{name}} ?",
+    "reactivateDescription": "Ses membres peuvent de nouveau modifier les choses, et les tâches planifiées reprennent là où elles s'étaient arrêtées.",
+    "range": "{{from}}–{{to}} sur {{total}}",
+    "updated": "Espace de travail mis à jour"
   }
 }

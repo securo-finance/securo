@@ -2530,6 +2530,10 @@
     "chartDrawMode": "Vykreslenie grafu",
     "chartStacked": "Skladané",
     "chartLines": "Čiary",
+    "chartPeriod": "Obdobie grafu",
+    "rangeAll": "Všetko",
+    "chartInvested": "Čisto investované",
+    "chartInvestedHint": "Čisto vložené peniaze: nákupy a poplatky mínus výnosy z predajov, podľa kurzu každého dňa",
     "portfolioValue": "Hodnota portfólia",
     "total": "Spolu",
     "confirmRegenerateTitle": "Prepočítať hodnoty?",
@@ -3977,6 +3981,7 @@
     "planIntro": "Toto sa v tomto pracovnom priestore zmení:",
     "planFailed": "Nepodarilo sa načítať, čo by sa zmenilo.",
     "planChanged": "Od tohto náhľadu sa niečo zmenilo. Skontrolujte ho znova.",
+    "runnerUnavailable": "Spúšťač pluginov nie je dostupný. Uistite sa, že služba pluginov beží, a skúste to znova.",
     "privacy": "Tento plugin iba pridáva údaje do tohto pracovného priestoru. Nič sa nikam neodosiela.",
     "history": "Transakcie si ponechajú svoje súčasné kategórie.",
     "confirm": {
@@ -4632,6 +4637,9 @@
     "empty": "Nie sú zaznamenané žiadne administratívne akcie.",
     "actionUpdate": "Účet zmenený",
     "actionDelete": "Účet odstránený",
+    "actionWorkspaceStatus": "Stav pracovného priestoru zmenený",
+    "targetWorkspace": "Pracovný priestor {{name}}",
+    "statusChange": "Stav {{from}} → {{to}}",
     "actionOther": "Účet zmenený",
     "by": "Vykonal {{email}}",
     "target": "Účet {{email}}",
@@ -4653,5 +4661,57 @@
     "failed": "Vaše rozhodnutie sa nepodarilo uložiť",
     "replaced": "Administrátor poslal novú žiadosť. Pred prijatím skontrolujte novú adresu",
     "withdrawn": "Žiadosť bola stiahnutá. Váš účet si ponechá aktuálnu adresu"
+  },
+  "quota": {
+    "title": "Limity využitia",
+    "menu": "Limity využitia",
+    "description": "Čo môže tento účet v tejto inštancii vytvoriť. Počítadlá bez limitu sa nezobrazujú.",
+    "loadError": "Limity využitia sa nepodarilo načítať",
+    "usage": "{{current}} z {{maximum}}",
+    "membersHint": "V najplnšom pracovnom priestore, bez vás",
+    "learnMore": "Ďalšie informácie",
+    "counters": {
+      "max_personal_workspaces": "Osobné pracovné priestory",
+      "max_business_workspaces": "Firemné pracovné priestory",
+      "max_bank_connections": "Bankové pripojenia",
+      "max_members_per_workspace": "Členovia na pracovný priestor"
+    },
+    "reached": {
+      "max_personal_workspaces": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_business_workspaces": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_bank_connections": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšie.",
+      "max_members_per_workspace": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšieho."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď bude mať vlastník menej ako {{maximum}}.",
+      "max_members_per_workspace": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým ich nezostane menej ako {{maximum}}."
+    },
+    "none": "{{label}}: limit tohto účtu na tejto inštancii je 0, takže nie je možné nič pridať.",
+    "ownerNone": "{{label}}: vlastník tohto pracovného priestoru má na tejto inštancii limit 0, takže nie je možné nič pridať.",
+    "reachedGeneric": "Tento účet dosiahol jeden zo svojich limitov využitia."
+  }
+,
+  "workspaceStatus": {
+    "notice": "Tento pracovný priestor je pozastavený. Všetko môžete čítať a exportovať, ale nič sa nedá meniť.",
+    "error": "Tento pracovný priestor je pozastavený: dá sa čítať a exportovať, ale nie meniť.",
+    "title": "Pracovné priestory",
+    "description": "Pozastavený priestor sa dá čítať a exportovať, ale nie meniť, a jeho bankové pripojenia sa prestanú synchronizovať.",
+    "search": "Hľadať podľa názvu alebo e-mailu vlastníka...",
+    "empty": "Nenašli sa žiadne pracovné priestory",
+    "active": "Aktívna",
+    "suspended": "Pozastavený",
+    "suspend": "Pozastaviť",
+    "reactivate": "Obnoviť",
+    "suspendNamed": "Pozastaviť {{name}}",
+    "reactivateNamed": "Obnoviť {{name}}",
+    "managedBy": "spravuje {{email}}",
+    "confirmTitle": "Pozastaviť {{name}}?",
+    "confirmDescription": "Členovia môžu ďalej čítať a exportovať, ale do obnovenia nemôžu nič meniť. Zastavia sa aj naplánované úlohy.",
+    "reasonLabel": "Dôvod tejto zmeny",
+    "reasonPlaceholder": "Prečo sa tento pracovný priestor mení",
+    "reactivateTitle": "Obnoviť {{name}}?",
+    "reactivateDescription": "Členovia môžu znova meniť veci a naplánované úlohy pokračujú tam, kde sa zastavili.",
+    "range": "{{from}}–{{to}} z {{total}}",
+    "updated": "Pracovný priestor aktualizovaný"
   }
 }
