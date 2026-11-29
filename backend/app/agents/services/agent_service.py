@@ -10,6 +10,7 @@ from app.agents.models.agent import Agent, AgentTool
 from app.agents.models.conversation import Conversation
 from app.agents.models.knowledge import KnowledgeDoc
 from app.agents.schemas.agent import AgentCreate, AgentUpdate
+from app.services.workspace_status_service import hold_active, is_suspended
 
 
 async def list_agents(
@@ -216,6 +217,14 @@ async def initialize_tools(
     written out (created before tool lists were explicit, or while an MCP
     server was down). Callers pass only a complete discovery."""
     if agent.tools_initialized:
+        return
+    # Do not write into a suspended workspace, and hold it active through the
+    # commit in case a suspension landed during MCP discovery (ADR 0052).
+    if await is_suspended(session, agent.workspace_id):
+        return
+    if agent.workspace_id not in await hold_active(session, [agent.workspace_id]):
+        await session.rollback()
+        await session.refresh(agent)
         return
     # Claim the initialization atomically. Two requests (a chat turn and the
     # Tools tab) can discover at once, and an explicit save can land in

@@ -15,6 +15,7 @@ from app.core.workspace_context import (
     current_workspace,
     current_writable_workspace,
 )
+from app.models.workspace import WORKSPACE_ACTIVE
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 
@@ -112,7 +113,9 @@ async def get_agent_tools(
     mcp = MCPRegistry()
     handles = await mcp.discover(user_id=ctx.user_id, workspace_id=ctx.workspace.id)
     discovered = mcp.complete_pairs(handles)
-    if discovered is not None:
+    # Never write AgentTool rows or flip tools_initialized for a read-only
+    # viewer (ADR 0003) or a suspended workspace (ADR 0052).
+    if discovered is not None and ctx.can_write and ctx.workspace.status == WORKSPACE_ACTIVE:
         await agent_service.initialize_tools(session, agent, discovered)
     allowed = await agent_service.allowed_tool_pairs(session, agent_id)
     tools = [
@@ -121,8 +124,9 @@ async def get_agent_tools(
             "name": h.name,
             "description": h.description,
             "is_proposal": h.is_proposal,
-            # Not initialized only while a server is unreachable: the agent
-            # still runs with what it finds, as it did before (see executor).
+            # Uninitialized while a server is unreachable or when the caller
+            # cannot write (viewer or suspended workspace): show discovered
+            # tools as enabled without writing to the database.
             "enabled": (h.server, h.name) in allowed or not agent.tools_initialized,
         }
         for h in handles
