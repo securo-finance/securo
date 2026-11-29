@@ -2,8 +2,12 @@ server {
     listen 8080;
     root /usr/share/nginx/html;
     index index.html;
-    # Attachments go up to STORAGE_MAX_FILE_SIZE_MB (10 MB); nginx's default limit is 1 MB.
-    client_max_body_size 15m;
+    # Upload body limit (nginx's default is 1 MB). Defaults to 30m in the
+    # frontend image so agent knowledge uploads (AGENTS_KNOWLEDGE_MAX_FILE_SIZE_MB,
+    # 25 MB) and attachments (STORAGE_MAX_FILE_SIZE_MB, 10 MB) have headroom for
+    # multipart/form-data overhead. Override NGINX_CLIENT_MAX_BODY_SIZE to stay
+    # above any raised backend upload limit (#1259).
+    client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
 
     # API proxy to backend.
     # Resolve the backend hostname at request time via Docker's embedded DNS

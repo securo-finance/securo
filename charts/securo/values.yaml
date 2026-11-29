@@ -159,6 +159,11 @@ backend:
 # Frontend configuration
 frontend:
   backendUrl: ""
+  # Nginx client_max_body_size (defaults to "30m" when empty). Keep above your
+  # highest backend upload limit to leave headroom for multipart/form-data
+  # overhead (AGENTS_KNOWLEDGE_MAX_FILE_SIZE_MB defaults to 25 MB;
+  # STORAGE_MAX_FILE_SIZE_MB defaults to 10 MB).
+  clientMaxBodySize: "30m"
   replicaCount: 1
   image:
     repository: ghcr.io/securo-finance/securo-frontend

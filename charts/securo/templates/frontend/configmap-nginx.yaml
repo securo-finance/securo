@@ -11,9 +11,11 @@ data:
         listen 8080;
         root /usr/share/nginx/html;
         index index.html;
-        # Attachments go up to STORAGE_MAX_FILE_SIZE_MB (10 MB); nginx's default limit is 1 MB.
+        # Upload body limit (nginx's default is 1 MB). Defaults to 30m via
+        # NGINX_CLIENT_MAX_BODY_SIZE (frontend.clientMaxBodySize in values.yaml),
+        # leaving headroom for multipart/form-data overhead above the 25 MB backend default.
         # Mirrors frontend/default.conf.template.
-        client_max_body_size 15m;
+        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
 
         # API proxy to backend.
         # Resolve the backend hostname at request time instead of caching the IP
