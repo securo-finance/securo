@@ -3166,7 +3166,10 @@
     "skip": "Tour überspringen",
     "next": "Weiter",
     "back": "Zurück",
-    "finish": "Loslegen"
+    "finish": "Loslegen",
+    "firstAccessTitle": "Bevor es losgeht",
+    "firstAccessDesc": "Wähle die Sprache und das Design für Securo. Beides kannst du später im Kontomenü ändern.",
+    "firstAccessContinue": "Weiter"
   },
   "agents": {
     "templates": {

@@ -3216,7 +3216,10 @@
     "skip": "Пропустить тур",
     "next": "Далее",
     "back": "Назад",
-    "finish": "Начать работу"
+    "finish": "Начать работу",
+    "firstAccessTitle": "Прежде чем начать",
+    "firstAccessDesc": "Выберите язык и тему Securo. Позже их можно изменить в меню аккаунта.",
+    "firstAccessContinue": "Продолжить"
   },
   "agents": {
     "templates": {

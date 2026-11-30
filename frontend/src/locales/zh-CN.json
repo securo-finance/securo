@@ -3165,7 +3165,10 @@
     "skip": "跳过引导",
     "next": "下一步",
     "back": "上一步",
-    "finish": "开始使用"
+    "finish": "开始使用",
+    "firstAccessTitle": "开始之前",
+    "firstAccessDesc": "选择 Securo 的语言和主题。之后可以在账户菜单中更改。",
+    "firstAccessContinue": "继续"
   },
   "agents": {
     "templates": {

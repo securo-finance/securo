@@ -3,6 +3,8 @@ import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import { auth } from '@/lib/api'
 import type { User } from '@/types'
+import i18n from '@/lib/i18n'
+import { accountLanguageToApply, markLanguageFromAccount } from '@/lib/account-language'
 
 import { AuthContext, type LoginResult } from '@/contexts/auth-context'
 import { endProviderSession } from '@/lib/provider-logout'
@@ -169,6 +171,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })
   }, [])
+
+  // With no language picked in this browser, open in the account's: an
+  // account opened elsewhere (a landing page, an operator) already has one.
+  const accountLanguage = user?.preferences?.language
+  useEffect(() => {
+    const language = accountLanguageToApply(accountLanguage, i18n.resolvedLanguage ?? i18n.language)
+    if (!language) return
+    markLanguageFromAccount()
+    void i18n.changeLanguage(language)
+  }, [accountLanguage])
 
   const updateUser = useCallback((updatedUser: User) => {
     setUser(updatedUser)

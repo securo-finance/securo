@@ -3179,7 +3179,10 @@
     "skip": "Pular tour",
     "next": "Próximo",
     "back": "Voltar",
-    "finish": "Começar"
+    "finish": "Começar",
+    "firstAccessTitle": "Antes de começar",
+    "firstAccessDesc": "Escolha o idioma e o tema do Securo. Pode alterar ambos mais tarde no menu da conta.",
+    "firstAccessContinue": "Continuar"
   },
   "agents": {
     "templates": {

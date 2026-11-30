@@ -3165,7 +3165,10 @@
     "skip": "ツアーをスキップ",
     "next": "次へ",
     "back": "戻る",
-    "finish": "始める"
+    "finish": "始める",
+    "firstAccessTitle": "はじめる前に",
+    "firstAccessDesc": "Securo の言語とテーマを選んでください。どちらも後でアカウントメニューから変更できます。",
+    "firstAccessContinue": "続ける"
   },
   "agents": {
     "templates": {

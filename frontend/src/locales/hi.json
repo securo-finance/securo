@@ -3165,7 +3165,10 @@
     "skip": "टूर छोड़ें",
     "next": "आगे",
     "back": "वापस",
-    "finish": "शुरू करें"
+    "finish": "शुरू करें",
+    "firstAccessTitle": "शुरू करने से पहले",
+    "firstAccessDesc": "Securo की भाषा और थीम चुनें। आप दोनों को बाद में खाते के मेनू से बदल सकते हैं।",
+    "firstAccessContinue": "जारी रखें"
   },
   "agents": {
     "templates": {

@@ -3347,7 +3347,10 @@
     "skip": "Přeskočit prohlídku",
     "next": "Další",
     "back": "Zpět",
-    "finish": "Začít"
+    "finish": "Začít",
+    "firstAccessTitle": "Než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motiv Securo. Obojí můžete později změnit v nabídce účtu.",
+    "firstAccessContinue": "Pokračovat"
   },
   "agents": {
     "templates": {

@@ -3165,7 +3165,10 @@
     "skip": "Skip tour",
     "next": "Next",
     "back": "Back",
-    "finish": "Get Started"
+    "finish": "Get Started",
+    "firstAccessTitle": "Before you start",
+    "firstAccessDesc": "Pick the language and theme for Securo. You can change both later from the account menu.",
+    "firstAccessContinue": "Continue"
   },
   "agents": {
     "templates": {
