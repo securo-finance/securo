@@ -597,6 +597,32 @@ describe('PortfolioPerformance', () => {
     expect(screen.getByRole('button', { name: '1Y' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('keeps the last figure and chart when a background refresh fails', async () => {
+    const { container, queryClient } = renderPerformance()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    vi.mocked(assets.performance).mockRejectedValue({ response: { status: 500 } })
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['asset-performance'] }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load performance')
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(container.querySelector('.recharts-wrapper')).not.toBeNull()
+  })
+
+  it('keeps the last figure, not a skeleton, while a new period loads', async () => {
+    const { user } = renderPerformance()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    let resolve!: (value: typeof performanceData) => void
+    vi.mocked(assets.performance).mockReturnValue(new Promise((done) => (resolve = done)))
+
+    await user.click(screen.getByRole('button', { name: '3M' }))
+
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading...' })).not.toBeInTheDocument()
+    await act(async () => resolve({ ...performanceData, portfolio_return: 3 }))
+    expect(await screen.findByText('+3.00%')).toBeInTheDocument()
+  })
+
   it.each([
     ['unavailable', 'Error at the data source. Try again.'],
     ['rate_limited', 'The data source is limiting requests. Try again later.'],
