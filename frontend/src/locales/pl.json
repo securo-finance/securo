@@ -130,6 +130,7 @@
     "groupAgents": "AI",
     "agents": "Agenci",
     "aiAgents": "Agenci AI",
+    "assistant": "Asystent",
     "documentation": "Dokumentacja",
     "mySubscription": "Moja subskrypcja",
     "collapseSidebar": "Zwiń pasek boczny",
@@ -3581,7 +3582,9 @@
       "empty": "Wybierz agenta i rozpocznij rozmowę na podstawie swoich danych finansowych.",
       "openAgents": "Przejdź do Agentów",
       "noConversations": "Brak rozmów.",
-      "backToChat": "Wróć do czatu"
+      "backToChat": "Wróć do czatu",
+      "knowledge": "Baza wiedzy",
+      "managedUnavailable": "Asystent jest teraz niedostępny. Spróbuj ponownie za chwilę."
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",

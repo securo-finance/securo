@@ -131,6 +131,7 @@
     "groupAgents": "IA",
     "agents": "Agenti",
     "aiAgents": "Agenti IA",
+    "assistant": "Assistente",
     "documentation": "Documentazione",
     "mySubscription": "Il mio abbonamento",
     "collapseSidebar": "Riduci barra laterale",
@@ -3456,7 +3457,9 @@
       "empty": "Scegli un agente e avvia una conversazione con i tuoi dati finanziari.",
       "openAgents": "Vai agli Agenti",
       "noConversations": "Ancora nessuna conversazione.",
-      "backToChat": "Torna alla chat"
+      "backToChat": "Torna alla chat",
+      "knowledge": "Base di conoscenza",
+      "managedUnavailable": "L'assistente non è disponibile al momento. Riprova tra poco."
     },
     "mcpExternal": {
       "title": "Accesso MCP esterno",

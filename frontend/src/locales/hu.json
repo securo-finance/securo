@@ -131,6 +131,7 @@
     "groupAgents": "AI",
     "agents": "Ügynökök",
     "aiAgents": "AI-ügynökök",
+    "assistant": "Asszisztens",
     "documentation": "Dokumentáció",
     "mySubscription": "Előfizetésem",
     "collapseSidebar": "Oldalsáv összecsukása",
@@ -3254,7 +3255,9 @@
       "empty": "Válassz egy ügynököt, és kezdj beszélgetést a pénzügyi adataidról.",
       "openAgents": "Ugrás az ügynökökhöz",
       "noConversations": "Még nincs beszélgetés.",
-      "backToChat": "Vissza a csevegéshez"
+      "backToChat": "Vissza a csevegéshez",
+      "knowledge": "Tudásbázis",
+      "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később."
     },
     "form": {
       "createTitle": "Új ügynök",

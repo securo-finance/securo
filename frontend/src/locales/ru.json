@@ -131,6 +131,7 @@
     "groupAgents": "ИИ",
     "agents": "Агенты",
     "aiAgents": "ИИ-агенты",
+    "assistant": "Ассистент",
     "documentation": "Документация",
     "mySubscription": "Моя подписка",
     "collapseSidebar": "Свернуть боковую панель",
@@ -3305,7 +3306,9 @@
       "empty": "Выберите агента и начните разговор по вашим финансовым данным.",
       "openAgents": "Перейти к агентам",
       "noConversations": "Разговоров пока нет.",
-      "backToChat": "Вернуться к чату"
+      "backToChat": "Вернуться к чату",
+      "knowledge": "База знаний",
+      "managedUnavailable": "Ассистент сейчас недоступен. Попробуйте ещё раз чуть позже."
     },
     "form": {
       "createTitle": "Новый агент",

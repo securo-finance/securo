@@ -2645,6 +2645,8 @@ export interface Agent {
   auto_context: boolean
   is_archived: boolean
   is_default: boolean
+  // The workspace's assistant on a managed instance (ADR 0064).
+  is_managed?: boolean
   // Populated by GET /agents (list endpoint) for the agents page.
   // Single-agent endpoints leave them at 0 since the row-level page
   // already shows tabs for both lists.
