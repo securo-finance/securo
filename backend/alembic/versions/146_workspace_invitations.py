@@ -4,8 +4,8 @@ Adding a member by email used to look the account up and attach it at once
 (#2097). An owner now sends an invitation with a token that expires; the
 person accepts it on their own (ADR 0062). Empty on every instance today.
 
-Revision ID: 145
-Revises: 144
+Revision ID: 146
+Revises: 145
 """
 
 from typing import Sequence, Union
@@ -14,8 +14,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "145"
-down_revision: Union[str, None] = "144"
+revision: str = "146"
+down_revision: Union[str, None] = "145"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

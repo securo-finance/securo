@@ -19,6 +19,8 @@ export interface User {
    * (ADR 0059, ISO date). Until then it reads and exports and writes nothing.
    */
   closing_on?: string | null
+  /** The operator of a managed instance opened this account, so it is the one that pays for it. */
+  is_account_holder?: boolean
 }
 
 export interface AdminUser {

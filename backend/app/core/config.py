@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # set, the app links to it from a limit message and shows nothing else
     # about why the limit exists.
     quota_info_url: str = ""
+    # Optional page where the holder of an account on a managed instance
+    # manages their subscription (#2093). When set, the user menu links to it
+    # with the person's email as `?email=`; read only with managed_instance on.
+    account_management_url: str = ""
 
     # Database
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/securo"
