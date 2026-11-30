@@ -3014,6 +3014,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Dieser Arbeitsbereich ist für dich schreibgeschützt: Du kannst Backups herunterladen, aber nicht erstellen, planen oder wiederherstellen.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Stündlich ausgeführte Worker prüfen aktivierte Zeitpläne. Für deine Bereitstellung muss persistenter Backup-Speicher aktiviert sein, damit geplante ZIP-Dateien dauerhaft erhalten bleiben.",

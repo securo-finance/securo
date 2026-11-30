@@ -3028,6 +3028,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Este espacio de trabajo es de solo lectura para ti: puedes descargar copias de seguridad, pero no crearlas, programarlas ni restaurarlas.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Los procesos comprueban cada hora las programaciones habilitadas. Tu despliegue debe tener habilitado el almacenamiento persistente de copias de seguridad para que los archivos ZIP programados se conserven.",

@@ -3195,6 +3195,7 @@
     "retentionCount": "Počet uchovávaných záloh",
     "nextRun": "Příští spuštění",
     "secretNotice": "Zálohy záměrně neobsahují údaje pro ověření uživatelů, přístupové klíče, přihlašovací údaje poskytovatelů ani bankovní tokeny.",
+    "readOnlyNotice": "Tento pracovní prostor je pro vás jen pro čtení: zálohy můžete stáhnout, ale ne vytvářet, plánovat ani obnovovat.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu se nepodařilo obnovit",
     "scheduleDescription": "Procesy na pozadí každou hodinu kontrolují povolené plány. Aby byly naplánované soubory ZIP trvale uložené, musí být v nasazení povoleno trvalé úložiště záloh.",

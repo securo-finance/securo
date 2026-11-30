@@ -3064,6 +3064,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Цей робочий простір доступний вам лише для читання: резервні копії можна завантажити, але не можна створювати, планувати чи відновлювати.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Щогодини робочі процеси перевіряють увімкнені розклади. Щоб заплановані ZIP-файли зберігалися постійно, у вашому розгортанні потрібно ввімкнути постійне сховище для резервних копій.",
