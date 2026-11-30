@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import {
+  CreditCard,
   Fingerprint,
   HardDriveDownload,
   History,
@@ -14,6 +15,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useAccountManagementHref } from '@/hooks/use-account-management-href'
 
 interface AccountSecurityItemsProps {
   /** A hosted instance (ADR 0045). */
@@ -33,7 +35,8 @@ interface AccountSecurityItemsProps {
  *
  * Self-hosted they sit flat in the menu. On a hosted instance the sign-in
  * entries and the access log go under "Security and privacy", and the
- * backup reads as the customer's own data export.
+ * backup reads as the customer's own data export, followed by the link to
+ * the holder's subscription when the operator set one.
  */
 export function AccountSecurityItems({
   managed,
@@ -46,6 +49,8 @@ export function AccountSecurityItems({
   onAccessLog,
 }: AccountSecurityItemsProps) {
   const { t } = useTranslation()
+  // Only ever set on a hosted instance, so the self-hosted menu never has it.
+  const accountManagementHref = useAccountManagementHref()
 
   const signIn = (
     <>
@@ -73,6 +78,14 @@ export function AccountSecurityItems({
     <DropdownMenuItem onClick={onBackup} className="flex items-center gap-2">
       <HardDriveDownload size={14} />
       {t(managed ? 'backup.exportMyData' : 'backup.button')}
+    </DropdownMenuItem>
+  )
+  const subscription = accountManagementHref && (
+    <DropdownMenuItem asChild className="flex items-center gap-2">
+      <a href={accountManagementHref} target="_blank" rel="noopener noreferrer">
+        <CreditCard size={14} />
+        {t('nav.mySubscription')}
+      </a>
     </DropdownMenuItem>
   )
   const accessLog = (
@@ -107,6 +120,7 @@ export function AccountSecurityItems({
         </DropdownMenuPortal>
       </DropdownMenuSub>
       {backup}
+      {subscription}
     </>
   )
 }

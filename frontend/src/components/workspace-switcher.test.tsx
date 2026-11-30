@@ -24,20 +24,32 @@ vi.mock('@/contexts/workspace-context', () => ({
   }),
 }))
 
+const account = vi.hoisted(() => ({ email: 'someone@example.com', isHolder: false }))
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({
-    user: { id: 'user-1', email: 'someone@example.com', is_superuser: false, is_2fa_enabled: false },
+    user: {
+      id: 'user-1',
+      email: account.email,
+      is_superuser: false,
+      is_2fa_enabled: false,
+      is_account_holder: account.isHolder,
+    },
     logout: vi.fn(),
   }),
 }))
 
-const flags = vi.hoisted(() => ({ pluginsEnabled: false, managedInstance: false }))
+const flags = vi.hoisted(() => ({
+  pluginsEnabled: false,
+  managedInstance: false,
+  accountManagementUrl: null as string | null,
+}))
 vi.mock('@/hooks/use-feature-flags', () => ({
   useFeatureFlags: () => ({
     isLoading: false,
     agentsEnabled: false,
     pluginsEnabled: flags.pluginsEnabled,
     managedInstance: flags.managedInstance,
+    accountManagementUrl: flags.accountManagementUrl,
   }),
 }))
 
@@ -67,6 +79,9 @@ afterEach(() => {
   navigate.mockReset()
   flags.pluginsEnabled = false
   flags.managedInstance = false
+  flags.accountManagementUrl = null
+  account.email = 'someone@example.com'
+  account.isHolder = false
 })
 
 function renderSwitcher(
@@ -270,4 +285,68 @@ it('groups sign-in and the access log under security and privacy on a hosted ins
   await user.keyboard('{Enter}')
 
   expect(onAccessLog).toHaveBeenCalled()
+})
+
+async function openMenuOnExportItem() {
+  const user = userEvent.setup()
+  renderSwitcher()
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  // The export entry is on every menu, so its presence says the menu is open.
+  await screen.findByRole('menuitem', {
+    name: t(flags.managedInstance ? 'backup.exportMyData' : 'backup.button'),
+  })
+}
+
+it('links the account holder to their subscription with their email on a hosted instance', async () => {
+  flags.managedInstance = true
+  flags.accountManagementUrl = 'https://example.com/account'
+  account.isHolder = true
+  account.email = 'some+one@example.com'
+
+  await openMenuOnExportItem()
+
+  const link = screen.getByRole('menuitem', { name: t('nav.mySubscription') })
+  expect(link).toHaveAttribute('href', 'https://example.com/account?email=some%2Bone%40example.com')
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+})
+
+it('keeps a query the operator put on the subscription page', async () => {
+  flags.managedInstance = true
+  flags.accountManagementUrl = 'https://example.com/account?lang=pt'
+  account.isHolder = true
+
+  await openMenuOnExportItem()
+
+  expect(screen.getByRole('menuitem', { name: t('nav.mySubscription') })).toHaveAttribute(
+    'href',
+    'https://example.com/account?lang=pt&email=someone%40example.com',
+  )
+})
+
+it('shows no subscription link to a person only invited to a workspace', async () => {
+  flags.managedInstance = true
+  flags.accountManagementUrl = 'https://example.com/account'
+
+  await openMenuOnExportItem()
+
+  expect(screen.queryByRole('menuitem', { name: t('nav.mySubscription') })).not.toBeInTheDocument()
+})
+
+it('shows no subscription link when the operator set no page', async () => {
+  flags.managedInstance = true
+  account.isHolder = true
+
+  await openMenuOnExportItem()
+
+  expect(screen.queryByRole('menuitem', { name: t('nav.mySubscription') })).not.toBeInTheDocument()
+})
+
+it('never shows the subscription link on a self-hosted instance', async () => {
+  flags.accountManagementUrl = 'https://example.com/account'
+  account.isHolder = true
+
+  await openMenuOnExportItem()
+
+  expect(screen.queryByRole('menuitem', { name: t('nav.mySubscription') })).not.toBeInTheDocument()
 })

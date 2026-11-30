@@ -13,7 +13,13 @@ router = APIRouter(prefix="/api", tags=["info"])
 
 @router.get("/info")
 async def get_app_info():
+    settings = get_settings()
     return {
+        # The operator's page for the account holder's subscription (#2093).
+        # Only a hosted instance has one; self-hosted it is never sent.
+        "account_management_url": (settings.account_management_url.strip() or None)
+        if settings.managed_instance
+        else None,
         "features": {
             "agents": feature_flag("AGENTS_ENABLED"),
             "tesouro_direto": feature_flag("TESOURO_DIRETO_ENABLED"),
