@@ -64,6 +64,13 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
         DateTime(timezone=True), nullable=True, default=None
     )
 
+    # When the operator of a managed instance suspended this account (#1970).
+    # Every workspace it created carries the same mark, and one it creates
+    # meanwhile is born with it.
+    suspended_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
+
     preferences: Mapped[Optional[dict]] = mapped_column(
         JSON,
         default=lambda: {

@@ -67,6 +67,13 @@ class Workspace(Base):
     status_changed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Set while the operator of a managed instance has suspended the account
+    # that created this workspace (#1970). Kept apart from `status`, the
+    # administrator's, so lifting one never lifts the other; either one holds
+    # every write, through the same checks (`workspace_status_service`).
+    account_suspended_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Optional external administrator. When set, this user has effective
     # owner rights in the workspace without being a member. Use case:
     # one user provisions and operates a workspace on behalf of another

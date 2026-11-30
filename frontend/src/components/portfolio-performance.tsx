@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Activity,
@@ -293,6 +293,9 @@ export function PortfolioPerformance({
         method,
       ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
+    // A toggle keeps the last figures on screen until the new ones arrive.
+    // The panel is keyed by workspace, so these are never another one's.
+    placeholderData: keepPreviousData,
     // A failed benchmark source is transient: retry it on the next visit
     // instead of serving the cached error for the usual five minutes.
     staleTime: (query) =>
@@ -1134,7 +1137,7 @@ export function PortfolioPerformance({
             </div>
             <Skeleton className="h-72 rounded-xl sm:h-80" />
           </div>
-        ) : performance.isError ? (
+        ) : performance.isError && !hasData ? (
           <PerformanceEmptyState
             message={apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}
             error
@@ -1147,6 +1150,22 @@ export function PortfolioPerformance({
           <PerformanceEmptyState message={t('assets.performanceNoData')} />
         ) : (
           <>
+            {performance.isError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-rose-600 dark:text-rose-400"
+              >
+                <span>{apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={performance.isFetching}
+                  onClick={() => performance.refetch()}
+                >
+                  {t('common.retry')}
+                </Button>
+              </div>
+            )}
             <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground">

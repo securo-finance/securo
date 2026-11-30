@@ -33,6 +33,7 @@ from app.services import (
     user_removal_service,
 )
 from app.services.module_service import ModuleId
+from app.services import account_suspension_service
 
 router = APIRouter(prefix="/api/operator", tags=["operator"])
 
@@ -511,6 +512,8 @@ class AccountRead(BaseModel):
     external_reference: Optional[str] = None
     has_password: bool
     is_active: bool
+    #: Since when the operator holds the account's writes, or None (ADR 0060).
+    suspended_at: Optional[datetime] = None
     workspaces: list[OwnedWorkspaceRead]
     usage: list[CounterUsageRead]
 
@@ -540,6 +543,67 @@ async def look_up_account(
         external_reference=user.external_reference,
         has_password=operator_account_service.password_is_set(user),
         is_active=user.is_active,
+        suspended_at=user.suspended_at,
         workspaces=[OwnedWorkspaceRead(**vars(w)) for w in view.workspaces],
         usage=[CounterUsageRead(**vars(u)) for u in view.usage],
     )
+
+
+# --- Suspending an account (#1970) ---------------------------------------------
+
+
+class SuspensionReason(BaseModel):
+    """Required both ways, and kept in the record (ADR 0042)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class SuspensionRead(BaseModel):
+    user_id: uuid.UUID
+    #: Since when the account is suspended; None once it is lifted.
+    suspended_at: Optional[datetime] = None
+    #: Every workspace the account created, archived ones included.
+    workspaces: list[uuid.UUID]
+
+
+async def _set_suspended(
+    session: AsyncSession, user_id: uuid.UUID, suspended: bool, body: SuspensionReason, request: Request
+) -> SuspensionRead:
+    done = await account_suspension_service.set_suspended(
+        session, user_id, suspended, reason=body.reason, ip=client_ip(request)
+    )
+    if done is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return SuspensionRead(**vars(done))
+
+
+@router.put(
+    "/accounts/{user_id}/suspension",
+    response_model=SuspensionRead,
+    dependencies=[Depends(managed_only), Depends(operator_only)],
+)
+async def suspend_account(
+    user_id: uuid.UUID,
+    body: SuspensionReason,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Suspend the account: it reads, exports and deletes, and writes nothing, in every workspace it created."""
+    return await _set_suspended(session, user_id, True, body, request)
+
+
+@router.delete(
+    "/accounts/{user_id}/suspension",
+    response_model=SuspensionRead,
+    dependencies=[Depends(managed_only), Depends(operator_only)],
+)
+async def reactivate_account(
+    user_id: uuid.UUID,
+    body: SuspensionReason,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Lift the operator's suspension. An administrator's suspension of a workspace stays."""
+    return await _set_suspended(session, user_id, False, body, request)
