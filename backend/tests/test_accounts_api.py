@@ -84,10 +84,10 @@ async def test_bulk_ordering_does_not_update_account_from_another_workspace(
         ],
     )
 
-    assert response.status_code == 204
+    assert response.status_code == 404
     await session.refresh(test_account)
     await session.refresh(foreign_account)
-    assert test_account.order == 4
+    assert test_account.order == 0
     assert foreign_account.order == 41
 
 

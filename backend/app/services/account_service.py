@@ -711,26 +711,16 @@ async def bulk_order_accounts(
     if len(account_ids) != len(set(account_ids)):
         raise ValueError("Duplicate account IDs are not allowed")
 
-    found_ids = set(
-        (
-            await session.execute(
-                select(Account.id).where(Account.id.in_(account_ids))
-            )
-        ).scalars()
-    )
-    if found_ids != set(account_ids):
-        raise LookupError("Account not found")
-
     visible_ids = set(
         await _account_ids_in_scope(
             session,
             workspace_id,
         )
     )
+    if not set(account_ids).issubset(visible_ids):
+        raise LookupError("Account not found")
 
     for item in ordering:
-        if item.account_id not in visible_ids:
-            continue
         await session.execute(
             update(Account)
             .where(Account.id == item.account_id)
