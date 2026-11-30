@@ -91,7 +91,9 @@ from decimal import Decimal  # noqa: E402
 
 from sqlalchemy import select  # noqa: E402
 
+from app.core.app_clock import app_today  # noqa: E402
 from app.models.account import Account  # noqa: E402
+from app.models.account_card import AccountCard  # noqa: E402
 from app.models.account_reserved_balance import AccountReservedBalance  # noqa: E402
 from app.models.asset import Asset  # noqa: E402
 from app.models.bank_connection import BankConnection  # noqa: E402
@@ -184,6 +186,20 @@ async def test_a_transaction_brings_its_notes(session: AsyncSession, bank_connec
     assert notes == {"t1": "Ihr Einkauf bei Example Shop, order 123-4567890", "t2": None}
 
 
+@pytest.mark.asyncio
+async def test_a_transaction_brings_the_card_it_was_charged_on(session: AsyncSession, bank_connection, test_user):
+    """One credit-card account can have several cards: the ending a plugin sends lands on the row and the account
+    learns the card, as for a native provider."""
+    data = payload_data(holdings=None)
+    data["accounts"][0].update(external_id="C1:BRL", name="Card", type="credit_card", currency="BRL")
+    data["accounts"][0]["transactions"][0]["card_masked_number"] = "4242"
+    await _pipeline(session, bank_connection, data, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    endings = {t.external_id: t.card_masked_number for t in await _rows(session, Transaction, account_id=account.id)}
+    assert endings == {"t1": "4242", "t2": None}
+    assert [c.masked_number for c in await _rows(session, AccountCard, account_id=account.id)] == ["4242"]
+
+
 def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:
     return payload_data(transactions=list(transactions), holdings=None)
 
@@ -191,8 +207,16 @@ def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:
 def _txn(
     external_id: str, *, status: str = "posted", notes: str | None = None, amount: str = "12.34"
 ) -> dict[str, Any]:
-    txn = {"external_id": external_id, "description": "Example Shop", "amount": amount,
-           "date": "2026-11-14", "type": "debit", "status": status}
+    # Keep the date inside the 14-day complete-feed sync window relative to
+    # `app_today()` (ADR 0009) so cancelled-hold expiry tests do not age out.
+    txn = {
+        "external_id": external_id,
+        "description": "Example Shop",
+        "amount": amount,
+        "date": (app_today() - timedelta(days=1)).isoformat(),
+        "type": "debit",
+        "status": status,
+    }
     if notes is not None:
         txn["notes"] = notes
     return txn
@@ -757,6 +781,31 @@ async def test_an_update_during_the_call_does_not_vouch_for_the_old_reply(
     ):
         await connections.sync(session, connection)
     assert seen == [False]
+
+
+@pytest.mark.asyncio
+async def test_a_suspension_during_the_run_is_raised_and_keeps_only_the_secrets(
+    session: AsyncSession, ids, provider_catalog, plugin_runner
+):
+    """ADR 0052: nothing is written, and the run is never recorded as a sync."""
+    from app.services.connection_service import WorkspaceSuspendedError
+
+    connection = await _provider_connection(session, ids)
+    before = connection.status
+
+    async def suspended(*args, **kwargs):
+        raise WorkspaceSuspendedError("suspended")
+
+    with (
+        patch("app.services.connection_service.sync_connection", new=suspended),
+        pytest.raises(WorkspaceSuspendedError),
+    ):
+        await connections.sync(session, connection)
+    await session.refresh(connection)
+    assert (connection.status, connection.failures, connection.state) == (before, 0, {})
+    assert vault.unseal(connection.secrets)["refreshed"] == "1"
+    bank = await _bank(session, connection)
+    assert (bank.status, bank.last_sync_at) == ("active", None)
 
 
 @pytest.mark.asyncio

@@ -11,7 +11,11 @@ import type {
   User,
   AdminUser,
   AdminAccessLogList,
+  MyQuotas,
   AdminUserList,
+  AdminWorkspace,
+  AdminWorkspaceList,
+  WorkspaceStatus,
   Passkey,
   PasskeyOptionsResponse,
   AppSetting,
@@ -91,6 +95,7 @@ import type {
   WorkspaceKind,
   WorkspaceMember,
   WorkspaceRole,
+  ArchivedAssetCounts,
   Asset,
   AssetGroup,
   AssetImportPreview,
@@ -103,6 +108,7 @@ import type {
   MarketSymbolQuote,
   BenchmarkMatch,
   HoldingTradeImport,
+  PerformanceMethod,
   PortfolioPerformance,
   PortfolioPerformancePeriod,
   Attachment,
@@ -142,6 +148,7 @@ import type {
   DocumentExtraction,
   DocumentKind,
   DocumentReceiptTransaction,
+  PortfolioInvestedPoint,
 } from '@/types'
 
 const api = axios.create({
@@ -276,6 +283,11 @@ export const setup = {
 }
 
 // Auth
+export type ResetPasswordResult =
+  | { access_token: string; token_type: string }
+  | { requires_2fa: true; temp_token: string; available_methods: string[] }
+  | null
+
 export const auth = {
   login: async (email: string, password: string) => {
     const formData = new URLSearchParams()
@@ -295,8 +307,13 @@ export const auth = {
   forgotPassword: async (email: string): Promise<void> => {
     await api.post('/auth/forgot-password', { email }, readOnly)
   },
-  resetPassword: async (token: string, password: string): Promise<void> => {
-    await api.post('/auth/reset-password', { token, password }, readOnly)
+  /**
+   * Set a new password from an emailed link. A recovery link answers nothing;
+   * a first-access link answers a session, or the 2FA step, like sign-in.
+   */
+  resetPassword: async (token: string, password: string): Promise<ResetPasswordResult> => {
+    const { data } = await api.post('/auth/reset-password', { token, password }, readOnly)
+    return data ?? null
   },
   me: async (): Promise<User> => {
     const { data } = await api.get('/users/me')
@@ -418,6 +435,14 @@ export const accessLog = {
   },
 }
 
+// The account's own usage limits on a managed instance (ADR 0049, ADR 0055)
+export const quotas = {
+  mine: async (): Promise<MyQuotas> => {
+    const { data } = await api.get('/quotas/mine')
+    return data
+  },
+}
+
 // Categories
 export const categories = {
   list: async (): Promise<Category[]> => {
@@ -489,6 +514,11 @@ export const connections = {
   getProviders: async (): Promise<{ name: string; display_name: string; description: string; flow_type: string; configured: boolean; requires_institution_select?: boolean; supports_asset_sync?: boolean }[]> => {
     const { data } = await api.get('/connections/providers')
     return data.providers
+  },
+  /** The providers plus whether this is a hosted instance (ADR 0045). */
+  getProviderCatalog: async (): Promise<{ providers: { name: string; display_name: string; description: string; flow_type: string; configured: boolean; requires_institution_select?: boolean; supports_asset_sync?: boolean }[]; managed: boolean }> => {
+    const { data } = await api.get('/connections/providers')
+    return { providers: data.providers, managed: data.managed === true }
   },
   getConnectToken: async (provider = 'pluggy'): Promise<string> => {
     const { data } = await api.post('/connections/connect-token', { provider }, readOnly)
@@ -1676,11 +1706,18 @@ export const dashboard = {
 export const assets = {
   // workspaceId pins the read to one workspace, for a caller whose cache
   // belongs to it while another tab may have switched the shared default.
+  reorder: async (assetIds: string[]): Promise<void> => {
+    await api.put('/assets/order', { asset_ids: assetIds })
+  },
   list: async (includeArchived = false, workspaceId?: string | null): Promise<Asset[]> => {
     const { data } = await api.get('/assets', {
       params: { include_archived: includeArchived },
       ...workspaceHeader(workspaceId),
     })
+    return data
+  },
+  archivedCount: async (): Promise<ArchivedAssetCounts> => {
+    const { data } = await api.get('/assets/archived-count')
     return data
   },
   get: async (id: string): Promise<Asset> => {
@@ -1719,6 +1756,14 @@ export const assets = {
     const { data } = await api.get('/assets/portfolio-trend')
     return data
   },
+  portfolioInvested: async (assetGroupIds?: string[] | null): Promise<PortfolioInvestedPoint[]> => {
+    const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
+    const { data } = await api.get('/assets/portfolio-invested', {
+      params: hasGroups ? { asset_group_ids: assetGroupIds } : {},
+      paramsSerializer: { indexes: null as null },
+    })
+    return data
+  },
   benchmarkSearch: async (q: string, limit = 15): Promise<BenchmarkMatch[]> => {
     const { data } = await api.get('/assets/benchmarks/search', { params: { q, limit } })
     return data
@@ -1730,6 +1775,7 @@ export const assets = {
     selectedAssetGroupIds?: string[],
     assetIds?: string[],
     workspaceId?: string | null,
+    method: PerformanceMethod = 'twr',
   ): Promise<PortfolioPerformance> => {
     const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
     const { data } = await api.get('/assets/performance', {
@@ -1742,6 +1788,7 @@ export const assets = {
             }
           : {}),
         period,
+        method,
         ...(hasGroups ? { asset_group_ids: assetGroupIds } : {}),
         ...(selectedAssetGroupIds?.length
           ? { selected_asset_group_ids: selectedAssetGroupIds }
@@ -2241,9 +2288,13 @@ export interface EmailState {
   provider: 'smtp' | 'resend'
   /** The From address; read-only, it comes from the server environment. */
   sender: string
-  /** Keyed by language: 'en' and 'pt'. */
+  /** The recovery message, keyed by language: 'en' and 'pt'. */
   templates: Record<string, EmailTemplate>
+  /** The message an operator-opened account gets to set its first password. */
+  first_access_templates: Record<string, EmailTemplate>
 }
+
+export type EmailTemplateSets = Pick<EmailState, 'templates' | 'first_access_templates'>
 
 export const timezones = {
   list: async (): Promise<{ default: string; available: string[] }> => {
@@ -2281,6 +2332,18 @@ export const admin = {
     const { data } = await api.get('/admin/instance-mode')
     return data
   },
+  listWorkspaces: async (params?: { search?: string; page?: number; limit?: number }): Promise<AdminWorkspaceList> => {
+    const { data } = await api.get('/admin/workspaces', { params })
+    return data
+  },
+  updateWorkspaceStatus: async (
+    id: string,
+    status: WorkspaceStatus,
+    reason: string,
+  ): Promise<AdminWorkspace> => {
+    const { data } = await api.patch(`/admin/workspaces/${id}/status`, { status, reason })
+    return data
+  },
   providerSettings: async (): Promise<ProviderSettingStatus[]> => {
     const { data } = await api.get('/admin/provider-settings')
     return data
@@ -2289,9 +2352,12 @@ export const admin = {
     const { data } = await api.get('/admin/email')
     return data
   },
-  /** Replace the recovery templates; an empty object restores the built-in text. */
-  updateEmailTemplates: async (templates: Record<string, EmailTemplate>): Promise<EmailState> => {
-    const { data } = await api.put('/admin/email', { templates })
+  /** Replace both template sets; an empty set restores its built-in text. */
+  updateEmailTemplates: async (sets: EmailTemplateSets): Promise<EmailState> => {
+    const { data } = await api.put('/admin/email', {
+      templates: sets.templates,
+      first_access_templates: sets.first_access_templates,
+    })
     return data
   },
   updateProviderSettings: async (
@@ -2431,7 +2497,7 @@ export const search = {
 
 // App-level feature flags (whether optional modules like agents are mounted)
 export interface AppInfo {
-  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean }
+  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; managed?: boolean }
 }
 
 export const info = {

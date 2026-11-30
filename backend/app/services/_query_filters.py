@@ -14,11 +14,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
-from app.core.shared_scope import in_bound_workspace, invited_group_member_ids
+from app.core.shared_scope import (
+    bound_workspace_id,
+    in_bound_workspace,
+    invited_group_member_ids,
+)
 from app.models.account import Account
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
+from app.services.category_defaults import (
+    DEFAULT_KEY_TO_VARIANTS,
+    VARIANT_TO_DEFAULT_KEY,
+    normalize_category_name,
+)
 
 if TYPE_CHECKING:
     from app.services.viewer_currency import ViewerCurrency
@@ -112,6 +121,68 @@ def signed_amount_expr(account_currency):
     )
 
 
+def account_totals_aggregate_first(
+    account_ids: Iterable[uuid.UUID],
+    *row_filters,
+    label: str,
+    signed: bool = True,
+    account_filter=None,
+):
+    """Per-account sum of `amount_in_account_currency`, aggregated before the join.
+
+    The same total as summing `signed_amount_expr(Account.currency)` (or the
+    unsigned amount) over transactions joined to accounts, grouped by account,
+    for the rows that pass ``row_filters`` and that are not ignored, directly
+    or through their category. ``account_filter`` is the part of the filter
+    that reads the account or the row's status, as a function of the grouped
+    rows (``.c.status``) and ``Account``.
+
+    Used only with row security on (issue #2055). There the planner multiplies
+    the policy's workspace clause by the ``account_id IN (...)`` as if they
+    were independent, estimates a few hundred rows per account where there
+    are tens of thousands, and joins every row to its account in a nested
+    loop. Summing the transactions first, by account, currency and status,
+    leaves a handful of rows for the join. With row security off the joined
+    form keeps its parallel plan and is faster, so it stays as it is there.
+    """
+    native = Transaction.amount
+    converted = func.coalesce(Transaction.amount_account, 0)
+    if signed:
+        native = case((Transaction.type == "credit", native), else_=-native)
+        converted = case((Transaction.type == "credit", converted), else_=-converted)
+    currency = func.upper(Transaction.currency)
+    grouped = (
+        select(
+            Transaction.account_id,
+            currency.label("currency"),
+            Transaction.status,
+            func.sum(native).label("native"),
+            func.sum(converted).label("converted"),
+        )
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(list(account_ids)),
+            Transaction.is_ignored == False,
+            or_(Transaction.category_id.is_(None), Category.is_ignored == False),
+            *row_filters,
+        )
+        .group_by(Transaction.account_id, currency, Transaction.status)
+        .subquery()
+    )
+    amount = case(
+        (grouped.c.currency == func.upper(Account.currency), grouped.c.native),
+        else_=grouped.c.converted,
+    )
+    query = (
+        select(grouped.c.account_id, func.coalesce(func.sum(amount), 0).label(label))
+        .join(Account, grouped.c.account_id == Account.id)
+        .group_by(grouped.c.account_id)
+    )
+    if account_filter is not None:
+        query = query.where(account_filter(grouped, Account))
+    return query
+
+
 def reporting_date_col(accounting_mode: str):
     """Return the SQL date expression used for period attribution.
 
@@ -140,7 +211,7 @@ def reporting_date_value(transaction: Transaction, accounting_mode: str) -> date
     )
 
 
-def is_not_ignored():
+def is_not_ignored(category_id=None):
     """SQL filter: the row is not one the user told us to disregard.
 
     Only the ignore signal, without the transfer/settlement family that
@@ -152,12 +223,17 @@ def is_not_ignored():
     its category's — see `TransactionRead.reflect_ignored_category`. A list
     that hid one but not the other would leave visibly-ignored rows behind
     and look broken.
+
+    Aggregations over category parts pass their line category expression;
+    ordinary ledger lists omit it and retain row-category semantics.
     """
+    if category_id is None:
+        category_id = Transaction.category_id
     return and_(
         Transaction.is_ignored.is_(False),
         or_(
-            Transaction.category_id.is_(None),
-            Transaction.category_id.not_in(
+            category_id.is_(None),
+            category_id.not_in(
                 select(Category.id).where(Category.is_ignored.is_(True))
             ),
         ),
@@ -1052,3 +1128,158 @@ async def viewer_shared_spending_by_category(
     for cat_id, total in result.all():
         out[cat_id] = out.get(cat_id, 0.0) + float(total or 0)
     return out
+
+
+def any_unmapped_pnl_line(mapped_category_ids: Iterable[uuid.UUID]):
+    """SQL filter: some non-ignored, non-transfer category line is not in
+    ``mapped_category_ids`` (or any such line exists when empty)."""
+    mapped = list(mapped_category_ids)
+    clauses = [
+        TransactionCategoryLine.transaction_id == Transaction.id,
+        TransactionCategoryLine.category_id.not_in(_non_pnl_category_ids()),
+    ]
+    if mapped:
+        clauses.append(TransactionCategoryLine.category_id.notin_(mapped))
+    return exists().where(*clauses)
+
+
+async def resolve_viewer_category_map(
+    session: AsyncSession,
+    foreign_cat_ids: Iterable[Optional[uuid.UUID]],
+    viewer_workspace_id: uuid.UUID,
+) -> dict[uuid.UUID, Optional[Category]]:
+    """Map foreign category IDs onto equivalent categories in ``viewer_workspace_id``.
+
+    Matches first by exact normalized name, then via ``DEFAULT_CATEGORIES``
+    cross-language variants/aliases, enforcing ``(treat_as_transfer, is_ignored)``
+    compatibility and deterministic tie-breaking. Never returns a foreign
+    ``Category`` instance (unmapped IDs resolve to ``None``).
+    """
+    ids = {cid for cid in foreign_cat_ids if cid is not None}
+    if not ids:
+        return {}
+
+    foreign_cats = (
+        await session.execute(select(Category).where(Category.id.in_(ids)))
+    ).scalars().all()
+    viewer_cats = (
+        await session.execute(
+            select(Category)
+            .where(Category.workspace_id == viewer_workspace_id)
+            .order_by(
+                Category.is_hidden.asc(),
+                Category.is_system.desc(),
+                Category.name,
+                Category.id,
+            )
+        )
+    ).scalars().all()
+
+    by_norm_name: dict[str, list[Category]] = {}
+    by_default_key: dict[str, list[Category]] = {}
+    for vcat in viewer_cats:
+        norm = normalize_category_name(vcat.name)
+        by_norm_name.setdefault(norm, []).append(vcat)
+        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+        if default_key is not None:
+            by_default_key.setdefault(default_key, []).append(vcat)
+
+    def _compatible(fcat: Category, vcat: Category) -> bool:
+        return (
+            vcat.treat_as_transfer == fcat.treat_as_transfer
+            and vcat.is_ignored == fcat.is_ignored
+        )
+
+    mapping: dict[uuid.UUID, Optional[Category]] = {cid: None for cid in ids}
+    for fcat in foreign_cats:
+        if fcat.workspace_id == viewer_workspace_id:
+            mapping[fcat.id] = fcat
+            continue
+        norm = normalize_category_name(fcat.name)
+        match = next(
+            (vcat for vcat in by_norm_name.get(norm, ()) if _compatible(fcat, vcat)),
+            None,
+        )
+        if match is None:
+            default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+            if default_key is not None:
+                match = next(
+                    (
+                        vcat
+                        for vcat in by_default_key.get(default_key, ())
+                        if _compatible(fcat, vcat)
+                    ),
+                    None,
+                )
+        mapping[fcat.id] = match
+    return mapping
+
+
+async def matching_foreign_category_ids(
+    session: AsyncSession,
+    viewer_cat_ids: Iterable[uuid.UUID],
+    viewer_workspace_id: uuid.UUID,
+    *,
+    candidate_foreign_cat_ids: Optional[Iterable[uuid.UUID]] = None,
+) -> set[uuid.UUID]:
+    """Return foreign category IDs that resolve to any of ``viewer_cat_ids``
+    in ``viewer_workspace_id`` (symmetric inverse of ``resolve_viewer_category_map``)."""
+    if bound_workspace_id() is not None:
+        return set()
+
+    target_ids = {cid for cid in viewer_cat_ids if cid is not None}
+    if not target_ids:
+        return set()
+
+    cand_ids: Optional[set[uuid.UUID]] = None
+    if candidate_foreign_cat_ids is not None:
+        cand_ids = {cid for cid in candidate_foreign_cat_ids if cid is not None}
+        if not cand_ids:
+            return set()
+
+    viewer_cats = (
+        await session.execute(
+            select(Category).where(
+                Category.workspace_id == viewer_workspace_id,
+                Category.id.in_(target_ids),
+            )
+        )
+    ).scalars().all()
+    if not viewer_cats:
+        return set()
+
+    target_norms: set[str] = set()
+    target_sigs: set[tuple[bool, bool]] = set()
+    for vcat in viewer_cats:
+        norm = normalize_category_name(vcat.name)
+        target_norms.add(norm)
+        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+        if default_key is not None:
+            target_norms.update(DEFAULT_KEY_TO_VARIANTS[default_key])
+        target_sigs.add((vcat.treat_as_transfer, vcat.is_ignored))
+
+    foreign_query = select(Category).where(
+        Category.workspace_id != viewer_workspace_id,
+        in_bound_workspace(Category.workspace_id),
+    )
+    if cand_ids is not None:
+        foreign_query = foreign_query.where(Category.id.in_(cand_ids))
+    foreign_cats = (await session.execute(foreign_query)).scalars().all()
+
+    prematched_ids = [
+        fcat.id
+        for fcat in foreign_cats
+        if normalize_category_name(fcat.name) in target_norms
+        and (fcat.treat_as_transfer, fcat.is_ignored) in target_sigs
+    ]
+    if not prematched_ids:
+        return set()
+
+    resolved = await resolve_viewer_category_map(
+        session, prematched_ids, viewer_workspace_id
+    )
+    return {
+        fid
+        for fid, vcat in resolved.items()
+        if vcat is not None and vcat.id in target_ids
+    }

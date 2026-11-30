@@ -10,6 +10,8 @@ import axios from 'axios'
 import { accounts, assets, connections, currencies, plugins as pluginsApi } from '@/lib/api'
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { extractApiError } from '@/lib/api-errors'
+import { fullCounter } from '@/lib/quota'
+import { useQuotaNotice } from '@/hooks/use-quota'
 import { invalidateFinancialQueries, invalidateSyncedRecords } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -46,7 +48,7 @@ import { TokenConnectDialog } from '@/components/token-connect-dialog'
 import { ConnectionSettingsDialog } from '@/components/connection-settings-dialog'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
-import { useWorkspace } from '@/contexts/workspace-context'
+import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
 // Account types offered in the create/edit dialog. Shared between the manual
@@ -66,7 +68,15 @@ export default function AccountsPage() {
   const navigate = useNavigate()
   const dateLocale = useDateLocale()
   const { activeAccountIds } = useCollectionFilter()
-  const { canWrite } = useWorkspace()
+  const { canWrite, current: currentWorkspace } = useWorkspace()
+  const { user } = useAuth()
+  const quotaNotice = useQuotaNotice()
+  // A new connection fills the workspace creator's quota. Warn before consent.
+  const connectionsFull = currentWorkspace?.created_by_user_id === user?.id
+    ? fullCounter(quotaNotice.quotas, 'max_bank_connections')
+    : null
+  const openConnectBank = () =>
+    connectionsFull ? quotaNotice.show(connectionsFull, currentWorkspace) : setConnectorSelectOpen(true)
   // The "Viewing" bar sits directly above this page, so its scope has to reach
   // the lists too — the sidebar was already filtered, this page was not.
   // null = no active collection = every account.
@@ -319,7 +329,7 @@ export default function AccountsPage() {
             <AccountPageActions
               canWrite={canWrite}
               onAddAccount={() => { setEditingAccount(null); setDialogOpen(true) }}
-              onConnectBank={() => setConnectorSelectOpen(true)}
+              onConnectBank={openConnectBank}
               onOpenCollections={() => navigate('/collections')}
             />
           </div>
@@ -782,6 +792,7 @@ export function AccountDialog({
   const { t } = useTranslation()
   const { user } = useAuth()
   const timeZone = useEffectiveTimezone()
+  const hasModule = useHasModule()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
@@ -791,7 +802,7 @@ export function AccountDialog({
   const { data: assetsList } = useQuery({
     queryKey: ['assets'],
     queryFn: () => assets.list(),
-    enabled: open,
+    enabled: open && hasModule('assets'),
   })
   const [name, setName] = useState(account?.name ?? '')
   const [displayName, setDisplayName] = useState(account?.display_name ?? '')

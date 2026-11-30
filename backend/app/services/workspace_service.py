@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.row_security import bind_workspace
-from app.services import quota_service
+from app.services import module_limit_service, quota_service
 from app.models.user import User
 from app.models.workspace import (
     MANAGER_VIRTUAL_ROLE,
@@ -66,6 +66,12 @@ async def create_personal_workspace_for_user(
     if found:
         return found
 
+    # Read under a shared lock, as create_workspace does, not from the object
+    # the caller holds: a suspension that commits first is seen here, and one
+    # that comes later waits and sees this workspace (ADR 0060).
+    suspended_at = await session.scalar(
+        select(User.suspended_at).where(User.id == user.id).with_for_update(read=True)
+    )
     prefs = user.preferences or {}
     lang = prefs.get("language")
     workspace = Workspace(
@@ -74,7 +80,10 @@ async def create_personal_workspace_for_user(
         created_by_user_id=user.id,
         default_currency=prefs.get("currency_display", "USD"),
         locale=lang,
+        # A suspended account's new workspace is born suspended (ADR 0060).
+        account_suspended_at=suspended_at,
     )
+    await module_limit_service.stamp_new_workspace(session, workspace)
     session.add(workspace)
     await session.flush()
     await bind_workspace(session, workspace.id, user.id)
@@ -224,6 +233,7 @@ async def create_workspace(
     color: Optional[str] = None,
     self_membership: bool = False,
     seed_defaults: bool = True,
+    commit_defaults: bool = True,
 ) -> Workspace:
     """Create a new workspace administered by `creator`.
 
@@ -235,9 +245,16 @@ async def create_workspace(
     `seed_defaults=True` (the default) seeds the same starter
     categories + rules the Personal workspace gets. Without this every
     new workspace would force the user to rebuild their taxonomy from
-    scratch.
+    scratch. The seeding commits on its own unless `commit_defaults=False`,
+    which keeps the whole workspace in the caller's transaction.
     """
     await quota_service.check_new_workspace(session, creator.id, kind)
+    # Read under a shared lock: an account the operator suspended makes its
+    # new workspaces suspended too, and the suspension, which locks the row for
+    # update, waits for this workspace or is read here (ADR 0060).
+    suspended_at = await session.scalar(
+        select(User.suspended_at).where(User.id == creator.id).with_for_update(read=True)
+    )
     prefs = creator.preferences or {}
     workspace_locale = locale or prefs.get("language") or "en"
     workspace = Workspace(
@@ -250,7 +267,9 @@ async def create_workspace(
         tax_jurisdiction=tax_jurisdiction,
         icon=icon,
         color=color,
+        account_suspended_at=suspended_at,
     )
+    await module_limit_service.stamp_new_workspace(session, workspace)
     session.add(workspace)
     await session.flush()
     await bind_workspace(session, workspace.id, creator.id)
@@ -271,10 +290,12 @@ async def create_workspace(
         from app.services.rule_service import create_default_rules
 
         await create_default_categories(
-            session, creator.id, workspace_locale, workspace_id=workspace.id
+            session, creator.id, workspace_locale, workspace_id=workspace.id,
+            commit=commit_defaults,
         )
         await create_default_rules(
-            session, creator.id, workspace_locale, workspace_id=workspace.id
+            session, creator.id, workspace_locale, workspace_id=workspace.id,
+            commit=commit_defaults,
         )
     return workspace
 

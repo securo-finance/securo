@@ -20,17 +20,15 @@ import hashlib
 import json
 import logging
 import re
-import tomllib
 from dataclasses import dataclass
 from datetime import datetime
-from importlib.metadata import PackageNotFoundError, version as package_version
-from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.models.workspace import WORKSPACE_KINDS
+from app.core.app_version import securo_version
 from app.core.config import get_settings
 from app.plugins.logos import content_type as image_type
 from app.plugins.manifest import (
@@ -62,13 +60,15 @@ ICON_NAME = re.compile(r"[0-9a-f]{64}\.(?:png|webp)")
 #: Longest icon path an index entry takes, as every other copy's path.
 _ICON_PATH_MAX = 512
 
-def supported_contributions() -> frozenset[str]:
+def supported_contributions(runner_ready: bool | None = None) -> frozenset[str]:
     """What this instance can apply. Plugins with anything else are listed but
     can't be installed: code needs a plugin runner to run in."""
-    from app.plugins import runner
+    if runner_ready is None:
+        from app.plugins import runner
 
+        runner_ready = runner.configured()
     base = DATA_KINDS | UI_KINDS
-    return base | CODE_KINDS if runner.configured() else base
+    return base | CODE_KINDS if runner_ready else base
 
 
 class PluginIndexError(Exception):
@@ -136,17 +136,28 @@ class IndexEntry(BaseModel):
         return name if folder == "icons" and ICON_NAME.fullmatch(name) else None
 
     @property
-    def supported(self) -> bool:
+    def requires_runner(self) -> bool:
+        """Whether this plugin ships code and needs the plugin runner."""
+        return bool(self.archive) or bool({k for k, c in self.contributes.items() if c} & CODE_KINDS)
+
+    def is_supported(self, *, runner_ready: bool | None = None) -> bool:
         """Everything it contributes is something this Securo can apply.
 
         A plugin that ships code (its archive is in the catalog) needs the
         runner whatever it contributes: a code report runs there too.
         """
-        from app.plugins import runner
+        if runner_ready is None:
+            from app.plugins import runner
 
-        if self.archive and not runner.configured():
+            runner_ready = runner.configured()
+        if self.requires_runner and not runner_ready:
             return False
-        return {kind for kind, count in self.contributes.items() if count} <= supported_contributions()
+        return {kind for kind, count in self.contributes.items() if count} <= supported_contributions(runner_ready)
+
+    @property
+    def supported(self) -> bool:
+        """Everything it contributes is something this Securo can apply."""
+        return self.is_supported()
 
     @property
     def compatible(self) -> bool:
@@ -306,24 +317,6 @@ async def fetch_archive(client: httpx.AsyncClient, entry: IndexEntry) -> tuple[b
         raise PluginIndexError(f"{entry.id}: the code doesn't match the catalog's checksum")
     _last_archive = (entry.archive_sha256, body)
     return body, entry.archive_sha256
-
-
-def securo_version() -> str | None:
-    """The running backend's version.
-
-    pyproject.toml ships with the code, so it can't lag behind it; an
-    editable install's package metadata keeps the version it was installed
-    at, which goes stale on a long-lived development image.
-    """
-    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
-    try:
-        return tomllib.loads(pyproject.read_text())["project"]["version"]
-    except (OSError, KeyError, tomllib.TOMLDecodeError):
-        pass
-    try:
-        return package_version("securo-backend")
-    except PackageNotFoundError:
-        return None
 
 
 def is_compatible(min_securo_version: str) -> bool:

@@ -91,6 +91,8 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
         "name": "Second LLM", "kind": "ollama", "base_url": "http://ollama:11434",
     },
     ("PUT", "/api/agents/{agent_id}/tools"): lambda w: [],
+    ("PUT", "/api/asset-groups/order"): lambda w: {"group_ids": [w["asset_group_id"]]},
+    ("PUT", "/api/assets/order"): lambda w: {"asset_ids": [w["asset_id"]]},
     ("POST", "/api/invoices"): lambda w: {
         "payee_id": w["payee_id"], "currency": "USD", "lines": _INVOICE_LINES,
     },
@@ -108,7 +110,7 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
 # the OpenAPI spec declares no requestBody and the sweep would send none: an
 # empty body answers 400 there before the case reaches what it checks.
 MANUAL_JSON_BODIES: dict[tuple[str, str], Callable[[dict], Any]] = {
-    ("PUT", "/api/admin/email"): lambda world: {"templates": {}},
+    ("PUT", "/api/admin/email"): lambda world: {"templates": {}, "first_access_templates": {}},
 }
 
 # Routes that need an issued (open) invoice rather than the world's draft.

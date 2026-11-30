@@ -24,5 +24,8 @@ async def get_app_info():
             # Document reading rides on the agents module (ADR 0037); each
             # workspace turns it on by picking one of its LLM connections.
             "document_ai": feature_flag("AGENTS_ENABLED"),
+            # A hosted instance (ADR 0045): the shell hides what only a
+            # self-hoster acts on, such as update checks and server docs.
+            "managed": get_settings().managed_instance,
         },
     }

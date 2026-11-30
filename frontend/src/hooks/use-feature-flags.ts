@@ -23,5 +23,7 @@ export function useFeatureFlags() {
     benchmarksEnabled: data?.features?.performance_benchmarks !== false,
     pluginsEnabled: !!data?.features?.plugins,
     documentAiEnabled: !!data?.features?.document_ai,
+    /** A hosted instance (ADR 0045): the shell hides what only a self-hoster acts on. */
+    managedInstance: !!data?.features?.managed,
   }
 }

@@ -3,6 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.feature_flags import feature_flag
 from app.core.workspace_context import (
@@ -32,7 +33,7 @@ from app.schemas.bank_connection import (
     ReauthUrlResponse,
     ReconnectTokenResponse,
 )
-from app.services import connection_service
+from app.services import connection_service, quota_service
 from app.services.transfer_detection_service import detect_transfer_pairs, unlink_transfer_pair
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -42,10 +43,17 @@ router = APIRouter(prefix="/api/connections", tags=["connections"])
 async def get_available_providers(
     session: AsyncSession = Depends(get_async_session),
 ):
-    """List all known open finance providers with configuration status."""
+    """List all known open finance providers with configuration status.
+
+    `managed` tells the connect dialog it speaks to a customer of a hosted
+    instance, whose operator sets the providers up (ADR 0045).
+    """
     from app.services.provider_settings import resolve_settings
 
-    return {"providers": all_known_providers(await resolve_settings(session))}
+    return {
+        "providers": all_known_providers(await resolve_settings(session)),
+        "managed": get_settings().managed_instance,
+    }
 
 
 @router.post("/connect-token", response_model=ConnectTokenResponse)
@@ -235,8 +243,12 @@ async def sync_connection(
         }
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except quota_service.SyncPausedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=e.detail())
     except connection_service.ConnectionDisconnectedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ProviderUserActionRequired as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -378,7 +390,12 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Plugins are turned off on this server."
         )
-    plugin_connection = await plugin_connections.sync(session, plugin_connection)
+    try:
+        plugin_connection = await plugin_connections.sync(session, plugin_connection)
+    except quota_service.SyncPausedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if plugin_connection.status == "needs_auth":
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=plugin_connection.last_error or "Sign in again.")
     if plugin_connection.status == "error":

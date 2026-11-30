@@ -7,6 +7,7 @@ from sqlalchemy import and_, select, func, case, extract, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import row_security
 from app.core.app_clock import app_timezone, app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
@@ -18,6 +19,7 @@ from app.models.category import Category
 from app.models.recurring_transaction import RecurringTransaction
 from app.schemas.dashboard import DashboardSummary, SpendingByCategory, MonthlyTrend, ProjectedCategoryLine, ProjectedTransaction, DailyBalance, DailyBaseline, BalanceHistory
 from app.services._query_filters import (
+    account_totals_aggregate_first,
     counts_as_user_pnl,
     line_amount,
     line_amount_primary,
@@ -31,6 +33,7 @@ from app.services._query_filters import (
     owner_split_offset_pnl,
     reporting_date_col,
     reporting_date_value,
+    resolve_viewer_category_map,
     signed_amount_expr,
     viewer_shared_pnl,
     viewer_shared_spending_by_category,
@@ -961,30 +964,48 @@ async def get_spending_by_category(
         exclude_workspace_id=workspace_id,
     )
     if shared_by_cat:
-        cat_meta_cache: dict[str, dict] = {}
-        for cat_uuid, share_total in shared_by_cat.items():
-            cat_id = str(cat_uuid) if cat_uuid else None
-            if cat_id and cat_id not in cat_meta_cache and cat_id not in spending_map:
-                meta_row = (
-                    await session.execute(
-                        select(Category.name, Category.icon, Category.color).where(
-                            Category.id == cat_uuid
-                        )
+        cat_map = await resolve_viewer_category_map(
+            session, shared_by_cat.keys(), workspace_id
+        )
+        unmapped_ids = {
+            cid
+            for cid in shared_by_cat
+            if cid is not None and cat_map.get(cid) is None
+        }
+        unmapped_meta: dict[uuid.UUID, dict] = {}
+        if unmapped_ids:
+            meta_rows = (
+                await session.execute(
+                    select(Category.id, Category.name, Category.icon, Category.color).where(
+                        Category.id.in_(unmapped_ids)
                     )
-                ).one_or_none()
-                if meta_row:
-                    cat_meta_cache[cat_id] = {
-                        "name": meta_row[0],
-                        "icon": meta_row[1],
-                        "color": meta_row[2],
-                    }
+                )
+            ).all()
+            unmapped_meta = {
+                row[0]: {"name": row[1], "icon": row[2], "color": row[3]}
+                for row in meta_rows
+            }
+        for cat_uuid, share_total in shared_by_cat.items():
+            mapped_cat = cat_map.get(cat_uuid) if cat_uuid is not None else None
+            if mapped_cat is not None:
+                cat_id = str(mapped_cat.id)
+                meta = {
+                    "name": mapped_cat.name,
+                    "icon": mapped_cat.icon,
+                    "color": mapped_cat.color,
+                }
+            elif cat_uuid is not None:
+                cat_id = str(cat_uuid)
+                meta = unmapped_meta.get(
+                    cat_uuid,
+                    {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"},
+                )
+            else:
+                cat_id = None
+                meta = {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"}
             if cat_id in spending_map:
                 spending_map[cat_id]["total"] += share_total
             else:
-                meta = cat_meta_cache.get(
-                    cat_id,
-                    {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"},
-                )
                 spending_map[cat_id] = {
                     "name": meta["name"],
                     "icon": meta["icon"],
@@ -1734,6 +1755,31 @@ _CASH_ACCOUNT_TYPES = frozenset({"checking", "savings", "wallet"})
 _INVESTMENT_ACCOUNT_TYPES = frozenset({"investment"})
 
 
+def _account_totals_query(account_ids: list[uuid.UUID], *filters):
+    """Per account, the signed total of its rows that pass ``filters``, leaving
+    out ignored rows and rows in an ignored category, whichever workspace
+    wrote them. With row security on, summed before the join to accounts
+    (issue #2055); off, the joined form keeps its parallel plan."""
+    if row_security.enabled():
+        return account_totals_aggregate_first(account_ids, *filters, label="total")
+    signed = signed_amount_expr(Account.currency)
+    return (
+        select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(account_ids),
+            Transaction.is_ignored == False,
+            *filters,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+        )
+        .group_by(Transaction.account_id)
+    )
+
+
 async def _total_balance_by_currency(
     session: AsyncSession, workspace_id: uuid.UUID, cutoff: date,
     account_ids: Optional[list[uuid.UUID]] = None,
@@ -1774,26 +1820,10 @@ async def _total_balance_by_currency(
     # query per account. This matters especially for balance-history, which
     # asks for two historical cutoffs and used to multiply the round-trips by
     # the number of accounts.
-    signed = signed_amount_expr(Account.currency)
-
     async def grouped_sums(account_ids: list[uuid.UUID], *filters) -> dict[uuid.UUID, float]:
         if not account_ids:
             return {}
-        result = await session.execute(
-            select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
-            .join(Account, Transaction.account_id == Account.id)
-            .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(
-                Transaction.account_id.in_(account_ids),
-                Transaction.is_ignored == False,
-                *filters,
-                or_(
-                    Transaction.category_id.is_(None),
-                    Category.is_ignored == False,
-                ),
-            )
-            .group_by(Transaction.account_id)
-        )
+        result = await session.execute(_account_totals_query(account_ids, *filters))
         return {row[0]: float(row[1] or 0) for row in result.all()}
 
     manual_sums = await grouped_sums(

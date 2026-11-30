@@ -478,6 +478,7 @@ async def test_check_fit_reports_the_excess_per_counter(session: AsyncSession, t
         "max_business_workspaces": (0, None, 0),
         "max_bank_connections": (3, 0, 3),
         "max_members_per_workspace": (3, 1, 2),
+        "max_assistant_messages_per_month": (0, None, 0),
     }
 
     fits = await quota_service.check_fit(session, test_user.id, {
@@ -510,11 +511,15 @@ async def test_the_operator_writes_reads_and_checks_a_fit(operator, client: Asyn
     url = f"/api/operator/quotas/{test_user.id}"
     resp = await client.get(url, headers=operator)
     assert resp.status_code == 200 and resp.json()["max_bank_connections"] is None
+    assert resp.json()["source"] == "none"
 
-    body = {"max_personal_workspaces": 1, "max_business_workspaces": 0, "max_bank_connections": 3, "max_members_per_workspace": 2}
+    body = {
+        "max_personal_workspaces": 1, "max_business_workspaces": 0, "max_bank_connections": 3,
+        "max_members_per_workspace": 2, "max_assistant_messages_per_month": 500,
+    }
     resp = await client.put(url, json=body, headers=operator)
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"user_id": str(test_user.id), **body}
+    assert resp.json() == {"user_id": str(test_user.id), "source": "own", "excess_effective_at": None, **body}
     assert (await client.get(url, headers=operator)).json() == resp.json()
 
     resp = await client.put(url, json={"max_bank_connections": -1}, headers=operator)
@@ -538,3 +543,27 @@ async def test_the_operator_writes_reads_and_checks_a_fit(operator, client: Asyn
 
     resp = await client.put(f"/api/operator/quotas/{uuid.uuid4()}", json={}, headers=operator)
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_removed_persons_account_has_no_limits_and_an_inactive_one_does(
+    operator, client: AsyncClient, session: AsyncSession
+):
+    # Removal keeps a closed shell when the person authored kept rows (ADR 0047).
+    shell = await _user(session, "shell@example.com")
+    shell.email = f"removed-{shell.id}@removed.invalid"
+    shell.is_active = False
+    paused = await _user(session, "paused@example.com")
+    paused.is_active = False
+    await session.commit()
+
+    url = f"/api/operator/quotas/{shell.id}"
+    assert (await client.get(url, headers=operator)).status_code == 404
+    assert (await client.put(url, json={"max_bank_connections": 1}, headers=operator)).status_code == 404
+    assert (await client.post(f"{url}/fit-check", json={}, headers=operator)).status_code == 404
+    assert await quota_service.get_quota(session, shell.id) is None
+
+    url = f"/api/operator/quotas/{paused.id}"
+    assert (await client.get(url, headers=operator)).status_code == 200
+    assert (await client.put(url, json={"max_bank_connections": 1}, headers=operator)).status_code == 200
+    assert (await client.post(f"{url}/fit-check", json={}, headers=operator)).status_code == 200

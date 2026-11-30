@@ -13,6 +13,7 @@ import {
 import { Building2, Settings2 } from 'lucide-react'
 import { PluginAvatar } from '@/components/plugin-avatar'
 import { usePluginIcons } from '@/hooks/use-plugin-icons'
+import { countryFlag } from '@/lib/country-flag'
 import { localized } from '@/lib/localized-text'
 import type { PluginConnector } from '@/lib/plugin-connectors'
 
@@ -24,6 +25,16 @@ export interface Provider {
   configured: boolean
   requires_institution_select?: boolean
   supports_asset_sync?: boolean
+}
+
+/**
+ * On a hosted instance a provider is shown as the region its banks are in,
+ * and only the regions offered there can be picked (ADR 0045).
+ */
+const HOSTED_REGIONS: Record<string, { flag: string; offered: boolean }> = {
+  pluggy: { flag: countryFlag('BR'), offered: true },
+  enable_banking: { flag: countryFlag('EU'), offered: false },
+  simplefin: { flag: countryFlag('US') + countryFlag('CA'), offered: false },
 }
 
 interface ConnectorSelectDialogProps {
@@ -44,14 +55,16 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
   const lang = i18n.language
   const { user } = useAuth()
   const [providers, setProviders] = useState<Provider[]>([])
+  const [managed, setManaged] = useState(false)
   const [loading, setLoading] = useState(true)
   const icons = usePluginIcons(plugins.length > 0)
 
   useEffect(() => {
     let cancelled = false
-    connections.getProviders().then((data) => {
+    connections.getProviderCatalog().then((data) => {
       if (cancelled) return
-      setProviders(data)
+      setProviders(data.providers)
+      setManaged(data.managed)
       setLoading(false)
     }).catch(() => {
       if (cancelled) return
@@ -60,6 +73,8 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
     })
     return () => { cancelled = true }
   }, [])
+
+  const canSetUp = !managed && user?.is_superuser
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -79,24 +94,37 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
             </p>
           ) : (
             providers.map((p) => {
+              const region = managed ? HOSTED_REGIONS[p.name] : undefined
+              const available = p.configured && (region?.offered ?? true)
+              const unavailableNote = managed
+                ? t('accounts.hostedConnectors.unavailable')
+                : user?.is_superuser ? t('accounts.connectorNotConfigured') : t('accounts.connectorAskAdmin')
               const content = (
                 <>
                   <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
-                    <Building2 size={16} className="text-muted-foreground" />
+                    {region ? (
+                      <span className="text-base leading-none">{region.flag}</span>
+                    ) : (
+                      <Building2 size={16} className="text-muted-foreground" />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground">{p.display_name}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{t(`accounts.providers.${p.name}.description`, p.description)}</p>
-                    {!p.configured && (
-                      <p className="text-xs text-amber-700 dark:text-amber-400 mt-1.5">
-                        {user?.is_superuser ? t('accounts.connectorNotConfigured') : t('accounts.connectorAskAdmin')}
-                      </p>
+                    <p className="text-sm font-medium text-foreground">
+                      {region ? t(`accounts.hostedConnectors.${p.name}.name`) : p.display_name}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {region
+                        ? t(`accounts.hostedConnectors.${p.name}.description`)
+                        : t(`accounts.providers.${p.name}.description`, p.description)}
+                    </p>
+                    {!available && (
+                      <p className="text-xs text-amber-700 dark:text-amber-400 mt-1.5">{unavailableNote}</p>
                     )}
                   </div>
                 </>
               )
 
-              return p.configured ? (
+              return available ? (
                 <button
                   key={p.name}
                   type="button"
@@ -108,7 +136,7 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
               ) : (
                 <div key={p.name} className="flex items-start gap-3 rounded-lg border border-border/60 bg-muted/20 p-4">
                   {content}
-                  {user?.is_superuser && (
+                  {canSetUp && (
                     <Link
                       to="/admin#provider-connections"
                       onClick={onClose}

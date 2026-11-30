@@ -18,6 +18,7 @@ from app.core.workspace_context import WorkspaceContext, current_workspace, curr
 from app.plugins import connections, index, logos, runner, service
 from app.plugins.index import PluginIndexError
 from app.plugins.manifest import parse_manifest
+from app.services import connection_service, quota_service
 from app.services.access_token_service import AccessTokenError
 from app.plugins.sync import SyncPlanChanged
 from app.schemas.plugin import (
@@ -68,7 +69,7 @@ def _catalog_read(item: service.CatalogItem) -> PluginCatalogRead:
         owner=entry.owner,
         icon_url=f"{_ICONS}{entry.icon_name}" if entry.icon_name else None,
         compatible=entry.compatible,
-        supported=entry.supported,
+        supported=item.supported,
         fits_workspace=item.fits_workspace,
         installed_version=item.installed.version if item.installed else None,
         update_available=item.update_available,
@@ -102,6 +103,8 @@ async def _guarded(call):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the workspace owner or a manager can add, update or remove a plugin with code",
         )
+    except service.PluginRunnerUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Plugin unavailable: {exc}")
     except service.PluginUnavailable as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Plugin unavailable: {exc}")
     except (service.PluginChanged, SyncPlanChanged):
@@ -281,7 +284,13 @@ async def sync_connection(
     integration = await connections.integration_of(session, connection)
     if integration is not None and not integration.syncs:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This connection doesn't sync; it runs its routines")
-    return await _read(session, await connections.sync(session, connection))
+    try:
+        synced = await connections.sync(session, connection)
+    except quota_service.SyncPausedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
+    except connection_service.WorkspaceSuspendedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    return await _read(session, synced)
 
 
 @router.post("/connections/{connection_id}/routines/{routine}/run", response_model=PluginConnectionRead)

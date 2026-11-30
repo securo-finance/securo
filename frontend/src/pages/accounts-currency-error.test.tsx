@@ -56,6 +56,7 @@ vi.mock('@/contexts/workspace-context', () => ({
   // so it has to be a real one, not just the hook.
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
   useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 vi.mock('@/contexts/collection-filter-context', () => ({

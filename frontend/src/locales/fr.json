@@ -802,6 +802,7 @@
     "passkeySecondFactorDescription": "Utilisez votre clé de sécurité ou la clé d'accès de votre appareil pour approuver cette connexion.",
     "passkeySecondFactorPrompt": "Cliquez sur le bouton ci-dessous et suivez l'invite de clé de sécurité de votre navigateur.",
     "passkeysTitle": "Clés d'accès",
+    "securityAndPrivacy": "Sécurité et confidentialité",
     "passkeysDescription": "Utilisez des clés de sécurité ou les clés d'accès de vos appareils pour vous connecter sans saisir votre mot de passe. Les clés d'accès enregistrées protègent également la connexion par mot de passe comme second facteur ; la connexion par clé d'accès seule ignore l'étape du code d'authentification, car la clé vérifie déjà la possession.",
     "passkeysCleanupDescription": "La connexion locale est désactivée. Vous pouvez supprimer les clés d’accès enregistrées, mais pas en ajouter.",
     "passkeyLoadError": "Impossible de charger les clés d'accès",
@@ -1422,6 +1423,21 @@
     "connectorNotConfigured": "Ce connecteur nécessite une configuration. Configurez les identifiants requis pour l'activer.",
     "connectorAskAdmin": "Ce connecteur n’est pas configuré. Demandez à un administrateur de le configurer.",
     "noConnectorsAvailable": "Aucun connecteur bancaire disponible",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Banques brésiliennes",
+        "description": "Connectez vos comptes dans des banques au Brésil et gardez soldes et transactions à jour."
+      },
+      "enable_banking": {
+        "name": "Banques européennes",
+        "description": "Banques en Europe."
+      },
+      "simplefin": {
+        "name": "Banques des États-Unis et du Canada",
+        "description": "Banques aux États-Unis et au Canada."
+      },
+      "unavailable": "Indisponible pour le moment. Réessayez plus tard."
+    },
     "selectCountry": "Sélectionner un pays",
     "selectCountryDesc": "Choisissez le pays où se trouve votre banque",
     "selectBank": "Sélectionner une banque",
@@ -1837,6 +1853,11 @@
     "invalidDescriptionValue": "La description est obligatoire et doit contenir au maximum 500 caractères.",
     "setPayee": "Définir le bénéficiaire",
     "selectPayee": "Sélectionner un bénéficiaire...",
+    "assignedPayeesHiddenHint": "Les bénéficiaires déjà utilisés dans d'autres règles sont masqués.",
+    "allPayeesAssignedHint": "Tous les bénéficiaires sont déjà utilisés dans d'autres règles.",
+    "showingAllPayeesHint": "Affichage des bénéficiaires déjà utilisés dans d'autres règles.",
+    "showAllPayees": "Tout afficher",
+    "hideAssignedPayees": "Masquer ceux déjà utilisés",
     "appendNotes": "Ajouter des étiquettes/notes",
     "ignoreAction": "Ignorer la transaction",
     "ignoreActionHint": "(aucune valeur requise)",
@@ -2382,9 +2403,9 @@
     "newWallet": "Nouveau portefeuille",
     "editWallet": "Modifier le portefeuille",
     "deleteWallet": "Supprimer le portefeuille",
-    "reorderWallet": "Faites glisser pour réorganiser {{name}}",
-    "moveWalletUp": "Déplacer vers le haut",
-    "moveWalletDown": "Déplacer vers le bas",
+    "reorder": "Faites glisser pour réorganiser {{name}}",
+    "moveUp": "Déplacer vers le haut",
+    "moveDown": "Déplacer vers le bas",
     "walletName": "Nom",
     "walletNamePlaceholder": "ex. Actions US, Obligations long terme",
     "walletColor": "Couleur",
@@ -2407,6 +2428,10 @@
     "chartDrawMode": "Tracé du graphique",
     "chartStacked": "Empilé",
     "chartLines": "Lignes",
+    "chartPeriod": "Période du graphique",
+    "rangeAll": "Tout",
+    "chartInvested": "Investi net",
+    "chartInvestedHint": "Argent net investi : achats et frais moins le produit des ventes, au taux de change de chaque jour",
     "portfolioValue": "Valeur du portefeuille",
     "tabPerformance": "Performance",
     "performanceTitle": "Performance du portefeuille",
@@ -2458,10 +2483,14 @@
     "performanceRangeStartMarked": "Début de période marqué au {{date}}. Allez à la date de fin et appuyez sur Entrée ou Espace.",
     "performanceBenchmarkFrom": "depuis le {{date}}",
     "performanceCashFlowHint": "Rendement brut pondéré dans le temps : la variation de chaque période, hors apports et retraits, capitalisée. Les apports et retraits ne comptent jamais comme un gain ou une perte.",
+    "performanceMethod": "Méthode de calcul",
+    "performanceMethodTimeWeighted": "Pondéré dans le temps",
+    "performanceMethodMoneyWeighted": "Pondéré par les capitaux",
+    "performanceMoneyWeightedHint": "Rendement brut pondéré par les capitaux (TRI) : le taux unique auquel ce que vous déteniez, plus vos apports et moins vos retraits, atteint la valeur actuelle des placements, capitalisé sur la durée où votre argent était investi. Contrairement au rendement pondéré dans le temps, le moment compte : un apport avant une hausse l'augmente, un apport avant une baisse le réduit. Chaque indice est mesuré de la même façon, comme si les mêmes montants y étaient entrés ou en étaient sortis les mêmes jours.",
     "performanceDashboardHint": "Les valeurs passées affichées ici peuvent différer du tableau de bord. Une fois les opérations importées, la page Actifs reconstitue à partir d'elles l'historique d'un placement connecté, et cet onglet mesure des valeurs brutes, avant impôt sur le revenu. Le tableau de bord conserve les soldes déclarés par votre banque à chaque date.",
     "performanceBenchmarkCurrencyHint": "Les indices cotés dans une autre devise sont convertis dans la devise de votre portefeuille au taux de change de chaque jour : leur performance inclut donc l'évolution de la devise, comme pour vos propres placements à l'étranger.",
-    "performanceTradeImportHint": "Importez l'historique des achats et des rachats de vos placements connectés pour que la performance suive chaque opération exactement. L'import commence à la prochaine synchronisation et ajoute des requêtes à vos connexions bancaires.",
-    "performanceTradeImportAction": "Importer les opérations",
+    "performanceTradeImportHint": "Remplit l'historique des opérations de chaque placement connecté (achats et rachats, avec prix de revient, prix moyen et plus-values réalisées) depuis votre banque. La performance utilise ces opérations lorsqu'elles concordent avec le nombre de parts indiqué par la banque. L'import commence à la prochaine synchronisation et ajoute des requêtes à vos connexions bancaires.",
+    "performanceTradeImportAction": "Importer l'historique des opérations",
     "performanceTradeImportEnabled": "Les opérations seront importées à la prochaine synchronisation.",
     "performanceTradeImportError": "Impossible d'activer l'import des opérations.",
     "performanceTradeImportIssues": "Les opérations de ces placements n'ont pas pu être importées, leur rendement est donc estimé d'après les valeurs communiquées par la banque :",
@@ -2932,6 +2961,7 @@
   },
   "backup": {
     "button": "Sauvegarde",
+    "exportMyData": "Exporter mes données",
     "downloading": "Téléchargement...",
     "success": "Sauvegarde téléchargée avec succès",
     "error": "Échec du téléchargement de la sauvegarde",
@@ -2954,6 +2984,7 @@
     "downloadNow": "Download ZIP",
     "download": "Download",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Cet espace de travail est en lecture seule pour vous : vous pouvez télécharger les sauvegardes, mais pas en créer, en planifier ni en restaurer.",
     "scheduleTitle": "Schedule and retention",
     "scheduleDescription": "Des processus vérifient chaque heure les planifications activées. Votre déploiement doit activer le stockage persistant des sauvegardes afin que les ZIP planifiés soient conservés durablement.",
     "scheduleLabel": "Schedule",
@@ -3060,6 +3091,8 @@
       "senderMissing": "Non défini",
       "templatesTitle": "Message de récupération",
       "templatesDescription": "Ce que la personne lit. Variables : {app_name}, {link} et {minutes} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
+      "firstAccessTitle": "E-mail de premier accès",
+      "firstAccessDescription": "Envoyé quand un compte est ouvert pour quelqu'un, pour qu'il choisisse son premier mot de passe. Variables : {app_name}, {link} et {lifetime} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
       "subject": "Objet",
       "body": "Corps",
       "linkRequired": "Le corps doit contenir {link}.",
@@ -3166,7 +3199,10 @@
     "skip": "Passer la visite",
     "next": "Suivant",
     "back": "Retour",
-    "finish": "Commencer"
+    "finish": "Commencer",
+    "firstAccessTitle": "Avant de commencer",
+    "firstAccessDesc": "Choisissez la langue et le thème de Securo. Vous pourrez modifier les deux plus tard depuis le menu du compte.",
+    "firstAccessContinue": "Continuer"
   },
   "agents": {
     "templates": {
@@ -3816,6 +3852,7 @@
     "planIntro": "Voici ce qui change dans cet espace de travail :",
     "planFailed": "Impossible de charger ce que cela changerait.",
     "planChanged": "Quelque chose a changé depuis cet aperçu. Vérifiez-le à nouveau.",
+    "runnerUnavailable": "Le moteur d'exécution des plugins est inaccessible. Vérifiez que le service des plugins est en cours d'exécution et réessayez.",
     "privacy": "Ce plugin ajoute uniquement des données à cet espace de travail. Rien n'est envoyé ailleurs.",
     "history": "Les transactions gardent les catégories qu'elles ont déjà.",
     "confirm": {
@@ -4437,6 +4474,14 @@
       "backup_failed": {
         "label": "Sauvegardes",
         "hint": "Une sauvegarde planifiée a échoué."
+      },
+      "quota_excess": {
+        "label": "Limites du compte",
+        "hint": "Votre compte dépasse l'une de ses limites."
+      },
+      "account_closing": {
+        "label": "Fermeture du compte",
+        "hint": "Le jour de fermeture de votre compte a été fixé ou modifié."
       }
     },
     "group": {
@@ -4453,6 +4498,9 @@
     "empty": "Aucune action administrative enregistrée.",
     "actionUpdate": "Compte modifié",
     "actionDelete": "Compte supprimé",
+    "actionWorkspaceStatus": "Statut de l'espace de travail modifié",
+    "targetWorkspace": "Espace de travail {{name}}",
+    "statusChange": "Statut {{from}} → {{to}}",
     "actionOther": "Compte modifié",
     "by": "Par {{email}}",
     "target": "Compte {{email}}",
@@ -4474,5 +4522,74 @@
     "failed": "Impossible d'enregistrer votre décision",
     "replaced": "L'administrateur a envoyé une nouvelle demande. Vérifiez la nouvelle adresse avant d'accepter",
     "withdrawn": "La demande a été retirée. Votre compte conserve son adresse actuelle"
+  },
+  "quota": {
+    "aboveTitle": "Votre compte dépasse ses limites",
+    "aboveTitleFrom": "Votre compte dépasse ses limites. Cela prend effet le {{date}}",
+    "syncPaused": "La synchronisation bancaire est en pause jusqu'à ce que vous soyez dans la limite.",
+    "hint": "Rien n'est supprimé à votre place. Dès que vous êtes dans les limites, tout fonctionne comme avant.",
+    "counter": {
+      "max_bank_connections": "Connexions bancaires : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_personal_workspaces": "Espaces personnels : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_business_workspaces": "Espaces professionnels : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_members_per_workspace": "Membres dans un espace : {{current}} sur {{maximum}}, retirez-en {{excess}}"
+    },
+    "title": "Limites d'utilisation",
+    "menu": "Limites d'utilisation",
+    "description": "Ce que ce compte peut créer sur cette instance. Les compteurs sans limite ne sont pas affichés.",
+    "loadError": "Impossible de charger les limites d'utilisation",
+    "usage": "{{current}} sur {{maximum}}",
+    "membersHint": "Dans votre espace de travail le plus rempli, sans vous compter",
+    "learnMore": "En savoir plus",
+    "counters": {
+      "max_personal_workspaces": "Espaces de travail personnels",
+      "max_business_workspaces": "Espaces de travail professionnels",
+      "max_bank_connections": "Connexions bancaires",
+      "max_members_per_workspace": "Membres par espace de travail",
+      "max_assistant_messages_per_month": "Messages à l'assistant ce mois-ci"
+    },
+    "reached": {
+      "max_personal_workspaces": "Ce compte a atteint sa limite de {{maximum}} espaces de travail personnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_business_workspaces": "Ce compte a atteint sa limite de {{maximum}} espaces de travail professionnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_bank_connections": "Ce compte a atteint sa limite de {{maximum}} connexions bancaires dans les espaces de travail qu'il a créés. Supprimez des connexions jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en une autre.",
+      "max_members_per_workspace": "Cet espace de travail a atteint sa limite de {{maximum}} membres. Retirez des membres jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en un autre.",
+      "max_assistant_messages_per_month": "La limite de {{maximum}} messages à l'assistant pour ce mois est atteinte. Elle repart le premier jour du mois prochain."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Le propriétaire de cet espace de travail a atteint sa limite de {{maximum}} connexions bancaires. Toute personne pouvant modifier cet espace de travail peut supprimer ses connexions ; une nouvelle trouve sa place quand le propriétaire en a moins de {{maximum}}.",
+      "max_members_per_workspace": "Cet espace de travail a atteint la limite de {{maximum}} membres de son propriétaire. Pour en ajouter un autre, il faut retirer des membres jusqu'à ce qu'il en reste moins de {{maximum}}."
+    },
+    "none": "{{label}} : la limite de ce compte sur cette instance est de 0, aucun ajout n'est donc possible.",
+    "ownerNone": "{{label}} : le propriétaire de cet espace de travail a une limite de 0 sur cette instance, aucun ajout n'est donc possible.",
+    "reachedGeneric": "Ce compte a atteint l'une de ses limites d'utilisation."
+  },
+  "accountClosing": {
+    "title": "Votre compte sera fermé le {{date}}",
+    "detail": "D'ici là, vous pouvez tout consulter et exporter, mais rien ne peut être modifié.",
+    "notice": "Votre compte sera fermé le {{date}}. D'ici là, vous pouvez tout consulter et exporter, mais rien ne peut être modifié.",
+    "error": "Ce compte est en cours de fermeture : il peut être consulté et exporté, mais pas modifié."
+  },
+  "workspaceStatus": {
+    "notice": "Cet espace de travail est suspendu. Vous pouvez tout lire et exporter, mais rien ne peut être modifié.",
+    "error": "Cet espace de travail est suspendu : il peut être lu et exporté, mais pas modifié.",
+    "title": "Espaces de travail",
+    "description": "Un espace suspendu peut être lu et exporté, mais pas modifié, et ses connexions bancaires ne se synchronisent plus.",
+    "search": "Rechercher par nom ou e-mail du propriétaire...",
+    "empty": "Aucun espace de travail trouvé",
+    "active": "Actif",
+    "suspended": "Suspendu",
+    "suspend": "Suspendre",
+    "reactivate": "Réactiver",
+    "suspendNamed": "Suspendre {{name}}",
+    "reactivateNamed": "Réactiver {{name}}",
+    "confirmTitle": "Suspendre {{name}} ?",
+    "confirmDescription": "Ses membres peuvent toujours lire et exporter, mais ne peuvent rien modifier avant sa réactivation. Les tâches planifiées s'arrêtent aussi.",
+    "reasonLabel": "Motif de ce changement",
+    "reasonPlaceholder": "Pourquoi cet espace de travail est modifié",
+    "reactivateTitle": "Réactiver {{name}} ?",
+    "reactivateDescription": "Ses membres peuvent de nouveau modifier les choses, et les tâches planifiées reprennent là où elles s'étaient arrêtées.",
+    "range": "{{from}}–{{to}} sur {{total}}",
+    "updated": "Espace de travail mis à jour",
+    "managedBy": "géré par {{email}}"
   }
 }
