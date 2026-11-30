@@ -227,7 +227,7 @@ async def _shown_and_result(pieces: list[str], provider_class=OpenAICompatiblePr
     provider = provider_class(base_url="https://openrouter.example/api/v1")
     messages = [ChatMessage(role="user", content="Quais são as minhas contas?")]
     shown = "".join([
-        chunk.text async for chunk in provider.chat_stream(messages, model="m")
+        chunk.text or "" async for chunk in provider.chat_stream(messages, model="m")
         if chunk.type == "text_delta"
     ])
     return shown, await provider.chat(messages, model="m")
