@@ -1414,6 +1414,21 @@
     "connectorNotConfigured": "このコネクタには設定が必要です。必要な認証情報を設定して有効化してください。",
     "connectorAskAdmin": "このコネクタは未設定です。管理者に設定を依頼してください。",
     "noConnectorsAvailable": "利用できる銀行コネクタはありません",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "ブラジルの銀行",
+        "description": "ブラジルの銀行口座を連携して、残高と取引を最新の状態に保ちます。"
+      },
+      "enable_banking": {
+        "name": "ヨーロッパの銀行",
+        "description": "ヨーロッパの銀行。"
+      },
+      "simplefin": {
+        "name": "米国・カナダの銀行",
+        "description": "アメリカ合衆国とカナダの銀行。"
+      },
+      "unavailable": "現在ご利用いただけません。しばらくしてからもう一度お試しください。"
+    },
     "selectCountry": "国を選択",
     "selectCountryDesc": "銀行のある国を選択してください",
     "selectBank": "銀行を選択",

@@ -1414,6 +1414,21 @@
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
     "noConnectorsAvailable": "Nincs elérhető bankcsatlakozó",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazil bankok",
+        "description": "Kapcsolja össze brazíliai bankszámláit, és tartsa naprakészen az egyenlegeket és tranzakciókat."
+      },
+      "enable_banking": {
+        "name": "Európai bankok",
+        "description": "Bankok Európában."
+      },
+      "simplefin": {
+        "name": "Egyesült államokbeli és kanadai bankok",
+        "description": "Bankok az Egyesült Államokban és Kanadában."
+      },
+      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+    },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
     "selectBank": "Bank kiválasztása",

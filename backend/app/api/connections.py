@@ -3,6 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.feature_flags import feature_flag
 from app.core.workspace_context import (
@@ -42,10 +43,17 @@ router = APIRouter(prefix="/api/connections", tags=["connections"])
 async def get_available_providers(
     session: AsyncSession = Depends(get_async_session),
 ):
-    """List all known open finance providers with configuration status."""
+    """List all known open finance providers with configuration status.
+
+    `managed` tells the connect dialog it speaks to a customer of a hosted
+    instance, whose operator sets the providers up (ADR 0045).
+    """
     from app.services.provider_settings import resolve_settings
 
-    return {"providers": all_known_providers(await resolve_settings(session))}
+    return {
+        "providers": all_known_providers(await resolve_settings(session)),
+        "managed": get_settings().managed_instance,
+    }
 
 
 @router.post("/connect-token", response_model=ConnectTokenResponse)

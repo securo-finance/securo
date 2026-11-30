@@ -1420,6 +1420,21 @@
     "connectorNotConfigured": "Este conector requer configuração. Configure as credenciais necessárias para habilitá-lo.",
     "connectorAskAdmin": "Este conector não está configurado. Peça a um administrador para configurá-lo.",
     "noConnectorsAvailable": "Nenhum conector bancário disponível",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Bancos brasileiros",
+        "description": "Conecte suas contas de bancos do Brasil e mantenha saldos e transações em dia."
+      },
+      "enable_banking": {
+        "name": "Bancos europeus",
+        "description": "Bancos da Europa."
+      },
+      "simplefin": {
+        "name": "Bancos dos EUA e do Canadá",
+        "description": "Bancos dos Estados Unidos e do Canadá."
+      },
+      "unavailable": "Indisponível no momento. Tente mais tarde."
+    },
     "selectCountry": "Selecione o país",
     "selectCountryDesc": "Escolha o país do seu banco",
     "selectBank": "Selecione o banco",

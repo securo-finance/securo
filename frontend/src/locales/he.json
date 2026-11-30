@@ -1429,6 +1429,21 @@
     "connectorNotConfigured": "מחבר זה דורש הגדרה. הגדירו את פרטי הגישה הנדרשים כדי להפעיל אותו.",
     "connectorAskAdmin": "מחבר זה אינו מוגדר. בקשו ממנהל מערכת להגדיר אותו.",
     "noConnectorsAvailable": "אין מחברי בנק זמינים",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "בנקים בברזיל",
+        "description": "חברו את החשבונות שלכם בבנקים בברזיל ושמרו על יתרות ותנועות מעודכנות."
+      },
+      "enable_banking": {
+        "name": "בנקים באירופה",
+        "description": "בנקים באירופה."
+      },
+      "simplefin": {
+        "name": "בנקים בארה״ב ובקנדה",
+        "description": "בנקים בארצות הברית ובקנדה."
+      },
+      "unavailable": "לא זמין כרגע. נסו שוב מאוחר יותר."
+    },
     "selectCountry": "בחירת מדינה",
     "selectCountryDesc": "בחרו את המדינה שבה נמצא הבנק",
     "selectBank": "בחירת בנק",

@@ -1500,6 +1500,21 @@
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguraci. Pro jeho zapnutí nastavte požadované přihlašovací údaje.",
     "connectorAskAdmin": "Tento konektor není nastaven. Požádejte správce o jeho konfiguraci.",
     "noConnectorsAvailable": "Nejsou dostupné žádné bankovní konektory",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazilské banky",
+        "description": "Propojte své účty u bank v Brazílii a mějte zůstatky a transakce stále aktuální."
+      },
+      "enable_banking": {
+        "name": "Evropské banky",
+        "description": "Banky v Evropě."
+      },
+      "simplefin": {
+        "name": "Banky v USA a Kanadě",
+        "description": "Banky ve Spojených státech a Kanadě."
+      },
+      "unavailable": "Momentálně nedostupné. Zkuste to později."
+    },
     "selectCountry": "Vybrat zemi",
     "selectCountryDesc": "Vybrat zemi, ve které je vaše banka",
     "selectBank": "Vybrat banku",
