@@ -216,7 +216,7 @@ async def _fx_override_in_owner_currency(
         return update_data
     editor = await session.get(User, editor_id)
     viewer = await viewer_currency(session, editor.primary_currency if editor else None)
-    if viewer.stamp_currency(tx.user_id) == viewer.currency:
+    if await viewer.stamp_currency(session, tx.user_id) == viewer.currency:
         return update_data
 
     amount_primary = update_data.get("amount_primary")
@@ -265,7 +265,7 @@ async def _fx_override_in_owner_currency(
     if not await viewer.has_rate(session, tx.user_id, on_date):
         raise ValueError(
             f"No exchange rate between {viewer.currency} and "
-            f"{viewer.stamp_currency(tx.user_id)} on {on_date.isoformat()} "
+            f"{await viewer.stamp_currency(session, tx.user_id)} on {on_date.isoformat()} "
             "to save the converted amount in the owner's currency"
         )
     ratio = await viewer.ratio(session, tx.user_id, on_date)
