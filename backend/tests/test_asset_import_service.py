@@ -1596,6 +1596,28 @@ async def test_a_split_sent_without_a_usable_ratio_is_reported_not_raised(
 
 
 @pytest.mark.asyncio
+async def test_a_split_with_oversized_quantity_on_an_existing_holding_is_reported(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    await _apple_in_usd(session, test_user, test_workspace)
+    orders = [
+        AssetOrderImport(
+            row=1, ticker="AAPL", date=date(2026, 1, 15), kind="split",
+            quantity=Decimal("1E1000"), price=Decimal("0"), old_units=1, new_units=2,
+        ),
+        AssetOrderImport(
+            row=2, ticker="AAPL", date=date(2026, 1, 16), kind="buy",
+            quantity=Decimal("1"), price=Decimal("100"),
+        ),
+    ]
+    summary = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id, orders, market_provider=provider,
+    )
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(1, "invalid_split")]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["buy", "sell"])
 async def test_a_ratio_on_a_trade_row_from_the_body_is_reported_not_raised(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider, kind

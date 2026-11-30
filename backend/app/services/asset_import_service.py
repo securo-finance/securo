@@ -713,6 +713,8 @@ def _matches_legacy_quantity(
 ) -> bool:
     # An old import may be this same order with a rounded quantity. Without
     # a matching broker ID that is ambiguous, so report it as a possible duplicate.
+    if order.kind == 'split':
+        return False
     rounded = raw_quantity.quantize(asset_service.LEGACY_UNIT_STEP, rounding=ROUND_HALF_UP)
     if rounded == order.quantity:
         return False
