@@ -27,6 +27,26 @@ from app.models.workspace import WORKSPACE_ACTIVE, Workspace, WorkspaceMember
 #: Shown to the person whose write was refused; the frontend translates it by
 #: this exact text (`lib/api-error-translations.ts`).
 SUSPENDED_DETAIL = "This workspace is suspended, so it can be read and exported but not changed"
+#: The same for an account the operator is closing (ADR 0059).
+CLOSING_DETAIL = "This account is being closed, so it can be read and exported but not changed"
+
+
+def account_write_refusal(user: User) -> Optional[str]:
+    """Why this person writes in no workspace at all, or None when they may.
+
+    The one place for account-level holds, on top of the workspace's own
+    status: the HTTP write gate and the MCP tools both ask it.
+    """
+    if user.closing_on is not None:
+        return CLOSING_DETAIL
+    return None
+
+
+def require_account_writable(user: User) -> None:
+    """For the routes that check ownership instead of the write gate (ADR 0059)."""
+    refusal = account_write_refusal(user)
+    if refusal is not None:
+        raise HTTPException(status_code=403, detail=refusal)
 
 
 def is_held(workspace: Workspace) -> bool:

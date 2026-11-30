@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from typing import Optional
 
 from fastapi_users import schemas
@@ -24,6 +25,9 @@ class UserRead(schemas.BaseUser[uuid.UUID]):
     #: An address an administrator asked for, waiting for this person to
     #: accept it (#556). Signing in still uses ``email`` until then.
     pending_email: Optional[str] = None
+    #: The day the operator closes this account on (ADR 0059); until then it
+    #: reads and exports and writes nothing.
+    closing_on: Optional[date] = None
 
 
 class UserCreate(schemas.BaseUserCreate):

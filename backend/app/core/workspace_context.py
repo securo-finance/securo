@@ -31,7 +31,7 @@ from app.services.workspace_service import (
     get_membership,
     is_workspace_manager,
 )
-from app.services.workspace_status_service import write_hold
+from app.services.workspace_status_service import account_write_refusal, write_hold
 
 
 @dataclass
@@ -71,6 +71,10 @@ class WorkspaceContext:
         held = write_hold(self.workspace, self.user)
         if held is not None:
             raise HTTPException(status_code=403, detail=held)
+        # An account the operator is closing writes nowhere (ADR 0059).
+        refusal = account_write_refusal(self.user)
+        if refusal is not None:
+            raise HTTPException(status_code=403, detail=refusal)
 
     def require_owner(self) -> None:
         if not self.is_owner:

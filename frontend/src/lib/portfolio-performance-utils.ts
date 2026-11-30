@@ -316,6 +316,26 @@ export function moneyWeightedReturn(
   return (Math.exp(x) - 1) * 100
 }
 
+/**
+ * Fraction digits for the return chart's Y axis labels, in percent points.
+ * The axis starts at 0 and splits the span into about four steps, so the
+ * labels need about two digits more than the step's own magnitude to stay
+ * distinct (a step of 0.001% or 0.00025%). Trailing zeros are dropped by
+ * `maximumFractionDigits`, so wide charts keep reading 5%, 10%, 12.5%.
+ */
+export function percentAxisFractionDigits(values: readonly (number | null | undefined)[]): number {
+  let low = 0
+  let high = 0
+  for (const value of values) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue
+    low = Math.min(low, value)
+    high = Math.max(high, value)
+  }
+  const step = (high - low) / 4
+  if (!(step > 0)) return 2
+  return Math.min(8, Math.max(2, Math.ceil(-Math.log10(step)) + 2))
+}
+
 /** Above this span, month labels alone are distinct; below it the day shows too. */
 export const SHORT_SPAN_DAYS = 186
 
