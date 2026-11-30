@@ -19,7 +19,7 @@
     "members": "Tagok",
     "addMember": "Tag hozzáadása",
     "addMemberTitle": "Tag hozzáadása",
-    "addMemberDescription": "Meghívót küldünk erre a címre. A személy akkor csatlakozik, amikor elfogadja.",
+    "addMemberDescription": "A meghívó csak erre a címre szól. A személy akkor csatlakozik, amikor elfogadja.",
     "role": "Szerepkör",
     "roleOwner": "Tulajdonos",
     "roleEditor": "Szerkesztő",

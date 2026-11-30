@@ -19,7 +19,7 @@
     "members": "メンバー",
     "addMember": "メンバーを追加",
     "addMemberTitle": "メンバーを追加",
-    "addMemberDescription": "このアドレスに招待を送ります。相手が承諾すると参加します。",
+    "addMemberDescription": "この招待はこのアドレス専用です。相手が承諾すると参加します。",
     "role": "役割",
     "roleOwner": "オーナー",
     "roleEditor": "編集者",

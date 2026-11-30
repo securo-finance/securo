@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
+import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import InvitationPage from '@/pages/invitation'
@@ -38,7 +39,14 @@ const preview: InvitationPreview = {
 }
 
 function renderPage(route = '/invitation?token=tok-1') {
-  return renderWithProviders(<InvitationPage />, { route })
+  return renderWithProviders(
+    <Routes>
+      <Route path="/invitation" element={<InvitationPage />} />
+      <Route path="/" element={<p>Home screen</p>} />
+      <Route path="/login" element={<p>Sign-in screen</p>} />
+    </Routes>,
+    { route },
+  )
 }
 
 describe('InvitationPage', () => {
@@ -72,6 +80,7 @@ describe('InvitationPage', () => {
 
     await waitFor(() => expect(api.invitations.accept).toHaveBeenCalledWith('tok-1'))
     await waitFor(() => expect(workspace.switchWorkspace).toHaveBeenCalledWith('ws-1'))
+    expect(await screen.findByText('Home screen')).toBeInTheDocument()
   })
 
   it('does not offer accepting to another signed-in account', async () => {
@@ -93,6 +102,16 @@ describe('InvitationPage', () => {
     await user.click(await screen.findByRole('button', { name: t('invitation.signInToAccept') }))
 
     expect(pendingInvitation()).toBe('tok-1')
+    expect(await screen.findByText('Sign-in screen')).toBeInTheDocument()
+  })
+
+  it('keeps the link when the person signs in from the footer link too', async () => {
+    const { user } = renderPage()
+
+    await user.click(await screen.findByRole('link', { name: t('auth.login') }))
+
+    expect(pendingInvitation()).toBe('tok-1')
+    expect(await screen.findByText('Sign-in screen')).toBeInTheDocument()
   })
 
   it('creates the account with the password the invitee chose', async () => {
@@ -111,6 +130,7 @@ describe('InvitationPage', () => {
       ),
     )
     expect(session.loginWithToken).toHaveBeenCalledWith('new-jwt')
+    expect(await screen.findByText('Home screen')).toBeInTheDocument()
   })
 
   it('sends an address that already has an account to sign in', async () => {

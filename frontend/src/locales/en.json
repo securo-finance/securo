@@ -19,7 +19,7 @@
     "members": "Members",
     "addMember": "Add member",
     "addMemberTitle": "Add member",
-    "addMemberDescription": "We'll send an invitation to this address. They join once they accept it.",
+    "addMemberDescription": "The invitation is for this address only. They join once they accept it.",
     "role": "Role",
     "roleOwner": "Owner",
     "roleEditor": "Editor",

@@ -19,7 +19,7 @@
     "members": "成员",
     "addMember": "添加成员",
     "addMemberTitle": "添加成员",
-    "addMemberDescription": "我们会向此地址发送邀请。对方接受后即可加入。",
+    "addMemberDescription": "此邀请仅限该地址使用。对方接受后即可加入。",
     "role": "角色",
     "roleOwner": "所有者",
     "roleEditor": "编辑者",

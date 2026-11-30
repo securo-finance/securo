@@ -19,7 +19,7 @@
     "members": "Membres",
     "addMember": "Ajouter un membre",
     "addMemberTitle": "Ajouter un membre",
-    "addMemberDescription": "Nous enverrons une invitation à cette adresse. La personne rejoint l'espace une fois l'invitation acceptée.",
+    "addMemberDescription": "L'invitation est réservée à cette adresse. La personne rejoint l'espace une fois l'invitation acceptée.",
     "role": "Rôle",
     "roleOwner": "Propriétaire",
     "roleEditor": "Éditeur",

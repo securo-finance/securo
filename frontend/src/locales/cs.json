@@ -19,7 +19,7 @@
     "members": "Členové",
     "addMember": "Přidat člena",
     "addMemberTitle": "Přidat člena",
-    "addMemberDescription": "Na tuto adresu pošleme pozvánku. Osoba se připojí, jakmile ji přijme.",
+    "addMemberDescription": "Pozvánka platí jen pro tuto adresu. Osoba se připojí, jakmile ji přijme.",
     "role": "Role",
     "roleOwner": "Vlastník",
     "roleEditor": "Editor",

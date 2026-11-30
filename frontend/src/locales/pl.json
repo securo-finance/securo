@@ -19,7 +19,7 @@
     "members": "Członkowie",
     "addMember": "Dodaj członka",
     "addMemberTitle": "Dodaj członka",
-    "addMemberDescription": "Wyślemy zaproszenie na ten adres. Osoba dołączy po jego zaakceptowaniu.",
+    "addMemberDescription": "Zaproszenie dotyczy tylko tego adresu. Osoba dołączy po jego zaakceptowaniu.",
     "role": "Rola",
     "roleOwner": "Właściciel",
     "roleEditor": "Edytor",

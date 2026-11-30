@@ -19,7 +19,7 @@
     "members": "Membri",
     "addMember": "Aggiungi membro",
     "addMemberTitle": "Aggiungi membro",
-    "addMemberDescription": "Invieremo un invito a questo indirizzo. La persona entra quando lo accetta.",
+    "addMemberDescription": "L'invito vale solo per questo indirizzo. La persona entra quando lo accetta.",
     "role": "Ruolo",
     "roleOwner": "Proprietario",
     "roleEditor": "Editore",

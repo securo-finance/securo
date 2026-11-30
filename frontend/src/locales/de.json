@@ -19,7 +19,7 @@
     "members": "Mitglieder",
     "addMember": "Mitglied hinzufügen",
     "addMemberTitle": "Mitglied hinzufügen",
-    "addMemberDescription": "Wir senden eine Einladung an diese Adresse. Die Person tritt bei, sobald sie die Einladung annimmt.",
+    "addMemberDescription": "Die Einladung gilt nur für diese Adresse. Die Person tritt bei, sobald sie die Einladung annimmt.",
     "role": "Rolle",
     "roleOwner": "Besitzer",
     "roleEditor": "Editor",

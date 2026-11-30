@@ -153,17 +153,34 @@ async def open_invitation(
     """The invitation the token opens, or 404 with one answer for every refusal.
 
     With `lock`, the row is held until the caller commits, so two acceptances
-    of one link cannot both pass.
+    of one link cannot both pass. The locked read reloads the row: one loaded
+    earlier in the request keeps its old values across a commit, and would
+    miss a revocation that landed in between.
     """
     statement = select(WorkspaceInvitation).where(
         WorkspaceInvitation.token_hash == hash_token(token)
     )
     if lock:
-        statement = statement.with_for_update()
+        statement = statement.with_for_update().execution_options(populate_existing=True)
     invitation = await session.scalar(statement)
     if invitation is None or not is_open(invitation):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=GONE)
     return invitation
+
+
+async def lock_for_acceptance(session: AsyncSession, token: str) -> WorkspaceInvitation:
+    """The open invitation, held for `accept` until the caller commits.
+
+    The workspace row is locked before the invitation, the order the owner's
+    routes take when they send or revoke one, so an acceptance and a resend
+    to the same address wait for each other instead of deadlocking. A
+    suspended workspace takes no one.
+    """
+    invitation = await open_invitation(session, token)
+    await workspace_status_service.require_not_suspended(
+        session, invitation.workspace_id, lock=True
+    )
+    return await open_invitation(session, token, lock=True)
 
 
 async def preview(session: AsyncSession, invitation: WorkspaceInvitation) -> dict:
@@ -187,15 +204,13 @@ async def accept(
 ) -> WorkspaceMember:
     """Make the signed-in person a member; the caller commits.
 
-    Only the account the invitation was sent to can accept it. The member
-    limit of a managed instance is checked here, when the seat is taken
-    (`workspace_service.add_member`), and a suspended workspace takes no one.
+    `invitation` comes from `lock_for_acceptance`, which also refused a
+    suspended workspace. Only the account the invitation was sent to can
+    accept it. The member limit of a managed instance is checked here, when
+    the seat is taken (`workspace_service.add_member`).
     """
     if user.email.strip().lower() != invitation.email:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=OTHER_ADDRESS)
-    await workspace_status_service.require_not_suspended(
-        session, invitation.workspace_id, lock=True
-    )
     member = await workspace_service.add_member(
         session,
         workspace_id=invitation.workspace_id,

@@ -19,7 +19,7 @@
     "members": "Leden",
     "addMember": "Lid toevoegen",
     "addMemberTitle": "Lid toevoegen",
-    "addMemberDescription": "We sturen een uitnodiging naar dit adres. De persoon doet mee zodra die de uitnodiging accepteert.",
+    "addMemberDescription": "De uitnodiging geldt alleen voor dit adres. De persoon doet mee zodra die de uitnodiging accepteert.",
     "role": "Rol",
     "roleOwner": "Eigenaar",
     "roleEditor": "Redacteur",

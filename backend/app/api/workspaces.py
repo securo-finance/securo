@@ -298,6 +298,7 @@ async def revoke_invitation(
 ):
     """Withdraw an invitation that was not accepted yet; its link stops working."""
     await _require_owner_who_can_write(session, workspace_id, user)
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
     await invitation_service.revoke(session, workspace_id, invitation_id)
     await session.commit()
 

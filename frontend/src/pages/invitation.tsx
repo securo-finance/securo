@@ -175,7 +175,12 @@ export default function InvitationPage() {
         {!session && (
           <CardFooter className="px-8 pb-8 pt-0">
             <p className="text-sm text-muted-foreground">
-              <Link to="/login" className="text-primary font-medium hover:underline">
+              <Link
+                to="/login"
+                // Like the sign-in button: come back to this invitation after.
+                onClick={() => token && rememberPendingInvitation(token)}
+                className="text-primary font-medium hover:underline"
+              >
                 {t('auth.login')}
               </Link>
             </p>

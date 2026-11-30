@@ -134,7 +134,7 @@ describe('WorkspaceSettingsPage invitations', () => {
   })
 
   it('lists pending invitations and revokes one', async () => {
-    api.workspaces.listInvitations.mockResolvedValue([invitation()])
+    api.workspaces.listInvitations.mockResolvedValueOnce([invitation()]).mockResolvedValue([])
     api.workspaces.revokeInvitation.mockResolvedValue(undefined)
     const { user } = await renderPage()
 
@@ -145,5 +145,8 @@ describe('WorkspaceSettingsPage invitations', () => {
     await waitFor(() =>
       expect(api.workspaces.revokeInvitation).toHaveBeenCalledWith('ws-1', 'inv-1'),
     )
+    // The list is read again and the revoked address leaves it.
+    await waitFor(() => expect(screen.queryByText('bruno@example.com')).not.toBeInTheDocument())
+    expect(api.workspaces.listInvitations).toHaveBeenCalledTimes(2)
   })
 })

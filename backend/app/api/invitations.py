@@ -66,7 +66,7 @@ async def accept_invitation(
 ):
     """Join the workspace as the signed-in account the invitation was sent to."""
     workspace_status_service.require_account_writable(user)
-    invitation = await invitation_service.open_invitation(session, body.token, lock=True)
+    invitation = await invitation_service.lock_for_acceptance(session, body.token)
     member = await invitation_service.accept(session, invitation, user)
     workspace = await session.get(Workspace, invitation.workspace_id)
     await session.commit()
@@ -119,7 +119,7 @@ async def accept_invitation_with_new_account(
         user.is_verified = True
         session.add(user)
         await workspace_service.create_personal_workspace_for_user(session, user)
-        invitation = await invitation_service.open_invitation(session, body.token, lock=True)
+        invitation = await invitation_service.lock_for_acceptance(session, body.token)
         await invitation_service.accept(session, invitation, user)
     except HTTPException:
         # The seat went to someone else, the workspace was suspended or the

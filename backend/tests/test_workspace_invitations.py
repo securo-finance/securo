@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +19,12 @@ from app.core.auth import get_jwt_strategy
 from app.core.config import get_settings
 from app.models.user import User
 from app.models.workspace_invitation import WorkspaceInvitation
-from app.services import email_service, invitation_service, workspace_service
+from app.services import (
+    email_service,
+    invitation_service,
+    workspace_service,
+    workspace_status_service,
+)
 from tests.invitation_helpers import invite, join, token_of
 
 pytestmark = pytest.mark.asyncio
@@ -274,6 +280,56 @@ async def test_sending_again_replaces_the_earlier_link(
         "/api/invitations/accept", json={"token": second}, headers=await _headers(person)
     )
     assert new.status_code == 200, new.text
+
+
+async def test_a_revocation_after_the_first_read_is_seen_by_the_locked_read(
+    client: AsyncClient, session, auth_headers, test_workspace
+):
+    """Creating the account commits between the two reads of the link, and a
+    committed session keeps the values it loaded: the locked read reloads."""
+    token = token_of((await invite(client, auth_headers, test_workspace.id, "late@example.com")).json())
+    invitation = await invitation_service.open_invitation(session, token)
+    await session.execute(
+        update(WorkspaceInvitation)
+        .where(WorkspaceInvitation.id == invitation.id)
+        .values(revoked_at=datetime.now(timezone.utc))
+        .execution_options(synchronize_session=False)
+    )
+
+    with pytest.raises(HTTPException) as refused:
+        await invitation_service.open_invitation(session, token, lock=True)
+    assert refused.value.status_code == 404
+
+
+async def test_acceptance_locks_the_workspace_before_the_invitation(
+    client: AsyncClient, session, auth_headers, test_workspace
+):
+    """Sending and revoking lock the workspace, then the invitations: an
+    acceptance in the other order could deadlock with a resend."""
+    person = await _account(session, "order@example.com")
+    token = token_of((await invite(client, auth_headers, test_workspace.id, person.email)).json())
+    events: list[str] = []
+    real_open = invitation_service.open_invitation
+    real_require = workspace_status_service.require_not_suspended
+
+    async def tracked_open(s, t, *, lock=False):
+        events.append(f"invitation(lock={lock})")
+        return await real_open(s, t, lock=lock)
+
+    async def tracked_require(s, ws_id, *, lock=False):
+        events.append(f"workspace(lock={lock})")
+        return await real_require(s, ws_id, lock=lock)
+
+    with (
+        patch.object(invitation_service, "open_invitation", side_effect=tracked_open),
+        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
+    ):
+        resp = await client.post(
+            "/api/invitations/accept", json={"token": token}, headers=await _headers(person)
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert events == ["invitation(lock=False)", "workspace(lock=True)", "invitation(lock=True)"]
 
 
 async def test_a_member_is_not_invited_again(

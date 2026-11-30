@@ -19,7 +19,7 @@
     "members": "Membros",
     "addMember": "Adicionar membro",
     "addMemberTitle": "Adicionar membro",
-    "addMemberDescription": "Vamos enviar um convite para este endereço. A pessoa entra depois de o aceitar.",
+    "addMemberDescription": "O convite é válido apenas para este endereço. A pessoa entra depois de o aceitar.",
     "role": "Função",
     "roleOwner": "Proprietário",
     "roleEditor": "Editor",

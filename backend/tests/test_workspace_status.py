@@ -484,6 +484,25 @@ async def _pending(session, workspace_id, owner, email):
     return token
 
 
+async def test_an_invitation_is_not_revoked_while_suspended(
+    client, session, auth_headers, test_user, test_workspace
+):
+    await _pending(session, test_workspace.id, test_user, "kept@example.com")
+    pending = await client.get(f"/api/workspaces/{test_workspace.id}/invitations", headers=auth_headers)
+    invitation_id = pending.json()[0]["id"]
+    await _suspend(session, test_workspace.id)
+    await session.commit()
+
+    resp = await client.delete(
+        f"/api/workspaces/{test_workspace.id}/invitations/{invitation_id}", headers=auth_headers
+    )
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    still = await client.get(f"/api/workspaces/{test_workspace.id}/invitations", headers=auth_headers)
+    assert [row["id"] for row in still.json()] == [invitation_id]
+
+
 async def test_new_account_accepting_while_suspended_mid_request_returns_403_and_cleans_up(
     client, session, test_user, test_workspace
 ):

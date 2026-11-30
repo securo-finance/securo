@@ -19,7 +19,7 @@
     "members": "חברים",
     "addMember": "הוספת חבר",
     "addMemberTitle": "הוספת חבר",
-    "addMemberDescription": "נשלח הזמנה לכתובת הזו. האדם יצטרף אחרי שיאשר אותה.",
+    "addMemberDescription": "ההזמנה מיועדת לכתובת הזו בלבד. האדם יצטרף אחרי שיאשר אותה.",
     "role": "תפקיד",
     "roleOwner": "בעלים",
     "roleEditor": "עורך",
