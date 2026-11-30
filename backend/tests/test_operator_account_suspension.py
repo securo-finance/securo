@@ -6,13 +6,13 @@ was invited into is not touched, and the administrator's suspension of one
 workspace and the operator's never lift each other.
 """
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
 from pydantic import SecretStr
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -21,7 +21,7 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
-from app.services import recurring_transaction_service
+from app.services import recurring_transaction_service, user_removal_service, workspace_service
 from app.services.workspace_status_service import SUSPENDED_DETAIL, hold_active, is_suspended
 
 TOKEN = "operator-secret-token"
@@ -165,6 +165,49 @@ async def test_a_workspace_created_meanwhile_is_born_suspended(
     lifted = await _lift(client, operator, test_user.id)
     assert created.json()["id"] in lifted.json()["workspaces"]
     assert (await _write(client, auth_headers, created.json()["id"])).status_code == 201
+
+
+async def test_the_first_personal_workspace_reads_the_suspension_from_the_database(
+    session, test_user
+):
+    """The caller's User object may predate the suspension; the stored value wins."""
+    stamp = datetime.now(timezone.utc)
+    other = User(email="fresh@example.com", hashed_password="x", is_active=True, is_verified=True)
+    session.add(other)
+    await session.commit()
+    # Suspend behind the loaded object's back, as a concurrent operator would.
+    await session.execute(
+        update(User)
+        .where(User.id == other.id)
+        .values(suspended_at=stamp)
+        .execution_options(synchronize_session=False)
+    )
+    assert other.suspended_at is None
+
+    workspace = await workspace_service.create_personal_workspace_for_user(session, other)
+    assert workspace.account_suspended_at is not None
+
+
+async def test_removing_the_account_lifts_the_mark_on_a_workspace_another_owner_keeps(
+    operator, client, session, test_user
+):
+    kept = await _owned(session, test_user)
+    other = User(email="co-owner@example.com", hashed_password="x", is_active=True, is_verified=True)
+    session.add(other)
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=kept.id, user_id=other.id, role="owner"))
+    await session.commit()
+    await _suspend(client, operator, test_user.id)
+
+    user = await session.get(User, test_user.id)
+    await user_removal_service.remove_user(session, user)
+
+    survivor = await session.scalar(
+        select(Workspace).where(Workspace.id == kept.id).execution_options(populate_existing=True)
+    )
+    assert survivor is not None
+    assert survivor.account_suspended_at is None
+    assert not await is_suspended(session, kept.id)
 
 
 async def test_the_two_suspensions_do_not_lift_each_other(
