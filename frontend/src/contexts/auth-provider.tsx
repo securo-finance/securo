@@ -178,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const language = accountLanguageToApply(accountLanguage, i18n.resolvedLanguage ?? i18n.language)
     if (!language) return
-    markLanguageFromAccount()
+    markLanguageFromAccount(language)
     void i18n.changeLanguage(language)
   }, [accountLanguage])
 

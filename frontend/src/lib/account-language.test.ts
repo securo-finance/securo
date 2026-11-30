@@ -3,6 +3,7 @@ import {
   accountLanguageToApply,
   LANGUAGE_CHOSEN_KEY,
   LANGUAGE_FROM_ACCOUNT_KEY,
+  markLanguageFromAccount,
 } from './account-language'
 
 function storage(items: Record<string, string> = {}): Storage {
@@ -35,8 +36,23 @@ describe('accountLanguageToApply', () => {
   })
 
   it('follows the account again when this browser only took it from there', () => {
-    const fromAccount = storage({ [LANGUAGE_FROM_ACCOUNT_KEY]: '1', i18nextLng: 'pt-BR' })
+    const fromAccount = storage({ [LANGUAGE_FROM_ACCOUNT_KEY]: 'pt-BR', i18nextLng: 'pt-BR' })
     expect(accountLanguageToApply('es', 'pt-BR', fromAccount)).toBe('es')
+  })
+
+  it('keeps a `?lng=` link opened after the account set the language', () => {
+    // The account set pt-BR here; a later `?lng=es` link cached es.
+    const linked = storage({ [LANGUAGE_FROM_ACCOUNT_KEY]: 'pt-BR', i18nextLng: 'es' })
+    expect(accountLanguageToApply('pt-BR', 'es', linked)).toBeNull()
+    // English from a link counts too once the account set something else.
+    const english = storage({ [LANGUAGE_FROM_ACCOUNT_KEY]: 'pt-BR', i18nextLng: 'en' })
+    expect(accountLanguageToApply('pt-BR', 'en', english)).toBeNull()
+  })
+
+  it('remembers which language came from the account', () => {
+    const store = storage()
+    markLanguageFromAccount('pt-BR', store)
+    expect(store.getItem(LANGUAGE_FROM_ACCOUNT_KEY)).toBe('pt-BR')
   })
 
   it('does nothing without a language, or when it is already the current one', () => {
