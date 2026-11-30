@@ -677,10 +677,35 @@ def _auto_invested_portion(account: dict) -> Decimal:
     return min(_auto_invested_balance(account), balance)
 
 
+def _credit_card_balance_confirmed_zero(credit_data: dict) -> bool:
+    """Whether Pluggy's creditData explicitly confirms zero utilized credit.
+
+    Connectors that publish live card balances also publish ``creditLimit``
+    and ``availableCreditLimit``. When the card genuinely owes nothing
+    (including after an early payoff whose payment row has not landed in
+    /transactions yet), ``availableCreditLimit`` is at least ``creditLimit``.
+
+    Connectors that omit current card balance (e.g. Santander Open Finance,
+    issue #1254) send ``balance: 0`` with null limit fields, so this returns
+    False and lets sync derive the open-cycle debt from bills and transactions.
+    """
+    if not isinstance(credit_data, dict):
+        return False
+    limit = _finite_decimal_or_none(credit_data.get("creditLimit"))
+    available = _finite_decimal_or_none(credit_data.get("availableCreditLimit"))
+    return (
+        limit is not None
+        and limit > 0
+        and available is not None
+        and available >= limit
+    )
+
+
 def _build_account_data(acc: dict, type_mapper) -> AccountData:
     """Map a Pluggy account payload to AccountData, including creditData when present."""
     account_type = type_mapper(acc.get("type", ""), acc.get("subtype"))
-    credit_data = acc.get("creditData") or {}
+    raw_credit_data = acc.get("creditData")
+    credit_data = raw_credit_data if isinstance(raw_credit_data, dict) else {}
 
     credit_limit: Optional[Decimal] = None
     statement_close_day: Optional[int] = None
@@ -707,11 +732,20 @@ def _build_account_data(acc: dict, type_mapper) -> AccountData:
 
     account_currency = acc.get("currencyCode", "USD")
 
+    raw_balance = _finite_decimal_or_none(acc.get("balance"))
+    balance = raw_balance if raw_balance is not None else Decimal("0")
+    balance_published = True
+    if account_type == "credit_card" and (
+        raw_balance is None
+        or (balance == 0 and not _credit_card_balance_confirmed_zero(credit_data))
+    ):
+        balance_published = False
+
     return AccountData(
         external_id=acc["id"],
         name=acc["name"],
         type=account_type,
-        balance=Decimal(str(acc.get("balance", 0))),
+        balance=balance,
         currency=account_currency,
         credit_limit=credit_limit,
         statement_close_day=statement_close_day,
@@ -727,6 +761,7 @@ def _build_account_data(acc: dict, type_mapper) -> AccountData:
             Decimal(0) if account_type == "credit_card" else _auto_invested_portion(acc)
         ),
         reserved_balances=_reserved_balances(acc),
+        balance_published=balance_published,
     )
 
 

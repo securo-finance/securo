@@ -1317,3 +1317,156 @@ async def test_holding_trades_without_a_result_list_leave_the_investment_out(pay
 @pytest.mark.asyncio
 async def test_holding_trades_with_an_empty_result_list_are_an_empty_history():
     assert await _holding_trades_for({"results": [], "totalPages": 1}) == {"inv": []}
+
+
+# ---------------------------------------------------------------------------
+# Credit card unpublished zero balance detection (issue #1254)
+# ---------------------------------------------------------------------------
+
+
+def test_build_account_data_marks_santander_zero_cc_balance_unpublished():
+    """Santander Open Finance sends balance=0 with null creditLimit and
+    availableCreditLimit; mark balance_published=False so sync derives the
+    open-cycle amount instead of hiding real debt."""
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-santander",
+        "name": "Santander Visa Gold",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": 0,
+        "creditData": {
+            "creditLimit": None,
+            "availableCreditLimit": None,
+            "balanceCloseDate": None,
+            "balanceDueDate": "2026-10-12",
+            "minimumPayment": 160.0,
+            "status": "ACTIVE",
+            "brand": "VISA",
+            "level": "GOLD",
+        },
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.type == "credit_card"
+    assert out.balance == Decimal("0")
+    assert out.balance_published is False
+    assert out.minimum_payment == Decimal("160.0")
+    assert out.payment_due_day == 12
+    assert out.statement_close_day is None
+
+
+def test_build_account_data_marks_null_cc_balance_unpublished():
+    """Explicit null balance on a credit card defaults to 0 and is unpublished."""
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-null",
+        "name": "Null Balance Card",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": None,
+        "creditData": {},
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is False
+
+
+def test_build_account_data_confirms_zero_cc_balance_when_full_limit_available():
+    """Normal cards that publish creditLimit and availableCreditLimit confirm
+    zero debt when availableCreditLimit >= creditLimit > 0."""
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-paid",
+        "name": "Nubank",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": 0,
+        "creditData": {
+            "creditLimit": 5000,
+            "availableCreditLimit": 5000,
+            "balanceCloseDate": "2026-10-05",
+            "balanceDueDate": "2026-10-12",
+        },
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is True
+
+
+@pytest.mark.parametrize(
+    "credit_data",
+    [
+        {"creditLimit": 5000, "availableCreditLimit": 3800},
+        {"creditLimit": 0, "availableCreditLimit": 0},
+        {"creditLimit": 5000, "availableCreditLimit": None},
+        None,
+    ],
+    ids=["partial-limit", "placeholder-zeros", "missing-available", "no-credit-data"],
+)
+def test_build_account_data_leaves_unconfirmed_zero_cc_balance_unpublished(credit_data):
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-unconfirmed",
+        "name": "Card",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": 0,
+        "creditData": credit_data,
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is False
+
+
+@pytest.mark.parametrize("reported", [1200.50, -50.00])
+def test_build_account_data_marks_nonzero_cc_balance_published(reported):
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-nonzero",
+        "name": "Mercado Pago",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": reported,
+        "creditData": {"creditLimit": None, "availableCreditLimit": None},
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal(str(reported))
+    assert out.balance_published is True
+
+
+def test_build_account_data_keeps_checking_zero_balance_published():
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "chk-zero",
+        "name": "Conta Corrente",
+        "type": "BANK",
+        "subtype": "CHECKING_ACCOUNT",
+        "currencyCode": "BRL",
+        "balance": 0,
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is True
