@@ -304,6 +304,42 @@ async def test_truncated_dsml_is_never_shown():
     assert result.tool_calls == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tail", ["<｜DSML", "<｜", "< ｜ DS", "<|DSM"])
+async def test_a_marker_cut_at_the_end_is_never_shown(tail):
+    shown, result = await _shown_and_result(["Um momento. ", tail])
+
+    assert shown == "Um momento. " == result.content
+    assert result.tool_calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_marker_spread_by_whitespace_across_deltas_is_held():
+    pieces = ["Olha: <" + " " * 40, '｜DSML｜calls><｜DSML｜invoke name="list_accounts"></｜DSML｜invoke></｜DSML｜calls>']
+
+    shown, result = await _shown_and_result(pieces)
+
+    assert shown == "Olha: " == result.content
+    assert [tc.name for tc in result.tool_calls] == ["list_accounts"]
+
+
+@pytest.mark.asyncio
+async def test_an_unclosed_parameter_never_runs_the_tool_without_it():
+    """The executor refuses a call whose arguments are not one JSON object."""
+    markup = (
+        '<｜DSML｜calls><｜DSML｜invoke name="get_cashflow">'
+        '<｜DSML｜parameter name="months" string="false">12'
+        "</｜DSML｜invoke></｜DSML｜calls>"
+    )
+
+    shown, result = await _shown_and_result([markup])
+
+    assert shown == "" == result.content
+    [call] = result.tool_calls
+    assert call.name == "get_cashflow"
+    assert call.arguments == {} and call.invalid_arguments
+
+
 @pytest.mark.parametrize("buf", ['{"months":12}{}', '{"months":', "[1, 2]"])
 def test_parse_tool_arguments_refuses_anything_but_one_object(buf):
     from app.agents.providers.base import parse_tool_arguments

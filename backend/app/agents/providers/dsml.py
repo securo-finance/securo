@@ -43,23 +43,38 @@ _PARAMETER = re.compile(
 )
 _STRING_ATTR = re.compile(r"string\s*=\s*\"(true|false)\"")
 
-# Longest stretch a marker can take before `DSML` shows up, spaces included.
-_PREFIX_WINDOW = 16
+_PARAMETER_OPEN = re.compile(rf"<\s*{_TAG}parameter\b")
 _MARKER = "<｜DSML｜"
 
 
 @dataclass
 class DsmlCall:
     name: str
-    arguments: str  # a JSON object, the same shape the structured field carries
+    # A JSON object, the same shape the structured field carries; anything
+    # else makes the executor refuse the call and tell the model.
+    arguments: str
+
+
+def _compact(tail: str) -> str:
+    return re.sub(r"\s+", "", tail).replace("|", "｜")
 
 
 def _could_open_marker(tail: str) -> bool:
-    """Whether `tail` (starting at a `<`) may still grow into the marker."""
-    if len(tail) > _PREFIX_WINDOW:
-        return False
-    compact = re.sub(r"\s+", "", tail).replace("|", "｜")
-    return _MARKER.startswith(compact)
+    """Whether `tail` (starting at a `<`) may still grow into the marker.
+
+    No length cap: the tags allow any whitespace, so `<` and a run of spaces
+    stay held until a character shows they are not the marker.
+    """
+    return _MARKER.startswith(_compact(tail))
+
+
+def _is_cut_marker(tail: str) -> bool:
+    """A held tail at the end of the stream that is clearly a cut marker.
+
+    A lone `<` (or `<|`) is ordinary text; from `<｜D` on it is markup.
+    """
+    compact = _compact(tail)
+    return "｜" in tail or len(compact) >= 3
 
 
 def _parameter_value(raw: str, is_string: bool) -> Any:
@@ -74,8 +89,15 @@ def _parameter_value(raw: str, is_string: bool) -> Any:
 def parse_dsml_calls(markup: str) -> list[DsmlCall]:
     calls: list[DsmlCall] = []
     for name, body in _INVOKE.findall(markup):
+        params = _PARAMETER.findall(body)
+        if len(params) != len(_PARAMETER_OPEN.findall(body)):
+            # A parameter that never closed: running the tool without it
+            # would make up its arguments, so pass the raw body instead and
+            # let the executor refuse the call.
+            calls.append(DsmlCall(name=name.strip(), arguments=body.strip() or "<unparsed>"))
+            continue
         args: dict[str, Any] = {}
-        for pname, attrs, raw in _PARAMETER.findall(body):
+        for pname, attrs, raw in params:
             flag = _STRING_ATTR.search(attrs)
             args[pname] = _parameter_value(raw, is_string=bool(flag and flag.group(1) == "true"))
         calls.append(DsmlCall(name=name.strip(), arguments=json.dumps(args)))
@@ -125,6 +147,8 @@ class DsmlTextFilter:
         rest, self._pending = self._pending, ""
         if self._in_block:
             self._end_block(rest)
+            return ""
+        if rest.startswith("<") and _is_cut_marker(rest):
             return ""
         return rest
 
