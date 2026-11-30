@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple, Optional, TypeVar
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1133,6 +1134,24 @@ async def _cash_flows(
     return flows
 
 
+async def _require_workspace_holdings(
+    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: list[uuid.UUID]
+) -> None:
+    """404 unless every id is a holding of this workspace.
+
+    Archived holdings count (a saved view may still name one; the series
+    leaves it out). Another workspace's holding answers like a missing one.
+    """
+    wanted = set(asset_ids)
+    found = await session.scalar(
+        select(func.count(Asset.id)).where(Asset.workspace_id == workspace_id, Asset.id.in_(wanted))
+    )
+    if found != len(wanted):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="One or more holdings not found"
+        )
+
+
 async def get_portfolio_performance_multi(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1148,6 +1167,8 @@ async def get_portfolio_performance_multi(
     provider: Optional[BenchmarkHistoryRouter] = None,
     method: PerformanceMethod = "twr",
 ) -> PortfolioPerformanceRead:
+    if asset_ids:
+        await _require_workspace_holdings(session, workspace_id, asset_ids)
     first_provider = benchmarks[0][0] if benchmarks else None
     first_symbol = benchmarks[0][1] if benchmarks else None
     # The workspace's date, which sync uses to date each snapshot.
