@@ -78,6 +78,7 @@ class AgentRead(BaseModel):
     auto_context: bool = True
     is_archived: bool
     is_default: bool = False
+    is_managed: bool = False
     # Convenience counts populated by list_agents so the agents list
     # page can display them without N+1 round-trips. Defaults to 0 so
     # single-agent endpoints (which don't compute these) still validate.

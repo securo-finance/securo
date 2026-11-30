@@ -43,6 +43,7 @@ from app.agents.providers.base import (
 )
 from app.agents.providers.registry import build_provider
 from app.agents.services import agent_service, context_service, conversation_service, usage_service
+from app.agents.services.managed_assistant import MANAGED_SYSTEM_PROMPT, MANAGED_TEMPERATURE
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,10 @@ async def _connection_for(session, agent: Agent):
     from app.agents.services import connection_service  # local import: cycle safety
 
     conn = None
+    if agent.is_managed:
+        # A managed instance's assistant always runs on the instance's own
+        # LLM, never on a connection its creator saved (ADR 0064).
+        return None
     if agent.connection_id:
         conn = await connection_service.get_connection(session, agent.connection_id, agent.user_id)
     if conn is None:
@@ -392,8 +397,11 @@ class AgentExecutor:
         # User-defined system prompt extends/overrides the identity
         # primer. Goes BEFORE the data primers so it shapes the persona,
         # not just the per-turn answer.
-        if agent.system_prompt and agent.system_prompt.strip():
-            messages.append(ChatMessage(role="system", content=agent.system_prompt))
+        # The managed assistant's prompt is read from code, not from its row,
+        # so a change to it reaches every workspace at once (ADR 0064).
+        system_prompt = MANAGED_SYSTEM_PROMPT if agent.is_managed else agent.system_prompt
+        if system_prompt and system_prompt.strip():
+            messages.append(ChatMessage(role="system", content=system_prompt))
         # Optional context primer — user name, currency, accounts, etc.
         # Cheap orientation so the agent doesn't need to call list_accounts
         # on every "what's my balance?" question.
@@ -505,7 +513,7 @@ class AgentExecutor:
                     messages,
                     model=model,
                     tools=tool_defs or None,
-                    temperature=agent.temperature,
+                    temperature=MANAGED_TEMPERATURE if agent.is_managed else agent.temperature,
                 ):
                     async for ev in _process_chunk(chunk, text_buf, open_calls):
                         yield ev
