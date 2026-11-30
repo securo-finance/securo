@@ -147,19 +147,26 @@ async def update_workspace(
     member = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
-    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
-    workspace = await session.get(Workspace, workspace_id)
-    if workspace is None:
-        raise HTTPException(status_code=404, detail="Workspace not found")
+    member_role = member.role
     updates = body.model_dump(exclude_unset=True)
     timezone = updates.get("timezone")
-    if timezone is not None and not is_valid_timezone(timezone):
-        raise HTTPException(status_code=400, detail="Invalid IANA timezone")
     new_currency = updates.get("default_currency")
     restamp = bool(new_currency) and (user.preferences or {}).get("currency_display") != new_currency
     if restamp:
-        # Commits on its own, so it runs before any change below.
+        # Fast unlocked pre-check so suspended workspaces skip the external FX
+        # fetch, which commits on its own via `sync_rates` (ADR 0052).
+        await workspace_status_service.require_not_suspended(session, workspace_id)
+        if timezone is not None and not is_valid_timezone(timezone):
+            raise HTTPException(status_code=400, detail="Invalid IANA timezone")
         await fetch_missing_today_rates(session, user.id, new_currency)
+    # Lock the workspace row after any FX commit so the status check and every
+    # mutation below stay in one transaction (ADR 0052).
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
+    workspace = await session.get(Workspace, workspace_id, populate_existing=True)
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if timezone is not None and not is_valid_timezone(timezone):
+        raise HTTPException(status_code=400, detail="Invalid IANA timezone")
     for key, value in updates.items():
         setattr(workspace, key, value)
     # Changing the workspace currency follows through to the acting
@@ -176,7 +183,7 @@ async def update_workspace(
         await restamp_user_primary_amounts(session, user.id)
     await session.commit()
     await session.refresh(workspace)
-    return _workspace_read(workspace, member.role)
+    return _workspace_read(workspace, member_role)
 
 
 @router.get("/{workspace_id}/members", response_model=list[MemberRead])
@@ -281,6 +288,12 @@ async def invite_member(
         created_user_id = None
 
     try:
+        # Lock the workspace row right before adding the member (after any
+        # `user_manager.create` commit) so a concurrent suspension waits for
+        # this commit or is read here and cleans up any created account (ADR 0052).
+        await workspace_status_service.require_not_suspended(
+            session, workspace_id, lock=True
+        )
         member = await workspace_service.add_member(
             session,
             workspace_id=workspace_id,
@@ -289,8 +302,9 @@ async def invite_member(
             invited_by_user_id=user.id,
         )
     except HTTPException:
-        # The seat can go to a parallel invite between the check above and
-        # this one; the account made for this invite goes with the refusal.
+        # The seat can go to a parallel invite, or the workspace can be
+        # suspended, between the check above and this one; the account made
+        # for this invite goes with the refusal.
         if created_user_id is not None:
             await session.rollback()
             await workspace_service.drop_unattached_account(session, created_user_id)
