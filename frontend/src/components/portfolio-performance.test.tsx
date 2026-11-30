@@ -193,21 +193,24 @@ describe('PortfolioPerformance', () => {
     })
     const { user, unmount } = renderPerformance({ canManage: true })
 
-    await user.click(await screen.findByRole('button', { name: 'Import trades' }))
+    expect(
+      await screen.findByText(/fills each connected holding's trade history/i),
+    ).toHaveTextContent(/returns use these trades where they add up/i)
+    await user.click(screen.getByRole('button', { name: 'Import trade history' }))
 
     // The request names the workspace it was clicked in.
     expect(assets.enableTradeImport).toHaveBeenCalledTimes(1)
     expect(assets.enableTradeImport).toHaveBeenCalledWith(workspaceId)
     expect(assets.tradeImport).toHaveBeenCalledWith(workspaceId)
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Import trades' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
     })
     unmount()
 
     renderPerformance()
     await screen.findByText('+12.50%')
     expect(assets.tradeImport).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Import trades' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
   })
 
   it('lists holdings whose trades could not be imported and retries their connections', async () => {
