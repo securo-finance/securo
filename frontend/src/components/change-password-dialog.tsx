@@ -44,13 +44,18 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
     }
 
     setLoading(true)
+    // The token this browser held when the change started: if the person signs
+    // out (or someone else signs in) before the answer arrives, keep it that way.
+    const session = localStorage.getItem('token')
     try {
       // Verify current password by attempting login
       await auth.login(user!.email, currentPassword)
       const { sessionToken } = await auth.changePassword(newPassword)
       // The old session ended with the old password; keep this browser signed
       // in, still marked as OIDC when it was, so signing out ends the provider's.
-      if (sessionToken) loginWithToken(sessionToken, isOidcSession())
+      if (sessionToken && session !== null && localStorage.getItem('token') === session) {
+        loginWithToken(sessionToken, isOidcSession())
+      }
       toast.success(t('auth.passwordChanged'))
       handleClose()
     } catch {

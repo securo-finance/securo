@@ -58,6 +58,21 @@ describe('ChangePasswordDialog', () => {
     expect(localStorage.getItem(OIDC_SESSION_KEY)).toBe('1')
   })
 
+  it('does not sign the browser back in when it signed out while the change was in flight', async () => {
+    let answer: (value: { user: object; sessionToken: string }) => void = () => {}
+    mocks.changePassword.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    await submit()
+    // Signing out clears the stored session before the server answers.
+    localStorage.removeItem('token')
+    answer({ user: {}, sessionToken: 'new-session' })
+    await waitFor(() => expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled())
+    expect(localStorage.getItem('token')).toBeNull()
+  })
+
   it('does not replace the session when none is handed back', async () => {
     mocks.changePassword.mockResolvedValue({ user: {}, sessionToken: null })
     await submit()
