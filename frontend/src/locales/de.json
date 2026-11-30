@@ -3057,6 +3057,8 @@
       "senderMissing": "Nicht gesetzt",
       "templatesTitle": "Wiederherstellungsnachricht",
       "templatesDescription": "Was die Person liest. Platzhalter: {app_name}, {link} und {minutes}; {link} muss allein in einer eigenen Zeile stehen, und nichts anderes darf ein Link sein.",
+      "firstAccessTitle": "E-Mail für den ersten Zugang",
+      "firstAccessDescription": "Wird gesendet, wenn für jemanden ein Konto eröffnet wird, damit die Person ihr erstes Passwort wählt. Platzhalter: {app_name}, {link} und {lifetime}; {link} muss allein in einer eigenen Zeile stehen, und nichts anderes darf ein Link sein.",
       "subject": "Betreff",
       "body": "Text",
       "linkRequired": "Der Text muss {link} enthalten.",

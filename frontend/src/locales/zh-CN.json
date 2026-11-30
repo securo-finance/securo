@@ -3056,6 +3056,8 @@
       "senderMissing": "未设置",
       "templatesTitle": "密码重置邮件模板",
       "templatesDescription": "收件人看到的邮件内容。可用占位符：{app_name}、{link} 和 {minutes}；{link} 必须独占一行，且正文中不得包含其他链接。",
+      "firstAccessTitle": "首次访问邮件",
+      "firstAccessDescription": "为某人开设账户时发送，让对方设置第一个密码。可用占位符：{app_name}、{link} 和 {lifetime}；{link} 必须独占一行，且正文中不得包含其他链接。",
       "subject": "主题",
       "body": "正文",
       "linkRequired": "正文必须包含 {link}。",

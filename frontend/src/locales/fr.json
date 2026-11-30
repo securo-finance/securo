@@ -3071,6 +3071,8 @@
       "senderMissing": "Non défini",
       "templatesTitle": "Message de récupération",
       "templatesDescription": "Ce que la personne lit. Variables : {app_name}, {link} et {minutes} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
+      "firstAccessTitle": "E-mail de premier accès",
+      "firstAccessDescription": "Envoyé quand un compte est ouvert pour quelqu'un, pour qu'il choisisse son premier mot de passe. Variables : {app_name}, {link} et {lifetime} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
       "subject": "Objet",
       "body": "Corps",
       "linkRequired": "Le corps doit contenir {link}.",

@@ -25,6 +25,7 @@ from app.models.workspace import WorkspaceKind, WorkspaceStatus
 from app.schemas.invoice import IssuerTaxIdInput
 from app.services import (
     account_closing_service,
+    admin_service,
     email_service,
     module_limit_service,
     notification_service,
@@ -408,7 +409,11 @@ async def open_account(
     # A retry answers the account it already opened and sends nothing again;
     # the resend route is there for that.
     access = operator_account_service.first_access(
-        user_manager, opened.user, body.first_access, send=opened.created
+        user_manager,
+        opened.user,
+        body.first_access,
+        send=opened.created,
+        templates=await admin_service.get_first_access_templates(session),
     )
     if access.message:
         background_tasks.add_task(email_service.deliver, access.message)
@@ -465,7 +470,12 @@ async def resend_first_access_link(
     _require_local_auth()
     if body.delivery == "email":
         _require_email()
-    access = operator_account_service.first_access(user_manager, user, body.delivery)
+    access = operator_account_service.first_access(
+        user_manager,
+        user,
+        body.delivery,
+        templates=await admin_service.get_first_access_templates(session),
+    )
     if body.delivery == "response" and access.password_set:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

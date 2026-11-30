@@ -3071,6 +3071,8 @@
       "senderMissing": "Não definido",
       "templatesTitle": "Mensagem de recuperação",
       "templatesDescription": "O que a pessoa lê. Variáveis: {app_name}, {link} e {minutes}; {link} precisa ficar sozinho na própria linha, e nada mais pode ser um link.",
+      "firstAccessTitle": "Mensagem de primeiro acesso",
+      "firstAccessDescription": "Enviado quando uma conta é aberta para alguém, para a pessoa escolher a primeira senha. Variáveis: {app_name}, {link} e {lifetime}; {link} precisa ficar sozinho na própria linha, e nada mais pode ser um link.",
       "subject": "Assunto",
       "body": "Corpo",
       "linkRequired": "O corpo precisa conter {link}.",

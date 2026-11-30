@@ -259,7 +259,12 @@ class FirstAccess:
 
 
 def first_access(
-    user_manager: UserManager, user: User, delivery: FirstAccessDelivery, *, send: bool = True
+    user_manager: UserManager,
+    user: User,
+    delivery: FirstAccessDelivery,
+    *,
+    send: bool = True,
+    templates: Optional[dict[str, dict[str, str]]] = None,
 ) -> FirstAccess:
     """The link that sets the account's first password, if it may have one.
 
@@ -285,6 +290,7 @@ def first_access(
             language=preferences.get("language"),
             token_minutes=settings.first_access_token_minutes,
             app_name=settings.app_name,
+            templates=templates,
         )
     )
 
