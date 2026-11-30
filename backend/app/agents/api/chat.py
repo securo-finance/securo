@@ -18,7 +18,7 @@ from starlette.responses import StreamingResponse
 
 from app.agents.runtime.executor import AgentExecutor, ExecutorEvent, uses_instance_connection
 from app.agents.schemas.conversation import SendMessageRequest
-from app.agents.services import agent_service, conversation_service
+from app.agents.services import agent_service, conversation_service, managed_assistant
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import WorkspaceContext, current_writable_workspace
@@ -55,6 +55,7 @@ async def chat(
     agent = await agent_service.get_agent(session, agent_id, ctx.workspace.id)
     if agent is None:
         raise HTTPException(status_code=404, detail="agent not found")
+    managed_assistant.refuse_other_agents_on_managed_instance(agent)
 
     # Before anything is written and before the stream opens, so a refusal
     # leaves no empty conversation and can still answer 403 (ADR 0053).

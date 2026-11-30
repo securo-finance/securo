@@ -131,6 +131,7 @@
     "groupAgents": "AI",
     "agents": "Agenti",
     "aiAgents": "AI agenti",
+    "assistant": "Asistent",
     "documentation": "Dokumentace",
     "mySubscription": "Moje předplatné",
     "collapseSidebar": "Sbalit boční panel",
@@ -3436,7 +3437,9 @@
       "empty": "Vyberte si agenta a začněte konverzaci se svými finančními daty.",
       "openAgents": "Přejít na agenty",
       "noConversations": "Zatím žádné konverzace.",
-      "backToChat": "Zpět na chat"
+      "backToChat": "Zpět na chat",
+      "knowledge": "Znalostní báze",
+      "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu."
     },
     "form": {
       "createTitle": "Nový agent",

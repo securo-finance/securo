@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useAssistant } from '@/contexts/assistant-context'
 import { workspaces as workspacesApi } from '@/lib/api'
 import { useQuotaNotice } from '@/hooks/use-quota'
 import { fullCounter } from '@/lib/quota'
@@ -128,6 +129,7 @@ export function WorkspaceSwitcher({
   const { openLibrary } = useLibrary()
   const navigate = useNavigate()
   const { pluginsEnabled, managedInstance } = useFeatureFlags()
+  const assistant = useAssistant()
   const { current, workspaces, switchWorkspace, refresh } = useWorkspace()
   const { user, logout } = useAuth()
   const [createOpen, setCreateOpen] = useState(false)
@@ -287,13 +289,14 @@ export function WorkspaceSwitcher({
             </DropdownMenuItem>
           )}
 
-          {agentsEnabled && (
+          {agentsEnabled && (!managedInstance || assistant.available) && (
             <DropdownMenuItem
-              onClick={() => navigate('/agents')}
+              // On a managed instance the entry is the workspace's assistant (ADR 0064).
+              onClick={() => (managedInstance ? assistant.open() : navigate('/agents'))}
               className="flex items-center gap-2"
             >
               <Sparkles size={14} />
-              {t('nav.aiAgents')}
+              {managedInstance ? t('nav.assistant') : t('nav.aiAgents')}
             </DropdownMenuItem>
           )}
 

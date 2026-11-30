@@ -461,13 +461,17 @@ function ChatEmptyState({ agent, onPick }: { agent: Agent; onPick: (text: string
   // can show "Connected via X" — useful trust signal: the user knows
   // which provider/key/model is going to handle the next message.
   // Falls back gracefully when the agent has no connection_id (uses
-  // raw provider/model fields or instance default).
+  // raw provider/model fields or instance default). A managed instance's
+  // assistant runs on the operator's model, which is never shown (ADR 0064),
+  // and its connection routes are closed, so it skips both.
   const { data: connections } = useQuery({
     queryKey: ['agent-connections'],
     queryFn: () => agents.connections.list(),
     staleTime: 1000 * 60,
+    enabled: !agent.is_managed,
   })
   const connectorLabel = useMemo<string | null>(() => {
+    if (agent.is_managed) return null
     if (agent.connection_id) {
       const conn = connections?.find((c) => c.id === agent.connection_id)
       if (conn) {
@@ -479,7 +483,7 @@ function ChatEmptyState({ agent, onPick }: { agent: Agent; onPick: (text: string
       return agent.model ? `${agent.provider} · ${agent.model}` : agent.provider
     }
     return null
-  }, [agent.connection_id, agent.provider, agent.model, connections])
+  }, [agent.is_managed, agent.connection_id, agent.provider, agent.model, connections])
 
   // Pull the localized prompt pool. Each locale ships ~10 short tips.
   const allPrompts = useMemo<string[]>(() => {
