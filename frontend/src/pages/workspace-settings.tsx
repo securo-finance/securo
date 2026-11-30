@@ -627,8 +627,9 @@ export default function WorkspaceSettingsPage() {
 
       {documentAiEnabled && canManage && <DocumentAiSettingsSection />}
 
-      {/* Danger zone — owners only */}
-      {canManage && (
+      {/* Danger zone — owners only. An account being closed can't archive
+          (the server refuses it, ADR 0059); a suspended workspace still can. */}
+      {canManage && !currentUser?.closing_on && (
         <section className="space-y-4 rounded-xl border bg-card p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
