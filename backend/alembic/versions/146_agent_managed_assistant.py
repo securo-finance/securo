@@ -4,8 +4,8 @@ On a managed instance each workspace gets one assistant the app creates on
 first use (ADR 0064). `is_managed` marks it, and the partial unique index
 keeps it to one row per workspace when two first requests race.
 
-Revision ID: 145
-Revises: 144
+Revision ID: 146
+Revises: 145
 """
 
 from typing import Sequence, Union
@@ -13,8 +13,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "145"
-down_revision: Union[str, None] = "144"
+revision: str = "146"
+down_revision: Union[str, None] = "145"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
