@@ -99,6 +99,13 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     passkeys: Mapped[list["UserPasskey"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
     @property
+    def is_account_holder(self) -> bool:
+        """Whether the operator of a managed instance opened this account
+        (#2093), as opposed to a person only invited to a workspace. Says so
+        without handing out the reference itself."""
+        return self.external_reference is not None
+
+    @property
     def display_name(self) -> Optional[str]:
         """The name this person chose, when they set one.
 

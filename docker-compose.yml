@@ -61,6 +61,7 @@ x-backend-env: &backend-env
   REGISTRATION_ENABLED:
   # No default, same reason: unset keeps the app default (off).
   MANAGED_INSTANCE:
+  ACCOUNT_MANAGEMENT_URL:
   REDIS_URL: redis://redis:6379/0
   BANK_SYNC_MIN_INTERVAL_HOURS: ${BANK_SYNC_MIN_INTERVAL_HOURS:-4}
   OPENEXCHANGERATES_APP_ID: ${OPENEXCHANGERATES_APP_ID:-}
