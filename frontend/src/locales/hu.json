@@ -1414,6 +1414,21 @@
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
     "noConnectorsAvailable": "Nincs elérhető bankcsatlakozó",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazil bankok",
+        "description": "Kapcsolja össze brazíliai bankszámláit, és tartsa naprakészen az egyenlegeket és tranzakciókat."
+      },
+      "enable_banking": {
+        "name": "Európai bankok",
+        "description": "Bankok Európában."
+      },
+      "simplefin": {
+        "name": "Egyesült államokbeli és kanadai bankok",
+        "description": "Bankok az Egyesült Államokban és Kanadában."
+      },
+      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+    },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
     "selectBank": "Bank kiválasztása",
@@ -1829,6 +1844,11 @@
     "invalidDescriptionValue": "A leírás kötelező, és legfeljebb 500 karakter lehet.",
     "setPayee": "Partner beállítása",
     "selectPayee": "Válassz partnert...",
+    "assignedPayeesHiddenHint": "A más szabályokban már használt partnerek rejtve vannak.",
+    "allPayeesAssignedHint": "Minden partner szerepel már más szabályokban.",
+    "showingAllPayeesHint": "A más szabályokban már használt partnerek is megjelennek.",
+    "showAllPayees": "Összes megjelenítése",
+    "hideAssignedPayees": "Hozzárendeltek elrejtése",
     "appendNotes": "Címkék/jegyzetek hozzáfűzése",
     "ignoreAction": "Tranzakció figyelmen kívül hagyása",
     "ignoreActionHint": "(nem kell érték)",
@@ -2459,8 +2479,8 @@
     "performanceMoneyWeightedHint": "Pénzarányos bruttó hozam (IRR): az az egyetlen ráta, amellyel a meglévő állomány a befizetésekkel együtt és a kivonások nélkül a befektetések mostani értékére nő, a befektetett idő alatt kamatos kamattal. Az időarányos hozammal szemben számít az időzítés: egy emelkedés előtti befizetés növeli, egy esés előtti csökkenti. Minden összehasonlító indexet ugyanígy mérünk, mintha ugyanazok az összegek ugyanazokon a napokon kerültek volna bele vagy ki belőle.",
     "performanceDashboardHint": "A múltbeli értékek itt eltérhetnek az Áttekintés oldaltól. Az ügyletek importálása után az Eszközök oldal azokból építi újra egy csatolt befektetés előzményeit, ez a lap pedig bruttó, jövedelemadó előtti értékeket mér. Az Áttekintés megtartja a bank által az egyes napokon jelentett egyenlegeket.",
     "performanceBenchmarkCurrencyHint": "A más pénznemben jegyzett indexeket a portfóliód pénznemére váltjuk át az adott napi árfolyamon, így a hozamuk tartalmazza a deviza mozgását, ugyanúgy, mint a saját külföldi befektetéseidnél.",
-    "performanceTradeImportHint": "Importáld a csatolt befektetéseid vételi és visszaváltási előzményeit, hogy a hozam pontosan kövesse az egyes ügyleteket. Az importálás a következő szinkronizáláskor indul, és további kéréseket küld a banki kapcsolataidnak.",
-    "performanceTradeImportAction": "Ügyletek importálása",
+    "performanceTradeImportHint": "Feltölti minden csatolt befektetés ügyletelőzményeit (vételek és visszaváltások, bekerülési értékkel, átlagárral és realizált nyereséggel) a bankodtól. A hozam ott használja ezeket az ügyleteket, ahol egyeznek a bank által jelentett darabszámmal. Az importálás a következő szinkronizáláskor indul, és további kéréseket küld a banki kapcsolataidnak.",
+    "performanceTradeImportAction": "Ügyletelőzmények importálása",
     "performanceTradeImportEnabled": "Az ügyleteket a következő szinkronizáláskor importáljuk.",
     "performanceTradeImportError": "Nem sikerült bekapcsolni az ügyletek importálását.",
     "performanceTradeImportIssues": "Ezeknek a befektetéseknek a tranzakcióit nem sikerült importálni, ezért a hozamukat a bank által jelentett értékekből becsüljük:",
@@ -3008,6 +3028,7 @@
     "retentionCount": "Legutóbbi mentések száma",
     "nextRun": "Következő futtatás",
     "secretNotice": "A biztonsági mentések szándékosan nem tartalmaznak felhasználói hitelesítési adatokat, jelkulcsokat, szolgáltatói hozzáférési adatokat és banki tokeneket.",
+    "readOnlyNotice": "Ez a munkaterület számodra csak olvasható: a biztonsági mentéseket letöltheted, de nem hozhatsz létre, nem ütemezhetsz és nem állíthatsz vissza.",
     "scheduleLabel": "Ütemezés",
     "restoreError": "Nem sikerült visszaállítani a biztonsági mentést",
     "scheduleDescription": "Az óránként futó háttérfolyamatok ellenőrzik az engedélyezett ütemezéseket. Ahhoz, hogy az ütemezett ZIP-fájlok tartósan megmaradjanak, a telepítésben engedélyezni kell a biztonsági mentések állandó tárolását.",
@@ -3051,6 +3072,8 @@
       "senderMissing": "Nincs beállítva",
       "templatesTitle": "Visszaállító üzenet",
       "templatesDescription": "Amit a személy olvas. Változók: {app_name}, {link} és {minutes}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
+      "firstAccessTitle": "Első hozzáférés e-mail",
+      "firstAccessDescription": "Akkor megy ki, amikor valakinek fiókot nyitnak, hogy kiválassza az első jelszavát. Változók: {app_name}, {link} és {lifetime}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
       "subject": "Tárgy",
       "body": "Törzs",
       "linkRequired": "A törzsnek tartalmaznia kell a {link} elemet.",
@@ -3157,7 +3180,10 @@
     "skip": "Bemutató kihagyása",
     "next": "Tovább",
     "back": "Vissza",
-    "finish": "Kezdjük"
+    "finish": "Kezdjük",
+    "firstAccessTitle": "Mielőtt elkezded",
+    "firstAccessDesc": "Válaszd ki a Securo nyelvét és témáját. Mindkettőt később módosíthatod a fiókmenüben.",
+    "firstAccessContinue": "Tovább"
   },
   "agents": {
     "templates": {
@@ -4454,6 +4480,10 @@
       "quota_excess": {
         "label": "Fiókkorlátok",
         "hint": "A fiókod túllépi az egyik korlátját."
+      },
+      "account_closing": {
+        "label": "Fiók megszüntetése",
+        "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       }
     },
     "group": {
@@ -4534,6 +4564,12 @@
     "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "reachedGeneric": "Ez a fiók elérte az egyik használati korlátját."
+  },
+  "accountClosing": {
+    "title": "A fiókja {{date}} napon megszűnik",
+    "detail": "Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "notice": "A fiókja {{date}} napon megszűnik. Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "error": "Ez a fiók megszűnés alatt áll, ezért megtekinthető és exportálható, de nem módosítható."
   },
   "workspaceStatus": {
     "notice": "Ez a munkaterület fel van függesztve. Mindent olvashat és exportálhat, de semmi sem módosítható.",

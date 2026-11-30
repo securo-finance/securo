@@ -259,7 +259,12 @@ class FirstAccess:
 
 
 def first_access(
-    user_manager: UserManager, user: User, delivery: FirstAccessDelivery, *, send: bool = True
+    user_manager: UserManager,
+    user: User,
+    delivery: FirstAccessDelivery,
+    *,
+    send: bool = True,
+    templates: Optional[dict[str, dict[str, str]]] = None,
 ) -> FirstAccess:
     """The link that sets the account's first password, if it may have one.
 
@@ -271,13 +276,15 @@ def first_access(
     """
     if user.password_set_at is not None:
         return FirstAccess(password_set=True)
-    link = email_service.password_reset_link(user_manager.first_access_token(user))
+    preferences = user.preferences if isinstance(user.preferences, dict) else {}
+    link = email_service.password_reset_link(
+        user_manager.first_access_token(user), language=preferences.get("language")
+    )
     if delivery == "response":
         return FirstAccess(link=link)
     if not (send and user.is_active):
         return FirstAccess()
     settings = get_settings()
-    preferences = user.preferences if isinstance(user.preferences, dict) else {}
     return FirstAccess(
         message=email_service.first_access_email(
             to=user.email,
@@ -285,6 +292,7 @@ def first_access(
             language=preferences.get("language"),
             token_minutes=settings.first_access_token_minutes,
             app_name=settings.app_name,
+            templates=templates,
         )
     )
 

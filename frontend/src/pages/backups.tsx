@@ -136,7 +136,10 @@ export default function BackupPage() {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
   const queryClient = useQueryClient()
-  const { current, refresh: refreshWorkspaces } = useWorkspace()
+  // Without write access (a viewer, a suspended workspace, an account being
+  // closed) the server refuses every run, schedule and restore; only the
+  // downloads stay.
+  const { current, canWrite, refresh: refreshWorkspaces } = useWorkspace()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [runContent, setRunContent] = useState<BackupContent>('both')
@@ -157,6 +160,20 @@ export default function BackupPage() {
   const [storedMode, setStoredMode] = useState<BackupRestoreMode>('new_workspace')
   const [storedContent, setStoredContent] = useState<BackupContent>('both')
   const [storedConfirmation, setStoredConfirmation] = useState('')
+
+  // Losing write access drops any restore in progress, so getting it back
+  // never brings a filled-in RESTORE confirmation back with it.
+  const [hadWriteAccess, setHadWriteAccess] = useState(canWrite)
+  if (hadWriteAccess !== canWrite) {
+    setHadWriteAccess(canWrite)
+    if (!canWrite) {
+      setStoredRestore(null)
+      setStoredMode('new_workspace')
+      setStoredConfirmation('')
+      setUploadMode('new_workspace')
+      setUploadConfirmation('')
+    }
+  }
 
   const configQuery = useQuery({
     queryKey: ['backup-config', current?.id],
@@ -308,8 +325,14 @@ export default function BackupPage() {
         </Badge>
       </div>
 
+      {!canWrite && (
+        <div role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+          {t('backup.readOnlyNotice')}
+        </div>
+      )}
+
       <Card className="overflow-hidden">
-        <CardContent className="grid gap-0 p-0 xl:grid-cols-2">
+        <CardContent className={canWrite ? 'grid gap-0 p-0 xl:grid-cols-2' : 'grid gap-0 p-0'}>
           <section className="space-y-3 p-4">
             <div className="flex items-start gap-3">
               <span className="mt-0.5 rounded-lg bg-primary/10 p-2 text-primary">
@@ -334,10 +357,12 @@ export default function BackupPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <Button size="sm" className="h-9" onClick={() => runMutation.mutate()} disabled={runMutation.isPending}>
-                <HardDriveDownload className="h-4 w-4" />
-                {runMutation.isPending ? t('backup.running') : t('backup.runNow')}
-              </Button>
+              {canWrite && (
+                <Button size="sm" className="h-9" onClick={() => runMutation.mutate()} disabled={runMutation.isPending}>
+                  <HardDriveDownload className="h-4 w-4" />
+                  {runMutation.isPending ? t('backup.running') : t('backup.runNow')}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -354,64 +379,151 @@ export default function BackupPage() {
             </div>
           </section>
 
-          <section className="space-y-3 border-t p-4 xl:border-l xl:border-t-0">
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 rounded-lg bg-primary/10 p-2 text-primary">
-                <Upload className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 space-y-1">
-                <h2 className="text-base font-semibold leading-none tracking-tight">{t('backup.uploadTitle')}</h2>
-                <p className="text-xs leading-5 text-muted-foreground">{t('backup.uploadDescription')}</p>
-              </div>
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">{t('backup.uploadFileLabel')}</Label>
-              <Input
-                ref={fileInputRef}
-                className="hidden"
-                type="file"
-                accept=".zip,application/zip"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null
-                  setUploadFile(file)
-                  uploadFileRef.current = file
-                  setUploadPreview(null)
-                  if (file) previewUploadMutation.mutate(file)
-                }}
-              />
-              <div className="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-                <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => fileInputRef.current?.click()}>
+          {canWrite && (
+            <section className="space-y-3 border-t p-4 xl:border-l xl:border-t-0">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 rounded-lg bg-primary/10 p-2 text-primary">
                   <Upload className="h-4 w-4" />
-                  {t('backup.chooseFile')}
-                </Button>
-                <span className="min-w-0 truncate rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                  {uploadFile?.name ?? t('backup.noFileSelected')}
                 </span>
+                <div className="min-w-0 space-y-1">
+                  <h2 className="text-base font-semibold leading-none tracking-tight">{t('backup.uploadTitle')}</h2>
+                  <p className="text-xs leading-5 text-muted-foreground">{t('backup.uploadDescription')}</p>
+                </div>
               </div>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="backup-upload-password" className="text-xs font-medium text-muted-foreground">{t('backup.passwordLabel')}</Label>
-              <Input
-                id="backup-upload-password"
-                className="h-9 text-sm"
-                type="password"
-                autoComplete="off"
-                value={uploadPassword}
-                onChange={(e) => setUploadPassword(e.target.value)}
-                onBlur={retryPreviewWithPassword}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') retryPreviewWithPassword()
-                }}
+              <div className="grid gap-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">{t('backup.uploadFileLabel')}</Label>
+                <Input
+                  ref={fileInputRef}
+                  className="hidden"
+                  type="file"
+                  accept=".zip,application/zip"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null
+                    setUploadFile(file)
+                    uploadFileRef.current = file
+                    setUploadPreview(null)
+                    if (file) previewUploadMutation.mutate(file)
+                  }}
+                />
+                <div className="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
+                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => fileInputRef.current?.click()}>
+                    <Upload className="h-4 w-4" />
+                    {t('backup.chooseFile')}
+                  </Button>
+                  <span className="min-w-0 truncate rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                    {uploadFile?.name ?? t('backup.noFileSelected')}
+                  </span>
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="backup-upload-password" className="text-xs font-medium text-muted-foreground">{t('backup.passwordLabel')}</Label>
+                <Input
+                  id="backup-upload-password"
+                  className="h-9 text-sm"
+                  type="password"
+                  autoComplete="off"
+                  value={uploadPassword}
+                  onChange={(e) => setUploadPassword(e.target.value)}
+                  onBlur={retryPreviewWithPassword}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') retryPreviewWithPassword()
+                  }}
+                />
+              </div>
+              {previewUploadMutation.isPending && (
+                <p className="text-sm text-muted-foreground">{t('backup.previewing')}</p>
+              )}
+              {uploadPreview && <PreviewSummary preview={uploadPreview} />}
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+                <div className="grid gap-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">{t('backup.contentLabel')}</Label>
+                  <Select value={uploadContent} onValueChange={(value) => setUploadContent(value as BackupContent)}>
+                    <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {CONTENT_OPTIONS.map((content) => (
+                        <SelectItem key={content} value={content}>{contentLabel(content, t)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">{t('backup.restoreModeLabel')}</Label>
+                  <Select value={uploadMode} onValueChange={(value) => setUploadMode(value as BackupRestoreMode)}>
+                    <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {RESTORE_MODES.map((mode) => (
+                        <SelectItem key={mode} value={mode}>{modeLabel(mode, t)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button
+                  size="sm"
+                  className="h-9 px-4"
+                  onClick={() => restoreUploadMutation.mutate()}
+                  disabled={!uploadFile || !uploadPreview || restoreUploadMutation.isPending || (uploadMode === 'current_workspace' && uploadConfirmation !== 'RESTORE')}
+                >
+                  <ArchiveRestore className="h-4 w-4" />
+                  {restoreUploadMutation.isPending ? t('backup.restoring') : t('backup.restore')}
+                </Button>
+              </div>
+              {uploadMode === 'current_workspace' && (
+                <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                  <Label className="text-xs font-medium text-muted-foreground">{t('backup.confirmRestoreLabel')}</Label>
+                  <Input className="h-9 text-sm" value={uploadConfirmation} onChange={(e) => setUploadConfirmation(e.target.value)} placeholder="RESTORE" />
+                  <p className="text-xs text-muted-foreground">{t('backup.currentWorkspaceWarning')}</p>
+                </div>
+              )}
+            </section>
+          )}
+        </CardContent>
+      </Card>
+
+      {canWrite && (
+        <Card className="overflow-hidden">
+          <CardHeader className="px-4 pb-2 pt-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <CardTitle id="backup-schedule-title" className="text-base">{t('backup.scheduleTitle')}</CardTitle>
+                <CardDescription className="max-w-4xl text-xs leading-5">{t('backup.scheduleDescription')}</CardDescription>
+              </div>
+              <Switch
+                checked={scheduledEnabled}
+                onCheckedChange={setScheduledEnabled}
+                disabled={!configReady || configQuery.data?.storage_shared === false}
+                aria-labelledby="backup-schedule-title"
+                className="shrink-0"
               />
             </div>
-            {previewUploadMutation.isPending && (
-              <p className="text-sm text-muted-foreground">{t('backup.previewing')}</p>
-            )}
-            {uploadPreview && <PreviewSummary preview={uploadPreview} />}
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          </CardHeader>
+          <CardContent className="space-y-3 px-4 pb-4">
+            {configQuery.isLoading ? (
+              <div className="rounded-lg border border-dashed bg-muted/10 px-3 py-2 text-sm text-muted-foreground">
+                {t('common.loading')}
+              </div>
+            ) : configQuery.isError ? (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                <span>{t('backup.configLoadError')}</span>
+                <Button variant="outline" size="sm" onClick={() => configQuery.refetch()}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {t('common.retry')}
+                </Button>
+              </div>
+            ) : null}
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[9rem_minmax(14rem,18rem)_7rem_9rem] xl:justify-start">
+              <div className="grid gap-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">{t('backup.scheduleLabel')}</Label>
+                <Select disabled={!configReady} value={schedule} onValueChange={(value) => setSchedule(value as 'daily' | 'weekly')}>
+                  <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="daily">{t('backup.daily')}</SelectItem>
+                    <SelectItem value="weekly">{t('backup.weekly')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs font-medium text-muted-foreground">{t('backup.contentLabel')}</Label>
-                <Select value={uploadContent} onValueChange={(value) => setUploadContent(value as BackupContent)}>
+                <Select disabled={!configReady} value={configContent} onValueChange={(value) => setConfigContent(value as BackupContent)}>
                   <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {CONTENT_OPTIONS.map((content) => (
@@ -421,119 +533,36 @@ export default function BackupPage() {
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <Label className="text-xs font-medium text-muted-foreground">{t('backup.restoreModeLabel')}</Label>
-                <Select value={uploadMode} onValueChange={(value) => setUploadMode(value as BackupRestoreMode)}>
-                  <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {RESTORE_MODES.map((mode) => (
-                      <SelectItem key={mode} value={mode}>{modeLabel(mode, t)}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label className="text-xs font-medium text-muted-foreground">{t('backup.retentionCount')}</Label>
+                <Input disabled={!configReady} className="h-9 text-sm" value={retentionCount} onChange={(e) => setRetentionCount(e.target.value)} type="number" min={1} max={200} step={1} inputMode="numeric" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">{t('backup.retentionDays')}</Label>
+                <Input disabled={!configReady} className="h-9 text-sm" value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} type="number" min={1} max={3650} step={1} inputMode="numeric" placeholder={t('backup.optional')} />
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
+                <span>{t('backup.destinationHint')}</span>
+                <span><span className="font-medium text-foreground/80">{t('backup.lastRun')}:</span> {formatDate(configQuery.data?.last_run_at ?? null, dateLocale)}</span>
+                <span><span className="font-medium text-foreground/80">{t('backup.nextRun')}:</span> {formatDate(configQuery.data?.next_run_at ?? null, dateLocale)}</span>
               </div>
               <Button
                 size="sm"
-                className="h-9 px-4"
-                onClick={() => restoreUploadMutation.mutate()}
-                disabled={!uploadFile || !uploadPreview || restoreUploadMutation.isPending || (uploadMode === 'current_workspace' && uploadConfirmation !== 'RESTORE')}
+                className="h-8 shrink-0"
+                onClick={() => saveConfigMutation.mutate()}
+                disabled={
+                  saveConfigMutation.isPending ||
+                  !configReady
+                }
               >
-                <ArchiveRestore className="h-4 w-4" />
-                {restoreUploadMutation.isPending ? t('backup.restoring') : t('backup.restore')}
+                <Save className="h-3.5 w-3.5" />
+                {t('common.save')}
               </Button>
             </div>
-            {uploadMode === 'current_workspace' && (
-              <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-                <Label className="text-xs font-medium text-muted-foreground">{t('backup.confirmRestoreLabel')}</Label>
-                <Input className="h-9 text-sm" value={uploadConfirmation} onChange={(e) => setUploadConfirmation(e.target.value)} placeholder="RESTORE" />
-                <p className="text-xs text-muted-foreground">{t('backup.currentWorkspaceWarning')}</p>
-              </div>
-            )}
-          </section>
-        </CardContent>
-      </Card>
-
-      <Card className="overflow-hidden">
-        <CardHeader className="px-4 pb-2 pt-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <CardTitle id="backup-schedule-title" className="text-base">{t('backup.scheduleTitle')}</CardTitle>
-              <CardDescription className="max-w-4xl text-xs leading-5">{t('backup.scheduleDescription')}</CardDescription>
-            </div>
-            <Switch
-              checked={scheduledEnabled}
-              onCheckedChange={setScheduledEnabled}
-              disabled={!configReady || configQuery.data?.storage_shared === false}
-              aria-labelledby="backup-schedule-title"
-              className="shrink-0"
-            />
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 px-4 pb-4">
-          {configQuery.isLoading ? (
-            <div className="rounded-lg border border-dashed bg-muted/10 px-3 py-2 text-sm text-muted-foreground">
-              {t('common.loading')}
-            </div>
-          ) : configQuery.isError ? (
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              <span>{t('backup.configLoadError')}</span>
-              <Button variant="outline" size="sm" onClick={() => configQuery.refetch()}>
-                <RefreshCw className="h-3.5 w-3.5" />
-                {t('common.retry')}
-              </Button>
-            </div>
-          ) : null}
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[9rem_minmax(14rem,18rem)_7rem_9rem] xl:justify-start">
-            <div className="grid gap-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">{t('backup.scheduleLabel')}</Label>
-              <Select disabled={!configReady} value={schedule} onValueChange={(value) => setSchedule(value as 'daily' | 'weekly')}>
-                <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="daily">{t('backup.daily')}</SelectItem>
-                  <SelectItem value="weekly">{t('backup.weekly')}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">{t('backup.contentLabel')}</Label>
-              <Select disabled={!configReady} value={configContent} onValueChange={(value) => setConfigContent(value as BackupContent)}>
-                <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {CONTENT_OPTIONS.map((content) => (
-                    <SelectItem key={content} value={content}>{contentLabel(content, t)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">{t('backup.retentionCount')}</Label>
-              <Input disabled={!configReady} className="h-9 text-sm" value={retentionCount} onChange={(e) => setRetentionCount(e.target.value)} type="number" min={1} max={200} step={1} inputMode="numeric" />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs font-medium text-muted-foreground">{t('backup.retentionDays')}</Label>
-              <Input disabled={!configReady} className="h-9 text-sm" value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} type="number" min={1} max={3650} step={1} inputMode="numeric" placeholder={t('backup.optional')} />
-            </div>
-          </div>
-          <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
-              <span>{t('backup.destinationHint')}</span>
-              <span><span className="font-medium text-foreground/80">{t('backup.lastRun')}:</span> {formatDate(configQuery.data?.last_run_at ?? null, dateLocale)}</span>
-              <span><span className="font-medium text-foreground/80">{t('backup.nextRun')}:</span> {formatDate(configQuery.data?.next_run_at ?? null, dateLocale)}</span>
-            </div>
-            <Button
-              size="sm"
-              className="h-8 shrink-0"
-              onClick={() => saveConfigMutation.mutate()}
-              disabled={
-                saveConfigMutation.isPending ||
-                !configReady
-              }
-            >
-              <Save className="h-3.5 w-3.5" />
-              {t('common.save')}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="overflow-hidden">
         <CardHeader className="px-4 pb-2 pt-4">
@@ -586,19 +615,21 @@ export default function BackupPage() {
                   <Download className="h-3.5 w-3.5" />
                   {t('backup.download')}
                 </Button>
-                <Button
-                  size="sm"
-                  className="h-8"
-                  onClick={() => {
-                    setStoredRestore(item)
-                    setStoredContent(item.content)
-                    setStoredMode('new_workspace')
-                    setStoredConfirmation('')
-                  }}
-                >
-                  <ArchiveRestore className="h-3.5 w-3.5" />
-                  {t('backup.restore')}
-                </Button>
+                {canWrite && (
+                  <Button
+                    size="sm"
+                    className="h-8"
+                    onClick={() => {
+                      setStoredRestore(item)
+                      setStoredContent(item.content)
+                      setStoredMode('new_workspace')
+                      setStoredConfirmation('')
+                    }}
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    {t('backup.restore')}
+                  </Button>
+                )}
               </div>
             </div>
           ))}
@@ -649,7 +680,7 @@ export default function BackupPage() {
             <Button
               variant={storedMode === 'current_workspace' ? 'destructive' : 'default'}
               onClick={() => restoreStoredMutation.mutate()}
-              disabled={restoreStoredMutation.isPending || (storedMode === 'current_workspace' && storedConfirmation !== 'RESTORE')}
+              disabled={!canWrite || restoreStoredMutation.isPending || (storedMode === 'current_workspace' && storedConfirmation !== 'RESTORE')}
             >
               {restoreStoredMutation.isPending ? t('backup.restoring') : t('backup.restore')}
             </Button>

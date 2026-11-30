@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Activity,
@@ -50,6 +50,7 @@ import {
   isShortSpan,
   moneyWeightedReturn,
   newViewId,
+  percentAxisFractionDigits,
   periodReturn,
   readBenchmarkSelections,
   readLastSelection,
@@ -293,6 +294,9 @@ export function PortfolioPerformance({
         method,
       ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
+    // A toggle keeps the last figures on screen until the new ones arrive.
+    // The panel is keyed by workspace, so these are never another one's.
+    placeholderData: keepPreviousData,
     // A failed benchmark source is transient: retry it on the next visit
     // instead of serving the cached error for the usual five minutes.
     staleTime: (query) =>
@@ -391,12 +395,6 @@ export function PortfolioPerformance({
         maximumFractionDigits: 2,
         signDisplay: 'exceptZero',
       }),
-    [locale],
-  )
-  // Axis ticks keep only the decimals they need, so a chart that moves less
-  // than 1% still gets distinct labels (0.25%, 0.5%…).
-  const axisFormatter = useMemo(
-    () => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }),
     [locale],
   )
   const formatExcess = (value: number | null | undefined) =>
@@ -581,7 +579,19 @@ export function PortfolioPerformance({
       }),
     [data?.points, selected],
   )
-
+  // Axis ticks keep only the decimals they need, as many as the chart's span
+  // asks for, so a chart that moves 0.004% still gets distinct labels (#689).
+  const axisFormatter = useMemo(() => {
+    const plotted = chartData.flatMap((row) =>
+      Object.entries(row)
+        .filter(([key]) => key === 'portfolio' || key.startsWith('benchmark_'))
+        .map(([, value]) => (typeof value === 'number' ? value : null)),
+    )
+    return new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: percentAxisFractionDigits(plotted),
+    })
+  }, [locale, chartData])
   // Drag across the chart to measure the return between two dates. The
   // selection belongs to the data it was made on, so a refetch drops it.
   const [range, setRange] = useState<{
@@ -1134,7 +1144,7 @@ export function PortfolioPerformance({
             </div>
             <Skeleton className="h-72 rounded-xl sm:h-80" />
           </div>
-        ) : performance.isError ? (
+        ) : performance.isError && !hasData ? (
           <PerformanceEmptyState
             message={apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}
             error
@@ -1147,6 +1157,22 @@ export function PortfolioPerformance({
           <PerformanceEmptyState message={t('assets.performanceNoData')} />
         ) : (
           <>
+            {performance.isError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-rose-600 dark:text-rose-400"
+              >
+                <span>{apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={performance.isFetching}
+                  onClick={() => performance.refetch()}
+                >
+                  {t('common.retry')}
+                </Button>
+              </div>
+            )}
             <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground">

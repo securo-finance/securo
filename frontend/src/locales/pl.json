@@ -1469,6 +1469,21 @@
     "connectorNotConfigured": "Ten łącznik wymaga konfiguracji. Skonfiguruj wymagane dane uwierzytelniające, aby go włączyć.",
     "connectorAskAdmin": "Ten łącznik nie jest skonfigurowany. Poproś administratora o jego ustawienie.",
     "noConnectorsAvailable": "Brak dostępnych łączników bankowych",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Banki brazylijskie",
+        "description": "Połącz konta w bankach w Brazylii i miej aktualne salda i transakcje."
+      },
+      "enable_banking": {
+        "name": "Banki europejskie",
+        "description": "Banki w Europie."
+      },
+      "simplefin": {
+        "name": "Banki w USA i Kanadzie",
+        "description": "Banki w Stanach Zjednoczonych i Kanadzie."
+      },
+      "unavailable": "Obecnie niedostępne. Spróbuj później."
+    },
     "selectCountry": "Wybierz kraj",
     "selectCountryDesc": "Wybierz kraj, w którym znajduje się Twój bank",
     "selectBank": "Wybierz bank",
@@ -1912,6 +1927,11 @@
     "invalidDescriptionValue": "Opis jest wymagany i może mieć maksymalnie 500 znaków.",
     "setPayee": "Ustaw odbiorcę",
     "selectPayee": "Wybierz odbiorcę...",
+    "assignedPayeesHiddenHint": "Odbiorcy używani już w innych regułach są ukryci.",
+    "allPayeesAssignedHint": "Wszyscy odbiorcy są już używani w innych regułach.",
+    "showingAllPayeesHint": "Wyświetlani są również odbiorcy używani już w innych regułach.",
+    "showAllPayees": "Pokaż wszystkich",
+    "hideAssignedPayees": "Ukryj przypisanych",
     "appendNotes": "Dołącz tagi/notatki",
     "ignoreAction": "Ignoruj transakcję",
     "ignoreActionHint": "(wartość niewymagana)",
@@ -2564,8 +2584,8 @@
     "performanceMoneyWeightedHint": "Ważona kapitałem stopa zwrotu brutto (IRR): jedna stopa, przy której to, co posiadałeś, plus wpłaty i minus wypłaty, rośnie do obecnej wartości inwestycji, składana przez czas, w którym pieniądze były zainwestowane. W przeciwieństwie do stopy ważonej czasem liczy się moment: wpłata przed wzrostem ją podnosi, a przed spadkiem obniża. Każdy benchmark jest mierzony tak samo, jakby te same kwoty trafiły do niego lub zostały z niego wypłacone w te same dni.",
     "performanceDashboardHint": "Wartości z przeszłości mogą się tu różnić od pulpitu. Po zaimportowaniu transakcji strona Aktywa odtwarza na ich podstawie historię połączonej inwestycji, a ta karta mierzy wartości brutto, przed podatkiem dochodowym. Pulpit zachowuje salda zgłoszone przez bank w każdym dniu.",
     "performanceBenchmarkCurrencyHint": "Indeksy notowane w innej walucie są przeliczane na walutę Twojego portfela po kursie z każdego dnia, więc ich stopa zwrotu obejmuje zmianę kursu waluty, tak jak w przypadku Twoich zagranicznych inwestycji.",
-    "performanceTradeImportHint": "Zaimportuj historię zakupów i umorzeń połączonych inwestycji, aby stopa zwrotu dokładnie odzwierciedlała każdą transakcję. Import zacznie się przy następnej synchronizacji i doda zapytania do Twoich połączeń bankowych.",
-    "performanceTradeImportAction": "Importuj transakcje",
+    "performanceTradeImportHint": "Uzupełnia historię transakcji każdej połączonej inwestycji (zakupy i umorzenia, z kosztem nabycia, ceną średnią i zrealizowanymi zyskami) z Twojego banku. Stopa zwrotu korzysta z tych transakcji tam, gdzie zgadzają się z liczbą jednostek podaną przez bank. Import zacznie się przy następnej synchronizacji i doda zapytania do Twoich połączeń bankowych.",
+    "performanceTradeImportAction": "Importuj historię transakcji",
     "performanceTradeImportEnabled": "Transakcje zostaną zaimportowane przy następnej synchronizacji.",
     "performanceTradeImportError": "Nie udało się włączyć importu transakcji.",
     "performanceTradeImportIssues": "Nie udało się zaimportować transakcji tych inwestycji, dlatego ich stopa zwrotu jest szacowana na podstawie wartości podawanych przez bank:",
@@ -3142,6 +3162,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Ten obszar roboczy jest dla Ciebie tylko do odczytu: możesz pobierać kopie zapasowe, ale nie możesz ich tworzyć, planować ani przywracać.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Co godzinę procesy robocze sprawdzają włączone harmonogramy. Aby zaplanowane pliki ZIP były trwale przechowywane, wdrożenie musi mieć włączoną trwałą przestrzeń na kopie zapasowe.",
@@ -3185,6 +3206,8 @@
       "senderMissing": "Nie ustawiono",
       "templatesTitle": "Wiadomość odzyskiwania",
       "templatesDescription": "To, co czyta osoba. Zmienne: {app_name}, {link} i {minutes}; {link} musi stać sam w osobnym wierszu, a nic innego nie może być linkiem.",
+      "firstAccessTitle": "E-mail pierwszego dostępu",
+      "firstAccessDescription": "Wysyłany, gdy ktoś otwiera konto dla innej osoby, aby wybrała pierwsze hasło. Zmienne: {app_name}, {link} i {lifetime}; {link} musi stać sam w osobnym wierszu, a nic innego nie może być linkiem.",
       "subject": "Temat",
       "body": "Treść",
       "linkRequired": "Treść musi zawierać {link}.",
@@ -3291,7 +3314,10 @@
     "skip": "Pomiń",
     "next": "Dalej",
     "back": "Wstecz",
-    "finish": "Zaczynamy"
+    "finish": "Zaczynamy",
+    "firstAccessTitle": "Zanim zaczniesz",
+    "firstAccessDesc": "Wybierz język i motyw Securo. Oba możesz później zmienić w menu konta.",
+    "firstAccessContinue": "Dalej"
   },
   "agents": {
     "templates": {
@@ -4616,6 +4642,10 @@
       "quota_excess": {
         "label": "Limity konta",
         "hint": "Twoje konto przekracza jeden z limitów."
+      },
+      "account_closing": {
+        "label": "Zamknięcie konta",
+        "hint": "Ustalono lub zmieniono dzień zamknięcia Twojego konta."
       }
     },
     "group": {
@@ -4696,6 +4726,12 @@
     "none": "{{label}}: limit tego konta w tej instancji wynosi 0, więc nie można nic dodać.",
     "ownerNone": "{{label}}: właściciel tej przestrzeni roboczej ma w tej instancji limit 0, więc nie można nic dodać.",
     "reachedGeneric": "To konto osiągnęło jeden ze swoich limitów użycia."
+  },
+  "accountClosing": {
+    "title": "Twoje konto zostanie zamknięte {{date}}",
+    "detail": "Do tego czasu możesz wszystko przeglądać i eksportować, ale nic nie można zmienić.",
+    "notice": "Twoje konto zostanie zamknięte {{date}}. Do tego czasu możesz wszystko przeglądać i eksportować, ale nic nie można zmienić.",
+    "error": "To konto jest zamykane, więc można je przeglądać i eksportować, ale nie zmieniać."
   },
   "workspaceStatus": {
     "notice": "Ta przestrzeń robocza jest zawieszona. Możesz wszystko czytać i eksportować, ale niczego nie można zmienić.",

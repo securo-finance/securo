@@ -1500,6 +1500,21 @@
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguraci. Pro jeho zapnutí nastavte požadované přihlašovací údaje.",
     "connectorAskAdmin": "Tento konektor není nastaven. Požádejte správce o jeho konfiguraci.",
     "noConnectorsAvailable": "Nejsou dostupné žádné bankovní konektory",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazilské banky",
+        "description": "Propojte své účty u bank v Brazílii a mějte zůstatky a transakce stále aktuální."
+      },
+      "enable_banking": {
+        "name": "Evropské banky",
+        "description": "Banky v Evropě."
+      },
+      "simplefin": {
+        "name": "Banky v USA a Kanadě",
+        "description": "Banky ve Spojených státech a Kanadě."
+      },
+      "unavailable": "Momentálně nedostupné. Zkuste to později."
+    },
     "selectCountry": "Vybrat zemi",
     "selectCountryDesc": "Vybrat zemi, ve které je vaše banka",
     "selectBank": "Vybrat banku",
@@ -1949,6 +1964,11 @@
     "invalidDescriptionValue": "Popis je povinný a může mít nejvýše 500 znaků.",
     "setPayee": "Nastavit příjemce",
     "selectPayee": "Vybrat příjemce...",
+    "assignedPayeesHiddenHint": "Příjemci již použití v jiných pravidlech jsou skryti.",
+    "allPayeesAssignedHint": "Všichni příjemci jsou již použiti v jiných pravidlech.",
+    "showingAllPayeesHint": "Zobrazují se i příjemci již použití v jiných pravidlech.",
+    "showAllPayees": "Zobrazit vše",
+    "hideAssignedPayees": "Skrýt přiřazené",
     "appendNotes": "Připojit tagy/poznámky",
     "ignoreAction": "Ignorovat transakci",
     "ignoreActionHint": "(nevyžaduje hodnotu)",
@@ -2609,8 +2629,8 @@
     "performanceMoneyWeightedHint": "Peněžně vážený hrubý výnos (IRR): jediná sazba, při které to, co jste drželi, plus vklady a minus výběry, naroste na současnou hodnotu investic, složená za dobu, po kterou byly peníze investovány. Na rozdíl od časově váženého výnosu záleží na načasování: vklad před růstem ho zvyšuje, před poklesem ho snižuje. Každý srovnávací index se měří stejně, jako by do něj stejné částky vstoupily nebo z něj odešly ve stejné dny.",
     "performanceDashboardHint": "Minulé hodnoty se zde mohou lišit od přehledu. Po importu obchodů z nich stránka Aktiva znovu sestaví historii propojené investice a tato karta měří hrubé hodnoty před daní z příjmu. Přehled ponechává zůstatky, které banka nahlásila k jednotlivým dnům.",
     "performanceBenchmarkCurrencyHint": "Indexy kótované v jiné měně se převádějí na měnu vašeho portfolia kurzem daného dne, takže jejich výnos zahrnuje pohyb měny, stejně jako u vašich vlastních zahraničních investic.",
-    "performanceTradeImportHint": "Importujte historii nákupů a odkupů svých propojených investic, aby výnos přesně sledoval každý obchod. Import začne při příští synchronizaci a přidá požadavky k vašim bankovním připojením.",
-    "performanceTradeImportAction": "Importovat obchody",
+    "performanceTradeImportHint": "Doplní historii obchodů každé propojené investice (nákupy a odkupy, s pořizovací cenou, průměrnou cenou a realizovanými zisky) z vaší banky. Výnos tyto obchody použije tam, kde odpovídají počtu kusů, který banka hlásí. Import začne při příští synchronizaci a přidá požadavky k vašim bankovním připojením.",
+    "performanceTradeImportAction": "Importovat historii obchodů",
     "performanceTradeImportEnabled": "Obchody budou importovány při příští synchronizaci.",
     "performanceTradeImportError": "Import obchodů se nepodařilo zapnout.",
     "performanceTradeImportIssues": "Transakce těchto investic se nepodařilo importovat, proto se jejich výnos odhaduje z hodnot, které hlásí banka:",
@@ -3190,6 +3210,7 @@
     "retentionCount": "Počet uchovávaných záloh",
     "nextRun": "Příští spuštění",
     "secretNotice": "Zálohy záměrně neobsahují údaje pro ověření uživatelů, přístupové klíče, přihlašovací údaje poskytovatelů ani bankovní tokeny.",
+    "readOnlyNotice": "Tento pracovní prostor je pro vás jen pro čtení: zálohy můžete stáhnout, ale ne vytvářet, plánovat ani obnovovat.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu se nepodařilo obnovit",
     "scheduleDescription": "Procesy na pozadí každou hodinu kontrolují povolené plány. Aby byly naplánované soubory ZIP trvale uložené, musí být v nasazení povoleno trvalé úložiště záloh.",
@@ -3233,6 +3254,8 @@
       "senderMissing": "Nenastaveno",
       "templatesTitle": "Zpráva pro obnovení",
       "templatesDescription": "To, co člověk čte. Proměnné: {app_name}, {link} a {minutes}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
+      "firstAccessTitle": "E-mail pro první přístup",
+      "firstAccessDescription": "Odesílá se, když se pro někoho otevře účet, aby si zvolil první heslo. Proměnné: {app_name}, {link} a {lifetime}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
       "subject": "Předmět",
       "body": "Tělo",
       "linkRequired": "Tělo musí obsahovat {link}.",
@@ -3339,7 +3362,10 @@
     "skip": "Přeskočit prohlídku",
     "next": "Další",
     "back": "Zpět",
-    "finish": "Začít"
+    "finish": "Začít",
+    "firstAccessTitle": "Než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motiv Securo. Obojí můžete později změnit v nabídce účtu.",
+    "firstAccessContinue": "Pokračovat"
   },
   "agents": {
     "templates": {
@@ -4666,6 +4692,10 @@
       "quota_excess": {
         "label": "Limity účtu",
         "hint": "Váš účet překračuje jeden ze svých limitů."
+      },
+      "account_closing": {
+        "label": "Uzavření účtu",
+        "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
       }
     },
     "group": {
@@ -4746,6 +4776,12 @@
     "none": "{{label}}: limit tohoto účtu na této instanci je 0, takže nelze nic přidat.",
     "ownerNone": "{{label}}: vlastník tohoto pracovního prostoru má na této instanci limit 0, takže nelze nic přidat.",
     "reachedGeneric": "Tento účet dosáhl jednoho ze svých limitů využití."
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavřen {{date}}",
+    "detail": "Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "notice": "Váš účet bude uzavřen {{date}}. Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "error": "Tento účet se uzavírá, takže jej lze číst a exportovat, ale ne měnit."
   },
   "workspaceStatus": {
     "notice": "Tento pracovní prostor je pozastaven. Vše můžete číst a exportovat, ale nic nelze měnit.",

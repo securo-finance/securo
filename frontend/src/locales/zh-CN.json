@@ -1414,6 +1414,21 @@
     "connectorNotConfigured": "此连接器尚未配置，请先设置所需凭据以启用。",
     "connectorAskAdmin": "此连接器尚未设置，请联系管理员进行配置。",
     "noConnectorsAvailable": "暂无可用的银行连接器",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "巴西银行",
+        "description": "连接您在巴西银行的账户，让余额和交易保持最新。"
+      },
+      "enable_banking": {
+        "name": "欧洲银行",
+        "description": "欧洲的银行。"
+      },
+      "simplefin": {
+        "name": "美国和加拿大银行",
+        "description": "美国和加拿大的银行。"
+      },
+      "unavailable": "暂时不可用，请稍后再试。"
+    },
     "selectCountry": "选择国家或地区",
     "selectCountryDesc": "选择您的银行所在的国家或地区",
     "selectBank": "选择银行",
@@ -1829,6 +1844,11 @@
     "invalidDescriptionValue": "描述不能为空，且不能超过 500 个字符。",
     "setPayee": "设置交易对象",
     "selectPayee": "选择交易对象...",
+    "assignedPayeesHiddenHint": "已在其他规则中使用的交易对象已隐藏。",
+    "allPayeesAssignedHint": "所有交易对象均已在其他规则中使用。",
+    "showingAllPayeesHint": "正在显示已在其他规则中使用的交易对象。",
+    "showAllPayees": "显示全部",
+    "hideAssignedPayees": "隐藏已分配",
     "appendNotes": "追加标签/备注",
     "ignoreAction": "忽略交易",
     "ignoreActionHint": "（无需填写值）",
@@ -2457,8 +2477,8 @@
     "performanceMoneyWeightedHint": "资金加权税前收益率（IRR）：使期初持有的价值，加上转入资金、减去转出资金，增长为当前持仓价值的单一收益率，按资金实际投资的时间复利计算。与时间加权收益率不同，时机会影响结果：在上涨前投入资金会提高收益率，在下跌前投入则会降低收益率。每个基准都按同样方式衡量，就像相同金额在相同日期转入或转出该基准一样。",
     "performanceDashboardHint": "此处的历史数值可能与仪表盘有所不同。导入交易记录后，资产页面会根据交易重建已连接持仓的历史走势，且本标签页衡量的是扣除所得税前的毛值；而仪表盘保留的是银行在各日期上报的余额。",
     "performanceBenchmarkCurrencyHint": "以其他币种计价的指数会按每日汇率换算为您的投资组合币种，因此其收益包含汇率波动，与您自己的外币持仓一致。",
-    "performanceTradeImportHint": "导入已连接投资的申购与赎回历史，使收益精准对应每笔交易。将在下次同步时生效，并会增加对银行连接的请求次数。",
-    "performanceTradeImportAction": "导入交易",
+    "performanceTradeImportHint": "从你的银行补全每项已连接投资的交易历史（申购与赎回，含成本、均价和已实现收益）。收益会在这些交易与银行报告的持有份额相符时使用它们。将在下次同步时生效，并会增加对银行连接的请求次数。",
+    "performanceTradeImportAction": "导入交易历史",
     "performanceTradeImportEnabled": "将在下次同步时导入交易记录。",
     "performanceTradeImportError": "无法开启交易导入。",
     "performanceTradeImportIssues": "以下持仓的交易未能导入，其收益将根据银行上报的估值估算：",
@@ -3008,6 +3028,7 @@
     "retentionCount": "保留最近份数",
     "nextRun": "下次运行",
     "secretNotice": "为保障安全，备份不会包含用户认证数据、通行密钥、服务商凭据及银行令牌。",
+    "readOnlyNotice": "此工作区对你为只读：你可以下载备份，但不能创建、计划或恢复备份。",
     "scheduleLabel": "定时计划",
     "restoreError": "无法恢复备份",
     "scheduleDescription": "后台任务会每小时检查已启用的定时计划。必须为部署启用持久化备份存储，定时生成的 ZIP 备份才能持久保存。",
@@ -3051,6 +3072,8 @@
       "senderMissing": "未设置",
       "templatesTitle": "密码重置邮件模板",
       "templatesDescription": "收件人看到的邮件内容。可用占位符：{app_name}、{link} 和 {minutes}；{link} 必须独占一行，且正文中不得包含其他链接。",
+      "firstAccessTitle": "首次访问邮件",
+      "firstAccessDescription": "为某人开设账户时发送，让对方设置第一个密码。可用占位符：{app_name}、{link} 和 {lifetime}；{link} 必须独占一行，且正文中不得包含其他链接。",
       "subject": "主题",
       "body": "正文",
       "linkRequired": "正文必须包含 {link}。",
@@ -3157,7 +3180,10 @@
     "skip": "跳过引导",
     "next": "下一步",
     "back": "上一步",
-    "finish": "开始使用"
+    "finish": "开始使用",
+    "firstAccessTitle": "开始之前",
+    "firstAccessDesc": "选择 Securo 的语言和主题。之后可以在账户菜单中更改。",
+    "firstAccessContinue": "继续"
   },
   "agents": {
     "templates": {
@@ -4454,6 +4480,10 @@
       "quota_excess": {
         "label": "账号限额",
         "hint": "你的账号已超出某项限额。"
+      },
+      "account_closing": {
+        "label": "账户关闭",
+        "hint": "您的账户关闭日期已设定或更改。"
       }
     },
     "group": {
@@ -4534,6 +4564,12 @@
     "none": "{{label}}：此账号在本实例上的限额为 0，因此无法添加。",
     "ownerNone": "{{label}}：此工作区的所有者在本实例上的限额为 0，因此无法添加。",
     "reachedGeneric": "此账号已达到其某项使用限额。"
+  },
+  "accountClosing": {
+    "title": "您的账户将于 {{date}} 关闭",
+    "detail": "在此之前，您可以查看和导出所有内容，但无法进行任何更改。",
+    "notice": "您的账户将于 {{date}} 关闭。在此之前，您可以查看和导出所有内容，但无法进行任何更改。",
+    "error": "此账户正在关闭，可以查看和导出，但无法更改。"
   },
   "workspaceStatus": {
     "notice": "此工作区已被暂停。你可以查看和导出其中的所有内容，但无法进行任何更改。",

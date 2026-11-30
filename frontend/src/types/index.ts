@@ -14,6 +14,11 @@ export interface User {
    * `email` until then.
    */
   pending_email?: string | null
+  /**
+   * The day the operator of a managed instance closes this account on
+   * (ADR 0059, ISO date). Until then it reads and exports and writes nothing.
+   */
+  closing_on?: string | null
 }
 
 export interface AdminUser {
@@ -179,6 +184,8 @@ export interface UserPreferences {
   currency_display?: string
   display_name?: string
   onboarding_completed?: boolean
+  /** The first access confirmed the language and theme. */
+  first_access_confirmed?: boolean
   /** Saved portfolio-performance selections, keyed by workspace id. */
   performance_views?: Record<string, SavedPerformanceView[]>
 }
@@ -1020,7 +1027,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'
@@ -2873,6 +2880,7 @@ export type AppNotificationKind =
   | 'group_settlement'
   | 'backup_failed'
   | 'quota_excess'
+  | 'account_closing'
 
 export type QuotaCounter =
   | 'max_personal_workspaces'
@@ -2953,6 +2961,7 @@ export type AppNotification = {
       kind: 'quota_excess'
       data: { effective_at: string; in_effect: boolean; sync_paused: boolean; counters: QuotaCounterExcess[] }
     }
+  | { kind: 'account_closing'; data: { closing_on: string } }
 )
 
 export interface AppNotificationList {

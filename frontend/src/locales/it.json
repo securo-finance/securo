@@ -1420,6 +1420,21 @@
     "connectorNotConfigured": "Questo connettore richiede configurazione. Imposta le credenziali necessarie per abilitarlo.",
     "connectorAskAdmin": "Questo connettore non è configurato. Chiedi a un amministratore di configurarlo.",
     "noConnectorsAvailable": "Nessun connettore bancario disponibile",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Banche brasiliane",
+        "description": "Collega i tuoi conti presso banche in Brasile e mantieni saldi e transazioni aggiornati."
+      },
+      "enable_banking": {
+        "name": "Banche europee",
+        "description": "Banche in Europa."
+      },
+      "simplefin": {
+        "name": "Banche di Stati Uniti e Canada",
+        "description": "Banche negli Stati Uniti e in Canada."
+      },
+      "unavailable": "Al momento non disponibile. Riprova più tardi."
+    },
     "selectCountry": "Seleziona paese",
     "selectCountryDesc": "Scegli il paese in cui si trova la tua banca",
     "selectBank": "Seleziona banca",
@@ -1835,6 +1850,11 @@
     "invalidDescriptionValue": "La descrizione è obbligatoria e deve contenere al massimo 500 caratteri.",
     "setPayee": "Imposta beneficiario",
     "selectPayee": "Seleziona beneficiario...",
+    "assignedPayeesHiddenHint": "I beneficiari già usati in altre regole sono nascosti.",
+    "allPayeesAssignedHint": "Tutti i beneficiari sono già usati in altre regole.",
+    "showingAllPayeesHint": "Visualizzazione dei beneficiari già usati in altre regole.",
+    "showAllPayees": "Mostra tutti",
+    "hideAssignedPayees": "Nascondi assegnati",
     "appendNotes": "Aggiungi tag/note",
     "ignoreAction": "Ignora transazione",
     "ignoreActionHint": "(nessun valore richiesto)",
@@ -2466,8 +2486,8 @@
     "performanceMoneyWeightedHint": "Rendimento lordo ponderato per il capitale (TIR): l'unico tasso al quale ciò che possedevi, più i versamenti e meno i prelievi, raggiunge il valore attuale degli investimenti, composto per il tempo in cui il denaro è rimasto investito. A differenza di quello ponderato nel tempo, il momento conta: versare prima di un rialzo lo aumenta, prima di un ribasso lo riduce. Ogni indice è misurato allo stesso modo, come se gli stessi importi vi fossero entrati o usciti negli stessi giorni.",
     "performanceDashboardHint": "I valori passati qui possono differire dalla dashboard. Una volta importate le operazioni, la pagina Beni ricostruisce da esse lo storico di un investimento collegato, e questa scheda misura valori lordi, prima delle imposte sul reddito. La dashboard mantiene i saldi comunicati dalla banca in ogni data.",
     "performanceBenchmarkCurrencyHint": "Gli indici quotati in un'altra valuta vengono convertiti nella valuta del tuo portafoglio al tasso di cambio di ogni giorno, quindi il loro rendimento include il movimento della valuta, come per i tuoi investimenti all'estero.",
-    "performanceTradeImportHint": "Importa lo storico di acquisti e rimborsi dei tuoi investimenti collegati, così il rendimento segue esattamente ogni operazione. Parte dalla prossima sincronizzazione e aggiunge richieste alle tue connessioni bancarie.",
-    "performanceTradeImportAction": "Importa operazioni",
+    "performanceTradeImportHint": "Compila lo storico delle operazioni di ogni investimento collegato (acquisti e rimborsi, con costo di carico, prezzo medio e plusvalenze realizzate) dalla tua banca. Il rendimento usa queste operazioni dove tornano con il numero di quote indicato dalla banca. Parte dalla prossima sincronizzazione e aggiunge richieste alle tue connessioni bancarie.",
+    "performanceTradeImportAction": "Importa lo storico delle operazioni",
     "performanceTradeImportEnabled": "Le operazioni verranno importate alla prossima sincronizzazione.",
     "performanceTradeImportError": "Impossibile attivare l'importazione delle operazioni.",
     "performanceTradeImportIssues": "Non è stato possibile importare le operazioni di questi investimenti, quindi il loro rendimento è stimato dai valori comunicati dalla banca:",
@@ -3023,6 +3043,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Questo spazio di lavoro è in sola lettura per te: puoi scaricare i backup, ma non crearli, pianificarli o ripristinarli.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "I processi controllano ogni ora le pianificazioni abilitate. La distribuzione deve abilitare l'archiviazione persistente dei backup affinché i ZIP pianificati vengano conservati in modo permanente.",
@@ -3066,6 +3087,8 @@
       "senderMissing": "Non impostato",
       "templatesTitle": "Messaggio di recupero",
       "templatesDescription": "Quello che legge la persona. Variabili: {app_name}, {link} e {minutes}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
+      "firstAccessTitle": "Email di primo accesso",
+      "firstAccessDescription": "Inviata quando si apre un account per qualcuno, perché scelga la sua prima password. Variabili: {app_name}, {link} e {lifetime}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
       "subject": "Oggetto",
       "body": "Corpo",
       "linkRequired": "Il corpo deve contenere {link}.",
@@ -3172,7 +3195,10 @@
     "skip": "Salta il tour",
     "next": "Avanti",
     "back": "Indietro",
-    "finish": "Inizia"
+    "finish": "Inizia",
+    "firstAccessTitle": "Prima di iniziare",
+    "firstAccessDesc": "Scegli la lingua e il tema di Securo. Puoi cambiarli entrambi in seguito dal menu dell'account.",
+    "firstAccessContinue": "Continua"
   },
   "agents": {
     "templates": {
@@ -4469,6 +4495,10 @@
       "quota_excess": {
         "label": "Limiti dell'account",
         "hint": "Il tuo account supera uno dei suoi limiti."
+      },
+      "account_closing": {
+        "label": "Chiusura dell'account",
+        "hint": "Il giorno di chiusura del tuo account è stato fissato o cambiato."
       }
     },
     "group": {
@@ -4549,6 +4579,12 @@
     "none": "{{label}}: il limite di questo account su questa istanza è 0, quindi non se ne possono aggiungere.",
     "ownerNone": "{{label}}: il proprietario di questo spazio di lavoro ha un limite di 0 su questa istanza, quindi non se ne possono aggiungere.",
     "reachedGeneric": "Questo account ha raggiunto uno dei suoi limiti di utilizzo."
+  },
+  "accountClosing": {
+    "title": "Il tuo account verrà chiuso il {{date}}",
+    "detail": "Fino ad allora puoi leggere ed esportare tutto, ma non puoi modificare nulla.",
+    "notice": "Il tuo account verrà chiuso il {{date}}. Fino ad allora puoi leggere ed esportare tutto, ma non puoi modificare nulla.",
+    "error": "Questo account è in chiusura: può essere letto ed esportato, ma non modificato."
   },
   "workspaceStatus": {
     "notice": "Questo spazio di lavoro è sospeso. Puoi leggere ed esportare tutto, ma non modificare nulla.",

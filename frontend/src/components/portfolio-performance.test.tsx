@@ -193,21 +193,24 @@ describe('PortfolioPerformance', () => {
     })
     const { user, unmount } = renderPerformance({ canManage: true })
 
-    await user.click(await screen.findByRole('button', { name: 'Import trades' }))
+    expect(
+      await screen.findByText(/fills each connected holding's trade history/i),
+    ).toHaveTextContent(/returns use these trades where they add up/i)
+    await user.click(screen.getByRole('button', { name: 'Import trade history' }))
 
     // The request names the workspace it was clicked in.
     expect(assets.enableTradeImport).toHaveBeenCalledTimes(1)
     expect(assets.enableTradeImport).toHaveBeenCalledWith(workspaceId)
     expect(assets.tradeImport).toHaveBeenCalledWith(workspaceId)
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Import trades' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
     })
     unmount()
 
     renderPerformance()
     await screen.findByText('+12.50%')
     expect(assets.tradeImport).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Import trades' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
   })
 
   it('lists holdings whose trades could not be imported and retries their connections', async () => {
@@ -595,6 +598,44 @@ describe('PortfolioPerformance', () => {
     expect(await screen.findByText('+12.50%')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '1Y' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('keeps the last figure and chart when a background refresh fails', async () => {
+    const { container, queryClient } = renderPerformance()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    vi.mocked(assets.performance).mockRejectedValue({ response: { status: 500 } })
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['asset-performance'] }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load performance')
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(container.querySelector('.recharts-wrapper')).not.toBeNull()
+  })
+
+  it('offers a retry when a refresh fails over a result with no figures', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({ ...performanceData, points: [], portfolio_return: null })
+    const { queryClient } = renderPerformance()
+    expect(await screen.findByText(/not enough portfolio history/i)).toBeInTheDocument()
+    vi.mocked(assets.performance).mockRejectedValue({ response: { status: 500 } })
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['asset-performance'] }))
+
+    expect(await screen.findByText('Could not load performance data.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('keeps the last figure, not a skeleton, while a new period loads', async () => {
+    const { user } = renderPerformance()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    let resolve!: (value: typeof performanceData) => void
+    vi.mocked(assets.performance).mockReturnValue(new Promise((done) => (resolve = done)))
+
+    await user.click(screen.getByRole('button', { name: '3M' }))
+
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading...' })).not.toBeInTheDocument()
+    await act(async () => resolve({ ...performanceData, portfolio_return: 3 }))
+    expect(await screen.findByText('+3.00%')).toBeInTheDocument()
   })
 
   it.each([
