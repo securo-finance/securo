@@ -62,6 +62,7 @@ import {
   Gauge,
   Palette,
   AlertCircle,
+  KeySquare,
 } from 'lucide-react'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -73,6 +74,7 @@ import { UsageLimitsDialog } from '@/components/usage-limits-dialog'
 import { useMyQuotas } from '@/hooks/use-quota'
 import { TwoFactorSetup } from '@/components/two-factor-setup'
 import { PasskeyManagementDialog } from '@/components/passkey-management-dialog'
+import { AccessTokensDialog } from '@/components/access-tokens-dialog'
 import { CommandPalette } from '@/components/command-palette'
 import { useCommandPaletteHotkey } from '@/hooks/use-command-palette-hotkey'
 import { GlobalChatPanel } from '@/components/global-chat-panel'
@@ -126,6 +128,7 @@ export function AppLayout() {
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [twoFactorOpen, setTwoFactorOpen] = useState(false)
   const [passkeysOpen, setPasskeysOpen] = useState(false)
+  const [accessTokensOpen, setAccessTokensOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
   const [accessLogOpen, setAccessLogOpen] = useState(false)
   const [usageLimitsOpen, setUsageLimitsOpen] = useState(false)
@@ -319,6 +322,7 @@ export function AppLayout() {
             onChangePassword={() => setChangePasswordOpen(true)}
             onTwoFactor={() => setTwoFactorOpen(true)}
             onPasskeys={() => setPasskeysOpen(true)}
+            onAccessTokens={() => setAccessTokensOpen(true)}
             localAuthEnabled={localAuthEnabled}
             agentsEnabled={agentsEnabled}
             onBackup={() => setBackupOpen(true)}
@@ -635,6 +639,7 @@ export function AppLayout() {
               onChangePassword={() => setChangePasswordOpen(true)}
               onTwoFactor={() => setTwoFactorOpen(true)}
               onPasskeys={() => setPasskeysOpen(true)}
+              onAccessTokens={() => setAccessTokensOpen(true)}
               localAuthEnabled={localAuthEnabled}
               onBackup={() => setBackupOpen(true)}
               onAccessLog={() => setAccessLogOpen(true)}
@@ -713,6 +718,10 @@ export function AppLayout() {
         onClose={() => setPasskeysOpen(false)}
         localAuthEnabled={localAuthEnabled}
       />
+      <AccessTokensDialog
+        open={accessTokensOpen}
+        onClose={() => setAccessTokensOpen(false)}
+      />
       <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} />
       <AccessLogDialog open={accessLogOpen} onClose={() => setAccessLogOpen(false)} />
       <UsageLimitsDialog open={usageLimitsOpen} onClose={() => setUsageLimitsOpen(false)} />
@@ -752,6 +761,7 @@ function UserMenu({
   onChangePassword,
   onTwoFactor,
   onPasskeys,
+  onAccessTokens,
   localAuthEnabled,
   onBackup,
   onAccessLog,
@@ -765,6 +775,7 @@ function UserMenu({
   onChangePassword: () => void
   onTwoFactor: () => void
   onPasskeys: () => void
+  onAccessTokens: () => void
   localAuthEnabled: boolean
   onBackup: () => void
   onAccessLog: () => void
@@ -838,6 +849,13 @@ function UserMenu({
         >
           <Fingerprint size={14} />
           {t('auth.passkeysTitle')}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={onAccessTokens}
+          className="flex items-center gap-2"
+        >
+          <KeySquare size={14} />
+          {t('accessTokens.title')}
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={onBackup}

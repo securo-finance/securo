@@ -53,6 +53,7 @@ import {
   Fingerprint,
   Palette,
   Puzzle,
+  KeySquare,
 } from 'lucide-react'
 import { CategoryIcon } from '@/components/category-icon'
 import { useLibrary } from '@/contexts/library-context'
@@ -90,6 +91,8 @@ interface AccountMenuProps {
   onTwoFactor: () => void
   /** Open the passkey management dialog. */
   onPasskeys: () => void
+  /** Open the access token dialog. */
+  onAccessTokens: () => void
   /** Trigger a backup download. */
   onBackup: () => void
   /** Open the access log of the account and of the workspaces it owns. */
@@ -119,6 +122,7 @@ export function WorkspaceSwitcher({
   onChangePassword,
   onTwoFactor,
   onPasskeys,
+  onAccessTokens,
   onBackup,
   onAccessLog,
   onUsageLimits,
@@ -293,6 +297,13 @@ export function WorkspaceSwitcher({
           >
             <Fingerprint size={14} />
             {t('auth.passkeysTitle')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={onAccessTokens}
+            className="flex items-center gap-2"
+          >
+            <KeySquare size={14} />
+            {t('accessTokens.title')}
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={onBackup}
