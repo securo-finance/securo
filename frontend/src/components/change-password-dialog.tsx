@@ -21,7 +21,7 @@ interface ChangePasswordDialogProps {
 
 export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProps) {
   const { t } = useTranslation()
-  const { user } = useAuth()
+  const { user, loginWithToken } = useAuth()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -46,7 +46,9 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
     try {
       // Verify current password by attempting login
       await auth.login(user!.email, currentPassword)
-      await auth.changePassword(newPassword)
+      const { sessionToken } = await auth.changePassword(newPassword)
+      // The old session ended with the old password; keep this browser signed in.
+      if (sessionToken) loginWithToken(sessionToken)
       toast.success(t('auth.passwordChanged'))
       handleClose()
     } catch {

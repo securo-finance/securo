@@ -323,9 +323,14 @@ export const auth = {
     const { data } = await api.patch('/users/me', updates)
     return data
   },
-  changePassword: async (password: string): Promise<User> => {
-    const { data } = await api.patch('/users/me', { password })
-    return data
+  /**
+   * A new password ends every session issued under the old one, this one
+   * included; the answer hands back a session under the new password.
+   */
+  changePassword: async (password: string): Promise<{ user: User; sessionToken: string | null }> => {
+    const { data, headers } = await api.patch('/users/me', { password })
+    const sessionToken = headers['x-session-token']
+    return { user: data, sessionToken: typeof sessionToken === 'string' ? sessionToken : null }
   },
   /**
    * Move the account to the address an administrator asked for (ADR 0042,

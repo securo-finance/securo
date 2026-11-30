@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional, cast
 
@@ -454,8 +454,71 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
 bearer_transport = BearerTransport(tokenUrl="/api/auth/login")
 
 
-def get_jwt_strategy() -> JWTStrategy:
-    return JWTStrategy(
+#: The session token's claim naming the password it was issued under (ADR 0061).
+PASSWORD_STAMP_CLAIM = "pwd"
+
+#: The response header that hands a new session to the person who just
+#: changed their password from the account screen (ADR 0061).
+SESSION_TOKEN_HEADER = "X-Session-Token"
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def password_stamp(user: User) -> Optional[int]:
+    """When the account's password was last set, in microseconds since the
+    epoch, or None for an account that never set one (ADR 0061).
+
+    SQLite hands the column back without a time zone; it was written in UTC.
+    """
+    stamp = user.password_set_at
+    if stamp is None:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return (stamp - _EPOCH) // timedelta(microseconds=1)
+
+
+class SessionJWTStrategy(JWTStrategy[User, uuid.UUID]):
+    """Session tokens that stop working once the password changes (ADR 0061).
+
+    A bare JWT is valid until it expires, so a session someone else held went
+    on working for up to a day after the owner reset or changed the password
+    to lock them out. Each token now carries the moment the password it was
+    issued under was set, and is refused once the account's stamp moved on.
+    A token without the claim predates this rule and is refused too.
+    """
+
+    async def write_token(self, user: User) -> str:
+        data = {
+            "sub": str(user.id),
+            "aud": self.token_audience,
+            PASSWORD_STAMP_CLAIM: password_stamp(user),
+        }
+        return generate_jwt(data, self.encode_key, self.lifetime_seconds, algorithm=self.algorithm)
+
+    async def read_token(
+        self, token: Optional[str], user_manager: BaseUserManager[User, uuid.UUID]
+    ) -> Optional[User]:
+        if token is None:
+            return None
+        try:
+            data = decode_jwt(token, self.decode_key, self.token_audience, algorithms=[self.algorithm])
+        except jwt.PyJWTError:
+            return None
+        user_id = data.get("sub")
+        if user_id is None or PASSWORD_STAMP_CLAIM not in data:
+            return None
+        try:
+            user = await user_manager.get(user_manager.parse_id(user_id))
+        except (exceptions.UserNotExists, exceptions.InvalidID):
+            return None
+        if data[PASSWORD_STAMP_CLAIM] != password_stamp(user):
+            return None
+        return user
+
+
+def get_jwt_strategy() -> SessionJWTStrategy:
+    return SessionJWTStrategy(
         secret=settings.secret_key.get_secret_value(),
         lifetime_seconds=settings.access_token_expire_minutes * 60,
     )
