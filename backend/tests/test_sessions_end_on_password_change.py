@@ -5,16 +5,23 @@ access for up to a day after the owner reset or changed the password.
 """
 
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import Depends
 from fastapi_users.jwt import generate_jwt
+from fastapi_users.db import SQLAlchemyUserDatabase
 from httpx import AsyncClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import SESSION_TOKEN_HEADER, get_jwt_strategy
+from app.api import users_me
+from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users, get_jwt_strategy
 from app.core.config import get_settings
+from app.main import app
 from app.models.user import User
 from app.services import email_service
+from tests.conftest import TestSessionLocal
 
 TOKEN_IN_LINK = re.compile(r"reset-password\?token=([A-Za-z0-9._~-]+)")
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
@@ -141,3 +148,68 @@ async def test_an_account_that_never_set_a_password_keeps_its_session(
     token = await get_jwt_strategy().write_token(test_user)
     response = await client.get("/api/users/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
+
+
+async def _reset_elsewhere(user_id) -> None:
+    """A reset committing from another request, on its own connection."""
+    async with TestSessionLocal() as other:
+        await other.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(password_set_at=datetime.now(timezone.utc) + timedelta(seconds=5))
+        )
+        await other.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_reset_between_the_session_check_and_the_lock_refuses_the_edit(
+    client: AsyncClient, session: AsyncSession, test_user: User
+):
+    """The session was valid when the account loaded; the row it then locks
+    says a reset ended it, so the old session changes nothing."""
+    old_session = await _sign_in(client, "testpass123")
+    loads_the_account = fastapi_users.current_user(active=True)
+
+    async def reset_after_the_check(user: User = Depends(loads_the_account)) -> User:
+        await _reset_elsewhere(user.id)
+        return user
+
+    app.dependency_overrides[users_me.current_user] = reset_after_the_check
+    try:
+        response = await client.patch(
+            "/api/users/me", json={"preferences": {"language": "de"}}, headers=old_session
+        )
+    finally:
+        del app.dependency_overrides[users_me.current_user]
+
+    assert response.status_code == 401, response.text
+    await session.refresh(test_user)
+    assert (test_user.preferences or {}).get("language") == "pt-BR"
+
+
+@pytest.mark.asyncio
+async def test_a_reset_after_the_change_commits_ends_the_handed_session(
+    client: AsyncClient, test_user: User, monkeypatch
+):
+    """The handed session carries the stamp this change wrote. A reset that
+    commits before the row is read back must still end it."""
+    this_device = await _sign_in(client, "testpass123")
+
+    async def update_then_reset(self, user, update_dict):
+        for key, value in update_dict.items():
+            setattr(user, key, value)
+        self.session.add(user)
+        await self.session.commit()
+        await _reset_elsewhere(user.id)
+        await self.session.refresh(user)
+        return user
+
+    monkeypatch.setattr(SQLAlchemyUserDatabase, "update", update_then_reset)
+    response = await client.patch(
+        "/api/users/me", json={"password": "brandnewpass1"}, headers=this_device
+    )
+    monkeypatch.undo()
+    assert response.status_code == 200, response.text
+
+    handed = {"Authorization": f"Bearer {response.headers[SESSION_TOKEN_HEADER]}"}
+    assert (await client.get("/api/users/me", headers=handed)).status_code == 401

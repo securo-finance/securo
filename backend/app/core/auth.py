@@ -122,6 +122,11 @@ def _requested_currency(user_update: schemas.BaseUserUpdate) -> Optional[str]:
 class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
     reset_password_token_secret = settings.secret_key
     verification_token_secret = settings.secret_key
+    #: The `password_set_at` this manager's last update wrote, if it wrote a
+    #: password. The session handed back after a change is built from it, not
+    #: from the row read after the commit, which a reset may already have
+    #: moved on (ADR 0063).
+    written_password_set_at: Optional[datetime] = None
 
     @property
     def db_session(self) -> AsyncSession:
@@ -211,7 +216,8 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         #1965) has one from then on.
         """
         if update_dict.get("password") is not None:
-            update_dict = {**update_dict, "password_set_at": datetime.now(timezone.utc)}
+            self.written_password_set_at = datetime.now(timezone.utc)
+            update_dict = {**update_dict, "password_set_at": self.written_password_set_at}
         return await super()._update(user, update_dict)
 
     def spend_password_hash(self) -> None:
@@ -470,7 +476,11 @@ def password_stamp(user: User) -> Optional[int]:
 
     SQLite hands the column back without a time zone; it was written in UTC.
     """
-    stamp = user.password_set_at
+    return stamp_of(user.password_set_at)
+
+
+def stamp_of(stamp: Optional[datetime]) -> Optional[int]:
+    """`password_stamp` of a `password_set_at` value."""
     if stamp is None:
         return None
     if stamp.tzinfo is None:
@@ -489,10 +499,14 @@ class SessionJWTStrategy(JWTStrategy[User, uuid.UUID]):
     """
 
     async def write_token(self, user: User) -> str:
+        return self.write_token_under(user, password_stamp(user))
+
+    def write_token_under(self, user: User, stamp: Optional[int]) -> str:
+        """A session for `user` bound to a given password stamp."""
         data = {
             "sub": str(user.id),
             "aud": self.token_audience,
-            PASSWORD_STAMP_CLAIM: password_stamp(user),
+            PASSWORD_STAMP_CLAIM: stamp,
         }
         return generate_jwt(data, self.encode_key, self.lifetime_seconds, algorithm=self.algorithm)
 
