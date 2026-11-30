@@ -1415,6 +1415,21 @@
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
     "noConnectorsAvailable": "Keine Bankschnittstellen verfügbar",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brasilianische Banken",
+        "description": "Verbinden Sie Ihre Konten bei Banken in Brasilien und halten Sie Salden und Buchungen aktuell."
+      },
+      "enable_banking": {
+        "name": "Europäische Banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in den USA und Kanada",
+        "description": "Banken in den Vereinigten Staaten und Kanada."
+      },
+      "unavailable": "Derzeit nicht verfügbar. Bitte später erneut versuchen."
+    },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
     "selectBank": "Bank auswählen",

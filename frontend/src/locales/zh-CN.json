@@ -1414,6 +1414,21 @@
     "connectorNotConfigured": "此连接器尚未配置，请先设置所需凭据以启用。",
     "connectorAskAdmin": "此连接器尚未设置，请联系管理员进行配置。",
     "noConnectorsAvailable": "暂无可用的银行连接器",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "巴西银行",
+        "description": "连接您在巴西银行的账户，让余额和交易保持最新。"
+      },
+      "enable_banking": {
+        "name": "欧洲银行",
+        "description": "欧洲的银行。"
+      },
+      "simplefin": {
+        "name": "美国和加拿大银行",
+        "description": "美国和加拿大的银行。"
+      },
+      "unavailable": "暂时不可用，请稍后再试。"
+    },
     "selectCountry": "选择国家或地区",
     "selectCountryDesc": "选择您的银行所在的国家或地区",
     "selectBank": "选择银行",

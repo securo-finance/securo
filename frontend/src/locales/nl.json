@@ -1415,6 +1415,21 @@
     "connectorNotConfigured": "Deze connector vereist configuratie. Stel de vereiste inloggegevens in om dit in te schakelen.",
     "connectorAskAdmin": "Deze connector is niet ingesteld. Vraag een beheerder om deze te configureren.",
     "noConnectorsAvailable": "Geen bankconnectoren aanwezig",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Braziliaanse banken",
+        "description": "Koppel je rekeningen bij banken in Brazilië en houd saldi en transacties up-to-date."
+      },
+      "enable_banking": {
+        "name": "Europese banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in de VS en Canada",
+        "description": "Banken in de Verenigde Staten en Canada."
+      },
+      "unavailable": "Momenteel niet beschikbaar. Probeer het later opnieuw."
+    },
     "selectCountry": "Selecteer land",
     "selectCountryDesc": "Kies het land waar uw bank gevestigd is",
     "selectBank": "Selecteer bank",
