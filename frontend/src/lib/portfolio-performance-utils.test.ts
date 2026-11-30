@@ -5,6 +5,7 @@ import {
   isSameSelection,
   moneyWeightedReturn,
   newViewId,
+  percentAxisFractionDigits,
   periodReturn,
   readBenchmarkSelection,
   readBenchmarkSelections,
@@ -261,5 +262,40 @@ describe('performance time axis', () => {
     expect(timeAxisTicks(day('2026-03-01'), day('2026-03-31')).map(timestampToDate)).toEqual([
       '2026-03-01', '2026-03-08', '2026-03-15', '2026-03-22', '2026-03-29',
     ])
+  })
+})
+
+describe('percentAxisFractionDigits', () => {
+  // The chart's own formatter: percent points in, a percent label out.
+  const labels = (values: (number | null)[], ticks: number[], locale = 'en-US') => {
+    const format = new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: percentAxisFractionDigits(values),
+    })
+    return ticks.map((tick) => format.format(tick / 100))
+  }
+
+  it('gives distinct labels to a chart that moves 0.004%', () => {
+    // The TWR and MWR returns the QA seed shows over a year (#689).
+    for (const top of [0.00385, 0.003927]) {
+      const ticks = [0, 0.001, 0.002, 0.003, 0.004]
+      const shown = labels([0, 0.001, top, null], ticks)
+      expect(new Set(shown).size).toBe(ticks.length)
+      expect(shown).toEqual(['0%', '0.001%', '0.002%', '0.003%', '0.004%'])
+    }
+    expect(labels([0, 0.00385], [0, 0.002, 0.004], 'pt-BR')).toEqual(['0%', '0,002%', '0,004%'])
+  })
+
+  it('keeps quarter steps distinct below 1 point', () => {
+    expect(labels([-0.1, 0.9], [-0.25, 0, 0.25, 0.5, 0.75, 1])).toEqual([
+      '-0.25%', '0%', '0.25%', '0.5%', '0.75%', '1%',
+    ])
+  })
+
+  it('keeps two digits on wide charts and when nothing moves', () => {
+    expect(percentAxisFractionDigits([-12, 48.3])).toBe(2)
+    expect(labels([0, 40], [0, 10, 20, 30, 40])).toEqual(['0%', '10%', '20%', '30%', '40%'])
+    expect(percentAxisFractionDigits([0, 0, null])).toBe(2)
+    expect(percentAxisFractionDigits([])).toBe(2)
   })
 })
