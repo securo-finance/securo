@@ -1506,12 +1506,15 @@ async def _write_synced_ledger(
             default=app_today(),
         )
         asset.sell_date = closed_on
-        # The ledger still holds the sliver, so mark the date as the sync's:
-        # otherwise a later sync would take it for one the user entered.
-        asset.external_metadata = {
-            **(asset.external_metadata or {}),
-            _PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat(),
-        }
+        if sold is None:
+            # The ledger still holds the sliver, so mark the date as the
+            # sync's: otherwise a later sync would take it for one the user
+            # entered. A sale the user recorded is restored below and keeps
+            # no marker, even when it falls on the same day.
+            asset.external_metadata = {
+                **(asset.external_metadata or {}),
+                _PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat(),
+            }
     if holding.quantity is not None and not holding.is_withdrawn:
         asset.units = holding.quantity
     if sold is not None:
@@ -1821,7 +1824,15 @@ async def _upsert_asset_from_holding(
     asset.currency = holding.currency
     asset.user_id = user_id
     # external_metadata is a snapshot blob: we want the latest every time.
+    # A sale date the sync set keeps its marker, so the ledger replay that
+    # may follow does not take it for one the user entered.
+    previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
     asset.external_metadata = _holding_metadata(holding)
+    if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
+        asset.external_metadata = {
+            **(asset.external_metadata or {}),
+            _PROVIDER_SELL_DATE_METADATA_KEY: previous_marker,
+        }
     previous_connection_id = asset.connection_id
     asset.connection_id = connection_id
     # Only auto-unarchive when the holding moved to a different connection

@@ -9,6 +9,7 @@ reports.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
@@ -866,3 +867,75 @@ async def test_a_holding_closed_with_a_rounding_residual_reopens_when_bought_aga
     assert await _ledger(session, "old") == ["buy-old", "rebuy-old", "sell-old"]
     assert asset.sell_date is None
     assert Decimal(str(asset.units)) == Decimal("5")
+
+
+def _residual_closing() -> list[HoldingTradeData]:
+    """A buy of 10 and a sale of 9.99999: closed within the rounding tolerance."""
+    return [
+        HoldingTradeData(
+            external_id="buy-old",
+            kind="buy",
+            date=date(2026, 1, 2),
+            quantity=Decimal("10"),
+            price=Decimal("10"),
+        ),
+        HoldingTradeData(
+            external_id="sell-old",
+            kind="sell",
+            date=date(2026, 2, 2),
+            quantity=Decimal("9.99999"),
+            price=Decimal("11"),
+        ),
+    ]
+
+
+def _rebuy() -> HoldingTradeData:
+    return HoldingTradeData(
+        external_id="rebuy-old",
+        kind="buy",
+        date=date(2026, 3, 2),
+        quantity=Decimal("5"),
+        price=Decimal("12"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_residual_closing_reopens_for_a_provider_that_reports_no_status(
+    session: AsyncSession, test_user: User, test_workspace, connection: BankConnection
+):
+    await enable_holding_trades(session, test_workspace.id)
+    _TradesProvider.exact = {"old": _residual_closing()}
+    closed = replace(_fund("old", "10", "0", withdrawn=True), metadata=None)
+    await _sync(session, test_user, connection, closed)
+
+    # A plugin may flag the withdrawal without a status in its metadata: the
+    # sale date the sync set is still the sync's when the holding is bought again.
+    _TradesProvider.exact = {"old": _residual_closing() + [_rebuy()]}
+    await _sync(session, test_user, connection, replace(_fund("old", "5", "60"), metadata=None))
+
+    asset = await session.scalar(select(Asset).where(Asset.external_id == "old"))
+    assert asset is not None
+    await session.refresh(asset)
+    assert asset.sell_date is None
+    assert Decimal(str(asset.units)) == Decimal("5")
+
+
+@pytest.mark.asyncio
+async def test_a_user_sale_on_the_day_of_a_residual_closing_stays_the_users(
+    session: AsyncSession, test_user: User, test_workspace, connection: BankConnection
+):
+    await enable_holding_trades(session, test_workspace.id)
+    await _sync(session, test_user, connection, _fund("old", "10"))
+    asset = await session.scalar(select(Asset).where(Asset.external_id == "old"))
+    assert asset is not None
+    asset.sell_date = date(2026, 2, 2)
+    await session.commit()
+
+    _TradesProvider.exact = {"old": _residual_closing()}
+    await _sync(session, test_user, connection, _fund("old", "10", "0", withdrawn=True))
+    # The provider lists it again: the date the user entered is not the sync's to clear.
+    _TradesProvider.exact = {"old": _residual_closing() + [_rebuy()]}
+    await _sync(session, test_user, connection, _fund("old", "5", "60"))
+
+    await session.refresh(asset)
+    assert asset.sell_date == date(2026, 2, 2)
