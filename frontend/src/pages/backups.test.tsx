@@ -236,6 +236,22 @@ describe('BackupPage', () => {
     expect(screen.queryByRole('switch', { name: t('backup.scheduleTitle') })).not.toBeInTheDocument()
   })
 
+  it('closes an open restore dialog when write access is lost', async () => {
+    api.list.mockResolvedValue([storedBackup])
+    const { rerender, user } = renderWithProviders(<BackupPage />)
+
+    await screen.findByText(storedBackup.filename)
+    // The upload panel has its own Restore; the stored backup's is the last one.
+    await user.click(screen.getAllByRole('button', { name: t('backup.restore') }).at(-1)!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    workspace.canWrite = false
+    rerender(<BackupPage />)
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(api.restoreStored).not.toHaveBeenCalled()
+  })
+
   it('offers running, scheduling and restoring when the workspace can be written', async () => {
     api.list.mockResolvedValue([storedBackup])
     renderWithProviders(<BackupPage />)

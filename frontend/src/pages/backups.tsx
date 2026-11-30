@@ -622,7 +622,9 @@ export default function BackupPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={!!storedRestore} onOpenChange={(open) => !open && setStoredRestore(null)}>
+      {/* Write access can drop while the dialog is open (the workspace list
+          refreshes in the background): the dialog closes with it. */}
+      <Dialog open={canWrite && !!storedRestore} onOpenChange={(open) => !open && setStoredRestore(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('backup.restoreStoredTitle')}</DialogTitle>
@@ -666,7 +668,7 @@ export default function BackupPage() {
             <Button
               variant={storedMode === 'current_workspace' ? 'destructive' : 'default'}
               onClick={() => restoreStoredMutation.mutate()}
-              disabled={restoreStoredMutation.isPending || (storedMode === 'current_workspace' && storedConfirmation !== 'RESTORE')}
+              disabled={!canWrite || restoreStoredMutation.isPending || (storedMode === 'current_workspace' && storedConfirmation !== 'RESTORE')}
             >
               {restoreStoredMutation.isPending ? t('backup.restoring') : t('backup.restore')}
             </Button>
