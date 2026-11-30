@@ -12,7 +12,7 @@ from fastapi import Depends
 from fastapi_users.jwt import generate_jwt
 from fastapi_users.db import SQLAlchemyUserDatabase
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import users_me
@@ -213,3 +213,45 @@ async def test_a_reset_after_the_change_commits_ends_the_handed_session(
 
     handed = {"Authorization": f"Bearer {response.headers[SESSION_TOKEN_HEADER]}"}
     assert (await client.get("/api/users/me", headers=handed)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_a_password_and_currency_change_holds_the_row_until_the_password_is_written(
+    client: AsyncClient, test_user: User, monkeypatch
+):
+    """With no rate stored for today, switching the display currency fetches
+    one. Storing it must not commit the request's transaction early: that
+    would release the row lock before the password is written, and a reset
+    committing in the gap would be overwritten (ADR 0063)."""
+    this_device = await _sign_in(client, "testpass123")
+    hashes_at_commit: list[str] = []
+    real_commit = AsyncSession.commit
+
+    async def stored_hash() -> str:
+        async with TestSessionLocal() as reader:
+            stored = await reader.execute(
+                select(User.hashed_password).where(User.id == test_user.id)
+            )
+            return stored.scalar_one()
+
+    async def commit_and_look(self):
+        await real_commit(self)
+        hashes_at_commit.append(await stored_hash())
+
+    # Read after signing in, which may rehash the stored password.
+    old_hash = await stored_hash()
+
+    # USD is the base and always has a rate; EUR has none stored for today.
+    prefs = {**(test_user.preferences or {}), "currency_display": "EUR"}
+    monkeypatch.setattr(AsyncSession, "commit", commit_and_look)
+    response = await client.patch(
+        "/api/users/me",
+        json={"password": "brandnewpass1", "preferences": prefs},
+        headers=this_device,
+    )
+    monkeypatch.undo()
+
+    assert response.status_code == 200, response.text
+    assert hashes_at_commit, "the change was never committed"
+    # Every commit the request made already carries the new password.
+    assert old_hash not in hashes_at_commit

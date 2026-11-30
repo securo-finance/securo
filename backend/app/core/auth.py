@@ -185,15 +185,20 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         adapter commits inside `update`, so for this one call the manager
         uses one that only flushes: the preference and the restamp then
         commit together or not at all, and a retry after a failure still sees
-        the change. Today's quotes are fetched first, since that commits.
+        the change. Today's quotes are fetched first, into a savepoint of
+        this same transaction: a commit there would release the row lock
+        before the password is written, and a reset committing in that gap
+        would be overwritten (ADR 0063).
         """
+        from app.services.fx_rate_service import rates_in_callers_transaction
         from app.services.primary_restamp_service import (
             fetch_missing_today_rates,
             restamp_user_primary_amounts,
         )
 
         session = self.db_session
-        await fetch_missing_today_rates(session, user.id, new_currency)
+        with rates_in_callers_transaction():
+            await fetch_missing_today_rates(session, user.id, new_currency)
         committing_db = self.user_db
         self.user_db = _FlushingUserDatabase(session, User)
         try:
