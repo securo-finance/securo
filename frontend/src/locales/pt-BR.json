@@ -1846,6 +1846,11 @@
     "invalidDescriptionValue": "A descrição é obrigatória e deve ter no máximo 500 caracteres.",
     "setPayee": "Atribuir pessoa",
     "selectPayee": "Selecionar pessoa...",
+    "assignedPayeesHiddenHint": "Pessoas já usadas em outras regras ficam ocultas.",
+    "allPayeesAssignedHint": "Todas as pessoas já estão em uso em outras regras.",
+    "showingAllPayeesHint": "Mostrando também pessoas já usadas em outras regras.",
+    "showAllPayees": "Mostrar todas",
+    "hideAssignedPayees": "Ocultar atribuídas",
     "appendNotes": "Adicionar tags/notas",
     "ignoreAction": "Ignorar transação",
     "ignoreActionHint": "(sem valor necessário)",
@@ -2471,10 +2476,14 @@
     "performanceRangeStartMarked": "Início do período marcado em {{date}}. Vá até a data final e pressione Enter ou Espaço.",
     "performanceBenchmarkFrom": "desde {{date}}",
     "performanceCashFlowHint": "Rentabilidade bruta ponderada pelo tempo: a variação de cada período, descontados aportes e resgates, acumulada de forma composta. Aportes e resgates nunca contam como ganho ou perda.",
+    "performanceMethod": "Método de cálculo",
+    "performanceMethodTimeWeighted": "Ponderado pelo tempo",
+    "performanceMethodMoneyWeighted": "Ponderado pelo dinheiro",
+    "performanceMoneyWeightedHint": "Rentabilidade bruta ponderada pelo dinheiro (TIR): a taxa única com que o que você tinha, mais os aportes e menos os resgates, chega ao valor atual dos investimentos, composta pelo tempo em que o dinheiro ficou investido. Ao contrário da ponderada pelo tempo, o momento conta: aportar antes de uma alta aumenta o resultado, e antes de uma queda o reduz. Cada índice é medido da mesma forma, como se os mesmos valores tivessem entrado ou saído dele nos mesmos dias.",
     "performanceDashboardHint": "Os valores passados aqui podem diferir do painel. Depois que as operações são importadas, a página de Patrimônio reconstrói o histórico de um investimento conectado a partir delas, e esta aba mede valores brutos, antes do imposto de renda. O painel mantém os saldos que seu banco informou em cada data.",
     "performanceBenchmarkCurrencyHint": "Índices cotados em outra moeda são convertidos para a moeda da sua carteira pelo câmbio de cada dia, então a rentabilidade deles inclui a variação cambial, assim como acontece com seus próprios investimentos no exterior.",
-    "performanceTradeImportHint": "Importe o histórico de aplicações e resgates dos seus investimentos conectados para que a rentabilidade acompanhe cada operação com exatidão. Começa na próxima sincronização e adiciona requisições às suas conexões bancárias.",
-    "performanceTradeImportAction": "Importar operações",
+    "performanceTradeImportHint": "Preenche o histórico de operações de cada investimento conectado (aplicações e resgates, com custo, preço médio e ganhos realizados) a partir do seu banco. A rentabilidade usa essas operações quando elas batem com a quantidade de cotas informada pelo banco. Começa na próxima sincronização e adiciona requisições às suas conexões bancárias.",
+    "performanceTradeImportAction": "Importar histórico de operações",
     "performanceTradeImportEnabled": "As operações serão importadas na próxima sincronização.",
     "performanceTradeImportError": "Não foi possível ativar a importação de operações.",
     "performanceTradeImportIssues": "Não foi possível importar as operações destes investimentos, então o retorno deles é estimado pelos valores informados pelo banco:",
@@ -3030,6 +3039,7 @@
     "retentionCount": "Manter últimos",
     "nextRun": "Próxima execução",
     "secretNotice": "Backups excluem intencionalmente autenticação de usuários, passkeys, credenciais de provedores e tokens bancários.",
+    "readOnlyNotice": "Este workspace está somente leitura para você: dá para baixar backups, mas não criar, agendar nem restaurar.",
     "scheduleLabel": "Agenda",
     "restoreError": "Não foi possível restaurar o backup",
     "scheduleDescription": "A cada hora, os processos em segundo plano verificam os agendamentos habilitados. Sua implantação precisa habilitar o armazenamento persistente de backups para preservar os ZIPs agendados.",
@@ -3073,6 +3083,8 @@
       "senderMissing": "Não definido",
       "templatesTitle": "Mensagem de recuperação",
       "templatesDescription": "O que a pessoa lê. Variáveis: {app_name}, {link} e {minutes}; {link} precisa ficar sozinho na própria linha, e nada mais pode ser um link.",
+      "firstAccessTitle": "Mensagem de primeiro acesso",
+      "firstAccessDescription": "Enviado quando uma conta é aberta para alguém, para a pessoa escolher a primeira senha. Variáveis: {app_name}, {link} e {lifetime}; {link} precisa ficar sozinho na própria linha, e nada mais pode ser um link.",
       "subject": "Assunto",
       "body": "Corpo",
       "linkRequired": "O corpo precisa conter {link}.",
@@ -4451,6 +4463,14 @@
       "backup_failed": {
         "label": "Backups",
         "hint": "Um backup agendado falhou."
+      },
+      "quota_excess": {
+        "label": "Limites da conta",
+        "hint": "Sua conta está acima de um dos limites."
+      },
+      "account_closing": {
+        "label": "Encerramento da conta",
+        "hint": "O dia de encerramento da sua conta foi definido ou alterado."
       }
     },
     "group": {
@@ -4493,6 +4513,16 @@
     "withdrawn": "O pedido foi retirado. Sua conta mantém o endereço atual"
   },
   "quota": {
+    "aboveTitle": "Sua conta está acima dos limites",
+    "aboveTitleFrom": "Sua conta está acima dos limites. Isso passa a valer em {{date}}",
+    "syncPaused": "A sincronização bancária está pausada até você ficar dentro do limite.",
+    "hint": "Nada é removido no seu lugar. Assim que estiver dentro dos limites, tudo volta a funcionar como antes.",
+    "counter": {
+      "max_bank_connections": "Conexões bancárias: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_personal_workspaces": "Espaços pessoais: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_business_workspaces": "Espaços empresariais: {{current}} de {{maximum}}, remova {{excess}}",
+      "max_members_per_workspace": "Membros em um espaço: {{current}} de {{maximum}}, remova {{excess}}"
+    },
     "title": "Limites de uso",
     "menu": "Limites de uso",
     "description": "O que esta conta pode criar nesta instância. Contadores sem limite não aparecem.",
@@ -4504,13 +4534,15 @@
       "max_personal_workspaces": "Espaços de trabalho pessoais",
       "max_business_workspaces": "Espaços de trabalho empresariais",
       "max_bank_connections": "Conexões bancárias",
-      "max_members_per_workspace": "Membros por espaço de trabalho"
+      "max_members_per_workspace": "Membros por espaço de trabalho",
+      "max_assistant_messages_per_month": "Mensagens ao assistente neste mês"
     },
     "reached": {
       "max_personal_workspaces": "Esta conta atingiu o limite de {{maximum}} espaços de trabalho pessoais. Arquive espaços de trabalho até restarem menos de {{maximum}} e depois crie outro.",
       "max_business_workspaces": "Esta conta atingiu o limite de {{maximum}} espaços de trabalho empresariais. Arquive espaços de trabalho até restarem menos de {{maximum}} e depois crie outro.",
       "max_bank_connections": "Esta conta atingiu o limite de {{maximum}} conexões bancárias nos espaços de trabalho que criou. Remova conexões até restarem menos de {{maximum}} e depois adicione outra.",
-      "max_members_per_workspace": "Este espaço de trabalho atingiu o limite de {{maximum}} membros. Remova membros até restarem menos de {{maximum}} e depois adicione outro."
+      "max_members_per_workspace": "Este espaço de trabalho atingiu o limite de {{maximum}} membros. Remova membros até restarem menos de {{maximum}} e depois adicione outro.",
+      "max_assistant_messages_per_month": "O limite de {{maximum}} mensagens ao assistente deste mês foi atingido. Ele recomeça no primeiro dia do próximo mês."
     },
     "ownerReached": {
       "max_bank_connections": "O dono deste espaço de trabalho atingiu o limite de {{maximum}} conexões bancárias. Quem pode editar este espaço de trabalho pode remover as conexões dele; uma nova cabe quando o dono tiver menos de {{maximum}}.",
@@ -4519,8 +4551,13 @@
     "none": "{{label}}: o limite desta conta nesta instância é 0, então não é possível adicionar nenhum.",
     "ownerNone": "{{label}}: o dono deste espaço de trabalho tem limite 0 nesta instância, então não é possível adicionar nenhum.",
     "reachedGeneric": "Esta conta atingiu um dos seus limites de uso."
-  }
-,
+  },
+  "accountClosing": {
+    "title": "Sua conta será encerrada em {{date}}",
+    "detail": "Até lá, você pode ler e exportar tudo, mas nada pode ser alterado.",
+    "notice": "Sua conta será encerrada em {{date}}. Até lá, você pode ler e exportar tudo, mas nada pode ser alterado.",
+    "error": "Esta conta está sendo encerrada, então pode ser lida e exportada, mas não alterada."
+  },
   "workspaceStatus": {
     "notice": "Este espaço de trabalho está suspenso. Você pode ler e exportar tudo, mas nada pode ser alterado.",
     "error": "Este espaço de trabalho está suspenso: dá para ler e exportar, mas não alterar.",
@@ -4534,7 +4571,6 @@
     "reactivate": "Reativar",
     "suspendNamed": "Suspender {{name}}",
     "reactivateNamed": "Reativar {{name}}",
-    "managedBy": "gerido por {{email}}",
     "confirmTitle": "Suspender {{name}}?",
     "confirmDescription": "Os membros continuam lendo e exportando, mas não podem alterar nada até a reativação. As tarefas agendadas também param.",
     "reasonLabel": "Motivo desta alteração",
@@ -4542,6 +4578,7 @@
     "reactivateTitle": "Reativar {{name}}?",
     "reactivateDescription": "Os membros voltam a poder alterar, e as tarefas agendadas retomam de onde pararam.",
     "range": "{{from}}–{{to}} de {{total}}",
-    "updated": "Espaço de trabalho atualizado"
+    "updated": "Espaço de trabalho atualizado",
+    "managedBy": "gerido por {{email}}"
   }
 }

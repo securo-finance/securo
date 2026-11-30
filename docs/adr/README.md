@@ -66,5 +66,10 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0050](0050-instance-settings-leave-a-record.md) | Instance settings an administrator changes leave a record, with no account as its target |
 | [0051](0051-the-operator-opens-accounts.md) | The operator of a managed instance opens an account in one call, with no password |
 | [0052](0052-suspended-workspaces.md) | A suspended workspace is read and exported, never written |
+| [0053](0053-assistant-message-quota.md) | A managed instance can limit each account's assistant messages per month, counting only the instance's model |
+| [0054](0054-account-module-limits.md) | A managed instance can keep modules off for an account's workspaces |
+| [0055](0055-quota-excess-pauses-sync.md) | An excess over the limits pauses sync, only after a date the operator sets |
 | [0056](0056-operator-quota-defaults.md) | An account with no limits of its own follows the operator's defaults |
 | [0057](0057-account-reads-its-usage-limits.md) | An account can read its own usage limits |
+| [0059](0059-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |
+| [0060](0060-the-operator-suspends-accounts.md) | The operator suspends an account across the workspaces it created |

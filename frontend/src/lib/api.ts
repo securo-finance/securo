@@ -109,6 +109,7 @@ import type {
   MarketSymbolQuote,
   BenchmarkMatch,
   HoldingTradeImport,
+  PerformanceMethod,
   PortfolioPerformance,
   PortfolioPerformancePeriod,
   Attachment,
@@ -283,6 +284,11 @@ export const setup = {
 }
 
 // Auth
+export type ResetPasswordResult =
+  | { access_token: string; token_type: string }
+  | { requires_2fa: true; temp_token: string; available_methods: string[] }
+  | null
+
 export const auth = {
   login: async (email: string, password: string) => {
     const formData = new URLSearchParams()
@@ -302,8 +308,13 @@ export const auth = {
   forgotPassword: async (email: string): Promise<void> => {
     await api.post('/auth/forgot-password', { email }, readOnly)
   },
-  resetPassword: async (token: string, password: string): Promise<void> => {
-    await api.post('/auth/reset-password', { token, password }, readOnly)
+  /**
+   * Set a new password from an emailed link. A recovery link answers nothing;
+   * a first-access link answers a session, or the 2FA step, like sign-in.
+   */
+  resetPassword: async (token: string, password: string): Promise<ResetPasswordResult> => {
+    const { data } = await api.post('/auth/reset-password', { token, password }, readOnly)
+    return data ?? null
   },
   me: async (): Promise<User> => {
     const { data } = await api.get('/users/me')
@@ -425,7 +436,7 @@ export const accessLog = {
   },
 }
 
-// The account's own usage limits on a managed instance (ADR 0049)
+// The account's own usage limits on a managed instance (ADR 0049, ADR 0055)
 export const quotas = {
   mine: async (): Promise<MyQuotas> => {
     const { data } = await api.get('/quotas/mine')
@@ -1769,6 +1780,7 @@ export const assets = {
     selectedAssetGroupIds?: string[],
     assetIds?: string[],
     workspaceId?: string | null,
+    method: PerformanceMethod = 'twr',
   ): Promise<PortfolioPerformance> => {
     const hasGroups = assetGroupIds != null && assetGroupIds.length > 0
     const { data } = await api.get('/assets/performance', {
@@ -1781,6 +1793,7 @@ export const assets = {
             }
           : {}),
         period,
+        method,
         ...(hasGroups ? { asset_group_ids: assetGroupIds } : {}),
         ...(selectedAssetGroupIds?.length
           ? { selected_asset_group_ids: selectedAssetGroupIds }
@@ -2280,9 +2293,13 @@ export interface EmailState {
   provider: 'smtp' | 'resend'
   /** The From address; read-only, it comes from the server environment. */
   sender: string
-  /** Keyed by language: 'en' and 'pt'. */
+  /** The recovery message, keyed by language: 'en' and 'pt'. */
   templates: Record<string, EmailTemplate>
+  /** The message an operator-opened account gets to set its first password. */
+  first_access_templates: Record<string, EmailTemplate>
 }
+
+export type EmailTemplateSets = Pick<EmailState, 'templates' | 'first_access_templates'>
 
 export const timezones = {
   list: async (): Promise<{ default: string; available: string[] }> => {
@@ -2340,9 +2357,12 @@ export const admin = {
     const { data } = await api.get('/admin/email')
     return data
   },
-  /** Replace the recovery templates; an empty object restores the built-in text. */
-  updateEmailTemplates: async (templates: Record<string, EmailTemplate>): Promise<EmailState> => {
-    const { data } = await api.put('/admin/email', { templates })
+  /** Replace both template sets; an empty set restores its built-in text. */
+  updateEmailTemplates: async (sets: EmailTemplateSets): Promise<EmailState> => {
+    const { data } = await api.put('/admin/email', {
+      templates: sets.templates,
+      first_access_templates: sets.first_access_templates,
+    })
     return data
   },
   updateProviderSettings: async (

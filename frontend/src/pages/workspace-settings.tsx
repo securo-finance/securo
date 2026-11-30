@@ -87,7 +87,13 @@ export default function WorkspaceSettingsPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const localeForFormat = useDateLocale()
-  const { current, canManage, workspaces: allWorkspaces, refresh, switchWorkspace } = useWorkspace()
+  const { current, canManage, canWrite, workspaces: allWorkspaces, refresh, switchWorkspace } = useWorkspace()
+  // Editing the details and inviting are refused while the workspace can't be
+  // written (suspended, or an account being closed). Role changes are refused
+  // only on a suspended workspace: a closing account keeps them, and member
+  // removal and archiving stay open in both, as the server allows them.
+  const canEdit = canManage && canWrite
+  const canChangeRoles = canManage && current?.status !== 'suspended'
   const { pluginsEnabled, documentAiEnabled } = useFeatureFlags()
   const { user: currentUser, updateUser } = useAuth()
   const queryClient = useQueryClient()
@@ -361,7 +367,7 @@ export default function WorkspaceSettingsPage() {
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">{t('workspace.details')}</h2>
-          {canManage && (
+          {canEdit && (
             <Button
               onClick={() => updateMutation.mutate()}
               disabled={updateMutation.isPending}
@@ -378,7 +384,7 @@ export default function WorkspaceSettingsPage() {
               input (not the label) so the label sits over the name
               field only. */}
           <div className="flex items-end gap-2">
-            {canManage ? (
+            {canEdit ? (
               <>
                 <div className="space-y-1.5">
                   <Label className="text-[13px]">
@@ -426,7 +432,7 @@ export default function WorkspaceSettingsPage() {
                 id="ws-name"
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
-                disabled={!canManage}
+                disabled={!canEdit}
                 maxLength={100}
                 className="h-10 rounded-lg w-full"
               />
@@ -442,7 +448,7 @@ export default function WorkspaceSettingsPage() {
               <Select
                 value={editCurrency}
                 onValueChange={setEditCurrency}
-                disabled={!canManage}
+                disabled={!canEdit}
               >
                 <SelectTrigger id="ws-currency" className="h-10 rounded-lg w-full">
                   <SelectValue />
@@ -464,7 +470,7 @@ export default function WorkspaceSettingsPage() {
               <Select
                 value={editLocale || '__none__'}
                 onValueChange={(v) => setEditLocale(v === '__none__' ? '' : v)}
-                disabled={!canManage}
+                disabled={!canEdit}
               >
                 <SelectTrigger id="ws-locale" className="h-10 rounded-lg w-full">
                   <SelectValue />
@@ -484,7 +490,7 @@ export default function WorkspaceSettingsPage() {
               <Select
                 value={editJurisdiction || '__none__'}
                 onValueChange={(v) => setEditJurisdiction(v === '__none__' ? '' : v)}
-                disabled={!canManage}
+                disabled={!canEdit}
               >
                 <SelectTrigger id="ws-jurisdiction" className="h-10 rounded-lg w-full">
                   <SelectValue />
@@ -517,7 +523,7 @@ export default function WorkspaceSettingsPage() {
                 onChange={setEditTimezone}
                 options={timezoneOptions?.available ?? (editTimezone ? [editTimezone] : [])}
                 emptyOption={t('workspace.timezoneDefault', { zone: timezoneOptions?.default ?? 'UTC' })}
-                disabled={!canManage}
+                disabled={!canEdit}
               />
               <p className="text-[11px] text-muted-foreground leading-relaxed">
                 {t('workspace.timezoneHint')}
@@ -537,7 +543,7 @@ export default function WorkspaceSettingsPage() {
               {members.length}
             </Badge>
           </div>
-          {canManage && (
+          {canEdit && (
             <Button onClick={openInvite} size="sm" className="rounded-lg">
               <Plus className="me-2 h-4 w-4" />
               {t('workspace.addMember')}
@@ -549,7 +555,7 @@ export default function WorkspaceSettingsPage() {
           <Skeleton className="h-16 w-full" />
         ) : members.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {t('workspace.noMembers')} {canManage && t('workspace.noMembersHint')}
+            {t('workspace.noMembers')} {canEdit && t('workspace.noMembersHint')}
           </p>
         ) : (
           <ul className="divide-y rounded-lg border">
@@ -578,7 +584,7 @@ export default function WorkspaceSettingsPage() {
                       <p className="text-xs text-muted-foreground truncate">{m.email}</p>
                     )}
                   </div>
-                  {canManage && !isMe ? (
+                  {canChangeRoles && !isMe ? (
                     <select
                       value={m.role}
                       onChange={(e) =>

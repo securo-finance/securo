@@ -362,3 +362,181 @@ async def test_archive_workspace_success(client: AsyncClient, auth_headers, test
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["is_archived"] is True
+    assert resp.json()["role"] == "owner"
+
+
+@pytest.mark.asyncio
+async def test_archive_managed_workspace_returns_manager_role(
+    client: AsyncClient, auth_headers, test_workspace
+):
+    managed = await client.post(
+        "/api/workspaces",
+        headers=auth_headers,
+        json={"name": "Managed To Archive", "self_membership": False},
+    )
+    assert managed.status_code == 201, managed.text
+    assert managed.json()["role"] == "manager"
+    managed_id = managed.json()["id"]
+
+    resp = await client.post(
+        f"/api/workspaces/{managed_id}/archive", headers=auth_headers
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["is_archived"] is True
+    assert body["role"] == "manager"
+
+
+@pytest.mark.asyncio
+async def test_manager_can_remove_members_while_preserving_last_owner_invariant(
+    client: AsyncClient, auth_headers, test_workspace
+):
+    """An external workspace manager (`self_membership=False`, virtual role
+    `manager`) has effective owner rights (ADR 0003): they can remove editors,
+    viewers, and non-last owners, but cannot remove the sole owner."""
+    managed = await client.post(
+        "/api/workspaces",
+        headers=auth_headers,
+        json={"name": "Client Managed", "self_membership": False},
+    )
+    assert managed.status_code == 201, managed.text
+    assert managed.json()["role"] == "manager"
+    ws_id = managed.json()["id"]
+
+    editor_id = (
+        await client.post(
+            f"/api/workspaces/{ws_id}/members",
+            headers=auth_headers,
+            json={"email": "mgr-editor@example.com", "role": "editor", "password": "supersecret123"},
+        )
+    ).json()["user_id"]
+    viewer_id = (
+        await client.post(
+            f"/api/workspaces/{ws_id}/members",
+            headers=auth_headers,
+            json={"email": "mgr-viewer@example.com", "role": "viewer", "password": "supersecret123"},
+        )
+    ).json()["user_id"]
+    owner1_id = (
+        await client.post(
+            f"/api/workspaces/{ws_id}/members",
+            headers=auth_headers,
+            json={"email": "mgr-owner1@example.com", "role": "owner", "password": "supersecret123"},
+        )
+    ).json()["user_id"]
+
+    # Manager can remove editor and viewer members.
+    assert (
+        await client.delete(f"/api/workspaces/{ws_id}/members/{editor_id}", headers=auth_headers)
+    ).status_code == 204
+    assert (
+        await client.delete(f"/api/workspaces/{ws_id}/members/{viewer_id}", headers=auth_headers)
+    ).status_code == 204
+
+    # Sole owner cannot be removed even by the external manager.
+    sole_resp = await client.delete(
+        f"/api/workspaces/{ws_id}/members/{owner1_id}", headers=auth_headers
+    )
+    assert sole_resp.status_code == 400
+    assert "sole owner" in sole_resp.json()["detail"].lower()
+
+    # With a second owner present, manager can remove one of them, leaving the other.
+    owner2_id = (
+        await client.post(
+            f"/api/workspaces/{ws_id}/members",
+            headers=auth_headers,
+            json={"email": "mgr-owner2@example.com", "role": "owner", "password": "supersecret123"},
+        )
+    ).json()["user_id"]
+    assert (
+        await client.delete(f"/api/workspaces/{ws_id}/members/{owner2_id}", headers=auth_headers)
+    ).status_code == 204
+
+    # Remaining owner is now the sole owner again, so removal is blocked.
+    sole_again = await client.delete(
+        f"/api/workspaces/{ws_id}/members/{owner1_id}", headers=auth_headers
+    )
+    assert sole_again.status_code == 400
+
+    members = (await client.get(f"/api/workspaces/{ws_id}/members", headers=auth_headers)).json()
+    assert [m["user_id"] for m in members] == [owner1_id]
+
+
+@pytest.mark.asyncio
+async def test_non_owner_cannot_remove_other_members_but_can_leave(
+    client: AsyncClient, session, auth_headers, test_workspace, test_user
+):
+    editor = await _add_user(session, "editor-nonowner@example.com")
+    viewer = await _add_user(session, "viewer-nonowner@example.com")
+    stranger = await _add_user(session, "stranger-nonowner@example.com")
+
+    assert (
+        await client.post(
+            f"/api/workspaces/{test_workspace.id}/members",
+            headers=auth_headers,
+            json={"email": editor.email, "role": "editor"},
+        )
+    ).status_code == 201
+    assert (
+        await client.post(
+            f"/api/workspaces/{test_workspace.id}/members",
+            headers=auth_headers,
+            json={"email": viewer.email, "role": "viewer"},
+        )
+    ).status_code == 201
+
+    editor_headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(editor)}"}
+    viewer_headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(viewer)}"}
+    stranger_headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(stranger)}"}
+
+    # Editor and viewer cannot remove anyone else (another member or the owner).
+    for caller_headers, target_id in (
+        (editor_headers, viewer.id),
+        (editor_headers, test_user.id),
+        (viewer_headers, editor.id),
+        (viewer_headers, test_user.id),
+    ):
+        resp = await client.delete(
+            f"/api/workspaces/{test_workspace.id}/members/{target_id}",
+            headers=caller_headers,
+        )
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Only the owner can remove other members"
+
+    # Non-member/non-manager gets 404.
+    stranger_resp = await client.delete(
+        f"/api/workspaces/{test_workspace.id}/members/{editor.id}",
+        headers=stranger_headers,
+    )
+    assert stranger_resp.status_code == 404
+
+    # Editor and viewer cannot archive the workspace either.
+    assert (
+        await client.post(
+            f"/api/workspaces/{test_workspace.id}/archive", headers=editor_headers
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/api/workspaces/{test_workspace.id}/archive", headers=viewer_headers
+        )
+    ).status_code == 403
+
+    # Self-removal (leaving) still works for both viewer and editor.
+    assert (
+        await client.delete(
+            f"/api/workspaces/{test_workspace.id}/members/{viewer.id}",
+            headers=viewer_headers,
+        )
+    ).status_code == 204
+    assert (
+        await client.delete(
+            f"/api/workspaces/{test_workspace.id}/members/{editor.id}",
+            headers=editor_headers,
+        )
+    ).status_code == 204
+
+    members = (
+        await client.get(f"/api/workspaces/{test_workspace.id}/members", headers=auth_headers)
+    ).json()
+    assert [m["user_id"] for m in members] == [str(test_user.id)]

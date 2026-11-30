@@ -1960,6 +1960,11 @@
     "invalidDescriptionValue": "Popis je povinný a může mít nejvýše 500 znaků.",
     "setPayee": "Nastavit příjemce",
     "selectPayee": "Vybrat příjemce...",
+    "assignedPayeesHiddenHint": "Příjemci již použití v jiných pravidlech jsou skryti.",
+    "allPayeesAssignedHint": "Všichni příjemci jsou již použiti v jiných pravidlech.",
+    "showingAllPayeesHint": "Zobrazují se i příjemci již použití v jiných pravidlech.",
+    "showAllPayees": "Zobrazit vše",
+    "hideAssignedPayees": "Skrýt přiřazené",
     "appendNotes": "Připojit tagy/poznámky",
     "ignoreAction": "Ignorovat transakci",
     "ignoreActionHint": "(nevyžaduje hodnotu)",
@@ -2614,10 +2619,14 @@
     "performanceRangeStartMarked": "Začátek období označen k {{date}}. Přejděte na koncové datum a stiskněte Enter nebo mezerník.",
     "performanceBenchmarkFrom": "od {{date}}",
     "performanceCashFlowHint": "Časově vážený hrubý výnos: změna v každém období očištěná o vklady a výběry, složená dohromady. Vklady a výběry se nikdy nepočítají jako zisk ani ztráta.",
+    "performanceMethod": "Metoda výpočtu",
+    "performanceMethodTimeWeighted": "Časově vážený",
+    "performanceMethodMoneyWeighted": "Peněžně vážený",
+    "performanceMoneyWeightedHint": "Peněžně vážený hrubý výnos (IRR): jediná sazba, při které to, co jste drželi, plus vklady a minus výběry, naroste na současnou hodnotu investic, složená za dobu, po kterou byly peníze investovány. Na rozdíl od časově váženého výnosu záleží na načasování: vklad před růstem ho zvyšuje, před poklesem ho snižuje. Každý srovnávací index se měří stejně, jako by do něj stejné částky vstoupily nebo z něj odešly ve stejné dny.",
     "performanceDashboardHint": "Minulé hodnoty se zde mohou lišit od přehledu. Po importu obchodů z nich stránka Aktiva znovu sestaví historii propojené investice a tato karta měří hrubé hodnoty před daní z příjmu. Přehled ponechává zůstatky, které banka nahlásila k jednotlivým dnům.",
     "performanceBenchmarkCurrencyHint": "Indexy kótované v jiné měně se převádějí na měnu vašeho portfolia kurzem daného dne, takže jejich výnos zahrnuje pohyb měny, stejně jako u vašich vlastních zahraničních investic.",
-    "performanceTradeImportHint": "Importujte historii nákupů a odkupů svých propojených investic, aby výnos přesně sledoval každý obchod. Import začne při příští synchronizaci a přidá požadavky k vašim bankovním připojením.",
-    "performanceTradeImportAction": "Importovat obchody",
+    "performanceTradeImportHint": "Doplní historii obchodů každé propojené investice (nákupy a odkupy, s pořizovací cenou, průměrnou cenou a realizovanými zisky) z vaší banky. Výnos tyto obchody použije tam, kde odpovídají počtu kusů, který banka hlásí. Import začne při příští synchronizaci a přidá požadavky k vašim bankovním připojením.",
+    "performanceTradeImportAction": "Importovat historii obchodů",
     "performanceTradeImportEnabled": "Obchody budou importovány při příští synchronizaci.",
     "performanceTradeImportError": "Import obchodů se nepodařilo zapnout.",
     "performanceTradeImportIssues": "Transakce těchto investic se nepodařilo importovat, proto se jejich výnos odhaduje z hodnot, které hlásí banka:",
@@ -3197,6 +3206,7 @@
     "retentionCount": "Počet uchovávaných záloh",
     "nextRun": "Příští spuštění",
     "secretNotice": "Zálohy záměrně neobsahují údaje pro ověření uživatelů, přístupové klíče, přihlašovací údaje poskytovatelů ani bankovní tokeny.",
+    "readOnlyNotice": "Tento pracovní prostor je pro vás jen pro čtení: zálohy můžete stáhnout, ale ne vytvářet, plánovat ani obnovovat.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu se nepodařilo obnovit",
     "scheduleDescription": "Procesy na pozadí každou hodinu kontrolují povolené plány. Aby byly naplánované soubory ZIP trvale uložené, musí být v nasazení povoleno trvalé úložiště záloh.",
@@ -3240,6 +3250,8 @@
       "senderMissing": "Nenastaveno",
       "templatesTitle": "Zpráva pro obnovení",
       "templatesDescription": "To, co člověk čte. Proměnné: {app_name}, {link} a {minutes}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
+      "firstAccessTitle": "E-mail pro první přístup",
+      "firstAccessDescription": "Odesílá se, když se pro někoho otevře účet, aby si zvolil první heslo. Proměnné: {app_name}, {link} a {lifetime}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
       "subject": "Předmět",
       "body": "Tělo",
       "linkRequired": "Tělo musí obsahovat {link}.",
@@ -4648,6 +4660,14 @@
       "backup_failed": {
         "label": "Zálohy",
         "hint": "Plánovaná záloha selhala."
+      },
+      "quota_excess": {
+        "label": "Limity účtu",
+        "hint": "Váš účet překračuje jeden ze svých limitů."
+      },
+      "account_closing": {
+        "label": "Uzavření účtu",
+        "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
       }
     },
     "group": {
@@ -4690,6 +4710,16 @@
     "withdrawn": "Žádost byla stažena. Váš účet si ponechá současnou adresu"
   },
   "quota": {
+    "aboveTitle": "Váš účet překračuje své limity",
+    "aboveTitleFrom": "Váš účet překračuje své limity. Platí to od {{date}}",
+    "syncPaused": "Synchronizace s bankou je pozastavena, dokud se nevejdete do limitu.",
+    "hint": "Nic se za vás neodstraňuje. Jakmile se vejdete do limitů, vše funguje jako dřív.",
+    "counter": {
+      "max_bank_connections": "Bankovní připojení: {{current}} z {{maximum}}, odeberte {{excess}}",
+      "max_personal_workspaces": "Osobní prostory: {{current}} z {{maximum}}, odeberte {{excess}}",
+      "max_business_workspaces": "Firemní prostory: {{current}} z {{maximum}}, odeberte {{excess}}",
+      "max_members_per_workspace": "Členové v prostoru: {{current}} z {{maximum}}, odeberte {{excess}}"
+    },
     "title": "Limity využití",
     "menu": "Limity využití",
     "description": "Co může tento účet v této instanci vytvořit. Počítadla bez limitu se nezobrazují.",
@@ -4701,13 +4731,15 @@
       "max_personal_workspaces": "Osobní pracovní prostory",
       "max_business_workspaces": "Firemní pracovní prostory",
       "max_bank_connections": "Bankovní připojení",
-      "max_members_per_workspace": "Členové na pracovní prostor"
+      "max_members_per_workspace": "Členové na pracovní prostor",
+      "max_assistant_messages_per_month": "Zprávy asistentovi tento měsíc"
     },
     "reached": {
       "max_personal_workspaces": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
       "max_business_workspaces": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
       "max_bank_connections": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
-      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího."
+      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_assistant_messages_per_month": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce."
     },
     "ownerReached": {
       "max_bank_connections": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
@@ -4716,8 +4748,13 @@
     "none": "{{label}}: limit tohoto účtu na této instanci je 0, takže nelze nic přidat.",
     "ownerNone": "{{label}}: vlastník tohoto pracovního prostoru má na této instanci limit 0, takže nelze nic přidat.",
     "reachedGeneric": "Tento účet dosáhl jednoho ze svých limitů využití."
-  }
-,
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavřen {{date}}",
+    "detail": "Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "notice": "Váš účet bude uzavřen {{date}}. Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "error": "Tento účet se uzavírá, takže jej lze číst a exportovat, ale ne měnit."
+  },
   "workspaceStatus": {
     "notice": "Tento pracovní prostor je pozastaven. Vše můžete číst a exportovat, ale nic nelze měnit.",
     "error": "Tento pracovní prostor je pozastaven: lze jej číst a exportovat, ale ne měnit.",
@@ -4731,7 +4768,6 @@
     "reactivate": "Obnovit",
     "suspendNamed": "Pozastavit {{name}}",
     "reactivateNamed": "Obnovit {{name}}",
-    "managedBy": "spravuje {{email}}",
     "confirmTitle": "Pozastavit {{name}}?",
     "confirmDescription": "Členové mohou dál číst a exportovat, ale do obnovení nemohou nic měnit. Zastaví se i plánované úlohy.",
     "reasonLabel": "Důvod této změny",
@@ -4739,6 +4775,7 @@
     "reactivateTitle": "Obnovit {{name}}?",
     "reactivateDescription": "Členové mohou znovu měnit věci a naplánované úlohy pokračují tam, kde se zastavily.",
     "range": "{{from}}–{{to}} z {{total}}",
-    "updated": "Pracovní prostor aktualizován"
+    "updated": "Pracovní prostor aktualizován",
+    "managedBy": "spravuje {{email}}"
   }
 }

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.core.database import get_async_session
+from app.core.module_gate import require_module
 from app.core.workspace_context import (
     WorkspaceContext,
     current_workspace,
@@ -26,8 +27,12 @@ from app.schemas.budget import (
     ExpectedIncomeRead,
 )
 from app.services import budget_service
+from app.services.module_service import ModuleId
 
-router = APIRouter(prefix="/api/budgets", tags=["budgets"])
+router = APIRouter(
+    prefix="/api/budgets", tags=["budgets"],
+    dependencies=[Depends(require_module(ModuleId.BUDGETS))],
+)
 
 
 @router.get("", response_model=list[BudgetRead])

@@ -1846,6 +1846,11 @@
     "invalidDescriptionValue": "La descrizione è obbligatoria e deve contenere al massimo 500 caratteri.",
     "setPayee": "Imposta beneficiario",
     "selectPayee": "Seleziona beneficiario...",
+    "assignedPayeesHiddenHint": "I beneficiari già usati in altre regole sono nascosti.",
+    "allPayeesAssignedHint": "Tutti i beneficiari sono già usati in altre regole.",
+    "showingAllPayeesHint": "Visualizzazione dei beneficiari già usati in altre regole.",
+    "showAllPayees": "Mostra tutti",
+    "hideAssignedPayees": "Nascondi assegnati",
     "appendNotes": "Aggiungi tag/note",
     "ignoreAction": "Ignora transazione",
     "ignoreActionHint": "(nessun valore richiesto)",
@@ -2471,10 +2476,14 @@
     "performanceRangeStartMarked": "Inizio del periodo segnato al {{date}}. Vai alla data finale e premi Invio o Spazio.",
     "performanceBenchmarkFrom": "dal {{date}}",
     "performanceCashFlowHint": "Rendimento lordo ponderato nel tempo: la variazione di ogni periodo, al netto di versamenti e prelievi, composta. Versamenti e prelievi non contano mai come guadagno o perdita.",
+    "performanceMethod": "Metodo di calcolo",
+    "performanceMethodTimeWeighted": "Ponderato nel tempo",
+    "performanceMethodMoneyWeighted": "Ponderato per il capitale",
+    "performanceMoneyWeightedHint": "Rendimento lordo ponderato per il capitale (TIR): l'unico tasso al quale ciò che possedevi, più i versamenti e meno i prelievi, raggiunge il valore attuale degli investimenti, composto per il tempo in cui il denaro è rimasto investito. A differenza di quello ponderato nel tempo, il momento conta: versare prima di un rialzo lo aumenta, prima di un ribasso lo riduce. Ogni indice è misurato allo stesso modo, come se gli stessi importi vi fossero entrati o usciti negli stessi giorni.",
     "performanceDashboardHint": "I valori passati qui possono differire dalla dashboard. Una volta importate le operazioni, la pagina Beni ricostruisce da esse lo storico di un investimento collegato, e questa scheda misura valori lordi, prima delle imposte sul reddito. La dashboard mantiene i saldi comunicati dalla banca in ogni data.",
     "performanceBenchmarkCurrencyHint": "Gli indici quotati in un'altra valuta vengono convertiti nella valuta del tuo portafoglio al tasso di cambio di ogni giorno, quindi il loro rendimento include il movimento della valuta, come per i tuoi investimenti all'estero.",
-    "performanceTradeImportHint": "Importa lo storico di acquisti e rimborsi dei tuoi investimenti collegati, così il rendimento segue esattamente ogni operazione. Parte dalla prossima sincronizzazione e aggiunge richieste alle tue connessioni bancarie.",
-    "performanceTradeImportAction": "Importa operazioni",
+    "performanceTradeImportHint": "Compila lo storico delle operazioni di ogni investimento collegato (acquisti e rimborsi, con costo di carico, prezzo medio e plusvalenze realizzate) dalla tua banca. Il rendimento usa queste operazioni dove tornano con il numero di quote indicato dalla banca. Parte dalla prossima sincronizzazione e aggiunge richieste alle tue connessioni bancarie.",
+    "performanceTradeImportAction": "Importa lo storico delle operazioni",
     "performanceTradeImportEnabled": "Le operazioni verranno importate alla prossima sincronizzazione.",
     "performanceTradeImportError": "Impossibile attivare l'importazione delle operazioni.",
     "performanceTradeImportIssues": "Non è stato possibile importare le operazioni di questi investimenti, quindi il loro rendimento è stimato dai valori comunicati dalla banca:",
@@ -3030,6 +3039,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Questo spazio di lavoro è in sola lettura per te: puoi scaricare i backup, ma non crearli, pianificarli o ripristinarli.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "I processi controllano ogni ora le pianificazioni abilitate. La distribuzione deve abilitare l'archiviazione persistente dei backup affinché i ZIP pianificati vengano conservati in modo permanente.",
@@ -3073,6 +3083,8 @@
       "senderMissing": "Non impostato",
       "templatesTitle": "Messaggio di recupero",
       "templatesDescription": "Quello che legge la persona. Variabili: {app_name}, {link} e {minutes}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
+      "firstAccessTitle": "Email di primo accesso",
+      "firstAccessDescription": "Inviata quando si apre un account per qualcuno, perché scelga la sua prima password. Variabili: {app_name}, {link} e {lifetime}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
       "subject": "Oggetto",
       "body": "Corpo",
       "linkRequired": "Il corpo deve contenere {link}.",
@@ -4451,6 +4463,14 @@
       "backup_failed": {
         "label": "Backup",
         "hint": "Un backup pianificato non è riuscito."
+      },
+      "quota_excess": {
+        "label": "Limiti dell'account",
+        "hint": "Il tuo account supera uno dei suoi limiti."
+      },
+      "account_closing": {
+        "label": "Chiusura dell'account",
+        "hint": "Il giorno di chiusura del tuo account è stato fissato o cambiato."
       }
     },
     "group": {
@@ -4493,6 +4513,16 @@
     "withdrawn": "La richiesta è stata ritirata. Il tuo account mantiene l'indirizzo attuale"
   },
   "quota": {
+    "aboveTitle": "Il tuo account supera i suoi limiti",
+    "aboveTitleFrom": "Il tuo account supera i suoi limiti. Questo ha effetto dal {{date}}",
+    "syncPaused": "La sincronizzazione bancaria è in pausa finché non rientri nel limite.",
+    "hint": "Non viene rimosso nulla al posto tuo. Appena rientri nei limiti, tutto funziona come prima.",
+    "counter": {
+      "max_bank_connections": "Connessioni bancarie: {{current}} di {{maximum}}, rimuovine {{excess}}",
+      "max_personal_workspaces": "Spazi personali: {{current}} di {{maximum}}, rimuovine {{excess}}",
+      "max_business_workspaces": "Spazi aziendali: {{current}} di {{maximum}}, rimuovine {{excess}}",
+      "max_members_per_workspace": "Membri in uno spazio: {{current}} di {{maximum}}, rimuovine {{excess}}"
+    },
     "title": "Limiti di utilizzo",
     "menu": "Limiti di utilizzo",
     "description": "Cosa può creare questo account su questa istanza. I contatori senza limite non sono elencati.",
@@ -4504,13 +4534,15 @@
       "max_personal_workspaces": "Spazi di lavoro personali",
       "max_business_workspaces": "Spazi di lavoro aziendali",
       "max_bank_connections": "Connessioni bancarie",
-      "max_members_per_workspace": "Membri per spazio di lavoro"
+      "max_members_per_workspace": "Membri per spazio di lavoro",
+      "max_assistant_messages_per_month": "Messaggi all'assistente questo mese"
     },
     "reached": {
       "max_personal_workspaces": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro personali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
       "max_business_workspaces": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro aziendali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
       "max_bank_connections": "Questo account ha raggiunto il limite di {{maximum}} connessioni bancarie negli spazi di lavoro che ha creato. Rimuovi connessioni finché ne restano meno di {{maximum}}, poi aggiungine un'altra.",
-      "max_members_per_workspace": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri. Rimuovi membri finché ne restano meno di {{maximum}}, poi aggiungine un altro."
+      "max_members_per_workspace": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri. Rimuovi membri finché ne restano meno di {{maximum}}, poi aggiungine un altro.",
+      "max_assistant_messages_per_month": "È stato raggiunto il limite di {{maximum}} messaggi all'assistente per questo mese. Riparte il primo giorno del mese prossimo."
     },
     "ownerReached": {
       "max_bank_connections": "Il proprietario di questo spazio di lavoro ha raggiunto il limite di {{maximum}} connessioni bancarie. Chi può modificare questo spazio di lavoro può rimuoverne le connessioni; una nuova entra quando il proprietario ne ha meno di {{maximum}}.",
@@ -4519,8 +4551,13 @@
     "none": "{{label}}: il limite di questo account su questa istanza è 0, quindi non se ne possono aggiungere.",
     "ownerNone": "{{label}}: il proprietario di questo spazio di lavoro ha un limite di 0 su questa istanza, quindi non se ne possono aggiungere.",
     "reachedGeneric": "Questo account ha raggiunto uno dei suoi limiti di utilizzo."
-  }
-,
+  },
+  "accountClosing": {
+    "title": "Il tuo account verrà chiuso il {{date}}",
+    "detail": "Fino ad allora puoi leggere ed esportare tutto, ma non puoi modificare nulla.",
+    "notice": "Il tuo account verrà chiuso il {{date}}. Fino ad allora puoi leggere ed esportare tutto, ma non puoi modificare nulla.",
+    "error": "Questo account è in chiusura: può essere letto ed esportato, ma non modificato."
+  },
   "workspaceStatus": {
     "notice": "Questo spazio di lavoro è sospeso. Puoi leggere ed esportare tutto, ma non modificare nulla.",
     "error": "Questo spazio di lavoro è sospeso: può essere letto ed esportato, ma non modificato.",
@@ -4534,7 +4571,6 @@
     "reactivate": "Riattiva",
     "suspendNamed": "Sospendi {{name}}",
     "reactivateNamed": "Riattiva {{name}}",
-    "managedBy": "gestito da {{email}}",
     "confirmTitle": "Sospendere {{name}}?",
     "confirmDescription": "I membri possono ancora leggere ed esportare, ma non modificare nulla fino alla riattivazione. Si fermano anche le attività pianificate.",
     "reasonLabel": "Motivo di questa modifica",
@@ -4542,6 +4578,7 @@
     "reactivateTitle": "Riattivare {{name}}?",
     "reactivateDescription": "I membri possono di nuovo modificare le cose, e le attività pianificate riprendono da dove si erano fermate.",
     "range": "{{from}}–{{to}} di {{total}}",
-    "updated": "Spazio di lavoro aggiornato"
+    "updated": "Spazio di lavoro aggiornato",
+    "managedBy": "gestito da {{email}}"
   }
 }

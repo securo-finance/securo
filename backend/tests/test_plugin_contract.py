@@ -68,6 +68,15 @@ def test_a_payload_becomes_the_provider_dataclasses():
     assert payload.kinds() == {"accounts", "transactions", "holdings", "trades"}
 
 
+def test_a_transaction_card_ending_reaches_the_provider_data():
+    payload = parse_payload(
+        _payload(lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="4242")), ALL
+    )
+    assert payload is not None and payload.accounts and payload.accounts[0].transactions
+    first, second = (t.to_data() for t in payload.accounts[0].transactions)
+    assert first.card_masked_number == "4242" and second.card_masked_number is None
+
+
 def test_reserved_balances_become_provider_data():
     balances = [
         {"external_id": "emergency-fund", "name": "Emergency fund", "currency": "BRL", "amount": "2000"},
@@ -123,6 +132,9 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
         (lambda d: d["accounts"][0].update(balance=1.1), "floats"),
         (lambda d: d["accounts"][0].update(currency="usd"), "currency"),
         (lambda d: d["accounts"][0].update(masked_number="12345678"), "masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="12345678"), "card_masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="42"), "card_masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="12 4"), "card_masked_number"),
         (lambda d: d["accounts"][0]["transactions"][0].update(amount="-1"), "amount"),
         (lambda d: d["accounts"][0]["transactions"][0].update(type="transfer"), "type"),
         (lambda d: d["accounts"][0]["transactions"][1].update(external_id="t1"), "unique"),
@@ -157,7 +169,8 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
         (lambda d: d["accounts"][0].update(balance="9999999999999.995"), "balance"),
         (lambda d: d["holdings"][0]["trades"][0].update(price="999999999999.9999995"), "price"),
     ],
-    ids=["contract", "unknown-field", "account-type", "float", "currency", "full-number", "negative-amount",
+    ids=["contract", "unknown-field", "account-type", "float", "currency", "full-number", "full-card-number", "short-card-number", "spaced-card-number",
+         "negative-amount",
          "transaction-type", "duplicate-transaction", "duplicate-account", "duplicate-reserved-balance",
          "reserved-amount-as-float", "negative-reserved-amount", "reserved-currency", "reserved-unknown-field",
          "zero-quantity", "trade-kind",

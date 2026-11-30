@@ -15,6 +15,7 @@ from sqlalchemy import (
     or_,
     select,
     tuple_,
+    union_all,
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -216,7 +217,7 @@ async def _fx_override_in_owner_currency(
         return update_data
     editor = await session.get(User, editor_id)
     viewer = await viewer_currency(session, editor.primary_currency if editor else None)
-    if viewer.stamp_currency(tx.user_id) == viewer.currency:
+    if await viewer.stamp_currency(session, tx.user_id) == viewer.currency:
         return update_data
 
     amount_primary = update_data.get("amount_primary")
@@ -265,7 +266,7 @@ async def _fx_override_in_owner_currency(
     if not await viewer.has_rate(session, tx.user_id, on_date):
         raise ValueError(
             f"No exchange rate between {viewer.currency} and "
-            f"{viewer.stamp_currency(tx.user_id)} on {on_date.isoformat()} "
+            f"{await viewer.stamp_currency(session, tx.user_id)} on {on_date.isoformat()} "
             "to save the converted amount in the owner's currency"
         )
     ratio = await viewer.ratio(session, tx.user_id, on_date)
@@ -437,22 +438,24 @@ async def get_transactions(
     filter_date_col = bill_view_date_col if in_statement_view else date_col
     # Base query: user's own transactions (manual or via account), or
     # group-scoped when `group_id` resolves to a visible group.
+    load_options = (
+        selectinload(Transaction.category),
+        selectinload(Transaction.account),
+        selectinload(Transaction.payee_entity),
+        selectinload(Transaction.splits),
+    )
     base_query = (
         select(Transaction)
         .outerjoin(Account)
         .outerjoin(BankConnection)
         .outerjoin(Payee, Transaction.payee_id == Payee.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
-        .options(
-            selectinload(Transaction.category),
-            selectinload(Transaction.account),
-            selectinload(Transaction.payee_entity),
-            selectinload(Transaction.splits),
-        )
+        .options(*load_options)
     )
     if transaction_ids:
         base_query = base_query.where(Transaction.id.in_(transaction_ids))
     foreign_tx_ids_subq = None
+    union_shared_ids = None
     if use_group_scope:
         from app.models.group import GroupMember
         from app.models.transaction_split import TransactionSplit
@@ -503,12 +506,17 @@ async def get_transactions(
             .distinct()
         )
         foreign_tx_ids_subq = shared_tx_ids
-        base_query = base_query.where(
-            or_(
-                Transaction.workspace_id == workspace_id,
-                Transaction.id.in_(shared_tx_ids),
+        if _scope_as_union():
+            # Read as two arms after the filters below (issue #2076): an `OR`
+            # of the two hides the workspace_id index and scans the table.
+            union_shared_ids = shared_tx_ids
+        else:
+            base_query = base_query.where(
+                or_(
+                    Transaction.workspace_id == workspace_id,
+                    Transaction.id.in_(shared_tx_ids),
+                )
             )
-        )
 
     # Exclude opening_balance transactions from the normal list unless explicitly requested
     if not include_opening_balance:
@@ -888,8 +896,26 @@ async def get_transactions(
             ])
         base_query = base_query.where(or_(*clauses))
 
+    # The default scope reads this workspace's rows through the workspace_id
+    # index and the viewer's shares from other workspaces by primary key, in
+    # one UNION ALL; the arms never overlap, since the second leaves out this
+    # workspace. Count, summary and page all read the union, so pagination and
+    # totals stay in one statement each.
+    arms = None
+    if union_shared_ids is not None:
+        arms = (
+            base_query.where(Transaction.workspace_id == workspace_id),
+            base_query.where(
+                Transaction.workspace_id != workspace_id,
+                Transaction.id.in_(union_shared_ids),
+            ),
+        )
+
     # Get total count
-    count_query = select(func.count()).select_from(base_query.subquery())
+    if arms is None:
+        count_query = select(func.count()).select_from(base_query.subquery())
+    else:
+        count_query = select(func.count()).select_from(_union_of(arms).subquery())
     total = await session.scalar(count_query)
 
     # Filtered summary (issue #185): income / expense / net across ALL
@@ -1003,7 +1029,11 @@ async def get_transactions(
                 pnl_filter.label("counts"),
                 (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
             ).select_from(Transaction)
-        ).where(Transaction.id.in_(select(base_query.subquery().c.id)))
+        ).where(
+            Transaction.id.in_(
+                select(base_query.subquery().c.id) if arms is None else _union_of(arms)
+            )
+        )
         if filter_category_ids:
             all_filter_cat_ids = list(set(filter_category_ids) | foreign_cat_ids)
             parts_query = parts_query.where(line_category_id().in_(all_filter_cat_ids))
@@ -1075,26 +1105,45 @@ async def get_transactions(
         "flag_due_date": Transaction.flag_due_date,
     }
     chosen_col = sort_columns.get(sort_by) if sort_by else None
-    if chosen_col is None:
-        # Default: by date desc, with created_at as tiebreaker. id comes last
-        # because a bank sync inserts its whole batch in one database
-        # transaction, so those rows share created_at; without a unique key
-        # the order between pages is undefined and rows repeat or vanish.
-        query = base_query.order_by(
-            default_order_col.desc(), Transaction.created_at.desc(), Transaction.id.desc()
-        )
-    else:
-        direction = (chosen_col.asc() if sort_dir == "asc" else chosen_col.desc())
-        if sort_by == "flag_due_date":
-            # Flags without a reminder date come after the dated ones either way.
-            direction = direction.nulls_last()
+    # Default: by date desc, with created_at as tiebreaker. id comes last
+    # because a bank sync inserts its whole batch in one database
+    # transaction, so those rows share created_at; without a unique key
+    # the order between pages is undefined and rows repeat or vanish.
+    order_keys: list[tuple] = [
+        (default_order_col, False, False),
+        (Transaction.created_at, False, False),
+        (Transaction.id, False, False),
+    ]
+    if chosen_col is not None:
         # Always tie-break on date desc + created_at desc so equal values
         # stay in a sensible order (e.g. multiple txs with the same amount).
-        query = base_query.order_by(
-            direction, default_order_col.desc(), Transaction.created_at.desc(), Transaction.id.desc()
+        # Flags without a reminder date come after the dated ones either way.
+        order_keys.insert(0, (chosen_col, sort_dir == "asc", sort_by == "flag_due_date"))
+    if arms is None:
+        query = base_query.order_by(*_ordered(order_keys))
+        if not skip_pagination:
+            query = query.offset((page - 1) * limit).limit(limit)
+    else:
+        # Order and cut the page on the union's ids and sort keys, then load
+        # only that page's rows by primary key.
+        keys = [f"sort_{i}" for i in range(len(order_keys))]
+
+        def ordered_on(table):
+            return _ordered([(table.c[key], *how) for key, (_, *how) in zip(keys, order_keys)])
+
+        scope = _union_of(
+            arms, *(column.label(key) for (column, _, _), key in zip(order_keys, keys))
+        ).subquery()
+        page_ids = select(scope).order_by(*ordered_on(scope))
+        if not skip_pagination:
+            page_ids = page_ids.offset((page - 1) * limit).limit(limit)
+        page_rows = page_ids.subquery()
+        query = (
+            select(Transaction)
+            .join(page_rows, Transaction.id == page_rows.c.id)
+            .options(*load_options)
+            .order_by(*ordered_on(page_rows))
         )
-    if not skip_pagination:
-        query = query.offset((page - 1) * limit).limit(limit)
 
     result = await session.execute(query)
     transactions = list(result.scalars().all())
@@ -1234,6 +1283,29 @@ async def get_transactions(
                     tx.running_balance, tx.running_balance_primary = balances.get(tx.id, (None, None))
 
     return transactions, total or 0, summary
+
+
+def _scope_as_union() -> bool:
+    """Read the default scope as a UNION ALL (issue #2076).
+
+    The `OR` form it replaced stays behind this switch as the reference
+    `tests/test_transactions_list_union_postgres.py` compares the union with.
+    """
+    return True
+
+
+def _union_of(arms, *columns):
+    """UNION ALL of the arms' ids (as `id`) and `columns`, filters and joins kept."""
+    return union_all(*(arm.with_only_columns(Transaction.id.label("id"), *columns) for arm in arms))
+
+
+def _ordered(keys):
+    """ORDER BY terms of `(column, ascending, nulls last)` keys."""
+    terms = []
+    for column, ascending, nulls_last in keys:
+        term = column.asc() if ascending else column.desc()
+        terms.append(term.nulls_last() if nulls_last else term)
+    return terms
 
 
 async def _running_balance_account(

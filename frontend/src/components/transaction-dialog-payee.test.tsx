@@ -214,3 +214,44 @@ describe('TransactionDialog payee form (#1069)', () => {
     expect(screen.queryByRole('button', { name: t('payees.edit') })).not.toBeInTheDocument()
   })
 })
+
+// The payee routes answer 404 for a workspace whose module list leaves
+// payees out, so the form neither loads the list nor offers a picker that
+// would create payees through them.
+describe('TransactionDialog with the payees module off', () => {
+  it('leaves the payee field out and never reads the payee list', async () => {
+    vi.spyOn(currencies, 'list').mockResolvedValue([])
+    const list = vi.spyOn(payees, 'list').mockResolvedValue([saved])
+    const create = vi.spyOn(payees, 'create').mockResolvedValue(saved)
+    vi.spyOn(groups, 'list').mockResolvedValue([])
+    renderWithProviders(
+      <WorkspaceContext.Provider
+        value={{
+          canWrite: true,
+          hasModule: (id: string) => id !== 'payees',
+        } as unknown as React.ContextType<typeof WorkspaceContext>}
+      >
+        <TransactionDialog
+          open
+          onClose={vi.fn()}
+          transaction={null}
+          categories={[]}
+          categoryGroups={[]}
+          accounts={[]}
+          onSave={vi.fn()}
+          loading={false}
+          error={null}
+        />
+      </WorkspaceContext.Provider>,
+    )
+
+    await screen.findByLabelText(t('transactions.account'))
+    expect(screen.queryByText(t('payees.payee'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('payees.add') })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: new RegExp(t('payees.noPayee')) }),
+    ).not.toBeInTheDocument()
+    expect(list).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+})
