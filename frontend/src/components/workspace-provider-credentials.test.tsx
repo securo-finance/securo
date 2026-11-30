@@ -25,7 +25,13 @@ const shared: WorkspaceProviderCredentialStatus = {
   invalid: false,
 }
 const FIELDS = ['pluggy_client_id', 'pluggy_client_secret']
-const own: WorkspaceProviderCredentialStatus = { ...shared, workspace_id: 'ws-own', name: 'Mine', has_credentials: true }
+const own: WorkspaceProviderCredentialStatus = {
+  ...shared,
+  workspace_id: 'ws-own',
+  name: 'Mine',
+  creator_email: 'me@example.com',
+  has_credentials: true,
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -61,11 +67,39 @@ describe('Pluggy clients by workspace', () => {
     const { user } = renderWithProviders(<WorkspaceProviderCredentials provider="pluggy" fields={FIELDS} canStoreSecrets />)
 
     await user.click(await screen.findByRole('button', { name: 'Remove: Mine' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /delete/i }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(admin.removeWorkspaceProviderCredentials).toHaveBeenCalledWith('pluggy', 'ws-own'))
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
     expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/connections/i)
+  })
+
+  it('confirms a removal with Remove, not Delete', async () => {
+    const { user } = renderWithProviders(<WorkspaceProviderCredentials provider="pluggy" fields={FIELDS} canStoreSecrets />)
+
+    await user.click(await screen.findByRole('button', { name: 'Remove: Mine' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: /delete/i })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(admin.removeWorkspaceProviderCredentials).toHaveBeenCalledWith('pluggy', 'ws-own'))
+  })
+
+  it('filters the workspaces by name or creator email', async () => {
+    const { user } = renderWithProviders(<WorkspaceProviderCredentials provider="pluggy" fields={FIELDS} canStoreSecrets />)
+    const search = await screen.findByRole('searchbox', { name: 'Search workspaces' })
+
+    await user.type(search, 'mi')
+    expect(screen.getByText('Mine')).toBeInTheDocument()
+    expect(screen.queryByText('Mom')).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'MOM@')
+    expect(screen.getByText('Mom')).toBeInTheDocument()
+    expect(screen.queryByText('Mine')).not.toBeInTheDocument()
+
+    await user.type(search, 'nobody')
+    expect(screen.getByText('No results')).toBeInTheDocument()
   })
 
   it('shows a weak SECRET_KEY refusal as a plain error, not a client change', async () => {
@@ -96,7 +130,8 @@ describe('Pluggy clients by workspace', () => {
 
   it('names the workspace creator, not an owner', async () => {
     renderWithProviders(<WorkspaceProviderCredentials provider="pluggy" fields={FIELDS} canStoreSecrets />)
-    expect(await screen.findAllByText(/Created by mom@example.com/)).toHaveLength(2)
+    expect(await screen.findByText(/Created by mom@example.com/)).toBeInTheDocument()
+    expect(screen.getByText(/Created by me@example.com/)).toBeInTheDocument()
   })
 
   it('offers no changes while the instance credentials are saving', async () => {
@@ -112,7 +147,7 @@ describe('Pluggy clients by workspace', () => {
     )
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     await user.click(await screen.findByRole('button', { name: 'Remove: Mine' }))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /delete/i }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['connections', 'providers'] }))
   })
 

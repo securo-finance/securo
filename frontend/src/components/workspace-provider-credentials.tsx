@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Check, Loader2 } from 'lucide-react'
+import { AlertCircle, Check, Loader2, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -129,6 +129,12 @@ export function WorkspaceProviderCredentials({
     queryKey: queryKey(provider),
     queryFn: () => admin.workspaceProviderCredentials(provider),
   })
+  const [search, setSearch] = useState('')
+  const term = search.trim().toLocaleLowerCase()
+  const shown = (data ?? []).filter(
+    (workspace) =>
+      !term || [workspace.name, workspace.creator_email ?? ''].some((value) => value.toLocaleLowerCase().includes(term)),
+  )
   const text = (key: string, options?: Record<string, unknown>) => t(`providerSettings.workspaces.${provider}.${key}`, options)
 
   const remove = useMutation({
@@ -171,58 +177,77 @@ export function WorkspaceProviderCredentials({
       ) : isPending ? (
         <Loader2 className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label={t('common.loading')} />
       ) : (
-        <ul className="divide-y divide-border/40 rounded-lg border border-border/60">
-          {data.map((workspace) => (
-            <li key={workspace.workspace_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
-              <div className="min-w-0 flex-1 basis-48">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <p className="text-sm font-medium text-foreground">{workspace.name}</p>
-                  {workspace.invalid ? (
-                    <Badge variant="outline" className="border-destructive/20 bg-destructive/5 text-destructive">
-                      <AlertCircle aria-hidden="true" />
-                      {text('invalid')}
-                    </Badge>
-                  ) : workspace.has_credentials ? (
-                    <Badge variant="outline" className="border-primary/15 bg-primary/5 text-primary">
-                      <Check aria-hidden="true" />
-                      {text('own')}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-muted-foreground">{text('shared')}</Badge>
-                  )}
-                </div>
-                <p className="mt-1 break-words text-xs text-muted-foreground">
-                  {workspace.creator_email && <>{t('providerSettings.workspaceCreatedBy', { email: workspace.creator_email })} · </>}
-                  {text('connections', { count: workspace.connections })}
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {workspace.has_credentials && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="h-8 shadow-none"
-                    disabled={disabled}
-                    aria-label={`${text('remove')}: ${workspace.name}`}
-                    onClick={() => setRemoving(workspace)}
-                  >
-                    {text('remove')}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-8 shadow-none"
-                  disabled={disabled || !canStoreSecrets}
-                  aria-label={`${text(workspace.has_credentials ? 'replace' : 'set')}: ${workspace.name}`}
-                  onClick={() => setEditing(workspace)}
-                >
-                  {text(workspace.has_credentials ? 'replace' : 'set')}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="relative">
+            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('providerSettings.workspaceSearch')}
+              aria-label={t('providerSettings.workspaceSearch')}
+              className="ps-8"
+            />
+          </div>
+          {shown.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-border/60 px-3 py-6 text-center text-sm text-muted-foreground">
+              {t('common.noResults')}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border/40 rounded-lg border border-border/60">
+              {shown.map((workspace) => (
+                <li key={workspace.workspace_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p className="text-sm font-medium text-foreground">{workspace.name}</p>
+                      {workspace.invalid ? (
+                        <Badge variant="outline" className="border-destructive/20 bg-destructive/5 text-destructive">
+                          <AlertCircle aria-hidden="true" />
+                          {text('invalid')}
+                        </Badge>
+                      ) : workspace.has_credentials ? (
+                        <Badge variant="outline" className="border-primary/15 bg-primary/5 text-primary">
+                          <Check aria-hidden="true" />
+                          {text('own')}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-muted-foreground">{text('shared')}</Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 break-words text-xs text-muted-foreground">
+                      {workspace.creator_email && <>{t('providerSettings.workspaceCreatedBy', { email: workspace.creator_email })} · </>}
+                      {text('connections', { count: workspace.connections })}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {workspace.has_credentials && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-8 shadow-none"
+                        disabled={disabled}
+                        aria-label={`${text('remove')}: ${workspace.name}`}
+                        onClick={() => setRemoving(workspace)}
+                      >
+                        {text('remove')}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-8 shadow-none"
+                      disabled={disabled || !canStoreSecrets}
+                      aria-label={`${text(workspace.has_credentials ? 'replace' : 'set')}: ${workspace.name}`}
+                      onClick={() => setEditing(workspace)}
+                    >
+                      {text(workspace.has_credentials ? 'replace' : 'set')}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {editing && (
         <CredentialsDialog provider={provider} fields={fields} workspace={editing} onClose={() => setEditing(null)} />
@@ -233,6 +258,7 @@ export function WorkspaceProviderCredentials({
           title={text('removeTitle', { workspace: removing.name })}
           description={text('removeDescription')}
           isPending={remove.isPending}
+          confirmLabel={text('remove')}
           onClose={() => setRemoving(null)}
           onConfirm={() => remove.mutate(removing.workspace_id)}
         />

@@ -3802,7 +3802,8 @@
     "instanceAccountChanged": "לסביבות עבודה שמשתמשות בפרטי גישה אלה יש חיבורים תחת חשבון זה. קודם הגדירו להן פרטי גישה משלהן, או מחקו את החיבורים שלהן.",
     "workspaceListError": "לא ניתן היה לטעון את סביבות העבודה.",
     "workspacesTab": "סביבות עבודה",
-    "workspaceCreatedBy": "נוצר על ידי {{email}}"
+    "workspaceCreatedBy": "נוצר על ידי {{email}}",
+    "workspaceSearch": "חיפוש סביבות עבודה"
   },
   "categoryLines": {
     "title": "חלוקה בין קטגוריות",

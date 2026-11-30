@@ -3774,7 +3774,8 @@
     "instanceAccountChanged": "Werkruimten die deze gegevens gebruiken hebben koppelingen onder dit account. Geef die werkruimten eerst eigen gegevens, of verwijder hun koppelingen.",
     "workspaceListError": "De werkruimten konden niet worden geladen.",
     "workspacesTab": "Werkruimten",
-    "workspaceCreatedBy": "Aangemaakt door {{email}}"
+    "workspaceCreatedBy": "Aangemaakt door {{email}}",
+    "workspaceSearch": "Werkruimten zoeken"
   },
   "categoryLines": {
     "title": "Verdelen over categorieën",

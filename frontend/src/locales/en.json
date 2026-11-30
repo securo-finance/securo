@@ -3772,7 +3772,8 @@
     "instanceAccountChanged": "Workspaces using these credentials have connections under this account. Give those workspaces their own credentials, or delete their connections, first.",
     "workspaceListError": "Couldn't load the workspaces.",
     "workspacesTab": "Workspaces",
-    "workspaceCreatedBy": "Created by {{email}}"
+    "workspaceCreatedBy": "Created by {{email}}",
+    "workspaceSearch": "Search workspaces"
   },
   "categoryLines": {
     "title": "Split across categories",

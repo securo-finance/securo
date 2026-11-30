@@ -3772,7 +3772,8 @@
     "instanceAccountChanged": "使用这些凭据的工作区在此账户下有连接。请先为这些工作区设置各自的凭据，或删除它们的连接。",
     "workspaceListError": "无法加载工作区。",
     "workspacesTab": "工作区",
-    "workspaceCreatedBy": "创建者：{{email}}"
+    "workspaceCreatedBy": "创建者：{{email}}",
+    "workspaceSearch": "搜索工作区"
   },
   "categoryLines": {
     "title": "按分类拆分",

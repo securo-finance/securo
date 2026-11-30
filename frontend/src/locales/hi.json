@@ -3772,7 +3772,8 @@
     "instanceAccountChanged": "इन क्रेडेंशियल्स का उपयोग करने वाले वर्कस्पेस के इस खाते में कनेक्शन हैं। पहले उन वर्कस्पेस को अपने क्रेडेंशियल दें, या उनके कनेक्शन हटाएँ।",
     "workspaceListError": "वर्कस्पेस लोड नहीं हो सके।",
     "workspacesTab": "वर्कस्पेस",
-    "workspaceCreatedBy": "{{email}} द्वारा बनाया गया"
+    "workspaceCreatedBy": "{{email}} द्वारा बनाया गया",
+    "workspaceSearch": "वर्कस्पेस खोजें"
   },
   "categoryLines": {
     "title": "श्रेणियों में बाँटें",
