@@ -8,10 +8,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.schemas.category import ICON_MAX_LENGTH
 
 
+def _require_finite(v: Optional[Decimal]) -> Optional[Decimal]:
+    if v is not None and not v.is_finite():
+        raise ValueError("amount must be a finite number")
+    return v
+
+
 class GoalCreate(BaseModel):
     name: str
     target_amount: Decimal
     current_amount: Decimal = Decimal("0")
+    initial_amount: Optional[Decimal] = None
     currency: str = "USD"
     target_date: Optional[_Date] = None
     tracking_type: str = "manual"
@@ -21,6 +28,11 @@ class GoalCreate(BaseModel):
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
     color: Optional[str] = None
     metadata_json: Optional[Any] = None
+
+    @field_validator("target_amount", "current_amount", "initial_amount")
+    @classmethod
+    def validate_finite_amounts(cls, v: Optional[Decimal]) -> Optional[Decimal]:
+        return _require_finite(v)
 
     @field_validator("tracking_type")
     @classmethod
@@ -34,6 +46,7 @@ class GoalUpdate(BaseModel):
     name: Optional[str] = None
     target_amount: Optional[Decimal] = None
     current_amount: Optional[Decimal] = None
+    initial_amount: Optional[Decimal] = None
     currency: Optional[str] = None
     target_date: Optional[_Date] = None
     tracking_type: Optional[str] = None
@@ -45,6 +58,11 @@ class GoalUpdate(BaseModel):
     color: Optional[str] = None
     position: Optional[int] = None
     metadata_json: Optional[Any] = None
+
+    @field_validator("target_amount", "current_amount", "initial_amount")
+    @classmethod
+    def validate_finite_amounts(cls, v: Optional[Decimal]) -> Optional[Decimal]:
+        return _require_finite(v)
 
     @field_validator("status")
     @classmethod
@@ -67,6 +85,7 @@ class GoalRead(BaseModel):
     name: str
     target_amount: Decimal
     current_amount: Decimal
+    initial_amount: Decimal = Decimal("0")
     currency: str
     target_amount_primary: Optional[Decimal] = None
     current_amount_primary: Optional[Decimal] = None
@@ -85,6 +104,8 @@ class GoalRead(BaseModel):
 
     # Computed fields
     percentage: float = 0
+    remaining_amount: Decimal = Decimal("0")
+    is_debt_payoff: bool = False
     monthly_contribution: Optional[float] = None
     on_track: Optional[str] = None  # ahead, on_track, behind, overdue, achieved
 
@@ -101,11 +122,14 @@ class GoalSummary(BaseModel):
     name: str
     target_amount: Decimal
     current_amount: Decimal
+    initial_amount: Decimal = Decimal("0")
     currency: str
     target_date: Optional[_Date] = None
     status: str
     icon: Optional[str] = None
     color: Optional[str] = None
     percentage: float = 0
+    remaining_amount: Decimal = Decimal("0")
+    is_debt_payoff: bool = False
     monthly_contribution: Optional[float] = None
     on_track: Optional[str] = None

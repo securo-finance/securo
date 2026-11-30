@@ -1708,7 +1708,15 @@
     "notFound": "This goal no longer exists.",
     "linkedAccountNotFound": "The linked account was not found.",
     "linkedAssetNotFound": "The linked asset was not found.",
-    "linkedWalletNotFound": "The linked wallet was not found."
+    "linkedWalletNotFound": "The linked wallet was not found.",
+    "debtPayoff": "Debt payoff",
+    "remainingDebt": "{{amount}} remaining debt",
+    "debtPaidOff": "Paid off",
+    "paidOffProgress": "{{paid}} / {{total}} paid",
+    "targetAmountHint": "Use 0 to track paying off a negative-balance debt.",
+    "initialAmount": "Starting Balance",
+    "initialAmountHint": "Original negative balance (e.g. -10000). Leave blank to use the current balance.",
+    "invalidTargetAmount": "Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals."
   },
   "recurring": {
     "makeFromTransaction": "New recurring from this transaction",

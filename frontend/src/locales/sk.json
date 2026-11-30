@@ -1786,7 +1786,15 @@
     "notFound": "Tento cieľ už neexistuje.",
     "linkedAccountNotFound": "Prepojený účet sa nenašiel.",
     "linkedAssetNotFound": "Prepojené aktívum sa nenašlo.",
-    "linkedWalletNotFound": "Prepojená peňaženka sa nenašla."
+    "linkedWalletNotFound": "Prepojená peňaženka sa nenašla.",
+    "debtPayoff": "Splatenie dlhu",
+    "remainingDebt": "Zostávajúci dlh {{amount}}",
+    "debtPaidOff": "Splatené",
+    "paidOffProgress": "Splatené {{paid}} / {{total}}",
+    "targetAmountHint": "Zadaj 0 na sledovanie splatenia záporného zostatku.",
+    "initialAmount": "Počiatočný zostatok",
+    "initialAmountHint": "Pôvodný záporný zostatok (napr. -10000). Nechaj prázdne na použitie aktuálneho zostatku.",
+    "invalidTargetAmount": "Cieľová suma musí byť väčšia ako nula alebo väčšia ako záporný počiatočný zostatok pri cieľoch splatenia dlhu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakcia z tejto transakcie",
