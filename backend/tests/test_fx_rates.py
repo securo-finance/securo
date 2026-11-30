@@ -2172,3 +2172,47 @@ class TestFxFallbackFlag:
         assert len(fallback_items) == 1
         assert fallback_items[0]["amount_primary"] is None
         assert fallback_items[0]["fx_fallback"] is True
+
+
+@pytest.mark.asyncio
+async def test_fx_jobs_convert_only_rows_in_another_currency_than_their_owner(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The healer and the recurring restamp pick their rows in the query: a row in
+    its owner's currency (reais here) is left out, one in dollars is converted."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.tasks.fx_rate_tasks import (
+        _restamp_fallback_transactions_in,
+        _restamp_recurring_fx_in,
+    )
+
+    day = date(2026, 1, 5)
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=day, rate=Decimal("5"), source="test"))
+    rows = {}
+    for currency, primary in (("BRL", Decimal("100.00")), ("USD", None)):
+        rows[currency] = Transaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+            description=f"In {currency}", amount=Decimal("100.00"), currency=currency, date=day,
+            type="debit", source="manual", amount_primary=primary,
+            fx_rate_used=Decimal("1") if primary else None,
+        )
+        rows[f"recurring {currency}"] = RecurringTransaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+            description=f"Every month in {currency}", amount=Decimal("100.00"), currency=currency,
+            type="debit", frequency="monthly", start_date=day, next_occurrence=day,
+        )
+    session.add_all(rows.values())
+    await session.commit()
+    maker = async_sessionmaker(session.bind, expire_on_commit=False)
+
+    assert await _restamp_fallback_transactions_in(maker) == 1
+    assert await _restamp_recurring_fx_in(maker) == 1
+
+    for row in rows.values():
+        await session.refresh(row)
+    assert rows["USD"].amount_primary == Decimal("500.00")
+    assert rows["recurring USD"].amount_primary == Decimal("500.00")
+    assert rows["BRL"].amount_primary == Decimal("100.00")
+    assert rows["recurring BRL"].amount_primary is None
