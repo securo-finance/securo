@@ -4,6 +4,12 @@ A suspended workspace can be read and exported, and nothing writes into it.
 Requests are refused by `WorkspaceContext.require_write`; the scheduled jobs
 leave it out of their queries with `in_active_workspace`, and hold it active
 with `hold_active` where they write.
+
+The operator of a managed instance suspends an account instead (#1970, ADR
+0060): every workspace the account created carries `account_suspended_at`.
+Every check here reads both marks, so either one holds the workspace, and
+lifting one leaves the other in place. `write_hold` is the one answer the
+request and MCP gates ask.
 """
 import uuid
 from dataclasses import dataclass
@@ -36,6 +42,28 @@ def account_write_refusal(user: User) -> Optional[str]:
     return None
 
 
+def is_held(workspace: Workspace) -> bool:
+    """Whether nothing may write into this workspace, whoever suspended it."""
+    return workspace.status != WORKSPACE_ACTIVE or workspace.account_suspended_at is not None
+
+
+def write_hold(workspace: Workspace, user: Optional[User] = None) -> Optional[str]:
+    """Why a write by `user` into `workspace` is held, as the refusal's text; None when it is not.
+
+    The one place the request gate (`WorkspaceContext.require_write`) and the
+    MCP gate (`mcp_server.auth.authorize_call`) ask. The text is the same for
+    both suspensions and never says why: a reason the operator wants shown is
+    theirs to give.
+    """
+    if is_held(workspace):
+        return SUSPENDED_DETAIL
+    return None
+
+
+def _held_clause(workspace: Any) -> ColumnElement[bool]:
+    return (workspace.status != WORKSPACE_ACTIVE) | workspace.account_suspended_at.is_not(None)
+
+
 def in_active_workspace(workspace_id: Any) -> ColumnElement[bool]:
     """True for rows whose workspace is active.
 
@@ -45,7 +73,7 @@ def in_active_workspace(workspace_id: Any) -> ColumnElement[bool]:
     workspace = aliased(Workspace)
     return ~(
         select(workspace.id)
-        .where(workspace.id == workspace_id, workspace.status != WORKSPACE_ACTIVE)
+        .where(workspace.id == workspace_id, _held_clause(workspace))
         .exists()
     )
 
@@ -53,8 +81,8 @@ def in_active_workspace(workspace_id: Any) -> ColumnElement[bool]:
 async def is_suspended(session: AsyncSession, workspace_id: Optional[uuid.UUID]) -> bool:
     # Read from the database, not the identity map: a job may have loaded the
     # workspace before the administrator suspended it.
-    status = await session.scalar(select(Workspace.status).where(Workspace.id == workspace_id))
-    return status is not None and status != WORKSPACE_ACTIVE
+    held = await session.scalar(select(_held_clause(Workspace)).where(Workspace.id == workspace_id))
+    return bool(held)
 
 
 async def hold_active(
@@ -74,12 +102,14 @@ async def hold_active(
     if not ids:
         return set()
     rows = await session.execute(
-        select(Workspace.id, Workspace.status)
+        select(Workspace.id, Workspace.status, Workspace.account_suspended_at)
         .where(Workspace.id.in_(ids))
         .order_by(Workspace.id)
         .with_for_update(read=True)
     )
-    return {row.id for row in rows if row.status == WORKSPACE_ACTIVE}
+    return {
+        row.id for row in rows if row.status == WORKSPACE_ACTIVE and row.account_suspended_at is None
+    }
 
 
 async def require_not_suspended(
@@ -95,10 +125,10 @@ async def require_not_suspended(
     two parallel requests would deadlock on.
     """
     if lock:
-        status = await session.scalar(
-            select(Workspace.status).where(Workspace.id == workspace_id).with_for_update()
+        held = await session.scalar(
+            select(_held_clause(Workspace)).where(Workspace.id == workspace_id).with_for_update()
         )
-        suspended = status is not None and status != WORKSPACE_ACTIVE
+        suspended = bool(held)
     else:
         suspended = await is_suspended(session, workspace_id)
     if suspended:

@@ -246,6 +246,40 @@ async def test_while_scheduled_the_account_reads_and_writes_nothing(
     assert again.status_code == 201, again.text
 
 
+@pytest.mark.asyncio
+async def test_lifting_a_suspension_leaves_the_closing_hold(
+    managed,
+    operator,
+    client: AsyncClient,
+    test_user: User,
+    test_workspace,
+    auth_headers,
+):
+    """The operator's suspension (ADR 0060) and the closing (ADR 0059) hold apart."""
+    headers = auth_headers | {"X-Workspace-Id": str(test_workspace.id)}
+    suspension = f"/api/operator/accounts/{test_user.id}/suspension"
+    body = {"name": "Nova", "type": "checking", "currency": "BRL"}
+
+    assert (
+        await client.put(suspension, json={"reason": "Unpaid"}, headers=operator)
+    ).status_code == 200
+    assert (
+        await _schedule(client, operator, test_user.id, app_today() + timedelta(days=7))
+    ).status_code == 200
+    assert (await client.post("/api/accounts", json=body, headers=headers)).status_code == 403
+
+    lifted = await client.request(
+        "DELETE", suspension, json={"reason": "Paid"}, headers=operator
+    )
+    assert lifted.status_code == 200, lifted.text
+    still = await client.post("/api/accounts", json=body, headers=headers)
+    assert still.status_code == 403
+    assert still.json()["detail"] == CLOSING_DETAIL
+
+    assert (await _cancel(client, operator, test_user.id)).status_code == 200
+    assert (await client.post("/api/accounts", json=body, headers=headers)).status_code == 201
+
+
 def test_mcp_writes_follow_the_same_rule():
     ctx = CallContext(user_id=uuid.uuid4(), role="owner")
     assert ctx.can_write
