@@ -1816,11 +1816,34 @@ async def _store_todays_snapshot(
         _drop_provider_value_date(asset)
 
 
+# Provider `type` values (Pluggy) and `asset_type` values (plugins) whose
+# quantity is a count of exchange-traded units.
+_EXCHANGE_TRADED_PROVIDER_TYPES = {"EQUITY", "ETF"}
+_EXCHANGE_TRADED_ASSET_TYPES = {"stock", "etf", "crypto"}
+
+
+def _is_exchange_traded(holding: HoldingData) -> bool:
+    """Whether the holding's quantity counts units traded on an exchange."""
+    if holding.ticker:
+        return True
+    if (holding.asset_type or "").casefold() in _EXCHANGE_TRADED_ASSET_TYPES:
+        return True
+    raw_type = (holding.metadata or {}).get("type") or ""
+    return str(raw_type).strip().upper() in _EXCHANGE_TRADED_PROVIDER_TYPES
+
+
 def _snapshot_unit_price(holding: HoldingData) -> Optional[Decimal]:
     """Unit value consistent with the stored amount, so amount / price
     recovers the share count. Derived from quantity rather than the
-    provider's quoted price, which can lag the reported balance."""
+    provider's quoted price, which can lag the reported balance.
+
+    A quantity of exactly 1 on a balance-style holding (a CDB, a fund
+    balance) is the balance reported as one unit, not a share count: a price
+    equal to the balance would make every deposit and redemption read as a
+    price move. Such rows store no price, so they carry no share count."""
     if holding.quantity is None or holding.quantity <= 0 or holding.current_value <= 0:
+        return None
+    if holding.quantity == 1 and not _is_exchange_traded(holding):
         return None
     return holding.current_value / holding.quantity
 

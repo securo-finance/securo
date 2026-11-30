@@ -121,6 +121,68 @@ def signed_amount_expr(account_currency):
     )
 
 
+def account_totals_aggregate_first(
+    account_ids: Iterable[uuid.UUID],
+    *row_filters,
+    label: str,
+    signed: bool = True,
+    account_filter=None,
+):
+    """Per-account sum of `amount_in_account_currency`, aggregated before the join.
+
+    The same total as summing `signed_amount_expr(Account.currency)` (or the
+    unsigned amount) over transactions joined to accounts, grouped by account,
+    for the rows that pass ``row_filters`` and that are not ignored, directly
+    or through their category. ``account_filter`` is the part of the filter
+    that reads the account or the row's status, as a function of the grouped
+    rows (``.c.status``) and ``Account``.
+
+    Used only with row security on (issue #2055). There the planner multiplies
+    the policy's workspace clause by the ``account_id IN (...)`` as if they
+    were independent, estimates a few hundred rows per account where there
+    are tens of thousands, and joins every row to its account in a nested
+    loop. Summing the transactions first, by account, currency and status,
+    leaves a handful of rows for the join. With row security off the joined
+    form keeps its parallel plan and is faster, so it stays as it is there.
+    """
+    native = Transaction.amount
+    converted = func.coalesce(Transaction.amount_account, 0)
+    if signed:
+        native = case((Transaction.type == "credit", native), else_=-native)
+        converted = case((Transaction.type == "credit", converted), else_=-converted)
+    currency = func.upper(Transaction.currency)
+    grouped = (
+        select(
+            Transaction.account_id,
+            currency.label("currency"),
+            Transaction.status,
+            func.sum(native).label("native"),
+            func.sum(converted).label("converted"),
+        )
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(list(account_ids)),
+            Transaction.is_ignored == False,
+            or_(Transaction.category_id.is_(None), Category.is_ignored == False),
+            *row_filters,
+        )
+        .group_by(Transaction.account_id, currency, Transaction.status)
+        .subquery()
+    )
+    amount = case(
+        (grouped.c.currency == func.upper(Account.currency), grouped.c.native),
+        else_=grouped.c.converted,
+    )
+    query = (
+        select(grouped.c.account_id, func.coalesce(func.sum(amount), 0).label(label))
+        .join(Account, grouped.c.account_id == Account.id)
+        .group_by(grouped.c.account_id)
+    )
+    if account_filter is not None:
+        query = query.where(account_filter(grouped, Account))
+    return query
+
+
 def reporting_date_col(accounting_mode: str):
     """Return the SQL date expression used for period attribution.
 

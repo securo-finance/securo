@@ -15,6 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 
+from app.core import row_security
 from app.core.app_clock import app_today
 from app.models.account import Account
 from app.models.account_card import AccountCard
@@ -30,6 +31,7 @@ from app.schemas.account import (
     LoanBalanceUpdate,
 )
 from app.services._query_filters import (
+    account_totals_aggregate_first,
     amount_in_account_currency,
     counts_as_pnl,
     counts_in_current_balance,
@@ -224,6 +226,9 @@ def _balance_subqueries(today: _Date, account_ids: list[uuid.UUID]):
     number for the same account: the detail endpoint used to serialize with no
     balance at all, which made available_credit fall back to the full limit.
     """
+    if row_security.enabled():
+        return _balance_subqueries_aggregate_first(today, account_ids)
+
     # Subquery: compute current_balance per account from transactions in one pass.
     # A foreign row counts only once amount_primary was stamped, so the manual
     # account's current balance does not disagree with its history (#1263).
@@ -300,11 +305,15 @@ def _balance_subqueries(today: _Date, account_ids: list[uuid.UUID]):
         .subquery()
     )
 
-    # Subquery: the open bill of each card on a shared credit line (earliest
-    # due_date on or after today; one row per account via rn = 1). Every card
-    # on one consolidated line repeats the contract-wide balance, so the
-    # sidebar shows the card's own bill instead (issue #684).
-    open_bill_sq = (
+    return balance_sq, prev_balance_sq, future_charges_sq, _open_bill_subquery(today, account_ids)
+
+
+def _open_bill_subquery(today: _Date, account_ids: list[uuid.UUID]):
+    # The open bill of each card on a shared credit line (earliest due_date on
+    # or after today; one row per account via rn = 1). Every card on one
+    # consolidated line repeats the contract-wide balance, so the sidebar
+    # shows the card's own bill instead (issue #684).
+    return (
         select(
             CreditCardBill.account_id,
             CreditCardBill.total_amount,
@@ -325,7 +334,36 @@ def _balance_subqueries(today: _Date, account_ids: list[uuid.UUID]):
         .subquery()
     )
 
-    return balance_sq, prev_balance_sq, future_charges_sq, open_bill_sq
+
+def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUID]):
+    """`_balance_subqueries` with row security on: the same four totals, with
+    the transactions summed per account before they meet `accounts`
+    (`account_totals_aggregate_first`, issue #2055)."""
+    prev_month_end = today.replace(day=1) - timedelta(days=1)
+    balance_sq = account_totals_aggregate_first(
+        account_ids,
+        is_not_future(today),
+        label="current_balance",
+        # `counts_in_current_balance`, read on the grouped rows.
+        account_filter=lambda rows, account: or_(
+            rows.c.status == "posted", account.type == "credit_card"
+        ),
+    ).subquery()
+    prev_balance_sq = account_totals_aggregate_first(
+        account_ids,
+        Transaction.date <= prev_month_end,
+        Transaction.status == "posted",
+        label="previous_balance",
+    ).subquery()
+    future_charges_sq = account_totals_aggregate_first(
+        account_ids,
+        Transaction.type == "debit",
+        Transaction.date > today,
+        label="future_charges",
+        signed=False,
+        account_filter=lambda _rows, account: account.type == "credit_card",
+    ).subquery()
+    return balance_sq, prev_balance_sq, future_charges_sq, _open_bill_subquery(today, account_ids)
 
 
 def _accounts_with_balances_query(

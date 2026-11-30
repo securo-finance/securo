@@ -126,6 +126,8 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/operator/accounts/{user_id}/first-access-link"): "operator-token-gated resend of the first-access link (#1967)",
     ("PUT", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
     ("DELETE", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
+    ("PUT", "/api/operator/accounts/{user_id}/suspension"): "operator-token-gated suspension of an account (#1970)",
+    ("DELETE", "/api/operator/accounts/{user_id}/suspension"): "operator-token-gated lift of an account's suspension (#1970)",
 }
 
 # Gated by the operator's token instead of a user (ADR 0049).
@@ -138,6 +140,8 @@ OPERATOR_ROUTES = {
     ("POST", "/api/operator/accounts/{user_id}/first-access-link"),
     ("PUT", "/api/operator/quota-defaults"),
     ("DELETE", "/api/operator/quota-defaults"),
+    ("PUT", "/api/operator/accounts/{user_id}/suspension"),
+    ("DELETE", "/api/operator/accounts/{user_id}/suspension"),
 }
 
 # These routes establish authentication (or end it), so requiring an existing
