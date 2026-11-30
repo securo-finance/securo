@@ -50,6 +50,7 @@ import {
   isShortSpan,
   moneyWeightedReturn,
   newViewId,
+  percentAxisFractionDigits,
   periodReturn,
   readBenchmarkSelections,
   readLastSelection,
@@ -396,12 +397,6 @@ export function PortfolioPerformance({
       }),
     [locale],
   )
-  // Axis ticks keep only the decimals they need, so a chart that moves less
-  // than 1% still gets distinct labels (0.25%, 0.5%…).
-  const axisFormatter = useMemo(
-    () => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }),
-    [locale],
-  )
   const formatExcess = (value: number | null | undefined) =>
     value == null
       ? '—'
@@ -584,7 +579,19 @@ export function PortfolioPerformance({
       }),
     [data?.points, selected],
   )
-
+  // Axis ticks keep only the decimals they need, as many as the chart's span
+  // asks for, so a chart that moves 0.004% still gets distinct labels (#689).
+  const axisFormatter = useMemo(() => {
+    const plotted = chartData.flatMap((row) =>
+      Object.entries(row)
+        .filter(([key]) => key === 'portfolio' || key.startsWith('benchmark_'))
+        .map(([, value]) => (typeof value === 'number' ? value : null)),
+    )
+    return new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: percentAxisFractionDigits(plotted),
+    })
+  }, [locale, chartData])
   // Drag across the chart to measure the return between two dates. The
   // selection belongs to the data it was made on, so a refetch drops it.
   const [range, setRange] = useState<{

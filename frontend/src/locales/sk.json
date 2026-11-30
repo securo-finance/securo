@@ -4636,6 +4636,10 @@
       "quota_excess": {
         "label": "Limity účtu",
         "hint": "Váš účet prekračuje jeden zo svojich limitov."
+      },
+      "account_closing": {
+        "label": "Uzavretie účtu",
+        "hint": "Deň uzavretia vášho účtu bol stanovený alebo zmenený."
       }
     },
     "group": {
@@ -4716,6 +4720,12 @@
     "none": "{{label}}: limit tohto účtu na tejto inštancii je 0, takže nie je možné nič pridať.",
     "ownerNone": "{{label}}: vlastník tohto pracovného priestoru má na tejto inštancii limit 0, takže nie je možné nič pridať.",
     "reachedGeneric": "Tento účet dosiahol jeden zo svojich limitov využitia."
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavretý {{date}}",
+    "detail": "Dovtedy môžete všetko čítať a exportovať, ale nič nemožno meniť.",
+    "notice": "Váš účet bude uzavretý {{date}}. Dovtedy môžete všetko čítať a exportovať, ale nič nemožno meniť.",
+    "error": "Tento účet sa uzatvára, takže ho možno čítať a exportovať, ale nie meniť."
   },
   "workspaceStatus": {
     "notice": "Tento pracovný priestor je pozastavený. Všetko môžete čítať a exportovať, ale nič sa nedá meniť.",

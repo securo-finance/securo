@@ -4441,6 +4441,10 @@
       "quota_excess": {
         "label": "Kontolimits",
         "hint": "Ihr Konto liegt über einem seiner Limits."
+      },
+      "account_closing": {
+        "label": "Kontoschließung",
+        "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       }
     },
     "group": {
@@ -4521,6 +4525,12 @@
     "none": "{{label}}: Das Limit dieses Kontos auf dieser Instanz ist 0, daher kann nichts hinzugefügt werden.",
     "ownerNone": "{{label}}: Der Inhaber dieses Arbeitsbereichs hat auf dieser Instanz ein Limit von 0, daher kann nichts hinzugefügt werden.",
     "reachedGeneric": "Dieses Konto hat eines seiner Nutzungslimits erreicht."
+  },
+  "accountClosing": {
+    "title": "Ihr Konto wird am {{date}} geschlossen",
+    "detail": "Bis dahin können Sie alles lesen und exportieren, aber nichts ändern.",
+    "notice": "Ihr Konto wird am {{date}} geschlossen. Bis dahin können Sie alles lesen und exportieren, aber nichts ändern.",
+    "error": "Dieses Konto wird geschlossen. Es kann gelesen und exportiert, aber nicht geändert werden."
   },
   "workspaceStatus": {
     "notice": "Dieser Arbeitsbereich ist gesperrt. Du kannst alles lesen und exportieren, aber nichts ändern.",

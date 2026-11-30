@@ -4440,6 +4440,10 @@
       "quota_excess": {
         "label": "Fiókkorlátok",
         "hint": "A fiókod túllépi az egyik korlátját."
+      },
+      "account_closing": {
+        "label": "Fiók megszüntetése",
+        "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       }
     },
     "group": {
@@ -4520,6 +4524,12 @@
     "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "reachedGeneric": "Ez a fiók elérte az egyik használati korlátját."
+  },
+  "accountClosing": {
+    "title": "A fiókja {{date}} napon megszűnik",
+    "detail": "Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "notice": "A fiókja {{date}} napon megszűnik. Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "error": "Ez a fiók megszűnés alatt áll, ezért megtekinthető és exportálható, de nem módosítható."
   },
   "workspaceStatus": {
     "notice": "Ez a munkaterület fel van függesztve. Mindent olvashat és exportálhat, de semmi sem módosítható.",

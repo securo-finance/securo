@@ -4442,6 +4442,10 @@
       "quota_excess": {
         "label": "Accountlimieten",
         "hint": "Je account zit boven een van zijn limieten."
+      },
+      "account_closing": {
+        "label": "Account sluiten",
+        "hint": "De dag waarop je account sluit is vastgesteld of gewijzigd."
       }
     },
     "group": {
@@ -4522,6 +4526,12 @@
     "none": "{{label}}: de limiet van dit account op deze instantie is 0, dus er kan niets worden toegevoegd.",
     "ownerNone": "{{label}}: de eigenaar van deze werkruimte heeft op deze instantie een limiet van 0, dus er kan niets worden toegevoegd.",
     "reachedGeneric": "Dit account heeft een van zijn gebruikslimieten bereikt."
+  },
+  "accountClosing": {
+    "title": "Je account wordt gesloten op {{date}}",
+    "detail": "Tot dan kun je alles bekijken en exporteren, maar niets wijzigen.",
+    "notice": "Je account wordt gesloten op {{date}}. Tot dan kun je alles bekijken en exporteren, maar niets wijzigen.",
+    "error": "Dit account wordt gesloten, dus het kan worden bekeken en geëxporteerd, maar niet gewijzigd."
   },
   "workspaceStatus": {
     "notice": "Deze werkruimte is opgeschort. Je kunt alles lezen en exporteren, maar niets wijzigen.",

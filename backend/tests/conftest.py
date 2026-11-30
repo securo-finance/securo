@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 
 from app.core.database import Base, get_async_session  # noqa: E402
 from app.main import app  # noqa: E402
+from fastapi_users_db_sqlalchemy.generics import GUID  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.models.passkey import UserPasskey  # noqa: E402,F401
 from app.models.category import Category  # noqa: E402
@@ -127,6 +128,22 @@ def _register_sqlite_to_char(dbapi_connection, _connection_record):
 @compiles(UUID, "sqlite")
 def _compile_sqlite_uuid(type_, compiler, **kw):
     return "CHAR(32)"
+
+
+# `users.id` is fastapi-users' GUID, which SQLite stores dashed while the
+# columns that point at it store hex, so `users.id = transactions.user_id`
+# never matched here although it does on PostgreSQL (both are `uuid` there).
+# Store it as hex too; reading it back accepts either form.
+_guid_bind = GUID.process_bind_param
+
+
+def _guid_bind_hex(self, value, dialect):
+    if value is None or dialect.name == "postgresql":
+        return _guid_bind(self, value, dialect)
+    return (value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))).hex
+
+
+GUID.process_bind_param = _guid_bind_hex
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
