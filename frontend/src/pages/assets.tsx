@@ -106,7 +106,7 @@ import {
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
-import { formatCompactNumber, formatCurrency } from '@/lib/format'
+import { compactTickStep, formatCompactNumber, formatCurrency } from '@/lib/format'
 import { assetErrorMessage } from '@/lib/asset-error-message'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
@@ -3075,6 +3075,12 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
     }
     return pts
   }, [trendWithPurchase, assetTrades])
+  // The axis spans only the data's own range, so its ticks can sit close
+  // together; the step keeps their labels apart.
+  const valueTickStep = useMemo(
+    () => compactTickStep(chartData.map(p => Number(p.amount))),
+    [chartData],
+  )
 
   // Build value history with purchase as the initial entry
   const valuesWithPurchase = useMemo(() => {
@@ -3162,7 +3168,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                   tickLine={false}
                   width={56}
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v: number) => mask(formatCompactNumber(v, loc))}
+                  tickFormatter={(v: number) => mask(formatCompactNumber(v, loc, valueTickStep))}
                 />
                 <RechartsTooltip
                   content={({ active, payload, label }) => {

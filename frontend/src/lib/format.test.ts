@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  compactTickStep,
   formatAmountInput,
   formatCompactCurrency,
   formatCompactNumber,
@@ -297,6 +298,35 @@ describe('formatCompactNumber', () => {
     for (const value of [9.9e9, 1e10, 1e13, -1e13]) {
       expect(normalize(formatCompactNumber(value, 'pt-BR')).length).toBeLessThanOrEqual(7)
     }
+  })
+
+  it('tells close ticks apart on a narrow range', () => {
+    // A value chart scaled to its own min and max puts 1.00B to 1.04B on
+    // the axis: one decimal turned every tick into "1B".
+    const ticks = [1e9, 1.01e9, 1.02e9, 1.03e9, 1.04e9]
+    const step = compactTickStep([1e9, 1.04e9])
+    expect(ticks.map(v => formatCompactNumber(v, 'en-US', step))).toEqual([
+      '1B', '1.01B', '1.02B', '1.03B', '1.04B',
+    ])
+    expect(ticks.map(v => normalize(formatCompactNumber(v, 'pt-BR', step)))).toEqual([
+      '1 bi', '1,01 bi', '1,02 bi', '1,03 bi', '1,04 bi',
+    ])
+  })
+
+  it('tells quarter steps apart', () => {
+    const ticks = [1e9, 1.0025e9, 1.005e9, 1.0075e9, 1.01e9]
+    const step = compactTickStep(ticks)
+    expect(ticks.map(v => formatCompactNumber(v, 'en-US', step))).toEqual([
+      '1B', '1.0025B', '1.005B', '1.0075B', '1.01B',
+    ])
+  })
+
+  it('keeps the short form when the range is wide', () => {
+    const step = compactTickStep([0, 1e10])
+    expect(formatCompactNumber(7.5e9, 'en-US', step)).toBe('7.5B')
+    expect(formatCompactNumber(0, 'en-US', step)).toBe('0')
+    expect(compactTickStep([5e9, 5e9])).toBeUndefined()
+    expect(compactTickStep([])).toBeUndefined()
   })
 })
 

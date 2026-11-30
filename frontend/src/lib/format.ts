@@ -256,12 +256,21 @@ export function formatCompactCurrency(
  * Hand-built suffixes stopped at "M", so ten billion became "10000.0M" and
  * the axis clipped its leading digits; the locale's own compact forms go up
  * to trillions in a few characters.
+ *
+ * Pass the axis `step` (see `compactTickStep`) when ticks can sit close
+ * together: one decimal turns 1.00B to 1.04B into five "1B" ticks, so the
+ * precision then follows the step instead ("1.01B", "1.0025B").
  */
-export function formatCompactNumber(value: number, locale = 'en-US'): string {
-  const options: Intl.NumberFormatOptions = {
-    notation: 'compact',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 1,
+export function formatCompactNumber(value: number, locale = 'en-US', step?: number): string {
+  const options: Intl.NumberFormatOptions = { notation: 'compact' }
+  if (step && step > 0 && value !== 0 && Number.isFinite(value)) {
+    // Digits from the value's leading one down to the step's, plus one for
+    // steps like 2.5 x 10^n.
+    const digits = Math.floor(Math.log10(Math.abs(value))) - Math.floor(Math.log10(step)) + 2
+    options.maximumSignificantDigits = Math.min(Math.max(digits, 2), 21)
+  } else {
+    options.minimumFractionDigits = 0
+    options.maximumFractionDigits = 1
   }
   let formatter: Intl.NumberFormat
   try {
@@ -270,6 +279,23 @@ export function formatCompactNumber(value: number, locale = 'en-US'): string {
     formatter = new Intl.NumberFormat('en-US', options)
   }
   return ltrAmount(formatter.format(value))
+}
+
+/**
+ * The smallest gap between ticks on an axis drawn over `values`, for
+ * `formatCompactNumber`. Recharts' nice ticks are never closer than the
+ * range split into `tickCount - 1` parts. Undefined when there is no range.
+ */
+export function compactTickStep(values: number[], tickCount = 5): number | undefined {
+  let min = Infinity
+  let max = -Infinity
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+  if (!(max > min)) return undefined
+  return (max - min) / (tickCount - 1)
 }
 
 /**
