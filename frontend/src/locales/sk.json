@@ -3179,6 +3179,7 @@
     "retentionCount": "Ponechať najnovšie",
     "nextRun": "Ďalšie spustenie",
     "secretNotice": "Zálohy zámerne neobsahujú prihlasovacie údaje používateľov, prístupové kľúče, poverenia poskytovateľov ani bankové tokeny.",
+    "readOnlyNotice": "Tento pracovný priestor je pre vás len na čítanie: zálohy môžete stiahnuť, ale nie vytvárať, plánovať ani obnovovať.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu sa nepodarilo obnoviť",
     "scheduleDescription": "Procesy na pozadí každú hodinu kontrolujú povolené plány. Aby boli naplánované súbory ZIP uložené natrvalo, musí byť v nasadení povolené trvalé úložisko záloh.",

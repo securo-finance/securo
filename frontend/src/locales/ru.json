@@ -3064,6 +3064,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Это рабочее пространство доступно вам только для чтения: резервные копии можно скачать, но нельзя создавать, планировать или восстанавливать.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Фоновые процессы ежечасно проверяют включённые расписания. Чтобы запланированные ZIP-файлы сохранялись, в развёртывании необходимо включить постоянное хранилище резервных копий.",

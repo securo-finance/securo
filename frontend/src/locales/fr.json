@@ -2965,6 +2965,7 @@
     "downloadNow": "Download ZIP",
     "download": "Download",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Cet espace de travail est en lecture seule pour vous : vous pouvez télécharger les sauvegardes, mais pas en créer, en planifier ni en restaurer.",
     "scheduleTitle": "Schedule and retention",
     "scheduleDescription": "Des processus vérifient chaque heure les planifications activées. Votre déploiement doit activer le stockage persistant des sauvegardes afin que les ZIP planifiés soient conservés durablement.",
     "scheduleLabel": "Schedule",

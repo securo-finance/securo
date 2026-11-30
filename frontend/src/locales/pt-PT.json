@@ -2964,6 +2964,7 @@
     "downloadNow": "Baixar ZIP",
     "download": "Baixar",
     "secretNotice": "Backups excluem intencionalmente autenticação de usuários, passkeys, credenciais de provedores e tokens bancários.",
+    "readOnlyNotice": "Este workspace está só de leitura para si: pode transferir cópias de segurança, mas não criá-las, agendá-las nem restaurá-las.",
     "scheduleTitle": "Agendamento e retenção",
     "scheduleDescription": "De hora a hora, os processos em segundo plano verificam os agendamentos ativos. A sua instalação tem de ativar o armazenamento persistente de backups para preservar os ZIP agendados.",
     "scheduleLabel": "Agenda",

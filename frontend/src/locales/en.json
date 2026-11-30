@@ -3013,6 +3013,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "This workspace is read-only for you: you can download backups, but not create, schedule or restore them.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Hourly workers check enabled schedules. Your deployment must enable persistent backup storage before scheduled ZIPs are durable.",

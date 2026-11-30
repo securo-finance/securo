@@ -3013,6 +3013,7 @@
     "retentionCount": "Legutóbbi mentések száma",
     "nextRun": "Következő futtatás",
     "secretNotice": "A biztonsági mentések szándékosan nem tartalmaznak felhasználói hitelesítési adatokat, jelkulcsokat, szolgáltatói hozzáférési adatokat és banki tokeneket.",
+    "readOnlyNotice": "Ez a munkaterület számodra csak olvasható: a biztonsági mentéseket letöltheted, de nem hozhatsz létre, nem ütemezhetsz és nem állíthatsz vissza.",
     "scheduleLabel": "Ütemezés",
     "restoreError": "Nem sikerült visszaállítani a biztonsági mentést",
     "scheduleDescription": "Az óránként futó háttérfolyamatok ellenőrzik az engedélyezett ütemezéseket. Ahhoz, hogy az ütemezett ZIP-fájlok tartósan megmaradjanak, a telepítésben engedélyezni kell a biztonsági mentések állandó tárolását.",

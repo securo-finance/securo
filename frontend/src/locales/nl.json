@@ -3015,6 +3015,7 @@
     "retentionCount": "Nieuwste bewaren",
     "nextRun": "Volgende uitvoering",
     "secretNotice": "In back-ups worden bewust geen inloggegevens van gebruikers, passkeys, toegangsgegevens van providers of banktokens opgenomen.",
+    "readOnlyNotice": "Deze werkruimte is voor jou alleen-lezen: je kunt back-ups downloaden, maar niet maken, plannen of terugzetten.",
     "scheduleLabel": "Schema",
     "restoreError": "Kan back-up niet herstellen",
     "scheduleDescription": "Achtergrondprocessen controleren elk uur de ingeschakelde schema's. In je installatie moet permanente opslag van back-ups zijn ingeschakeld om geplande ZIP-bestanden blijvend te bewaren.",

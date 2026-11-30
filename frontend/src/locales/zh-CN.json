@@ -3013,6 +3013,7 @@
     "retentionCount": "保留最近份数",
     "nextRun": "下次运行",
     "secretNotice": "为保障安全，备份不会包含用户认证数据、通行密钥、服务商凭据及银行令牌。",
+    "readOnlyNotice": "此工作区对你为只读：你可以下载备份，但不能创建、计划或恢复备份。",
     "scheduleLabel": "定时计划",
     "restoreError": "无法恢复备份",
     "scheduleDescription": "后台任务会每小时检查已启用的定时计划。必须为部署启用持久化备份存储，定时生成的 ZIP 备份才能持久保存。",
