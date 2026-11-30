@@ -79,7 +79,7 @@ import { Bot, Flag, Plus, Puzzle, Search, Sparkles } from 'lucide-react'
 import { useAppTheme } from '@/hooks/use-app-theme'
 import { LibraryProvider } from '@/components/library-provider'
 import { useLibrary } from '@/contexts/library-context'
-import { AssistantContext } from '@/contexts/assistant-context'
+import { AssistantContext, useAssistant } from '@/contexts/assistant-context'
 import { useLocalAuthEnabled } from '@/hooks/use-local-auth'
 import { formatCurrency } from '@/lib/format'
 
@@ -215,9 +215,26 @@ export function AppLayout() {
         setChatMessage(message)
         setChatOpen(true)
       },
+      open: () => setChatOpen(true),
     }),
     [chatAvailable],
   )
+
+  // The agents pages send here, asking for the chat, on a managed instance
+  // (ADR 0064): its one assistant lives in the chat, not in a builder.
+  const navigateTo = useNavigate()
+  const openAssistantRequested =
+    Boolean((location.state as { openAssistant?: boolean } | null)?.openAssistant) && !workspaceLoading
+  // Opened once per request (keyed by the history entry), while rendering.
+  const [assistantRequestSeen, setAssistantRequestSeen] = useState<string | null>(null)
+  if (openAssistantRequested && assistantRequestSeen !== location.key) {
+    setAssistantRequestSeen(location.key)
+    if (chatAvailable) setChatOpen(true)
+  }
+  // Then the request leaves the history entry, so a reload doesn't repeat it.
+  useEffect(() => {
+    if (openAssistantRequested) navigateTo(location.pathname, { replace: true, state: null })
+  }, [openAssistantRequested, navigateTo, location.pathname])
 
   const userInitial = user?.email?.charAt(0).toUpperCase() ?? '?'
   const { data: accountsList } = useQuery({
@@ -785,6 +802,7 @@ function UserMenu({
   const nav = useNavigate()
   const { openLibrary } = useLibrary()
   const { pluginsEnabled, managedInstance } = useFeatureFlags()
+  const assistant = useAssistant()
   const currentLang = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
   const chooseLanguage = useChooseLanguage()
   const { data: quotas } = useMyQuotas()
@@ -838,13 +856,14 @@ function UserMenu({
             {t('quota.menu')}
           </DropdownMenuItem>
         )}
-        {agentsEnabled && (
+        {agentsEnabled && (!managedInstance || assistant.available) && (
           <DropdownMenuItem
-            onClick={() => nav('/agents')}
+            // On a managed instance the entry is the workspace's assistant (ADR 0064).
+            onClick={() => (managedInstance ? assistant.open() : nav('/agents'))}
             className="flex items-center gap-2"
           >
             <Sparkles size={14} />
-            {t('nav.aiAgents')}
+            {managedInstance ? t('nav.assistant') : t('nav.aiAgents')}
           </DropdownMenuItem>
         )}
         {pluginsEnabled && (
