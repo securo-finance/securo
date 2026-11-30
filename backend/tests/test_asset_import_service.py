@@ -2060,6 +2060,35 @@ async def test_legacy_orders_without_source_metadata_match_currency_uploads(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("new_price", ["80", "100"])
+async def test_legacy_quantity_match_is_rechecked_after_quote_fetch(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, new_price
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,120",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    class CorrectingPriceProvider(FakeProvider):
+        async def get_quotes(self, symbols):
+            legacy.price = Decimal(new_price)
+            await session.flush()
+            return await super().get_quotes(symbols)
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,currency",
+        "AAPL,2026-01-15,0.244884495,80,EUR",
+        "MSFT,2026-01-15,1,100,USD",
+    ), CorrectingPriceProvider(known=("AAPL", "MSFT")))
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+
+
+@pytest.mark.asyncio
 async def test_legacy_converted_duplicates_match_the_source_price(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):

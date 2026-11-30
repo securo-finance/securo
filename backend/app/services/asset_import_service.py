@@ -936,6 +936,7 @@ async def _recheck_before_write(
     errors: list[AssetImportRowError],
     group_id: Optional[uuid.UUID],
     *,
+    raw_orders: dict[int, AssetOrderImport],
     seen_before_lock: dict[tuple, set[Optional[str]]],
     origin: dict[int, tuple[str, Decimal]],
 ) -> tuple[list[tuple[AssetOrderImport, AssetTransaction]], list[AssetImportRowError], list[int]]:
@@ -1017,6 +1018,17 @@ async def _recheck_before_write(
             ):
                 # Somebody wrote this very order between the replay and the lock.
                 settled_rows.append(order.row)
+                continue
+            raw = raw_orders[order.row]
+            stated = _order_currency(raw.currency)
+            if _matches_legacy_quantity(
+                appeared, asset.id, _stored_order(raw), stated[0] if stated else None, raw.quantity,
+            ) or (order.row in origin and _matches_legacy_quantity(
+                appeared, asset.id, order, None, raw.quantity,
+            )):
+                errors.append(AssetImportRowError(
+                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
+                ))
                 continue
             if origin.get(order.row) is not None and _same_order(
                 appeared, ('plain', *_order_key(asset.id, entry), entry.price), ext,
@@ -1306,7 +1318,7 @@ async def import_orders(
 
     accepted, errors, settled_rows = await _recheck_before_write(
         session, accepted, holdings, quotes, errors, group_id,
-        seen_before_lock=seen, origin=origin,
+        raw_orders={raw.row: raw for raw in orders}, seen_before_lock=seen, origin=origin,
     )
     skipped_rows.extend(settled_rows)
     to_create = sorted({o.ticker for o, _ in accepted if o.ticker not in holdings})
