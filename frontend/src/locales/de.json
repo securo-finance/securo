@@ -1366,6 +1366,7 @@
     "syncDone": "Synchronisierung abgeschlossen",
     "syncRateLimited": "Tägliches Banklimit erreicht, es wurden keine neuen Daten geladen. Bitte später erneut versuchen.",
     "syncPartial": "Einige Konten wurden aktualisiert, für die übrigen wurde jedoch das tägliche Banklimit erreicht. Sie werden später erneut versucht.",
+    "syncTimedOut": "Zeitüberschreitung beim Warten auf die Antwort. Die Synchronisierung wird möglicherweise im Hintergrund abgeschlossen – aktualisieren Sie die Seite gleich noch einmal.",
     "syncError": "Synchronisierung fehlgeschlagen",
     "syncFailure": {
       "failedAt": "Letzte Synchronisierung am {{when}} fehlgeschlagen.",

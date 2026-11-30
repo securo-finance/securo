@@ -42,6 +42,7 @@ import { assets, auth as authApi, connections } from '@/lib/api'
 import { useAuth } from '@/contexts/auth-context'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
+import { isSyncGatewayTimeout } from '@/lib/sync-failure'
 import {
   MAX_PERFORMANCE_BENCHMARKS,
   type PerformanceView,
@@ -331,6 +332,7 @@ export function PortfolioPerformance({
     }) => {
       let rateLimited = false
       let partial = false
+      let timedOut = false
       let failed = false
       for (const connectionId of connectionIds) {
         try {
@@ -340,14 +342,16 @@ export function PortfolioPerformance({
           })
           rateLimited ||= result.sync_outcome === 'rate_limited'
           partial ||= result.sync_outcome === 'partial'
-        } catch {
-          failed = true
+        } catch (err) {
+          if (isSyncGatewayTimeout(err)) timedOut = true
+          else failed = true
         }
       }
-      return { rateLimited, partial, failed }
+      return { rateLimited, partial, timedOut, failed }
     },
-    onSuccess: ({ rateLimited, partial, failed }) => {
+    onSuccess: ({ rateLimited, partial, timedOut, failed }) => {
       if (failed) toast.error(t('accounts.syncError'))
+      else if (timedOut) toast.warning(t('accounts.syncTimedOut'))
       else if (rateLimited) toast.warning(t('accounts.syncRateLimited'))
       else if (partial) toast.warning(t('accounts.syncPartial'))
       else toast.success(t('accounts.syncDone'))
