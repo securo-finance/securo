@@ -161,6 +161,20 @@ export default function BackupPage() {
   const [storedContent, setStoredContent] = useState<BackupContent>('both')
   const [storedConfirmation, setStoredConfirmation] = useState('')
 
+  // Losing write access drops any restore in progress, so getting it back
+  // never brings a filled-in RESTORE confirmation back with it.
+  const [hadWriteAccess, setHadWriteAccess] = useState(canWrite)
+  if (hadWriteAccess !== canWrite) {
+    setHadWriteAccess(canWrite)
+    if (!canWrite) {
+      setStoredRestore(null)
+      setStoredMode('new_workspace')
+      setStoredConfirmation('')
+      setUploadMode('new_workspace')
+      setUploadConfirmation('')
+    }
+  }
+
   const configQuery = useQuery({
     queryKey: ['backup-config', current?.id],
     queryFn: backupApi.getConfig,
@@ -622,9 +636,7 @@ export default function BackupPage() {
         </CardContent>
       </Card>
 
-      {/* Write access can drop while the dialog is open (the workspace list
-          refreshes in the background): the dialog closes with it. */}
-      <Dialog open={canWrite && !!storedRestore} onOpenChange={(open) => !open && setStoredRestore(null)}>
+      <Dialog open={!!storedRestore} onOpenChange={(open) => !open && setStoredRestore(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('backup.restoreStoredTitle')}</DialogTitle>

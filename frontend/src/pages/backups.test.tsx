@@ -249,6 +249,12 @@ describe('BackupPage', () => {
     rerender(<BackupPage />)
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // Write access coming back does not reopen the abandoned restore.
+    workspace.canWrite = true
+    rerender(<BackupPage />)
+    await screen.findByRole('button', { name: t('backup.runNow') })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(api.restoreStored).not.toHaveBeenCalled()
   })
 
