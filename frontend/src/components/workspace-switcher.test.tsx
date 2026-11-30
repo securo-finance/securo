@@ -31,9 +31,14 @@ vi.mock('@/contexts/auth-context', () => ({
   }),
 }))
 
-const flags = vi.hoisted(() => ({ pluginsEnabled: false }))
+const flags = vi.hoisted(() => ({ pluginsEnabled: false, managedInstance: false }))
 vi.mock('@/hooks/use-feature-flags', () => ({
-  useFeatureFlags: () => ({ isLoading: false, agentsEnabled: false, pluginsEnabled: flags.pluginsEnabled }),
+  useFeatureFlags: () => ({
+    isLoading: false,
+    agentsEnabled: false,
+    pluginsEnabled: flags.pluginsEnabled,
+    managedInstance: flags.managedInstance,
+  }),
 }))
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -61,16 +66,20 @@ afterEach(() => {
   vi.resetAllMocks()
   navigate.mockReset()
   flags.pluginsEnabled = false
+  flags.managedInstance = false
 })
 
-function renderSwitcher(onUsageLimits = vi.fn()) {
+function renderSwitcher(
+  onUsageLimits = vi.fn(),
+  handlers: { onBackup?: () => void; onAccessLog?: () => void } = {},
+) {
   return renderWithProviders(
     <WorkspaceSwitcher
       onChangePassword={vi.fn()}
       onTwoFactor={vi.fn()}
       onPasskeys={vi.fn()}
-      onBackup={vi.fn()}
-      onAccessLog={vi.fn()}
+      onBackup={handlers.onBackup ?? vi.fn()}
+      onAccessLog={handlers.onAccessLog ?? vi.fn()}
       onUsageLimits={onUsageLimits}
       onUpdateAvailable={vi.fn()}
       agentsEnabled={false}
@@ -190,4 +199,75 @@ it('leaves plugins out of the account menu when they are off', async () => {
   await screen.findByRole('menuitem', { name: t('nav.documentation') })
 
   expect(screen.queryByRole('menuitem', { name: t('plugins.title') })).not.toBeInTheDocument()
+})
+
+it('keeps the self-hosted account menu flat, with updates and the documentation', async () => {
+  const user = userEvent.setup()
+  renderSwitcher()
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await screen.findByRole('menuitem', { name: t('nav.documentation') })
+
+  for (const key of [
+    'update.menuItem',
+    'backup.button',
+    'accessLog.title',
+    'auth.changePassword',
+    'auth.twoFactorTitle',
+    'auth.passkeysTitle',
+  ]) {
+    expect(screen.getByRole('menuitem', { name: t(key) })).toBeInTheDocument()
+  }
+  expect(screen.queryByRole('menuitem', { name: t('auth.securityAndPrivacy') })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: t('backup.exportMyData') })).not.toBeInTheDocument()
+})
+
+it('leaves updates and the server documentation out on a hosted instance', async () => {
+  flags.managedInstance = true
+  const user = userEvent.setup()
+  renderSwitcher()
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await screen.findByRole('menuitem', { name: t('backup.exportMyData') })
+
+  expect(screen.queryByRole('menuitem', { name: t('update.menuItem') })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: t('nav.documentation') })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: t('backup.button') })).not.toBeInTheDocument()
+})
+
+it('offers the backup as the customer data export on a hosted instance', async () => {
+  flags.managedInstance = true
+  const onBackup = vi.fn()
+  const user = userEvent.setup()
+  renderSwitcher(vi.fn(), { onBackup })
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await user.click(await screen.findByRole('menuitem', { name: t('backup.exportMyData') }))
+
+  expect(onBackup).toHaveBeenCalled()
+})
+
+it('groups sign-in and the access log under security and privacy on a hosted instance', async () => {
+  flags.managedInstance = true
+  const onAccessLog = vi.fn()
+  const user = userEvent.setup()
+  renderSwitcher(vi.fn(), { onAccessLog })
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  const security = await screen.findByRole('menuitem', { name: t('auth.securityAndPrivacy') })
+  // Out of the main menu until the area opens.
+  for (const key of ['accessLog.title', 'auth.changePassword', 'auth.twoFactorTitle', 'auth.passkeysTitle']) {
+    expect(screen.queryByRole('menuitem', { name: t(key) })).not.toBeInTheDocument()
+  }
+
+  await user.click(security)
+  for (const key of ['auth.changePassword', 'auth.twoFactorTitle', 'auth.passkeysTitle']) {
+    expect(await screen.findByRole('menuitem', { name: t(key) })).toBeInTheDocument()
+  }
+  // jsdom has no layout, so the pointer leaving the trigger closes the
+  // sub-menu before a click lands; pick the entry from the keyboard instead.
+  screen.getByRole('menuitem', { name: t('accessLog.title') }).focus()
+  await user.keyboard('{Enter}')
+
+  expect(onAccessLog).toHaveBeenCalled()
 })

@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "Hagyd jóvá ezt a bejelentkezést a biztonsági kulcsoddal vagy az eszközöd jelkulcsával.",
     "passkeySecondFactorPrompt": "Kattints az alábbi gombra, és kövesd a böngésződ biztonsági kulcsra vonatkozó utasításait.",
     "passkeysTitle": "Jelkulcsok",
+    "securityAndPrivacy": "Biztonság és adatvédelem",
     "passkeysDescription": "Biztonsági kulccsal vagy az eszközöd jelkulcsával jelszó nélkül is bejelentkezhetsz. A regisztrált jelkulcsok második faktorként a jelszavas bejelentkezést is védik; a csak jelkulccsal történő bejelentkezésnél nincs szükség hitelesítő kódra, mert a kulcs már igazolja a birtoklást.",
     "passkeysCleanupDescription": "A helyi bejelentkezés ki van kapcsolva. A mentett jelkulcsokat eltávolíthatod, de újakat nem adhatsz hozzá.",
     "passkeyLoadError": "Nem sikerült betölteni a jelkulcsokat",
@@ -2949,6 +2950,7 @@
   },
   "backup": {
     "button": "Biztonsági mentés",
+    "exportMyData": "Adataim exportálása",
     "downloading": "Letöltés...",
     "success": "A biztonsági mentés sikeresen letöltve",
     "error": "Nem sikerült letölteni a biztonsági mentést",

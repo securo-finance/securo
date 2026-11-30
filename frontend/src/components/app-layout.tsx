@@ -46,6 +46,7 @@ import { AccountClosingNotice } from '@/components/account-closing-notice'
 import { QuotaExcessBanner } from '@/components/quota-excess-banner'
 import { UpdateAvailableDialog } from '@/components/update-available-dialog'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
+import { AccountSecurityItems } from '@/components/account-security-items'
 import { navItems, visibleNavItems, type NavItem } from '@/lib/nav-items'
 import {
   Menu,
@@ -54,13 +55,8 @@ import {
   Eye,
   EyeOff,
   Languages,
-  KeyRound,
   Check,
-  HardDriveDownload,
   Shield,
-  ShieldCheck,
-  Fingerprint,
-  History,
   Gauge,
   Palette,
   AlertCircle,
@@ -788,7 +784,7 @@ function UserMenu({
   const { t, i18n } = useTranslation()
   const nav = useNavigate()
   const { openLibrary } = useLibrary()
-  const { pluginsEnabled } = useFeatureFlags()
+  const { pluginsEnabled, managedInstance } = useFeatureFlags()
   const currentLang = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
   const chooseLanguage = useChooseLanguage()
   const { data: quotas } = useMyQuotas()
@@ -823,48 +819,16 @@ function UserMenu({
             <DropdownMenuSeparator />
           </>
         )}
-        {localAuthEnabled && (
-          <DropdownMenuItem
-            onClick={onChangePassword}
-            className="flex items-center gap-2"
-          >
-            <KeyRound size={14} />
-            {t('auth.changePassword')}
-          </DropdownMenuItem>
-        )}
-        {/* Enrolled factors outlive the switch to OIDC-only. Hiding these
-            entries would strand the user with a factor and no way to remove
-            it, since the product has no recovery codes. */}
-        {(localAuthEnabled || user?.is_2fa_enabled) && (
-          <DropdownMenuItem
-            onClick={onTwoFactor}
-            className="flex items-center gap-2"
-          >
-            <ShieldCheck size={14} />
-            {t(localAuthEnabled ? 'auth.twoFactorTitle' : 'auth.disable2fa')}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          onClick={onPasskeys}
-          className="flex items-center gap-2"
-        >
-          <Fingerprint size={14} />
-          {t('auth.passkeysTitle')}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={onBackup}
-          className="flex items-center gap-2"
-        >
-          <HardDriveDownload size={14} />
-          {t('backup.button')}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={onAccessLog}
-          className="flex items-center gap-2"
-        >
-          <History size={14} />
-          {t('accessLog.title')}
-        </DropdownMenuItem>
+        <AccountSecurityItems
+          managed={managedInstance}
+          localAuthEnabled={localAuthEnabled}
+          twoFactorEnabled={!!user?.is_2fa_enabled}
+          onChangePassword={onChangePassword}
+          onTwoFactor={onTwoFactor}
+          onPasskeys={onPasskeys}
+          onBackup={onBackup}
+          onAccessLog={onAccessLog}
+        />
         {hasUsageLimits && (
           <DropdownMenuItem
             onClick={onUsageLimits}

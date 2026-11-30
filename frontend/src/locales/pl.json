@@ -808,6 +808,7 @@
     "passkeySecondFactorDescription": "Użyj klucza bezpieczeństwa lub klucza dostępu urządzenia, aby zatwierdzić to logowanie.",
     "passkeySecondFactorPrompt": "Kliknij przycisk poniżej i postępuj zgodnie z prośbą przeglądarki o klucz bezpieczeństwa.",
     "passkeysTitle": "Klucze dostępu",
+    "securityAndPrivacy": "Bezpieczeństwo i prywatność",
     "passkeysDescription": "Używaj kluczy bezpieczeństwa lub kluczy dostępu urządzenia, aby logować się bez wpisywania hasła. Zarejestrowane klucze chronią też logowanie hasłem jako drugi składnik; logowanie samym kluczem pomija kod z aplikacji, bo klucz już potwierdza posiadanie.",
     "passkeysCleanupDescription": "Logowanie lokalne jest wyłączone. Możesz usuwać zapisane klucze dostępu, ale nie możesz dodawać nowych.",
     "passkeyLoadError": "Nie udało się załadować kluczy dostępu",
@@ -3071,6 +3072,7 @@
   },
   "backup": {
     "button": "Kopia zapasowa",
+    "exportMyData": "Eksportuj moje dane",
     "downloading": "Pobieranie...",
     "success": "Pomyślnie pobrano kopię zapasową",
     "error": "Nie udało się pobrać kopii zapasowej",

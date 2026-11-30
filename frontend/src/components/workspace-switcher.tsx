@@ -41,21 +41,17 @@ import {
   ChevronsUpDown,
   Download,
   Gauge,
-  HardDriveDownload,
-  History,
-  KeyRound,
   Languages,
   LogOut,
   Plus,
   Settings,
   Shield,
-  ShieldCheck,
   Sparkles,
-  Fingerprint,
   Palette,
   Puzzle,
 } from 'lucide-react'
 import { CategoryIcon } from '@/components/category-icon'
+import { AccountSecurityItems } from '@/components/account-security-items'
 import { useLibrary } from '@/contexts/library-context'
 import {
   WORKSPACE_KINDS,
@@ -131,7 +127,7 @@ export function WorkspaceSwitcher({
   const { t, i18n } = useTranslation()
   const { openLibrary } = useLibrary()
   const navigate = useNavigate()
-  const { pluginsEnabled } = useFeatureFlags()
+  const { pluginsEnabled, managedInstance } = useFeatureFlags()
   const { current, workspaces, switchWorkspace, refresh } = useWorkspace()
   const { user, logout } = useAuth()
   const [createOpen, setCreateOpen] = useState(false)
@@ -271,45 +267,16 @@ export function WorkspaceSwitcher({
           )}
 
           {/* Account actions */}
-          {localAuthEnabled && (
-            <DropdownMenuItem
-              onClick={onChangePassword}
-              className="flex items-center gap-2"
-            >
-              <KeyRound size={14} />
-              {t('auth.changePassword')}
-            </DropdownMenuItem>
-          )}
-          {(localAuthEnabled || user.is_2fa_enabled) && (
-            <DropdownMenuItem
-              onClick={onTwoFactor}
-              className="flex items-center gap-2"
-            >
-              <ShieldCheck size={14} />
-              {t(localAuthEnabled ? 'auth.twoFactorTitle' : 'auth.disable2fa')}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onClick={onPasskeys}
-            className="flex items-center gap-2"
-          >
-            <Fingerprint size={14} />
-            {t('auth.passkeysTitle')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={onBackup}
-            className="flex items-center gap-2"
-          >
-            <HardDriveDownload size={14} />
-            {t('backup.button')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={onAccessLog}
-            className="flex items-center gap-2"
-          >
-            <History size={14} />
-            {t('accessLog.title')}
-          </DropdownMenuItem>
+          <AccountSecurityItems
+            managed={managedInstance}
+            localAuthEnabled={localAuthEnabled}
+            twoFactorEnabled={user.is_2fa_enabled}
+            onChangePassword={onChangePassword}
+            onTwoFactor={onTwoFactor}
+            onPasskeys={onPasskeys}
+            onBackup={onBackup}
+            onAccessLog={onAccessLog}
+          />
           {hasUsageLimits && (
             <DropdownMenuItem
               onClick={onUsageLimits}
@@ -340,20 +307,25 @@ export function WorkspaceSwitcher({
             </DropdownMenuItem>
           )}
 
-          <DropdownMenuItem
-            onClick={onUpdateAvailable}
-            className="flex items-center gap-2"
-          >
-            <Download size={14} />
-            {t('update.menuItem')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => window.open(DOCS_URL, '_blank', 'noopener,noreferrer')}
-            className="flex items-center gap-2"
-          >
-            <BookOpen size={14} />
-            {t('nav.documentation')}
-          </DropdownMenuItem>
+          {/* Updates and the server docs are the self-hoster's business. */}
+          {!managedInstance && (
+            <>
+              <DropdownMenuItem
+                onClick={onUpdateAvailable}
+                className="flex items-center gap-2"
+              >
+                <Download size={14} />
+                {t('update.menuItem')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => window.open(DOCS_URL, '_blank', 'noopener,noreferrer')}
+                className="flex items-center gap-2"
+              >
+                <BookOpen size={14} />
+                {t('nav.documentation')}
+              </DropdownMenuItem>
+            </>
+          )}
 
           <DropdownMenuItem
             onClick={() => openLibrary('themes')}

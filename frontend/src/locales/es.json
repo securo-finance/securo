@@ -802,6 +802,7 @@
     "passkeySecondFactorDescription": "Usa tu llave de seguridad o llave de acceso del dispositivo para aprobar este inicio de sesión.",
     "passkeySecondFactorPrompt": "Haz clic en el botón de abajo y sigue la solicitud de llave de seguridad del navegador.",
     "passkeysTitle": "Llaves de acceso",
+    "securityAndPrivacy": "Seguridad y privacidad",
     "passkeysDescription": "Usa llaves de seguridad o llaves de acceso del dispositivo para iniciar sesión sin introducir la contraseña. Las llaves registradas también protegen el inicio con contraseña como segundo factor; el inicio solo con llave omite el código autenticador porque la llave ya verifica la posesión.",
     "passkeysCleanupDescription": "El inicio de sesión local está desactivado. Puede eliminar claves de acceso guardadas, pero no añadir nuevas.",
     "passkeyLoadError": "No se pudieron cargar las llaves de acceso",
@@ -2958,6 +2959,7 @@
   },
   "backup": {
     "button": "Copia de seguridad",
+    "exportMyData": "Exportar mis datos",
     "downloading": "Descargando...",
     "success": "Copia de seguridad descargada correctamente",
     "error": "No se pudo descargar la copia de seguridad",
