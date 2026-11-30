@@ -819,3 +819,50 @@ async def test_a_closed_holding_whose_trades_leave_a_rounding_residual_is_stored
     assert asset.sell_date == date(2026, 2, 2)
     assert Decimal(str(asset.units)) == Decimal("0")
     assert asset.purchase_price is None
+
+
+@pytest.mark.asyncio
+async def test_a_holding_closed_with_a_rounding_residual_reopens_when_bought_again(
+    session: AsyncSession, test_user: User, test_workspace, connection: BankConnection
+):
+    await enable_holding_trades(session, test_workspace.id)
+    closing = [
+        HoldingTradeData(
+            external_id="buy-old",
+            kind="buy",
+            date=date(2026, 1, 2),
+            quantity=Decimal("10"),
+            price=Decimal("10"),
+        ),
+        HoldingTradeData(
+            external_id="sell-old",
+            kind="sell",
+            date=date(2026, 2, 2),
+            quantity=Decimal("9.99999"),
+            price=Decimal("11"),
+        ),
+    ]
+    _TradesProvider.exact = {"old": closing}
+    await _sync(session, test_user, connection, _fund("old", "10", "0", withdrawn=True))
+
+    # Bought again: the sale date the sync set is not mistaken for the user's.
+    _TradesProvider.exact = {
+        "old": closing
+        + [
+            HoldingTradeData(
+                external_id="rebuy-old",
+                kind="buy",
+                date=date(2026, 3, 2),
+                quantity=Decimal("5"),
+                price=Decimal("12"),
+            )
+        ]
+    }
+    await _sync(session, test_user, connection, _fund("old", "5", "60"))
+
+    asset = await session.scalar(select(Asset).where(Asset.external_id == "old"))
+    assert asset is not None
+    await session.refresh(asset)
+    assert await _ledger(session, "old") == ["buy-old", "rebuy-old", "sell-old"]
+    assert asset.sell_date is None
+    assert Decimal(str(asset.units)) == Decimal("5")

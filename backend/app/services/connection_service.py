@@ -1479,7 +1479,7 @@ async def _write_synced_ledger(
     # A sale the user recorded stays recorded, even when the provider's
     # history sells on another day. One the ledger itself set (the position
     # was sold out) follows the ledger, so buying again reopens the position,
-    # and so does the date the sync stamped when the provider withdrew it.
+    # and so does any date the sync stamped itself.
     stamped_by_sync = (
         asset.sell_date is not None
         and (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
@@ -1487,8 +1487,7 @@ async def _write_synced_ledger(
     )
     sold = (
         (asset.sell_date, asset.sell_price)
-        if not (holding.is_withdrawn and stamped_by_sync)
-        and await _sale_recorded_by_hand(session, asset)
+        if not stamped_by_sync and await _sale_recorded_by_hand(session, asset)
         else None
     )
     await _write_reconciled_trades(session, asset, source, rows, reconciled)
@@ -1502,10 +1501,17 @@ async def _write_synced_ledger(
         # open: the provider says it is closed, and so does the ledger.
         asset.units = Decimal("0")
         asset.purchase_price = None
-        asset.sell_date = max(
+        closed_on = max(
             (trade.date for trade in reconciled if trade.kind == "sell"),
             default=app_today(),
         )
+        asset.sell_date = closed_on
+        # The ledger still holds the sliver, so mark the date as the sync's:
+        # otherwise a later sync would take it for one the user entered.
+        asset.external_metadata = {
+            **(asset.external_metadata or {}),
+            _PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat(),
+        }
     if holding.quantity is not None and not holding.is_withdrawn:
         asset.units = holding.quantity
     if sold is not None:
