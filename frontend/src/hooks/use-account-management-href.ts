@@ -11,7 +11,13 @@ export function useAccountManagementHref(): string | null {
   const { managedInstance, accountManagementUrl } = useFeatureFlags()
   const { user } = useAuth()
   if (!managedInstance || !accountManagementUrl || !user?.is_account_holder) return null
-  const url = new URL(accountManagementUrl, window.location.origin)
+  let url: URL
+  try {
+    url = new URL(accountManagementUrl, window.location.origin)
+  } catch {
+    // A mistyped setting costs the link, not the rest of the menu.
+    return null
+  }
   url.searchParams.set('email', user.email)
   return url.toString()
 }

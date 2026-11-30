@@ -324,6 +324,17 @@ it('keeps a query the operator put on the subscription page', async () => {
   )
 })
 
+it('leaves the menu whole when the subscription page is not a valid address', async () => {
+  flags.managedInstance = true
+  flags.accountManagementUrl = 'https://[::1'
+  account.isHolder = true
+
+  await openMenuOnExportItem()
+
+  expect(screen.queryByRole('menuitem', { name: t('nav.mySubscription') })).not.toBeInTheDocument()
+  expect(screen.getByRole('menuitem', { name: t('auth.securityAndPrivacy') })).toBeInTheDocument()
+})
+
 it('shows no subscription link to a person only invited to a workspace', async () => {
   flags.managedInstance = true
   flags.accountManagementUrl = 'https://example.com/account'
