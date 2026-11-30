@@ -802,6 +802,7 @@
     "passkeySecondFactorDescription": "Usa tu llave de seguridad o llave de acceso del dispositivo para aprobar este inicio de sesión.",
     "passkeySecondFactorPrompt": "Haz clic en el botón de abajo y sigue la solicitud de llave de seguridad del navegador.",
     "passkeysTitle": "Llaves de acceso",
+    "securityAndPrivacy": "Seguridad y privacidad",
     "passkeysDescription": "Usa llaves de seguridad o llaves de acceso del dispositivo para iniciar sesión sin introducir la contraseña. Las llaves registradas también protegen el inicio con contraseña como segundo factor; el inicio solo con llave omite el código autenticador porque la llave ya verifica la posesión.",
     "passkeysCleanupDescription": "El inicio de sesión local está desactivado. Puede eliminar claves de acceso guardadas, pero no añadir nuevas.",
     "passkeyLoadError": "No se pudieron cargar las llaves de acceso",
@@ -1420,6 +1421,21 @@
     "connectorNotConfigured": "Este conector requiere configuración. Configura las credenciales necesarias para activarlo.",
     "connectorAskAdmin": "Este conector no está configurado. Pide a un administrador que lo configure.",
     "noConnectorsAvailable": "No hay conectores bancarios disponibles",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Bancos brasileños",
+        "description": "Conecta tus cuentas de bancos de Brasil y mantén saldos y transacciones al día."
+      },
+      "enable_banking": {
+        "name": "Bancos europeos",
+        "description": "Bancos de Europa."
+      },
+      "simplefin": {
+        "name": "Bancos de EE. UU. y Canadá",
+        "description": "Bancos de Estados Unidos y Canadá."
+      },
+      "unavailable": "No disponible por ahora. Inténtalo más tarde."
+    },
     "selectCountry": "Selecciona país",
     "selectCountryDesc": "Elige el país en el que está tu banco",
     "selectBank": "Selecciona banco",
@@ -2943,6 +2959,7 @@
   },
   "backup": {
     "button": "Copia de seguridad",
+    "exportMyData": "Exportar mis datos",
     "downloading": "Descargando...",
     "success": "Copia de seguridad descargada correctamente",
     "error": "No se pudo descargar la copia de seguridad",
@@ -3028,6 +3045,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Este espacio de trabajo es de solo lectura para ti: puedes descargar copias de seguridad, pero no crearlas, programarlas ni restaurarlas.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Los procesos comprueban cada hora las programaciones habilitadas. Tu despliegue debe tener habilitado el almacenamiento persistente de copias de seguridad para que los archivos ZIP programados se conserven.",
@@ -3071,6 +3089,8 @@
       "senderMissing": "Sin definir",
       "templatesTitle": "Mensaje de recuperación",
       "templatesDescription": "Lo que lee la persona. Variables: {app_name}, {link} y {minutes}; {link} debe estar solo en su propia línea y nada más puede ser un enlace.",
+      "firstAccessTitle": "Mensaje de primer acceso",
+      "firstAccessDescription": "Se envía cuando se abre una cuenta para alguien, para que elija su primera contraseña. Variables: {app_name}, {link} y {lifetime}; {link} debe estar solo en su propia línea y nada más puede ser un enlace.",
       "subject": "Asunto",
       "body": "Cuerpo",
       "linkRequired": "El cuerpo debe contener {link}.",
@@ -3177,7 +3197,10 @@
     "skip": "Omitir recorrido",
     "next": "Siguiente",
     "back": "Atrás",
-    "finish": "Empezar"
+    "finish": "Empezar",
+    "firstAccessTitle": "Antes de empezar",
+    "firstAccessDesc": "Elige el idioma y el tema de Securo. Puedes cambiar ambos más tarde desde el menú de la cuenta.",
+    "firstAccessContinue": "Continuar"
   },
   "agents": {
     "templates": {
@@ -4453,6 +4476,10 @@
       "quota_excess": {
         "label": "Límites de la cuenta",
         "hint": "Tu cuenta supera uno de sus límites."
+      },
+      "account_closing": {
+        "label": "Cierre de la cuenta",
+        "hint": "Se fijó o cambió el día en que se cierra tu cuenta."
       }
     },
     "group": {
@@ -4533,6 +4560,12 @@
     "none": "{{label}}: el límite de esta cuenta en esta instancia es 0, así que no se puede agregar ninguno.",
     "ownerNone": "{{label}}: la persona propietaria de este espacio de trabajo tiene un límite de 0 en esta instancia, así que no se puede agregar ninguno.",
     "reachedGeneric": "Esta cuenta alcanzó uno de sus límites de uso."
+  },
+  "accountClosing": {
+    "title": "Tu cuenta se cerrará el {{date}}",
+    "detail": "Hasta entonces puedes leer y exportar todo, pero no se puede cambiar nada.",
+    "notice": "Tu cuenta se cerrará el {{date}}. Hasta entonces puedes leer y exportar todo, pero no se puede cambiar nada.",
+    "error": "Esta cuenta se está cerrando, así que se puede leer y exportar, pero no modificar."
   },
   "workspaceStatus": {
     "notice": "Este espacio de trabajo está suspendido. Puedes leer y exportar todo, pero no se puede cambiar nada.",

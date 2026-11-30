@@ -802,6 +802,7 @@
     "passkeySecondFactorDescription": "Utilisez votre clé de sécurité ou la clé d'accès de votre appareil pour approuver cette connexion.",
     "passkeySecondFactorPrompt": "Cliquez sur le bouton ci-dessous et suivez l'invite de clé de sécurité de votre navigateur.",
     "passkeysTitle": "Clés d'accès",
+    "securityAndPrivacy": "Sécurité et confidentialité",
     "passkeysDescription": "Utilisez des clés de sécurité ou les clés d'accès de vos appareils pour vous connecter sans saisir votre mot de passe. Les clés d'accès enregistrées protègent également la connexion par mot de passe comme second facteur ; la connexion par clé d'accès seule ignore l'étape du code d'authentification, car la clé vérifie déjà la possession.",
     "passkeysCleanupDescription": "La connexion locale est désactivée. Vous pouvez supprimer les clés d’accès enregistrées, mais pas en ajouter.",
     "passkeyLoadError": "Impossible de charger les clés d'accès",
@@ -1420,6 +1421,21 @@
     "connectorNotConfigured": "Ce connecteur nécessite une configuration. Configurez les identifiants requis pour l'activer.",
     "connectorAskAdmin": "Ce connecteur n’est pas configuré. Demandez à un administrateur de le configurer.",
     "noConnectorsAvailable": "Aucun connecteur bancaire disponible",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Banques brésiliennes",
+        "description": "Connectez vos comptes dans des banques au Brésil et gardez soldes et transactions à jour."
+      },
+      "enable_banking": {
+        "name": "Banques européennes",
+        "description": "Banques en Europe."
+      },
+      "simplefin": {
+        "name": "Banques des États-Unis et du Canada",
+        "description": "Banques aux États-Unis et au Canada."
+      },
+      "unavailable": "Indisponible pour le moment. Réessayez plus tard."
+    },
     "selectCountry": "Sélectionner un pays",
     "selectCountryDesc": "Choisissez le pays où se trouve votre banque",
     "selectBank": "Sélectionner une banque",
@@ -2943,6 +2959,7 @@
   },
   "backup": {
     "button": "Sauvegarde",
+    "exportMyData": "Exporter mes données",
     "downloading": "Téléchargement...",
     "success": "Sauvegarde téléchargée avec succès",
     "error": "Échec du téléchargement de la sauvegarde",
@@ -2965,6 +2982,7 @@
     "downloadNow": "Download ZIP",
     "download": "Download",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Cet espace de travail est en lecture seule pour vous : vous pouvez télécharger les sauvegardes, mais pas en créer, en planifier ni en restaurer.",
     "scheduleTitle": "Schedule and retention",
     "scheduleDescription": "Des processus vérifient chaque heure les planifications activées. Votre déploiement doit activer le stockage persistant des sauvegardes afin que les ZIP planifiés soient conservés durablement.",
     "scheduleLabel": "Schedule",
@@ -3071,6 +3089,8 @@
       "senderMissing": "Non défini",
       "templatesTitle": "Message de récupération",
       "templatesDescription": "Ce que la personne lit. Variables : {app_name}, {link} et {minutes} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
+      "firstAccessTitle": "E-mail de premier accès",
+      "firstAccessDescription": "Envoyé quand un compte est ouvert pour quelqu'un, pour qu'il choisisse son premier mot de passe. Variables : {app_name}, {link} et {lifetime} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
       "subject": "Objet",
       "body": "Corps",
       "linkRequired": "Le corps doit contenir {link}.",
@@ -3177,7 +3197,10 @@
     "skip": "Passer la visite",
     "next": "Suivant",
     "back": "Retour",
-    "finish": "Commencer"
+    "finish": "Commencer",
+    "firstAccessTitle": "Avant de commencer",
+    "firstAccessDesc": "Choisissez la langue et le thème de Securo. Vous pourrez modifier les deux plus tard depuis le menu du compte.",
+    "firstAccessContinue": "Continuer"
   },
   "agents": {
     "templates": {
@@ -4453,6 +4476,10 @@
       "quota_excess": {
         "label": "Limites du compte",
         "hint": "Votre compte dépasse l'une de ses limites."
+      },
+      "account_closing": {
+        "label": "Fermeture du compte",
+        "hint": "Le jour de fermeture de votre compte a été fixé ou modifié."
       }
     },
     "group": {
@@ -4533,6 +4560,12 @@
     "none": "{{label}} : la limite de ce compte sur cette instance est de 0, aucun ajout n'est donc possible.",
     "ownerNone": "{{label}} : le propriétaire de cet espace de travail a une limite de 0 sur cette instance, aucun ajout n'est donc possible.",
     "reachedGeneric": "Ce compte a atteint l'une de ses limites d'utilisation."
+  },
+  "accountClosing": {
+    "title": "Votre compte sera fermé le {{date}}",
+    "detail": "D'ici là, vous pouvez tout consulter et exporter, mais rien ne peut être modifié.",
+    "notice": "Votre compte sera fermé le {{date}}. D'ici là, vous pouvez tout consulter et exporter, mais rien ne peut être modifié.",
+    "error": "Ce compte est en cours de fermeture : il peut être consulté et exporté, mais pas modifié."
   },
   "workspaceStatus": {
     "notice": "Cet espace de travail est suspendu. Vous pouvez tout lire et exporter, mais rien ne peut être modifié.",

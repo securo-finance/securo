@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "Hagyd jóvá ezt a bejelentkezést a biztonsági kulcsoddal vagy az eszközöd jelkulcsával.",
     "passkeySecondFactorPrompt": "Kattints az alábbi gombra, és kövesd a böngésződ biztonsági kulcsra vonatkozó utasításait.",
     "passkeysTitle": "Jelkulcsok",
+    "securityAndPrivacy": "Biztonság és adatvédelem",
     "passkeysDescription": "Biztonsági kulccsal vagy az eszközöd jelkulcsával jelszó nélkül is bejelentkezhetsz. A regisztrált jelkulcsok második faktorként a jelszavas bejelentkezést is védik; a csak jelkulccsal történő bejelentkezésnél nincs szükség hitelesítő kódra, mert a kulcs már igazolja a birtoklást.",
     "passkeysCleanupDescription": "A helyi bejelentkezés ki van kapcsolva. A mentett jelkulcsokat eltávolíthatod, de újakat nem adhatsz hozzá.",
     "passkeyLoadError": "Nem sikerült betölteni a jelkulcsokat",
@@ -1414,6 +1415,21 @@
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
     "noConnectorsAvailable": "Nincs elérhető bankcsatlakozó",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazil bankok",
+        "description": "Kapcsolja össze brazíliai bankszámláit, és tartsa naprakészen az egyenlegeket és tranzakciókat."
+      },
+      "enable_banking": {
+        "name": "Európai bankok",
+        "description": "Bankok Európában."
+      },
+      "simplefin": {
+        "name": "Egyesült államokbeli és kanadai bankok",
+        "description": "Bankok az Egyesült Államokban és Kanadában."
+      },
+      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+    },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
     "selectBank": "Bank kiválasztása",
@@ -2934,6 +2950,7 @@
   },
   "backup": {
     "button": "Biztonsági mentés",
+    "exportMyData": "Adataim exportálása",
     "downloading": "Letöltés...",
     "success": "A biztonsági mentés sikeresen letöltve",
     "error": "Nem sikerült letölteni a biztonsági mentést",
@@ -3013,6 +3030,7 @@
     "retentionCount": "Legutóbbi mentések száma",
     "nextRun": "Következő futtatás",
     "secretNotice": "A biztonsági mentések szándékosan nem tartalmaznak felhasználói hitelesítési adatokat, jelkulcsokat, szolgáltatói hozzáférési adatokat és banki tokeneket.",
+    "readOnlyNotice": "Ez a munkaterület számodra csak olvasható: a biztonsági mentéseket letöltheted, de nem hozhatsz létre, nem ütemezhetsz és nem állíthatsz vissza.",
     "scheduleLabel": "Ütemezés",
     "restoreError": "Nem sikerült visszaállítani a biztonsági mentést",
     "scheduleDescription": "Az óránként futó háttérfolyamatok ellenőrzik az engedélyezett ütemezéseket. Ahhoz, hogy az ütemezett ZIP-fájlok tartósan megmaradjanak, a telepítésben engedélyezni kell a biztonsági mentések állandó tárolását.",
@@ -3056,6 +3074,8 @@
       "senderMissing": "Nincs beállítva",
       "templatesTitle": "Visszaállító üzenet",
       "templatesDescription": "Amit a személy olvas. Változók: {app_name}, {link} és {minutes}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
+      "firstAccessTitle": "Első hozzáférés e-mail",
+      "firstAccessDescription": "Akkor megy ki, amikor valakinek fiókot nyitnak, hogy kiválassza az első jelszavát. Változók: {app_name}, {link} és {lifetime}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
       "subject": "Tárgy",
       "body": "Törzs",
       "linkRequired": "A törzsnek tartalmaznia kell a {link} elemet.",
@@ -3162,7 +3182,10 @@
     "skip": "Bemutató kihagyása",
     "next": "Tovább",
     "back": "Vissza",
-    "finish": "Kezdjük"
+    "finish": "Kezdjük",
+    "firstAccessTitle": "Mielőtt elkezded",
+    "firstAccessDesc": "Válaszd ki a Securo nyelvét és témáját. Mindkettőt később módosíthatod a fiókmenüben.",
+    "firstAccessContinue": "Tovább"
   },
   "agents": {
     "templates": {
@@ -4438,6 +4461,10 @@
       "quota_excess": {
         "label": "Fiókkorlátok",
         "hint": "A fiókod túllépi az egyik korlátját."
+      },
+      "account_closing": {
+        "label": "Fiók megszüntetése",
+        "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       }
     },
     "group": {
@@ -4518,6 +4545,12 @@
     "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "reachedGeneric": "Ez a fiók elérte az egyik használati korlátját."
+  },
+  "accountClosing": {
+    "title": "A fiókja {{date}} napon megszűnik",
+    "detail": "Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "notice": "A fiókja {{date}} napon megszűnik. Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "error": "Ez a fiók megszűnés alatt áll, ezért megtekinthető és exportálható, de nem módosítható."
   },
   "workspaceStatus": {
     "notice": "Ez a munkaterület fel van függesztve. Mindent olvashat és exportálhat, de semmi sem módosítható.",

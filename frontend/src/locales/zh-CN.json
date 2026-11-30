@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "使用你的安全密钥或设备通行密钥确认此次登录。",
     "passkeySecondFactorPrompt": "点击下方按钮，并按浏览器的安全密钥提示完成操作。",
     "passkeysTitle": "通行密钥",
+    "securityAndPrivacy": "安全与隐私",
     "passkeysDescription": "使用安全密钥或设备通行密钥无需密码即可登录。已注册的通行密钥也可在密码登录时作为第二重验证；仅使用通行密钥登录时会自动跳过验证器验证码步骤，因为密钥本身已验证你的设备持有权。",
     "passkeysCleanupDescription": "本地登录已禁用。你可以移除已保存的通行密钥，但无法添加新的密钥。",
     "passkeyLoadError": "无法加载通行密钥",
@@ -1414,6 +1415,21 @@
     "connectorNotConfigured": "此连接器尚未配置，请先设置所需凭据以启用。",
     "connectorAskAdmin": "此连接器尚未设置，请联系管理员进行配置。",
     "noConnectorsAvailable": "暂无可用的银行连接器",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "巴西银行",
+        "description": "连接您在巴西银行的账户，让余额和交易保持最新。"
+      },
+      "enable_banking": {
+        "name": "欧洲银行",
+        "description": "欧洲的银行。"
+      },
+      "simplefin": {
+        "name": "美国和加拿大银行",
+        "description": "美国和加拿大的银行。"
+      },
+      "unavailable": "暂时不可用，请稍后再试。"
+    },
     "selectCountry": "选择国家或地区",
     "selectCountryDesc": "选择您的银行所在的国家或地区",
     "selectBank": "选择银行",
@@ -2934,6 +2950,7 @@
   },
   "backup": {
     "button": "下载备份",
+    "exportMyData": "导出我的数据",
     "downloading": "正在下载…",
     "success": "备份已下载",
     "error": "无法下载备份",
@@ -3013,6 +3030,7 @@
     "retentionCount": "保留最近份数",
     "nextRun": "下次运行",
     "secretNotice": "为保障安全，备份不会包含用户认证数据、通行密钥、服务商凭据及银行令牌。",
+    "readOnlyNotice": "此工作区对你为只读：你可以下载备份，但不能创建、计划或恢复备份。",
     "scheduleLabel": "定时计划",
     "restoreError": "无法恢复备份",
     "scheduleDescription": "后台任务会每小时检查已启用的定时计划。必须为部署启用持久化备份存储，定时生成的 ZIP 备份才能持久保存。",
@@ -3056,6 +3074,8 @@
       "senderMissing": "未设置",
       "templatesTitle": "密码重置邮件模板",
       "templatesDescription": "收件人看到的邮件内容。可用占位符：{app_name}、{link} 和 {minutes}；{link} 必须独占一行，且正文中不得包含其他链接。",
+      "firstAccessTitle": "首次访问邮件",
+      "firstAccessDescription": "为某人开设账户时发送，让对方设置第一个密码。可用占位符：{app_name}、{link} 和 {lifetime}；{link} 必须独占一行，且正文中不得包含其他链接。",
       "subject": "主题",
       "body": "正文",
       "linkRequired": "正文必须包含 {link}。",
@@ -3162,7 +3182,10 @@
     "skip": "跳过引导",
     "next": "下一步",
     "back": "上一步",
-    "finish": "开始使用"
+    "finish": "开始使用",
+    "firstAccessTitle": "开始之前",
+    "firstAccessDesc": "选择 Securo 的语言和主题。之后可以在账户菜单中更改。",
+    "firstAccessContinue": "继续"
   },
   "agents": {
     "templates": {
@@ -4438,6 +4461,10 @@
       "quota_excess": {
         "label": "账号限额",
         "hint": "你的账号已超出某项限额。"
+      },
+      "account_closing": {
+        "label": "账户关闭",
+        "hint": "您的账户关闭日期已设定或更改。"
       }
     },
     "group": {
@@ -4518,6 +4545,12 @@
     "none": "{{label}}：此账号在本实例上的限额为 0，因此无法添加。",
     "ownerNone": "{{label}}：此工作区的所有者在本实例上的限额为 0，因此无法添加。",
     "reachedGeneric": "此账号已达到其某项使用限额。"
+  },
+  "accountClosing": {
+    "title": "您的账户将于 {{date}} 关闭",
+    "detail": "在此之前，您可以查看和导出所有内容，但无法进行任何更改。",
+    "notice": "您的账户将于 {{date}} 关闭。在此之前，您可以查看和导出所有内容，但无法进行任何更改。",
+    "error": "此账户正在关闭，可以查看和导出，但无法更改。"
   },
   "workspaceStatus": {
     "notice": "此工作区已被暂停。你可以查看和导出其中的所有内容，但无法进行任何更改。",

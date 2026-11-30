@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "Verwende deinen Sicherheitsschlüssel oder Geräte-Passkey, um diese Anmeldung zu bestätigen.",
     "passkeySecondFactorPrompt": "Klicke auf die Schaltfläche unten und folge den Anweisungen deines Browsers für den Sicherheitsschlüssel.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Sicherheit und Datenschutz",
     "passkeysDescription": "Verwende Sicherheitsschlüssel oder Geräte-Passkeys, um dich ohne Passwort anzumelden. Registrierte Passkeys schützen auch die Passwort-Anmeldung als zweiten Faktor; die Anmeldung nur mit Passkey überspringt den Authentifikator-Code-Schritt, da der Schlüssel bereits den Besitz nachweist.",
     "passkeysCleanupDescription": "Die lokale Anmeldung ist deaktiviert. Sie können gespeicherte Passkeys entfernen, aber keine neuen hinzufügen.",
     "passkeyLoadError": "Passkeys konnten nicht geladen werden",
@@ -1415,6 +1416,21 @@
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
     "noConnectorsAvailable": "Keine Bankschnittstellen verfügbar",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brasilianische Banken",
+        "description": "Verbinden Sie Ihre Konten bei Banken in Brasilien und halten Sie Salden und Buchungen aktuell."
+      },
+      "enable_banking": {
+        "name": "Europäische Banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in den USA und Kanada",
+        "description": "Banken in den Vereinigten Staaten und Kanada."
+      },
+      "unavailable": "Derzeit nicht verfügbar. Bitte später erneut versuchen."
+    },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
     "selectBank": "Bank auswählen",
@@ -2935,6 +2951,7 @@
   },
   "backup": {
     "button": "Backup",
+    "exportMyData": "Meine Daten exportieren",
     "downloading": "Wird heruntergeladen...",
     "success": "Backup erfolgreich heruntergeladen",
     "error": "Fehler beim Herunterladen des Backups",
@@ -3014,6 +3031,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Dieser Arbeitsbereich ist für dich schreibgeschützt: Du kannst Backups herunterladen, aber nicht erstellen, planen oder wiederherstellen.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Stündlich ausgeführte Worker prüfen aktivierte Zeitpläne. Für deine Bereitstellung muss persistenter Backup-Speicher aktiviert sein, damit geplante ZIP-Dateien dauerhaft erhalten bleiben.",
@@ -3057,6 +3075,8 @@
       "senderMissing": "Nicht gesetzt",
       "templatesTitle": "Wiederherstellungsnachricht",
       "templatesDescription": "Was die Person liest. Platzhalter: {app_name}, {link} und {minutes}; {link} muss allein in einer eigenen Zeile stehen, und nichts anderes darf ein Link sein.",
+      "firstAccessTitle": "E-Mail für den ersten Zugang",
+      "firstAccessDescription": "Wird gesendet, wenn für jemanden ein Konto eröffnet wird, damit die Person ihr erstes Passwort wählt. Platzhalter: {app_name}, {link} und {lifetime}; {link} muss allein in einer eigenen Zeile stehen, und nichts anderes darf ein Link sein.",
       "subject": "Betreff",
       "body": "Text",
       "linkRequired": "Der Text muss {link} enthalten.",
@@ -3163,7 +3183,10 @@
     "skip": "Tour überspringen",
     "next": "Weiter",
     "back": "Zurück",
-    "finish": "Loslegen"
+    "finish": "Loslegen",
+    "firstAccessTitle": "Bevor es losgeht",
+    "firstAccessDesc": "Wähle die Sprache und das Design für Securo. Beides kannst du später im Kontomenü ändern.",
+    "firstAccessContinue": "Weiter"
   },
   "agents": {
     "templates": {
@@ -4439,6 +4462,10 @@
       "quota_excess": {
         "label": "Kontolimits",
         "hint": "Ihr Konto liegt über einem seiner Limits."
+      },
+      "account_closing": {
+        "label": "Kontoschließung",
+        "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       }
     },
     "group": {
@@ -4519,6 +4546,12 @@
     "none": "{{label}}: Das Limit dieses Kontos auf dieser Instanz ist 0, daher kann nichts hinzugefügt werden.",
     "ownerNone": "{{label}}: Der Inhaber dieses Arbeitsbereichs hat auf dieser Instanz ein Limit von 0, daher kann nichts hinzugefügt werden.",
     "reachedGeneric": "Dieses Konto hat eines seiner Nutzungslimits erreicht."
+  },
+  "accountClosing": {
+    "title": "Ihr Konto wird am {{date}} geschlossen",
+    "detail": "Bis dahin können Sie alles lesen und exportieren, aber nichts ändern.",
+    "notice": "Ihr Konto wird am {{date}} geschlossen. Bis dahin können Sie alles lesen und exportieren, aber nichts ändern.",
+    "error": "Dieses Konto wird geschlossen. Es kann gelesen und exportiert, aber nicht geändert werden."
   },
   "workspaceStatus": {
     "notice": "Dieser Arbeitsbereich ist gesperrt. Du kannst alles lesen und exportieren, aber nichts ändern.",

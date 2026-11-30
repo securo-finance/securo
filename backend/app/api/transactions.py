@@ -154,10 +154,12 @@ async def _in_viewer_currency(
     Only the response objects change; the stored stamp stays the owner's.
     """
     viewer = await viewer_currency(session, primary_currency)
-    if not viewer.foreign_owners:
+    if not viewer.has_foreign_owners:
         return items
+    await viewer.load_stamps(session, (item.user_id for item in items))
     for item in items:
-        if viewer.stamp_currency(item.user_id) == viewer.currency:
+        stamp = await viewer.stamp_currency(session, item.user_id)
+        if stamp == viewer.currency:
             continue
         own_amount = (
             normalize_currency_code(item.currency) == viewer.currency
@@ -168,7 +170,7 @@ async def _in_viewer_currency(
             # a legacy 1:1 stamp scales it and rewrites `fx_rate_used`, which
             # would hide the warning. A row read as its own amount needs no
             # rate, so it carries no warning.
-            _tag_fx_fallback(item, viewer.stamp_currency(item.user_id))
+            _tag_fx_fallback(item, stamp)
         ratio = await viewer.ratio(session, item.user_id, item.date)
         converted = await viewer.convert(
             session, item.user_id, item.amount_primary, item.date,
@@ -199,9 +201,10 @@ async def _read_all_in_viewer_currency(
     # The warning is judged on each row as it was stored, in its owner's
     # currency: a converted row's rate is rewritten, and a 1.0 it lands on
     # by chance is not the legacy fallback.
+    await viewer.load_stamps(session, (item.user_id for item in items))
     converted = {
         item.id for item in items
-        if viewer.stamp_currency(item.user_id) != viewer.currency
+        if await viewer.stamp_currency(session, item.user_id) != viewer.currency
     }
     for item in items:
         if item.id not in converted:

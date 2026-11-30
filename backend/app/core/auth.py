@@ -313,6 +313,10 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         except jwt.PyJWTError:
             raise exceptions.InvalidResetPasswordToken() from None
 
+    def is_first_access_token(self, token: str) -> bool:
+        """Whether the token is a valid first-access link (#1967), not a recovery one."""
+        return self._first_access_claims(token) is not None
+
     def _first_access_claims(self, token: str) -> Optional[dict]:
         """The claims of a first-access link, or None when the token is anything else."""
         try:
@@ -374,7 +378,15 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         templates = await admin_service.get_email_templates(self.db_session)
         message = email_service.password_reset_email(
             to=user.email,
-            link=email_service.password_reset_link(token, settings),
+            # Only a language the account stores: the English default would
+            # override a language the person picked in their browser.
+            link=email_service.password_reset_link(
+                token,
+                settings,
+                language=user.preferences.get("language")
+                if isinstance(user.preferences, dict)
+                else None,
+            ),
             language=language,
             token_minutes=settings.password_reset_token_minutes,
             app_name=settings.app_name,

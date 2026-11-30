@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "セキュリティキーまたはデバイスのパスキーを使って、このサインインを承認してください。",
     "passkeySecondFactorPrompt": "下のボタンをクリックし、ブラウザのセキュリティキーのプロンプトに従ってください。",
     "passkeysTitle": "パスキー",
+    "securityAndPrivacy": "セキュリティとプライバシー",
     "passkeysDescription": "セキュリティキーやデバイスのパスキーで、パスワードなしでサインインできます。登録済みのパスキーはパスワードログインの第二要素としても機能します。パスキーのみのサインインでは、キーが本人確認を代行するため認証コードの入力は省かれます。",
     "passkeysCleanupDescription": "ローカルログインは無効です。保存済みのパスキーは削除できますが、新しく追加することはできません。",
     "passkeyLoadError": "パスキーを読み込めませんでした",
@@ -1414,6 +1415,21 @@
     "connectorNotConfigured": "このコネクタには設定が必要です。必要な認証情報を設定して有効化してください。",
     "connectorAskAdmin": "このコネクタは未設定です。管理者に設定を依頼してください。",
     "noConnectorsAvailable": "利用できる銀行コネクタはありません",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "ブラジルの銀行",
+        "description": "ブラジルの銀行口座を連携して、残高と取引を最新の状態に保ちます。"
+      },
+      "enable_banking": {
+        "name": "ヨーロッパの銀行",
+        "description": "ヨーロッパの銀行。"
+      },
+      "simplefin": {
+        "name": "米国・カナダの銀行",
+        "description": "アメリカ合衆国とカナダの銀行。"
+      },
+      "unavailable": "現在ご利用いただけません。しばらくしてからもう一度お試しください。"
+    },
     "selectCountry": "国を選択",
     "selectCountryDesc": "銀行のある国を選択してください",
     "selectBank": "銀行を選択",
@@ -2934,6 +2950,7 @@
   },
   "backup": {
     "button": "バックアップ",
+    "exportMyData": "データをエクスポート",
     "downloading": "ダウンロード中...",
     "success": "バックアップをダウンロードしました",
     "error": "バックアップのダウンロードに失敗しました",
@@ -3013,6 +3030,7 @@
     "retentionCount": "保持する最新バックアップ数",
     "nextRun": "次回実行",
     "secretNotice": "バックアップでは、ユーザー認証データ、パスキー、プロバイダーの認証情報、銀行トークンを意図的に除外します。",
+    "readOnlyNotice": "このワークスペースはあなたには読み取り専用です。バックアップのダウンロードはできますが、作成・スケジュール設定・復元はできません。",
     "scheduleLabel": "スケジュール",
     "restoreError": "バックアップを復元できませんでした",
     "scheduleDescription": "1時間ごとにワーカーが有効なスケジュールを確認します。スケジュールされたZIPを永続的に保存するには、デプロイでバックアップの永続ストレージを有効にする必要があります。",
@@ -3056,6 +3074,8 @@
       "senderMissing": "未設定",
       "templatesTitle": "再設定メッセージ",
       "templatesDescription": "相手が読む内容です。変数: {app_name}、{link}、{minutes}。{link} は独立した行に単独で置き、それ以外はリンクにできません。",
+      "firstAccessTitle": "初回アクセスのメール",
+      "firstAccessDescription": "誰かのためにアカウントを開設したときに送られ、最初のパスワードを決めてもらいます。変数: {app_name}、{link}、{lifetime}。{link} は独立した行に単独で置き、それ以外はリンクにできません。",
       "subject": "件名",
       "body": "本文",
       "linkRequired": "本文に {link} が必要です。",
@@ -3162,7 +3182,10 @@
     "skip": "ツアーをスキップ",
     "next": "次へ",
     "back": "戻る",
-    "finish": "始める"
+    "finish": "始める",
+    "firstAccessTitle": "はじめる前に",
+    "firstAccessDesc": "Securo の言語とテーマを選んでください。どちらも後でアカウントメニューから変更できます。",
+    "firstAccessContinue": "続ける"
   },
   "agents": {
     "templates": {
@@ -4438,6 +4461,10 @@
       "quota_excess": {
         "label": "アカウントの上限",
         "hint": "アカウントが上限のいずれかを超えています。"
+      },
+      "account_closing": {
+        "label": "アカウントの閉鎖",
+        "hint": "アカウントが閉鎖される日が設定または変更されました。"
       }
     },
     "group": {
@@ -4518,6 +4545,12 @@
     "none": "{{label}}:このインスタンスでのこのアカウントの上限は0のため、追加できません。",
     "ownerNone": "{{label}}:このインスタンスでのこのワークスペースの所有者の上限は0のため、追加できません。",
     "reachedGeneric": "このアカウントは利用上限のいずれかに達しました。"
+  },
+  "accountClosing": {
+    "title": "このアカウントは {{date}} に閉鎖されます",
+    "detail": "それまではすべて閲覧・エクスポートできますが、変更はできません。",
+    "notice": "このアカウントは {{date}} に閉鎖されます。それまではすべて閲覧・エクスポートできますが、変更はできません。",
+    "error": "このアカウントは閉鎖手続き中のため、閲覧とエクスポートはできますが、変更はできません。"
   },
   "workspaceStatus": {
     "notice": "このワークスペースは停止中です。すべての閲覧とエクスポートはできますが、変更はできません。",

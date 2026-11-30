@@ -824,6 +824,7 @@
     "passkeySecondFactorDescription": "Ke schválení tohoto přihlášení použijte bezpečnostní klíč nebo passkey zařízení.",
     "passkeySecondFactorPrompt": "Klikněte na tlačítko níže a postupujte podle výzvy prohlížeče pro bezpečnostní klíč.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Zabezpečení a soukromí",
     "passkeysDescription": "Přihlašujte se bezpečnostními klíči nebo passkey zařízení bez zadávání hesla. Zaregistrované passkey chrání i přihlášení heslem jako druhý faktor; přihlášení jen přes passkey přeskočí krok s kódem z ověřovací aplikace, protože klíč už ověřuje vlastnictví.",
     "passkeysCleanupDescription": "Lokální přihlášení je vypnuté. Uložené přístupové klíče můžete odstranit, ale nemůžete přidávat nové.",
     "passkeyLoadError": "Passkey se nepodařilo načíst",
@@ -1500,6 +1501,21 @@
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguraci. Pro jeho zapnutí nastavte požadované přihlašovací údaje.",
     "connectorAskAdmin": "Tento konektor není nastaven. Požádejte správce o jeho konfiguraci.",
     "noConnectorsAvailable": "Nejsou dostupné žádné bankovní konektory",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazilské banky",
+        "description": "Propojte své účty u bank v Brazílii a mějte zůstatky a transakce stále aktuální."
+      },
+      "enable_banking": {
+        "name": "Evropské banky",
+        "description": "Banky v Evropě."
+      },
+      "simplefin": {
+        "name": "Banky v USA a Kanadě",
+        "description": "Banky ve Spojených státech a Kanadě."
+      },
+      "unavailable": "Momentálně nedostupné. Zkuste to později."
+    },
     "selectCountry": "Vybrat zemi",
     "selectCountryDesc": "Vybrat zemi, ve které je vaše banka",
     "selectBank": "Vybrat banku",
@@ -3104,6 +3120,7 @@
   },
   "backup": {
     "button": "Zálohovat",
+    "exportMyData": "Exportovat moje data",
     "downloading": "Stahuje se...",
     "success": "Záloha úspěšně stažena",
     "error": "Zálohu se nepodařilo stáhnout",
@@ -3195,6 +3212,7 @@
     "retentionCount": "Počet uchovávaných záloh",
     "nextRun": "Příští spuštění",
     "secretNotice": "Zálohy záměrně neobsahují údaje pro ověření uživatelů, přístupové klíče, přihlašovací údaje poskytovatelů ani bankovní tokeny.",
+    "readOnlyNotice": "Tento pracovní prostor je pro vás jen pro čtení: zálohy můžete stáhnout, ale ne vytvářet, plánovat ani obnovovat.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu se nepodařilo obnovit",
     "scheduleDescription": "Procesy na pozadí každou hodinu kontrolují povolené plány. Aby byly naplánované soubory ZIP trvale uložené, musí být v nasazení povoleno trvalé úložiště záloh.",
@@ -3238,6 +3256,8 @@
       "senderMissing": "Nenastaveno",
       "templatesTitle": "Zpráva pro obnovení",
       "templatesDescription": "To, co člověk čte. Proměnné: {app_name}, {link} a {minutes}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
+      "firstAccessTitle": "E-mail pro první přístup",
+      "firstAccessDescription": "Odesílá se, když se pro někoho otevře účet, aby si zvolil první heslo. Proměnné: {app_name}, {link} a {lifetime}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
       "subject": "Předmět",
       "body": "Tělo",
       "linkRequired": "Tělo musí obsahovat {link}.",
@@ -3344,7 +3364,10 @@
     "skip": "Přeskočit prohlídku",
     "next": "Další",
     "back": "Zpět",
-    "finish": "Začít"
+    "finish": "Začít",
+    "firstAccessTitle": "Než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motiv Securo. Obojí můžete později změnit v nabídce účtu.",
+    "firstAccessContinue": "Pokračovat"
   },
   "agents": {
     "templates": {
@@ -4650,6 +4673,10 @@
       "quota_excess": {
         "label": "Limity účtu",
         "hint": "Váš účet překračuje jeden ze svých limitů."
+      },
+      "account_closing": {
+        "label": "Uzavření účtu",
+        "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
       }
     },
     "group": {
@@ -4730,6 +4757,12 @@
     "none": "{{label}}: limit tohoto účtu na této instanci je 0, takže nelze nic přidat.",
     "ownerNone": "{{label}}: vlastník tohoto pracovního prostoru má na této instanci limit 0, takže nelze nic přidat.",
     "reachedGeneric": "Tento účet dosáhl jednoho ze svých limitů využití."
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavřen {{date}}",
+    "detail": "Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "notice": "Váš účet bude uzavřen {{date}}. Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "error": "Tento účet se uzavírá, takže jej lze číst a exportovat, ale ne měnit."
   },
   "workspaceStatus": {
     "notice": "Tento pracovní prostor je pozastaven. Vše můžete číst a exportovat, ale nic nelze měnit.",

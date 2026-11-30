@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "Use your security key or device passkey to approve this sign-in.",
     "passkeySecondFactorPrompt": "Click the button below and follow your browser's security-key prompt.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Security and privacy",
     "passkeysDescription": "Use security keys or device passkeys to sign in without entering your password. Enrolled passkeys also protect password sign-in as a second factor; passkey-only sign-in skips the authenticator-code step because the key already verifies possession.",
     "passkeysCleanupDescription": "Local sign-in is disabled. You can remove saved passkeys, but cannot add new ones.",
     "passkeyLoadError": "Could not load passkeys",
@@ -1414,6 +1415,21 @@
     "connectorNotConfigured": "This connector requires configuration. Set up the required credentials to enable it.",
     "connectorAskAdmin": "This connector is not set up. Ask an administrator to configure it.",
     "noConnectorsAvailable": "No bank connectors available",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazilian banks",
+        "description": "Connect your accounts at banks in Brazil and keep balances and transactions up to date."
+      },
+      "enable_banking": {
+        "name": "European banks",
+        "description": "Banks in Europe."
+      },
+      "simplefin": {
+        "name": "US and Canadian banks",
+        "description": "Banks in the United States and Canada."
+      },
+      "unavailable": "Unavailable right now. Please try again later."
+    },
     "selectCountry": "Select country",
     "selectCountryDesc": "Choose the country your bank is in",
     "selectBank": "Select bank",
@@ -2934,6 +2950,7 @@
   },
   "backup": {
     "button": "Download backup",
+    "exportMyData": "Export my data",
     "downloading": "Downloading…",
     "success": "Backup downloaded",
     "error": "Could not download backup",
@@ -3013,6 +3030,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "This workspace is read-only for you: you can download backups, but not create, schedule or restore them.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Hourly workers check enabled schedules. Your deployment must enable persistent backup storage before scheduled ZIPs are durable.",
@@ -3056,6 +3074,8 @@
       "senderMissing": "Not set",
       "templatesTitle": "Recovery message",
       "templatesDescription": "What the person reads. Placeholders: {app_name}, {link} and {minutes}; {link} must be alone on a line of its own, and nothing else may be a link.",
+      "firstAccessTitle": "First-access message",
+      "firstAccessDescription": "Sent when an account is opened for someone, so they choose their first password. Placeholders: {app_name}, {link} and {lifetime}; {link} must be alone on a line of its own, and nothing else may be a link.",
       "subject": "Subject",
       "body": "Body",
       "linkRequired": "The body must contain {link}.",
@@ -3162,7 +3182,10 @@
     "skip": "Skip tour",
     "next": "Next",
     "back": "Back",
-    "finish": "Get Started"
+    "finish": "Get Started",
+    "firstAccessTitle": "Before you start",
+    "firstAccessDesc": "Pick the language and theme for Securo. You can change both later from the account menu.",
+    "firstAccessContinue": "Continue"
   },
   "agents": {
     "templates": {
@@ -4438,6 +4461,10 @@
       "quota_excess": {
         "label": "Account limits",
         "hint": "Your account is above one of its limits."
+      },
+      "account_closing": {
+        "label": "Account closing",
+        "hint": "The day your account closes on was set or changed."
       }
     },
     "group": {
@@ -4518,6 +4545,12 @@
     "none": "{{label}}: this account's limit is 0 on this instance, so none can be added.",
     "ownerNone": "{{label}}: this workspace's owner has a limit of 0 on this instance, so none can be added.",
     "reachedGeneric": "This account has reached one of its usage limits."
+  },
+  "accountClosing": {
+    "title": "Your account closes on {{date}}",
+    "detail": "Until then you can read and export everything, but nothing can be changed.",
+    "notice": "Your account closes on {{date}}. Until then you can read and export everything, but nothing can be changed.",
+    "error": "This account is being closed, so it can be read and exported but not changed."
   },
   "workspaceStatus": {
     "notice": "This workspace is suspended. You can read and export everything in it, but nothing can be changed.",

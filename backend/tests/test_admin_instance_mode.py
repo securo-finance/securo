@@ -108,6 +108,7 @@ class TestInstanceModeOn:
         response = await client.put(
             "/api/admin/email",
             json={
+                "first_access_templates": {},
                 "templates": {
                     "en": {
                         "subject": "R1883 tampered",

@@ -1,14 +1,14 @@
 """Preserve eight decimal places in holding and trade quantities.
 
-Revision ID: 143
-Revises: 142
+Revision ID: 145
+Revises: 144
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "143"
-down_revision = "142"
+revision = "145"
+down_revision = "144"
 branch_labels = None
 depends_on = None
 

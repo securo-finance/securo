@@ -1,4 +1,4 @@
-# 0059. Asset quantities keep eight decimal places
+# 0061. Asset quantities keep eight decimal places
 
 - Status: Proposed
 - Origin: [#2012](https://github.com/securo-finance/securo/issues/2012)

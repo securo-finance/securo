@@ -808,6 +808,7 @@
     "passkeySecondFactorDescription": "Na schválenie tohto prihlásenia použi bezpečnostný kľúč alebo passkey zariadenia.",
     "passkeySecondFactorPrompt": "Klikni na tlačidlo nižšie a postupuj podľa výzvy prehliadača pre bezpečnostný kľúč.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Zabezpečenie a súkromie",
     "passkeysDescription": "Prihlasuj sa bezpečnostnými kľúčmi alebo passkey zariadenia bez zadávania hesla. Zaregistrované passkey chránia aj prihlásenie heslom ako druhý faktor; prihlásenie len cez passkey preskočí krok s kódom z overovacej aplikácie, pretože kľúč už overuje vlastníctvo.",
     "passkeysCleanupDescription": "Lokálne prihlásenie je vypnuté. Uložené prístupové kľúče môžete odstrániť, ale nemôžete pridávať nové.",
     "passkeyLoadError": "Passkey sa nepodarilo načítať",
@@ -1484,6 +1485,21 @@
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguráciu. Na jeho zapnutie nastav požadované prihlasovacie údaje.",
     "connectorAskAdmin": "Tento konektor nie je nastavený. Požiadaj správcu, aby ho nakonfiguroval.",
     "noConnectorsAvailable": "Nie sú dostupné žiadne bankové konektory",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazílske banky",
+        "description": "Prepojte svoje účty v bankách v Brazílii a majte zostatky a transakcie vždy aktuálne."
+      },
+      "enable_banking": {
+        "name": "Európske banky",
+        "description": "Banky v Európe."
+      },
+      "simplefin": {
+        "name": "Banky v USA a Kanade",
+        "description": "Banky v Spojených štátoch a Kanade."
+      },
+      "unavailable": "Momentálne nedostupné. Skúste to neskôr."
+    },
     "selectCountry": "Vybrať krajinu",
     "selectCountryDesc": "Vyber krajinu, v ktorej je tvoja banka",
     "selectBank": "Vybrať banku",
@@ -3088,6 +3104,7 @@
   },
   "backup": {
     "button": "Zálohovať",
+    "exportMyData": "Exportovať moje údaje",
     "downloading": "Sťahuje sa...",
     "success": "Záloha úspešne stiahnutá",
     "error": "Zálohu sa nepodarilo stiahnuť",
@@ -3179,6 +3196,7 @@
     "retentionCount": "Ponechať najnovšie",
     "nextRun": "Ďalšie spustenie",
     "secretNotice": "Zálohy zámerne neobsahujú prihlasovacie údaje používateľov, prístupové kľúče, poverenia poskytovateľov ani bankové tokeny.",
+    "readOnlyNotice": "Tento pracovný priestor je pre vás len na čítanie: zálohy môžete stiahnuť, ale nie vytvárať, plánovať ani obnovovať.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu sa nepodarilo obnoviť",
     "scheduleDescription": "Procesy na pozadí každú hodinu kontrolujú povolené plány. Aby boli naplánované súbory ZIP uložené natrvalo, musí byť v nasadení povolené trvalé úložisko záloh.",
@@ -3222,6 +3240,8 @@
       "senderMissing": "Nenastavené",
       "templatesTitle": "Správa na obnovenie",
       "templatesDescription": "To, čo človek číta. Premenné: {app_name}, {link} a {minutes}; {link} musí byť sám na vlastnom riadku a nič iné nesmie byť odkaz.",
+      "firstAccessTitle": "E-mail pre prvý prístup",
+      "firstAccessDescription": "Odosiela sa, keď sa pre niekoho otvorí účet, aby si zvolil prvé heslo. Premenné: {app_name}, {link} a {lifetime}; {link} musí byť sám na vlastnom riadku a nič iné nesmie byť odkaz.",
       "subject": "Predmet",
       "body": "Telo",
       "linkRequired": "Telo musí obsahovať {link}.",
@@ -3328,7 +3348,10 @@
     "skip": "Preskočiť prehliadku",
     "next": "Ďalej",
     "back": "Späť",
-    "finish": "Začať"
+    "finish": "Začať",
+    "firstAccessTitle": "Skôr než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motív Securo. Oboje môžete neskôr zmeniť v ponuke účtu.",
+    "firstAccessContinue": "Pokračovať"
   },
   "agents": {
     "templates": {
@@ -4634,6 +4657,10 @@
       "quota_excess": {
         "label": "Limity účtu",
         "hint": "Váš účet prekračuje jeden zo svojich limitov."
+      },
+      "account_closing": {
+        "label": "Uzavretie účtu",
+        "hint": "Deň uzavretia vášho účtu bol stanovený alebo zmenený."
       }
     },
     "group": {
@@ -4714,6 +4741,12 @@
     "none": "{{label}}: limit tohto účtu na tejto inštancii je 0, takže nie je možné nič pridať.",
     "ownerNone": "{{label}}: vlastník tohto pracovného priestoru má na tejto inštancii limit 0, takže nie je možné nič pridať.",
     "reachedGeneric": "Tento účet dosiahol jeden zo svojich limitov využitia."
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavretý {{date}}",
+    "detail": "Dovtedy môžete všetko čítať a exportovať, ale nič nemožno meniť.",
+    "notice": "Váš účet bude uzavretý {{date}}. Dovtedy môžete všetko čítať a exportovať, ale nič nemožno meniť.",
+    "error": "Tento účet sa uzatvára, takže ho možno čítať a exportovať, ale nie meniť."
   },
   "workspaceStatus": {
     "notice": "Tento pracovný priestor je pozastavený. Všetko môžete čítať a exportovať, ale nič sa nedá meniť.",
