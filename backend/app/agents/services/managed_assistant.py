@@ -2,16 +2,20 @@
 
 With `MANAGED_INSTANCE` on, people do not build agents or bring their own
 LLM connection: each workspace has one assistant the app creates the first
-time someone opens the chat. Its prompt and temperature live here, it runs
-on the instance's own LLM settings (`AGENTS_DEFAULT_PROVIDER`,
-`AGENTS_DEFAULT_MODEL`), and every tool the built-in server offers is
-enabled on its first discovery, as for any new agent. Self-hosted instances
-never reach this module.
+time someone opens the chat. Its provider, model, temperature and prompt are
+the operator's environment settings (`MANAGED_ASSISTANT_*` in
+`app/core/config.py`), read on every run rather than copied into the row, so
+a change reaches the assistants that already exist with no migration. Every
+tool the built-in server offers is enabled on its first discovery, as for
+any new agent. Self-hosted instances never reach this module.
 """
 
 from __future__ import annotations
 
+import logging
+import os
 import uuid
+from pathlib import Path
 from typing import Optional
 
 from fastapi import HTTPException
@@ -23,15 +27,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.models.agent import Agent
 from app.core.config import get_settings
 
+logger = logging.getLogger(__name__)
+
 MANAGED_NAME = "Assistant"
 
-# Financial answers should be repeatable: the same question about the same
-# data gets the same numbers and wording. 0.2 keeps the replies readable
-# without the variation a higher value brings, and stays under the 0.4 a
-# self-hosted agent starts with.
-MANAGED_TEMPERATURE = 0.2
+# Used when MANAGED_ASSISTANT_TEMPERATURE is unset: the same 0.4 a
+# self-hosted agent starts with, the highest value the managed assistant is
+# meant to run at. Financial answers should be repeatable, so an operator
+# can only go lower in practice; the setting accepts 0 to 2 like any agent.
+DEFAULT_MANAGED_TEMPERATURE = 0.4
 
-MANAGED_SYSTEM_PROMPT = (
+# Used when neither MANAGED_ASSISTANT_PROMPT nor MANAGED_ASSISTANT_PROMPT_FILE
+# is set. The language rule is not part of it: `language_instruction` is
+# appended to whichever prompt runs, so an operator's prompt cannot drop it.
+DEFAULT_MANAGED_PROMPT = (
     "You are the assistant of this workspace in a personal finance app. "
     "You help the people of this workspace understand and organize their "
     "money: balances, spending, income, budgets, goals, recurring bills, "
@@ -44,7 +53,7 @@ MANAGED_SYSTEM_PROMPT = (
     "that are not in the transactions, and say which document you used.\n"
     "- Changes to the data are proposals the person confirms. Prepare one "
     "only when asked.\n"
-    "- Be brief and plain. Answer in the language the person writes in.\n"
+    "- Be brief and plain.\n"
     "- You give information, not regulated financial, tax or legal advice. "
     "When a question needs a professional, say so."
 )
@@ -64,6 +73,63 @@ def refuse_on_managed_instance() -> None:
         raise HTTPException(status_code=403, detail="Not available on this instance")
 
 
+def managed_provider_name() -> str:
+    return (
+        get_settings().managed_assistant_provider.strip()
+        or os.getenv("AGENTS_DEFAULT_PROVIDER", "ollama")
+    )
+
+
+def managed_model() -> str:
+    return get_settings().managed_assistant_model.strip() or os.getenv("AGENTS_DEFAULT_MODEL", "")
+
+
+def managed_temperature() -> float:
+    value = get_settings().managed_assistant_temperature
+    return DEFAULT_MANAGED_TEMPERATURE if value is None else value
+
+
+def managed_prompt() -> str:
+    """The operator's prompt when set, else the one in this module.
+
+    A file that cannot be read falls back to the default prompt with a log
+    line instead of leaving the assistant without one.
+    """
+    settings = get_settings()
+    path = settings.managed_assistant_prompt_file.strip()
+    if path:
+        try:
+            content = Path(path).read_text(encoding="utf-8").strip()
+        except OSError:
+            logger.exception("MANAGED_ASSISTANT_PROMPT_FILE could not be read; using the default prompt")
+            return DEFAULT_MANAGED_PROMPT
+        if content:
+            return content
+    return settings.managed_assistant_prompt.strip() or DEFAULT_MANAGED_PROMPT
+
+
+def language_instruction(language: Optional[str]) -> str:
+    """The reply-language rule appended to every managed prompt.
+
+    The person's account language when they have one, else the language of
+    the message they wrote.
+    """
+    code = (language or "").strip()
+    if code:
+        return (
+            f"Always reply in the language of the person's account, language code '{code}', "
+            "whatever language this prompt or the data is in."
+        )
+    return (
+        "Always reply in the language the person writes their message in, "
+        "whatever language this prompt or the data is in."
+    )
+
+
+def managed_system_prompt(language: Optional[str]) -> str:
+    return f"{managed_prompt()}\n\n{language_instruction(language)}"
+
+
 async def get_managed_assistant(
     session: AsyncSession, workspace_id: uuid.UUID
 ) -> Optional[Agent]:
@@ -81,7 +147,8 @@ async def ensure_managed_assistant(
 
     Two first requests can race (the chat opening in two tabs). The insert
     skips on the partial unique index instead of failing, so both end up
-    reading the one row that won.
+    reading the one row that won. The row holds no prompt, provider or
+    model: those are read from the settings on every run.
     """
     existing = await get_managed_assistant(session, workspace_id)
     if existing is not None:
@@ -92,10 +159,10 @@ async def ensure_managed_assistant(
         "user_id": user_id,
         "workspace_id": workspace_id,
         "name": MANAGED_NAME,
-        "system_prompt": MANAGED_SYSTEM_PROMPT,
+        "system_prompt": "",
         "icon": "sparkles",
         "color": "#6B7280",
-        "temperature": MANAGED_TEMPERATURE,
+        "temperature": DEFAULT_MANAGED_TEMPERATURE,
         "max_history_messages": 20,
         "top_n": 6,
         "similarity_threshold": 0.25,

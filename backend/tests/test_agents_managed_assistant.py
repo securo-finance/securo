@@ -10,20 +10,31 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.agent import Agent
-from app.agents.runtime.executor import AgentExecutor, uses_instance_connection
+from app.agents.providers.base import ChatChunk, LLMProvider, LLMUnavailableError
+from app.agents.runtime.executor import (
+    AgentExecutor,
+    _model_for,
+    _provider_for,
+    uses_instance_connection,
+)
 from app.agents.services import connection_service, conversation_service
 from app.agents.services.managed_assistant import (
-    MANAGED_SYSTEM_PROMPT,
-    MANAGED_TEMPERATURE,
+    DEFAULT_MANAGED_PROMPT,
+    DEFAULT_MANAGED_TEMPERATURE,
     ensure_managed_assistant,
+    language_instruction,
+    managed_model,
+    managed_prompt,
+    managed_provider_name,
+    managed_system_prompt,
+    managed_temperature,
 )
-from app.core.config import get_settings
-
-pytestmark = pytest.mark.asyncio
+from app.core.config import Settings, get_settings
 
 AGENT_ID = "00000000-0000-0000-0000-000000000001"
 CONN_ID = "00000000-0000-0000-0000-000000000002"
@@ -94,8 +105,8 @@ async def test_opening_the_chat_creates_the_workspace_assistant(
     assert second.json()["id"] == first.json()["id"]
     body = first.json()
     assert body["is_managed"] is True
-    assert body["temperature"] == MANAGED_TEMPERATURE
-    assert body["system_prompt"] == MANAGED_SYSTEM_PROMPT
+    assert body["temperature"] == DEFAULT_MANAGED_TEMPERATURE
+    assert body["system_prompt"] == ""
     assert body["connection_id"] is None and body["provider"] is None and body["model"] is None
     count = await session.scalar(
         select(func.count()).select_from(Agent).where(Agent.workspace_id == test_workspace.id)
@@ -144,42 +155,195 @@ async def test_the_assistant_ignores_its_creators_own_connection(
     assert await uses_instance_connection(session, agent) is True
 
 
-async def test_the_prompt_and_temperature_are_fixed_in_code(
+# --- Settings (MANAGED_ASSISTANT_*), read on every run -----------------------
+
+
+@pytest.fixture
+def setting(monkeypatch):
+    def _set(name: str, value):
+        monkeypatch.setattr(get_settings(), name, value)
+
+    return _set
+
+
+def test_unset_settings_fall_back_to_the_instance_defaults(monkeypatch):
+    monkeypatch.setenv("AGENTS_DEFAULT_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
+
+    assert managed_provider_name() == "openai_compatible"
+    assert managed_model() == "instance-model"
+    assert managed_temperature() == DEFAULT_MANAGED_TEMPERATURE == 0.4
+    assert managed_prompt() == DEFAULT_MANAGED_PROMPT
+
+
+def test_settings_win_over_the_instance_defaults(monkeypatch, setting):
+    monkeypatch.setenv("AGENTS_DEFAULT_PROVIDER", "ollama")
+    monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
+    setting("managed_assistant_provider", "openai_compatible")
+    setting("managed_assistant_model", "vendor/managed-model")
+    setting("managed_assistant_temperature", 0.1)
+
+    assert managed_provider_name() == "openai_compatible"
+    assert managed_model() == "vendor/managed-model"
+    assert managed_temperature() == 0.1
+
+
+def test_the_temperature_setting_is_checked():
+    assert Settings(managed_assistant_temperature="").managed_assistant_temperature is None
+    assert Settings(managed_assistant_temperature="0.2").managed_assistant_temperature == 0.2
+    with pytest.raises(ValidationError):
+        Settings(managed_assistant_temperature="2.5")
+
+
+def test_the_provider_is_built_from_the_operators_keys(monkeypatch, setting):
+    monkeypatch.setenv("AGENTS_OPENAI_COMPAT_BASE_URL", "https://llm.example.com/api/v1")
+    monkeypatch.setenv("AGENTS_OPENAI_COMPAT_API_KEY", "operator-key")
+    setting("managed_assistant_provider", "openai_compatible")
+    setting("managed_assistant_model", "vendor/managed-model")
+    # A row edited by hand still runs on the settings, not on its own fields.
+    agent = Agent(provider="ollama", model="row-model", is_managed=True)
+
+    provider = _provider_for(agent)
+
+    assert provider.name == "openai_compatible"
+    assert provider.base_url == "https://llm.example.com/api/v1"
+    assert provider.api_key == "operator-key"
+    assert _model_for(agent) == "vendor/managed-model"
+
+
+def test_the_prompt_can_be_replaced_by_text_or_file(setting, tmp_path):
+    setting("managed_assistant_prompt", "Operator prompt.")
+    assert managed_prompt() == "Operator prompt."
+
+    prompt_file = tmp_path / "prompt.txt"
+    prompt_file.write_text("Prompt from a file.\n", encoding="utf-8")
+    setting("managed_assistant_prompt_file", str(prompt_file))
+    assert managed_prompt() == "Prompt from a file."
+
+    setting("managed_assistant_prompt_file", str(tmp_path / "missing.txt"))
+    assert managed_prompt() == DEFAULT_MANAGED_PROMPT
+
+
+@pytest.mark.parametrize("override", ["", "Operator prompt with no word on language."])
+def test_the_language_rule_is_always_appended(setting, override):
+    setting("managed_assistant_prompt", override)
+
+    prompt = managed_system_prompt("pt-BR")
+
+    assert prompt.startswith(override or DEFAULT_MANAGED_PROMPT)
+    assert prompt.endswith(language_instruction("pt-BR"))
+    assert "'pt-BR'" in prompt
+
+
+def test_without_an_account_language_it_follows_the_message():
+    assert "language the person writes their message in" in language_instruction(None)
+    assert "language the person writes their message in" in language_instruction("  ")
+
+
+class _Provider(LLMProvider):
+    name = "ollama"
+
+    def __init__(self, *, fail: str = "", **kwargs):
+        super().__init__(**kwargs)
+        self.fail = fail
+        self.calls: list[dict] = []
+
+    async def chat_stream(self, messages, *, model, tools=None, temperature=0.4, max_tokens=None):  # type: ignore[override]
+        self.calls.append({
+            "model": model,
+            "temperature": temperature,
+            "system": [m.content for m in messages if m.role == "system"],
+        })
+        if self.fail:
+            raise LLMUnavailableError(self.fail)
+        yield ChatChunk(type="text_delta", text="ok")
+        yield ChatChunk(type="finish", finish_reason="stop")
+
+    async def embed(self, texts, *, model):
+        return [[0.0] for _ in texts]
+
+
+async def _run(session, agent, user, workspace, provider):
+    conv = await conversation_service.create_conversation(
+        session, workspace_id=workspace.id, user_id=user.id, agent_id=agent.id, channel="web",
+    )
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        return [ev async for ev in AgentExecutor().run(
+            session=session, agent=agent, user_id=user.id,
+            workspace_id=workspace.id, conversation_id=conv.id, user_message="hi",
+        )]
+
+
+async def test_a_running_assistant_follows_the_settings_without_a_migration(
+    session: AsyncSession, test_user, test_workspace, setting
+):
+    test_user.preferences = {**(test_user.preferences or {}), "language": "pt-BR"}
+    agent = await ensure_managed_assistant(session, test_workspace.id, test_user.id)
+    # Values written into the row are never what runs.
+    agent.temperature = 1.5
+    agent.system_prompt = "Stale prompt"
+    agent.model = "row-model"
+    await session.commit()
+
+    setting("managed_assistant_model", "first-model")
+    first = _Provider(api_key="x")
+    await _run(session, agent, test_user, test_workspace, first)
+    default_prompt = DEFAULT_MANAGED_PROMPT + "\n\n" + language_instruction("pt-BR")
+
+    setting("managed_assistant_model", "second-model")
+    setting("managed_assistant_temperature", 0.1)
+    setting("managed_assistant_prompt", "Operator prompt.")
+    second = _Provider(api_key="x")
+    await _run(session, agent, test_user, test_workspace, second)
+
+    assert first.calls[0]["model"] == "first-model"
+    assert first.calls[0]["temperature"] == 0.4
+    assert default_prompt in first.calls[0]["system"]
+    assert second.calls[0]["model"] == "second-model"
+    assert second.calls[0]["temperature"] == 0.1
+    assert "Operator prompt.\n\n" + language_instruction("pt-BR") in second.calls[0]["system"]
+    for call in (first, second):
+        assert not any("Stale prompt" in s for s in call.calls[0]["system"])
+
+
+async def test_the_language_rule_falls_back_to_the_message(
     session: AsyncSession, test_user, test_workspace, monkeypatch
 ):
     monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
-    from app.agents.providers.base import ChatChunk, LLMProvider
-
-    seen: list[float] = []
-    prompts: list[list[str]] = []
-
-    class _Provider(LLMProvider):
-        name = "ollama"
-
-        async def chat_stream(self, messages, *, model, tools=None, temperature=0.4, max_tokens=None):  # type: ignore[override]
-            seen.append(temperature)
-            prompts.append([m.content for m in messages if m.role == "system"])
-            yield ChatChunk(type="text_delta", text="ok")
-            yield ChatChunk(type="finish", finish_reason="stop")
-
-        async def embed(self, texts, *, model):
-            return [[0.0] for _ in texts]
-
+    test_user.preferences = {"date_format": "DD/MM/YYYY"}
     agent = await ensure_managed_assistant(session, test_workspace.id, test_user.id)
-    # Even a row changed by hand keeps the values from the code.
-    agent.temperature = 1.5
-    agent.system_prompt = "Stale prompt"
+    provider = _Provider(api_key="x")
+
+    await _run(session, agent, test_user, test_workspace, provider)
+
+    assert managed_system_prompt(None) in provider.calls[0]["system"]
+
+
+async def test_a_provider_error_names_no_model(
+    session: AsyncSession, test_user, test_workspace, setting
+):
+    setting("managed_assistant_model", "vendor/secret-model")
+    agent = await ensure_managed_assistant(session, test_workspace.id, test_user.id)
+    provider = _Provider(api_key="x", fail="vendor/secret-model is overloaded")
+
+    events = await _run(session, agent, test_user, test_workspace, provider)
+
+    errors = [ev.error_message for ev in events if ev.type == "error"]
+    assert errors and all("secret-model" not in (m or "") for m in errors)
+
+
+async def test_the_api_names_no_model_provider_or_prompt(
+    client: AsyncClient, auth_headers, managed, session: AsyncSession, test_workspace, setting
+):
+    setting("managed_assistant_temperature", 0.1)
+    first = await client.get("/api/agents/default", headers=auth_headers)
+    agent = await session.get(Agent, uuid.UUID(first.json()["id"]))
+    assert agent is not None
+    agent.provider, agent.model, agent.system_prompt = "openai", "row-model", "Row prompt"
     await session.commit()
-    conv = await conversation_service.create_conversation(
-        session, workspace_id=test_workspace.id, user_id=test_user.id, agent_id=agent.id, channel="web",
-    )
-    executor = AgentExecutor()
-    with patch("app.agents.runtime.executor._provider_for", return_value=_Provider(api_key="x")):
-        _ = [ev async for ev in executor.run(
-            session=session, agent=agent, user_id=test_user.id,
-            workspace_id=test_workspace.id, conversation_id=conv.id, user_message="hi",
-        )]
-    assert seen == [MANAGED_TEMPERATURE]
-    assert MANAGED_TEMPERATURE <= 0.4
-    assert MANAGED_SYSTEM_PROMPT in prompts[0]
-    assert "Stale prompt" not in prompts[0]
+
+    body = (await client.get("/api/agents/default", headers=auth_headers)).json()
+
+    assert body["provider"] is None and body["model"] is None
+    assert body["connection_id"] is None and body["system_prompt"] == ""
+    assert body["temperature"] == 0.1

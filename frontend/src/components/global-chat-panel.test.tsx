@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   conversations: vi.fn(),
   streamChat: vi.fn(),
   knowledge: vi.fn(),
+  connections: vi.fn(),
 }))
 
 const flags = vi.hoisted(() => ({ managedInstance: false }))
@@ -24,6 +25,7 @@ vi.mock('@/lib/api', () => ({
     list: api.list,
     getDefault: api.getDefault,
     knowledge: { list: api.knowledge },
+    connections: { list: api.connections },
     conversations: {
       list: api.conversations,
       messages: api.messages,
@@ -186,6 +188,16 @@ describe('GlobalChatPanel on a hosted instance', () => {
 
     expect(await screen.findByText(t('agents.knowledge.empty'))).toBeInTheDocument()
     expect(api.knowledge).toHaveBeenCalledWith('managed-1')
+  })
+
+  it('names no model or provider, even if the answer carried them', async () => {
+    api.getDefault.mockResolvedValue({ ...assistant, provider: 'openai', model: 'vendor/some-model' })
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    expect(await screen.findAllByText(t('nav.assistant'))).not.toHaveLength(0)
+    expect(screen.queryByText(/some-model/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/openai/)).not.toBeInTheDocument()
+    expect(api.connections).not.toHaveBeenCalled()
   })
 
   it('says the assistant is unavailable, with no way to the builder, when it cannot be had', async () => {
