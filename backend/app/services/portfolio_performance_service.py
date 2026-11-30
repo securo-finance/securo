@@ -966,7 +966,8 @@ async def _cash_flows(
             # A split changes the units held, not the money in the holding.
             if tx.old_units and tx.new_units:
                 positions[asset.id] = asset_service.split_units(
-                    positions.get(asset.id, Decimal("0")), tx.old_units, tx.new_units
+                    positions.get(asset.id, Decimal("0")), tx.old_units, tx.new_units,
+                    legacy_precision=bool(tx.legacy_quantity_precision),
                 )
             continue
         quantity = Decimal(str(tx.quantity))
