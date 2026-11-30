@@ -1476,12 +1476,19 @@ async def _write_synced_ledger(
     """Store a holding's reconciled provider trades and replay its ledger."""
     from app.services.asset_transaction_service import recompute_and_cache
 
-    # A sale the user recorded on a position the provider still holds
-    # stays recorded. One the ledger itself set (the position was sold
-    # out) follows the ledger, so buying again reopens the position.
+    # A sale the user recorded stays recorded, even when the provider's
+    # history sells on another day. One the ledger itself set (the position
+    # was sold out) follows the ledger, so buying again reopens the position,
+    # and so does the date the sync stamped when the provider withdrew it.
+    stamped_by_sync = (
+        asset.sell_date is not None
+        and (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
+        == asset.sell_date.isoformat()
+    )
     sold = (
         (asset.sell_date, asset.sell_price)
-        if not holding.is_withdrawn and await _sale_recorded_by_hand(session, asset)
+        if not (holding.is_withdrawn and stamped_by_sync)
+        and await _sale_recorded_by_hand(session, asset)
         else None
     )
     await _write_reconciled_trades(session, asset, source, rows, reconciled)
@@ -1489,6 +1496,16 @@ async def _write_synced_ledger(
     # Average price, realized gain and cost basis come from the ledger;
     # the position stays what the provider reports.
     await recompute_and_cache(session, asset, from_sync=True)
+    if holding.is_withdrawn and asset.sell_date is None:
+        # The trades closed the position within their rounding tolerance
+        # (see _reconciled_trades), so the replay left a sliver of units
+        # open: the provider says it is closed, and so does the ledger.
+        asset.units = Decimal("0")
+        asset.purchase_price = None
+        asset.sell_date = max(
+            (trade.date for trade in reconciled if trade.kind == "sell"),
+            default=app_today(),
+        )
     if holding.quantity is not None and not holding.is_withdrawn:
         asset.units = holding.quantity
     if sold is not None:

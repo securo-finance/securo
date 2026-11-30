@@ -86,6 +86,7 @@ class _TradesProvider(BankProvider):
     empty: set[str] = set()  # holdings the provider has no trades for
     failing: set[str] = set()  # holdings whose request fails
     later: dict[str, list[HoldingTradeData]] = {}  # trades made after the first import
+    exact: dict[str, list[HoldingTradeData]] = {}  # trades to report instead of the default
 
     @property
     def name(self) -> str:
@@ -115,7 +116,9 @@ class _TradesProvider(BankProvider):
         _TradesProvider.requests.append(sorted(h.external_id for h in holdings))
         return {
             holding.external_id: (
-                []
+                _TradesProvider.exact[holding.external_id]
+                if holding.external_id in _TradesProvider.exact
+                else []
                 if holding.external_id in _TradesProvider.empty
                 else _partial(holding)
                 if holding.external_id in _TradesProvider.short
@@ -135,6 +138,7 @@ def _register_provider():
     _TradesProvider.empty = set()
     _TradesProvider.failing = set()
     _TradesProvider.later = {}
+    _TradesProvider.exact = {}
 
 
 @pytest_asyncio.fixture
@@ -559,7 +563,7 @@ async def _ledger(session: AsyncSession, external_id: str) -> list[str]:
         .join(Asset, Asset.id == AssetTransaction.asset_id)
         .where(Asset.external_id == external_id)
     )
-    return sorted(row for row in rows.scalars())
+    return sorted(row for row in rows.scalars() if row is not None)
 
 
 def _move_clock(monkeypatch, today: date) -> None:
@@ -763,3 +767,55 @@ async def test_the_monthly_refresh_asks_again_for_holdings_that_did_not_add_up(
     await _sync(session, test_user, connection, _fund("a", "10"))
     assert _TradesProvider.requests == [["a"], ["a"]]
     assert (connection.settings or {})["holding_trades"] == {}
+
+
+@pytest.mark.asyncio
+async def test_a_sale_date_the_user_entered_survives_the_closing_import(
+    session: AsyncSession, test_user: User, test_workspace, connection: BankConnection
+):
+    await enable_holding_trades(session, test_workspace.id)
+    await _sync(session, test_user, connection, _fund("a", "10"))
+    asset = await session.scalar(select(Asset).where(Asset.external_id == "a"))
+    assert asset is not None
+    asset.sell_date = date(2026, 2, 10)
+    await session.commit()
+
+    # The provider's history sells on 2026-02-02; the user's date stays.
+    await _sync(session, test_user, connection, _fund("a", "10", "0", withdrawn=True))
+
+    await session.refresh(asset)
+    assert await _ledger(session, "a") == ["buy-a-10", "sell-a"]
+    assert asset.sell_date == date(2026, 2, 10)
+
+
+@pytest.mark.asyncio
+async def test_a_closed_holding_whose_trades_leave_a_rounding_residual_is_stored_closed(
+    session: AsyncSession, test_user: User, test_workspace, connection: BankConnection
+):
+    await enable_holding_trades(session, test_workspace.id)
+    _TradesProvider.exact = {
+        "old": [
+            HoldingTradeData(
+                external_id="buy-old",
+                kind="buy",
+                date=date(2026, 1, 2),
+                quantity=Decimal("10"),
+                price=Decimal("10"),
+            ),
+            HoldingTradeData(
+                external_id="sell-old",
+                kind="sell",
+                date=date(2026, 2, 2),
+                quantity=Decimal("9.99999"),
+                price=Decimal("11"),
+            ),
+        ]
+    }
+
+    await _sync(session, test_user, connection, _fund("old", "10", "0", withdrawn=True))
+
+    asset = await session.scalar(select(Asset).where(Asset.external_id == "old"))
+    assert asset is not None
+    assert asset.sell_date == date(2026, 2, 2)
+    assert Decimal(str(asset.units)) == Decimal("0")
+    assert asset.purchase_price is None
