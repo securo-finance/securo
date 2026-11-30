@@ -1,1 +1,3 @@
-export { default, AccountDialog } from './account/page'
+import AccountsPage, { AccountDialog } from './account/page'
+
+export { AccountsPage as default, AccountDialog }
