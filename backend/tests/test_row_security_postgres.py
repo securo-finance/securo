@@ -475,6 +475,63 @@ async def test_recurring_job_creates_each_workspace_its_own_rows(stack, monkeypa
     assert sorted(map(tuple, made)) == sorted(owners.items())
 
 
+async def test_recurring_job_opens_one_session_per_workspace(stack, monkeypatch):
+    """Only the people with a schedule in a workspace are asked to generate there,
+    and each workspace gets one session, however many users the instance has."""
+    from app.services import recurring_transaction_service
+    from app.tasks import recurring_tasks
+
+    owners = await _add_workspaces(stack)
+    table, accounts = TABLES["recurring_transactions"], TABLES["accounts"]
+    async with _unchecked(stack) as session:
+        for n in range(30):
+            user = uuid.uuid4()
+            await session.execute(insert(TABLES["users"]).values(**_row(
+                TABLES["users"], id=user, email=f"idle-{n}-{user}@example.com", preferences={}
+            )))
+        account = _row(accounts, workspace_id=A, user_id=owners[A], type="checking", currency="USD")
+        await session.execute(insert(accounts).values(**account))
+        await session.execute(insert(table).values(**_row(
+            table, workspace_id=A, user_id=owners[A], account_id=account["id"], type="debit",
+            currency="USD", frequency="monthly", weekend_adjustment="none", is_active=True,
+            auto_generate=True, start_date=date(2026, 1, 1), next_occurrence=date(2026, 1, 1),
+            end_date=date(2026, 1, 31),
+        )))
+
+    class Engine:
+        async def dispose(self):
+            pass
+
+    opened: list = []
+    asked: list = []
+    real_makers = recurring_tasks.workspace_makers
+    real_generate = recurring_transaction_service.generate_pending
+
+    async def counting_makers(session_maker):
+        def counted(maker):
+            def open_session():
+                opened.append(maker)
+                return maker()
+            return open_session
+        return [counted(maker) for maker in await real_makers(session_maker)]
+
+    async def counting_generate(session, user_id, **kwargs):
+        asked.append((row_security.bound_to(session), user_id))
+        return await real_generate(session, user_id, **kwargs)
+
+    monkeypatch.setattr(recurring_tasks, "_make_session_maker", lambda: (Engine(), stack.app))
+    monkeypatch.setattr(recurring_tasks, "workspace_makers", counting_makers)
+    monkeypatch.setattr(recurring_transaction_service, "generate_pending", counting_generate)
+    assert await recurring_tasks._generate_all() == 1
+    async with stack.owner() as session:
+        workspaces = await session.scalar(select(func.count()).select_from(TABLES["workspaces"]))
+        users = await session.scalar(select(func.count()).select_from(TABLES["users"]))
+    assert users >= 32
+    # Before, one session per workspace and user: workspaces x users.
+    assert len(opened) == workspaces
+    assert asked == [(A, owners[A])]
+
+
 async def test_a_bill_whose_account_moved_away_writes_nothing(stack, monkeypatch):
     """The policy hides the moved account, so the job must not read None as fine."""
     from app.tasks import recurring_tasks
