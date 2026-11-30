@@ -63,7 +63,7 @@ from app.api.access_tokens import router as access_tokens_router, token_info_rou
 from app.api.plugins import router as plugins_router
 from app.api.ui_layouts import router as ui_layouts_router
 from app.api.admin import router as admin_router, check_registration_enabled
-from app.core.auth import fastapi_users
+from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users
 from app.core.auth_policy import require_local_auth_enabled
 from app.core.config import get_settings
 from app.core.rate_limit import login_rate_limit, register_rate_limit, password_reset_rate_limit
@@ -193,6 +193,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # A frontend on another origin reads the session handed back after a
+    # password change (ADR 0063).
+    expose_headers=[SESSION_TOKEN_HEADER],
 )
 
 
