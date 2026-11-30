@@ -2921,7 +2921,7 @@ async def handle_oauth_callback(
                 account.balance = _provider_to_internal_balance(
                     provider_name,
                     account.type,
-                    _account_balance(acc_data, auto_invested_deducted),
+                    _account_balance(acc_data, account.type, auto_invested_deducted),
                     available_credit=acc_data.available_credit,
                     credit_limit=(
                         acc_data.credit_limit
@@ -6512,6 +6512,11 @@ async def _sync_connection(
     # Whether some 429 in this run came without a Retry-After: that throttle
     # still implies the 6-hour default, whatever the others asked for.
     throttled_without_retry_after = False
+    # Rows committed by pre-import account registration (so a later workspace
+    # suspension can undo them and leave nothing written per ADR 0052).
+    reg_committed_account_ids: list[uuid.UUID] = []
+    reg_committed_link_ids: list[uuid.UUID] = []
+    reg_committed_institution_ids: list[uuid.UUID] = []
     try:
         # Refresh credentials if needed
         credentials = await provider.refresh_credentials(connection.credentials or {})
@@ -6665,8 +6670,19 @@ async def _sync_connection(
             for acc_data in accounts_data
         ):
             await _lock_workspace_for_account_matching(session, workspace_id)
+            existing_link_ids_before_reg = {link.id for link in existing_conn_links}
+            existing_inst_ids_before_reg = set(
+                (
+                    await session.scalars(
+                        select(Institution.id).where(
+                            Institution.connection_id == connection.id
+                        )
+                    )
+                ).all()
+            )
             reg_institution_cache: dict[str, Institution] = {}
             reg_claimed_ids: set[uuid.UUID] = set()
+            reg_created_account_ids: list[uuid.UUID] = []
             for acc_data in accounts_data:
                 reg_inst = await _resolve_institution(
                     session, connection.id, reg_institution_cache, acc_data
@@ -6717,6 +6733,7 @@ async def _sync_connection(
                 )
                 session.add(new_account)
                 await session.flush()
+                reg_created_account_ids.append(new_account.id)
                 await _ensure_account_link(
                     session,
                     workspace_id,
@@ -6730,6 +6747,24 @@ async def _sync_connection(
                     ),
                 )
                 reg_claimed_ids.add(new_account.id)
+            await session.flush()
+            all_link_ids_after_reg = set(
+                (
+                    await session.scalars(
+                        select(AccountConnectionLink.id).where(
+                            AccountConnectionLink.connection_id == connection.id
+                        )
+                    )
+                ).all()
+            )
+            reg_created_link_ids = list(
+                all_link_ids_after_reg - existing_link_ids_before_reg
+            )
+            reg_created_institution_ids = [
+                inst.id
+                for inst in reg_institution_cache.values()
+                if inst.id not in existing_inst_ids_before_reg
+            ]
             connection.credentials = credentials
             flag_modified(connection, "credentials")
             expected_external_id = connection.external_id
@@ -6740,7 +6775,15 @@ async def _sync_connection(
                 RECONNECT_GENERATION_KEY
             )
             expected_last_sync_at = connection.last_sync_at
+            # Hold the workspace active through the registration commit so a
+            # concurrent suspension either lands first (stopping with nothing
+            # written) or waits for this commit (ADR 0052).
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
             await session.commit()
+            reg_committed_account_ids = reg_created_account_ids
+            reg_committed_link_ids = reg_created_link_ids
+            reg_committed_institution_ids = reg_created_institution_ids
             reloaded = await get_connection(
                 session, connection_id, workspace_id, for_update=True
             )
@@ -6812,7 +6855,7 @@ async def _sync_connection(
                         account.balance = _provider_to_internal_balance(
                             connection.provider,
                             account.type,
-                            _account_balance(acc_data, auto_invested_deducted),
+                            _account_balance(acc_data, account.type, auto_invested_deducted),
                             available_credit=acc_data.available_credit,
                             credit_limit=(
                                 acc_data.credit_limit
@@ -7909,6 +7952,19 @@ async def _sync_connection(
         # Suspended during the run: nothing it read is kept, and the
         # connection is not marked failed, since nothing is wrong with it.
         await session.rollback()
+        if (
+            reg_committed_link_ids
+            or reg_committed_account_ids
+            or reg_committed_institution_ids
+        ):
+            await _undo_committed_account_registration(
+                session,
+                connection_id,
+                workspace_id,
+                link_ids=reg_committed_link_ids,
+                account_ids=reg_committed_account_ids,
+                institution_ids=reg_committed_institution_ids,
+            )
         raise
     except (ConnectionDisconnectedError, ConnectionReconnectedError):
         await session.rollback()
@@ -8008,6 +8064,59 @@ class ConnectionDisconnectedError(Exception):
 
 class WorkspaceSuspendedError(Exception):
     """The workspace was suspended before the sync could write."""
+
+
+async def _undo_committed_account_registration(
+    session: AsyncSession,
+    connection_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    *,
+    link_ids: Sequence[uuid.UUID],
+    account_ids: Sequence[uuid.UUID],
+    institution_ids: Sequence[uuid.UUID],
+) -> None:
+    """Remove accounts, links, and institutions committed by pre-import
+    registration when a workspace suspension aborts the sync before its
+    main commit (ADR 0052)."""
+    async with session.begin():
+        if link_ids:
+            await session.execute(
+                delete(AccountConnectionLink).where(
+                    AccountConnectionLink.id.in_(list(link_ids)),
+                    AccountConnectionLink.connection_id == connection_id,
+                    AccountConnectionLink.workspace_id == workspace_id,
+                )
+            )
+        if account_ids:
+            await session.execute(
+                delete(Account).where(
+                    Account.id.in_(list(account_ids)),
+                    Account.connection_id == connection_id,
+                    Account.workspace_id == workspace_id,
+                    ~exists(
+                        select(AccountConnectionLink.id).where(
+                            AccountConnectionLink.account_id == Account.id
+                        )
+                    ),
+                    ~exists(
+                        select(Transaction.id).where(
+                            Transaction.account_id == Account.id
+                        )
+                    ),
+                )
+            )
+        if institution_ids:
+            await session.execute(
+                delete(Institution).where(
+                    Institution.id.in_(list(institution_ids)),
+                    Institution.connection_id == connection_id,
+                    ~exists(
+                        select(Account.id).where(
+                            Account.institution_id == Institution.id
+                        )
+                    ),
+                )
+            )
 
 
 class ConnectionReconnectedError(Exception):

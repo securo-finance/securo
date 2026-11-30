@@ -5371,3 +5371,131 @@ async def test_enable_banking_resolves_ref_bearing_before_refless_regardless_of_
     assert by_id[old_with_ref.id].notes == "Ref row"
     assert by_id[old_no_ref.id].external_id == "eb-new-noref"
     assert by_id[old_no_ref.id].notes == "No-ref row"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suspend_at", ["before_registration_commit", "during_get_transactions"])
+async def test_sync_account_registration_respects_workspace_suspension(
+    session: AsyncSession, test_user: User, test_workspace, suspend_at: str
+):
+    """ADR 0052: pre-import account registration holds the workspace before
+    committing, and a suspension landing later during `get_transactions`
+    removes any account, link, and institution committed by registration."""
+    from sqlalchemy import update as sa_update
+    from app.models.institution import Institution
+    from app.models.workspace import Workspace
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id=f"pluggy-susp-{suspend_at}",
+        institution_name="SuspendBank",
+        credentials={"item_id": "item-1"},
+        settings={},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.commit()
+    conn_id = conn.id
+
+    acc_data = AccountData(
+        external_id="susp-acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="BRL",
+        institution_external_id="inst-ext-1",
+        institution_name="SuspendBank",
+    )
+    tx_data = TransactionData(
+        external_id="susp-tx-1",
+        description="Coffee",
+        amount=Decimal("5.00"),
+        date=date(2026, 11, 20),
+        type="debit",
+        currency="BRL",
+    )
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(return_value=[acc_data])
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+    mock_provider.rereads_by_date = False
+    mock_provider.rate_limited_account_ids = set()
+    mock_provider.rate_limit_retry_after = None
+    mock_provider.presence_required_account_ids = set()
+    mock_provider.action_required_warnings = []
+
+    real_hold_active = connection_service.hold_active
+
+    async def suspend_before_reg_hold(sess, workspace_ids):
+        await sess.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return await real_hold_active(sess, workspace_ids)
+
+    async def suspend_during_txns(*_args, **_kwargs):
+        await session.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return [tx_data]
+
+    if suspend_at == "during_get_transactions":
+        mock_provider.get_transactions = AsyncMock(side_effect=suspend_during_txns)
+    else:
+        mock_provider.get_transactions = AsyncMock(return_value=[tx_data])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    hold_patch = (
+        patch(
+            "app.services.connection_service.hold_active",
+            side_effect=suspend_before_reg_hold,
+        )
+        if suspend_at == "before_registration_commit"
+        else patch(
+            "app.services.connection_service.hold_active",
+            wraps=real_hold_active,
+        )
+    )
+    with (
+        patch("app.services.connection_service.get_provider", return_value=mock_provider),
+        hold_patch,
+        p1,
+        p2,
+        p3,
+    ):
+        with pytest.raises(connection_service.WorkspaceSuspendedError):
+            await connection_service.sync_connection(session, conn_id, ws_id, uid)
+
+    if suspend_at == "before_registration_commit":
+        mock_provider.get_transactions.assert_not_awaited()
+
+    session.expunge_all()
+    assert (
+        await session.execute(select(Account).where(Account.workspace_id == ws_id))
+    ).scalars().all() == []
+    assert (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.workspace_id == ws_id
+            )
+        )
+    ).scalars().all() == []
+    assert (
+        await session.execute(
+            select(Institution).where(Institution.connection_id == conn_id)
+        )
+    ).scalars().all() == []
+    assert (
+        await session.execute(
+            select(Transaction).where(Transaction.workspace_id == ws_id)
+        )
+    ).scalars().all() == []
