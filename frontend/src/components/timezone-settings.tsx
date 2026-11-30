@@ -21,6 +21,7 @@ const calendarQueryKeys = new Set([
   'asset-values',
   'asset-trend',
   'portfolio-trend',
+  'asset-performance',
   'fx-rates',
   'invoice',
   'invoices',
