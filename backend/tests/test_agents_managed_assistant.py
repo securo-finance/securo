@@ -39,18 +39,19 @@ from app.core.config import Settings, get_settings
 AGENT_ID = "00000000-0000-0000-0000-000000000001"
 CONN_ID = "00000000-0000-0000-0000-000000000002"
 
-# Every builder and connection route the switch closes.
+# Every builder and connection route the switch closes, with what it answers
+# when self-hosted: created, listed, or 404 for an id that does not exist.
 REFUSED = [
-    ("post", "/api/agents", {"name": "Mine"}),
-    ("patch", f"/api/agents/{AGENT_ID}", {"name": "Renamed"}),
-    ("delete", f"/api/agents/{AGENT_ID}", None),
-    ("put", f"/api/agents/{AGENT_ID}/tools", []),
-    ("get", "/api/agents/connections", None),
-    ("post", "/api/agents/connections", {"name": "Key", "kind": "ollama"}),
-    ("get", f"/api/agents/connections/{CONN_ID}", None),
-    ("patch", f"/api/agents/connections/{CONN_ID}", {"name": "Key"}),
-    ("delete", f"/api/agents/connections/{CONN_ID}", None),
-    ("post", f"/api/agents/connections/{CONN_ID}/test", None),
+    ("post", "/api/agents", {"name": "Mine"}, 201),
+    ("patch", f"/api/agents/{AGENT_ID}", {"name": "Renamed"}, 404),
+    ("delete", f"/api/agents/{AGENT_ID}", None, 404),
+    ("put", f"/api/agents/{AGENT_ID}/tools", [], 404),
+    ("get", "/api/agents/connections", None, 200),
+    ("post", "/api/agents/connections", {"name": "Key", "kind": "ollama"}, 201),
+    ("get", f"/api/agents/connections/{CONN_ID}", None, 404),
+    ("patch", f"/api/agents/connections/{CONN_ID}", {"name": "Key"}, 404),
+    ("delete", f"/api/agents/connections/{CONN_ID}", None, 404),
+    ("post", f"/api/agents/connections/{CONN_ID}/test", None, 404),
 ]
 
 
@@ -75,24 +76,65 @@ async def _call(client: AsyncClient, method: str, url: str, body, headers):
     return await getattr(client, method)(url, **kwargs)
 
 
-@pytest.mark.parametrize(("method", "url", "body"), REFUSED)
+@pytest.mark.parametrize(("method", "url", "body", "_self_hosted"), REFUSED)
 async def test_builder_and_connections_are_refused_on_a_managed_instance(
-    client: AsyncClient, auth_headers, managed, method, url, body
+    client: AsyncClient, auth_headers, managed, method, url, body, _self_hosted
 ):
     resp = await _call(client, method, url, body, auth_headers)
     assert resp.status_code == 403, resp.text
     assert resp.json()["detail"] == "Not available on this instance"
 
 
-@pytest.mark.parametrize(("method", "url", "body"), REFUSED)
+@pytest.mark.parametrize(("method", "url", "body", "expected"), REFUSED)
 async def test_builder_and_connections_answer_as_before_when_self_hosted(
-    client: AsyncClient, auth_headers, method, url, body
+    client: AsyncClient, auth_headers, method, url, body, expected
 ):
     resp = await _call(client, method, url, body, auth_headers)
-    # Not the switch's refusal: created, listed, or the usual 404 for an id
-    # that does not exist.
-    assert resp.status_code in (200, 201, 404), resp.text
-    assert resp.json() is None or "Not available" not in str(resp.json())
+    assert resp.status_code == expected, resp.text
+    assert "Not available" not in resp.text
+
+
+async def _built_agent(session: AsyncSession, user, workspace) -> Agent:
+    agent = Agent(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        name="Built before", system_prompt="Old prompt", model="old-model",
+    )
+    session.add(agent)
+    await session.commit()
+    return agent
+
+
+async def test_an_agent_built_before_does_not_run_on_a_managed_instance(
+    client: AsyncClient, auth_headers, managed, session: AsyncSession, test_user, test_workspace
+):
+    agent = await _built_agent(session, test_user, test_workspace)
+    with patch("app.agents.runtime.executor.AgentExecutor.run") as run:
+        resp = await client.post(
+            f"/api/agents/{agent.id}/chat", json={"content": "hi"}, headers=auth_headers
+        )
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "Not available on this instance"
+    run.assert_not_called()
+    conversations = await session.scalar(
+        select(func.count()).select_from(conversation_service.Conversation)
+    )
+    assert conversations == 0
+
+
+async def test_no_title_is_asked_of_an_agent_built_before_on_a_managed_instance(
+    client: AsyncClient, auth_headers, managed, session: AsyncSession, test_user, test_workspace
+):
+    agent = await _built_agent(session, test_user, test_workspace)
+    conv = await conversation_service.create_conversation(
+        session, workspace_id=test_workspace.id, user_id=test_user.id, agent_id=agent.id,
+    )
+    await conversation_service.append_message(session, conversation_id=conv.id, role="user", content="hi")
+    with patch("app.agents.runtime.executor._provider_and_model_for") as resolve:
+        resp = await client.post(
+            f"/api/agents/conversations/{conv.id}/generate-title", headers=auth_headers
+        )
+    assert resp.status_code == 200, resp.text
+    resolve.assert_not_called()
 
 
 async def test_opening_the_chat_creates_the_workspace_assistant(

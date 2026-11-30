@@ -73,6 +73,16 @@ def refuse_on_managed_instance() -> None:
         raise HTTPException(status_code=403, detail="Not available on this instance")
 
 
+def refuse_other_agents_on_managed_instance(agent: Agent) -> None:
+    """On a managed instance only the workspace's assistant runs.
+
+    Agents built before the instance switched to managed stay in the
+    database; running one would use its own prompt, model and connection.
+    """
+    if managed_assistant_enabled() and not agent.is_managed:
+        raise HTTPException(status_code=403, detail="Not available on this instance")
+
+
 def managed_provider_name() -> str:
     return (
         get_settings().managed_assistant_provider.strip()
