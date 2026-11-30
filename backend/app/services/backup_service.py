@@ -1420,6 +1420,9 @@ def _prepare_model_data(
         # The archive decides whether status was already read by then, so take it
         # from the row once more, after every column has been visited.
         data["status"] = _deserialize_column(columns["status"], row["status"])
+    if model is AssetTransaction:
+        # Pre-migration backups contain the same six-decimal ledger as the DB.
+        data.setdefault("legacy_quantity_precision", True)
     if model is Transaction and "amount_account" not in row:
         # A backup from before ADR 0027 has no account-currency amount; it is
         # filled the way migration 124 fills it. Same-currency rows never read
