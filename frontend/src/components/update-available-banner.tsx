@@ -3,6 +3,7 @@ import { Download } from 'lucide-react'
 import { APP_VERSION } from '@/lib/build-info'
 import { useLatestRelease } from '@/hooks/use-latest-release'
 import { useAutoUpdateCheck } from '@/hooks/use-auto-update-check'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { isUpdateAvailable } from '@/lib/semver'
 
 interface UpdateAvailableBannerProps {
@@ -12,8 +13,10 @@ interface UpdateAvailableBannerProps {
 export function UpdateAvailableBanner({ onOpen }: UpdateAvailableBannerProps) {
   const { t } = useTranslation()
   const { enabled } = useAutoUpdateCheck()
+  const { managedInstance } = useFeatureFlags()
   const { data } = useLatestRelease()
 
+  if (managedInstance) return null
   if (!enabled) return null
   if (!data) return null
   if (!isUpdateAvailable(APP_VERSION, data.tagName)) return null

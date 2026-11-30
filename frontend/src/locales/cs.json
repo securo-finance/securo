@@ -824,6 +824,7 @@
     "passkeySecondFactorDescription": "Ke schválení tohoto přihlášení použijte bezpečnostní klíč nebo passkey zařízení.",
     "passkeySecondFactorPrompt": "Klikněte na tlačítko níže a postupujte podle výzvy prohlížeče pro bezpečnostní klíč.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Zabezpečení a soukromí",
     "passkeysDescription": "Přihlašujte se bezpečnostními klíči nebo passkey zařízení bez zadávání hesla. Zaregistrované passkey chrání i přihlášení heslem jako druhý faktor; přihlášení jen přes passkey přeskočí krok s kódem z ověřovací aplikace, protože klíč už ověřuje vlastnictví.",
     "passkeysCleanupDescription": "Lokální přihlášení je vypnuté. Uložené přístupové klíče můžete odstranit, ale nemůžete přidávat nové.",
     "passkeyLoadError": "Passkey se nepodařilo načíst",
@@ -3119,6 +3120,7 @@
   },
   "backup": {
     "button": "Zálohovat",
+    "exportMyData": "Exportovat moje data",
     "downloading": "Stahuje se...",
     "success": "Záloha úspěšně stažena",
     "error": "Zálohu se nepodařilo stáhnout",

@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "使用你的安全密钥或设备通行密钥确认此次登录。",
     "passkeySecondFactorPrompt": "点击下方按钮，并按浏览器的安全密钥提示完成操作。",
     "passkeysTitle": "通行密钥",
+    "securityAndPrivacy": "安全与隐私",
     "passkeysDescription": "使用安全密钥或设备通行密钥无需密码即可登录。已注册的通行密钥也可在密码登录时作为第二重验证；仅使用通行密钥登录时会自动跳过验证器验证码步骤，因为密钥本身已验证你的设备持有权。",
     "passkeysCleanupDescription": "本地登录已禁用。你可以移除已保存的通行密钥，但无法添加新的密钥。",
     "passkeyLoadError": "无法加载通行密钥",
@@ -2949,6 +2950,7 @@
   },
   "backup": {
     "button": "下载备份",
+    "exportMyData": "导出我的数据",
     "downloading": "正在下载…",
     "success": "备份已下载",
     "error": "无法下载备份",

@@ -812,6 +812,7 @@
     "passkeySecondFactorDescription": "השתמשו במפתח האבטחה או ב-Passkey של המכשיר כדי לאשר התחברות זו.",
     "passkeySecondFactorPrompt": "לחצו על הכפתור למטה ופעלו לפי הנחיות הדפדפן למפתח האבטחה.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "אבטחה ופרטיות",
     "passkeysDescription": "השתמשו במפתחות אבטחה או ב-Passkeys של המכשיר כדי להתחבר בלי להזין סיסמה. Passkeys רשומים מגינים גם על התחברות עם סיסמה כגורם שני; התחברות עם Passkey בלבד מדלגת על שלב קוד האימות כי המפתח כבר מוכיח בעלות.",
     "passkeysCleanupDescription": "ההתחברות המקומית מושבתת. ניתן להסיר Passkeys שמורים, אך לא להוסיף חדשים.",
     "passkeyLoadError": "לא ניתן לטעון את ה-Passkeys",
@@ -2972,6 +2973,7 @@
   },
   "backup": {
     "button": "גיבוי",
+    "exportMyData": "ייצוא הנתונים שלי",
     "downloading": "מוריד...",
     "success": "הגיבוי הורד בהצלחה",
     "error": "הורדת הגיבוי נכשלה",

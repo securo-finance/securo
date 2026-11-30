@@ -800,6 +800,7 @@
     "passkeySecondFactorDescription": "Use your security key or device passkey to approve this sign-in.",
     "passkeySecondFactorPrompt": "Click the button below and follow your browser's security-key prompt.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Security and privacy",
     "passkeysDescription": "Use security keys or device passkeys to sign in without entering your password. Enrolled passkeys also protect password sign-in as a second factor; passkey-only sign-in skips the authenticator-code step because the key already verifies possession.",
     "passkeysCleanupDescription": "Local sign-in is disabled. You can remove saved passkeys, but cannot add new ones.",
     "passkeyLoadError": "Could not load passkeys",
@@ -2949,6 +2950,7 @@
   },
   "backup": {
     "button": "Download backup",
+    "exportMyData": "Export my data",
     "downloading": "Downloading…",
     "success": "Backup downloaded",
     "error": "Could not download backup",
