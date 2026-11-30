@@ -25,7 +25,7 @@ from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
 from app.models.app_settings import AppSetting
 from app.models.bank_connection import BankConnection
 from app.models.document_extraction import DocumentExtraction
-from app.models.invoice import InvoiceSettings
+from app.models.invoice import Invoice, InvoiceSettings
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.plugin_connection import PluginConnection
 from app.models.transaction_attachment import TransactionAttachment
@@ -89,9 +89,18 @@ async def _locked(session: AsyncSession, user_id: uuid.UUID) -> User:
     return user
 
 
-def _record(
-    user: User, action: str, reason: str, ip: Optional[str], changes: dict[str, Any]
+async def _record(
+    session: AsyncSession,
+    user: User,
+    action: str,
+    reason: str,
+    ip: Optional[str],
+    changes: dict[str, Any],
 ) -> list:
+    """The record and who reads it: the person, and the owners and managers of
+    their workspaces (ADR 0042), read now, before a close takes the memberships."""
+    from app.services.admin_service import _audience_for
+
     entry = AdminAccessLog(
         id=uuid.uuid4(),
         actor_id=None,
@@ -103,7 +112,8 @@ def _record(
         reason=reason,
         ip=ip,
     )
-    return [entry, AdminAccessLogViewer(entry_id=entry.id, viewer_id=user.id)]
+    audience = sorted(await _audience_for(session, user), key=str)
+    return [entry, *(AdminAccessLogViewer(entry_id=entry.id, viewer_id=v) for v in audience)]
 
 
 def _day(value: Optional[date]) -> Optional[str]:
@@ -135,7 +145,8 @@ async def schedule(
     if previous != closing_on:
         user.closing_on = closing_on
         session.add_all(
-            _record(
+            await _record(
+                session,
                 user,
                 SCHEDULE,
                 reason,
@@ -157,8 +168,13 @@ async def cancel(
     if user.closing_on is None:
         raise ClosingError("closing_not_scheduled", "This account has no closing scheduled.")
     session.add_all(
-        _record(
-            user, CANCEL, reason, ip, {"closing_on": {"from": _day(user.closing_on), "to": None}}
+        await _record(
+            session,
+            user,
+            CANCEL,
+            reason,
+            ip,
+            {"closing_on": {"from": _day(user.closing_on), "to": None}},
         )
     )
     user.closing_on = None
@@ -213,7 +229,21 @@ async def stored_files(session: AsyncSession, workspace_ids: list[uuid.UUID]) ->
             InvoiceSettings.workspace_id.in_(workspace_ids), InvoiceSettings.logo_id.is_not(None)
         )
     )
-    keys += [invoice_logo_service.storage_key(w, logo) for w, logo in logos]
+    retained = {(w, logo) for w, logo in logos.tuples() if logo is not None}
+    # An issued invoice keeps the logo in force that day in its snapshot, and
+    # that file stays in storage after the workspace picks another one.
+    snapshots = await session.execute(
+        select(Invoice.workspace_id, Invoice.snapshot).where(
+            Invoice.workspace_id.in_(workspace_ids), Invoice.snapshot.is_not(None)
+        )
+    )
+    for workspace_id, snapshot in snapshots:
+        issuer = (snapshot or {}).get("issuer") or {}
+        try:
+            retained.add((workspace_id, uuid.UUID(str(issuer["logo_id"]))))
+        except (KeyError, TypeError, ValueError):
+            continue
+    keys += sorted(invoice_logo_service.storage_key(w, logo) for w, logo in retained)
     return keys
 
 
@@ -288,22 +318,20 @@ async def close(
                 AppSetting.key.in_([backup_service._config_key(w) for w in doomed])
             )
         )
-    # No viewer row: the person it would name is the one going away.
-    session.add(
-        AdminAccessLog(
-            id=uuid.uuid4(),
-            actor_id=None,
-            actor_email=OPERATOR_ACTOR,
-            target_user_id=user.id,
-            target_email=user.email,
-            action=CLOSE,
-            changes={
+    # The owners and managers of the person's workspaces keep reading it after
+    # the deletion takes the memberships (ADR 0042).
+    session.add_all(
+        await _record(
+            session,
+            user,
+            CLOSE,
+            reason,
+            ip,
+            {
                 "closing_on": {"from": _day(user.closing_on), "to": None},
                 "external_reference": {"from": user.external_reference, "to": None},
                 "workspaces": {"from": [str(w) for w in doomed], "to": None},
             },
-            reason=reason,
-            ip=ip,
         )
     )
     # Commits.

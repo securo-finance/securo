@@ -18,8 +18,9 @@ from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.models.access_token import AccessToken
 from app.models.account import Account
-from app.models.admin_access_log import AdminAccessLog
+from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
 from app.models.bank_connection import BankConnection
+from app.models.invoice import Invoice, InvoiceSettings
 from app.models.notification import Notification
 from app.models.plugin_connection import PluginConnection
 from app.models.transaction import Transaction
@@ -29,6 +30,7 @@ from app.models.workspace import Workspace, WorkspaceMember
 from app.services import (
     account_closing_service,
     backup_service,
+    invoice_logo_service,
     notification_service,
     user_removal_service,
 )
@@ -280,6 +282,55 @@ async def test_lifting_a_suspension_leaves_the_closing_hold(
     assert (await client.post("/api/accounts", json=body, headers=headers)).status_code == 201
 
 
+@pytest.mark.asyncio
+async def test_owner_routes_are_held_but_settling_is_not(
+    managed,
+    operator,
+    client: AsyncClient,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    auth_headers,
+):
+    """The routes that check ownership instead of the write gate hold too (ADR 0059)."""
+    other = await _person(session, "partner@example.com")
+    session.add(
+        WorkspaceMember(
+            id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=other.id, role="editor"
+        )
+    )
+    await session.commit()
+    base = f"/api/workspaces/{test_workspace.id}"
+    assert (
+        await _schedule(client, operator, test_user.id, app_today() + timedelta(days=7))
+    ).status_code == 200
+
+    refused = [
+        await client.post(
+            "/api/workspaces",
+            json={"name": "Nova", "kind": "business", "self_membership": True},
+            headers=auth_headers,
+        ),
+        await client.patch(base, json={"name": "Renamed"}, headers=auth_headers),
+        await client.post(
+            f"{base}/members",
+            json={"email": "partner@example.com", "role": "viewer"},
+            headers=auth_headers,
+        ),
+        await client.post(f"{base}/archive", headers=auth_headers),
+    ]
+    assert [(r.status_code, r.json()["detail"]) for r in refused] == [
+        (403, CLOSING_DETAIL)
+    ] * 4
+
+    # Handing the workspace over is how the person settles it.
+    handed = await client.patch(
+        f"{base}/members/{other.id}", json={"role": "owner"}, headers=auth_headers
+    )
+    assert handed.status_code == 200, handed.text
+    assert handed.json()["role"] == "owner"
+
+
 def test_mcp_writes_follow_the_same_rule():
     ctx = CallContext(user_id=uuid.uuid4(), role="owner")
     assert ctx.can_write
@@ -310,7 +361,7 @@ async def test_the_person_is_told_the_day_in_every_workspace_they_are_in(
     # Their own and the one where they only read; `_person` may have made a personal one too.
     assert {n.user_id for n in notices} == {person.id}
     assert {own.id, shared.id} <= {n.workspace_id for n in notices}
-    assert all(n.data == {"closing_on": day.isoformat()} and n.resolved_at is None for n in notices)
+    assert all(n.data["closing_on"] == day.isoformat() and n.resolved_at is None for n in notices)
 
     # Moved: a notice of its own, the old one over.
     later = day + timedelta(days=5)
@@ -326,6 +377,51 @@ async def test_the_person_is_told_the_day_in_every_workspace_they_are_in(
 
     assert (await _cancel(client, operator, person.id)).status_code == 200
     assert all(n.resolved_at is not None for n in await _closing_notices(session))
+
+
+@pytest.mark.asyncio
+async def test_a_manager_off_the_roster_is_told_too(
+    managed, operator, client: AsyncClient, session: AsyncSession, clean_db
+):
+    person = await _person(session, "manager@example.com")
+    owner = await _person(session, "owner@example.com")
+    managed_ws = await _workspace(session, "Client", {owner: "owner"})
+    managed_ws.managed_by_user_id = person.id
+    await session.commit()
+
+    assert (
+        await _schedule(client, operator, person.id, app_today() + timedelta(days=5))
+    ).status_code == 200
+    told = [n for n in await _closing_notices(session) if n.workspace_id == managed_ws.id]
+    assert [n.user_id for n in told] == [person.id]
+
+    # The scheduled check agrees.
+    await notification_service.evaluate_workspace(session, managed_ws.id)
+    told = [n for n in await _closing_notices(session) if n.workspace_id == managed_ws.id]
+    assert [(n.user_id, n.resolved_at) for n in told] == [(person.id, None)]
+
+
+@pytest.mark.asyncio
+async def test_a_day_that_comes_back_is_told_again(
+    managed, operator, client: AsyncClient, session: AsyncSession, test_user: User, test_workspace
+):
+    first = app_today() + timedelta(days=10)
+    await _schedule(client, operator, test_user.id, first)
+    [notice] = [n for n in await _closing_notices(session) if n.workspace_id == test_workspace.id]
+    read = await session.get(Notification, notice.id)
+    assert read is not None
+    read.read_at = read.notified_at
+    await session.commit()
+
+    await _schedule(client, operator, test_user.id, first + timedelta(days=3))
+    await _schedule(client, operator, test_user.id, first)
+    [back] = [
+        n
+        for n in await _closing_notices(session)
+        if n.workspace_id == test_workspace.id and n.data["closing_on"] == first.isoformat()
+    ]
+    assert back.resolved_at is None
+    assert back.read_at is None
 
 
 @pytest.mark.asyncio
@@ -456,6 +552,25 @@ async def test_the_records_outlive_the_account(
     [closed] = await _log(session, account_closing_service.CLOSE)
     assert scheduled.target_email == closed.target_email == "test@example.com"
     assert closed.reason == "Asked by the customer"
+
+
+@pytest.mark.asyncio
+async def test_the_close_record_is_read_by_the_other_owners(
+    managed, operator, client: AsyncClient, session: AsyncSession, clean_db
+):
+    person = await _person(session, "leaving@example.com")
+    partner = await _person(session, "partner@example.com")
+    await _workspace(session, "Shared", {person: "owner", partner: "owner"})
+
+    await _schedule(client, operator, person.id, app_today())
+    resp = await client.post(_close(person.id), json={"reason": "x"}, headers=operator)
+    assert resp.status_code == 200, resp.text
+    for action in (account_closing_service.SCHEDULE, account_closing_service.CLOSE):
+        [entry] = await _log(session, action)
+        viewers = await session.scalars(
+            select(AdminAccessLogViewer.viewer_id).where(AdminAccessLogViewer.entry_id == entry.id)
+        )
+        assert partner.id in set(viewers), action
 
 
 @pytest.mark.asyncio
@@ -597,6 +712,53 @@ async def test_files_of_the_deleted_workspaces_are_removed(
     assert deleted == [key]
     assert resp.json()["files_removed"] == 1
     assert resp.json()["files_failed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_logos_frozen_in_issued_invoices_are_removed_too(
+    managed, operator, client: AsyncClient, session: AsyncSession, test_user: User, test_workspace
+):
+    current, older = uuid.uuid4(), uuid.uuid4()
+    session.add_all(
+        [
+            InvoiceSettings(workspace_id=test_workspace.id, logo_id=current),
+            Invoice(
+                workspace_id=test_workspace.id,
+                user_id=test_user.id,
+                issue_date=app_today(),
+                due_date=app_today() + timedelta(days=30),
+                currency="BRL",
+                total=Decimal("10.00"),
+                snapshot={"issuer": {"logo_id": str(older)}},
+            ),
+            Invoice(
+                workspace_id=test_workspace.id,
+                user_id=test_user.id,
+                issue_date=app_today(),
+                due_date=app_today() + timedelta(days=30),
+                currency="BRL",
+                total=Decimal("10.00"),
+                snapshot={"issuer": {"logo_id": "not-a-uuid"}},
+            ),
+        ]
+    )
+    await session.commit()
+
+    deleted: list[str] = []
+
+    class Storage:
+        async def delete(self, storage_key: str) -> None:
+            deleted.append(storage_key)
+
+    await _schedule(client, operator, test_user.id, app_today())
+    with patch.object(account_closing_service, "get_storage_provider", lambda: Storage()):
+        resp = await client.post(_close(test_user.id), json={"reason": "x"}, headers=operator)
+    assert resp.status_code == 200, resp.text
+    expected = {
+        invoice_logo_service.storage_key(test_workspace.id, current),
+        invoice_logo_service.storage_key(test_workspace.id, older),
+    }
+    assert expected <= set(deleted)
 
 
 @pytest.mark.asyncio

@@ -953,9 +953,15 @@ async def _closing_wanted(session: AsyncSession, workspace_id: uuid.UUID) -> lis
     """
     if not get_settings().managed_instance:
         return []
-    member_ids = (
-        await session.execute(select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id))
-    ).scalars().all()
+    member_ids = set(
+        (
+            await session.execute(select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id))
+        ).scalars().all()
+    )
+    # A manager acts with owner rights from outside the roster (ADR 0003).
+    manager_id = await session.scalar(select(Workspace.managed_by_user_id).where(Workspace.id == workspace_id))
+    if manager_id is not None:
+        member_ids.add(manager_id)
     if not member_ids:
         return []
     # Not a join: users.id is stored in another form on SQLite (see list_members).
@@ -969,7 +975,10 @@ async def _closing_wanted(session: AsyncSession, workspace_id: uuid.UUID) -> lis
         if user.closing_on is None:
             continue
         closing_on = user.closing_on.isoformat()
-        wanted.append(_Wanted(user.id, f"{ACCOUNT_CLOSING}:{closing_on}", {"closing_on": closing_on}))
+        # `newest`: a day that comes back after another one was set is told again.
+        wanted.append(
+            _Wanted(user.id, f"{ACCOUNT_CLOSING}:{closing_on}", {"closing_on": closing_on}, newest=closing_on)
+        )
     return sorted(wanted, key=lambda item: str(item.user_id))
 
 
@@ -982,7 +991,8 @@ async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
     rows = await session.execute(
         select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
     )
-    workspace_ids = set(rows.scalars().all())
+    managed = await session.execute(select(Workspace.id).where(Workspace.managed_by_user_id == user_id))
+    workspace_ids = set(rows.scalars().all()) | set(managed.scalars().all())
     if not workspace_ids:
         return
     live = await session.execute(

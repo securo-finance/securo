@@ -42,6 +42,13 @@ def account_write_refusal(user: User) -> Optional[str]:
     return None
 
 
+def require_account_writable(user: User) -> None:
+    """For the routes that check ownership instead of the write gate (ADR 0059)."""
+    refusal = account_write_refusal(user)
+    if refusal is not None:
+        raise HTTPException(status_code=403, detail=refusal)
+
+
 def is_held(workspace: Workspace) -> bool:
     """Whether nothing may write into this workspace, whoever suspended it."""
     return workspace.status != WORKSPACE_ACTIVE or workspace.account_suspended_at is not None
