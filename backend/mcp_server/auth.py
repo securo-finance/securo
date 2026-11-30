@@ -72,7 +72,8 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
     the workspace id.
     """
     from app.models.user import User
-    from app.models.workspace import MANAGER_VIRTUAL_ROLE, WORKSPACE_ACTIVE, Workspace
+    from app.models.workspace import MANAGER_VIRTUAL_ROLE, Workspace
+    from app.services.workspace_status_service import write_hold
     from app.services.workspace_service import (
         get_default_workspace,
         get_membership,
@@ -105,7 +106,8 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
 
     ctx.workspace_id = workspace_id
     ctx.role = role
-    ctx.suspended = workspace.status != WORKSPACE_ACTIVE
+    # The same answer as `WorkspaceContext.require_write` (ADR 0052, ADR 0060).
+    ctx.suspended = write_hold(workspace, user) is not None
     return workspace_id
 
 

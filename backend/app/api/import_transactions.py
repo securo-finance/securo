@@ -5,6 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.money import MoneyOutOfRange
 from app.core.workspace_context import (
@@ -17,7 +19,10 @@ from app.services import account_service, import_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/transactions", tags=["import"])
+router = APIRouter(
+    prefix="/api/transactions", tags=["import"],
+    dependencies=[Depends(require_module(ModuleId.IMPORT))],
+)
 
 
 @router.post("/import/preview", response_model=TransactionImportPreview)

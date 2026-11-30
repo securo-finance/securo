@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_today
 from app.core.currency import UnsupportedCurrency, normalize_currency_code
 from app.core.database import get_async_session
+from app.core.module_gate import require_module_write
 from app.core.money import MoneyOutOfRange
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -32,6 +33,7 @@ from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.transaction_calendar_service import get_transaction_calendar
 from app.services._query_filters import reporting_date_value
 from app.services.viewer_currency import viewer_currency
+from app.services.module_service import ModuleId
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -544,7 +546,9 @@ async def bulk_remove_tags(
 @router.patch("/bulk-add-to-group")
 async def bulk_add_to_group(
     data: BulkAddToGroupRequest,
-    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    # It writes split rows into a group, so it is part of split_groups even
+    # though it sits on the transactions router.
+    ctx: WorkspaceContext = Depends(require_module_write(ModuleId.SPLIT_GROUPS)),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:

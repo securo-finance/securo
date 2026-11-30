@@ -1,4 +1,53 @@
-import type { RuleAction } from '../types'
+import { flattenConditions } from './rule-conditions'
+import type { Payee, Rule, RuleAction, RuleConditionNode } from '../types'
+
+function conditionPayeeIds(nodes: RuleConditionNode[] | undefined): Set<string> {
+  const ids = new Set<string>()
+  for (const cond of flattenConditions(nodes ?? [])) {
+    if (cond.field !== 'payee_id') continue
+    const id = String(cond.value ?? '').trim()
+    if (id) ids.add(id)
+  }
+  return ids
+}
+
+/**
+ * Payee IDs already referenced in a `payee_id` condition by any other rule in
+ * the workspace. Actions (`set_payee`) are not counted — only `payee_id`
+ * conditions. Payees referenced by the rule currently being edited are kept
+ * out of the excluded set so they remain selectable while editing that rule.
+ */
+export function assignedConditionPayeeIds(
+  existingRules: Pick<Rule, 'id' | 'conditions'>[],
+  editingRule: Pick<Rule, 'id' | 'conditions'> | null | undefined,
+): Set<string> {
+  const assigned = new Set<string>()
+  for (const rule of existingRules) {
+    if (editingRule && rule.id === editingRule.id) continue
+    for (const id of conditionPayeeIds(rule.conditions)) {
+      assigned.add(id)
+    }
+  }
+  if (editingRule) {
+    for (const id of conditionPayeeIds(editingRule.conditions)) {
+      assigned.delete(id)
+    }
+  }
+  return assigned
+}
+
+/**
+ * Filter payees for a `payee_id` condition dropdown, omitting payees already
+ * assigned to another rule while keeping the row's currently selected value.
+ */
+export function availableConditionPayees(
+  payees: Payee[],
+  assignedIds: ReadonlySet<string>,
+  currentValue: string,
+): Payee[] {
+  const selected = currentValue.trim()
+  return payees.filter((p) => !assignedIds.has(p.id) || p.id === selected)
+}
 
 export function isInvalidDescriptionAction(action: RuleAction): boolean {
   if (action.op !== 'set_description') return false

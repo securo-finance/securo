@@ -59,6 +59,7 @@ vi.mock('@/contexts/auth-context', () => ({
 
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true, current: { id: 'ws-1', created_by_user_id: quota.creator } }),
+  useHasModule: () => () => true,
 }))
 
 vi.mock('@/hooks/use-timezone', () => ({
@@ -420,13 +421,13 @@ describe('AccountsPage disconnect dialog', () => {
   })
 
   it('reads the usage limits again once a connection is gone, so a freed place opens the bank picker', async () => {
-    const usage = (current: number) => ({
+    const limits = (current: number) => ({
       enforced: true,
       info_url: null,
       counters: [{ counter: 'max_bank_connections', current, maximum: 2 }],
     })
     quota.creator = 'me'
-    quota.mine.mockResolvedValueOnce(usage(2)).mockResolvedValue(usage(1))
+    quota.mine.mockResolvedValueOnce(limits(2)).mockResolvedValue(limits(1))
     api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-d', status: 'active' })])
     const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
 
@@ -435,7 +436,7 @@ describe('AccountsPage disconnect dialog', () => {
     await user.click(screen.getByRole('button', { name: t('accounts.disconnect') }))
     await waitFor(() => expect(quota.mine).toHaveBeenCalledTimes(2))
 
-    await user.click(screen.getByRole('button', { name: 'connect bank' }))
+    await user.click(await screen.findByRole('button', { name: 'connect bank' }))
     expect(await screen.findByTestId('connector-select')).toBeInTheDocument()
     expect(toast.error).not.toHaveBeenCalled()
   })

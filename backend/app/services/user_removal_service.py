@@ -37,6 +37,7 @@ PERSONAL_TABLES = (
     "notification_preferences",
     "notifications",
     "ui_layouts",
+    "user_module_limits",
     "user_passkeys",
     "user_quotas",
     "workspace_members",
@@ -200,6 +201,14 @@ async def remove_user(session: AsyncSession, user: User) -> None:
         update(Workspace)
         .where(Workspace.managed_by_user_id == user_id)
         .values(managed_by_user_id=None)
+    )
+    # A workspace another owner keeps outlives the account, and nobody could
+    # lift the operator's mark on it afterwards (ADR 0060). Before the user row
+    # goes, while created_by_user_id still names it.
+    await session.execute(
+        update(Workspace)
+        .where(Workspace.created_by_user_id == user_id)
+        .values(account_suspended_at=None)
     )
     if await _is_author(session, user_id):
         _close(user)
