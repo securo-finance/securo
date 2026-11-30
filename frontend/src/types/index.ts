@@ -178,6 +178,26 @@ export interface WorkspaceMember {
   joined_at: string
 }
 
+/** A pending invitation, as the workspace owner sees it (ADR 0062). `link` is
+ *  only set when the instance can't send email, for the owner to pass on. */
+export interface WorkspaceInvitation {
+  id: string
+  email: string
+  role: WorkspaceRole
+  created_at: string
+  expires_at: string
+  link: string | null
+}
+
+/** What the holder of an invitation link sees before accepting it. */
+export interface InvitationPreview {
+  workspace_name: string
+  invited_by: string | null
+  email: string
+  role: WorkspaceRole
+  expires_at: string
+}
+
 export interface UserPreferences {
   language?: string
   date_format?: string

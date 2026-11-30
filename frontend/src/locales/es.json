@@ -19,8 +19,7 @@
     "members": "Miembros",
     "addMember": "Añadir miembro",
     "addMemberTitle": "Añadir miembro",
-    "addMemberDescription": "Invita a un usuario existente por correo, o crea una cuenta nueva proporcionando una contraseña.",
-    "addMemberDescriptionExistingOnly": "Invita por correo a un usuario existente.",
+    "addMemberDescription": "Enviaremos una invitación a esta dirección. La persona se une cuando la acepte.",
     "role": "Rol",
     "roleOwner": "Propietario",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Puede leer y escribir todos los datos financieros",
     "roleViewerHint": "Acceso solo lectura",
     "roleManagerHint": "Administrador externo con permisos efectivos de propietario",
-    "passwordForNewUsers": "Contraseña (solo para nuevos usuarios)",
-    "passwordHint": "Si el correo no está registrado, esta contraseña crea la cuenta. Podrán cambiarla después de iniciar sesión.",
     "you": "tú",
     "remove": "Eliminar miembro",
     "removeConfirmTitle": "Eliminar miembro",
@@ -42,7 +39,6 @@
     "youManageThis": "Tú gestionas este espacio de trabajo",
     "saveSuccess": "Espacio de trabajo actualizado",
     "saveError": "No se pudo actualizar el espacio de trabajo",
-    "addSuccess": "Miembro añadido",
     "removeSuccess": "Miembro eliminado",
     "roleUpdated": "Rol actualizado",
     "switcherTitle": "Cambiar espacio de trabajo",
@@ -61,7 +57,17 @@
     "archiveHint": "El espacio de trabajo se oculta de la lista y del selector. Los datos se conservan.",
     "archiveSuccess": "Espacio de trabajo archivado",
     "archiveConfirmTitle": "¿Archivar espacio de trabajo?",
-    "archiveConfirmDescription": "El espacio de trabajo \"{{name}}\" se eliminará de tu lista. Los datos se conservan y un administrador puede restaurarlo más tarde."
+    "archiveConfirmDescription": "El espacio de trabajo \"{{name}}\" se eliminará de tu lista. Los datos se conservan y un administrador puede restaurarlo más tarde.",
+    "sendInvitation": "Enviar invitación",
+    "invitationSent": "Invitación enviada a {{email}}",
+    "invitationLinkHint": "Este servidor no puede enviar correos. Envía este enlace a {{email}}: funciona una vez y caduca en 7 días.",
+    "invitationLink": "Enlace de invitación",
+    "copyInvitationLink": "Copiar enlace",
+    "invitationLinkCopied": "Enlace copiado",
+    "pendingInvitations": "Invitaciones pendientes",
+    "invitationExpires": "Caduca el {{date}}",
+    "revokeInvitation": "Revocar invitación",
+    "invitationRevoked": "Invitación revocada"
   },
   "app": {
     "name": "Securo",
@@ -4589,5 +4595,21 @@
     "range": "{{from}}–{{to}} de {{total}}",
     "updated": "Espacio de trabajo actualizado",
     "managedBy": "gestionado por {{email}}"
+  },
+  "invitation": {
+    "title": "Invitación a un espacio de trabajo",
+    "summary": "{{inviter}} te invitó a unirte a \"{{workspace}}\" como {{role}}.",
+    "summaryNoInviter": "Te invitaron a unirte a \"{{workspace}}\" como {{role}}.",
+    "sentTo": "Enviada a {{email}}. Válida hasta el {{date}}.",
+    "accept": "Aceptar invitación",
+    "joined": "Te uniste a {{workspace}}",
+    "signInToAccept": "Inicia sesión para aceptar",
+    "createAccountHint": "¿Aún no tienes cuenta con {{email}}? Elige una contraseña para crearla y unirte.",
+    "createAccount": "Crear cuenta y unirme",
+    "otherAccount": "Has iniciado sesión como {{current}}, pero esta invitación se envió a {{email}}. Inicia sesión con esa dirección para aceptarla.",
+    "switchAccount": "Iniciar sesión con otra cuenta",
+    "gone": "Esta invitación ya no es válida. Pide una nueva a quien la envió.",
+    "missing": "Este enlace está incompleto. Vuelve a abrir el enlace de la invitación.",
+    "accountExists": "Ya existe una cuenta con esta dirección. Inicia sesión para aceptar la invitación."
   }
 }
