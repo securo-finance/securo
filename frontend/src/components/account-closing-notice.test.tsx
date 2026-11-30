@@ -142,6 +142,32 @@ it('drops a reply that comes back after another account signed in', async () => 
   expect(screen.queryByRole('status')).toBeNull()
 })
 
+it('keeps the latest read when an older one comes back after it', async () => {
+  const answers: Array<(user: User) => void> = []
+  authApi.me.mockImplementation(() => new Promise<User>((resolve) => answers.push(resolve)))
+  await renderShell(account('u1', '2026-12-31'))
+  expect(await screen.findByText('read only')).toBeTruthy()
+
+  // The first read is still pending when the person comes back again later.
+  vi.advanceTimersByTime(61_000)
+  await comeBackToTab()
+  vi.advanceTimersByTime(61_000)
+  await comeBackToTab()
+  expect(authApi.me).toHaveBeenCalledTimes(2)
+
+  // Meanwhile the operator undid the day: the newer read says so and lands first.
+  await act(async () => {
+    answers[1](account('u1', null))
+  })
+  expect(await screen.findByText('writable')).toBeTruthy()
+  await act(async () => {
+    answers[0](account('u1', '2026-12-31'))
+  })
+
+  expect(screen.getByText('writable')).toBeTruthy()
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
 it('shows nothing and keeps writes for an account with no closing day', async () => {
   await renderShell(account('u1', null))
 

@@ -27,16 +27,19 @@ export function AccountClosingNotice() {
   useEffect(() => {
     if (!userId) return
     // A reply that comes back after a sign-out, or after another account
-    // signed in, belongs to the old session and is dropped.
+    // signed in, belongs to the old session and is dropped. So is one that
+    // a later read overtook: a request can stay pending past the throttle.
     let active = true
+    let latest = 0
     let last = Date.now()
     const refresh = () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < REFRESH_AFTER_MS) return
       last = Date.now()
+      const request = ++latest
       authApi
         .me()
         .then((me) => {
-          if (active) updateUser(me)
+          if (active && request === latest) updateUser(me)
         })
         .catch(() => {})
     }
