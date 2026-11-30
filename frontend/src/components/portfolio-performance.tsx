@@ -1137,7 +1137,7 @@ export function PortfolioPerformance({
             </div>
             <Skeleton className="h-72 rounded-xl sm:h-80" />
           </div>
-        ) : performance.isError && !data ? (
+        ) : performance.isError && !hasData ? (
           <PerformanceEmptyState
             message={apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}
             error

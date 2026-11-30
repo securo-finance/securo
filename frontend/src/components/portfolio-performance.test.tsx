@@ -612,6 +612,18 @@ describe('PortfolioPerformance', () => {
     expect(container.querySelector('.recharts-wrapper')).not.toBeNull()
   })
 
+  it('offers a retry when a refresh fails over a result with no figures', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({ ...performanceData, points: [], portfolio_return: null })
+    const { queryClient } = renderPerformance()
+    expect(await screen.findByText(/not enough portfolio history/i)).toBeInTheDocument()
+    vi.mocked(assets.performance).mockRejectedValue({ response: { status: 500 } })
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['asset-performance'] }))
+
+    expect(await screen.findByText('Could not load performance data.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
   it('keeps the last figure, not a skeleton, while a new period loads', async () => {
     const { user } = renderPerformance()
     expect(await screen.findByText('+12.50%')).toBeInTheDocument()
