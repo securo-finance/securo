@@ -118,6 +118,7 @@ async def create_workspace_endpoint(
     for themselves as a second container, or on behalf of someone else
     who'll be invited later as the day-to-day owner).
     """
+    workspace_status_service.require_account_writable(user)
     workspace = await workspace_service.create_workspace(
         session,
         name=body.name,
@@ -151,6 +152,7 @@ async def update_workspace(
         session, workspace_id, user.id, min_role="owner"
     )
     member_role = member.role
+    workspace_status_service.require_account_writable(user)
     updates = body.model_dump(exclude_unset=True)
     timezone = updates.get("timezone")
     new_currency = updates.get("default_currency")
@@ -227,6 +229,7 @@ async def invite_member(
         session, workspace_id, user.id, min_role="owner"
     )
     await workspace_status_service.require_not_suspended(session, workspace_id)
+    workspace_status_service.require_account_writable(user)
 
     # Find the account without regard to case, the way sign-in resolves the
     # address: an account stored as `Ana@example.com` must be found when the
@@ -339,6 +342,8 @@ async def change_member_role(
         session, workspace_id, user.id, min_role="owner"
     )
     await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
+    # Not refused while the account is closing (ADR 0059): handing a workspace
+    # over to another owner is how the person settles what blocks the close.
     member = await workspace_service.update_member_role(
         session, workspace_id, member_user_id, body.role
     )
@@ -381,6 +386,7 @@ async def archive_workspace_endpoint(
     requester = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
+    workspace_status_service.require_account_writable(user)
     workspace = await workspace_service.archive_workspace(session, workspace_id, user.id)
     await session.commit()
     return _workspace_read(workspace, requester.role)
@@ -400,6 +406,7 @@ async def remove_workspace_member(
     requester = await workspace_service.require_membership(session, workspace_id, user.id)
     if requester.role not in ("owner", MANAGER_VIRTUAL_ROLE) and member_user_id != user.id:
         raise HTTPException(status_code=403, detail="Only the owner can remove other members")
+    # Allowed while the account is closing, like a role change (ADR 0059).
     await workspace_service.remove_member(session, workspace_id, member_user_id)
     await session.commit()
     return None

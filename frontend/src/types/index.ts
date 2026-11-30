@@ -14,6 +14,11 @@ export interface User {
    * `email` until then.
    */
   pending_email?: string | null
+  /**
+   * The day the operator of a managed instance closes this account on
+   * (ADR 0059, ISO date). Until then it reads and exports and writes nothing.
+   */
+  closing_on?: string | null
 }
 
 export interface AdminUser {
@@ -2873,6 +2878,7 @@ export type AppNotificationKind =
   | 'group_settlement'
   | 'backup_failed'
   | 'quota_excess'
+  | 'account_closing'
 
 export type QuotaCounter =
   | 'max_personal_workspaces'
@@ -2953,6 +2959,7 @@ export type AppNotification = {
       kind: 'quota_excess'
       data: { effective_at: string; in_effect: boolean; sync_paused: boolean; counters: QuotaCounterExcess[] }
     }
+  | { kind: 'account_closing'; data: { closing_on: string } }
 )
 
 export interface AppNotificationList {
