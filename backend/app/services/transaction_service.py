@@ -12,6 +12,7 @@ from sqlalchemy import (
     exists,
     func,
     literal,
+    literal_column,
     or_,
     select,
     tuple_,
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.core import row_security
 from app.core.app_clock import app_today
 from app.core.currency import check_transaction_currency, same_currency
 from app.core.money import (
@@ -349,6 +351,37 @@ FlagDue = Literal["overdue", "soon"]
 ReimbursementFilter = Literal["linked", "anchor", "counterpart", "unlinked"]
 # "Soon" is today and the week after it.
 FLAG_DUE_SOON_DAYS = 7
+
+
+async def _shared_split_outside(session: AsyncSession, scope_ids, primary, share_fraction) -> dict:
+    """{type: amount} of the summary that moves from income or expense to
+    excluded, with row security on (#2080).
+
+    A split row shared from another workspace arrives without its category
+    lines (ADR 0043), so the summary counts it whole. Postgres says how much of
+    the ones only partly out of P/L is out, without their categories; that
+    share of the viewer's part moves, as the lines would have put it.
+    """
+    split = func.securo_shared_split_outside().table_valued("transaction_id", "outside").render_derived()
+    rows = await session.execute(
+        select(
+            Transaction.type,
+            func.sum(
+                func.abs(primary * split.c.outside * literal_column("1.0"))
+                / func.nullif(func.abs(Transaction.amount), 0)
+                * share_fraction
+            ),
+        )
+        .join(split, split.c.transaction_id == Transaction.id)
+        .where(
+            Transaction.id.in_(scope_ids),
+            Transaction.type.in_(("credit", "debit")),
+            # Only what the summary counted: not a row out for another reason.
+            counts_as_pnl(Transaction.category_id),
+        )
+        .group_by(Transaction.type)
+    )
+    return {row_type: Decimal(str(total or 0)) for row_type, total in rows}
 
 
 async def get_transactions(
@@ -1077,6 +1110,16 @@ async def get_transactions(
                 income += row_total
             elif row_type == "debit":
                 expense += row_total
+        if row_security.enabled() and not filter_category_ids and txn_type != "transfer":
+            moved = await _shared_split_outside(
+                session,
+                select(base_query.subquery().c.id),
+                func.coalesce(viewer.amount(), Transaction.amount),
+                viewer_share_fraction,
+            )
+            income -= moved.get("credit", Decimal("0"))
+            expense -= moved.get("debit", Decimal("0"))
+            excluded += sum(moved.values(), Decimal("0"))
 
         summary = {
             "income": income,

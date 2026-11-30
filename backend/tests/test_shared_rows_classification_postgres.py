@@ -17,7 +17,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core import row_security
 from app.core.app_clock import app_today
@@ -31,7 +31,12 @@ from app.models.transaction_split import TransactionSplit
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.services import transaction_service
-from app.services._query_filters import viewer_shared_pnl, viewer_shared_spending_by_category
+from app.services._query_filters import (
+    counts_as_pnl,
+    line_category_id,
+    viewer_shared_pnl,
+    viewer_shared_spending_by_category,
+)
 from tests.test_row_security_postgres import stack  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.asyncio
@@ -215,5 +220,29 @@ async def test_foreign_categories_stay_unreadable(stack, monkeypatch):  # noqa: 
         lines = (await session.execute(
             select(TransactionCategoryLine.id).where(TransactionCategoryLine.workspace_id == b["ws"].id)
         )).scalars().all()
+        # The functions answer with ids and an amount out of P/L, nothing else.
+        outside = await session.execute(text("SELECT * FROM securo_shared_outside_pnl(true)"))
+        assert list(outside.keys()) == ["securo_shared_outside_pnl"]
+        assert {row[0] for row in outside} == {b["rows"][k].id for k in ("transfer", "ignored")}
+        split = await session.execute(text("SELECT * FROM securo_shared_split_outside()"))
+        assert list(split.keys()) == ["transaction_id", "outside"]
+        assert split.all() == [(b["rows"]["split"].id, Decimal("130"))]
     assert names == []
     assert lines == []
+    # Without a person (an access token's request), nothing is shared.
+    async with stack.app() as session, session.begin():
+        await row_security.bind_workspace(session, a["ws"].id)
+        for function in ("securo_shared_outside_pnl(true)", "securo_shared_split_outside()"):
+            assert (await session.execute(text(f"SELECT * FROM {function}"))).all() == []
+    async with stack.owner() as session:
+        for signature in ("securo_shared_outside_pnl(boolean)", "securo_shared_split_outside()"):
+            public = await session.scalar(text(
+                f"SELECT has_function_privilege('public', '{signature}', 'EXECUTE')"
+            ))
+            assert public is False, signature
+
+
+async def test_off_calls_neither_function(monkeypatch):
+    monkeypatch.setattr(get_settings(), "row_security_enabled", False)
+    for category in (Transaction.category_id, line_category_id()):
+        assert "securo_shared" not in str(select(Transaction.id).where(counts_as_pnl(category)))

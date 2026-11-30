@@ -178,6 +178,8 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
     sch, rol = quote(schema), quote(role)
     current = "NULLIF(current_setting('app.workspace_id', true), '')::uuid"
     viewer = "NULLIF(current_setting('app.user_id', true), '')::uuid"
+    # A category line whose category leaves it out of income and expense.
+    outside = "COALESCE(c.treat_as_transfer OR c.is_ignored, false)"
     out = [
         f"GRANT USAGE ON SCHEMA {sch} TO {rol}",
         f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {sch} TO {rol}",
@@ -202,6 +204,37 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         f"JOIN {sch}.groups g ON g.id = m.group_id "
         f"WHERE m.linked_user_id = {viewer} "
         f"OR (m.is_self AND g.user_id = {viewer}) $f$",
+        # The rows shared with the viewer from another workspace that their
+        # owner keeps out of income and expense through a category (issue
+        # #2080). Ids and nothing else: the categories and category lines stay
+        # hidden (ADR 0043). By the row's own category, as `counts_as_pnl`
+        # judges a row; with `p_by_lines` also a split row (ADR 0017) none of
+        # whose lines counts, as it judges each part of one.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_shared_outside_pnl(p_by_lines boolean) "
+        "RETURNS SETOF uuid "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT t.id FROM {sch}.transactions t "
+        f"WHERE t.id IN (SELECT {sch}.securo_shared_with_viewer()) "
+        f"AND t.workspace_id IS DISTINCT FROM {current} AND ("
+        f"EXISTS (SELECT 1 FROM {sch}.categories c WHERE c.id = t.category_id "
+        "AND (c.treat_as_transfer OR c.is_ignored)) "
+        f"OR (p_by_lines AND EXISTS (SELECT 1 FROM {sch}.transaction_category_lines l "
+        "WHERE l.transaction_id = t.id) "
+        f"AND NOT EXISTS (SELECT 1 FROM {sch}.transaction_category_lines l "
+        f"LEFT JOIN {sch}.categories c ON c.id = l.category_id WHERE l.transaction_id = t.id "
+        f"AND NOT {outside}))) $f$",
+        # Of those shared split rows that are only partly out, how much is out:
+        # the sum of the lines that don't count, without their categories.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_shared_split_outside() "
+        "RETURNS TABLE (transaction_id uuid, outside numeric) "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT l.transaction_id, sum(l.amount) FILTER (WHERE {outside}) "
+        f"FROM {sch}.transaction_category_lines l "
+        f"JOIN {sch}.transactions t ON t.id = l.transaction_id "
+        f"LEFT JOIN {sch}.categories c ON c.id = l.category_id "
+        f"WHERE t.id IN (SELECT {sch}.securo_shared_with_viewer()) "
+        f"AND t.workspace_id IS DISTINCT FROM {current} "
+        f"GROUP BY l.transaction_id HAVING bool_or({outside}) AND bool_or(NOT {outside}) $f$",
         # How many bank connections the workspaces a user created hold, for the
         # quota (ADR 0049). A count and nothing else: returning rows here would
         # be a hole in the boundary.
@@ -225,6 +258,8 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
     for signature in (
         "securo_row_workspace(text, uuid)",
         "securo_shared_with_viewer()",
+        "securo_shared_outside_pnl(boolean)",
+        "securo_shared_split_outside()",
         "securo_owned_bank_connections(uuid)",
         "securo_owned_assistant_messages(uuid, timestamptz, timestamptz)",
     ):
