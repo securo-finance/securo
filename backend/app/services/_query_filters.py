@@ -9,11 +9,12 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import and_, case, exists, func, literal_column, or_, select
+from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
+from app.core import row_security
 from app.core.shared_scope import (
     bound_workspace_id,
     in_bound_workspace,
@@ -395,7 +396,20 @@ def counts_as_pnl(category_id):
     Does NOT exclude `source='opening_balance'` — callers that already
     filter those keep doing so; this helper only handles the transfer-like
     exclusion family so both rules stay visible at each call site.
+
+    With row security on, the categories and category lines of a row shared
+    from another workspace are hidden (ADR 0043), so the category test above
+    lets every such row through. Postgres names the ones their owner keeps
+    out, and they stay out here too (issue #2080).
     """
+    shared_outside = []
+    if row_security.enabled():
+        by_lines = category_id is not Transaction.category_id
+        ids = func.array(
+            select(func.securo_shared_outside_pnl(by_lines)).scalar_subquery(),
+            type_=ARRAY(Uuid),
+        )
+        shared_outside.append(~(Transaction.id == any_(ids)))
     return and_(
         Transaction.transfer_pair_id.is_(None),
         Transaction.is_ignored.is_(False),
@@ -408,6 +422,7 @@ def counts_as_pnl(category_id):
         # parent transaction. So we keep credits, drop debits.
         ~and_(Transaction.source == "settlement", Transaction.type == "debit"),
         or_(category_id.is_(None), category_id.not_in(_non_pnl_category_ids())),
+        *shared_outside,
     )
 
 
