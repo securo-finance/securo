@@ -3194,7 +3194,10 @@
     "skip": "דילוג על הסיור",
     "next": "הבא",
     "back": "חזרה",
-    "finish": "בואו נתחיל"
+    "finish": "בואו נתחיל",
+    "firstAccessTitle": "לפני שמתחילים",
+    "firstAccessDesc": "בחרו את השפה ואת ערכת הנושא של Securo. אפשר לשנות את שתיהן אחר כך מתפריט החשבון.",
+    "firstAccessContinue": "המשך"
   },
   "agents": {
     "templates": {

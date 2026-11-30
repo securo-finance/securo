@@ -3180,7 +3180,10 @@
     "skip": "Passer la visite",
     "next": "Suivant",
     "back": "Retour",
-    "finish": "Commencer"
+    "finish": "Commencer",
+    "firstAccessTitle": "Avant de commencer",
+    "firstAccessDesc": "Choisissez la langue et le thème de Securo. Vous pourrez modifier les deux plus tard depuis le menu du compte.",
+    "firstAccessContinue": "Continuer"
   },
   "agents": {
     "templates": {

@@ -357,13 +357,27 @@ def render_template(
     return template["subject"].format(**values), template["body"].format(**values)
 
 
-def password_reset_link(token: str, settings: Settings | None = None) -> str:
-    """The page the recipient opens to choose a new password."""
+#: A language tag as the app's languages are written ("pt-BR", "zh-CN", "es").
+_LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+
+
+def password_reset_link(
+    token: str, settings: Settings | None = None, *, language: object = None
+) -> str:
+    """The page the recipient opens to choose a new password.
+
+    With the account's language the page opens in it (`lng`, read by the
+    app's language detection), as the message does. The stored preference is
+    free-form JSON, so only a plain language tag is carried.
+    """
     settings = settings or get_settings()
-    return (
+    link = (
         f"{settings.frontend_url.rstrip('/')}/reset-password"
         f"?token={quote(token, safe='')}"
     )
+    if isinstance(language, str) and _LANGUAGE_TAG.fullmatch(language):
+        link += f"&lng={language}"
+    return link
 
 
 def password_reset_email(

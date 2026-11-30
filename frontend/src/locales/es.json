@@ -3180,7 +3180,10 @@
     "skip": "Omitir recorrido",
     "next": "Siguiente",
     "back": "Atrás",
-    "finish": "Empezar"
+    "finish": "Empezar",
+    "firstAccessTitle": "Antes de empezar",
+    "firstAccessDesc": "Elige el idioma y el tema de Securo. Puedes cambiar ambos más tarde desde el menú de la cuenta.",
+    "firstAccessContinue": "Continuar"
   },
   "agents": {
     "templates": {

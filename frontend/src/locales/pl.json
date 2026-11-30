@@ -3299,7 +3299,10 @@
     "skip": "Pomiń",
     "next": "Dalej",
     "back": "Wstecz",
-    "finish": "Zaczynamy"
+    "finish": "Zaczynamy",
+    "firstAccessTitle": "Zanim zaczniesz",
+    "firstAccessDesc": "Wybierz język i motyw Securo. Oba możesz później zmienić w menu konta.",
+    "firstAccessContinue": "Dalej"
   },
   "agents": {
     "templates": {

@@ -3216,7 +3216,10 @@
     "skip": "Пропустити тур",
     "next": "Далі",
     "back": "Назад",
-    "finish": "Почати роботу"
+    "finish": "Почати роботу",
+    "firstAccessTitle": "Перш ніж почати",
+    "firstAccessDesc": "Виберіть мову й тему Securo. Пізніше їх можна змінити в меню облікового запису.",
+    "firstAccessContinue": "Продовжити"
   },
   "agents": {
     "templates": {

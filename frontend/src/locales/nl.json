@@ -3167,7 +3167,10 @@
     "skip": "Rondleiding overslaan",
     "next": "Volgende",
     "back": "Terug",
-    "finish": "Aan de slag"
+    "finish": "Aan de slag",
+    "firstAccessTitle": "Voordat je begint",
+    "firstAccessDesc": "Kies de taal en het thema van Securo. Je kunt beide later wijzigen via het accountmenu.",
+    "firstAccessContinue": "Doorgaan"
   },
   "agents": {
     "templates": {

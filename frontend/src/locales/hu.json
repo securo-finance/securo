@@ -3165,7 +3165,10 @@
     "skip": "Bemutató kihagyása",
     "next": "Tovább",
     "back": "Vissza",
-    "finish": "Kezdjük"
+    "finish": "Kezdjük",
+    "firstAccessTitle": "Mielőtt elkezded",
+    "firstAccessDesc": "Válaszd ki a Securo nyelvét és témáját. Mindkettőt később módosíthatod a fiókmenüben.",
+    "firstAccessContinue": "Tovább"
   },
   "agents": {
     "templates": {

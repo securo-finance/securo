@@ -95,6 +95,8 @@ async def test_the_message_carries_a_link_that_sets_the_first_password(
     assert "está pronta" in message.subject
     assert "72 horas" in message.text
     assert "https://app.example.com/reset-password?token=" in message.text
+    # The screen it opens speaks the account's language too.
+    assert f"?token={_token(message.text)}&lng=pt-BR" in message.text
 
     assert (await _login(client)).status_code == 400
     assert (await _set_password(client, _token(message.text))).status_code == 200
@@ -168,6 +170,7 @@ async def test_the_link_in_the_response_works_and_stays_out_of_the_logs(
     assert resp.status_code == 201, resp.text
     link = resp.json()["first_access_link"]
     token = _token(link)
+    assert link.endswith(f"?token={token}&lng=pt-BR")
 
     assert token not in caplog.text
     assert (await _set_password(client, token)).status_code == 200

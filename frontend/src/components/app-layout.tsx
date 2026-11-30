@@ -20,7 +20,9 @@ import { ConnectionLost } from '@/components/connection-lost'
 import { EmailChangeDialog } from '@/components/email-change-dialog'
 import { auth as authApi } from '@/lib/api'
 import { resolveSupportedLang } from '@/lib/i18n'
+import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { OnboardingTour } from '@/components/onboarding-tour'
+import { FirstAccessPreferences } from '@/components/first-access-preferences'
 import { accounts as accountsApi, transactions as transactionsApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -190,6 +192,11 @@ export function AppLayout() {
     user &&
     !user.preferences?.onboarding_completed &&
     !localStorage.getItem('onboarding_completed')
+  // Before the tour, a first access confirms its language and theme. Kept on
+  // the screen too, so a failed save does not ask again.
+  const [firstAccessDone, setFirstAccessDone] = useState(false)
+  const showFirstAccess =
+    showTour && !firstAccessDone && !user.preferences?.first_access_confirmed
 
   const handleTourComplete = useCallback(async () => {
     localStorage.setItem('onboarding_completed', 'true')
@@ -696,7 +703,11 @@ export function AppLayout() {
         </main>
       </div>
 
-      {showTour && <OnboardingTour onComplete={handleTourComplete} />}
+      {showFirstAccess ? (
+        <FirstAccessPreferences onDone={() => setFirstAccessDone(true)} />
+      ) : (
+        showTour && <OnboardingTour onComplete={handleTourComplete} />
+      )}
       {localAuthEnabled && (
         <ChangePasswordDialog
           open={changePasswordOpen}
@@ -779,6 +790,7 @@ function UserMenu({
   const { openLibrary } = useLibrary()
   const { pluginsEnabled } = useFeatureFlags()
   const currentLang = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
+  const chooseLanguage = useChooseLanguage()
   const { data: quotas } = useMyQuotas()
   const hasUsageLimits = (quotas?.counters.length ?? 0) > 0
   return (
@@ -901,7 +913,7 @@ function UserMenu({
                 {t('setup.language')}
               </DropdownMenuLabel>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('ru')}
+                onClick={() => void chooseLanguage('ru')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Русский</span>
@@ -910,7 +922,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('de')}
+                onClick={() => void chooseLanguage('de')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Deutsch</span>
@@ -919,7 +931,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('uk')}
+                onClick={() => void chooseLanguage('uk')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Українська</span>
@@ -928,7 +940,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('pt-BR')}
+                onClick={() => void chooseLanguage('pt-BR')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Português (BR)</span>
@@ -937,7 +949,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('pt-PT')}
+                onClick={() => void chooseLanguage('pt-PT')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Português (PT)</span>
@@ -946,7 +958,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('en')}
+                onClick={() => void chooseLanguage('en')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">English</span>
@@ -955,7 +967,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('es')}
+                onClick={() => void chooseLanguage('es')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Español</span>
@@ -964,7 +976,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('hi')}
+                onClick={() => void chooseLanguage('hi')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">हिन्दी</span>
@@ -973,7 +985,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('pl')}
+                onClick={() => void chooseLanguage('pl')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Polski</span>
@@ -982,7 +994,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('it')}
+                onClick={() => void chooseLanguage('it')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Italiano</span>
@@ -991,7 +1003,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('fr')}
+                onClick={() => void chooseLanguage('fr')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Français</span>
@@ -1000,7 +1012,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('nl')}
+                onClick={() => void chooseLanguage('nl')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Nederlands</span>
@@ -1009,7 +1021,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('cs')}
+                onClick={() => void chooseLanguage('cs')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Čeština</span>
@@ -1018,7 +1030,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('sk')}
+                onClick={() => void chooseLanguage('sk')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Slovenčina</span>
@@ -1027,7 +1039,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('hu')}
+                onClick={() => void chooseLanguage('hu')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Magyar</span>
@@ -1036,7 +1048,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('el')}
+                onClick={() => void chooseLanguage('el')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">Ελληνικά</span>
@@ -1045,7 +1057,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('ja')}
+                onClick={() => void chooseLanguage('ja')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">日本語</span>
@@ -1054,7 +1066,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('he')}
+                onClick={() => void chooseLanguage('he')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">עברית</span>
@@ -1063,7 +1075,7 @@ function UserMenu({
                 )}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => i18n.changeLanguage('zh-CN')}
+                onClick={() => void chooseLanguage('zh-CN')}
                 className="flex items-center gap-2"
               >
                 <span className="flex-1">简体中文</span>

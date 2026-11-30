@@ -3331,7 +3331,10 @@
     "skip": "Preskočiť prehliadku",
     "next": "Ďalej",
     "back": "Späť",
-    "finish": "Začať"
+    "finish": "Začať",
+    "firstAccessTitle": "Skôr než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motív Securo. Oboje môžete neskôr zmeniť v ponuke účtu.",
+    "firstAccessContinue": "Pokračovať"
   },
   "agents": {
     "templates": {
