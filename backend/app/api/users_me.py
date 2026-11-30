@@ -79,6 +79,6 @@ async def update_me(
         ) from exc
     if user_update.password is not None:
         # The new password ended every session issued before it, this one
-        # included (ADR 0061). The person who changed it stays signed in.
+        # included (ADR 0063). The person who changed it stays signed in.
         response.headers[SESSION_TOKEN_HEADER] = await get_jwt_strategy().write_token(updated)
     return UserRead.model_validate(updated)

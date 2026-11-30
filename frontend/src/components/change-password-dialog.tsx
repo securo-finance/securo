@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/auth-context'
 import { auth } from '@/lib/api'
+import { isOidcSession } from '@/lib/oidc-session'
 import {
   Dialog,
   DialogContent,
@@ -47,8 +48,9 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
       // Verify current password by attempting login
       await auth.login(user!.email, currentPassword)
       const { sessionToken } = await auth.changePassword(newPassword)
-      // The old session ended with the old password; keep this browser signed in.
-      if (sessionToken) loginWithToken(sessionToken)
+      // The old session ended with the old password; keep this browser signed
+      // in, still marked as OIDC when it was, so signing out ends the provider's.
+      if (sessionToken) loginWithToken(sessionToken, isOidcSession())
       toast.success(t('auth.passwordChanged'))
       handleClose()
     } catch {

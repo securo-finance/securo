@@ -454,11 +454,11 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
 bearer_transport = BearerTransport(tokenUrl="/api/auth/login")
 
 
-#: The session token's claim naming the password it was issued under (ADR 0061).
+#: The session token's claim naming the password it was issued under (ADR 0063).
 PASSWORD_STAMP_CLAIM = "pwd"
 
 #: The response header that hands a new session to the person who just
-#: changed their password from the account screen (ADR 0061).
+#: changed their password from the account screen (ADR 0063).
 SESSION_TOKEN_HEADER = "X-Session-Token"
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -466,7 +466,7 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 def password_stamp(user: User) -> Optional[int]:
     """When the account's password was last set, in microseconds since the
-    epoch, or None for an account that never set one (ADR 0061).
+    epoch, or None for an account that never set one (ADR 0063).
 
     SQLite hands the column back without a time zone; it was written in UTC.
     """
@@ -479,7 +479,7 @@ def password_stamp(user: User) -> Optional[int]:
 
 
 class SessionJWTStrategy(JWTStrategy[User, uuid.UUID]):
-    """Session tokens that stop working once the password changes (ADR 0061).
+    """Session tokens that stop working once the password changes (ADR 0063).
 
     A bare JWT is valid until it expires, so a session someone else held went
     on working for up to a day after the owner reset or changed the password

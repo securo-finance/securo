@@ -1,4 +1,4 @@
-# 0061. A new password ends the sessions issued under the old one
+# 0063. A new password ends the sessions issued under the old one
 
 - Status: Accepted
 - Date: 2026-11-30

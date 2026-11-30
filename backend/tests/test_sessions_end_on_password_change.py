@@ -1,4 +1,4 @@
-"""A new password ends the sessions issued under the old one (#2096, ADR 0061).
+"""A new password ends the sessions issued under the old one (#2096, ADR 0063).
 
 A session token used to stay valid until it expired, so whoever held one kept
 access for up to a day after the owner reset or changed the password.

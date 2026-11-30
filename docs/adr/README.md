@@ -73,4 +73,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0057](0057-account-reads-its-usage-limits.md) | An account can read its own usage limits |
 | [0059](0059-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |
 | [0060](0060-the-operator-suspends-accounts.md) | The operator suspends an account across the workspaces it created |
-| [0061](0061-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
+| [0063](0063-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
