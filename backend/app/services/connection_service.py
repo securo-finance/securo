@@ -3640,35 +3640,274 @@ def _eb_reworded_entry(held: dict, booked: dict) -> bool:
     )
 
 
-def _eb_exact_twin_in_batch(
-    held: Transaction, txn_data, incoming_batch: Sequence[TransactionData],
-) -> bool:
-    """Whether another entry of this fetch matches `held` by description.
+def _eb_counterparty_iban(raw: dict) -> Optional[str]:
+    """The counterparty account IBAN on an Enable Banking entry, if present."""
+    indicator = raw.get("credit_debit_indicator")
+    if not isinstance(indicator, str):
+        return None
+    party = {"DBIT": "creditor", "CRDT": "debtor"}.get(indicator.upper())
+    if party is None:
+        return None
+    account = raw.get(f"{party}_account")
+    iban = account.get("iban") if isinstance(account, dict) else None
+    return iban.strip().upper() if isinstance(iban, str) and iban.strip() else None
 
-    A reworded match (`_eb_reworded_entry`) is weaker than a description
-    match, and the entries of a fetch are matched one at a time. Without this
-    check, "BETA COFFEE SHOP NEW YORK" processed first would take the held
-    "ALPHA COFFEE SHOP NEW YORK" row, its category and its notes, while the
-    referenced copy of ALPHA in the same fetch landed as a new row.
-    """
-    held_text = held.original_description or held.description
-    # A row stored before the provider's date order changed keeps the date it
-    # was given then; its payload names the date its entry carries now.
-    held_dates = {held.date}
-    if isinstance(held.raw_data, dict):
-        held_dates.add(entry_date(held.raw_data))
-    return any(
-        other.external_id != txn_data.external_id
-        and other.amount == held.amount
-        and other.type == held.type
-        and other.currency == held.currency
-        and other.date in held_dates
-        and other.status == held.status
-        and token_overlap(held_text, other.description) >= 0.9
-        for other in incoming_batch
+
+def _eb_counterparties_disagree(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads identify a counterparty (by IBAN
+    or name) and those identities disagree. Omitting the field on either side
+    is not a contradiction."""
+    held_iban = _eb_counterparty_iban(held)
+    incoming_iban = _eb_counterparty_iban(incoming)
+    if held_iban is not None and incoming_iban is not None and held_iban != incoming_iban:
+        return True
+    held_party, incoming_party = _eb_counterparty(held), _eb_counterparty(incoming)
+    if held_party is None or incoming_party is None:
+        return False
+    return token_overlap(held_party, incoming_party) < 0.7
+
+
+def _eb_has_text(raw: dict) -> bool:
+    """Whether an Enable Banking payload carries merchant or remittance text
+    of its own rather than falling back to the 'Transaction' placeholder."""
+    if _eb_remittance(raw) is not None or _eb_counterparty(raw) is not None:
+        return True
+    additional = raw.get("additional_information")
+    return isinstance(additional, str) and bool(additional.strip())
+
+
+def _eb_date_field(raw: dict, key: str) -> Optional[date]:
+    """Parse a plausible ISO date (`YYYY-MM-DD...`, after 1970) from an Enable
+    Banking payload, matching `enable_banking._plausible_date`."""
+    value = raw.get(key)
+    if isinstance(value, str):
+        try:
+            parsed = date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+        return parsed if parsed.year > 1970 else None
+    return None
+
+
+def _eb_booking_date_revised(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads carry plausible booking dates and
+    they differ (e.g. Santander PT revising `booking_date` while keeping
+    `value_date` fixed, #995)."""
+    held_booking = booking_date(held)
+    incoming_booking = booking_date(incoming)
+    return (
+        held_booking is not None
+        and incoming_booking is not None
+        and held_booking != incoming_booking
     )
 
 
+def _eb_same_value_date_revision(held: dict, incoming: dict) -> bool:
+    """Whether two Enable Banking payloads share a plausible `value_date`
+    without contradicting each other on `transaction_date`, and with any
+    revised `booking_date` still within Path 4's 3-day window.
+
+    Some institutions (Santander PT among them, #995) revise a booked entry's
+    `booking_date` on a later fetch while keeping its `value_date` fixed and
+    omitting `transaction_date`. Two weekend purchases that settle on the
+    same Monday share a `value_date` too, so differing `transaction_date`
+    values veto the match.
+    """
+    held_value = _eb_date_field(held, "value_date")
+    incoming_value = _eb_date_field(incoming, "value_date")
+    if held_value is None or held_value != incoming_value:
+        return False
+    held_txn = _eb_date_field(held, "transaction_date")
+    incoming_txn = _eb_date_field(incoming, "transaction_date")
+    if (
+        held_txn is not None
+        and incoming_txn is not None
+        and held_txn != incoming_txn
+    ):
+        return False
+    held_booking = booking_date(held)
+    incoming_booking = booking_date(incoming)
+    return not (
+        held_booking is not None
+        and incoming_booking is not None
+        and abs((held_booking - incoming_booking).days) > 3
+    )
+
+
+def _common_prefix_len(left: str, right: str) -> int:
+    """Number of leading characters shared by `left` and `right`."""
+    count = 0
+    for a, b in zip(left, right):
+        if a != b:
+            break
+        count += 1
+    return count
+
+
+def _eb_exact_twin_in_batch(
+    held: Transaction,
+    txn_data,
+    incoming_batch: Sequence[TransactionData],
+    *,
+    exclude_external_ids: Optional[set[str]] = None,
+) -> bool:
+    """Whether another unclaimed entry of this fetch matches `held` on its
+    own date and description.
+
+    A reworded match (`_eb_reworded_entry`) or a value-date revision match is
+    weaker than an exact-date description match, and the entries of a fetch
+    are matched one at a time. Without this check, "BETA COFFEE SHOP NEW YORK"
+    (or a newer booking on another day sharing the value date) processed first
+    would take the held row, its category and its notes, while the held row's
+    own copy in the same fetch landed as a new row.
+    """
+    excluded = exclude_external_ids or set()
+    held_raw = held.raw_data if isinstance(held.raw_data, dict) else {}
+    # A row stored before the provider's date order changed keeps the date it
+    # was given then; its payload names the date its entry carries now.
+    stored_date = entry_date(held_raw)
+    held_dates = {held.date} if stored_date is None else {held.date, stored_date}
+    held_text = held.original_description or held.description
+    for other in incoming_batch:
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+        if (
+            other.external_id != txn_data.external_id
+            and other.external_id not in excluded
+            and other.amount == held.amount
+            and other.type == held.type
+            and other.currency == held.currency
+            and other.date in held_dates
+            and other.status == held.status
+            and not _eb_booking_date_revised(held_raw, other_raw)
+            and token_overlap(held_text, other.description) >= 0.9
+            and not _eb_counterparties_disagree(held_raw, other_raw)
+        ):
+            return True
+    return False
+
+
+def _eb_better_ref_claimants(
+    candidate: Transaction,
+    candidate_ref: str,
+    txn_data,
+    entry_ref: str,
+    incoming_batch: Sequence[TransactionData],
+    *,
+    matched_incoming_ids: set[str],
+    held_exact_refs: set[str],
+    match_value_date: bool = False,
+) -> set[str]:
+    """Unclaimed entries in `incoming_batch` that outrank `txn_data` for
+    `candidate` — either by carrying `candidate`'s exact `entry_reference`, by
+    matching `candidate`'s own date when `txn_data` only matched by
+    `value_date`, or by sharing a strictly longer `entry_reference` prefix."""
+    current_prefix = _common_prefix_len(candidate_ref, entry_ref)
+    cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
+    stored_date = entry_date(cand_raw)
+    cand_dates = {candidate.date} if stored_date is None else {candidate.date, stored_date}
+    cand_text = candidate.original_description or candidate.description
+    claimants: set[str] = set()
+    for other in incoming_batch:
+        if (
+            other.external_id == txn_data.external_id
+            or other.external_id in matched_incoming_ids
+            or other.amount != candidate.amount
+            or other.type != candidate.type
+            or other.currency != candidate.currency
+            or other.status != candidate.status
+        ):
+            continue
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+        other_ref = other_raw.get("entry_reference")
+        other_ref = other_ref.strip() if isinstance(other_ref, str) else ""
+        within_window = abs((candidate.date - other.date).days) <= 3 or (
+            stored_date is not None and abs((stored_date - other.date).days) <= 3
+        )
+        if other_ref == candidate_ref:
+            if within_window:
+                claimants.add(other.external_id)
+            continue
+        if (
+            other_ref
+            and other_ref != "0"
+            and other_ref in held_exact_refs
+        ):
+            continue
+        exact_date_other = (
+            other.date in cand_dates
+            and not _eb_booking_date_revised(cand_raw, other_raw)
+        )
+        if match_value_date and exact_date_other:
+            # Any unclaimed exact-date twin outranks a value-date-only match.
+            pass
+        else:
+            if not other_ref or other_ref == "0":
+                continue
+            if _common_prefix_len(candidate_ref, other_ref) <= current_prefix:
+                continue
+            if match_value_date:
+                if (
+                    not within_window
+                    or not _eb_has_text(other_raw)
+                    or not _eb_same_value_date_revision(cand_raw, other_raw)
+                ):
+                    continue
+            elif not exact_date_other:
+                continue
+        if token_overlap(cand_text, other.description) < 0.9:
+            continue
+        if _eb_counterparties_disagree(cand_raw, other_raw):
+            continue
+        claimants.add(other.external_id)
+    return claimants
+
+
+def _pick_eb_rewritten_ref_match(
+    matches: Sequence[tuple[Transaction, str]],
+    txn_data,
+    entry_ref: str,
+    incoming_batch: Sequence[TransactionData],
+    *,
+    matched_incoming_ids: set[str],
+    held_exact_refs: set[str],
+    match_value_date: bool = False,
+) -> Optional[Transaction]:
+    """Choose the held row to re-key among rewritten-reference candidates.
+
+    Prefers candidates with the longest shared `entry_reference` prefix (keeping
+    oldest-first order on ties). When another unclaimed entry in the same fetch
+    outranks `txn_data` for a candidate — for example, a brand-new purchase
+    arriving ahead of an existing purchase whose trailing sequence was
+    re-issued, or an exact-date copy arriving after a value-date revision
+    (#995) — prefer uncontested candidates first, and yield when enough
+    strictly better claimants exist to cover every candidate.
+    """
+    if not matches:
+        return None
+    if not incoming_batch:
+        return max(matches, key=lambda pair: _common_prefix_len(pair[1], entry_ref))[0]
+    uncontested: list[tuple[Transaction, str]] = []
+    all_better_claimants: set[str] = set()
+    for candidate, candidate_ref in matches:
+        better = _eb_better_ref_claimants(
+            candidate,
+            candidate_ref,
+            txn_data,
+            entry_ref,
+            incoming_batch,
+            matched_incoming_ids=matched_incoming_ids,
+            held_exact_refs=held_exact_refs,
+            match_value_date=match_value_date,
+        )
+        if not better:
+            uncontested.append((candidate, candidate_ref))
+        else:
+            all_better_claimants |= better
+    if uncontested:
+        return max(uncontested, key=lambda pair: _common_prefix_len(pair[1], entry_ref))[0]
+    if len(all_better_claimants) < len(matches):
+        return max(matches, key=lambda pair: _common_prefix_len(pair[1], entry_ref))[0]
+    return None
 async def _find_settled_eb_hold(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -4052,13 +4291,18 @@ async def _find_synced_duplicate(
     # later change to that payload still re-keys it.
     #
     # Some institutions re-issue the reference itself: Bankinter sends a new
-    # tail for every entry of the last weeks on each fetch (#612), so the id
-    # the held row was stored under never comes back. Such a row is the same
-    # transaction when both agree on the account, date, amount, direction,
-    # currency, status and merchant text, and the held id is absent from this
-    # fetch. Two identical purchases held at once are a multiset: the oldest
-    # row takes the first entry and is claimed by it, so the next entry takes
-    # the other one instead of a twin being inserted.
+    # tail for every entry of the last weeks on each fetch (#612), and
+    # Santander PT rotates the trailing sequence while occasionally revising
+    # `booking_date` on a booked entry whose `value_date` stays fixed (#995),
+    # so the id the held row was stored under never comes back. Such a row is
+    # the same transaction when both agree on the account, date (or on a
+    # complete fetch, a shared `value_date` for a booked entry without
+    # conflicting `transaction_date`), amount, direction, currency, status,
+    # merchant text and counterparty (when both payloads name one), and the
+    # held id is absent from this fetch. When two identical purchases are held
+    # at once, candidates sharing the longest `entry_reference` prefix win
+    # first (oldest-first on ties), and an unclaimed exact-date or longer-
+    # prefix twin in the same fetch is not stolen by a weaker match.
     entry_ref = raw.get("entry_reference")
     entry_ref = entry_ref.strip() if isinstance(entry_ref, str) else ""
     if entry_ref and entry_ref != "0":
@@ -4086,10 +4330,29 @@ async def _find_synced_duplicate(
         # of a fetch takes the older row and leaves the other one for the next.
         statement = statement.order_by(Transaction.created_at, Transaction.id)
         result = await session.execute(statement)
+        candidates = list(result.scalars())
+        matched_incoming_ids = {
+            candidate.external_id
+            for candidate in candidates
+            if candidate.external_id and candidate.external_id in incoming_external_ids
+        }
+        held_exact_refs: set[str] = set()
+        for candidate in candidates:
+            if candidate.external_id in incoming_external_ids:
+                continue
+            if not isinstance(candidate.raw_data, dict):
+                continue
+            ref = candidate.raw_data.get("entry_reference")
+            if isinstance(ref, str):
+                ref = ref.strip()
+                if ref and ref != "0":
+                    held_exact_refs.add(ref)
         rekey_matches = []
         late_ref_matches = []
-        rewritten_ref_matches = []
-        for candidate in result.scalars():
+        late_ref_value_date_matches = []
+        rewritten_ref_matches: list[tuple[Transaction, str]] = []
+        rewritten_value_date_matches: list[tuple[Transaction, str]] = []
+        for candidate in candidates:
             if candidate.external_id in incoming_external_ids:
                 continue
             if not isinstance(candidate.raw_data, dict):
@@ -4104,56 +4367,185 @@ async def _find_synced_duplicate(
                 candidate_ref = candidate_ref.strip()
             if candidate_ref == entry_ref:
                 rekey_matches.append(candidate)
-            elif (
-                candidate_ref in (None, "", "0")
-                and candidate.source == "sync"
-                and candidate.currency == txn_data.currency
-                # A row stored before the provider preferred the transaction
-                # date keeps the booking date it was given. Its payload still
-                # names the entry's date, so it is adopted rather than
-                # imported a second time.
-                and (
+                continue
+            if (
+                candidate.source != "sync"
+                or candidate.currency != txn_data.currency
+                or candidate.status != txn_data.status
+            ):
+                continue
+            # A row stored before the provider preferred the transaction
+            # date keeps the booking date it was given. Its payload still
+            # names the entry's date, so it is adopted rather than
+            # imported a second time. When `booking_date` itself was revised,
+            # route through the guarded value-date revision path instead.
+            same_date = (
+                (
                     candidate.date == txn_data.date
                     or stored_date == txn_data.date
                 )
-                and candidate.status == txn_data.status
-                and (
-                    token_overlap(
-                        candidate.original_description or candidate.description,
-                        txn_data.description,
-                    ) >= 0.9
+                and not _eb_booking_date_revised(candidate.raw_data, raw)
+            )
+            description_matches = (
+                token_overlap(
+                    candidate.original_description or candidate.description,
+                    txn_data.description,
+                )
+                >= 0.9
+            )
+            counterparties_disagree = _eb_counterparties_disagree(
+                candidate.raw_data, raw,
+            )
+            same_value_date_revision = (
+                not same_date
+                and live_external_ids is not None
+                and candidate.status == "posted"
+                and _eb_has_text(candidate.raw_data)
+                and _eb_has_text(raw)
+                and _eb_same_value_date_revision(candidate.raw_data, raw)
+            )
+            if candidate_ref in (None, "", "0"):
+                if same_date and (
+                    (description_matches and not counterparties_disagree)
                     or (
                         live_external_ids is not None
                         and _eb_reworded_entry(candidate.raw_data, raw)
                         and not _eb_exact_twin_in_batch(
-                            candidate, txn_data, incoming_batch,
+                            candidate,
+                            txn_data,
+                            incoming_batch,
+                            exclude_external_ids=matched_incoming_ids,
                         )
                     )
-                )
-            ):
-                late_ref_matches.append(candidate)
+                ):
+                    late_ref_matches.append(candidate)
+                elif (
+                    same_value_date_revision
+                    and description_matches
+                    and not counterparties_disagree
+                    and not _eb_exact_twin_in_batch(
+                        candidate,
+                        txn_data,
+                        incoming_batch,
+                        exclude_external_ids=matched_incoming_ids,
+                    )
+                ):
+                    late_ref_value_date_matches.append(candidate)
             elif (
                 isinstance(candidate_ref, str)
                 and candidate_ref
-                and candidate.source == "sync"
-                and candidate.currency == txn_data.currency
-                and candidate.status == txn_data.status
-                and (
-                    candidate.date == txn_data.date
-                    or stored_date == txn_data.date
+                and description_matches
+                and not counterparties_disagree
+            ):
+                if same_date:
+                    rewritten_ref_matches.append((candidate, candidate_ref))
+                elif same_value_date_revision:
+                    rewritten_value_date_matches.append((candidate, candidate_ref))
+        if len(rekey_matches) == 1:
+            return rekey_matches[0]
+        if not rekey_matches:
+            if len(late_ref_matches) == 1:
+                return late_ref_matches[0]
+            if not late_ref_matches and len(late_ref_value_date_matches) == 1:
+                return late_ref_value_date_matches[0]
+            if not late_ref_matches and not late_ref_value_date_matches:
+                picked = _pick_eb_rewritten_ref_match(
+                    rewritten_ref_matches,
+                    txn_data,
+                    entry_ref,
+                    incoming_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    held_exact_refs=held_exact_refs,
                 )
+                if picked is not None:
+                    return picked
+                picked = _pick_eb_rewritten_ref_match(
+                    rewritten_value_date_matches,
+                    txn_data,
+                    entry_ref,
+                    incoming_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    held_exact_refs=held_exact_refs,
+                    match_value_date=True,
+                )
+                if picked is not None:
+                    return picked
+    elif (
+        live_external_ids is not None
+        and txn_data.status == "posted"
+        and _eb_date_field(raw, "value_date") is not None
+        and booking_date(raw) is not None
+        and _eb_has_text(raw)
+    ):
+        # A booked Enable Banking entry without an entry_reference is keyed by
+        # its payload fingerprint, which hashes `booking_date`. If the bank
+        # later revises `booking_date` while keeping `value_date` fixed, re-key
+        # the unique held reference-less row instead of inserting a duplicate.
+        statement = (
+            select(Transaction)
+            .where(
+                Transaction.account_id == account_id,
+                Transaction.source == "sync",
+                Transaction.status == "posted",
+                Transaction.raw_data.is_not(None),
+                Transaction.date
+                >= txn_data.date - timedelta(days=3 + _EB_HOLD_SETTLE_DAYS),
+                # A row stored before the provider read the value date keeps the
+                # booking date, up to `MAX_VALUE_DATE_LEAD` after the date its
+                # payload gives; that payload date is checked below.
+                Transaction.date
+                <= txn_data.date + timedelta(days=3) + MAX_VALUE_DATE_LEAD,
+                Transaction.amount == txn_data.amount,
+                Transaction.type == txn_data.type,
+                Transaction.currency == txn_data.currency,
+                Transaction.external_id != txn_data.external_id,
+            )
+            .order_by(Transaction.created_at, Transaction.id)
+        )
+        result = await session.execute(statement)
+        candidates = list(result.scalars())
+        matched_incoming_ids = {
+            candidate.external_id
+            for candidate in candidates
+            if candidate.external_id and candidate.external_id in incoming_external_ids
+        }
+        value_date_matches = []
+        for candidate in candidates:
+            if candidate.external_id in incoming_external_ids:
+                continue
+            if not isinstance(candidate.raw_data, dict):
+                continue
+            candidate_ref = candidate.raw_data.get("entry_reference")
+            if isinstance(candidate_ref, str):
+                candidate_ref = candidate_ref.strip()
+            if candidate_ref not in (None, "", "0"):
+                continue
+            stored_date = entry_date(candidate.raw_data)
+            if abs((candidate.date - txn_data.date).days) > 3 and (
+                stored_date is None or abs((stored_date - txn_data.date).days) > 3
+            ):
+                continue
+            if not _eb_booking_date_revised(candidate.raw_data, raw):
+                continue
+            if (
+                _eb_has_text(candidate.raw_data)
+                and _eb_same_value_date_revision(candidate.raw_data, raw)
                 and token_overlap(
                     candidate.original_description or candidate.description,
                     txn_data.description,
-                ) >= 0.9
+                )
+                >= 0.9
+                and not _eb_counterparties_disagree(candidate.raw_data, raw)
+                and not _eb_exact_twin_in_batch(
+                    candidate,
+                    txn_data,
+                    incoming_batch,
+                    exclude_external_ids=matched_incoming_ids,
+                )
             ):
-                rewritten_ref_matches.append(candidate)
-        if len(rekey_matches) == 1:
-            return rekey_matches[0]
-        if not rekey_matches and len(late_ref_matches) == 1:
-            return late_ref_matches[0]
-        if not rekey_matches and not late_ref_matches and rewritten_ref_matches:
-            return rewritten_ref_matches[0]
+                value_date_matches.append(candidate)
+        if len(value_date_matches) == 1:
+            return value_date_matches[0]
 
     # Path 5: local import history from before the account was connected.
     # Posting lag and statement exports can shift the date or shorten the
