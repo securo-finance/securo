@@ -2367,6 +2367,7 @@
     "sourcePurchase": "Αγορά",
     "valueAdded": "Η αξία προστέθηκε",
     "valueDeleted": "Η αξία διαγράφηκε",
+    "valueTooLarge": "{{field}}: η τιμή είναι πολύ μεγάλη. Το μέγιστο είναι {{max}}.",
     "sold": "Πωλήθηκε",
     "synced": "Συγχρονίστηκε",
     "syncedFrom": "Συγχρονίστηκε από {{source}}",

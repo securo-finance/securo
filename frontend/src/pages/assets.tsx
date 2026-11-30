@@ -106,7 +106,8 @@ import {
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
-import { formatCurrency } from '@/lib/format'
+import { formatCompactNumber, formatCurrency } from '@/lib/format'
+import { assetErrorMessage } from '@/lib/asset-error-message'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
 
@@ -294,13 +295,6 @@ function SyncedTransactionBadge() {
       {t('assets.sourceSync')}
     </Badge>
   )
-}
-
-function assetErrorMessage(e: unknown, fallback: string): string {
-  const resp = (e as { response?: { data?: { detail?: unknown }; status?: number } })?.response
-  const detail = resp?.data?.detail
-  if (typeof detail === 'string' && detail.trim()) return detail
-  return resp?.status ? `${fallback} (${resp.status})` : fallback
 }
 
 /** What a rate-limited portfolio refresh already wrote before it stopped. */
@@ -2611,12 +2605,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
   )
   const hasInvested = (invested?.length ?? 0) > 0
 
-  const formatCompact = (v: number) => {
-    const abs = Math.abs(v)
-    if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`
-    if (abs >= 1_000) return `${(v / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`
-    return v.toLocaleString(loc, { maximumFractionDigits: 0 })
-  }
+  const formatCompact = (v: number) => formatCompactNumber(v, loc)
 
   // Compute the series list and rewrite trend rows based on the selected
   // mode. Wallet mode rolls all assets sharing a group_id into a single
@@ -3173,14 +3162,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                   tickLine={false}
                   width={56}
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v: number) => {
-                    const abs = Math.abs(v)
-                    let formatted: string
-                    if (abs >= 1_000_000) formatted = `${(v / 1_000_000).toFixed(1)}M`
-                    else if (abs >= 1_000) formatted = `${(v / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`
-                    else formatted = v.toLocaleString(loc, { maximumFractionDigits: 0 })
-                    return mask(formatted)
-                  }}
+                  tickFormatter={(v: number) => mask(formatCompactNumber(v, loc))}
                 />
                 <RechartsTooltip
                   content={({ active, payload, label }) => {

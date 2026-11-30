@@ -2406,6 +2406,7 @@
     "sourcePurchase": "Купівля",
     "valueAdded": "Вартість додано",
     "valueDeleted": "Вартість видалено",
+    "valueTooLarge": "{{field}}: завелике значення. Максимум {{max}}.",
     "sold": "Продано",
     "synced": "Синхронізовано",
     "syncedFrom": "Синхронізовано з {{source}}",

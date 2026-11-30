@@ -250,6 +250,29 @@ export function formatCompactCurrency(
 }
 
 /**
+ * Format a plain number in compact notation ("950", "12.5K", "9.9B", "10T";
+ * "9,9 bi", "10 tri" in Portuguese), for chart ticks that carry no currency.
+ *
+ * Hand-built suffixes stopped at "M", so ten billion became "10000.0M" and
+ * the axis clipped its leading digits; the locale's own compact forms go up
+ * to trillions in a few characters.
+ */
+export function formatCompactNumber(value: number, locale = 'en-US'): string {
+  const options: Intl.NumberFormatOptions = {
+    notation: 'compact',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  }
+  let formatter: Intl.NumberFormat
+  try {
+    formatter = new Intl.NumberFormat(locale, options)
+  } catch {
+    formatter = new Intl.NumberFormat('en-US', options)
+  }
+  return ltrAmount(formatter.format(value))
+}
+
+/**
  * Format a transaction amount with its direction: `+` for a credit, `-` for
  * a debit, in front of the magnitude. Amounts that round to zero at the
  * currency's precision carry no sign, so a zero debit never reads "-$0.00".

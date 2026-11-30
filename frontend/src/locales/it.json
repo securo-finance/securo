@@ -2376,6 +2376,7 @@
     "sourcePurchase": "Acquisto",
     "valueAdded": "Valore aggiunto",
     "valueDeleted": "Valore eliminato",
+    "valueTooLarge": "{{field}} è troppo grande. Il massimo consentito è {{max}}.",
     "sold": "Venduto",
     "synced": "Sincronizzato",
     "syncedFrom": "Sincronizzato da {{source}}",

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatAmountInput,
   formatCompactCurrency,
+  formatCompactNumber,
   formatCurrency,
   formatSignedAmount,
   parseAmountInput,
@@ -268,6 +269,34 @@ describe('formatAmountInput', () => {
 
   it('falls back to a dot format on a malformed locale', () => {
     expect(formatAmountInput(1.5, 'not a locale')).toBe('1.50')
+  })
+})
+
+describe('formatCompactNumber', () => {
+  it('goes past millions to billions and trillions', () => {
+    // Hand-built suffixes stopped at "M": ten billion read "10000.0M" and the
+    // 56px axis clipped it to "0000.0M".
+    expect(formatCompactNumber(9.9e9, 'en-US')).toBe('9.9B')
+    expect(formatCompactNumber(1e10, 'en-US')).toBe('10B')
+    expect(formatCompactNumber(1e13, 'en-US')).toBe('10T')
+  })
+
+  it('uses the locale forms', () => {
+    expect(normalize(formatCompactNumber(9.9e9, 'pt-BR'))).toBe('9,9 bi')
+    expect(normalize(formatCompactNumber(1e10, 'pt-BR'))).toBe('10 bi')
+    expect(normalize(formatCompactNumber(1e13, 'pt-BR'))).toBe('10 tri')
+  })
+
+  it('keeps small ticks and the sign', () => {
+    expect(formatCompactNumber(950, 'en-US')).toBe('950')
+    expect(formatCompactNumber(12_500, 'en-US')).toBe('12.5K')
+    expect(formatCompactNumber(-2_400_000, 'en-US')).toBe('-2.4M')
+  })
+
+  it('stays short enough for the axis at every magnitude', () => {
+    for (const value of [9.9e9, 1e10, 1e13, -1e13]) {
+      expect(normalize(formatCompactNumber(value, 'pt-BR')).length).toBeLessThanOrEqual(7)
+    }
   })
 })
 

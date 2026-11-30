@@ -2367,6 +2367,7 @@
     "sourcePurchase": "买入",
     "valueAdded": "估值已添加",
     "valueDeleted": "估值已删除",
+    "valueTooLarge": "{{field}}过大，最大值为 {{max}}。",
     "sold": "已卖出",
     "synced": "已同步",
     "syncedFrom": "同步自 {{source}}",
