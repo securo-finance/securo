@@ -22,22 +22,30 @@ export function AccountClosingNotice() {
   const { t } = useTranslation()
   const { user, updateUser } = useAuth()
   const { date } = useNotificationText()
-  const signedIn = Boolean(user)
+  const userId = user?.id
 
   useEffect(() => {
-    if (!signedIn) return
+    if (!userId) return
+    // A reply that comes back after a sign-out, or after another account
+    // signed in, belongs to the old session and is dropped.
+    let active = true
     let last = Date.now()
     const refresh = () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < REFRESH_AFTER_MS) return
       last = Date.now()
       authApi
         .me()
-        .then(updateUser)
+        .then((me) => {
+          if (active) updateUser(me)
+        })
         .catch(() => {})
     }
     document.addEventListener('visibilitychange', refresh)
-    return () => document.removeEventListener('visibilitychange', refresh)
-  }, [signedIn, updateUser])
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [userId, updateUser])
 
   if (!user?.closing_on) return null
   return (
