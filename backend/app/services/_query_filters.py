@@ -149,7 +149,7 @@ def reporting_date_value(transaction: Transaction, accounting_mode: str) -> date
     )
 
 
-def is_not_ignored():
+def is_not_ignored(category_id=None):
     """SQL filter: the row is not one the user told us to disregard.
 
     Only the ignore signal, without the transfer/settlement family that
@@ -161,12 +161,17 @@ def is_not_ignored():
     its category's — see `TransactionRead.reflect_ignored_category`. A list
     that hid one but not the other would leave visibly-ignored rows behind
     and look broken.
+
+    Aggregations over category parts pass their line category expression;
+    ordinary ledger lists omit it and retain row-category semantics.
     """
+    if category_id is None:
+        category_id = Transaction.category_id
     return and_(
         Transaction.is_ignored.is_(False),
         or_(
-            Transaction.category_id.is_(None),
-            Transaction.category_id.not_in(
+            category_id.is_(None),
+            category_id.not_in(
                 select(Category.id).where(Category.is_ignored.is_(True))
             ),
         ),

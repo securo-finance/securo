@@ -2457,6 +2457,10 @@
     "performanceRangeStartMarked": "Begin van de periode gemarkeerd op {{date}}. Ga naar de einddatum en druk op Enter of Spatie.",
     "performanceBenchmarkFrom": "vanaf {{date}}",
     "performanceCashFlowHint": "Tijdgewogen brutorendement: de verandering per periode, gecorrigeerd voor stortingen en opnames, samengesteld. Stortingen en opnames tellen nooit als winst of verlies.",
+    "performanceMethod": "Berekeningsmethode",
+    "performanceMethodTimeWeighted": "Tijdgewogen",
+    "performanceMethodMoneyWeighted": "Geldgewogen",
+    "performanceMoneyWeightedHint": "Geldgewogen brutorendement (IRR): het ene percentage waarmee wat u had, plus stortingen en min opnames, uitgroeit tot de huidige waarde van de beleggingen, samengesteld over de tijd dat uw geld belegd was. Anders dan bij het tijdgewogen rendement telt het moment: geld dat vóór een stijging wordt gestort verhoogt het, vóór een daling verlaagt het. Elke benchmark wordt op dezelfde manier gemeten, alsof dezelfde bedragen op dezelfde dagen erin of eruit waren gegaan.",
     "performanceDashboardHint": "Waarden uit het verleden kunnen hier afwijken van het dashboard. Zodra transacties zijn geïmporteerd, bouwt de pagina Activa de geschiedenis van een gekoppelde belegging daaruit opnieuw op, en dit tabblad meet brutowaarden, vóór inkomstenbelasting. Het dashboard houdt de saldi aan die je bank op elke datum meldde.",
     "performanceBenchmarkCurrencyHint": "Indices in een andere valuta worden tegen de wisselkoers van elke dag omgerekend naar de valuta van je portefeuille, dus hun rendement bevat de koersbeweging van de valuta, net als bij je eigen buitenlandse beleggingen.",
     "performanceTradeImportHint": "Importeer de aankoop- en verkoopgeschiedenis van je gekoppelde beleggingen, zodat het rendement elke transactie precies volgt. Dit begint bij de volgende synchronisatie en voegt verzoeken toe aan je bankkoppelingen.",
@@ -4428,6 +4432,10 @@
       "backup_failed": {
         "label": "Back-ups",
         "hint": "Een geplande back-up is mislukt."
+      },
+      "quota_excess": {
+        "label": "Accountlimieten",
+        "hint": "Je account zit boven een van zijn limieten."
       }
     },
     "group": {
@@ -4444,6 +4452,9 @@
     "empty": "Geen administratieve acties vastgelegd.",
     "actionUpdate": "Account gewijzigd",
     "actionDelete": "Account verwijderd",
+    "actionWorkspaceStatus": "Status van de werkruimte gewijzigd",
+    "targetWorkspace": "Werkruimte {{name}}",
+    "statusChange": "Status {{from}} → {{to}}",
     "actionOther": "Account gewijzigd",
     "by": "Door {{email}}",
     "target": "Account {{email}}",
@@ -4465,5 +4476,68 @@
     "failed": "Je beslissing kon niet worden opgeslagen",
     "replaced": "De beheerder heeft een nieuw verzoek gestuurd. Controleer het nieuwe adres voordat je accepteert",
     "withdrawn": "Het verzoek is ingetrokken. Je account behoudt het huidige adres"
+  },
+  "quota": {
+    "aboveTitle": "Je account zit boven zijn limieten",
+    "aboveTitleFrom": "Je account zit boven zijn limieten. Dit gaat in op {{date}}",
+    "syncPaused": "Banksynchronisatie is gepauzeerd tot je binnen de limiet zit.",
+    "hint": "Er wordt niets voor je verwijderd. Zodra je binnen de limieten zit, werkt alles weer zoals voorheen.",
+    "counter": {
+      "max_bank_connections": "Bankkoppelingen: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_personal_workspaces": "Persoonlijke werkruimtes: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_business_workspaces": "Zakelijke werkruimtes: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_members_per_workspace": "Leden in een werkruimte: {{current}} van {{maximum}}, verwijder er {{excess}}"
+    },
+    "title": "Gebruikslimieten",
+    "menu": "Gebruikslimieten",
+    "description": "Wat dit account op deze instantie kan aanmaken. Tellers zonder limiet worden niet getoond.",
+    "loadError": "De gebruikslimieten konden niet worden geladen",
+    "usage": "{{current}} van {{maximum}}",
+    "membersHint": "In je volste werkruimte, jezelf niet meegeteld",
+    "learnMore": "Meer informatie",
+    "counters": {
+      "max_personal_workspaces": "Persoonlijke werkruimtes",
+      "max_business_workspaces": "Zakelijke werkruimtes",
+      "max_bank_connections": "Bankkoppelingen",
+      "max_members_per_workspace": "Leden per werkruimte",
+      "max_assistant_messages_per_month": "Berichten aan de assistent deze maand"
+    },
+    "reached": {
+      "max_personal_workspaces": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_business_workspaces": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_bank_connections": "Dit account heeft zijn limiet van {{maximum}} bankkoppelingen in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er minder dan {{maximum}} over zijn en voeg dan een nieuwe toe.",
+      "max_members_per_workspace": "Deze werkruimte heeft zijn limiet van {{maximum}} leden bereikt. Verwijder leden tot er minder dan {{maximum}} over zijn en voeg dan een nieuw lid toe.",
+      "max_assistant_messages_per_month": "De limiet van {{maximum}} berichten aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand."
+    },
+    "ownerReached": {
+      "max_bank_connections": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppelingen bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er minder dan {{maximum}} heeft.",
+      "max_members_per_workspace": "Deze werkruimte heeft de limiet van {{maximum}} leden van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er minder dan {{maximum}} over zijn."
+    },
+    "none": "{{label}}: de limiet van dit account op deze instantie is 0, dus er kan niets worden toegevoegd.",
+    "ownerNone": "{{label}}: de eigenaar van deze werkruimte heeft op deze instantie een limiet van 0, dus er kan niets worden toegevoegd.",
+    "reachedGeneric": "Dit account heeft een van zijn gebruikslimieten bereikt."
+  },
+  "workspaceStatus": {
+    "notice": "Deze werkruimte is opgeschort. Je kunt alles lezen en exporteren, maar niets wijzigen.",
+    "error": "Deze werkruimte is opgeschort: lezen en exporteren kan, wijzigen niet.",
+    "title": "Werkruimtes",
+    "description": "Een opgeschorte werkruimte kan worden gelezen en geëxporteerd, maar niet gewijzigd, en de bankkoppelingen worden niet meer gesynchroniseerd.",
+    "search": "Zoek op naam of e-mailadres van de eigenaar...",
+    "empty": "Geen werkruimtes gevonden",
+    "active": "Actief",
+    "suspended": "Opgeschort",
+    "suspend": "Opschorten",
+    "reactivate": "Heractiveren",
+    "suspendNamed": "{{name}} opschorten",
+    "reactivateNamed": "{{name}} heractiveren",
+    "confirmTitle": "{{name}} opschorten?",
+    "confirmDescription": "Leden kunnen blijven lezen en exporteren, maar niets wijzigen tot de werkruimte wordt geheractiveerd. Ook geplande taken stoppen.",
+    "reasonLabel": "Reden voor deze wijziging",
+    "reasonPlaceholder": "Waarom deze werkruimte wordt gewijzigd",
+    "reactivateTitle": "{{name}} heractiveren?",
+    "reactivateDescription": "De leden kunnen weer dingen wijzigen, en geplande taken gaan verder waar ze stopten.",
+    "range": "{{from}}–{{to}} van {{total}}",
+    "updated": "Werkruimte bijgewerkt",
+    "managedBy": "beheerd door {{email}}"
   }
 }

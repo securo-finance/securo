@@ -5,6 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.core.database import get_async_session
@@ -26,7 +28,10 @@ from app.schemas.recurring_transaction import (
 )
 from app.services import recurring_price_change_service, recurring_transaction_service
 
-router = APIRouter(prefix="/api/recurring-transactions", tags=["recurring-transactions"])
+router = APIRouter(
+    prefix="/api/recurring-transactions", tags=["recurring-transactions"],
+    dependencies=[Depends(require_module(ModuleId.RECURRING))],
+)
 
 
 @router.get("", response_model=list[RecurringTransactionRead])

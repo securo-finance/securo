@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -16,7 +18,10 @@ from app.schemas.payee import PayeeCreate, PayeeMergeRequest, PayeeRead, PayeeSu
 from app.schemas.category import CategoryRead
 from app.services import payee_service
 
-router = APIRouter(prefix="/api/payees", tags=["payees"])
+router = APIRouter(
+    prefix="/api/payees", tags=["payees"],
+    dependencies=[Depends(require_module(ModuleId.PAYEES))],
+)
 
 
 def _payee_in_use(error: ValueError) -> HTTPException:

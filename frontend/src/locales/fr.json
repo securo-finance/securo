@@ -2460,6 +2460,10 @@
     "performanceRangeStartMarked": "Début de période marqué au {{date}}. Allez à la date de fin et appuyez sur Entrée ou Espace.",
     "performanceBenchmarkFrom": "depuis le {{date}}",
     "performanceCashFlowHint": "Rendement brut pondéré dans le temps : la variation de chaque période, hors apports et retraits, capitalisée. Les apports et retraits ne comptent jamais comme un gain ou une perte.",
+    "performanceMethod": "Méthode de calcul",
+    "performanceMethodTimeWeighted": "Pondéré dans le temps",
+    "performanceMethodMoneyWeighted": "Pondéré par les capitaux",
+    "performanceMoneyWeightedHint": "Rendement brut pondéré par les capitaux (TRI) : le taux unique auquel ce que vous déteniez, plus vos apports et moins vos retraits, atteint la valeur actuelle des placements, capitalisé sur la durée où votre argent était investi. Contrairement au rendement pondéré dans le temps, le moment compte : un apport avant une hausse l'augmente, un apport avant une baisse le réduit. Chaque indice est mesuré de la même façon, comme si les mêmes montants y étaient entrés ou en étaient sortis les mêmes jours.",
     "performanceDashboardHint": "Les valeurs passées affichées ici peuvent différer du tableau de bord. Une fois les opérations importées, la page Actifs reconstitue à partir d'elles l'historique d'un placement connecté, et cet onglet mesure des valeurs brutes, avant impôt sur le revenu. Le tableau de bord conserve les soldes déclarés par votre banque à chaque date.",
     "performanceBenchmarkCurrencyHint": "Les indices cotés dans une autre devise sont convertis dans la devise de votre portefeuille au taux de change de chaque jour : leur performance inclut donc l'évolution de la devise, comme pour vos propres placements à l'étranger.",
     "performanceTradeImportHint": "Importez l'historique des achats et des rachats de vos placements connectés pour que la performance suive chaque opération exactement. L'import commence à la prochaine synchronisation et ajoute des requêtes à vos connexions bancaires.",
@@ -4441,6 +4445,10 @@
       "backup_failed": {
         "label": "Sauvegardes",
         "hint": "Une sauvegarde planifiée a échoué."
+      },
+      "quota_excess": {
+        "label": "Limites du compte",
+        "hint": "Votre compte dépasse l'une de ses limites."
       }
     },
     "group": {
@@ -4457,6 +4465,9 @@
     "empty": "Aucune action administrative enregistrée.",
     "actionUpdate": "Compte modifié",
     "actionDelete": "Compte supprimé",
+    "actionWorkspaceStatus": "Statut de l'espace de travail modifié",
+    "targetWorkspace": "Espace de travail {{name}}",
+    "statusChange": "Statut {{from}} → {{to}}",
     "actionOther": "Compte modifié",
     "by": "Par {{email}}",
     "target": "Compte {{email}}",
@@ -4478,5 +4489,68 @@
     "failed": "Impossible d'enregistrer votre décision",
     "replaced": "L'administrateur a envoyé une nouvelle demande. Vérifiez la nouvelle adresse avant d'accepter",
     "withdrawn": "La demande a été retirée. Votre compte conserve son adresse actuelle"
+  },
+  "quota": {
+    "aboveTitle": "Votre compte dépasse ses limites",
+    "aboveTitleFrom": "Votre compte dépasse ses limites. Cela prend effet le {{date}}",
+    "syncPaused": "La synchronisation bancaire est en pause jusqu'à ce que vous soyez dans la limite.",
+    "hint": "Rien n'est supprimé à votre place. Dès que vous êtes dans les limites, tout fonctionne comme avant.",
+    "counter": {
+      "max_bank_connections": "Connexions bancaires : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_personal_workspaces": "Espaces personnels : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_business_workspaces": "Espaces professionnels : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_members_per_workspace": "Membres dans un espace : {{current}} sur {{maximum}}, retirez-en {{excess}}"
+    },
+    "title": "Limites d'utilisation",
+    "menu": "Limites d'utilisation",
+    "description": "Ce que ce compte peut créer sur cette instance. Les compteurs sans limite ne sont pas affichés.",
+    "loadError": "Impossible de charger les limites d'utilisation",
+    "usage": "{{current}} sur {{maximum}}",
+    "membersHint": "Dans votre espace de travail le plus rempli, sans vous compter",
+    "learnMore": "En savoir plus",
+    "counters": {
+      "max_personal_workspaces": "Espaces de travail personnels",
+      "max_business_workspaces": "Espaces de travail professionnels",
+      "max_bank_connections": "Connexions bancaires",
+      "max_members_per_workspace": "Membres par espace de travail",
+      "max_assistant_messages_per_month": "Messages à l'assistant ce mois-ci"
+    },
+    "reached": {
+      "max_personal_workspaces": "Ce compte a atteint sa limite de {{maximum}} espaces de travail personnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_business_workspaces": "Ce compte a atteint sa limite de {{maximum}} espaces de travail professionnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_bank_connections": "Ce compte a atteint sa limite de {{maximum}} connexions bancaires dans les espaces de travail qu'il a créés. Supprimez des connexions jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en une autre.",
+      "max_members_per_workspace": "Cet espace de travail a atteint sa limite de {{maximum}} membres. Retirez des membres jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en un autre.",
+      "max_assistant_messages_per_month": "La limite de {{maximum}} messages à l'assistant pour ce mois est atteinte. Elle repart le premier jour du mois prochain."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Le propriétaire de cet espace de travail a atteint sa limite de {{maximum}} connexions bancaires. Toute personne pouvant modifier cet espace de travail peut supprimer ses connexions ; une nouvelle trouve sa place quand le propriétaire en a moins de {{maximum}}.",
+      "max_members_per_workspace": "Cet espace de travail a atteint la limite de {{maximum}} membres de son propriétaire. Pour en ajouter un autre, il faut retirer des membres jusqu'à ce qu'il en reste moins de {{maximum}}."
+    },
+    "none": "{{label}} : la limite de ce compte sur cette instance est de 0, aucun ajout n'est donc possible.",
+    "ownerNone": "{{label}} : le propriétaire de cet espace de travail a une limite de 0 sur cette instance, aucun ajout n'est donc possible.",
+    "reachedGeneric": "Ce compte a atteint l'une de ses limites d'utilisation."
+  },
+  "workspaceStatus": {
+    "notice": "Cet espace de travail est suspendu. Vous pouvez tout lire et exporter, mais rien ne peut être modifié.",
+    "error": "Cet espace de travail est suspendu : il peut être lu et exporté, mais pas modifié.",
+    "title": "Espaces de travail",
+    "description": "Un espace suspendu peut être lu et exporté, mais pas modifié, et ses connexions bancaires ne se synchronisent plus.",
+    "search": "Rechercher par nom ou e-mail du propriétaire...",
+    "empty": "Aucun espace de travail trouvé",
+    "active": "Actif",
+    "suspended": "Suspendu",
+    "suspend": "Suspendre",
+    "reactivate": "Réactiver",
+    "suspendNamed": "Suspendre {{name}}",
+    "reactivateNamed": "Réactiver {{name}}",
+    "confirmTitle": "Suspendre {{name}} ?",
+    "confirmDescription": "Ses membres peuvent toujours lire et exporter, mais ne peuvent rien modifier avant sa réactivation. Les tâches planifiées s'arrêtent aussi.",
+    "reasonLabel": "Motif de ce changement",
+    "reasonPlaceholder": "Pourquoi cet espace de travail est modifié",
+    "reactivateTitle": "Réactiver {{name}} ?",
+    "reactivateDescription": "Ses membres peuvent de nouveau modifier les choses, et les tâches planifiées reprennent là où elles s'étaient arrêtées.",
+    "range": "{{from}}–{{to}} sur {{total}}",
+    "updated": "Espace de travail mis à jour",
+    "managedBy": "géré par {{email}}"
   }
 }

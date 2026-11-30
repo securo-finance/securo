@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.auth import current_active_user
 from app.core.config import get_settings
 from app.core.database import get_async_session
@@ -49,6 +51,7 @@ from app.schemas.asset import (
     HoldingTradeImportRead,
     MarketSymbolMatch,
     MarketSymbolQuote,
+    PerformanceMethod,
     PortfolioInvestedPoint,
     PortfolioPerformanceRead,
 )
@@ -63,7 +66,10 @@ from app.services import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/assets", tags=["assets"])
+router = APIRouter(
+    prefix="/api/assets", tags=["assets"],
+    dependencies=[Depends(require_module(ModuleId.ASSETS))],
+)
 
 
 # ----------------------------------------------------------------------------
@@ -204,6 +210,7 @@ async def portfolio_performance(
     provider: list[str] | None = Query(None),
     benchmark: list[str] | None = Query(None),
     period: str = Query("1y", pattern="^(3m|6m|ytd|1y|3y|5y)$"),
+    method: PerformanceMethod = Query("twr"),
     asset_group_ids: list[uuid.UUID] | None = Query(None),
     selected_asset_group_ids: list[uuid.UUID] | None = Query(None),
     asset_ids: list[uuid.UUID] | None = Query(None),
@@ -253,6 +260,7 @@ async def portfolio_performance(
         asset_group_ids,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        method=method,
     )
 
 
