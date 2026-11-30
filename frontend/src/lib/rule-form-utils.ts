@@ -1,10 +1,12 @@
 import { flattenConditions } from './rule-conditions'
 import type { Payee, Rule, RuleAction, RuleConditionNode } from '../types'
 
+// Only `equals` ties a payee to a rule. `not_equals X` matches everyone but X,
+// so it claims nobody and must not hide X from other rules (#1761).
 function conditionPayeeIds(nodes: RuleConditionNode[] | undefined): Set<string> {
   const ids = new Set<string>()
   for (const cond of flattenConditions(nodes ?? [])) {
-    if (cond.field !== 'payee_id') continue
+    if (cond.field !== 'payee_id' || cond.op !== 'equals') continue
     const id = String(cond.value ?? '').trim()
     if (id) ids.add(id)
   }
@@ -12,10 +14,13 @@ function conditionPayeeIds(nodes: RuleConditionNode[] | undefined): Set<string> 
 }
 
 /**
- * Payee IDs already referenced in a `payee_id` condition by any other rule in
- * the workspace. Actions (`set_payee`) are not counted — only `payee_id`
- * conditions. Payees referenced by the rule currently being edited are kept
- * out of the excluded set so they remain selectable while editing that rule.
+ * Payee IDs already referenced in a `payee_id … equals` condition by any other
+ * rule in the workspace. Actions (`set_payee`) and `not_equals` conditions are
+ * not counted. Inactive rules still count: the rule keeps targeting that payee
+ * and would overlap the new one as soon as it is switched back on, and "Show
+ * all" lists the payee anyway. Payees referenced by the rule currently being
+ * edited are kept out of the excluded set so they remain selectable while
+ * editing that rule.
  */
 export function assignedConditionPayeeIds(
   existingRules: Pick<Rule, 'id' | 'conditions'>[],
