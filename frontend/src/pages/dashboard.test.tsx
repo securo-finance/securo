@@ -1082,6 +1082,24 @@ it('switches the Income drill-down to the user share when the collection is clea
 })
 
 
+it('lists only the user share of a split expense in a category drill-down, like its total', async () => {
+  api.dashboard.spendingByCategory.mockResolvedValue([
+    { category_id: 'concerts', category_name: 'Concerts', projected_total: 30, total: 30 },
+  ])
+  api.transactions.list.mockResolvedValue({
+    items: [{
+      id: 'tickets', description: 'Tickets for seven', date: '2026-11-23', type: 'debit',
+      amount: 100, amount_primary: 100, currency: 'USD', status: 'posted', category: null,
+      attachment_count: 0, splits: [], is_shared: true, viewer_share: 30, user_id: 'friend',
+    }],
+    total: 1,
+  })
+  const { user } = renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  await user.click(await screen.findByText('Concerts'))
+  const panel = screen.getByRole('complementary')
+  expect(await within(panel).findByText(/part of \$100\.00/)).toBeInTheDocument()
+})
+
 it('identifies each category in its spending progress bar accessible name', async () => {
   api.dashboard.spendingByCategory.mockResolvedValue([
     { category_id: 'rent', category_name: 'Rent', projected_total: 450, total: 450 },
