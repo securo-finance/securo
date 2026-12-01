@@ -94,15 +94,17 @@ Now we deploy the core engine of the application, connecting it to our cloud Dat
 | `OIDC_SCOPES` | `openid email profile` |
 | `PLUGGY_CLIENT_ID` | `your-pluggy-client-id` |
 | `PLUGGY_CLIENT_SECRET` | `your-pluggy-client-secret` |
-| `TRUSTED_PROXY_HOPS` | `4` — Number of reverse-proxy hops in front of the backend (Cloudflare edge, Render edge, Render loopback peer and the frontend nginx). |
+| `TRUSTED_PROXY_HOPS` | `7` |
 
 > ℹ️ **Security & Network Notice – TRUSTED_PROXY_HOPS:**
-> Set `TRUSTED_PROXY_HOPS` to the exact number of upstream reverse proxies before the backend. For the public Render topology in this guide that is `4` (Cloudflare edge, Render edge, Render loopback peer and the frontend nginx).
-> - **If set too low:** The application will fail to resolve the real client IP address, logging internal proxy IPs instead.
-> - **If set too high:** The application trusts spoofed `X-Forwarded-For` headers from untrusted upstream clients.
-
-> **Security Notice – Backend Network Isolation:**
-> For maximum security, deploy the backend as a **Private Service** behind the Nginx frontend reverse proxy so it remains isolated from the public internet. If deployed as a public Web Service (e.g., using Render's free plan), direct access to the backend API bypasses the frontend Nginx layer, meaning no `TRUSTED_PROXY_HOPS` value is fully safe against direct header spoofing.
+> Set `TRUSTED_PROXY_HOPS` on the **backend** service. Use `7` for the public Web Service topology described in this guide (backend behind the Cloudflare/Render ingress); use `4` when the backend is a Private Service reached directly by the frontend nginx.
+>
+> The frontend nginx emits four `X-Forwarded-For` entries (client, Cloudflare edge, Render edge and nginx's loopback peer). A public backend sits behind the same ingress, which appends three more entries, so the real client is the 7th from the right. A Private Service reached directly by nginx only receives the four nginx entries.
+>
+> This was measured on the public topology: five failed logins from one public IP returned `400` and the sixth returned `429`; a single login from a different public IP immediately returned `400`, which proves the buckets are keyed by the real client.
+>
+> - **If set too low:** `hops[-N]` lands on an internal proxy address. If that address is stable, every visitor shares one login bucket (spurious `429`); if it rotates between requests, each request gets a fresh bucket and the brute-force limit never fires. Logs also show proxy IPs instead of the client.
+> - **If set too high:** a chain shorter than the configured count falls back to `unknown`, again sharing one bucket; a chain long enough because of client-supplied entries means headers from untrusted clients are trusted, allowing spoofed client IPs.
 
 > **Security Notice – Registration:**
 > Set `REGISTRATION_ENABLED=false` before the first deploy to close public sign-ups. The environment variable decides the initial state; once an administrator saves a value in **Admin -> Settings**, that saved value wins.
