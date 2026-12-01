@@ -1260,6 +1260,9 @@ export default function DashboardPage() {
                         type: 'debit',
                         from: monthStart,
                         to: monthEnd,
+                        // The category total counts only the user's share of
+                        // a split, as the Expenses card does.
+                        ownShare: true,
                       })}
                     >
                       <div className="flex items-center gap-3">

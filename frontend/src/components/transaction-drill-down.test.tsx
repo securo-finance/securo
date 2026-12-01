@@ -272,6 +272,54 @@ describe('TransactionDrillDown', () => {
     expect(screen.getByText(/part of \$40\.00/)).toBeInTheDocument()
   })
 
+  it('leaves out the rows the user has no part of', async () => {
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [
+        {
+          id: 'paid-back', description: 'Paid back in full', date: '2026-11-05', type: 'credit', amount: 30,
+          amount_primary: 30, currency: 'USD', status: 'posted', category: null, attachment_count: 0,
+          splits: [], is_shared: false, user_id: 'me',
+          settled_by: [{ id: 's1', group_id: 'g1', from_member_id: 'm1', amount: 30 }],
+        },
+        {
+          id: 'salary', description: 'Salary', date: '2026-11-03', type: 'credit', amount: 100,
+          amount_primary: 100, currency: 'USD', status: 'posted', category: null, attachment_count: 0,
+          splits: [], is_shared: false, user_id: 'me',
+        },
+      ],
+      total: 2,
+    } as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Income', type: 'credit', from: '2026-11-01', to: '2026-11-30', ownShare: true, ownShareCredits: true }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(await screen.findByText('Salary')).toBeInTheDocument()
+    expect(screen.queryByText('Paid back in full')).not.toBeInTheDocument()
+  })
+
+  it('keeps listing a row with no share of the user in a Budgets drill-down', async () => {
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [{
+        id: 'theirs', description: 'Split entirely to others', date: '2026-11-05', type: 'debit', amount: 50,
+        amount_primary: 50, currency: 'USD', status: 'posted', category: null, attachment_count: 0,
+        splits: [], is_shared: true, viewer_share: 0, user_id: 'friend',
+      }],
+      total: 1,
+    } as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Groceries', type: 'debit', from: '2026-11-01', to: '2026-11-30' }}
+        useViewerShare
+        onClose={vi.fn()}
+      />,
+    )
+    expect(await screen.findByText('Split entirely to others')).toBeInTheDocument()
+  })
+
   it('sorts by reporting date and renders ReportingDateBadge for shifted CC rows', async () => {
     const tx = (overrides: Record<string, unknown>) => ({
       id: 'tx', description: 'Dinner', date: '2026-04-05', reporting_date_override: null,
