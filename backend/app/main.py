@@ -50,6 +50,7 @@ from app.api.operator import router as operator_router
 from app.api.quotas import router as quotas_router
 from app.api.notifications import router as notifications_router
 from app.api.payees import router as payees_router
+from app.api.reimbursements import router as reimbursements_router
 from app.api.settings import router as settings_router
 from app.api.timezones import router as timezones_router
 from app.api.transactions import router as transactions_router
@@ -281,6 +282,7 @@ app.include_router(category_groups_router)
 app.include_router(rules_router)
 app.include_router(reconciliation_router)
 app.include_router(transactions_router)
+app.include_router(reimbursements_router)
 app.include_router(mortgage_payments_router)
 app.include_router(import_router)
 app.include_router(import_logs_router)
