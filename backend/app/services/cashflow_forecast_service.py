@@ -405,10 +405,11 @@ async def generate_cashflow_forecast(
         hist_txs = hist_result.all()
 
         # Filter out recurring items from discretionary calculation
-        # merchant_key on both sides: a detected merchant's other spellings
-        # ("EBN*SPOTIFY", "EBN *SPOTIFY") are the same recurring charge.
+        # merchant_key of the raw name on both sides: a detected merchant's other
+        # spellings ("EBN*SPOTIFY", "EBN *SPOTIFY") are the same recurring charge.
+        # normalized_key is already normalized; normalizing it again strips more.
         detected_outflow_keys = {
-            recurring_detector_service.merchant_key(item.normalized_key)
+            recurring_detector_service.merchant_key(item.merchant_name)
             for item in detected_res.items
             if item.direction == FlowDirectionEnum.OUTFLOW
         }
@@ -416,9 +417,11 @@ async def generate_cashflow_forecast(
         for t, pnl_amount in hist_txs:
             if t.recurring_transaction_id in manual_recurring_ids:
                 continue
-            name_key = recurring_detector_service.merchant_key(t.payee or t.description)
-            if name_key in detected_outflow_keys:
+            raw_name = t.payee or t.description
+            if recurring_detector_service.merchant_key(raw_name) in detected_outflow_keys:
                 continue
+            # Manual rules match on whole words, so keep the spaced form here.
+            name_key = recurring_detector_service.normalize_merchant_name(raw_name).lower()
             amount = await recurring_detector_service.amount_in_currency(
                 session, t, base_currency, Decimal(str(pnl_amount))
             )
