@@ -2,7 +2,6 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from unittest.mock import MagicMock
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -337,7 +336,7 @@ async def test_refresh_unchanged_payee_attaches_document_without_changing_link(
     payee = await get_or_create_payee(
         session, test_user.id, "PESSOA TESTE", workspace_id=test_workspace.id
     )
-    transaction = SimpleNamespace(
+    transaction = Transaction(
         user_id=test_user.id,
         workspace_id=test_workspace.id,
         payee=payee.name,
