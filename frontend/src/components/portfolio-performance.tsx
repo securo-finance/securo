@@ -575,6 +575,17 @@ export function PortfolioPerformance({
     no_data: t('assets.performanceSourceNoData'),
     no_fx_rate: t('assets.performanceSourceNoFxRate'),
   }
+  const riskRows = [
+    ...(data?.risk
+      ? [{ key: 'portfolio', name: t('assets.performanceRiskPortfolio'), risk: data.risk }]
+      : []),
+    ...(data?.benchmarks ?? []).flatMap((item) =>
+      item.risk ? [{ key: item.key, name: item.symbol, risk: item.risk }] : [],
+    ),
+  ]
+  const riskWindow = riskRows[0]?.risk
+  const hasCurrentPerformanceSelection =
+    !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
     () =>
       (data?.points ?? []).map((point) => {
@@ -1545,8 +1556,7 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
-      {data?.method === 'twr' &&
-        (data.risk || data.benchmarks.some((item) => item.risk)) && (
+      {hasCurrentPerformanceSelection && data?.method === 'twr' && riskRows.length > 0 && (
         <div className="border-t border-border px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">
@@ -1554,9 +1564,9 @@ export function PortfolioPerformance({
             </h3>
             <span className="text-xs text-muted-foreground">
               {t('assets.performanceRiskHint', {
-                start: formatDate(data.risk?.start_date ?? data.start_date),
+                start: formatDate(riskWindow.start_date),
                 end: formatDate(data.end_date),
-                observations: data.risk?.observations ?? 0,
+                observations: riskWindow.observations,
               })}
             </span>
           </div>
@@ -1576,32 +1586,23 @@ export function PortfolioPerformance({
                 </tr>
               </thead>
               <tbody>
-                {[
-                  {
-                    key: 'portfolio',
-                    name: t('assets.performanceRiskPortfolio'),
-                    risk: data.risk,
-                  },
-                  ...data.benchmarks
-                    .filter((item) => item.risk)
-                    .map((item) => ({ key: item.key, name: item.symbol, risk: item.risk })),
-                ].map((row) => (
+                {riskRows.map((row) => (
                   <tr key={row.key} className="border-t border-border/60">
                     <td className="py-1.5 pr-3 font-medium">{row.name}</td>
                     <td className="py-1.5 pr-3 tabular-nums">
-                      {formatRiskPercent(row.risk?.annualized_volatility)}
+                      {formatRiskPercent(row.risk.annualized_volatility)}
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">
-                      {formatRiskPercent(row.risk?.max_drawdown)}
+                      {formatRiskPercent(row.risk.max_drawdown)}
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">
-                      {formatRiskRatio(row.risk?.sharpe)}
+                      {formatRiskRatio(row.risk.sharpe)}
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">
-                      {formatRiskRatio(row.risk?.sortino)}
+                      {formatRiskRatio(row.risk.sortino)}
                     </td>
                     <td className="py-1.5 tabular-nums">
-                      {formatRiskRatio(row.risk?.calmar)}
+                      {formatRiskRatio(row.risk.calmar)}
                     </td>
                   </tr>
                 ))}

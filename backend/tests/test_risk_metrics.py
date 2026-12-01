@@ -226,6 +226,11 @@ def test_overflowing_returns_are_rejected():
         compute_risk_metrics([1e-308, 1e308, 1e308])
 
 
+def test_overflowing_annualized_volatility_is_rejected():
+    with pytest.raises(RiskMetricsError):
+        compute_risk_metrics([1e-308, 1.0, 1.0])
+
+
 @pytest.mark.parametrize(
     "values",
     [

@@ -66,6 +66,9 @@ the UI states that the window is limited by available valuations. Sparse sync
 histories may carry a valid return between endpoint observations; when that
 leaves fewer than two points at the observation boundary, risk is omitted
 rather than reconstructing a fake daily path from the chart's flat prefix.
+Benchmark risk likewise uses only observed closes, with one baseline carried
+to the shared start date; the filled series used to draw the chart never
+manufactures extra observations for ratios.
 
 ## Consequences
 

@@ -297,6 +297,69 @@ describe('PortfolioPerformance', () => {
     ).toEqual(['Portfolio', '+5.26%', '-1.71%', '—', '—', '—'])
   })
 
+  it('hides retained risk data when the custom selection is empty', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-07',
+        observations: 60,
+        annualized_return: 12.5,
+        annualized_volatility: 0.081,
+        max_drawdown: -0.032,
+        current_drawdown: -0.011,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.9,
+      },
+    })
+    const { user } = renderPerformance()
+    expect(await screen.findByRole('table', { name: 'Risk' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Entire portfolio/ }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Portfolio scope' })).getByRole('button', {
+        name: 'Wallets or assets',
+      }),
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('Select at least one wallet or asset')
+    expect(screen.queryByRole('table', { name: 'Risk' })).not.toBeInTheDocument()
+  })
+
+  it('labels benchmark-only risk with that benchmark observation window', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: null,
+      benchmarks: performanceData.benchmarks.map((benchmark) =>
+        benchmark.symbol === '^IXIC'
+          ? {
+              ...benchmark,
+              risk: {
+                start_date: '2026-08-27',
+                observations: 24,
+                annualized_return: null,
+                annualized_volatility: 0.125,
+                max_drawdown: -0.064,
+                current_drawdown: -0.022,
+                sharpe: null,
+                sortino: null,
+                calmar: null,
+              },
+            }
+          : benchmark,
+      ),
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(within(table).queryByText('Portfolio')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('lists holdings whose trades could not be imported and retries their connections', async () => {
     const issue = (
       connection_id: string,

@@ -143,6 +143,14 @@ def _annualized_return(cleaned: list[float], periods_per_year: int) -> Optional[
         return None
 
 
+def _finite_statistic(name: str, value: Optional[float]) -> Optional[float]:
+    """Reject a statistic that overflowed despite finite input values."""
+
+    if value is not None and not math.isfinite(value):
+        raise RiskMetricsError(f"{name} is not finite")
+    return value
+
+
 def compute_risk_metrics(
     values: Sequence[float],
     *,
@@ -187,8 +195,11 @@ def compute_risk_metrics(
         if len(returns) >= MIN_RATIO_OBSERVATIONS
         else None
     )
+    annualized_return = _finite_statistic("annualized return", annualized_return)
     max_drawdown = min(drawdowns)
     current_drawdown = drawdowns[-1]
+    _finite_statistic("maximum drawdown", max_drawdown)
+    _finite_statistic("current drawdown", current_drawdown)
 
     volatility: Optional[float] = None
     sharpe: Optional[float] = None
@@ -197,22 +208,30 @@ def compute_risk_metrics(
 
     if len(returns) >= 2:
         daily_volatility = stdev(returns)
-        volatility = daily_volatility * scale
+        volatility = _finite_statistic("annualized volatility", daily_volatility * scale)
     if len(returns) >= MIN_RATIO_OBSERVATIONS:
         daily_risk_free = (1 + risk_free_rate) ** (1 / periods_per_year) - 1
         excess_mean = fmean(returns) - daily_risk_free
         if daily_volatility > ZERO_DEVIATION_EPSILON:
-            sharpe = excess_mean / daily_volatility * scale
+            sharpe = _finite_statistic(
+                "Sharpe ratio",
+                excess_mean / daily_volatility * scale,
+            )
 
         daily_mar = (1 + minimum_acceptable_return) ** (1 / periods_per_year) - 1
-        downside = math.sqrt(
-            fmean([min(0.0, value - daily_mar) ** 2 for value in returns])
-        )
+        downside_values = [min(0.0, value - daily_mar) for value in returns]
+        downside = math.hypot(*downside_values) / math.sqrt(len(downside_values))
         if downside > ZERO_DEVIATION_EPSILON:
-            sortino = (fmean(returns) - daily_mar) / downside * scale
+            sortino = _finite_statistic(
+                "Sortino ratio",
+                (fmean(returns) - daily_mar) / downside * scale,
+            )
 
     if max_drawdown < 0 and annualized_return is not None:
-        calmar = annualized_return / abs(max_drawdown)
+        calmar = _finite_statistic(
+            "Calmar ratio",
+            annualized_return / abs(max_drawdown),
+        )
 
     return RiskMetrics(
         observations=len(returns),
