@@ -662,6 +662,21 @@ async def test_risk_starts_when_the_scope_has_an_observed_valuation(
     assert result.risk.start_date == observed
     assert result.risk.observations == 1
 
+    longer = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "1y",
+        end_date=end,
+    )
+    # The requested period cannot manufacture history the portfolio does not
+    # have. Longer periods keep the same observable risk window.
+    assert longer.risk is not None
+    assert longer.risk.start_date == observed
+    assert longer.risk.observations == 1
+
 
 @pytest.mark.asyncio
 async def test_sparse_synced_history_jumps_to_time_weighted_return(
@@ -1813,6 +1828,9 @@ async def test_a_benchmark_with_a_later_history_does_not_move_the_portfolio_star
     assert metric.start_date == late_start
     assert metric.source_error is None
     assert metric.benchmark_return == pytest.approx(10.0)
+    # Risk needs the same observed window as the portfolio. A benchmark that
+    # starts after it has no comparable risk row.
+    assert metric.risk is None
     # The portfolio was flat from Feb 2 to Jun 30, so it trails by the full 10%.
     assert metric.excess_return == pytest.approx(-10.0)
     assert compared.benchmark_return == pytest.approx(10.0)

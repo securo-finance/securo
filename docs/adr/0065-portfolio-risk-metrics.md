@@ -35,8 +35,10 @@ derives the annualization frequency from the dates actually present:
 - Calmar: annualized return over the absolute maximum drawdown.
 - drawdowns are negative fractions from the running peak; `max_drawdown` is
   the minimum, `current_drawdown` the last.
-- annualized return and Calmar need at least five daily returns; annualizing
-  a single good day produces a meaningless figure.
+- annualized return, Sharpe, Sortino and Calmar need at least 60 observed
+  returns. Volatility and drawdown remain available on shorter windows
+  because they describe the observations themselves rather than
+  extrapolating a short rally into an annual rate.
 - ratios with an undefined denominator are `null`: Sharpe with zero
   volatility, Sortino with no downside days, Calmar with no drawdown. A zero
   would read as a real result.
@@ -48,12 +50,19 @@ benchmark, and the Performance tab renders them beside the return chart. The
 module remains free of a database, clock and network so agents, MCP clients
 and later reports can reuse the same implementation.
 
+Risk metrics apply to the time-weighted return only. A money-weighted return
+is one IRR path derived from the timing of cash flows, not a series of
+periodic portfolio returns, so the UI and API omit risk when that method is
+selected.
+
 Risk starts at the performance engine's observation boundary, the first date
 on which the holdings already introduced have real valuations. Earlier flat
 points are a display device for the chart, not observations: treating them as
 zero-return days understates volatility. Each benchmark is measured from the
 same start date so the table compares equal windows, and the response includes
-that start date for display.
+that start date and observation count for display. A requested period longer
+than the available valuation history therefore reports the same risk window;
+the UI states that the window is limited by available valuations.
 
 ## Consequences
 

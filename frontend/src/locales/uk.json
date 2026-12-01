@@ -2485,7 +2485,7 @@
     "performanceSelectAssets": "Вибрати гаманці та активи",
     "performanceBenchmarks": "Індекси порівняння",
     "performanceRisk": "Ризик",
-    "performanceRiskHint": "Вимірюється з {{start}} до {{end}} в тому самому обсязі, що й дохідність вище.",
+    "performanceRiskHint": "Спостереження з {{start}} до {{end}} ({{observations}} дохідностей). Період обмежений доступними оцінками; Sharpe, Sortino і Calmar потребують щонайменше 60 дохідностей.",
     "performanceRiskSeries": "Ряд",
     "performanceRiskPortfolio": "Портфель",
     "performanceRiskVolatility": "Волатильність",

@@ -218,7 +218,7 @@ describe('PortfolioPerformance', () => {
       ...performanceData,
       risk: {
         start_date: '2026-01-07',
-        observations: 2,
+        observations: 60,
         annualized_return: 12.5,
         annualized_volatility: 0.081,
         max_drawdown: -0.032,
@@ -233,7 +233,7 @@ describe('PortfolioPerformance', () => {
               ...benchmark,
               risk: {
                 start_date: '2026-01-07',
-                observations: 2,
+                observations: 60,
                 annualized_return: 15.75,
                 annualized_volatility: 0.125,
                 max_drawdown: -0.064,
@@ -253,13 +253,42 @@ describe('PortfolioPerformance', () => {
     expect(section).not.toBeNull()
     expect(
       within(section as HTMLElement).getByText(
-        'Measured from Jan 7, 2026 to Sep 29, 2026 over the same scope as the return above.',
+        'Observed from Jan 7, 2026 to Sep 29, 2026 (60 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
       ),
     ).toBeInTheDocument()
     expect(within(section as HTMLElement).getByText('Portfolio')).toBeInTheDocument()
     expect(within(section as HTMLElement).getByText('+8.10%')).toBeInTheDocument()
     expect(within(section as HTMLElement).getByText('^IXIC')).toBeInTheDocument()
     expect(within(section as HTMLElement).getByText('+12.50%')).toBeInTheDocument()
+  })
+
+  it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-08-27',
+        observations: 24,
+        annualized_return: null,
+        annualized_volatility: 0.052625,
+        max_drawdown: -0.017073,
+        current_drawdown: -0.013396,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    const heading = await screen.findByRole('heading', { name: 'Risk' })
+    const section = heading.closest('div')?.parentElement as HTMLElement
+    expect(
+      within(section).getByText(
+        'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(section).getByText('+5.26%')).toBeInTheDocument()
+    expect(within(section).getByText('-1.71%')).toBeInTheDocument()
+    expect(within(section).getAllByText('—')).toHaveLength(3)
   })
 
   it('lists holdings whose trades could not be imported and retries their connections', async () => {
@@ -1005,6 +1034,7 @@ describe('PortfolioPerformance', () => {
     })
     const { container } = renderPerformance()
     await screen.findByText('+12.50%')
+    expect(screen.queryByRole('heading', { name: 'Risk' })).not.toBeInTheDocument()
     const chart = await waitFor(() => {
       const surface = container.querySelector<SVGElement>('.recharts-surface')
       expect(surface).toBeInTheDocument()

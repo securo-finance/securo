@@ -2455,7 +2455,7 @@
     "performanceSelectAssets": "Seleziona portafogli e attività",
     "performanceBenchmarks": "Indici di riferimento",
     "performanceRisk": "Rischio",
-    "performanceRiskHint": "Misurato dal {{start}} al {{end}} con lo stesso ambito del rendimento sopra.",
+    "performanceRiskHint": "Osservato dal {{start}} al {{end}} ({{observations}} rendimenti). Il periodo è limitato dalle valutazioni disponibili; Sharpe, Sortino e Calmar richiedono almeno 60 rendimenti.",
     "performanceRiskSeries": "Serie",
     "performanceRiskPortfolio": "Portafoglio",
     "performanceRiskVolatility": "Volatilità",

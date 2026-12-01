@@ -1545,7 +1545,8 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
-      {data && (data.risk || data.benchmarks.some((item) => item.risk)) && (
+      {data?.method === 'twr' &&
+        (data.risk || data.benchmarks.some((item) => item.risk)) && (
         <div className="border-t border-border px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">
@@ -1555,6 +1556,7 @@ export function PortfolioPerformance({
               {t('assets.performanceRiskHint', {
                 start: formatDate(data.risk?.start_date ?? data.start_date),
                 end: formatDate(data.end_date),
+                observations: data.risk?.observations ?? 0,
               })}
             </span>
           </div>

@@ -2485,7 +2485,7 @@
     "performanceSelectAssets": "Выбрать кошельки и активы",
     "performanceBenchmarks": "Индексы сравнения",
     "performanceRisk": "Риск",
-    "performanceRiskHint": "Измерено с {{start}} по {{end}} в том же охвате, что и доходность выше.",
+    "performanceRiskHint": "Наблюдения с {{start}} по {{end}} ({{observations}} доходностей). Период ограничен доступными оценками; для Sharpe, Sortino и Calmar нужно не менее 60 доходностей.",
     "performanceRiskSeries": "Ряд",
     "performanceRiskPortfolio": "Портфель",
     "performanceRiskVolatility": "Волатильность",

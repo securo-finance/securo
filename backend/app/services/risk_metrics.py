@@ -42,10 +42,12 @@ from typing import Optional, Sequence
 
 DEFAULT_PERIODS_PER_YEAR = 252
 
-#: Annualizing a window shorter than a trading week turns one good day into a
-#: meaningless figure (a 10% day becomes 2.7e10 per year), so the annualized
-#: return and Calmar stay undefined until there are five daily returns.
-MIN_ANNUALIZATION_OBSERVATIONS = 5
+#: Annualized risk-adjusted ratios need enough observations to be stable.
+#: With one month of daily returns, a strong rally can annualize into a Calmar
+#: above 30 or a Sortino above 9. Volatility and drawdown remain available on
+#: shorter windows because they describe the observations themselves rather
+#: than extrapolating them into an annual rate.
+MIN_RATIO_OBSERVATIONS = 60
 
 #: Below this, daily deviation is floating-point noise from a perfectly smooth
 #: series, and dividing by it produces ratios like 3e14.
@@ -181,7 +183,7 @@ def compute_risk_metrics(
     scale = math.sqrt(periods_per_year)
     annualized_return = (
         _annualized_return(cleaned, periods_per_year)
-        if len(returns) >= MIN_ANNUALIZATION_OBSERVATIONS
+        if len(returns) >= MIN_RATIO_OBSERVATIONS
         else None
     )
     max_drawdown = min(drawdowns)
@@ -195,6 +197,7 @@ def compute_risk_metrics(
     if len(returns) >= 2:
         daily_volatility = stdev(returns)
         volatility = daily_volatility * scale
+    if len(returns) >= MIN_RATIO_OBSERVATIONS:
         daily_risk_free = (1 + risk_free_rate) ** (1 / periods_per_year) - 1
         excess_mean = fmean(returns) - daily_risk_free
         if daily_volatility > ZERO_DEVIATION_EPSILON:

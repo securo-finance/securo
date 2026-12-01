@@ -2446,7 +2446,7 @@
     "performanceSelectAssets": "Select wallets and assets",
     "performanceBenchmarks": "Benchmarks",
     "performanceRisk": "Risk",
-    "performanceRiskHint": "Measured from {{start}} to {{end}} over the same scope as the return above.",
+    "performanceRiskHint": "Observed from {{start}} to {{end}} ({{observations}} returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.",
     "performanceRiskSeries": "Series",
     "performanceRiskPortfolio": "Portfolio",
     "performanceRiskVolatility": "Volatility",

@@ -2448,7 +2448,7 @@
     "performanceSelectAssets": "Válassz tárcákat és eszközöket",
     "performanceBenchmarks": "Benchmarkok",
     "performanceRisk": "Kockázat",
-    "performanceRiskHint": "Mérve {{start}} és {{end}} között, ugyanazzal a hatókörrel, mint a fenti hozam.",
+    "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
     "performanceRiskSeries": "Sorozat",
     "performanceRiskPortfolio": "Portfólió",
     "performanceRiskVolatility": "Volatilitás",

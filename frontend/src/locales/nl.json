@@ -2452,7 +2452,7 @@
     "performanceSelectAssets": "Wallets en activa selecteren",
     "performanceBenchmarks": "Vergelijkingsindices",
     "performanceRisk": "Risico",
-    "performanceRiskHint": "Gemeten van {{start}} tot {{end}} met dezelfde reikwijdte als het rendement hierboven.",
+    "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
     "performanceRiskSeries": "Reeks",
     "performanceRiskPortfolio": "Portefeuille",
     "performanceRiskVolatility": "Volatiliteit",

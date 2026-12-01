@@ -1455,17 +1455,23 @@ async def get_portfolio_performance_multi(
         # Never substitute a different successful benchmark for a failed one.
         point.benchmark = point.benchmarks.get(primary_key) if primary_key else None
     portfolio_return = portfolio_returns[-1][1] if portfolio_returns else None
-    # Early performance points can be synthetic flats while the selected
-    # holdings do not all have an observed valuation yet. Measuring their zero
-    # returns as volatility understates the risk of the period that follows,
-    # so both the portfolio and each benchmark use the same observed window.
-    risk_series = [
-        point for point in portfolio_returns if point[0] >= observation_boundary
-    ]
-    portfolio_risk = _risk_read(
-        risk_series,
-        risk_for_cumulative_series(risk_series),
-    )
+    portfolio_risk = None
+    risk_start = None
+    if method == "twr":
+        # Early performance points can be synthetic flats while the selected
+        # holdings do not all have an observed valuation yet. Measuring their
+        # zero returns as volatility understates the risk of the period that
+        # follows, so both the portfolio and each benchmark use the same
+        # observed window. MWR is one IRR path, not a series of periodic
+        # portfolio returns, so classic risk statistics do not apply to it.
+        risk_series = [
+            point for point in portfolio_returns if point[0] >= observation_boundary
+        ]
+        risk_start = risk_series[0][0]
+        portfolio_risk = _risk_read(
+            risk_series,
+            risk_for_cumulative_series(risk_series),
+        )
     benchmark_metrics: list[BenchmarkPerformanceRead] = []
     for provider_name, symbol in benchmarks:
         key = f"{provider_name}:{symbol}"
@@ -1482,11 +1488,11 @@ async def get_portfolio_performance_multi(
             if window_return is not None:
                 excess_return = window_return - benchmark_return
         benchmark_risk = None
-        if series:
+        if method == "twr" and series and risk_start is not None:
             benchmark_risk_series = [
-                point for point in series if point[0] >= risk_series[0][0]
+                point for point in series if point[0] >= risk_start
             ]
-            if benchmark_risk_series and benchmark_risk_series[0][0] == risk_series[0][0]:
+            if benchmark_risk_series and benchmark_risk_series[0][0] == risk_start:
                 benchmark_risk = _risk_read(
                     benchmark_risk_series,
                     risk_for_cumulative_series(benchmark_risk_series),

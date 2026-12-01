@@ -19,7 +19,8 @@ def test_a_cumulative_series_becomes_the_index_levels():
     assert metrics.observations == 3
     assert metrics.max_drawdown == pytest.approx(-0.10)
     assert metrics.annualized_volatility is not None
-    assert metrics.sharpe is not None
+    assert metrics.annualized_return is None
+    assert metrics.sharpe is None
 
 
 def test_a_single_observation_has_no_risk_metrics():
@@ -32,7 +33,8 @@ def test_a_series_that_is_not_a_valid_index_returns_none():
 
 
 def test_risk_free_rate_is_passed_through():
-    series = _series([0.0, 1.0, -0.5, 1.2, 0.4, 2.0])
+    cumulative = [0.0, *[0.2 * (index % 5 - 2) for index in range(1, 61)]]
+    series = _series(cumulative)
 
     without_rf = risk_for_cumulative_series(series)
     with_rf = risk_for_cumulative_series(series, risk_free_rate=0.10)
@@ -43,22 +45,22 @@ def test_risk_free_rate_is_passed_through():
 
 
 def test_a_monthly_series_is_not_annualized_as_if_it_were_daily():
-    # 13 monthly points over a year: 12 observations, so the effective
-    # periods per year is 12, not 252.
-    start = date(2025, 11, 20)
+    # 61 monthly points over five years: the effective periods per year is 12,
+    # not 252.
+    start = date(2021, 11, 20)
     series = [
-        (date(2025, 11, 20), 0.0),
+        (start, 0.0),
         *(
             (start + timedelta(days=30 * month), (1.01**month - 1) * 100)
-            for month in range(1, 13)
+            for month in range(1, 61)
         ),
     ]
 
     metrics = risk_for_cumulative_series(series)
 
     assert metrics is not None
-    assert metrics.observations == 12
-    assert metrics.annualized_return == pytest.approx(1.01**12 - 1, rel=1e-6)
+    assert metrics.observations == 60
+    assert metrics.annualized_return == pytest.approx(1.01**12 - 1, rel=2e-3)
     # A smooth 1%-per-month line has no dispersion, so the ratios stay undefined.
     assert metrics.annualized_volatility == pytest.approx(0.0)
     assert metrics.sharpe is None

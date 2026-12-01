@@ -7,6 +7,7 @@ import pytest
 
 from app.services.risk_metrics import (
     DEFAULT_PERIODS_PER_YEAR,
+    MIN_RATIO_OBSERVATIONS,
     RiskMetricsError,
     compute_risk_metrics,
     drawdown_series,
@@ -34,28 +35,76 @@ def test_known_series_matches_hand_computed_statistics():
         sum((value - daily_mean) ** 2 for value in returns) / (len(returns) - 1)
     )
     expected_volatility = daily_vol * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
-    expected_annualized = (107.811 / 100.0) ** (DEFAULT_PERIODS_PER_YEAR / 5) - 1
-    expected_downside = math.sqrt(
-        sum(min(0.0, value) ** 2 for value in returns) / len(returns)
-    )
-
     metrics = compute_risk_metrics(values)
 
     assert metrics.observations == 5
-    assert metrics.annualized_return == pytest.approx(expected_annualized)
+    assert metrics.annualized_return is None
     assert metrics.annualized_volatility == pytest.approx(expected_volatility)
     # The second dip measures against the 110 peak, not the 108.9 one.
     assert metrics.max_drawdown == pytest.approx(98.01 / 110.0 - 1)
     assert metrics.current_drawdown == pytest.approx(107.811 / 110.0 - 1)
-    assert metrics.sharpe == pytest.approx(daily_mean / daily_vol * math.sqrt(252))
-    assert metrics.sortino == pytest.approx(
-        daily_mean / expected_downside * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
+    assert metrics.sharpe is None
+    assert metrics.sortino is None
+    assert metrics.calmar is None
+
+
+def test_ratios_use_the_full_hand_computed_series_at_the_minimum_sample():
+    values = [100.0]
+    returns = [0.01 if index % 2 == 0 else -0.005 for index in range(MIN_RATIO_OBSERVATIONS)]
+    for value in returns:
+        values.append(values[-1] * (1 + value))
+
+    daily_mean = sum(returns) / len(returns)
+    daily_vol = math.sqrt(
+        sum((value - daily_mean) ** 2 for value in returns) / (len(returns) - 1)
     )
-    assert metrics.calmar == pytest.approx(expected_annualized / (1 - 98.01 / 110.0))
+    annualized = (values[-1] / values[0]) ** (
+        DEFAULT_PERIODS_PER_YEAR / len(returns)
+    ) - 1
+    downside = math.sqrt(sum(min(0.0, value) ** 2 for value in returns) / len(returns))
+    peak = values[0]
+    drawdowns = []
+    for value in values:
+        peak = max(peak, value)
+        drawdowns.append(value / peak - 1)
+    max_drawdown = min(drawdowns)
+
+    metrics = compute_risk_metrics(values)
+
+    assert metrics.observations == MIN_RATIO_OBSERVATIONS
+    assert metrics.annualized_return == pytest.approx(annualized)
+    assert metrics.sharpe == pytest.approx(
+        daily_mean / daily_vol * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
+    )
+    assert metrics.sortino == pytest.approx(
+        daily_mean / downside * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
+    )
+    if max_drawdown < 0:
+        assert metrics.calmar == pytest.approx(annualized / abs(max_drawdown))
+    else:
+        assert metrics.calmar is None
+
+
+def test_ratios_stay_undefined_one_observation_below_the_minimum():
+    values = [100.0]
+    for index in range(MIN_RATIO_OBSERVATIONS - 1):
+        values.append(values[-1] * (1.001 if index % 3 else 0.999))
+
+    metrics = compute_risk_metrics(values)
+
+    assert metrics.observations == MIN_RATIO_OBSERVATIONS - 1
+    assert metrics.annualized_volatility is not None
+    assert metrics.max_drawdown is not None
+    assert metrics.annualized_return is None
+    assert metrics.sharpe is None
+    assert metrics.sortino is None
+    assert metrics.calmar is None
 
 
 def test_risk_free_rate_shifts_sharpe_but_not_volatility():
-    values = [100.0, 101.0, 100.5, 102.0, 101.5, 103.0]
+    values = [100.0]
+    for index in range(MIN_RATIO_OBSERVATIONS):
+        values.append(values[-1] * (1.002 if index % 3 else 0.999))
     without_rf = compute_risk_metrics(values)
     with_rf = compute_risk_metrics(values, risk_free_rate=0.10)
 
@@ -65,7 +114,9 @@ def test_risk_free_rate_shifts_sharpe_but_not_volatility():
 
 
 def test_sortino_uses_the_minimum_acceptable_return():
-    values = [100.0, 101.0, 100.5, 101.5, 101.0, 102.0]
+    values = [100.0]
+    for index in range(MIN_RATIO_OBSERVATIONS):
+        values.append(values[-1] * (1.003 if index % 4 else 0.998))
     stricter = compute_risk_metrics(values, minimum_acceptable_return=0.02)
     looser = compute_risk_metrics(values, minimum_acceptable_return=0.0)
 

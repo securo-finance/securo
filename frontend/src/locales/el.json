@@ -2450,7 +2450,7 @@
     "performanceSelectAssets": "Επιλέξτε πορτοφόλια και περιουσιακά στοιχεία",
     "performanceBenchmarks": "Δείκτες αναφοράς",
     "performanceRisk": "Κίνδυνος",
-    "performanceRiskHint": "Μετράται από {{start}} έως {{end}} με το ίδιο εύρος με την απόδοση παραπάνω.",
+    "performanceRiskHint": "Παρατηρήσεις από {{start}} έως {{end}} ({{observations}} αποδόσεις). Η περίοδος περιορίζεται από τις διαθέσιμες αποτιμήσεις· τα Sharpe, Sortino και Calmar απαιτούν τουλάχιστον 60 αποδόσεις.",
     "performanceRiskSeries": "Σειρά",
     "performanceRiskPortfolio": "Χαρτοφυλάκιο",
     "performanceRiskVolatility": "Μεταβλητότητα",

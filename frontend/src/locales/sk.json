@@ -2584,7 +2584,7 @@
     "performanceSelectAssets": "Vyberte peňaženky a aktíva",
     "performanceBenchmarks": "Referenčné indexy",
     "performanceRisk": "Riziko",
-    "performanceRiskHint": "Merané od {{start}} do {{end}} v rovnakom rozsahu ako výnos vyššie.",
+    "performanceRiskHint": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Obdobie obmedzujú dostupné ocenenia; Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
     "performanceRiskSeries": "Séria",
     "performanceRiskPortfolio": "Portfólio",
     "performanceRiskVolatility": "Volatilita",
