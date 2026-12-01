@@ -107,13 +107,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient])
 
+  // A stored token asks for the list at once, alongside the session check,
+  // instead of a round trip after it. A token the server rejects fails both
+  // and signs out; a session that turns out unreachable drops the list.
+  const signedOut = !authLoading && (!user || !token)
+  // The token whose list was asked for, so a later user update (a theme, a
+  // preference) does not ask again.
+  const requestedFor = useRef<string | null>(null)
   useEffect(() => {
-    // Stay in the loading state until auth has settled. Reporting "done,
-    // no workspaces" while the token is still being restored is a lie
-    // that lasts one render — long enough for anything gated on
-    // `hasModule` to decide the module is off and redirect away.
-    if (authLoading) return
-    if (!user || !token) {
+    // While auth is still restoring a token the list is loading, never
+    // "done, no workspaces": that lie lasts one render, long enough for
+    // anything gated on `hasModule` to decide the module is off and
+    // redirect away.
+    if (signedOut) {
+      requestedFor.current = null
       loadGeneration.current += 1
       // No list asked for before sign-out may land after it.
       appliedGeneration.current = loadGeneration.current
@@ -126,9 +133,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setFetchedFor(null)
       return
     }
+    if (!token || requestedFor.current === token) return
+    requestedFor.current = token
     // The load records `fetchedFor` itself when it is the latest one.
     void loadWorkspaces()
-  }, [authLoading, user, token, loadWorkspaces])
+  }, [signedOut, token, loadWorkspaces])
 
   // A failed list must heal by itself once the connection is back: the URL the
   // person opened is still there and the page can load without a new sign-in.
@@ -224,6 +233,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     <WorkspaceContext.Provider
       value={{
         current,
+        requestWorkspaceId: current?.id ?? (isLoading ? currentId : null),
         workspaces: list,
         isLoading,
         loadFailed,

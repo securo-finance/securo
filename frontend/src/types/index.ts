@@ -1659,6 +1659,8 @@ export interface BalanceHistory {
   opening_balance: number
   baseline: DailyBaseline[]
   comparison: DailyBalance[] | null
+  /** The months ("YYYY-MM") compared to: the ones asked for, or the server's default. */
+  comparison_months?: string[]
   comparison_month: string | null
   comparison_opening_balance: number | null
 }

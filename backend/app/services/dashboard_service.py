@@ -2405,11 +2405,17 @@ async def get_balance_history_months(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     account_ids: Optional[list[uuid.UUID]] = None,
+    accounting_mode: Optional[str] = None,
 ) -> list[str]:
+    """The months ("YYYY-MM") with posted data the chart can compare to.
+
+    `accounting_mode` spares the read when the caller already has it.
+    """
     if account_ids is not None and not account_ids:
         return []
 
-    accounting_mode = await get_credit_card_accounting_mode(session)
+    if accounting_mode is None:
+        accounting_mode = await get_credit_card_accounting_mode(session)
     date_col = _balance_history_date_expr(accounting_mode)
     tx_year = extract("year", date_col)
     tx_month = extract("month", date_col)
@@ -2437,6 +2443,30 @@ async def get_balance_history_months(
     return [f"{int(year):04d}-{int(month):02d}" for year, month in result.all()]
 
 
+async def _default_comparison_months(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    viewed_month: date,
+    account_ids: Optional[list[uuid.UUID]],
+    accounting_mode: str,
+) -> Optional[list[date]]:
+    """The months with data among the 12 before the viewed one.
+
+    The same months the dashboard picks from `get_balance_history_months`
+    when the person chose none, so it can ask for the chart without asking
+    for the months first. None (the last 12) when none of them has data.
+    """
+    first = _months_before(viewed_month, BASELINE_MONTHS)[0]
+    months = [
+        date(int(value[:4]), int(value[5:7]), 1)
+        for value in await get_balance_history_months(
+            session, workspace_id, account_ids, accounting_mode
+        )
+    ]
+    selected = [month for month in months if first <= month < viewed_month]
+    return selected or None
+
+
 async def get_balance_history(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2458,6 +2488,13 @@ async def get_balance_history(
         month = app_today().replace(day=1)
 
     month_start, month_end = _month_range(month)
+    accounting_mode = await get_credit_card_accounting_mode(session)
+    date_col = _balance_history_date_expr(accounting_mode)
+
+    if comparison_months is None:
+        comparison_months = await _default_comparison_months(
+            session, workspace_id, month_start, account_ids, accounting_mode
+        )
     selected_comparison_months = _normalize_comparison_months(
         comparison_months, month_start
     )
@@ -2466,9 +2503,6 @@ async def get_balance_history(
     is_current = month_start.year == today.year and month_start.month == today.month
     days_in_month = (month_end - month_start).days
     cutoff_day = today.day if is_current else days_in_month
-
-    accounting_mode = await get_credit_card_accounting_mode(session)
-    date_col = _balance_history_date_expr(accounting_mode)
 
     # Look up the user's primary currency once so the helpers can avoid
     # re-querying.
@@ -2717,6 +2751,7 @@ async def get_balance_history(
         opening_balance=round(current_start, 2),
         baseline=baseline,
         comparison=comparison,
+        comparison_months=[value.strftime("%Y-%m") for value in selected_comparison_months],
         comparison_month=(
             comparison_month.strftime("%Y-%m") if comparison_month else None
         ),

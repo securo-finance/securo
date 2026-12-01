@@ -850,12 +850,31 @@ describe('Dashboard balance comparisons', () => {
       expect(screen.getByRole('button', { name: (name) => name.startsWith(t('dashboard.compareMonths')) }))
         .toHaveTextContent(`${t('dashboard.compareMonths')} (2)`)
     })
+    // The server picks the same default, so the chart is asked for once, without months.
+    expect(api.dashboard.balanceHistory).toHaveBeenCalledTimes(1)
+    expect(api.dashboard.balanceHistory).toHaveBeenCalledWith('2026-04-01', undefined, undefined, true)
+  })
+
+  it('asks for the chart without waiting for the list of months', async () => {
+    api.dashboard.balanceHistoryMonths.mockReturnValue(new Promise(() => {}))
+    api.dashboard.balanceHistory.mockResolvedValue({
+      current: [],
+      opening_balance: 0,
+      baseline: [],
+      comparison: null,
+      comparison_months: ['2026-01', '2026-03'],
+      comparison_month: null,
+      comparison_opening_balance: null,
+    })
+
+    renderDashboard('/?month=2026-04')
+
     await waitFor(() => {
-      expect(api.dashboard.balanceHistory).toHaveBeenCalledWith(
-        '2026-04-01',
-        undefined,
-        ['2025-06-01', '2026-03-01'], true,
-      )
+      expect(api.dashboard.balanceHistory).toHaveBeenCalledWith('2026-04-01', undefined, undefined, true)
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: (name) => name.startsWith(t('dashboard.compareMonths')) }))
+        .toHaveTextContent(`${t('dashboard.compareMonths')} (2)`)
     })
   })
 
