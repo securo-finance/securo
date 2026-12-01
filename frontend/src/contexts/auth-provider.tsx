@@ -43,9 +43,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const check = ++checkGeneration.current
     const superseded = () => cancelled || check !== checkGeneration.current
     // Ask again when the connection is back or the tab becomes visible. Listening
-    // from the start covers an event that fires while the request is in flight.
+    // from the start covers an event that fires while the request is in flight:
+    // that one is held until the request settles and asked again only if it
+    // failed. Restarting it at once sent a second request and left the shell
+    // waiting a whole round trip for an answer the first one already had.
+    let inFlight = true
+    let retryWhenSettled = false
     const retry = () => {
       if (document.visibilityState === 'hidden') return
+      if (inFlight) {
+        retryWhenSettled = true
+        return
+      }
       setRetryCount((n) => n + 1)
     }
     window.addEventListener('online', retry)
@@ -55,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', retry)
     }
     auth.me()
+      .finally(() => { inFlight = false })
       .then((me) => {
         if (superseded()) return
         stopRetrying()
@@ -78,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSessionUnreachable(true)
         setFailedChecks((n) => n + 1)
         setUser(null)
+        if (retryWhenSettled) setRetryCount((n) => n + 1)
       })
       .finally(() => { if (!cancelled) setIsLoading(false) })
     return () => {
