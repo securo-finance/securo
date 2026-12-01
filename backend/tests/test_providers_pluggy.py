@@ -108,6 +108,20 @@ def test_pluggy_ignores_a_description_of_the_other_direction():
     assert choice.legacy_aliases == ()
 
 
+@pytest.mark.parametrize(
+    "payment_data",
+    [None, "garbage", {}, {"payer": None}, {"payer": "garbage"}],
+)
+def test_pluggy_reads_the_description_without_a_counterparty(payment_data):
+    txn = {"description": "Transferência recebida|Alice", "paymentData": payment_data}
+
+    choice = PluggyProvider._choose_payee(txn, "credit")
+
+    assert choice.name == "Alice"
+    assert (choice.tax_id_kind, choice.tax_id_value) == (None, None)
+    assert choice.legacy_aliases == ()
+
+
 def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description():
     txn = _transfer(
         "payer",

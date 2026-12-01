@@ -299,6 +299,25 @@ async def test_removed_payee_is_not_recreated_by_a_document(
 
 
 @pytest.mark.asyncio
+async def test_removed_payee_is_not_recreated_by_a_name_correction(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    row = await _stored_row(
+        session, test_user, test_account, _payload(name="Alice"),
+        payee_name="Alice", payee_id=None,
+    )
+
+    await _resync(session, row, _payload(name="Alice Silva"))
+
+    assert row.payee == "Alice Silva"
+    assert row.payee_id is None
+    created = await session.scalar(
+        select(Payee).where(Payee.workspace_id == test_account.workspace_id)
+    )
+    assert created is None
+
+
+@pytest.mark.asyncio
 async def test_masked_document_is_ignored(
     session: AsyncSession, test_user: User, test_account: Account
 ):

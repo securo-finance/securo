@@ -1522,11 +1522,15 @@ class PluggyProvider(BankProvider):
         taken before the bare document number.
         """
         payment_data = txn.get("paymentData")
-        if not isinstance(payment_data, dict):
-            return _PayeeChoice(None)
-        counterparty = payment_data.get("receiver" if txn_type == "debit" else "payer")
+        counterparty = (
+            payment_data.get("receiver" if txn_type == "debit" else "payer")
+            if isinstance(payment_data, dict)
+            else None
+        )
         if not isinstance(counterparty, dict):
-            return _PayeeChoice(None)
+            # No counterparty at all: the description may still name it,
+            # but there is no document to go with that name.
+            counterparty = {}
 
         raw_name = counterparty.get("name")
         document = counterparty.get("documentNumber")

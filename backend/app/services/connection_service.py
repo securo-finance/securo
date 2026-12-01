@@ -3163,7 +3163,7 @@ async def _refresh_payee(
     payee it resolves to (`get_or_create_payee`). The row moves to that payee
     only when the record shows the sync gave the current one: a payee the
     user picked under the same name looks the same otherwise, and stays. A
-    row whose payee was removed stays without one.
+    row whose payee was removed stays without one, whatever name comes next.
 
     Returns the payee this linked, if any, so the settled row's rules may
     still replace it (`apply_rules_to_settled_transaction`).
@@ -3181,8 +3181,13 @@ async def _refresh_payee(
     gave_payee = _sync_gave_payee(transaction)
     if gave_payee is False:
         return None
+    if (previous or "").strip() and transaction.payee_id is None:
+        # The last payload named someone and the row links nobody: the
+        # payee was removed (deleting one unlinks its rows), so a
+        # correction does not bring one back.
+        return None
     name = (incoming or "").strip()
-    if unchanged and (transaction.payee_id is None or not name):
+    if unchanged and not name:
         return None
     resolved_id = (
         (
