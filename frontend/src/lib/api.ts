@@ -6,6 +6,7 @@ import { markDataChanged } from '@/lib/data-changed'
 import type { NumberFormat, DateFormat } from '@/lib/format'
 import type {
   AppNotificationKind,
+  CardRecurringResponse,
   AppNotificationList,
   NotificationPreference,
   User,
@@ -1595,6 +1596,11 @@ export const recurring = {
   },
   generate: async (): Promise<{ generated: number }> => {
     const { data } = await api.post('/recurring-transactions/generate')
+    return data
+  },
+  /** Subscriptions and habits found on card charges over the last 12 months. */
+  cardDetected: async (): Promise<CardRecurringResponse> => {
+    const { data } = await api.get('/forecast/card-recurring')
     return data
   },
   // Read-only price-change projections. Explicit methods keep the

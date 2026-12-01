@@ -4678,5 +4678,25 @@
     "gone": "Questo invito non è più valido. Chiedine uno nuovo a chi lo ha inviato.",
     "missing": "Questo link è incompleto. Riapri il link dell'invito.",
     "accountExists": "Esiste già un account con questo indirizzo. Accedi per accettare l'invito."
+  },
+  "cardRecurring": {
+    "title": "Ricorrenti sulle tue carte",
+    "description": "Trovati negli addebiti con carta degli ultimi 12 mesi. Rate e bonifici sono esclusi.",
+    "subscriptions": "Abbonamenti",
+    "habits": "Abitudini",
+    "activeTotal": "Attivi: {{amount}}/mese",
+    "habitsTotal": "{{amount}} in 12 mesi",
+    "perMonth": "{{amount}}/mese",
+    "perYear": "{{amount}} in 12 mesi",
+    "active": "Attivo",
+    "stopped": "Interrotto",
+    "charges": "Addebiti: {{count}}",
+    "hide": "Non è un abbonamento: nascondi",
+    "unhide": "Mostra di nuovo",
+    "showHidden": "Mostra nascosti ({{count}})",
+    "hideHidden": "Nascondi nascosti",
+    "none": "Nessun risultato.",
+    "unconverted": "Gli addebiti in {{currencies}} sono esclusi: manca il tasso di cambio.",
+    "installmentsLeftOut": "Righe di rate escluse: {{count}}"
   }
 }

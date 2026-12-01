@@ -1,0 +1,108 @@
+import uuid
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.models.account import Account
+from app.models.transaction import Transaction
+from app.models.workspace import Workspace
+from app.schemas.forecast import CardRecurringKindEnum
+from app.services.card_recurring_service import amount_bands, brand_key, detect_card_recurring
+
+
+def test_brand_key_drops_acquirer_prefixes_domains_and_installments():
+    assert brand_key("NETFLIX.COM") == brand_key("NETFLIX ENTRETENIMENTO") == "netflix"
+    assert brand_key("EBN*SPOTIFY") == brand_key("EBN         *SPOTIFY") == "spotify"
+    assert brand_key("DL     *UBER*RIDES") == brand_key("DL*UberRides") == "uber"
+    assert brand_key("MP*MELIMAIS") == "melimais"
+    assert brand_key("PG *TRADEMAP      08/12") == "trademap"
+    assert brand_key("Apple.Com/Bill") == brand_key("Apple.Com/Bill.") == "apple"
+
+
+def test_amount_bands_split_two_plans_and_keep_a_price_increase():
+    amounts = [Decimal(a) for a in ("19.90", "59.90", "19.90", "64.90", "19.90", "59.90")]
+    bands = amount_bands(amounts)
+    assert sorted(sorted(b) for b in bands) == [
+        [Decimal("19.90")] * 3,
+        [Decimal("59.90"), Decimal("59.90"), Decimal("64.90")],
+    ]
+
+
+async def _card_workspace(session):
+    user_id = uuid.uuid4()
+    ws = Workspace(id=uuid.uuid4(), name="Card WS", default_currency="BRL")
+    card = Account(id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, name="Card",
+                   type="credit_card", balance=Decimal("0"), currency="BRL")
+    checking = Account(id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, name="Checking",
+                       type="checking", balance=Decimal("0"), currency="BRL")
+    session.add_all([ws, card, checking])
+    await session.flush()
+    return user_id, ws, card, checking
+
+
+def _tx(user_id, ws, account, description, amount, tx_date, **kwargs):
+    return Transaction(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, account_id=account.id,
+        description=description, amount=Decimal(amount), amount_primary=Decimal(amount),
+        currency="BRL", date=tx_date, effective_date=tx_date, type=kwargs.pop("type", "debit"),
+        source="sync", status="posted", **kwargs,
+    )
+
+
+def ride(month, day):
+    return f"{12 + month * 1.3 + day * 0.7:.2f}"
+
+
+@pytest.mark.asyncio
+async def test_detects_subscriptions_habits_and_leaves_out_installments_and_pix(session):
+    user_id, ws, card, checking = await _card_workspace(session)
+    for m in range(1, 7):
+        d = date(2026, m, 17)
+        # One service under two names, and two plans under one name.
+        session.add(_tx(user_id, ws, card, "NETFLIX.COM" if m % 3 else "NETFLIX ENTRETENIMENTO", "44.90", d))
+        session.add(_tx(user_id, ws, card, "Apple.Com/Bill", "19.90", date(2026, m, 5)))
+        session.add(_tx(user_id, ws, card, "Apple.Com/Bill", "59.90", date(2026, m, 27)))
+        # A habit: several rides a month, every one a different amount.
+        for day in (3, 9, 15, 22):
+            session.add(_tx(user_id, ws, card, "DL*UberRides", ride(m, day), date(2026, m, day)))
+        # Pix to the same person every month is not a card charge.
+        session.add(_tx(user_id, ws, checking, "PIX ENVIADO Fulano", "100.00", d))
+    # An installment plan is left out, however regular.
+    for n in range(1, 7):
+        session.add(_tx(user_id, ws, card, f"LOJA X {n:02d}/06", "50.00", date(2026, n, 9),
+                        installment_number=n, total_installments=6))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    subs = {(i.brand, i.last_amount) for i in result.items if i.kind == CardRecurringKindEnum.SUBSCRIPTION}
+    assert subs == {("netflix", Decimal("44.90")), ("apple", Decimal("19.90")), ("apple", Decimal("59.90"))}
+    netflix = next(i for i in result.items if i.brand == "netflix")
+    assert netflix.occurrence_count == 6
+    assert sorted(netflix.merchant_names) == ["NETFLIX ENTRETENIMENTO", "NETFLIX.COM"]
+    assert netflix.is_active
+
+    habits = [i for i in result.items if i.kind == CardRecurringKindEnum.HABIT]
+    assert [h.brand for h in habits] == ["uber"]
+    assert habits[0].occurrence_count == 24
+    assert habits[0].annual_cost == sum(Decimal(ride(m, day)) for m in range(1, 7) for day in (3, 9, 15, 22))
+
+    assert result.installment_rows_left_out == 6
+    assert not any(i.brand in ("pix", "loja") for i in result.items)
+    assert result.active_subscriptions_monthly == Decimal("124.70")
+
+
+@pytest.mark.asyncio
+async def test_a_subscription_that_stopped_is_not_active(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 5):
+        session.add(_tx(user_id, ws, card, "Gym Club", "99.00", date(2026, m, 10)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 9, 1))
+
+    [item] = result.items
+    assert item.kind == CardRecurringKindEnum.SUBSCRIPTION
+    assert not item.is_active
+    assert result.active_subscriptions_monthly == Decimal("0")

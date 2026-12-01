@@ -4663,5 +4663,25 @@
     "gone": "This invitation is no longer valid. Ask the person who sent it for a new one.",
     "missing": "This link is incomplete. Open the link from the invitation again.",
     "accountExists": "An account already uses this address. Sign in to accept the invitation."
+  },
+  "cardRecurring": {
+    "title": "Recurring on your cards",
+    "description": "Found in card charges over the last 12 months. Installments and Pix are left out.",
+    "subscriptions": "Subscriptions",
+    "habits": "Habits",
+    "activeTotal": "Active: {{amount}}/month",
+    "habitsTotal": "{{amount}} in 12 months",
+    "perMonth": "{{amount}}/month",
+    "perYear": "{{amount}} in 12 months",
+    "active": "Active",
+    "stopped": "Stopped",
+    "charges": "Charges: {{count}}",
+    "hide": "Not a subscription: hide",
+    "unhide": "Show again",
+    "showHidden": "Show hidden ({{count}})",
+    "hideHidden": "Hide hidden",
+    "none": "Nothing found.",
+    "unconverted": "Charges in {{currencies}} are left out: there is no exchange rate for them.",
+    "installmentsLeftOut": "Installment rows left out: {{count}}"
   }
 }

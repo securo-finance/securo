@@ -4678,5 +4678,25 @@
     "gone": "Cette invitation n'est plus valable. Demandez-en une nouvelle à la personne qui l'a envoyée.",
     "missing": "Ce lien est incomplet. Rouvrez le lien de l'invitation.",
     "accountExists": "Un compte utilise déjà cette adresse. Connectez-vous pour accepter l'invitation."
+  },
+  "cardRecurring": {
+    "title": "Récurrents sur vos cartes",
+    "description": "Trouvés dans les paiements par carte des 12 derniers mois. Les paiements échelonnés et les virements sont exclus.",
+    "subscriptions": "Abonnements",
+    "habits": "Habitudes",
+    "activeTotal": "Actifs : {{amount}}/mois",
+    "habitsTotal": "{{amount}} sur 12 mois",
+    "perMonth": "{{amount}}/mois",
+    "perYear": "{{amount}} sur 12 mois",
+    "active": "Actif",
+    "stopped": "Arrêté",
+    "charges": "Paiements : {{count}}",
+    "hide": "Pas un abonnement : masquer",
+    "unhide": "Afficher à nouveau",
+    "showHidden": "Afficher les masqués ({{count}})",
+    "hideHidden": "Cacher les masqués",
+    "none": "Rien trouvé.",
+    "unconverted": "Les paiements en {{currencies}} sont exclus : aucun taux de change disponible.",
+    "installmentsLeftOut": "Lignes d'échéances exclues : {{count}}"
   }
 }

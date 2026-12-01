@@ -4663,5 +4663,25 @@
     "gone": "此邀请已失效。请向发送者索取新的邀请。",
     "missing": "此链接不完整。请重新打开邀请中的链接。",
     "accountExists": "该地址已有账户。请登录后接受邀请。"
+  },
+  "cardRecurring": {
+    "title": "银行卡上的周期性消费",
+    "description": "来自过去 12 个月的刷卡记录。分期和转账不计入。",
+    "subscriptions": "订阅",
+    "habits": "习惯",
+    "activeTotal": "进行中：{{amount}}/月",
+    "habitsTotal": "12 个月共 {{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12 个月共 {{amount}}",
+    "active": "进行中",
+    "stopped": "已停止",
+    "charges": "扣款：{{count}} 次",
+    "hide": "不是订阅：隐藏",
+    "unhide": "重新显示",
+    "showHidden": "显示已隐藏（{{count}}）",
+    "hideHidden": "收起已隐藏",
+    "none": "未找到。",
+    "unconverted": "{{currencies}} 的扣款未计入：没有汇率。",
+    "installmentsLeftOut": "未计入的分期记录：{{count}}"
   }
 }

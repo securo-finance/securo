@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, within } from '@testing-library/react'
+
+import { CardRecurringSection } from '@/components/card-recurring-section'
+import { renderWithProviders, t } from '@/test/utils'
+import type { CardRecurringItem, CardRecurringResponse } from '@/types'
+
+const api = vi.hoisted(() => ({ recurring: { cardDetected: vi.fn() } }))
+vi.mock('@/lib/api', () => api)
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
+}))
+vi.mock('@/contexts/workspace-context', () => ({
+  useWorkspace: () => ({ current: { id: 'ws-1' } }),
+}))
+
+const item = (over: Partial<CardRecurringItem>): CardRecurringItem => ({
+  key: 'netflix:44.90', brand: 'netflix', kind: 'subscription',
+  merchant_names: ['NETFLIX.COM'], account_id: 'card', occurrence_count: 12,
+  months_with_charges: 12, first_seen_date: '2025-12-17', last_seen_date: '2026-11-17',
+  last_amount: '44.90', monthly_cost: '44.90', annual_cost: '538.80', currency: 'BRL',
+  is_active: true, ...over,
+})
+
+const response = (items: CardRecurringItem[]): CardRecurringResponse => ({
+  workspace_id: 'ws-1', currency: 'BRL', items,
+  active_subscriptions_monthly: '0', active_subscriptions_annual: '0', habits_annual: '0',
+  installment_rows_left_out: 7, unconverted_currencies: ['USD'],
+})
+
+describe('CardRecurringSection', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    api.recurring.cardDetected.mockResolvedValue(response([
+      item({}),
+      item({ key: 'shop:88.99', brand: 'shop', merchant_names: ['PET SHOP'], monthly_cost: '88.99', last_amount: '88.99' }),
+      item({ key: 'uber:habit', brand: 'uber', kind: 'habit', merchant_names: ['DL*UberRides'], annual_cost: '4435.20' }),
+    ]))
+  })
+
+  it('lists subscriptions and habits with what was left out', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    expect(await screen.findByText('NETFLIX.COM')).toBeInTheDocument()
+    expect(screen.getByText('DL*UberRides')).toBeInTheDocument()
+    expect(screen.getByText(t('cardRecurring.unconverted', { currencies: 'USD' }))).toBeInTheDocument()
+    expect(screen.getByText(t('cardRecurring.installmentsLeftOut', { count: 7 }))).toBeInTheDocument()
+  })
+
+  it('hides a false subscription, keeps it hidden, and shows it again on request', async () => {
+    const { user, unmount } = renderWithProviders(<CardRecurringSection />)
+
+    const shop = (await screen.findByText('PET SHOP')).closest('li')!
+    await user.click(within(shop).getByRole('button', { name: t('cardRecurring.hide') }))
+    expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
+    unmount()
+
+    // Remembered in this browser for the workspace.
+    const again = renderWithProviders(<CardRecurringSection />)
+    await screen.findByText('NETFLIX.COM')
+    expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
+
+    await again.user.click(screen.getByRole('button', { name: t('cardRecurring.showHidden', { count: 1 }) }))
+    const back = (await screen.findByText('PET SHOP')).closest('li')!
+    await again.user.click(within(back).getByRole('button', { name: t('cardRecurring.unhide') }))
+    // Nothing hidden any more: the row stays and the toggle goes away.
+    expect(screen.getByText('PET SHOP')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('cardRecurring.hideHidden') })).not.toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('securo.cardRecurring.hidden.ws-1')!)).toEqual([])
+  })
+})

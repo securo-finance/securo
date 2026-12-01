@@ -1,0 +1,216 @@
+"""Recurring charges on credit cards: subscriptions and habits.
+
+A card statement names a company on every line, but the same company is
+printed many ways ("NETFLIX.COM", "NETFLIX ENTRETENIMENTO", "EBN*SPOTIFY")
+and one name can carry two plans ("Apple.Com/Bill" at 19.90 and at 59.90).
+So card charges are grouped by brand (the first significant word once the
+card network's noise is gone), then split by amount band:
+
+- a band billed about once a month at a stable amount is a subscription;
+- what is left of a brand, seen in at least ``HABIT_MIN_MONTHS`` of the
+  window, is a habit (rides, fuel, coffee), summed per brand.
+
+Installments end on their own and are left out. Checking accounts are not
+read: there most debits are one-off Pix and bills already repeat one exact
+name, which ``recurring_detector_service`` handles.
+"""
+
+import re
+import statistics
+import uuid
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Callable, Optional, TypeVar
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.app_clock import app_today
+from app.core.config import get_settings
+from app.models.account import Account
+from app.models.transaction import Transaction
+from app.models.workspace import Workspace
+from app.schemas.forecast import CardRecurringItem, CardRecurringKindEnum, CardRecurringResponse
+from app.services.recurring_detector_service import amount_in_currency, pnl_transaction_amounts
+
+LOOKBACK_DAYS = 365
+BAND_TOLERANCE = Decimal("0.20")  # a price increase up to 20% stays in its band
+SUBSCRIPTION_MIN_CHARGES = 3
+SUBSCRIPTION_GAP_DAYS = (25, 35)  # median days between charges
+SUBSCRIPTION_MAX_PER_MONTH = 1.2
+SUBSCRIPTION_MAX_AMOUNT_CV = 0.15  # coefficient of variation of the amounts
+HABIT_ONLY_ABOVE_PER_MONTH = 3.0  # a brand charged this often is a habit, whatever the bands
+HABIT_MIN_MONTHS = 6
+ACTIVE_WITHIN_DAYS = 45
+
+# Card networks and payment facilitators print their own code before the
+# merchant: "EBN*SPOTIFY", "DL *UBER", "MP*MELIMAIS", "PG *TRADEMAP".
+_ACQUIRER_PREFIX = re.compile(
+    r"^\s*(ebn|dl|mp|pg|pag|ifd|pp|paypal|ec|sumup|stone|cielo|pagseguro|mercpago|iz|ton|hna|gpay)\s*\*+\s*",
+    re.IGNORECASE,
+)
+_INSTALLMENT_MARK = re.compile(r"\b\d{1,2}/\d{1,2}\b")
+_NOISE = re.compile(
+    r"(\b\d{1,2}/\d{1,2}\b|\b\d{4,}\b|\.com(\.br)?\b|/bill\b|\bltda\b|\bs\.?a\.?(?=\s|$)|\bbr\b|\bbrasil\b)",
+    re.IGNORECASE,
+)
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_STOP_WORDS = {"de", "da", "do", "dos", "das", "e", "the", "loja", "com", "comercio", "casa"}
+
+T = TypeVar("T")
+
+
+def brand_key(description: str) -> str:
+    """The first significant word of a card line, lowercased."""
+    text = _ACQUIRER_PREFIX.sub("", description.strip())
+    text = _CAMEL.sub(" ", text)  # "UberRides" -> "Uber Rides"
+    text = _NOISE.sub(" ", text).lower()
+    words = [w for w in re.split(r"[\W_]+", text) if w]
+    significant = [w for w in words if len(w) >= 3 and w not in _STOP_WORDS]
+    if significant:
+        return significant[0]
+    return words[0] if words else description.strip().lower()
+
+
+def amount_bands(items: list[T], amount: Callable[[T], Decimal] = lambda x: x) -> list[list[T]]:
+    """Group items whose amounts are within BAND_TOLERANCE of their band's median."""
+    bands: list[list[T]] = []
+    for item in sorted(items, key=amount):
+        value = amount(item)
+        for band in bands:
+            median = statistics.median([amount(x) for x in band])
+            if abs(value - median) <= median * BAND_TOLERANCE:
+                band.append(item)
+                break
+        else:
+            bands.append([item])
+    return bands
+
+
+def _months(rows: list[tuple[Transaction, Decimal]]) -> int:
+    return len({(tx.date.year, tx.date.month) for tx, _ in rows})
+
+
+def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
+    if len(rows) < SUBSCRIPTION_MIN_CHARGES:
+        return False
+    rows = sorted(rows, key=lambda r: r[0].date)
+    gaps = [(rows[i][0].date - rows[i - 1][0].date).days for i in range(1, len(rows))]
+    low, high = SUBSCRIPTION_GAP_DAYS
+    if not low <= statistics.median(gaps) <= high:
+        return False
+    if len(rows) / _months(rows) > SUBSCRIPTION_MAX_PER_MONTH:
+        return False
+    amounts = [float(a) for _, a in rows]
+    mean = statistics.mean(amounts)
+    return mean > 0 and statistics.pstdev(amounts) / mean < SUBSCRIPTION_MAX_AMOUNT_CV
+
+
+def _item(
+    brand: str,
+    kind: CardRecurringKindEnum,
+    rows: list[tuple[Transaction, Decimal]],
+    currency: str,
+    today: date,
+    window_days: int,
+) -> CardRecurringItem:
+    rows = sorted(rows, key=lambda r: r[0].date)
+    last_tx, last_amount = rows[-1]
+    if kind == CardRecurringKindEnum.SUBSCRIPTION:
+        monthly = last_amount  # the current price, not an average over old ones
+        annual = monthly * 12
+        key = f"{brand}:{statistics.median([a for _, a in rows]):.2f}"
+    else:
+        annual = sum((a for _, a in rows), Decimal("0")) * 365 / window_days
+        monthly = annual / 12
+        key = f"{brand}:habit"
+    return CardRecurringItem(
+        key=key,
+        brand=brand,
+        kind=kind,
+        merchant_names=sorted({tx.description for tx, _ in rows if tx.description}),
+        account_id=last_tx.account_id,
+        occurrence_count=len(rows),
+        months_with_charges=_months(rows),
+        first_seen_date=rows[0][0].date,
+        last_seen_date=last_tx.date,
+        last_amount=last_amount.quantize(Decimal("0.01")),
+        monthly_cost=monthly.quantize(Decimal("0.01")),
+        annual_cost=annual.quantize(Decimal("0.01")),
+        currency=currency,
+        is_active=(today - last_tx.date).days <= ACTIVE_WITHIN_DAYS,
+    )
+
+
+async def detect_card_recurring(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    reference_date: Optional[date] = None,
+) -> CardRecurringResponse:
+    today = reference_date or app_today()
+    start = today - timedelta(days=LOOKBACK_DAYS)
+    workspace = await session.get(Workspace, workspace_id)
+    currency = workspace.default_currency if workspace else get_settings().default_currency
+
+    # Same exclusions the reports use (transfers, ignored rows, settlement
+    # debits), on card accounts only.
+    reportable = pnl_transaction_amounts(workspace_id)
+    result = await session.execute(
+        select(Transaction, reportable.c.amount)
+        .join(reportable, reportable.c.transaction_id == Transaction.id)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            Account.type == "credit_card",
+            Transaction.type == "debit",
+            Transaction.status == "posted",
+            Transaction.source != "opening_balance",
+            Transaction.date >= start,
+            Transaction.date <= today,
+        )
+    )
+
+    installments_left_out = 0
+    unconverted: set[str] = set()
+    by_brand: dict[str, list[tuple[Transaction, Decimal]]] = defaultdict(list)
+    for tx, reportable_amount in result.all():
+        description = tx.payee or tx.description or ""
+        if tx.total_installments or _INSTALLMENT_MARK.search(description):
+            installments_left_out += 1
+            continue
+        if not description.strip():
+            continue
+        amount = await amount_in_currency(session, tx, currency, Decimal(str(reportable_amount)))
+        if amount is None:
+            unconverted.add(tx.currency)
+            continue
+        by_brand[brand_key(description)].append((tx, amount))
+
+    items: list[CardRecurringItem] = []
+    for brand, rows in by_brand.items():
+        habit_rows = rows
+        if len(rows) / _months(rows) <= HABIT_ONLY_ABOVE_PER_MONTH:
+            habit_rows = []
+            for band in amount_bands(rows, amount=lambda r: r[1]):
+                if _is_subscription(band):
+                    items.append(_item(brand, CardRecurringKindEnum.SUBSCRIPTION, band, currency, today, LOOKBACK_DAYS))
+                else:
+                    habit_rows.extend(band)
+        if habit_rows and _months(habit_rows) >= HABIT_MIN_MONTHS:
+            items.append(_item(brand, CardRecurringKindEnum.HABIT, habit_rows, currency, today, LOOKBACK_DAYS))
+
+    items.sort(key=lambda i: (i.kind != CardRecurringKindEnum.SUBSCRIPTION, -i.annual_cost))
+    active_subs = [i for i in items if i.kind == CardRecurringKindEnum.SUBSCRIPTION and i.is_active]
+    return CardRecurringResponse(
+        workspace_id=workspace_id,
+        currency=currency,
+        items=items,
+        active_subscriptions_monthly=sum((i.monthly_cost for i in active_subs), Decimal("0")),
+        active_subscriptions_annual=sum((i.annual_cost for i in active_subs), Decimal("0")),
+        habits_annual=sum(
+            (i.annual_cost for i in items if i.kind == CardRecurringKindEnum.HABIT), Decimal("0")
+        ),
+        installment_rows_left_out=installments_left_out,
+        unconverted_currencies=sorted(unconverted),
+    )
