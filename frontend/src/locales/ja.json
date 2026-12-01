@@ -916,9 +916,7 @@
     "ratesRefreshed": "為替レートを更新しました",
     "ratesError": "為替レートの更新に失敗しました",
     "cashBalance": "現金",
-    "investmentAccounts": "投資口座",
-    "balanceReimbursements": "精算を差し引く",
-    "balanceReimbursementsHint": "オン: 精算と返金は自分の負担分だけ計上します。オフ: 口座の実際の残高です。"
+    "investmentAccounts": "投資口座"
   },
   "transactions": {
     "title": "取引",

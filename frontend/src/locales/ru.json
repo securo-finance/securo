@@ -926,9 +926,7 @@
     "ratesRefreshed": "Курсы валют обновлены",
     "ratesError": "Не удалось обновить курсы валют",
     "cashBalance": "Наличные",
-    "investmentAccounts": "Инвестиционные счета",
-    "balanceReimbursements": "За вычетом возмещений",
-    "balanceReimbursementsHint": "Вкл.: возмещения и возвраты учитываются только в вашей доле. Выкл.: реальный баланс счетов."
+    "investmentAccounts": "Инвестиционные счета"
   },
   "transactions": {
     "title": "Транзакции",

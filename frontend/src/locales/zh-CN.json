@@ -916,9 +916,7 @@
     "fxRateUsed": "使用汇率：{{rate}}",
     "refreshRates": "刷新汇率",
     "ratesRefreshed": "汇率已更新",
-    "ratesError": "汇率更新失败",
-    "balanceReimbursements": "净额计算报销",
-    "balanceReimbursementsHint": "开启：报销和退款只计入你的份额。关闭：显示账户的实际余额。"
+    "ratesError": "汇率更新失败"
   },
   "transactions": {
     "title": "交易记录",

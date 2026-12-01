@@ -918,9 +918,7 @@
     "fxRateUsed": "Taxa de câmbio: {{rate}}",
     "refreshRates": "Atualizar taxas de câmbio",
     "ratesRefreshed": "Taxas de câmbio atualizadas",
-    "ratesError": "Erro ao atualizar taxas de câmbio",
-    "balanceReimbursements": "Líquido de reembolsos",
-    "balanceReimbursementsHint": "Ligado: reembolsos e estornos contam só a sua parte. Desligado: o saldo real das suas contas."
+    "ratesError": "Erro ao atualizar taxas de câmbio"
   },
   "transactions": {
     "title": "Transações",
