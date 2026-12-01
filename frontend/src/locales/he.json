@@ -3299,7 +3299,9 @@
       "noConversations": "אין עדיין שיחות.",
       "backToChat": "חזרה לצ'אט",
       "knowledge": "מאגר ידע",
-      "managedUnavailable": "העוזר אינו זמין כרגע. נסו שוב בעוד רגע."
+      "managedUnavailable": "העוזר אינו זמין כרגע. נסו שוב בעוד רגע.",
+      "notAvailable": "זה לא זמין כאן.",
+      "toolLimit": "העוזר נעצר אחרי יותר מדי צעדים. נסו לשאול בחלקים קטנים יותר."
     },
     "form": {
       "createTitle": "סוכן חדש",

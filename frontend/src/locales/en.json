@@ -3270,7 +3270,9 @@
       "noConversations": "No conversations yet.",
       "backToChat": "Back to chat",
       "knowledge": "Knowledge base",
-      "managedUnavailable": "The assistant isn't available right now. Try again in a moment."
+      "managedUnavailable": "The assistant isn't available right now. Try again in a moment.",
+      "notAvailable": "This isn't available here.",
+      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts."
     },
     "form": {
       "createTitle": "New agent",

@@ -422,10 +422,10 @@ class AgentExecutor:
         # The managed assistant's prompt is read from the settings on every
         # run, not from its row, so a change reaches every workspace at once,
         # and it always ends with the reply-language rule (ADR 0064).
+        language: Optional[str] = None
         if agent.is_managed:
-            system_prompt = managed_assistant.managed_system_prompt(
-                await _account_language(session, user_id)
-            )
+            language = await _account_language(session, user_id)
+            system_prompt = managed_assistant.managed_system_prompt(language)
         else:
             system_prompt = agent.system_prompt
         if system_prompt and system_prompt.strip():
@@ -452,6 +452,13 @@ class AgentExecutor:
         page_primer = _format_page_context(page_context)
         if page_primer:
             messages.append(ChatMessage(role="system", content=page_primer))
+        # The managed assistant's language rule also closes the system
+        # messages: every primer above is in English, and a model asked to
+        # refuse something leans on the last instruction it read.
+        if agent.is_managed:
+            messages.append(ChatMessage(
+                role="system", content=managed_assistant.language_instruction(language),
+            ))
         for m in history:
             tcs = []
             for raw in (m.tool_calls or []):

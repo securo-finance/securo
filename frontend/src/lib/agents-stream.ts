@@ -6,6 +6,7 @@
  * response stream by hand.
  */
 import { WORKSPACE_STORAGE_KEY } from '@/lib/api'
+import { translateApiMessage } from '@/lib/api-error-translations'
 import { readQuotaRefusalBody } from '@/lib/quota'
 import type { QuotaUsage } from '@/types'
 
@@ -29,6 +30,23 @@ export interface SendMessageOptions {
   pageContext?: Record<string, unknown> | null
   signal?: AbortSignal
   onEvent: (ev: AgentStreamEvent) => void
+}
+
+/**
+ * The text a chat error shows. A refusal the backend wrote in English (a 403
+ * body, the executor's own message) is shown translated, on its own; a
+ * message with no translation keeps its code in front, as before.
+ */
+export function chatErrorText(ev: { error_code?: string; error_message?: string }): string {
+  let message = ev.error_message || ''
+  try {
+    const body = JSON.parse(message) as { detail?: unknown }
+    if (body && typeof body.detail === 'string') message = body.detail
+  } catch {
+    // Not a JSON body: the message is the text itself.
+  }
+  const translated = translateApiMessage(message)
+  return translated !== message ? translated : `${ev.error_code || 'error'}: ${message}`
 }
 
 export async function streamChat(opts: SendMessageOptions): Promise<void> {

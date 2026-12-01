@@ -118,21 +118,57 @@ def managed_prompt() -> str:
     return settings.managed_assistant_prompt.strip() or DEFAULT_MANAGED_PROMPT
 
 
+# The app's locales by name: a model follows "Portuguese (Brazil)" more
+# reliably than a bare code. A code not listed here is passed as it is.
+_LANGUAGE_NAMES = {
+    "cs": "Czech",
+    "de": "German",
+    "el": "Greek",
+    "en": "English",
+    "es": "Spanish",
+    "fr": "French",
+    "he": "Hebrew",
+    "hi": "Hindi",
+    "hu": "Hungarian",
+    "it": "Italian",
+    "ja": "Japanese",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "pt-BR": "Portuguese (Brazil)",
+    "pt-PT": "Portuguese (Portugal)",
+    "ru": "Russian",
+    "sk": "Slovak",
+    "uk": "Ukrainian",
+    "zh-CN": "Chinese (Simplified)",
+}
+
+# Refusals are where a model most often falls back to English: the rules it
+# refuses under are written in English, and so are the tools' errors.
+_ALSO_REFUSALS = (
+    " This includes when you decline or cannot do something (another "
+    "person's data, creating or changing agents, anything outside this "
+    "workspace) and when a tool returns an error: say it in that language "
+    "in your own words, never by copying the English text."
+)
+
+
 def language_instruction(language: Optional[str]) -> str:
     """The reply-language rule appended to every managed prompt.
 
     The person's account language when they have one, else the language of
-    the message they wrote.
+    the message they wrote. It covers refusals and tool errors by name.
     """
     code = (language or "").strip()
     if code:
+        name = _LANGUAGE_NAMES.get(code)
+        label = f"{name}, language code '{code}'" if name else f"language code '{code}'"
         return (
-            f"Always reply in the language of the person's account, language code '{code}', "
-            "whatever language this prompt or the data is in."
+            f"Always reply in the language of the person's account ({label}), "
+            "whatever language this prompt or the data is in." + _ALSO_REFUSALS
         )
     return (
         "Always reply in the language the person writes their message in, "
-        "whatever language this prompt or the data is in."
+        "whatever language this prompt or the data is in." + _ALSO_REFUSALS
     )
 
 

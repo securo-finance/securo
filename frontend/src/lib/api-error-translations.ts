@@ -86,6 +86,12 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'splitGroups.errorOnlyReceiver',
   "Linked transaction must be your own credit in the settlement's currency":
     'splitGroups.errorReceiverCurrency',
+  // The chat refusing on a managed instance (ADR 0064): the agent builder,
+  // the LLM connections and any agent other than the workspace's assistant.
+  'Not available on this instance': 'agents.globalChat.notAvailable',
+  'The assistant is not available right now. Try again in a moment.':
+    'agents.globalChat.managedUnavailable',
+  'Agent reached its tool-call limit.': 'agents.globalChat.toolLimit',
   // The instance has no free database connection right now (issue #600).
   'The instance is at its database connection limit. Try again in a moment.':
     'common.databaseBusy',
