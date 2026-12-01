@@ -3259,7 +3259,9 @@
       "noConversations": "Nog geen gesprekken.",
       "backToChat": "Terug naar chat",
       "knowledge": "Kennisbank",
-      "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw."
+      "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw.",
+      "notAvailable": "Dit is hier niet beschikbaar.",
+      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen."
     },
     "form": {
       "createTitle": "Nieuwe agent",
