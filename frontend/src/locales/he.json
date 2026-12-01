@@ -2472,6 +2472,7 @@
     "performanceRiskHint": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. התקופה מוגבלת להערכות הזמינות; Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
     "performanceRiskSeries": "סדרה",
     "performanceRiskObservations": "תשואות",
+    "performanceRiskAnnualizedReturn": "תשואה שנתית",
     "performanceRiskPortfolio": "תיק",
     "performanceRiskVolatility": "תנודתיות",
     "performanceRiskMaxDrawdown": "ירידה מקסימלית",

@@ -7,6 +7,7 @@ import pytest
 
 from app.services.risk_metrics import (
     DEFAULT_PERIODS_PER_YEAR,
+    MIN_ANNUALIZED_RETURN_OBSERVATIONS,
     MIN_RATIO_OBSERVATIONS,
     RiskMetricsError,
     compute_risk_metrics,
@@ -38,7 +39,9 @@ def test_known_series_matches_hand_computed_statistics():
     metrics = compute_risk_metrics(values)
 
     assert metrics.observations == 5
-    assert metrics.annualized_return is None
+    assert metrics.annualized_return == pytest.approx(
+        (values[-1] / values[0]) ** (DEFAULT_PERIODS_PER_YEAR / len(returns)) - 1
+    )
     assert metrics.annualized_volatility == pytest.approx(expected_volatility)
     # The second dip measures against the 110 peak, not the 108.9 one.
     assert metrics.max_drawdown == pytest.approx(98.01 / 110.0 - 1)
@@ -95,7 +98,7 @@ def test_ratios_stay_undefined_one_observation_below_the_minimum():
     assert metrics.observations == MIN_RATIO_OBSERVATIONS - 1
     assert metrics.annualized_volatility is not None
     assert metrics.max_drawdown is not None
-    assert metrics.annualized_return is None
+    assert metrics.annualized_return is not None
     assert metrics.sharpe is None
     assert metrics.sortino is None
     assert metrics.calmar is None
@@ -193,6 +196,18 @@ def test_two_values_report_drawdown_but_no_annualized_or_ratio_metrics():
     assert metrics.sharpe is None
     assert metrics.sortino is None
     assert metrics.calmar is None
+
+
+def test_annualized_return_starts_at_two_observed_returns():
+    values = [100.0, 101.0, 102.0]
+    metrics = compute_risk_metrics(values)
+
+    assert metrics.observations == MIN_ANNUALIZED_RETURN_OBSERVATIONS
+    assert metrics.annualized_return == pytest.approx(
+        (values[-1] / values[0]) ** (DEFAULT_PERIODS_PER_YEAR / 2) - 1
+    )
+    assert metrics.sharpe is None
+    assert metrics.sortino is None
 
 
 def test_periods_per_year_is_configurable_for_calendar_series():

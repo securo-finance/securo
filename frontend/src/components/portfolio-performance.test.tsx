@@ -219,7 +219,7 @@ describe('PortfolioPerformance', () => {
       risk: {
         start_date: '2026-01-07',
         observations: 60,
-        annualized_return: 12.5,
+        annualized_return: 0.125,
         annualized_volatility: 0.081,
         max_drawdown: -0.032,
         current_drawdown: -0.011,
@@ -234,7 +234,7 @@ describe('PortfolioPerformance', () => {
               risk: {
                 start_date: '2026-01-07',
                 observations: 2,
-                annualized_return: null,
+                annualized_return: 0.0425,
                 annualized_volatility: 0.125,
                 max_drawdown: -0.064,
                 current_drawdown: -0.022,
@@ -259,12 +259,21 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /Portfolio/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['Portfolio', '60', '+8.10%', '-3.20%', '1.20', '1.80', '3.90'])
+    ).toEqual([
+      'Portfolio',
+      '60',
+      '+12.50%',
+      '+8.10%',
+      '-3.20%',
+      '1.20',
+      '1.80',
+      '3.90',
+    ])
     expect(
       within(within(table).getByRole('row', { name: /\^IXIC/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['^IXIC', '2', '+12.50%', '-6.40%', '—', '—', '—'])
+    ).toEqual(['^IXIC', '2', '+4.25%', '+12.50%', '-6.40%', '—', '—', '—'])
   })
 
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
@@ -273,7 +282,7 @@ describe('PortfolioPerformance', () => {
       risk: {
         start_date: '2026-08-27',
         observations: 24,
-        annualized_return: null,
+        annualized_return: 0.08,
         annualized_volatility: 0.052625,
         max_drawdown: -0.017073,
         current_drawdown: -0.013396,
@@ -294,7 +303,7 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /Portfolio/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['Portfolio', '24', '+5.26%', '-1.71%', '—', '—', '—'])
+    ).toEqual(['Portfolio', '24', '+8.00%', '+5.26%', '-1.71%', '—', '—', '—'])
   })
 
   it('hides retained risk data when the custom selection is empty', async () => {
@@ -337,7 +346,7 @@ describe('PortfolioPerformance', () => {
               risk: {
                 start_date: '2026-08-27',
                 observations: 24,
-                annualized_return: null,
+                annualized_return: 0.18,
                 annualized_volatility: 0.125,
                 max_drawdown: -0.064,
                 current_drawdown: -0.022,
@@ -357,7 +366,7 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /\^IXIC/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['^IXIC', '24', '+12.50%', '-6.40%', '—', '—', '—'])
+    ).toEqual(['^IXIC', '24', '+18.00%', '+12.50%', '-6.40%', '—', '—', '—'])
     expect(
       screen.getByText(
         'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',

@@ -35,9 +35,9 @@ derives the annualization frequency from the dates actually present:
 - Calmar: annualized return over the absolute maximum drawdown.
 - drawdowns are negative fractions from the running peak; `max_drawdown` is
   the minimum, `current_drawdown` the last.
-- annualized return, Sharpe, Sortino and Calmar need at least 60 observed
-  returns. Volatility and drawdown remain available on shorter windows
-  because they describe the observations themselves rather than
+- annualized return needs at least two observed returns. Sharpe, Sortino and
+  Calmar need at least 60. Volatility and drawdown remain available on shorter
+  windows because they describe the observations themselves rather than
   extrapolating a short rally into an annual rate.
 - ratios with an undefined denominator are `null`: Sharpe with zero
   volatility, Sortino with no downside days, Calmar with no drawdown. A zero

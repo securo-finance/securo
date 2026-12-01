@@ -800,10 +800,12 @@ async def test_benchmark_risk_uses_observed_closes_not_chart_fill_dates(
 
     assert result.risk is not None
     assert result.risk.observations == 60
+    assert result.risk.annualized_return is not None
     metric = result.benchmarks[0]
     assert metric.risk is not None
     assert metric.risk.start_date == start
     assert metric.risk.observations == 2
+    assert metric.risk.annualized_return is not None
     assert metric.risk.sharpe is None
     assert metric.risk.sortino is None
     assert metric.risk.calmar is None

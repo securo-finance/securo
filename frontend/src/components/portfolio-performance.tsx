@@ -1581,6 +1581,9 @@ export function PortfolioPerformance({
                   <th className="py-1 pr-3 font-medium">
                     {t('assets.performanceRiskObservations')}
                   </th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskAnnualizedReturn')}
+                  </th>
                   <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskVolatility')}</th>
                   <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskMaxDrawdown')}</th>
                   <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSharpe')}</th>
@@ -1593,6 +1596,9 @@ export function PortfolioPerformance({
                   <tr key={row.key} className="border-t border-border/60">
                     <td className="py-1.5 pr-3 font-medium">{row.name}</td>
                     <td className="py-1.5 pr-3 tabular-nums">{row.risk.observations}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.annualized_return)}
+                    </td>
                     <td className="py-1.5 pr-3 tabular-nums">
                       {formatRiskPercent(row.risk.annualized_volatility)}
                     </td>

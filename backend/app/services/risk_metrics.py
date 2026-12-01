@@ -24,10 +24,10 @@ Conventions:
   drawdown.
 * drawdowns are negative fractions from the running peak: a 10% fall is
   ``-0.10``.
-* annualized return, Sharpe, Sortino and Calmar need at least 60 observed
-  returns. Annualizing a short window says little about a portfolio: a 10%
-  day becomes 2.7e10 per year, and one strong month can turn into a Calmar
-  above 30 or a Sortino above 9.
+* annualized return needs at least two observed returns. Sharpe, Sortino and
+  Calmar need at least 60: annualizing a short window says little about a
+  portfolio, and one strong month can turn into a Calmar above 30 or a Sortino
+  above 9.
 
 The module is deliberately free of database, HTTP and clock access so the
 math is unit-tested on its own and reused by the API, the MCP server and any
@@ -42,6 +42,8 @@ from statistics import fmean, stdev
 from typing import Optional, Sequence
 
 DEFAULT_PERIODS_PER_YEAR = 252
+
+MIN_ANNUALIZED_RETURN_OBSERVATIONS = 2
 
 #: Annualized risk-adjusted ratios need enough observations to be stable.
 #: With one month of daily returns, a strong rally can annualize into a Calmar
@@ -192,7 +194,7 @@ def compute_risk_metrics(
     scale = math.sqrt(periods_per_year)
     annualized_return = (
         _annualized_return(cleaned, periods_per_year)
-        if len(returns) >= MIN_RATIO_OBSERVATIONS
+        if len(returns) >= MIN_ANNUALIZED_RETURN_OBSERVATIONS
         else None
     )
     annualized_return = _finite_statistic("annualized return", annualized_return)
@@ -227,7 +229,11 @@ def compute_risk_metrics(
                 (fmean(returns) - daily_mar) / downside * scale,
             )
 
-    if max_drawdown < 0 and annualized_return is not None:
+    if (
+        len(returns) >= MIN_RATIO_OBSERVATIONS
+        and max_drawdown < 0
+        and annualized_return is not None
+    ):
         calmar = _finite_statistic(
             "Calmar ratio",
             annualized_return / abs(max_drawdown),

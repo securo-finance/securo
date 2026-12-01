@@ -19,7 +19,7 @@ def test_a_cumulative_series_becomes_the_index_levels():
     assert metrics.observations == 3
     assert metrics.max_drawdown == pytest.approx(-0.10)
     assert metrics.annualized_volatility is not None
-    assert metrics.annualized_return is None
+    assert metrics.annualized_return == pytest.approx((1.089) ** (365 / 3) - 1)
     assert metrics.sharpe is None
 
 

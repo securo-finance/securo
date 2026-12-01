@@ -2453,6 +2453,7 @@
     "performanceRiskHint": "{{start}} से {{end}} तक {{observations}} रिटर्न देखे गए। अवधि उपलब्ध मूल्यांकनों तक सीमित है; Sharpe, Sortino और Calmar के लिए कम से कम 60 रिटर्न चाहिए।",
     "performanceRiskSeries": "श्रृंखला",
     "performanceRiskObservations": "प्रतिफल",
+    "performanceRiskAnnualizedReturn": "वार्षिक प्रतिफल",
     "performanceRiskPortfolio": "पोर्टफोलियो",
     "performanceRiskVolatility": "अस्थिरता",
     "performanceRiskMaxDrawdown": "अधिकतम गिरावट",
