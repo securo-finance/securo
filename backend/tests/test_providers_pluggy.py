@@ -114,6 +114,48 @@ def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description
     assert PluggyProvider._transfer_description_payee(txn["description"]) is None
 
 
+def test_pluggy_does_not_attach_receiver_tax_id_to_a_selected_merchant():
+    txn = {
+        "merchant": {"name": "Merchant Test"},
+        "paymentData": {
+            "receiver": {
+                "name": "Processor Test",
+                "documentNumber": {"type": "CNPJ", "value": "11222333000181"},
+            }
+        },
+    }
+
+    assert PluggyProvider._extract_payee_with_tax_id(txn, "debit") == (
+        "Merchant Test",
+        None,
+        None,
+    )
+
+
+def test_pluggy_rebuilds_legacy_payee_from_raw_transaction_for_safe_refresh():
+    provider = PluggyProvider()
+    previous = provider.parse_raw_transaction(
+        {
+            "id": "transaction-test-1",
+            "description": "Transferência Recebida|PESSOA TESTE UM",
+            "amount": 12.34,
+            "date": "2026-01-02T00:00:00Z",
+            "type": "CREDIT",
+            "paymentData": {
+                "payer": {
+                    "name": None,
+                    "documentNumber": {"type": "CPF", "value": "12345678909"},
+                }
+            },
+        }
+    )
+
+    assert previous is not None
+    # Previous parser stored the CPF because it did not read the description
+    # suffix. Reproducing that value lets sync distinguish it from a user edit.
+    assert previous.payee == "12345678909"
+
+
 @pytest.mark.asyncio
 async def test_parser_captures_full_installment_metadata():
     """Happy path: all 4 creditCardMetadata fields flow into TransactionData."""

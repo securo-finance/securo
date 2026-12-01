@@ -229,15 +229,29 @@ async def _attach_sync_tax_id(
     )
     row = result.scalar_one_or_none()
     if row is None:
-        session.add(
-            PayeeTaxId(
-                payee_id=payee.id,
-                workspace_id=workspace_id,
-                kind=kind.value,
-                value=value,
+        try:
+            async with session.begin_nested():
+                session.add(
+                    PayeeTaxId(
+                        payee_id=payee.id,
+                        workspace_id=workspace_id,
+                        kind=kind.value,
+                        value=value,
+                    )
+                )
+                await session.flush()
+        except IntegrityError:
+            # Another sync may have attached the same document after our read.
+            result = await session.execute(
+                select(PayeeTaxId).where(
+                    PayeeTaxId.payee_id == payee.id,
+                    PayeeTaxId.kind == kind.value,
+                )
             )
-        )
-    elif row.value != value:
+            row = result.scalar_one_or_none()
+            if row is None:
+                raise
+    if row is not None and row.value != value:
         return
 
     if payee.type is None:

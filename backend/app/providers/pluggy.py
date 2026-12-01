@@ -973,9 +973,8 @@ class PluggyProvider(BankProvider):
                     status = "pending" if txn.get("status") == "PENDING" else "posted"
 
                     # Smart payee extraction (merchant → payment data → None)
-                    payee = self._extract_payee(txn, txn_type, payee_source)
-                    payee_tax_id_kind, payee_tax_id_value = self._extract_payee_tax_id(
-                        txn, txn_type
+                    payee, payee_tax_id_kind, payee_tax_id_value = (
+                        self._extract_payee_with_tax_id(txn, txn_type, payee_source)
                     )
 
                     # Bank-provided conversion for international transactions
@@ -1425,6 +1424,93 @@ class PluggyProvider(BankProvider):
                 return name
 
         return None
+
+    @staticmethod
+    def _extract_payee_with_tax_id(
+        txn: dict, txn_type: str, payee_source: str = "auto"
+    ) -> tuple[Optional[str], Optional[str], Optional[str]]:
+        """Return the selected payee and only the tax ID for that same source."""
+        payee = PluggyProvider._extract_payee(txn, txn_type, payee_source)
+        if not payee or payee_source in {"none", "description", "merchant"}:
+            return payee, None, None
+
+        if payee_source == "auto":
+            merchant = txn.get("merchant")
+            if isinstance(merchant, dict) and (
+                merchant.get("name") or merchant.get("businessName")
+            ):
+                return payee, None, None
+
+        tax_id_kind, tax_id_value = PluggyProvider._extract_payee_tax_id(
+            txn, txn_type
+        )
+        return payee, tax_id_kind, tax_id_value
+
+    def parse_raw_transaction(
+        self, raw: dict, payee_source: str = "auto"
+    ) -> Optional[TransactionData]:
+        """Rebuild the stored payee so a later sync can apply provider corrections."""
+        external_id = raw.get("id")
+        amount_raw = raw.get("amount")
+        date_raw = raw.get("date")
+        if external_id is None or amount_raw is None or not isinstance(date_raw, str):
+            return None
+        try:
+            amount_value = Decimal(str(amount_raw))
+            txn_date = date.fromisoformat(date_raw[:10])
+        except (InvalidOperation, ValueError):
+            return None
+
+        raw_type = str(raw.get("type") or "").upper()
+        if raw_type == "DEBIT":
+            txn_type = "debit"
+        elif raw_type == "CREDIT":
+            txn_type = "credit"
+        else:
+            txn_type = "credit" if amount_value >= 0 else "debit"
+        # This is the payee the parser stored before the description-suffix
+        # fallback was added. It lets sync recognise legacy document-only
+        # names as provider-owned while still preserving edited payees.
+        payee = self._extract_legacy_payee(raw, txn_type, payee_source)
+        return TransactionData(
+            external_id=str(external_id),
+            description=str(raw.get("description") or ""),
+            amount=abs(amount_value),
+            date=txn_date,
+            type=txn_type,
+            payee=payee,
+            raw_data=raw,
+        )
+
+    @staticmethod
+    def _extract_legacy_payee(
+        txn: dict, txn_type: str, payee_source: str
+    ) -> Optional[str]:
+        """Reproduce the historical payee parser for stored-row comparisons."""
+        if payee_source == "none":
+            return None
+        if payee_source == "description":
+            return txn.get("description")
+        if payee_source in {"merchant", "auto"}:
+            merchant = txn.get("merchant")
+            if isinstance(merchant, dict):
+                name = merchant.get("name") or merchant.get("businessName")
+                if name or payee_source == "merchant":
+                    return name
+            elif payee_source == "merchant":
+                return None
+        payment_data = txn.get("paymentData")
+        if not isinstance(payment_data, dict):
+            return None
+        counterparty = payment_data.get(
+            "receiver" if txn_type == "debit" else "payer"
+        )
+        if not isinstance(counterparty, dict):
+            return None
+        name = counterparty.get("name")
+        document = counterparty.get("documentNumber")
+        value = document.get("value") if isinstance(document, dict) else None
+        return name or value
 
     @staticmethod
     def _payment_data_payee(txn: dict, txn_type: str) -> Optional[str]:

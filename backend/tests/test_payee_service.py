@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
+from app.fiscal.registry import TaxIdKind
 from app.models.invoice_schedule import InvoiceSchedule
 from app.models.transaction import Transaction
 from app.models.account import Account
@@ -21,6 +22,7 @@ from app.services.payee_service import (
     get_or_create_payee,
     get_payee,
     get_payees,
+    _attach_sync_tax_id,
     get_payee_summary,
     merge_payees,
     update_payee,
@@ -274,6 +276,46 @@ async def test_get_or_create_payee_reuses_tax_identity_when_name_changes(
 
     assert second.id == first.id
     assert second.name == "PESSOA TESTE UM"
+
+
+@pytest.mark.asyncio
+async def test_attach_sync_tax_id_recovers_from_concurrent_insert(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    payee = await get_or_create_payee(
+        session, test_user.id, "PESSOA TESTE UM", workspace_id=test_workspace.id
+    )
+    session.add(
+        PayeeTaxId(
+            payee_id=payee.id,
+            workspace_id=test_workspace.id,
+            kind="cpf",
+            value="12345678909",
+        )
+    )
+    await session.flush()
+
+    real_execute = session.execute
+    missing = MagicMock()
+    missing.scalar_one_or_none.return_value = None
+    first_lookup = True
+
+    async def miss_once(*args, **kwargs):
+        nonlocal first_lookup
+        if first_lookup:
+            first_lookup = False
+            return missing
+        return await real_execute(*args, **kwargs)
+
+    monkeypatch.setattr(session, "execute", miss_once)
+
+    await _attach_sync_tax_id(
+        session, payee, test_workspace.id, TaxIdKind.CPF, "12345678909"
+    )
+
+    assert payee.type == "person"
+    ids = await real_execute(select(PayeeTaxId).where(PayeeTaxId.payee_id == payee.id))
+    assert len(ids.scalars().all()) == 1
 
 
 @pytest.mark.asyncio
