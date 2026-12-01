@@ -905,6 +905,7 @@
     "uncategorizedTotal": "合計{{amount}}",
     "categorizeNow": "今すぐ分類",
     "drillDownQuickCategorize": "カテゴリを選択",
+    "quickCategorized": "カテゴリを保存しました。ルールで類似の取引にも適用しますか？",
     "drillDownOpenTransaction": "取引を開く",
     "allCategorized": "すべて完了!",
     "allCategorizedDesc": "すべての取引が分類されています",

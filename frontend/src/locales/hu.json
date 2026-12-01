@@ -907,6 +907,7 @@
     "uncategorizedTotal": "Összesen {{amount}}",
     "categorizeNow": "Kategorizálás most",
     "drillDownQuickCategorize": "Kategória választása",
+    "quickCategorized": "Kategória mentve. Alkalmazod szabállyal a hasonló tranzakciókra?",
     "drillDownOpenTransaction": "Tranzakció megnyitása",
     "allCategorized": "Minden rendben!",
     "allCategorizedDesc": "Minden tranzakció kategorizálva van",

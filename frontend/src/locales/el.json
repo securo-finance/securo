@@ -905,6 +905,7 @@
     "uncategorizedTotal": "{{amount}} συνολικά",
     "categorizeNow": "Κατηγοριοποίηση τώρα",
     "drillDownQuickCategorize": "Επιλογή κατηγορίας",
+    "quickCategorized": "Η κατηγορία αποθηκεύτηκε. Εφαρμογή σε παρόμοιες συναλλαγές με κανόνα;",
     "drillDownOpenTransaction": "Άνοιγμα συναλλαγής",
     "allCategorized": "Όλα ενημερωμένα!",
     "allCategorizedDesc": "Όλες οι συναλλαγές έχουν κατηγοριοποιηθεί",

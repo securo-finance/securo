@@ -907,6 +907,7 @@
     "uncategorizedTotal": "共计 {{amount}}",
     "categorizeNow": "立即分类",
     "drillDownQuickCategorize": "选择分类",
+    "quickCategorized": "类别已保存。是否通过规则应用到类似的交易？",
     "drillDownOpenTransaction": "打开交易",
     "allCategorized": "全部处理完毕！",
     "allCategorizedDesc": "所有交易均已完成分类",

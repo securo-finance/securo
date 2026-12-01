@@ -905,6 +905,7 @@
     "uncategorizedTotal": "{{amount}} in totaal",
     "categorizeNow": "Categoriseer nu",
     "drillDownQuickCategorize": "Kies een categorie",
+    "quickCategorized": "Categorie opgeslagen. Met een regel toepassen op vergelijkbare transacties?",
     "drillDownOpenTransaction": "Transactie openen",
     "allCategorized": "Alles in orde!",
     "allCategorizedDesc": "Alle transacties zijn gecategoriseerd",
