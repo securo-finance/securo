@@ -9,7 +9,7 @@ import { useWorkspace } from '@/contexts/workspace-context'
 import { useAssistant } from '@/contexts/assistant-context'
 import { workspaces as workspacesApi } from '@/lib/api'
 import { useQuotaNotice } from '@/hooks/use-quota'
-import { fullCounter } from '@/lib/quota'
+import { fullCounter, noWorkspaceAllowed } from '@/lib/quota'
 import { resolveSupportedLang } from '@/lib/i18n'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { cn } from '@/lib/utils'
@@ -142,6 +142,8 @@ export function WorkspaceSwitcher({
   // The chosen kind is already at its limit: say so before the attempt.
   const kindFull = fullCounter(quotaNotice.quotas, `max_${newKind}_workspaces`)
   const hasUsageLimits = (quotaNotice.quotas?.counters.length ?? 0) > 0
+  // A guest with no room for a workspace of their own is not offered one.
+  const cannotCreate = noWorkspaceAllowed(quotaNotice.quotas)
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -247,13 +249,15 @@ export function WorkspaceSwitcher({
             <Settings size={14} />
             <span className="flex-1">{t('workspace.settingsMenu', 'Workspace settings')}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-2"
-          >
-            <Plus size={14} />
-            <span className="flex-1">{t('workspace.create', 'New workspace')}</span>
-          </DropdownMenuItem>
+          {!cannotCreate && (
+            <DropdownMenuItem
+              onClick={() => setCreateOpen(true)}
+              className="flex items-center gap-2"
+            >
+              <Plus size={14} />
+              <span className="flex-1">{t('workspace.create', 'New workspace')}</span>
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
 
