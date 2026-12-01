@@ -831,6 +831,59 @@ async def test_cashflow_forecast_burn_keeps_debit_named_like_a_detected_inflow(s
 
 
 @pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_every_spelling_of_a_detected_charge(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Spelling WS")
+    # One monthly charge the bank prints two ways; all of it is recurring.
+    for tx_date, name in (
+        (date(2026, 6, 10), "EBN*SPOTIFY"),
+        (date(2026, 7, 10), "EBN   *SPOTIFY"),
+        (date(2026, 8, 10), "EBN*SPOTIFY"),
+    ):
+        session.add(_posted_debit(user_id, ws.id, checking.id, name, "40.90", tx_date))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_detected_charge_with_stacked_prefixes(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Prefix WS")
+    # Normalizing twice would strip "card purchase" too and miss these charges.
+    for tx_date in (date(2026, 6, 10), date(2026, 7, 10), date(2026, 8, 10)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "POS DEBIT CARD PURCHASE NETFLIX", "40.90", tx_date,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_payment_of_multi_word_manual_bill(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Rent WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Apartment Rent", "monthly", date(2026, 9, 15),
+        amount=Decimal("900.00"),
+    ))
+    session.add(_posted_debit(user_id, ws.id, checking.id, "APARTMENT RENT", "900.00", date(2026, 8, 15)))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
 async def test_cashflow_forecast_burn_divides_by_the_full_window(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Window WS")
     # One purchase three days ago is 900 over 90 days, not 900 over 3 days.

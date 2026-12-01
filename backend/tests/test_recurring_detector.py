@@ -13,6 +13,7 @@ from app.services.recurring_detector_service import (
     compute_next_occurrence,
     detect_recurring_patterns,
     is_likely_subscription,
+    merchant_key,
     normalize_merchant_name,
 )
 
@@ -294,3 +295,31 @@ async def test_detector_needs_more_than_two_charges_for_a_weekly_pattern(session
         session, ws.id, min_occurrences=2, reference_date=date(2026, 7, 10)
     )
     assert result.items == []
+
+
+def test_merchant_key_ignores_spacing_and_punctuation():
+    # Banks print the same merchant with or without spaces and dots around
+    # the separators, e.g. "EBN*SPOTIFY" one month and "EBN   *SPOTIFY" the next.
+    assert merchant_key("EBN*SPOTIFY") == merchant_key("EBN         *SPOTIFY")
+    assert merchant_key("Apple.Com/Bill") == merchant_key("Applecombill") == merchant_key("Apple.Com/Bill.")
+    assert merchant_key("Netflix") != merchant_key("Spotify")
+
+
+@pytest.mark.asyncio
+async def test_detector_groups_a_merchant_printed_two_ways(session):
+    user_id, ws, account = await _detector_workspace(session, "Spacing WS")
+    spellings = ["EBN*SPOTIFY", "EBN         *SPOTIFY"]
+    for i in range(6):
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "40.90", date(2026, 1 + i, 17),
+            description=spellings[i % 2],
+        ))
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, min_occurrences=3, reference_date=date(2026, 7, 1)
+    )
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.cadence == CadenceEnum.MONTHLY
+    assert item.occurrence_count == 6
