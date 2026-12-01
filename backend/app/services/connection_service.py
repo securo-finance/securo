@@ -3123,7 +3123,10 @@ async def _refresh_provider_values(
             )
             await category_line_service.rescale_lines(session, transaction, old_amount)
 
-    await _refresh_payee(session, transaction, previous.payee, txn_data)
+    previous_payee = previous.payee
+    if transaction.payee in previous.previous_payee_aliases:
+        previous_payee = transaction.payee
+    await _refresh_payee(session, transaction, previous_payee, txn_data)
 
 
 async def _refresh_payee(

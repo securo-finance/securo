@@ -153,7 +153,8 @@ def test_pluggy_rebuilds_legacy_payee_from_raw_transaction_for_safe_refresh():
     assert previous is not None
     # Previous parser stored the CPF because it did not read the description
     # suffix. Reproducing that value lets sync distinguish it from a user edit.
-    assert previous.payee == "12345678909"
+    assert previous.payee == "PESSOA TESTE UM"
+    assert previous.previous_payee_aliases == ("12345678909",)
 
 
 @pytest.mark.asyncio

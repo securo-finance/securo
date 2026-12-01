@@ -1471,7 +1471,8 @@ class PluggyProvider(BankProvider):
         # This is the payee the parser stored before the description-suffix
         # fallback was added. It lets sync recognise legacy document-only
         # names as provider-owned while still preserving edited payees.
-        payee = self._extract_legacy_payee(raw, txn_type, payee_source)
+        legacy_payee = self._extract_legacy_payee(raw, txn_type, payee_source)
+        payee = self._extract_payee(raw, txn_type, payee_source)
         return TransactionData(
             external_id=str(external_id),
             description=str(raw.get("description") or ""),
@@ -1479,6 +1480,7 @@ class PluggyProvider(BankProvider):
             date=txn_date,
             type=txn_type,
             payee=payee,
+            previous_payee_aliases=(legacy_payee,) if legacy_payee else (),
             raw_data=raw,
         )
 
