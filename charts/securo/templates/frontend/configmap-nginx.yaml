@@ -64,6 +64,14 @@ data:
             try_files $uri =404;
         }
 
+        # Content-hashed JS/CSS chunks never change at a given URL, so they are
+        # cached for a year; a missing one is a 404, never the SPA shell.
+        # Mirrors frontend/default.conf.template.
+        location /static/ {
+            add_header Cache-Control "public, max-age=31536000, immutable";
+            try_files $uri =404;
+        }
+
         # The entry page stays indexable; every other app route (accounts,
         # transactions, settings...) is private data and gets noindex, so a URL
         # that leaks into a search engine is dropped from its index. try_files
