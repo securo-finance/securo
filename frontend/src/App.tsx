@@ -16,18 +16,19 @@ import { AgentsRoute } from '@/components/agents-route'
 import { PluginsRoute } from '@/components/plugins-route'
 import { ModuleRoute } from '@/components/module-route'
 import { AppLayout } from '@/components/app-layout'
+import { lazyWithPreload } from '@/lib/lazy-with-preload'
 
 const SetupPage = lazy(() => import('@/pages/setup'))
 const LoginPage = lazy(() => import('@/pages/login'))
 const RegisterPage = lazy(() => import('@/pages/register'))
 const ForgotPasswordPage = lazy(() => import('@/pages/forgot-password'))
 const ResetPasswordPage = lazy(() => import('@/pages/reset-password'))
-const loadDashboard = () => import('@/pages/dashboard')
-const DashboardPage = lazy(loadDashboard)
+const DashboardPage = lazyWithPreload(() => import('@/pages/dashboard'))
 // A signed-in reload of the home page fetches its code alongside the session
-// check, instead of a round trip after the shell renders.
+// check, instead of a round trip after the shell renders, and renders it
+// without suspending once the session is back.
 if (typeof window !== 'undefined' && window.location.pathname === '/' && localStorage.getItem('token')) {
-  void loadDashboard()
+  DashboardPage.preload().catch(() => undefined)
 }
 const TransactionsPage = lazy(() => import('@/pages/transactions'))
 const AccountsPage = lazy(() => import('@/pages/accounts'))
