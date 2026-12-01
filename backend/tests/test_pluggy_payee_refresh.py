@@ -194,6 +194,7 @@ async def test_unchanged_name_moves_row_to_the_payee_holding_the_document(
     assert row.payee == "Alice"
     assert row.payee_id == holder.id
     # The record follows, so the row does not read as the user's later.
+    assert isinstance(row.raw_data, dict)
     assert row.raw_data[SYNC_PAYEE_KEY] == str(holder.id)
     assert await _documents(session, by_name.id) == []
 
@@ -239,6 +240,7 @@ async def test_payee_changed_after_the_sync_record_stays_on_a_name_correction(
 
     assert row.payee == "Alice Silva"
     assert row.payee_id == picked.id
+    assert isinstance(row.raw_data, dict)
     assert row.raw_data[SYNC_PAYEE_KEY] == str(synced.id)
 
 
