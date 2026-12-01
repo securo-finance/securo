@@ -248,18 +248,23 @@ describe('PortfolioPerformance', () => {
     })
     renderPerformance()
 
-    const heading = await screen.findByRole('heading', { name: 'Risk' })
-    const section = heading.closest('div')?.parentElement
-    expect(section).not.toBeNull()
+    const table = await screen.findByRole('table', { name: 'Risk' })
     expect(
-      within(section as HTMLElement).getByText(
+      screen.getByText(
         'Observed from Jan 7, 2026 to Sep 29, 2026 (60 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
       ),
     ).toBeInTheDocument()
-    expect(within(section as HTMLElement).getByText('Portfolio')).toBeInTheDocument()
-    expect(within(section as HTMLElement).getByText('+8.10%')).toBeInTheDocument()
-    expect(within(section as HTMLElement).getByText('^IXIC')).toBeInTheDocument()
-    expect(within(section as HTMLElement).getByText('+12.50%')).toBeInTheDocument()
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '+8.10%', '-3.20%', '1.20', '1.80', '3.90'])
+    expect(
+      within(within(table).getByRole('row', { name: /\^IXIC/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['^IXIC', '+12.50%', '-6.40%', '0.90', '1.30', '2.50'])
   })
 
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
@@ -279,16 +284,17 @@ describe('PortfolioPerformance', () => {
     })
     renderPerformance()
 
-    const heading = await screen.findByRole('heading', { name: 'Risk' })
-    const section = heading.closest('div')?.parentElement as HTMLElement
+    const table = await screen.findByRole('table', { name: 'Risk' })
     expect(
-      within(section).getByText(
+      screen.getByText(
         'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
       ),
     ).toBeInTheDocument()
-    expect(within(section).getByText('+5.26%')).toBeInTheDocument()
-    expect(within(section).getByText('-1.71%')).toBeInTheDocument()
-    expect(within(section).getAllByText('—')).toHaveLength(3)
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '+5.26%', '-1.71%', '—', '—', '—'])
   })
 
   it('lists holdings whose trades could not be imported and retries their connections', async () => {

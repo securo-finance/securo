@@ -62,7 +62,10 @@ zero-return days understates volatility. Each benchmark is measured from the
 same start date so the table compares equal windows, and the response includes
 that start date and observation count for display. A requested period longer
 than the available valuation history therefore reports the same risk window;
-the UI states that the window is limited by available valuations.
+the UI states that the window is limited by available valuations. Sparse sync
+histories may carry a valid return between endpoint observations; when that
+leaves fewer than two points at the observation boundary, risk is omitted
+rather than reconstructing a fake daily path from the chart's flat prefix.
 
 ## Consequences
 

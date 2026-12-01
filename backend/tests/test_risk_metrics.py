@@ -113,6 +113,39 @@ def test_risk_free_rate_shifts_sharpe_but_not_volatility():
     assert with_rf.sharpe < without_rf.sharpe
 
 
+def test_annual_rates_are_converted_to_the_daily_observation_period():
+    values = [100.0]
+    returns = [0.006 if index % 4 else -0.003 for index in range(MIN_RATIO_OBSERVATIONS)]
+    for value in returns:
+        values.append(values[-1] * (1 + value))
+    risk_free_rate = 0.10
+    minimum_acceptable_return = 0.02
+    daily_risk_free = (1 + risk_free_rate) ** (1 / DEFAULT_PERIODS_PER_YEAR) - 1
+    daily_mar = (1 + minimum_acceptable_return) ** (
+        1 / DEFAULT_PERIODS_PER_YEAR
+    ) - 1
+    mean = sum(returns) / len(returns)
+    volatility = math.sqrt(
+        sum((value - mean) ** 2 for value in returns) / (len(returns) - 1)
+    )
+    downside = math.sqrt(
+        sum(min(0.0, value - daily_mar) ** 2 for value in returns) / len(returns)
+    )
+
+    metrics = compute_risk_metrics(
+        values,
+        risk_free_rate=risk_free_rate,
+        minimum_acceptable_return=minimum_acceptable_return,
+    )
+
+    assert metrics.sharpe == pytest.approx(
+        (mean - daily_risk_free) / volatility * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
+    )
+    assert metrics.sortino == pytest.approx(
+        (mean - daily_mar) / downside * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
+    )
+
+
 def test_sortino_uses_the_minimum_acceptable_return():
     values = [100.0]
     for index in range(MIN_RATIO_OBSERVATIONS):
@@ -125,29 +158,38 @@ def test_sortino_uses_the_minimum_acceptable_return():
 
 
 def test_zero_volatility_leaves_the_ratios_undefined():
-    metrics = compute_risk_metrics([100.0, 100.0, 100.0, 100.0])
+    metrics = compute_risk_metrics([100.0] * (MIN_RATIO_OBSERVATIONS + 1))
 
+    assert metrics.observations == MIN_RATIO_OBSERVATIONS
     assert metrics.annualized_volatility == pytest.approx(0.0)
     assert metrics.max_drawdown == 0.0
+    assert metrics.annualized_return == pytest.approx(0.0)
     assert metrics.sharpe is None
     assert metrics.sortino is None
     assert metrics.calmar is None
 
 
 def test_a_window_without_losses_has_no_sortino():
-    metrics = compute_risk_metrics([100.0, 101.0, 103.0, 104.0])
+    values = [100.0]
+    for _ in range(MIN_RATIO_OBSERVATIONS):
+        values.append(values[-1] * 1.001)
+    metrics = compute_risk_metrics(values)
 
+    assert metrics.observations == MIN_RATIO_OBSERVATIONS
     assert metrics.sortino is None
+    assert metrics.sharpe is None
     assert metrics.max_drawdown == 0.0
+    assert metrics.annualized_return is not None
     assert metrics.calmar is None
 
 
-def test_two_values_report_a_return_but_no_ratios():
+def test_two_values_report_drawdown_but_no_annualized_or_ratio_metrics():
     metrics = compute_risk_metrics([100.0, 110.0])
 
     assert metrics.observations == 1
     assert metrics.annualized_return is None
     assert metrics.annualized_volatility is None
+    assert metrics.max_drawdown == pytest.approx(0.0)
     assert metrics.sharpe is None
     assert metrics.sortino is None
     assert metrics.calmar is None
@@ -207,7 +249,8 @@ def test_invalid_periods_per_year_are_rejected(periods):
         compute_risk_metrics([100.0, 101.0], periods_per_year=periods)
 
 
+@pytest.mark.parametrize("name", ["risk_free_rate", "minimum_acceptable_return"])
 @pytest.mark.parametrize("rate", [-1.0, float("nan"), float("inf")])
-def test_invalid_rates_are_rejected(rate):
+def test_invalid_rates_are_rejected(name, rate):
     with pytest.raises(RiskMetricsError):
-        compute_risk_metrics([100.0, 101.0], risk_free_rate=rate)
+        compute_risk_metrics([100.0, 101.0], **{name: rate})

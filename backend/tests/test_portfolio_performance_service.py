@@ -679,6 +679,75 @@ async def test_risk_starts_when_the_scope_has_an_observed_valuation(
 
 
 @pytest.mark.asyncio
+async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date(2026, 6, 30)
+    start = end - timedelta(days=60)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Daily-priced fund",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("1000"),
+    )
+    session.add(asset)
+    await session.flush()
+    values = [
+        Decimal("1000") if index % 3 else Decimal("1010")
+        for index in range(61)
+    ]
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=value,
+            date=start + timedelta(days=index),
+            source="manual",
+        )
+        for index, value in enumerate(values)
+    )
+    await session.commit()
+    benchmark = MultiHistoryProvider(
+        {
+            "^BENCH": [
+                BenchmarkHistoryPoint(
+                    start + timedelta(days=index),
+                    100.0 + index * 0.1 + 2 * (index % 4),
+                )
+                for index in range(61)
+            ]
+        }
+    )
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [("yahoo", "^BENCH")],
+        "1y",
+        end_date=end,
+        provider=benchmark,
+    )
+
+    assert result.risk is not None
+    assert result.risk.start_date == start
+    assert result.risk.observations == 60
+    assert result.risk.sharpe is not None
+    assert result.risk.sortino is not None
+    assert result.risk.calmar is not None
+    metric = result.benchmarks[0]
+    assert metric.risk is not None
+    assert metric.risk.start_date == result.risk.start_date
+    assert metric.risk.observations == result.risk.observations
+
+
+@pytest.mark.asyncio
 async def test_sparse_synced_history_jumps_to_time_weighted_return(
     session: AsyncSession, test_user: User, test_workspace
 ):
@@ -775,6 +844,11 @@ async def test_sparse_synced_history_jumps_to_time_weighted_return(
     assert result.benchmark_return == pytest.approx(10.0)
     assert next(point for point in result.points if point.date == later).portfolio == 0.0
     assert result.points[-1].portfolio == pytest.approx(7.5)
+    # A sparse sync has one real valuation after the historical seed. The
+    # performance return can use that jump, but risk cannot invent a path from
+    # the flat display points before it.
+    assert result.risk is None
+    assert result.benchmarks[0].risk is None
 
 
 @pytest.mark.asyncio

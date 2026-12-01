@@ -1561,7 +1561,10 @@ export function PortfolioPerformance({
             </span>
           </div>
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-sm">
+            <table
+              aria-label={t('assets.performanceRisk')}
+              className="w-full min-w-[36rem] text-sm"
+            >
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSeries')}</th>

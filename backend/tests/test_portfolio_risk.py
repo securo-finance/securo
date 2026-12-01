@@ -32,6 +32,15 @@ def test_a_series_that_is_not_a_valid_index_returns_none():
     assert risk_for_cumulative_series(_series([0.0, -150.0, -20.0])) is None
 
 
+def test_a_total_loss_has_no_risk_metrics():
+    assert risk_for_cumulative_series(_series([0.0, -100.0, 0.0])) is None
+
+
+def test_a_series_without_elapsed_time_has_no_risk_metrics():
+    point = date(2026, 1, 2)
+    assert risk_for_cumulative_series([(point, 0.0), (point, 10.0)]) is None
+
+
 def test_risk_free_rate_is_passed_through():
     cumulative = [0.0, *[0.2 * (index % 5 - 2) for index in range(1, 61)]]
     series = _series(cumulative)

@@ -24,9 +24,10 @@ Conventions:
   drawdown.
 * drawdowns are negative fractions from the running peak: a 10% fall is
   ``-0.10``.
-* annualized return and Calmar need at least five daily returns. Annualizing
-  one good day (a 10% day becomes 2.7e10 per year) says nothing about a
-  portfolio.
+* annualized return, Sharpe, Sortino and Calmar need at least 60 observed
+  returns. Annualizing a short window says little about a portfolio: a 10%
+  day becomes 2.7e10 per year, and one strong month can turn into a Calmar
+  above 30 or a Sortino above 9.
 
 The module is deliberately free of database, HTTP and clock access so the
 math is unit-tested on its own and reused by the API, the MCP server and any
