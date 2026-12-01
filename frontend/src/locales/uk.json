@@ -2487,6 +2487,7 @@
     "performanceRisk": "Ризик",
     "performanceRiskHint": "Спостереження з {{start}} до {{end}} ({{observations}} дохідностей). Період обмежений доступними оцінками; Sharpe, Sortino і Calmar потребують щонайменше 60 дохідностей.",
     "performanceRiskSeries": "Ряд",
+    "performanceRiskObservations": "Дохідності",
     "performanceRiskPortfolio": "Портфель",
     "performanceRiskVolatility": "Волатильність",
     "performanceRiskMaxDrawdown": "Максимальна просадка",

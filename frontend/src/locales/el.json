@@ -2452,6 +2452,7 @@
     "performanceRisk": "Κίνδυνος",
     "performanceRiskHint": "Παρατηρήσεις από {{start}} έως {{end}} ({{observations}} αποδόσεις). Η περίοδος περιορίζεται από τις διαθέσιμες αποτιμήσεις· τα Sharpe, Sortino και Calmar απαιτούν τουλάχιστον 60 αποδόσεις.",
     "performanceRiskSeries": "Σειρά",
+    "performanceRiskObservations": "Αποδόσεις",
     "performanceRiskPortfolio": "Χαρτοφυλάκιο",
     "performanceRiskVolatility": "Μεταβλητότητα",
     "performanceRiskMaxDrawdown": "Μέγιστη πτώση",

@@ -233,14 +233,14 @@ describe('PortfolioPerformance', () => {
               ...benchmark,
               risk: {
                 start_date: '2026-01-07',
-                observations: 60,
-                annualized_return: 15.75,
+                observations: 2,
+                annualized_return: null,
                 annualized_volatility: 0.125,
                 max_drawdown: -0.064,
                 current_drawdown: -0.022,
-                sharpe: 0.9,
-                sortino: 1.3,
-                calmar: 2.5,
+                sharpe: null,
+                sortino: null,
+                calmar: null,
               },
             }
           : benchmark,
@@ -259,12 +259,12 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /Portfolio/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['Portfolio', '+8.10%', '-3.20%', '1.20', '1.80', '3.90'])
+    ).toEqual(['Portfolio', '60', '+8.10%', '-3.20%', '1.20', '1.80', '3.90'])
     expect(
       within(within(table).getByRole('row', { name: /\^IXIC/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['^IXIC', '+12.50%', '-6.40%', '0.90', '1.30', '2.50'])
+    ).toEqual(['^IXIC', '2', '+12.50%', '-6.40%', '—', '—', '—'])
   })
 
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
@@ -294,7 +294,7 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /Portfolio/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['Portfolio', '+5.26%', '-1.71%', '—', '—', '—'])
+    ).toEqual(['Portfolio', '24', '+5.26%', '-1.71%', '—', '—', '—'])
   })
 
   it('hides retained risk data when the custom selection is empty', async () => {
@@ -353,6 +353,11 @@ describe('PortfolioPerformance', () => {
 
     const table = await screen.findByRole('table', { name: 'Risk' })
     expect(within(table).queryByText('Portfolio')).not.toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /\^IXIC/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['^IXIC', '24', '+12.50%', '-6.40%', '—', '—', '—'])
     expect(
       screen.getByText(
         'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',

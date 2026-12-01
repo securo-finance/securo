@@ -2487,6 +2487,7 @@
     "performanceRisk": "Риск",
     "performanceRiskHint": "Наблюдения с {{start}} по {{end}} ({{observations}} доходностей). Период ограничен доступными оценками; для Sharpe, Sortino и Calmar нужно не менее 60 доходностей.",
     "performanceRiskSeries": "Ряд",
+    "performanceRiskObservations": "Доходности",
     "performanceRiskPortfolio": "Портфель",
     "performanceRiskVolatility": "Волатильность",
     "performanceRiskMaxDrawdown": "Максимальная просадка",

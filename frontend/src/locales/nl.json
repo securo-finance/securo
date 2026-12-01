@@ -2454,6 +2454,7 @@
     "performanceRisk": "Risico",
     "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
     "performanceRiskSeries": "Reeks",
+    "performanceRiskObservations": "Rendementen",
     "performanceRiskPortfolio": "Portefeuille",
     "performanceRiskVolatility": "Volatiliteit",
     "performanceRiskMaxDrawdown": "Maximale daling",

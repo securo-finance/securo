@@ -2555,6 +2555,7 @@
     "performanceRisk": "Ryzyko",
     "performanceRiskHint": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Okres ograniczają dostępne wyceny; Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
     "performanceRiskSeries": "Szereg",
+    "performanceRiskObservations": "Zwroty",
     "performanceRiskPortfolio": "Portfel",
     "performanceRiskVolatility": "Zmienność",
     "performanceRiskMaxDrawdown": "Maksymalny spadek",

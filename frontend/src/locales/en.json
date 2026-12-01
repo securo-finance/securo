@@ -2448,6 +2448,7 @@
     "performanceRisk": "Risk",
     "performanceRiskHint": "Observed from {{start}} to {{end}} ({{observations}} returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.",
     "performanceRiskSeries": "Series",
+    "performanceRiskObservations": "Returns",
     "performanceRiskPortfolio": "Portfolio",
     "performanceRiskVolatility": "Volatility",
     "performanceRiskMaxDrawdown": "Max drawdown",

@@ -2586,6 +2586,7 @@
     "performanceRisk": "Riziko",
     "performanceRiskHint": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Obdobie obmedzujú dostupné ocenenia; Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
     "performanceRiskSeries": "Séria",
+    "performanceRiskObservations": "Výnosy",
     "performanceRiskPortfolio": "Portfólio",
     "performanceRiskVolatility": "Volatilita",
     "performanceRiskMaxDrawdown": "Maximálny pokles",

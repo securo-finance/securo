@@ -2486,6 +2486,7 @@
     "performanceRisk": "风险",
     "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
     "performanceRiskSeries": "序列",
+    "performanceRiskObservations": "收益率",
     "performanceRiskPortfolio": "投资组合",
     "performanceRiskVolatility": "波动率",
     "performanceRiskMaxDrawdown": "最大回撤",

@@ -2457,6 +2457,7 @@
     "performanceRisk": "Rischio",
     "performanceRiskHint": "Osservato dal {{start}} al {{end}} ({{observations}} rendimenti). Il periodo è limitato dalle valutazioni disponibili; Sharpe, Sortino e Calmar richiedono almeno 60 rendimenti.",
     "performanceRiskSeries": "Serie",
+    "performanceRiskObservations": "Rendimenti",
     "performanceRiskPortfolio": "Portafoglio",
     "performanceRiskVolatility": "Volatilità",
     "performanceRiskMaxDrawdown": "Calo massimo",

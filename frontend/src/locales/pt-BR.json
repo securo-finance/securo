@@ -2457,6 +2457,7 @@
     "performanceRisk": "Risco",
     "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). O período é limitado pelas avaliações disponíveis; Sharpe, Sortino e Calmar exigem ao menos 60 retornos.",
     "performanceRiskSeries": "Série",
+    "performanceRiskObservations": "Retornos",
     "performanceRiskPortfolio": "Carteira",
     "performanceRiskVolatility": "Volatilidade",
     "performanceRiskMaxDrawdown": "Queda máxima",
