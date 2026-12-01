@@ -131,7 +131,9 @@
     "groupAgents": "KI",
     "agents": "Agenten",
     "aiAgents": "KI-Agenten",
+    "assistant": "Assistent",
     "documentation": "Dokumentation",
+    "mySubscription": "Mein Abonnement",
     "collapseSidebar": "Seitenleiste einklappen",
     "expandSidebar": "Seitenleiste ausklappen"
   },
@@ -800,6 +802,7 @@
     "passkeySecondFactorDescription": "Verwende deinen Sicherheitsschlüssel oder Geräte-Passkey, um diese Anmeldung zu bestätigen.",
     "passkeySecondFactorPrompt": "Klicke auf die Schaltfläche unten und folge den Anweisungen deines Browsers für den Sicherheitsschlüssel.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Sicherheit und Datenschutz",
     "passkeysDescription": "Verwende Sicherheitsschlüssel oder Geräte-Passkeys, um dich ohne Passwort anzumelden. Registrierte Passkeys schützen auch die Passwort-Anmeldung als zweiten Faktor; die Anmeldung nur mit Passkey überspringt den Authentifikator-Code-Schritt, da der Schlüssel bereits den Besitz nachweist.",
     "passkeysCleanupDescription": "Die lokale Anmeldung ist deaktiviert. Sie können gespeicherte Passkeys entfernen, aber keine neuen hinzufügen.",
     "passkeyLoadError": "Passkeys konnten nicht geladen werden",
@@ -1422,6 +1425,21 @@
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
     "noConnectorsAvailable": "Keine Bankschnittstellen verfügbar",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brasilianische Banken",
+        "description": "Verbinden Sie Ihre Konten bei Banken in Brasilien und halten Sie Salden und Buchungen aktuell."
+      },
+      "enable_banking": {
+        "name": "Europäische Banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in den USA und Kanada",
+        "description": "Banken in den Vereinigten Staaten und Kanada."
+      },
+      "unavailable": "Derzeit nicht verfügbar. Bitte später erneut versuchen."
+    },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
     "selectBank": "Bank auswählen",
@@ -1837,6 +1855,11 @@
     "invalidDescriptionValue": "Die Beschreibung ist erforderlich und darf höchstens 500 Zeichen lang sein.",
     "setPayee": "Zahlungsempfänger festlegen",
     "selectPayee": "Zahlungsempfänger auswählen...",
+    "assignedPayeesHiddenHint": "Zahlungsempfänger, die bereits in anderen Regeln verwendet werden, sind ausgeblendet.",
+    "allPayeesAssignedHint": "Alle Zahlungsempfänger werden bereits in anderen Regeln verwendet.",
+    "showingAllPayeesHint": "Es werden auch Zahlungsempfänger angezeigt, die bereits in anderen Regeln verwendet werden.",
+    "showAllPayees": "Alle anzeigen",
+    "hideAssignedPayees": "Zugewiesene ausblenden",
     "appendNotes": "Tags/Notizen anhängen",
     "ignoreAction": "Transaktion ignorieren",
     "ignoreActionHint": "(kein Wert erforderlich)",
@@ -2459,10 +2482,14 @@
     "performanceRangeStartMarked": "Beginn des Zeitraums am {{date}} markiert. Gehen Sie zum Enddatum und drücken Sie Eingabe oder Leertaste.",
     "performanceBenchmarkFrom": "ab {{date}}",
     "performanceCashFlowHint": "Zeitgewichtete Bruttorendite: die Veränderung jeder Periode, bereinigt um Ein- und Auszahlungen, verkettet. Ein- und Auszahlungen zählen nie als Gewinn oder Verlust.",
+    "performanceMethod": "Berechnungsmethode",
+    "performanceMethodTimeWeighted": "Zeitgewichtet",
+    "performanceMethodMoneyWeighted": "Geldgewichtet",
+    "performanceMoneyWeightedHint": "Geldgewichtete Bruttorendite (IZF): der eine Zinssatz, zu dem Ihr Bestand plus Einzahlungen und abzüglich Auszahlungen zum heutigen Wert der Anlagen anwächst, verzinst über die Zeit, in der Ihr Geld investiert war. Anders als bei der zeitgewichteten Rendite zählt der Zeitpunkt: Geld, das vor einem Anstieg hinzukommt, erhöht sie, vor einem Rückgang senkt es sie. Jeder Vergleichsindex wird genauso gemessen, als wären dieselben Beträge an denselben Tagen in ihn geflossen oder aus ihm entnommen worden.",
     "performanceDashboardHint": "Vergangene Werte können hier vom Dashboard abweichen. Sobald Transaktionen importiert sind, baut die Seite Vermögenswerte den Verlauf einer verbundenen Anlage daraus neu auf, und dieser Tab misst Bruttowerte vor Einkommensteuer. Das Dashboard behält die Salden, die deine Bank an jedem Tag gemeldet hat.",
     "performanceBenchmarkCurrencyHint": "Indizes in einer anderen Währung werden zum Wechselkurs des jeweiligen Tages in die Währung deines Portfolios umgerechnet. Ihre Rendite enthält also die Währungsbewegung, genau wie bei deinen eigenen Auslandsanlagen.",
-    "performanceTradeImportHint": "Importiere die Kauf- und Rücknahmehistorie deiner verbundenen Anlagen, damit die Rendite jeder Transaktion genau folgt. Der Import beginnt mit der nächsten Synchronisierung und erzeugt zusätzliche Anfragen an deine Bankverbindungen.",
-    "performanceTradeImportAction": "Transaktionen importieren",
+    "performanceTradeImportHint": "Übernimmt die Transaktionshistorie jeder verbundenen Anlage (Käufe und Rücknahmen, mit Einstandswert, Durchschnittspreis und realisierten Gewinnen) von deiner Bank. Die Rendite nutzt diese Transaktionen, wo sie zur von der Bank gemeldeten Stückzahl passen. Der Import beginnt mit der nächsten Synchronisierung und erzeugt zusätzliche Anfragen an deine Bankverbindungen.",
+    "performanceTradeImportAction": "Transaktionshistorie importieren",
     "performanceTradeImportEnabled": "Transaktionen werden bei der nächsten Synchronisierung importiert.",
     "performanceTradeImportError": "Der Transaktionsimport konnte nicht aktiviert werden.",
     "performanceTradeImportIssues": "Die Transaktionen dieser Anlagen konnten nicht importiert werden, daher wird ihre Rendite aus den von der Bank gemeldeten Werten geschätzt:",
@@ -2933,6 +2960,7 @@
   },
   "backup": {
     "button": "Backup",
+    "exportMyData": "Meine Daten exportieren",
     "downloading": "Wird heruntergeladen...",
     "success": "Backup erfolgreich heruntergeladen",
     "error": "Fehler beim Herunterladen des Backups",
@@ -3012,6 +3040,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Dieser Arbeitsbereich ist für dich schreibgeschützt: Du kannst Backups herunterladen, aber nicht erstellen, planen oder wiederherstellen.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "Stündlich ausgeführte Worker prüfen aktivierte Zeitpläne. Für deine Bereitstellung muss persistenter Backup-Speicher aktiviert sein, damit geplante ZIP-Dateien dauerhaft erhalten bleiben.",
@@ -3055,6 +3084,8 @@
       "senderMissing": "Nicht gesetzt",
       "templatesTitle": "Wiederherstellungsnachricht",
       "templatesDescription": "Was die Person liest. Platzhalter: {app_name}, {link} und {minutes}; {link} muss allein in einer eigenen Zeile stehen, und nichts anderes darf ein Link sein.",
+      "firstAccessTitle": "E-Mail für den ersten Zugang",
+      "firstAccessDescription": "Wird gesendet, wenn für jemanden ein Konto eröffnet wird, damit die Person ihr erstes Passwort wählt. Platzhalter: {app_name}, {link} und {lifetime}; {link} muss allein in einer eigenen Zeile stehen, und nichts anderes darf ein Link sein.",
       "subject": "Betreff",
       "body": "Text",
       "linkRequired": "Der Text muss {link} enthalten.",
@@ -3161,7 +3192,10 @@
     "skip": "Tour überspringen",
     "next": "Weiter",
     "back": "Zurück",
-    "finish": "Loslegen"
+    "finish": "Loslegen",
+    "firstAccessTitle": "Bevor es losgeht",
+    "firstAccessDesc": "Wähle die Sprache und das Design für Securo. Beides kannst du später im Kontomenü ändern.",
+    "firstAccessContinue": "Weiter"
   },
   "agents": {
     "templates": {
@@ -3229,7 +3263,9 @@
       "empty": "Wähle einen Agenten und starte ein Gespräch über deine Finanzdaten.",
       "openAgents": "Gehe zu Agenten",
       "noConversations": "Noch keine Konversationen.",
-      "backToChat": "Zurück zum Chat"
+      "backToChat": "Zurück zum Chat",
+      "knowledge": "Wissensdatenbank",
+      "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal."
     },
     "form": {
       "createTitle": "Neuer Agent",
@@ -4478,6 +4514,14 @@
       "backup_failed": {
         "label": "Sicherungen",
         "hint": "Eine geplante Sicherung ist fehlgeschlagen."
+      },
+      "quota_excess": {
+        "label": "Kontolimits",
+        "hint": "Ihr Konto liegt über einem seiner Limits."
+      },
+      "account_closing": {
+        "label": "Kontoschließung",
+        "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       }
     },
     "group": {
@@ -4518,8 +4562,53 @@
     "failed": "Ihre Entscheidung konnte nicht gespeichert werden",
     "replaced": "Der Administrator hat eine neue Anfrage gesendet. Prüfe die neue Adresse, bevor du annimmst",
     "withdrawn": "Die Anfrage wurde zurückgezogen. Dein Konto behält seine aktuelle Adresse"
-  }
-,
+  },
+  "quota": {
+    "aboveTitle": "Ihr Konto liegt über seinen Limits",
+    "aboveTitleFrom": "Ihr Konto liegt über seinen Limits. Das gilt ab dem {{date}}",
+    "syncPaused": "Die Banksynchronisierung ist pausiert, bis Sie wieder innerhalb des Limits sind.",
+    "hint": "Es wird nichts für Sie entfernt. Sobald Sie innerhalb der Limits sind, funktioniert alles wie vorher.",
+    "counter": {
+      "max_bank_connections": "Bankverbindungen: {{current}} von {{maximum}}, {{excess}} entfernen",
+      "max_personal_workspaces": "Private Arbeitsbereiche: {{current}} von {{maximum}}, {{excess}} entfernen",
+      "max_business_workspaces": "Geschäftliche Arbeitsbereiche: {{current}} von {{maximum}}, {{excess}} entfernen",
+      "max_members_per_workspace": "Mitglieder in einem Arbeitsbereich: {{current}} von {{maximum}}, {{excess}} entfernen"
+    },
+    "title": "Nutzungslimits",
+    "menu": "Nutzungslimits",
+    "description": "Was dieses Konto auf dieser Instanz anlegen kann. Zähler ohne Limit werden nicht aufgeführt.",
+    "loadError": "Die Nutzungslimits konnten nicht geladen werden",
+    "usage": "{{current}} von {{maximum}}",
+    "membersHint": "In deinem vollsten Arbeitsbereich, ohne dich",
+    "learnMore": "Mehr erfahren",
+    "counters": {
+      "max_personal_workspaces": "Private Arbeitsbereiche",
+      "max_business_workspaces": "Geschäftliche Arbeitsbereiche",
+      "max_bank_connections": "Bankverbindungen",
+      "max_members_per_workspace": "Mitglieder pro Arbeitsbereich",
+      "max_assistant_messages_per_month": "Nachrichten an den Assistenten in diesem Monat"
+    },
+    "reached": {
+      "max_personal_workspaces": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_business_workspaces": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_bank_connections": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
+      "max_members_per_workspace": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
+      "max_assistant_messages_per_month": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
+      "max_members_per_workspace": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
+    },
+    "none": "{{label}}: Das Limit dieses Kontos auf dieser Instanz ist 0, daher kann nichts hinzugefügt werden.",
+    "ownerNone": "{{label}}: Der Inhaber dieses Arbeitsbereichs hat auf dieser Instanz ein Limit von 0, daher kann nichts hinzugefügt werden.",
+    "reachedGeneric": "Dieses Konto hat eines seiner Nutzungslimits erreicht."
+  },
+  "accountClosing": {
+    "title": "Ihr Konto wird am {{date}} geschlossen",
+    "detail": "Bis dahin können Sie alles lesen und exportieren, aber nichts ändern.",
+    "notice": "Ihr Konto wird am {{date}} geschlossen. Bis dahin können Sie alles lesen und exportieren, aber nichts ändern.",
+    "error": "Dieses Konto wird geschlossen. Es kann gelesen und exportiert, aber nicht geändert werden."
+  },
   "workspaceStatus": {
     "notice": "Dieser Arbeitsbereich ist gesperrt. Du kannst alles lesen und exportieren, aber nichts ändern.",
     "error": "Dieser Arbeitsbereich ist gesperrt: Er kann gelesen und exportiert, aber nicht geändert werden.",
@@ -4533,7 +4622,6 @@
     "reactivate": "Reaktivieren",
     "suspendNamed": "{{name}} sperren",
     "reactivateNamed": "{{name}} reaktivieren",
-    "managedBy": "verwaltet von {{email}}",
     "confirmTitle": "{{name}} sperren?",
     "confirmDescription": "Die Mitglieder können weiterhin lesen und exportieren, aber bis zur Reaktivierung nichts ändern. Auch geplante Aufgaben werden angehalten.",
     "reasonLabel": "Grund für diese Änderung",
@@ -4541,6 +4629,7 @@
     "reactivateTitle": "{{name}} reaktivieren?",
     "reactivateDescription": "Seine Mitglieder können wieder etwas ändern, und geplante Aufgaben laufen dort weiter, wo sie angehalten wurden.",
     "range": "{{from}}–{{to}} von {{total}}",
-    "updated": "Arbeitsbereich aktualisiert"
+    "updated": "Arbeitsbereich aktualisiert",
+    "managedBy": "verwaltet von {{email}}"
   }
 }

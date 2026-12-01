@@ -68,8 +68,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # backend/pyproject.toml is installed into the image with `pip install -e .`,
-          # so this is the version the running backend actually reports.
+          # backend/pyproject.toml ships in the image with the code, and the backend
+          # reads its version from it (app/core/app_version.py), so this is the
+          # version the running backend actually reports.
           sed -i -E "0,/^version = /s|^version = .*|version = \"$VERSION\"|" backend/pyproject.toml
 
           # frontend/package.json (+ its lockfile). The UI reads VITE_APP_VERSION,

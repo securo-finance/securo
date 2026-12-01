@@ -7,6 +7,7 @@ from sqlalchemy import and_, select, func, case, extract, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import row_security
 from app.core.app_clock import app_timezone, app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
@@ -18,6 +19,7 @@ from app.models.category import Category
 from app.models.recurring_transaction import RecurringTransaction
 from app.schemas.dashboard import DashboardSummary, SpendingByCategory, MonthlyTrend, ProjectedCategoryLine, ProjectedTransaction, DailyBalance, DailyBaseline, BalanceHistory
 from app.services._query_filters import (
+    account_totals_aggregate_first,
     counts_as_user_pnl,
     line_amount,
     line_amount_primary,
@@ -1753,6 +1755,31 @@ _CASH_ACCOUNT_TYPES = frozenset({"checking", "savings", "wallet"})
 _INVESTMENT_ACCOUNT_TYPES = frozenset({"investment"})
 
 
+def _account_totals_query(account_ids: list[uuid.UUID], *filters):
+    """Per account, the signed total of its rows that pass ``filters``, leaving
+    out ignored rows and rows in an ignored category, whichever workspace
+    wrote them. With row security on, summed before the join to accounts
+    (issue #2055); off, the joined form keeps its parallel plan."""
+    if row_security.enabled():
+        return account_totals_aggregate_first(account_ids, *filters, label="total")
+    signed = signed_amount_expr(Account.currency)
+    return (
+        select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(account_ids),
+            Transaction.is_ignored == False,
+            *filters,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+        )
+        .group_by(Transaction.account_id)
+    )
+
+
 async def _total_balance_by_currency(
     session: AsyncSession, workspace_id: uuid.UUID, cutoff: date,
     account_ids: Optional[list[uuid.UUID]] = None,
@@ -1793,26 +1820,10 @@ async def _total_balance_by_currency(
     # query per account. This matters especially for balance-history, which
     # asks for two historical cutoffs and used to multiply the round-trips by
     # the number of accounts.
-    signed = signed_amount_expr(Account.currency)
-
     async def grouped_sums(account_ids: list[uuid.UUID], *filters) -> dict[uuid.UUID, float]:
         if not account_ids:
             return {}
-        result = await session.execute(
-            select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
-            .join(Account, Transaction.account_id == Account.id)
-            .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(
-                Transaction.account_id.in_(account_ids),
-                Transaction.is_ignored == False,
-                *filters,
-                or_(
-                    Transaction.category_id.is_(None),
-                    Category.is_ignored == False,
-                ),
-            )
-            .group_by(Transaction.account_id)
-        )
+        result = await session.execute(_account_totals_query(account_ids, *filters))
         return {row[0]: float(row[1] or 0) for row in result.all()}
 
     manual_sums = await grouped_sums(

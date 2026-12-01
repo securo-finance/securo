@@ -19,7 +19,7 @@ from app.core.database import get_async_session
 from app.core.row_security import bind_workspace
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.models.user import User
-from app.models.workspace import Workspace, WorkspaceMember
+from app.models.workspace import MANAGER_VIRTUAL_ROLE, Workspace, WorkspaceMember
 from app.schemas.workspace import (
     MemberInvite,
     MemberRead,
@@ -51,6 +51,9 @@ def _workspace_read(workspace: Workspace, role: str | None) -> WorkspaceRead:
     would leave the frontend hiding modules the server enabled.
     """
     item = WorkspaceRead.model_validate(workspace)
+    # The person sees one notice whoever suspended it (ADR 0060).
+    if workspace_status_service.is_held(workspace):
+        item.status = "suspended"
     item.role = role
     item.enabled_modules = module_service.resolve_modules(workspace)
     return item
@@ -115,6 +118,7 @@ async def create_workspace_endpoint(
     for themselves as a second container, or on behalf of someone else
     who'll be invited later as the day-to-day owner).
     """
+    workspace_status_service.require_account_writable(user)
     workspace = await workspace_service.create_workspace(
         session,
         name=body.name,
@@ -147,19 +151,27 @@ async def update_workspace(
     member = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
-    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
-    workspace = await session.get(Workspace, workspace_id)
-    if workspace is None:
-        raise HTTPException(status_code=404, detail="Workspace not found")
+    member_role = member.role
+    workspace_status_service.require_account_writable(user)
     updates = body.model_dump(exclude_unset=True)
     timezone = updates.get("timezone")
-    if timezone is not None and not is_valid_timezone(timezone):
-        raise HTTPException(status_code=400, detail="Invalid IANA timezone")
     new_currency = updates.get("default_currency")
     restamp = bool(new_currency) and (user.preferences or {}).get("currency_display") != new_currency
     if restamp:
-        # Commits on its own, so it runs before any change below.
+        # Fast unlocked pre-check so suspended workspaces skip the external FX
+        # fetch, which commits on its own via `sync_rates` (ADR 0052).
+        await workspace_status_service.require_not_suspended(session, workspace_id)
+        if timezone is not None and not is_valid_timezone(timezone):
+            raise HTTPException(status_code=400, detail="Invalid IANA timezone")
         await fetch_missing_today_rates(session, user.id, new_currency)
+    # Lock the workspace row after any FX commit so the status check and every
+    # mutation below stay in one transaction (ADR 0052).
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
+    workspace = await session.get(Workspace, workspace_id, populate_existing=True)
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if timezone is not None and not is_valid_timezone(timezone):
+        raise HTTPException(status_code=400, detail="Invalid IANA timezone")
     for key, value in updates.items():
         setattr(workspace, key, value)
     # Changing the workspace currency follows through to the acting
@@ -176,7 +188,7 @@ async def update_workspace(
         await restamp_user_primary_amounts(session, user.id)
     await session.commit()
     await session.refresh(workspace)
-    return _workspace_read(workspace, member.role)
+    return _workspace_read(workspace, member_role)
 
 
 @router.get("/{workspace_id}/members", response_model=list[MemberRead])
@@ -217,6 +229,7 @@ async def invite_member(
         session, workspace_id, user.id, min_role="owner"
     )
     await workspace_status_service.require_not_suspended(session, workspace_id)
+    workspace_status_service.require_account_writable(user)
 
     # Find the account without regard to case, the way sign-in resolves the
     # address: an account stored as `Ana@example.com` must be found when the
@@ -281,6 +294,12 @@ async def invite_member(
         created_user_id = None
 
     try:
+        # Lock the workspace row right before adding the member (after any
+        # `user_manager.create` commit) so a concurrent suspension waits for
+        # this commit or is read here and cleans up any created account (ADR 0052).
+        await workspace_status_service.require_not_suspended(
+            session, workspace_id, lock=True
+        )
         member = await workspace_service.add_member(
             session,
             workspace_id=workspace_id,
@@ -289,8 +308,9 @@ async def invite_member(
             invited_by_user_id=user.id,
         )
     except HTTPException:
-        # The seat can go to a parallel invite between the check above and
-        # this one; the account made for this invite goes with the refusal.
+        # The seat can go to a parallel invite, or the workspace can be
+        # suspended, between the check above and this one; the account made
+        # for this invite goes with the refusal.
         if created_user_id is not None:
             await session.rollback()
             await workspace_service.drop_unattached_account(session, created_user_id)
@@ -322,6 +342,8 @@ async def change_member_role(
         session, workspace_id, user.id, min_role="owner"
     )
     await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
+    # Not refused while the account is closing (ADR 0059): handing a workspace
+    # over to another owner is how the person settles what blocks the close.
     member = await workspace_service.update_member_role(
         session, workspace_id, member_user_id, body.role
     )
@@ -361,12 +383,13 @@ async def archive_workspace_endpoint(
 ):
     """Soft-delete: flips is_archived. Requires owner role. Refuses to
     archive the requester's last accessible workspace."""
-    await workspace_service.require_membership(
+    requester = await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
+    workspace_status_service.require_account_writable(user)
     workspace = await workspace_service.archive_workspace(session, workspace_id, user.id)
     await session.commit()
-    return _workspace_read(workspace, "owner")
+    return _workspace_read(workspace, requester.role)
 
 
 @router.delete(
@@ -379,10 +402,11 @@ async def remove_workspace_member(
     session: AsyncSession = Depends(get_async_session),
     user: User = Depends(current_active_user),
 ):
-    # Owner can remove anyone; a non-owner can remove themselves only.
+    # Owner or external manager can remove anyone; other members can remove themselves only.
     requester = await workspace_service.require_membership(session, workspace_id, user.id)
-    if requester.role != "owner" and member_user_id != user.id:
+    if requester.role not in ("owner", MANAGER_VIRTUAL_ROLE) and member_user_id != user.id:
         raise HTTPException(status_code=403, detail="Only the owner can remove other members")
+    # Allowed while the account is closing, like a role change (ADR 0059).
     await workspace_service.remove_member(session, workspace_id, member_user_id)
     await session.commit()
     return None

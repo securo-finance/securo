@@ -131,7 +131,9 @@
     "groupAgents": "AI",
     "agents": "Agenti",
     "aiAgents": "AI agenti",
+    "assistant": "Asistent",
     "documentation": "Dokumentácia",
+    "mySubscription": "Moje predplatné",
     "collapseSidebar": "Zbaliť bočný panel",
     "expandSidebar": "Rozbaliť bočný panel"
   },
@@ -808,6 +810,7 @@
     "passkeySecondFactorDescription": "Na schválenie tohto prihlásenia použi bezpečnostný kľúč alebo passkey zariadenia.",
     "passkeySecondFactorPrompt": "Klikni na tlačidlo nižšie a postupuj podľa výzvy prehliadača pre bezpečnostný kľúč.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Zabezpečenie a súkromie",
     "passkeysDescription": "Prihlasuj sa bezpečnostnými kľúčmi alebo passkey zariadenia bez zadávania hesla. Zaregistrované passkey chránia aj prihlásenie heslom ako druhý faktor; prihlásenie len cez passkey preskočí krok s kódom z overovacej aplikácie, pretože kľúč už overuje vlastníctvo.",
     "passkeysCleanupDescription": "Lokálne prihlásenie je vypnuté. Uložené prístupové kľúče môžete odstrániť, ale nemôžete pridávať nové.",
     "passkeyLoadError": "Passkey sa nepodarilo načítať",
@@ -1491,6 +1494,21 @@
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguráciu. Na jeho zapnutie nastav požadované prihlasovacie údaje.",
     "connectorAskAdmin": "Tento konektor nie je nastavený. Požiadaj správcu, aby ho nakonfiguroval.",
     "noConnectorsAvailable": "Nie sú dostupné žiadne bankové konektory",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazílske banky",
+        "description": "Prepojte svoje účty v bankách v Brazílii a majte zostatky a transakcie vždy aktuálne."
+      },
+      "enable_banking": {
+        "name": "Európske banky",
+        "description": "Banky v Európe."
+      },
+      "simplefin": {
+        "name": "Banky v USA a Kanade",
+        "description": "Banky v Spojených štátoch a Kanade."
+      },
+      "unavailable": "Momentálne nedostupné. Skúste to neskôr."
+    },
     "selectCountry": "Vybrať krajinu",
     "selectCountryDesc": "Vyber krajinu, v ktorej je tvoja banka",
     "selectBank": "Vybrať banku",
@@ -1940,6 +1958,11 @@
     "invalidDescriptionValue": "Popis je povinný a môže mať najviac 500 znakov.",
     "setPayee": "Nastaviť príjemcu",
     "selectPayee": "Vybrať príjemcu...",
+    "assignedPayeesHiddenHint": "Príjemcovia už použití v iných pravidlách sú skrytí.",
+    "allPayeesAssignedHint": "Všetci príjemcovia sú už použití v iných pravidlách.",
+    "showingAllPayeesHint": "Zobrazujú sa aj príjemcovia už použití v iných pravidlách.",
+    "showAllPayees": "Zobraziť všetkých",
+    "hideAssignedPayees": "Skryť priradených",
     "appendNotes": "Pripojiť tagy/poznámky",
     "ignoreAction": "Ignorovať transakciu",
     "ignoreActionHint": "(nevyžaduje hodnotu)",
@@ -2596,10 +2619,14 @@
     "performanceRangeStartMarked": "Začiatok obdobia označený k {{date}}. Prejdite na koncový dátum a stlačte Enter alebo medzerník.",
     "performanceBenchmarkFrom": "od {{date}}",
     "performanceCashFlowHint": "Časovo vážený hrubý výnos: zmena v každom období očistená o vklady a výbery, zložená. Vklady a výbery sa nikdy nepočítajú ako zisk ani strata.",
+    "performanceMethod": "Metóda výpočtu",
+    "performanceMethodTimeWeighted": "Časovo vážený",
+    "performanceMethodMoneyWeighted": "Peňažne vážený",
+    "performanceMoneyWeightedHint": "Peňažne vážený hrubý výnos (IRR): jediná sadzba, pri ktorej to, čo ste držali, plus vklady a mínus výbery, narastie na súčasnú hodnotu investícií, zložená za čas, počas ktorého boli peniaze investované. Na rozdiel od časovo váženého výnosu záleží na načasovaní: vklad pred rastom ho zvyšuje, pred poklesom ho znižuje. Každý porovnávací index sa meria rovnako, ako keby do neho rovnaké sumy vstúpili alebo z neho odišli v rovnaké dni.",
     "performanceDashboardHint": "Minulé hodnoty sa tu môžu líšiť od prehľadu. Po importe obchodov z nich stránka Aktíva znova zostaví históriu prepojenej investície a táto karta meria hrubé hodnoty pred daňou z príjmu. Prehľad ponecháva zostatky, ktoré banka nahlásila k jednotlivým dňom.",
     "performanceBenchmarkCurrencyHint": "Indexy kótované v inej mene sa prepočítavajú na menu vášho portfólia kurzom daného dňa, takže ich výnos zahŕňa pohyb meny, rovnako ako pri vašich vlastných zahraničných investíciách.",
-    "performanceTradeImportHint": "Importujte históriu nákupov a odkupov svojich prepojených investícií, aby výnos presne sledoval každý obchod. Import sa začne pri ďalšej synchronizácii a pridá požiadavky k vašim bankovým pripojeniam.",
-    "performanceTradeImportAction": "Importovať obchody",
+    "performanceTradeImportHint": "Doplní históriu obchodov každej prepojenej investície (nákupy a odkupy, s obstarávacou cenou, priemernou cenou a realizovanými ziskami) z vašej banky. Výnos tieto obchody použije tam, kde zodpovedajú počtu kusov, ktorý banka hlási. Import sa začne pri ďalšej synchronizácii a pridá požiadavky k vašim bankovým pripojeniam.",
+    "performanceTradeImportAction": "Importovať históriu obchodov",
     "performanceTradeImportEnabled": "Obchody sa naimportujú pri ďalšej synchronizácii.",
     "performanceTradeImportError": "Import obchodov sa nepodarilo zapnúť.",
     "performanceTradeImportIssues": "Transakcie týchto investícií sa nepodarilo importovať, preto sa ich výnos odhaduje z hodnôt, ktoré hlási banka:",
@@ -3086,6 +3113,7 @@
   },
   "backup": {
     "button": "Zálohovať",
+    "exportMyData": "Exportovať moje údaje",
     "downloading": "Sťahuje sa...",
     "success": "Záloha úspešne stiahnutá",
     "error": "Zálohu sa nepodarilo stiahnuť",
@@ -3177,6 +3205,7 @@
     "retentionCount": "Ponechať najnovšie",
     "nextRun": "Ďalšie spustenie",
     "secretNotice": "Zálohy zámerne neobsahujú prihlasovacie údaje používateľov, prístupové kľúče, poverenia poskytovateľov ani bankové tokeny.",
+    "readOnlyNotice": "Tento pracovný priestor je pre vás len na čítanie: zálohy môžete stiahnuť, ale nie vytvárať, plánovať ani obnovovať.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu sa nepodarilo obnoviť",
     "scheduleDescription": "Procesy na pozadí každú hodinu kontrolujú povolené plány. Aby boli naplánované súbory ZIP uložené natrvalo, musí byť v nasadení povolené trvalé úložisko záloh.",
@@ -3220,6 +3249,8 @@
       "senderMissing": "Nenastavené",
       "templatesTitle": "Správa na obnovenie",
       "templatesDescription": "To, čo človek číta. Premenné: {app_name}, {link} a {minutes}; {link} musí byť sám na vlastnom riadku a nič iné nesmie byť odkaz.",
+      "firstAccessTitle": "E-mail pre prvý prístup",
+      "firstAccessDescription": "Odosiela sa, keď sa pre niekoho otvorí účet, aby si zvolil prvé heslo. Premenné: {app_name}, {link} a {lifetime}; {link} musí byť sám na vlastnom riadku a nič iné nesmie byť odkaz.",
       "subject": "Predmet",
       "body": "Telo",
       "linkRequired": "Telo musí obsahovať {link}.",
@@ -3326,7 +3357,10 @@
     "skip": "Preskočiť prehliadku",
     "next": "Ďalej",
     "back": "Späť",
-    "finish": "Začať"
+    "finish": "Začať",
+    "firstAccessTitle": "Skôr než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motív Securo. Oboje môžete neskôr zmeniť v ponuke účtu.",
+    "firstAccessContinue": "Pokračovať"
   },
   "agents": {
     "templates": {
@@ -3394,7 +3428,9 @@
       "empty": "Vyber si agenta a začni konverzáciu so svojimi finančnými dátami.",
       "openAgents": "Prejsť na agentov",
       "noConversations": "Zatiaľ žiadne konverzácie.",
-      "backToChat": "Späť na chat"
+      "backToChat": "Späť na chat",
+      "knowledge": "Znalostná báza",
+      "managedUnavailable": "Asistent teraz nie je k dispozícii. Skúste to o chvíľu znova."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -4673,6 +4709,14 @@
       "backup_failed": {
         "label": "Zálohy",
         "hint": "Plánovaná záloha zlyhala."
+      },
+      "quota_excess": {
+        "label": "Limity účtu",
+        "hint": "Váš účet prekračuje jeden zo svojich limitov."
+      },
+      "account_closing": {
+        "label": "Uzavretie účtu",
+        "hint": "Deň uzavretia vášho účtu bol stanovený alebo zmenený."
       }
     },
     "group": {
@@ -4713,8 +4757,53 @@
     "failed": "Vaše rozhodnutie sa nepodarilo uložiť",
     "replaced": "Administrátor poslal novú žiadosť. Pred prijatím skontrolujte novú adresu",
     "withdrawn": "Žiadosť bola stiahnutá. Váš účet si ponechá aktuálnu adresu"
-  }
-,
+  },
+  "quota": {
+    "aboveTitle": "Váš účet prekračuje svoje limity",
+    "aboveTitleFrom": "Váš účet prekračuje svoje limity. Platí to od {{date}}",
+    "syncPaused": "Synchronizácia s bankou je pozastavená, kým sa nezmestíte do limitu.",
+    "hint": "Nič sa za vás neodstraňuje. Keď sa zmestíte do limitov, všetko funguje ako predtým.",
+    "counter": {
+      "max_bank_connections": "Bankové pripojenia: {{current}} z {{maximum}}, odoberte {{excess}}",
+      "max_personal_workspaces": "Osobné priestory: {{current}} z {{maximum}}, odoberte {{excess}}",
+      "max_business_workspaces": "Firemné priestory: {{current}} z {{maximum}}, odoberte {{excess}}",
+      "max_members_per_workspace": "Členovia v priestore: {{current}} z {{maximum}}, odoberte {{excess}}"
+    },
+    "title": "Limity využitia",
+    "menu": "Limity využitia",
+    "description": "Čo môže tento účet v tejto inštancii vytvoriť. Počítadlá bez limitu sa nezobrazujú.",
+    "loadError": "Limity využitia sa nepodarilo načítať",
+    "usage": "{{current}} z {{maximum}}",
+    "membersHint": "V najplnšom pracovnom priestore, bez vás",
+    "learnMore": "Ďalšie informácie",
+    "counters": {
+      "max_personal_workspaces": "Osobné pracovné priestory",
+      "max_business_workspaces": "Firemné pracovné priestory",
+      "max_bank_connections": "Bankové pripojenia",
+      "max_members_per_workspace": "Členovia na pracovný priestor",
+      "max_assistant_messages_per_month": "Správy asistentovi tento mesiac"
+    },
+    "reached": {
+      "max_personal_workspaces": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_business_workspaces": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_bank_connections": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšie.",
+      "max_members_per_workspace": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšieho.",
+      "max_assistant_messages_per_month": "Dosiahol sa limit {{maximum}} správ asistentovi na tento mesiac. Začína znova prvým dňom budúceho mesiaca."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď bude mať vlastník menej ako {{maximum}}.",
+      "max_members_per_workspace": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým ich nezostane menej ako {{maximum}}."
+    },
+    "none": "{{label}}: limit tohto účtu na tejto inštancii je 0, takže nie je možné nič pridať.",
+    "ownerNone": "{{label}}: vlastník tohto pracovného priestoru má na tejto inštancii limit 0, takže nie je možné nič pridať.",
+    "reachedGeneric": "Tento účet dosiahol jeden zo svojich limitov využitia."
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavretý {{date}}",
+    "detail": "Dovtedy môžete všetko čítať a exportovať, ale nič nemožno meniť.",
+    "notice": "Váš účet bude uzavretý {{date}}. Dovtedy môžete všetko čítať a exportovať, ale nič nemožno meniť.",
+    "error": "Tento účet sa uzatvára, takže ho možno čítať a exportovať, ale nie meniť."
+  },
   "workspaceStatus": {
     "notice": "Tento pracovný priestor je pozastavený. Všetko môžete čítať a exportovať, ale nič sa nedá meniť.",
     "error": "Tento pracovný priestor je pozastavený: dá sa čítať a exportovať, ale nie meniť.",
@@ -4728,7 +4817,6 @@
     "reactivate": "Obnoviť",
     "suspendNamed": "Pozastaviť {{name}}",
     "reactivateNamed": "Obnoviť {{name}}",
-    "managedBy": "spravuje {{email}}",
     "confirmTitle": "Pozastaviť {{name}}?",
     "confirmDescription": "Členovia môžu ďalej čítať a exportovať, ale do obnovenia nemôžu nič meniť. Zastavia sa aj naplánované úlohy.",
     "reasonLabel": "Dôvod tejto zmeny",
@@ -4736,6 +4824,7 @@
     "reactivateTitle": "Obnoviť {{name}}?",
     "reactivateDescription": "Členovia môžu znova meniť veci a naplánované úlohy pokračujú tam, kde sa zastavili.",
     "range": "{{from}}–{{to}} z {{total}}",
-    "updated": "Pracovný priestor aktualizovaný"
+    "updated": "Pracovný priestor aktualizovaný",
+    "managedBy": "spravuje {{email}}"
   }
 }

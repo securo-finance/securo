@@ -213,6 +213,46 @@ async def test_account_without_a_stored_language_gets_the_english_message(
     assert len(sent) == 1
     assert sent[0].subject == "Reset your Securo password"
     assert sent[0].text.startswith("Hi")
+    # No stored language, no `lng`: the browser keeps its own.
+    assert "lng=" not in sent[0].text
+
+
+@pytest.mark.asyncio
+async def test_the_recovery_link_opens_in_the_account_language(
+    client: AsyncClient, test_user: User, sent_emails, session
+):
+    sent, _settings = sent_emails
+    test_user.preferences = {**(test_user.preferences or {}), "language": "pt-BR"}
+    session.add(test_user)
+    await session.commit()
+
+    await _ask_for_link(client, "test@example.com")
+
+    [message] = sent
+    assert f"reset-password?token={_token_from(message)}&lng=pt-BR" in message.text
+
+
+@pytest.mark.parametrize(
+    ("language", "suffix"),
+    [
+        ("pt-BR", "&lng=pt-BR"),
+        ("zh-CN", "&lng=zh-CN"),
+        ("es", "&lng=es"),
+        (None, ""),
+        ("", ""),
+        (5, ""),
+        # Only a language tag goes into the address, nothing a stored value
+        # could use to add parameters or break out of it.
+        ("pt-BR&next=/admin", ""),
+        ("en\nX", ""),
+        ("../en", ""),
+    ],
+)
+def test_the_link_carries_only_a_language_tag(language, suffix):
+    settings = get_settings()
+    link = email_service.password_reset_link("abc", settings, language=language)
+    base = f"{settings.frontend_url.rstrip('/')}/reset-password?token=abc"
+    assert link == base + suffix
 
 
 @pytest.mark.asyncio

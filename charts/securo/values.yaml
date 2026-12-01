@@ -91,6 +91,11 @@ config:
   pluginsEnabled: "false"
   pluginsIndexUrl: "https://plugins.usesecuro.com/v1/index.json"
 
+  # Hosted instances only (MANAGED_INSTANCE on): the page where an account's
+  # holder manages their subscription, linked from the user menu with their
+  # email as ?email=. Empty shows no link.
+  accountManagementUrl: ""
+
   # Redis configuration
   # If redis.enabled is true, the internal redis will be deployed.
   # If redis.enabled is false, you must provide your external Redis URL here.

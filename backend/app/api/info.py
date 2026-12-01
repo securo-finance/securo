@@ -13,7 +13,13 @@ router = APIRouter(prefix="/api", tags=["info"])
 
 @router.get("/info")
 async def get_app_info():
+    settings = get_settings()
     return {
+        # The operator's page for the account holder's subscription (#2093).
+        # Only a hosted instance has one; self-hosted it is never sent.
+        "account_management_url": (settings.account_management_url.strip() or None)
+        if settings.managed_instance
+        else None,
         "features": {
             "agents": feature_flag("AGENTS_ENABLED"),
             "tesouro_direto": feature_flag("TESOURO_DIRETO_ENABLED"),
@@ -24,5 +30,8 @@ async def get_app_info():
             # Document reading rides on the agents module (ADR 0037); each
             # workspace turns it on by picking one of its LLM connections.
             "document_ai": feature_flag("AGENTS_ENABLED"),
+            # A hosted instance (ADR 0045): the shell hides what only a
+            # self-hoster acts on, such as update checks and server docs.
+            "managed": get_settings().managed_instance,
         },
     }

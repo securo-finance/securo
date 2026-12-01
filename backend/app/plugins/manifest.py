@@ -447,8 +447,9 @@ REPORT_INPUTS: dict[str, str] = {
     "transactions": "transactions:read",
     "accounts": "accounts:read",
     "categories": "categories:read",
+    "goals": "goals:read",
 }
-ReportInput = Literal["transactions", "accounts", "categories"]
+ReportInput = Literal["transactions", "accounts", "categories", "goals"]
 
 
 class Report(_Model):

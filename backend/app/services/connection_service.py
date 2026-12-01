@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
 from sqlalchemy import delete, exists, func, or_, select, update
@@ -16,7 +16,14 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
-from app.core.money import MoneyOutOfRange, bounded_asset_value
+from app.core.money import (
+    CENTS,
+    MAX_MONEY_AMOUNT,
+    MoneyOutOfRange,
+    bounded_asset_value,
+    bounded_fx_rate,
+    quantize_bounded_conversion,
+)
 from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
@@ -43,7 +50,11 @@ from app.plugins.contract import SYNCED_TEXT, column_amount
 from app.plugins.provider import is_plugin_provider
 from app.providers import get_provider
 from app.providers.enable_banking import (
+    MAX_VALUE_DATE_LEAD,
     SKIPPED_TRANSACTION_STATUSES,
+    booking_date,
+    dated_by_booking_only,
+    entry_date,
     is_account_txn_id,
     strip_sepa_prefix,
 )
@@ -438,8 +449,13 @@ async def enable_holding_trades(session: AsyncSession, workspace_id: uuid.UUID) 
     await session.commit()
 
 
-def _account_balance(acc_data: AccountData, deducted: dict[str, Decimal]) -> Decimal:
-    """Balance to store for a synced account.
+def _account_balance(
+    acc_data: AccountData, account_type: str, deducted: dict[str, Decimal]
+) -> Decimal:
+    """Balance to store for a synced account stored as ``account_type``.
+
+    A row stored as another type than the card the provider read it as keeps
+    its own type, so it reads the balance a non-card account would.
 
     Some banks auto-apply idle cash to an investment and the provider reports
     that money both inside the account balance and as a holding (issue #843);
@@ -450,10 +466,13 @@ def _account_balance(acc_data: AccountData, deducted: dict[str, Decimal]) -> Dec
     keeps the full reported balance so the money is never dropped from net
     worth.
     """
+    balance = acc_data.balance
+    if account_type != "credit_card" and acc_data.non_card_balance is not None:
+        balance = acc_data.non_card_balance
     amount = deducted.get(acc_data.external_id)
     if not amount or acc_data.auto_invested_balance <= 0:
-        return acc_data.balance
-    return acc_data.balance - amount
+        return balance
+    return balance - amount
 
 
 def _new_account_balance(
@@ -463,7 +482,7 @@ def _new_account_balance(
     return _provider_to_internal_balance(
         provider,
         acc_data.type,
-        _account_balance(acc_data, deducted),
+        _account_balance(acc_data, acc_data.type, deducted),
         available_credit=acc_data.available_credit,
         credit_limit=acc_data.credit_limit if acc_data.type == "credit_card" else None,
     )
@@ -1804,11 +1823,34 @@ async def _store_todays_snapshot(
         _drop_provider_value_date(asset)
 
 
+# Provider `type` values (Pluggy) and `asset_type` values (plugins) whose
+# quantity is a count of exchange-traded units.
+_EXCHANGE_TRADED_PROVIDER_TYPES = {"EQUITY", "ETF"}
+_EXCHANGE_TRADED_ASSET_TYPES = {"stock", "etf", "crypto"}
+
+
+def _is_exchange_traded(holding: HoldingData) -> bool:
+    """Whether the holding's quantity counts units traded on an exchange."""
+    if holding.ticker:
+        return True
+    if (holding.asset_type or "").casefold() in _EXCHANGE_TRADED_ASSET_TYPES:
+        return True
+    raw_type = (holding.metadata or {}).get("type") or ""
+    return str(raw_type).strip().upper() in _EXCHANGE_TRADED_PROVIDER_TYPES
+
+
 def _snapshot_unit_price(holding: HoldingData) -> Optional[Decimal]:
     """Unit value consistent with the stored amount, so amount / price
     recovers the share count. Derived from quantity rather than the
-    provider's quoted price, which can lag the reported balance."""
+    provider's quoted price, which can lag the reported balance.
+
+    A quantity of exactly 1 on a balance-style holding (a CDB, a fund
+    balance) is the balance reported as one unit, not a share count: a price
+    equal to the balance would make every deposit and redemption read as a
+    price move. Such rows store no price, so they carry no share count."""
     if holding.quantity is None or holding.quantity <= 0 or holding.current_value <= 0:
+        return None
+    if holding.quantity == 1 and not _is_exchange_traded(holding):
         return None
     return holding.current_value / holding.quantity
 
@@ -1865,8 +1907,21 @@ def _same_cents(left: Optional[Decimal], right: Optional[Decimal]) -> bool:
     """Whether two optional money values agree to the cent."""
     if left is None or right is None:
         return left is right
-    cent = Decimal("0.01")
-    return Decimal(str(left)).quantize(cent) == Decimal(str(right)).quantize(cent)
+    try:
+        left_dec = Decimal(str(left))
+        right_dec = Decimal(str(right))
+        if (
+            not left_dec.is_finite()
+            or not right_dec.is_finite()
+            or abs(left_dec) > MAX_MONEY_AMOUNT + Decimal("1")
+            or abs(right_dec) > MAX_MONEY_AMOUNT + Decimal("1")
+        ):
+            return False
+        return left_dec.quantize(CENTS, rounding=ROUND_HALF_UP) == right_dec.quantize(
+            CENTS, rounding=ROUND_HALF_UP
+        )
+    except InvalidOperation:
+        return False
 
 
 async def _stamp_synced_primary_amount(
@@ -1884,18 +1939,52 @@ async def _stamp_synced_primary_amount(
     row's account-currency amount whatever the user's primary currency is,
     since the account balance must not depend on it (ADR 0027).
 
-    The transaction's amount must already be the charged amount.
+    The transaction's amount must already be the charged amount. If either the
+    primary or account stamp overflows its column (issue #1795), all four FX
+    fields are restored to their previous values so one bad conversion never
+    half-stamps the row or fails the sync.
     """
-    if converted is not None:
-        transaction.amount_primary = converted
-        transaction.fx_rate_used = converted / transaction.amount
-        await stamp_account_amount(
-            session, transaction, bank_amount=account_amount, recompute=restamp_account
-        )
-    else:
-        await stamp_primary_amount(
-            session, user_id, transaction,
-            account_amount=account_amount, restamp_account=restamp_account,
+    before = (
+        transaction.amount_primary,
+        transaction.fx_rate_used,
+        transaction.amount_account,
+        transaction.amount_account_source,
+    )
+    try:
+        if converted is not None:
+            raw_converted = Decimal(str(converted))
+            primary = quantize_bounded_conversion(raw_converted)
+            if transaction.amount:
+                try:
+                    rate = bounded_fx_rate(
+                        raw_converted / Decimal(str(transaction.amount)),
+                        allow_zero=(primary == 0),
+                    )
+                except ValueError as exc:
+                    raise MoneyOutOfRange(str(exc)) from exc
+            else:
+                rate = Decimal("1")
+            transaction.amount_primary = primary
+            transaction.fx_rate_used = rate
+            await stamp_account_amount(
+                session, transaction, bank_amount=account_amount, recompute=restamp_account
+            )
+        else:
+            await stamp_primary_amount(
+                session, user_id, transaction,
+                account_amount=account_amount, restamp_account=restamp_account,
+            )
+    except MoneyOutOfRange as exc:
+        (
+            transaction.amount_primary,
+            transaction.fx_rate_used,
+            transaction.amount_account,
+            transaction.amount_account_source,
+        ) = before
+        logger.warning(
+            "Not stamping synced FX amounts for transaction %s: %s",
+            transaction.id,
+            exc,
         )
 
 
@@ -3269,30 +3358,21 @@ def _eb_exact_twin_in_batch(
     referenced copy of ALPHA in the same fetch landed as a new row.
     """
     held_text = held.original_description or held.description
+    # A row stored before the provider's date order changed keeps the date it
+    # was given then; its payload names the date its entry carries now.
+    held_dates = {held.date}
+    if isinstance(held.raw_data, dict):
+        held_dates.add(entry_date(held.raw_data))
     return any(
         other.external_id != txn_data.external_id
         and other.amount == held.amount
         and other.type == held.type
         and other.currency == held.currency
-        and other.date == held.date
+        and other.date in held_dates
         and other.status == held.status
         and token_overlap(held_text, other.description) >= 0.9
         for other in incoming_batch
     )
-
-
-def _eb_entry_date(raw: dict) -> Optional[date]:
-    """The date an Enable Banking payload gives its entry, read the way the
-    provider reads it: the transaction date, else the booking date, else the
-    value date."""
-    for key in ("transaction_date", "booking_date", "value_date"):
-        value = raw.get(key)
-        if isinstance(value, str):
-            try:
-                return date.fromisoformat(value[:10])
-            except ValueError:
-                continue
-    return None
 
 
 async def _find_settled_eb_hold(
@@ -3338,7 +3418,9 @@ async def _find_settled_eb_hold(
             Transaction.currency == txn_data.currency,
             Transaction.type == txn_data.type,
             Transaction.date >= txn_data.date - timedelta(days=_EB_HOLD_SETTLE_DAYS),
-            Transaction.date <= txn_data.date,
+            # A hold stored before the provider read the value date keeps the
+            # later booking date; its payload date is checked below.
+            Transaction.date <= txn_data.date + MAX_VALUE_DATE_LEAD,
             Transaction.external_id != txn_data.external_id,
         )
     )
@@ -3347,6 +3429,7 @@ async def _find_settled_eb_hold(
         for candidate in result.scalars()
         if candidate.external_id not in live_external_ids
         and isinstance(candidate.raw_data, dict)
+        and _eb_held_by(candidate, txn_data.date)
     ]
     holds = [candidate for candidate, held in gone if _eb_same_merchant(held, raw)]
     if holds:
@@ -3367,7 +3450,7 @@ async def _find_settled_eb_hold(
         blank_pairs = [
             (candidate, held)
             for candidate, held in blank_pairs
-            if _eb_entry_date(held) == purchase_date
+            if entry_date(held) == purchase_date
         ]
     else:
         # The entries of a fetch are matched one at a time, so an undated
@@ -3385,13 +3468,30 @@ async def _find_settled_eb_hold(
     return blank[0] if len(blank) == 1 else None
 
 
+def _eb_held_by(hold: Transaction, booked_on: date) -> bool:
+    """Whether `hold` was held on or before `booked_on`, within the window a
+    charge settles it in.
+
+    Its stored date decides, unless the row was stored before the provider's
+    date order changed and still carries a later date: then the date its
+    payload gives the entry now decides.
+    """
+    if hold.date <= booked_on:
+        return True
+    held_on = entry_date(hold.raw_data) if isinstance(hold.raw_data, dict) else None
+    return (
+        held_on is not None
+        and booked_on - timedelta(days=_EB_HOLD_SETTLE_DAYS) <= held_on <= booked_on
+    )
+
+
 def _eb_dated_charge_in_batch(
     held: dict, txn_data, incoming_batch: Sequence[TransactionData],
 ) -> bool:
     """Whether another entry of this fetch names `held`'s date in its
     reference, so it is the charge that settles this hold and not the
     undated one being matched now."""
-    held_date = _eb_entry_date(held)
+    held_date = entry_date(held)
     if held_date is None:
         return False
     for other in incoming_batch:
@@ -3439,6 +3539,27 @@ def _eb_purchase_date(raw: dict, booked_on: date) -> Optional[date]:
     return None
 
 
+def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
+    """Whether a stored Enable Banking row and an incoming entry fall on the
+    same day, though their dates differ.
+
+    A row stored before the provider read the value date keeps the later
+    booking date, while its payload gives the entry's date now. And one
+    payload of an entry can carry only the booking date while the other
+    also carries the earlier value date; both then name the same booking
+    date. That fallback holds only while one of them has no date of its own:
+    two purchases dated the 18th and the 19th can both book on the 20th.
+    """
+    stored_raw = stored.raw_data if isinstance(stored.raw_data, dict) else {}
+    if entry_date(stored_raw) == txn_data.date:
+        return True
+    incoming_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+    if not (dated_by_booking_only(stored_raw) or dated_by_booking_only(incoming_raw)):
+        return False
+    booked_on = booking_date(stored_raw)
+    return booked_on is not None and booked_on == booking_date(incoming_raw)
+
+
 async def _find_synced_duplicate(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -3446,6 +3567,8 @@ async def _find_synced_duplicate(
     incoming_external_ids: set[str],
     live_external_ids: Optional[set[str]] = None,
     incoming_batch: Sequence[TransactionData] = (),
+    *,
+    eb_payload_dates: bool = False,
 ) -> Optional[Transaction]:
     """Find an existing row that the incoming `txn_data` is a twin of.
 
@@ -3475,6 +3598,8 @@ async def _find_synced_duplicate(
     was cut short, as a partial set would make a hold the provider still
     lists look gone. ``incoming_batch`` is the fetch `txn_data` came from;
     it and ``live_external_ids`` let Path 4 match a reworded remittance text.
+    ``eb_payload_dates`` lets Path 2 read an Enable Banking row's date from
+    its payload; pass it only for an Enable Banking connection.
     """
     # Path 1: installment fingerprint. Highly specific, so we don't require a
     # description match on top.
@@ -3509,11 +3634,20 @@ async def _find_synced_duplicate(
     # A pending row stored before #1910 still carries ING's SEPA key prefix,
     # which the booked entry no longer has; it is dropped for the comparison
     # only, so the stored text stays as it is.
+    #
+    # On Enable Banking two payloads of one entry can be dated apart, by up to
+    # how far a value date may precede its booking date: see
+    # `_eb_same_entry_day`.
+    same_date = Transaction.date == txn_data.date
+    if eb_payload_dates:
+        same_date = Transaction.date.between(
+            txn_data.date - MAX_VALUE_DATE_LEAD, txn_data.date + MAX_VALUE_DATE_LEAD,
+        )
     result = await session.execute(
         select(Transaction).where(
             Transaction.account_id == account_id,
             Transaction.source == "sync",
-            Transaction.date == txn_data.date,
+            same_date,
             Transaction.amount == txn_data.amount,
             Transaction.type == txn_data.type,
             Transaction.status != txn_data.status,
@@ -3522,6 +3656,20 @@ async def _find_synced_duplicate(
     )
     for candidate in result.scalars():
         if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
+            continue
+        # A pending row the provider still returns, cancelled ones included,
+        # is an entry of its own, so only one that left the feed is matched
+        # by its payload dates. A fetch cut short can't tell, so it is
+        # matched. A posted row stays posted, so a pending copy can still
+        # fold into it while the bank lists both.
+        if candidate.date != txn_data.date and not (
+            (
+                candidate.status != "pending"
+                or live_external_ids is None
+                or candidate.external_id not in live_external_ids
+            )
+            and _eb_same_entry_day(candidate, txn_data)
+        ):
             continue
         if token_overlap(
             strip_sepa_prefix(candidate.original_description or candidate.description or ""),
@@ -3629,7 +3777,11 @@ async def _find_synced_duplicate(
             Transaction.raw_data.is_not(None),
             Transaction.date
             >= txn_data.date - timedelta(days=3 + _EB_HOLD_SETTLE_DAYS),
-            Transaction.date <= txn_data.date + timedelta(days=3),
+            # A row stored before the provider read the value date keeps the
+            # booking date, up to `MAX_VALUE_DATE_LEAD` after the date its
+            # payload gives; that payload date is checked below.
+            Transaction.date
+            <= txn_data.date + timedelta(days=3) + MAX_VALUE_DATE_LEAD,
             Transaction.amount == txn_data.amount,
             Transaction.type == txn_data.type,
             Transaction.external_id != txn_data.external_id,
@@ -3648,7 +3800,7 @@ async def _find_synced_duplicate(
                 continue
             if not isinstance(candidate.raw_data, dict):
                 continue
-            stored_date = _eb_entry_date(candidate.raw_data)
+            stored_date = entry_date(candidate.raw_data)
             if abs((candidate.date - txn_data.date).days) > 3 and (
                 stored_date is None or abs((stored_date - txn_data.date).days) > 3
             ):
@@ -4859,6 +5011,9 @@ async def _sync_connection(
     # before anything is written (ADR 0052).
     if await is_suspended(session, workspace_id):
         raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+    # Past the operator's date and above the connection number (ADR 0055):
+    # nothing is fetched, nothing is disconnected.
+    await quota_service.check_sync(session, workspace_id)
 
     # Authorization is workspace-scoped and happens before this service is
     # called. Data imported from a bank connection, however, must always be
@@ -5095,7 +5250,7 @@ async def _sync_connection(
                 account.balance = _provider_to_internal_balance(
                     connection.provider,
                     account.type,
-                    _account_balance(acc_data, auto_invested_deducted),
+                    _account_balance(acc_data, account.type, auto_invested_deducted),
                     available_credit=acc_data.available_credit,
                     # The limit the row will hold after this sync: a card that
                     # only reports its free credit needs it to state the debt
@@ -5163,7 +5318,7 @@ async def _sync_connection(
                     balance=_provider_to_internal_balance(
                         connection.provider,
                         acc_data.type,
-                        _account_balance(acc_data, auto_invested_deducted),
+                        _account_balance(acc_data, acc_data.type, auto_invested_deducted),
                         available_credit=acc_data.available_credit,
                         credit_limit=acc_data.credit_limit if is_cc else None,
                     ),
@@ -5353,6 +5508,7 @@ async def _sync_connection(
                     incoming_txn_external_ids,
                     live_external_ids=hold_live_ids,
                     incoming_batch=transactions_data,
+                    eb_payload_dates=connection.provider == "enable_banking",
                 )
                 if synced_dup:
                     settles = synced_dup.status == "pending" and txn_data.status == "posted"

@@ -14,6 +14,13 @@ export interface User {
    * `email` until then.
    */
   pending_email?: string | null
+  /**
+   * The day the operator of a managed instance closes this account on
+   * (ADR 0059, ISO date). Until then it reads and exports and writes nothing.
+   */
+  closing_on?: string | null
+  /** The operator of a managed instance opened this account, so it is the one that pays for it. */
+  is_account_holder?: boolean
 }
 
 export interface AdminUser {
@@ -80,6 +87,34 @@ export interface AdminAccessLogEntry {
 export interface AdminAccessLogList {
   items: AdminAccessLogEntry[]
   total: number
+}
+
+/** One limited counter of the account and what it holds now (ADR 0049). */
+export interface QuotaUsage {
+  counter: string
+  current: number
+  maximum: number
+}
+
+/** The account's own limits. `enforced` false: the instance sets none. */
+export interface MyQuotas {
+  enforced: boolean
+  /** The operator's page about the limits, when it set one. */
+  info_url: string | null
+  /** False when the account fits every limit, or has none. */
+  above: boolean
+  /** When an excess starts to have an effect (ADR 0055); null, never. */
+  effective_at: string | null
+  in_effect: boolean
+  /** Bank sync stops while the account holds more connections than its limit. */
+  sync_paused: boolean
+  /** Only the bounded counters; an unbounded one is never listed. */
+  counters: QuotaUsageExcess[]
+}
+
+/** A bounded counter with how many to remove to fit it. */
+export interface QuotaUsageExcess extends QuotaUsage {
+  excess: number
 }
 
 export interface Passkey {
@@ -151,6 +186,8 @@ export interface UserPreferences {
   currency_display?: string
   display_name?: string
   onboarding_completed?: boolean
+  /** The first access confirmed the language and theme. */
+  first_access_confirmed?: boolean
   /** Saved portfolio-performance selections, keyed by workspace id. */
   performance_views?: Record<string, SavedPerformanceView[]>
 }
@@ -1001,7 +1038,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'
@@ -1806,6 +1843,20 @@ export interface BenchmarkMatch {
 
 export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
 
+/** Time-weighted (how the holdings did) or money-weighted (how your money did). */
+export type PerformanceMethod = 'twr' | 'mwr'
+
+/** Per-point values and money moved, aligned with `points`, for range IRRs. */
+/** Money put in and money taken out on one date, both positive. */
+export type MoneyFlow = [number, number]
+
+export interface MoneyWeightedSeries {
+  values: number[]
+  flows: MoneyFlow[]
+  benchmark_values: Record<string, number[]>
+  benchmark_flows: Record<string, MoneyFlow[]>
+}
+
 export interface PortfolioPerformancePoint {
   date: string
   portfolio: number
@@ -1846,6 +1897,7 @@ export interface HoldingTradeImportIssue {
 export interface PortfolioPerformance {
   benchmark_symbol: string | null
   benchmark_provider: string | null
+  method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
   end_date: string
@@ -1854,6 +1906,7 @@ export interface PortfolioPerformance {
   excess_return: number | null
   benchmarks: BenchmarkPerformance[]
   points: PortfolioPerformancePoint[]
+  money_weighted?: MoneyWeightedSeries | null
 }
 
 export interface AssetPriceRefreshResult {
@@ -2883,6 +2936,21 @@ export type AppNotificationKind =
   | 'group_expense'
   | 'group_settlement'
   | 'backup_failed'
+  | 'quota_excess'
+  | 'account_closing'
+
+export type QuotaCounter =
+  | 'max_personal_workspaces'
+  | 'max_business_workspaces'
+  | 'max_bank_connections'
+  | 'max_members_per_workspace'
+
+export interface QuotaCounterExcess {
+  counter: QuotaCounter
+  current: number
+  maximum: number | null
+  excess: number
+}
 
 export interface NotificationPreference {
   kind: AppNotificationKind
@@ -2946,6 +3014,11 @@ export type AppNotification = {
       }
     }
   | { kind: 'backup_failed'; data: { failed_at: string } }
+  | {
+      kind: 'quota_excess'
+      data: { effective_at: string; in_effect: boolean; sync_paused: boolean; counters: QuotaCounterExcess[] }
+    }
+  | { kind: 'account_closing'; data: { closing_on: string } }
 )
 
 export interface AppNotificationList {

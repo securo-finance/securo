@@ -442,7 +442,7 @@ async def _viewer_primary_amount(
     Another member's stamp is converted from their currency (#269), and a
     row already in the viewer's currency reads as its own amount (#463).
     """
-    if viewer.stamp_currency(tx.user_id) != viewer.currency:
+    if await viewer.stamp_currency(session, tx.user_id) != viewer.currency:
         shown = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
             currency=tx.currency, amount=tx.amount,

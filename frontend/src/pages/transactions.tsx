@@ -124,6 +124,12 @@ export default function TransactionsPage() {
   const { user } = useAuth()
   const { activeAccountIds } = useCollectionFilter()
   const { current: currentWorkspace, canWrite, hasModule } = useWorkspace()
+  // Adding to a group and creating a rule call those modules' routes, which
+  // answer 404 when the module is off, so the actions are not offered then.
+  const groupsOn = hasModule('split_groups')
+  const rulesOn = hasModule('rules')
+  // Same for "Make recurring", which saves through the recurring routes.
+  const recurringOn = hasModule('recurring')
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -247,7 +253,7 @@ export default function TransactionsPage() {
   const { data: filterGroup } = useQuery({
     queryKey: ['groups', filterGroupId],
     queryFn: () => groupsApi.get(filterGroupId),
-    enabled: !!filterGroupId,
+    enabled: !!filterGroupId && hasModule('split_groups'),
   })
 
   // Used to resolve the group name on shared transaction rows.
@@ -255,6 +261,7 @@ export default function TransactionsPage() {
     queryKey: ['groups', 'all'],
     queryFn: () => groupsApi.list(true),
     staleTime: 60_000,
+    enabled: hasModule('split_groups'),
   })
   const groupNameById = useMemo(() => {
     const map = new Map<string, string>()
@@ -638,11 +645,13 @@ export default function TransactionsPage() {
   const { data: payeesList } = useQuery({
     queryKey: ['payees'],
     queryFn: payeesApi.list,
+    enabled: hasModule('payees'),
   })
 
   const { data: recurringList } = useQuery({
     queryKey: ['recurring'],
     queryFn: recurring.list,
+    enabled: hasModule('recurring'),
   })
   const recurringById = useMemo(
     () => new Map((recurringList ?? []).map(item => [item.id, item])),
@@ -1966,7 +1975,7 @@ export default function TransactionsPage() {
                     showUnread
                     onSelect={toggleSelect}
                     onMakeRecurring={
-                      canWrite && !tx.is_shared && !tx.virtual
+                      canWrite && recurringOn && !tx.is_shared && !tx.virtual
                         && !tx.transfer_pair_id && !tx.recurring_transaction_id
                         ? setRecurringSource
                         : undefined
@@ -2093,10 +2102,12 @@ export default function TransactionsPage() {
                         </ContextMenuPortal>
                       </ContextMenuSub>
 
-                      <ContextMenuItem onSelect={() => setBulkAddToGroupOpen(true)}>
-                        <Users className="me-2 h-4 w-4" />
-                        {t('transactions.addToGroup')}
-                      </ContextMenuItem>
+                      {groupsOn && (
+                        <ContextMenuItem onSelect={() => setBulkAddToGroupOpen(true)}>
+                          <Users className="me-2 h-4 w-4" />
+                          {t('transactions.addToGroup')}
+                        </ContextMenuItem>
+                      )}
 
                       <ContextMenuItem
                         disabled={bulkFlagMutation.isPending}
@@ -2124,14 +2135,14 @@ export default function TransactionsPage() {
                         </ContextMenuItem>
                       )}
 
-                      {selectedSingleTx && (
+                      {selectedSingleTx && rulesOn && (
                         <ContextMenuItem onSelect={() => handleCreateRuleFromTransaction(selectedSingleTx)}>
                           <SlidersHorizontal className="me-2 h-4 w-4" />
                           {t('transactions.createRule')}
                         </ContextMenuItem>
                       )}
 
-                      {selectedSingleTx && !selectedSingleTx.transfer_pair_id
+                      {selectedSingleTx && recurringOn && !selectedSingleTx.transfer_pair_id
                         && !selectedSingleTx.recurring_transaction_id && (
                         <ContextMenuItem onSelect={() => setRecurringSource(selectedSingleTx)}>
                           <Repeat className="me-2 h-4 w-4" />
@@ -2334,12 +2345,12 @@ export default function TransactionsPage() {
                 setBulkCategory(next)
                 if (next) bulkCategorizeMutation.mutate({ ids: Array.from(selectedIds), categoryId: next })
               }}
-              onOpenGroup={() => setBulkAddToGroupOpen(true)}
+              onOpenGroup={groupsOn ? () => setBulkAddToGroupOpen(true) : undefined}
               allFlagged={selectionAllFlagged}
               flagPending={bulkFlagMutation.isPending}
               onToggleFlag={toggleFlagOnSelection}
               onOpenTransfer={() => setLinkTransferDialogOpen(true)}
-              onCreateRule={selectedSingleTx && !selectedSingleTx.is_shared
+              onCreateRule={rulesOn && selectedSingleTx && !selectedSingleTx.is_shared
                 ? () => handleCreateRuleFromTransaction(selectedSingleTx)
                 : undefined}
               onTagInputChange={setBulkTagInput}
@@ -2402,17 +2413,19 @@ export default function TransactionsPage() {
 
             {/* Add to group — opens a dialog to configure share type and
                 members. Mirrors the per-tx splits options (issue #156). */}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={bulkAddToGroupMutation.isPending}
-              onClick={() => setBulkAddToGroupOpen(true)}
-              title={t('transactions.addToGroup')}
-              className="h-8 px-3 shrink-0 text-sm"
-            >
-              <Users size={15} className="lg:me-1.5" />
-              <span className="hidden lg:inline">{t('transactions.addToGroup')}</span>
-            </Button>
+            {groupsOn && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={bulkAddToGroupMutation.isPending}
+                onClick={() => setBulkAddToGroupOpen(true)}
+                title={t('transactions.addToGroup')}
+                className="h-8 px-3 shrink-0 text-sm"
+              >
+                <Users size={15} className="lg:me-1.5" />
+                <span className="hidden lg:inline">{t('transactions.addToGroup')}</span>
+              </Button>
+            )}
 
             <div className="w-px bg-border/60 self-stretch" />
 
@@ -2501,7 +2514,7 @@ export default function TransactionsPage() {
             <div className="w-px bg-border/60 self-stretch" />
 
             {/* Create Rule — only when exactly one non-shared transaction is selected */}
-            {selectedIds.size === 1 && (() => {
+            {rulesOn && selectedIds.size === 1 && (() => {
               const selectedTx = filteredItems.find(tx => selectedIds.has(tx.id))
               if (!selectedTx || selectedTx.is_shared) return null
               return (

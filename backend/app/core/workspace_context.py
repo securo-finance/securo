@@ -24,14 +24,14 @@ from app.core.database import get_async_session
 from app.core.row_security import bind_workspace
 from app.core.shared_scope import bound_to_workspace
 from app.models.user import User
-from app.models.workspace import WORKSPACE_ACTIVE, Workspace, WorkspaceMember
+from app.models.workspace import Workspace, WorkspaceMember
 from app.services.workspace_service import (
     _virtual_manager_member,
     get_default_workspace,
     get_membership,
     is_workspace_manager,
 )
-from app.services.workspace_status_service import SUSPENDED_DETAIL
+from app.services.workspace_status_service import account_write_refusal, write_hold
 
 
 @dataclass
@@ -66,9 +66,15 @@ class WorkspaceContext:
         if not self.can_write:
             raise HTTPException(status_code=403, detail="Read-only role")
         # Outlives the role: not even the owner writes into a suspended
-        # workspace (ADR 0052).
-        if self.workspace.status != WORKSPACE_ACTIVE:
-            raise HTTPException(status_code=403, detail=SUSPENDED_DETAIL)
+        # workspace (ADR 0052), or one of an account the operator suspended
+        # (ADR 0060).
+        held = write_hold(self.workspace, self.user)
+        if held is not None:
+            raise HTTPException(status_code=403, detail=held)
+        # An account the operator is closing writes nowhere (ADR 0059).
+        refusal = account_write_refusal(self.user)
+        if refusal is not None:
+            raise HTTPException(status_code=403, detail=refusal)
 
     def require_owner(self) -> None:
         if not self.is_owner:

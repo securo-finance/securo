@@ -131,7 +131,9 @@
     "groupAgents": "AI",
     "agents": "Agents",
     "aiAgents": "AI-agents",
+    "assistant": "Assistent",
     "documentation": "Documentatie",
+    "mySubscription": "Mijn abonnement",
     "collapseSidebar": "Zijbalk inklappen",
     "expandSidebar": "Zijbalk uitklappen"
   },
@@ -798,6 +800,7 @@
     "passkeySecondFactorDescription": "Gebruik uw beveiligingssleutel of de passkey van uw apparaat om deze aanmelding goed te keuren.",
     "passkeySecondFactorPrompt": "Klik op de onderstaande knop en volg de prompt van de beveiligingssleutel van uw browser.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Beveiliging en privacy",
     "passkeysDescription": "Gebruik beveiligingssleutels of passkeys van uw apparaat om in te loggen zonder uw wachtwoord in te voeren. Geregistreerde passkeys beschermen ook het inloggen met een wachtwoord als tweede factor; bij inloggen met alleen een passkey wordt de stap met de authenticatiecode overgeslagen, omdat de sleutel het bezit al verifieert.",
     "passkeysCleanupDescription": "Lokaal aanmelden is uitgeschakeld. U kunt opgeslagen passkeys verwijderen, maar geen nieuwe toevoegen.",
     "passkeyLoadError": "Kan de passkeys niet laden",
@@ -1422,6 +1425,21 @@
     "connectorNotConfigured": "Deze connector vereist configuratie. Stel de vereiste inloggegevens in om dit in te schakelen.",
     "connectorAskAdmin": "Deze connector is niet ingesteld. Vraag een beheerder om deze te configureren.",
     "noConnectorsAvailable": "Geen bankconnectoren aanwezig",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Braziliaanse banken",
+        "description": "Koppel je rekeningen bij banken in Brazilië en houd saldi en transacties up-to-date."
+      },
+      "enable_banking": {
+        "name": "Europese banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in de VS en Canada",
+        "description": "Banken in de Verenigde Staten en Canada."
+      },
+      "unavailable": "Momenteel niet beschikbaar. Probeer het later opnieuw."
+    },
     "selectCountry": "Selecteer land",
     "selectCountryDesc": "Kies het land waar uw bank gevestigd is",
     "selectBank": "Selecteer bank",
@@ -1836,6 +1854,11 @@
     "invalidDescriptionValue": "Beschrijving is vereist en mag niet langer zijn dan 500 tekens.",
     "setPayee": "Begunstigde instellen",
     "selectPayee": "Selecteer begunstigde...",
+    "assignedPayeesHiddenHint": "Begunstigden die al in andere regels worden gebruikt, zijn verborgen.",
+    "allPayeesAssignedHint": "Alle begunstigden worden al in andere regels gebruikt.",
+    "showingAllPayeesHint": "Begunstigden die al in andere regels worden gebruikt, worden ook weergegeven.",
+    "showAllPayees": "Alles tonen",
+    "hideAssignedPayees": "Toegewezen verbergen",
     "appendNotes": "Tags/notities toevoegen",
     "ignoreAction": "Transactie negeren",
     "ignoreActionHint": "(geen waarde nodig)",
@@ -2464,10 +2487,14 @@
     "performanceRangeStartMarked": "Begin van de periode gemarkeerd op {{date}}. Ga naar de einddatum en druk op Enter of Spatie.",
     "performanceBenchmarkFrom": "vanaf {{date}}",
     "performanceCashFlowHint": "Tijdgewogen brutorendement: de verandering per periode, gecorrigeerd voor stortingen en opnames, samengesteld. Stortingen en opnames tellen nooit als winst of verlies.",
+    "performanceMethod": "Berekeningsmethode",
+    "performanceMethodTimeWeighted": "Tijdgewogen",
+    "performanceMethodMoneyWeighted": "Geldgewogen",
+    "performanceMoneyWeightedHint": "Geldgewogen brutorendement (IRR): het ene percentage waarmee wat u had, plus stortingen en min opnames, uitgroeit tot de huidige waarde van de beleggingen, samengesteld over de tijd dat uw geld belegd was. Anders dan bij het tijdgewogen rendement telt het moment: geld dat vóór een stijging wordt gestort verhoogt het, vóór een daling verlaagt het. Elke benchmark wordt op dezelfde manier gemeten, alsof dezelfde bedragen op dezelfde dagen erin of eruit waren gegaan.",
     "performanceDashboardHint": "Waarden uit het verleden kunnen hier afwijken van het dashboard. Zodra transacties zijn geïmporteerd, bouwt de pagina Activa de geschiedenis van een gekoppelde belegging daaruit opnieuw op, en dit tabblad meet brutowaarden, vóór inkomstenbelasting. Het dashboard houdt de saldi aan die je bank op elke datum meldde.",
     "performanceBenchmarkCurrencyHint": "Indices in een andere valuta worden tegen de wisselkoers van elke dag omgerekend naar de valuta van je portefeuille, dus hun rendement bevat de koersbeweging van de valuta, net als bij je eigen buitenlandse beleggingen.",
-    "performanceTradeImportHint": "Importeer de aankoop- en verkoopgeschiedenis van je gekoppelde beleggingen, zodat het rendement elke transactie precies volgt. Dit begint bij de volgende synchronisatie en voegt verzoeken toe aan je bankkoppelingen.",
-    "performanceTradeImportAction": "Transacties importeren",
+    "performanceTradeImportHint": "Vult de transactiegeschiedenis van elke gekoppelde belegging (aankopen en verkopen, met kostprijs, gemiddelde prijs en gerealiseerde winst) aan vanuit je bank. Het rendement gebruikt deze transacties waar ze kloppen met het aantal stukken dat de bank meldt. Dit begint bij de volgende synchronisatie en voegt verzoeken toe aan je bankkoppelingen.",
+    "performanceTradeImportAction": "Transactiegeschiedenis importeren",
     "performanceTradeImportEnabled": "Transacties worden bij de volgende synchronisatie geïmporteerd.",
     "performanceTradeImportError": "Transactie-import kon niet worden ingeschakeld.",
     "performanceTradeImportIssues": "De transacties van deze beleggingen konden niet worden geïmporteerd, dus hun rendement wordt geschat op basis van de waarden die de bank doorgeeft:",
@@ -2934,6 +2961,7 @@
   },
   "backup": {
     "button": "Back-up",
+    "exportMyData": "Mijn gegevens exporteren",
     "downloading": "Downloaden...",
     "success": "Back-up succesvol gedownload",
     "error": "Kan back-up niet downloaden",
@@ -3013,6 +3041,7 @@
     "retentionCount": "Nieuwste bewaren",
     "nextRun": "Volgende uitvoering",
     "secretNotice": "In back-ups worden bewust geen inloggegevens van gebruikers, passkeys, toegangsgegevens van providers of banktokens opgenomen.",
+    "readOnlyNotice": "Deze werkruimte is voor jou alleen-lezen: je kunt back-ups downloaden, maar niet maken, plannen of terugzetten.",
     "scheduleLabel": "Schema",
     "restoreError": "Kan back-up niet herstellen",
     "scheduleDescription": "Achtergrondprocessen controleren elk uur de ingeschakelde schema's. In je installatie moet permanente opslag van back-ups zijn ingeschakeld om geplande ZIP-bestanden blijvend te bewaren.",
@@ -3056,6 +3085,8 @@
       "senderMissing": "Niet ingesteld",
       "templatesTitle": "Herstelbericht",
       "templatesDescription": "Wat de persoon leest. Variabelen: {app_name}, {link} en {minutes}; {link} moet alleen op een eigen regel staan en niets anders mag een link zijn.",
+      "firstAccessTitle": "E-mail voor eerste toegang",
+      "firstAccessDescription": "Verstuurd wanneer voor iemand een account wordt geopend, zodat die persoon een eerste wachtwoord kiest. Variabelen: {app_name}, {link} en {lifetime}; {link} moet alleen op een eigen regel staan en niets anders mag een link zijn.",
       "subject": "Onderwerp",
       "body": "Tekst",
       "linkRequired": "De tekst moet {link} bevatten.",
@@ -3162,7 +3193,10 @@
     "skip": "Rondleiding overslaan",
     "next": "Volgende",
     "back": "Terug",
-    "finish": "Aan de slag"
+    "finish": "Aan de slag",
+    "firstAccessTitle": "Voordat je begint",
+    "firstAccessDesc": "Kies de taal en het thema van Securo. Je kunt beide later wijzigen via het accountmenu.",
+    "firstAccessContinue": "Doorgaan"
   },
   "agents": {
     "templates": {
@@ -3230,7 +3264,9 @@
       "empty": "Kies een makelaar en ga een gesprek aan met uw financiële gegevens.",
       "openAgents": "Ga naar Agents",
       "noConversations": "Nog geen gesprekken.",
-      "backToChat": "Terug naar chat"
+      "backToChat": "Terug naar chat",
+      "knowledge": "Kennisbank",
+      "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw."
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -4479,6 +4515,14 @@
       "backup_failed": {
         "label": "Back-ups",
         "hint": "Een geplande back-up is mislukt."
+      },
+      "quota_excess": {
+        "label": "Accountlimieten",
+        "hint": "Je account zit boven een van zijn limieten."
+      },
+      "account_closing": {
+        "label": "Account sluiten",
+        "hint": "De dag waarop je account sluit is vastgesteld of gewijzigd."
       }
     },
     "group": {
@@ -4519,8 +4563,53 @@
     "failed": "Je beslissing kon niet worden opgeslagen",
     "replaced": "De beheerder heeft een nieuw verzoek gestuurd. Controleer het nieuwe adres voordat je accepteert",
     "withdrawn": "Het verzoek is ingetrokken. Je account behoudt het huidige adres"
-  }
-,
+  },
+  "quota": {
+    "aboveTitle": "Je account zit boven zijn limieten",
+    "aboveTitleFrom": "Je account zit boven zijn limieten. Dit gaat in op {{date}}",
+    "syncPaused": "Banksynchronisatie is gepauzeerd tot je binnen de limiet zit.",
+    "hint": "Er wordt niets voor je verwijderd. Zodra je binnen de limieten zit, werkt alles weer zoals voorheen.",
+    "counter": {
+      "max_bank_connections": "Bankkoppelingen: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_personal_workspaces": "Persoonlijke werkruimtes: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_business_workspaces": "Zakelijke werkruimtes: {{current}} van {{maximum}}, verwijder er {{excess}}",
+      "max_members_per_workspace": "Leden in een werkruimte: {{current}} van {{maximum}}, verwijder er {{excess}}"
+    },
+    "title": "Gebruikslimieten",
+    "menu": "Gebruikslimieten",
+    "description": "Wat dit account op deze instantie kan aanmaken. Tellers zonder limiet worden niet getoond.",
+    "loadError": "De gebruikslimieten konden niet worden geladen",
+    "usage": "{{current}} van {{maximum}}",
+    "membersHint": "In je volste werkruimte, jezelf niet meegeteld",
+    "learnMore": "Meer informatie",
+    "counters": {
+      "max_personal_workspaces": "Persoonlijke werkruimtes",
+      "max_business_workspaces": "Zakelijke werkruimtes",
+      "max_bank_connections": "Bankkoppelingen",
+      "max_members_per_workspace": "Leden per werkruimte",
+      "max_assistant_messages_per_month": "Berichten aan de assistent deze maand"
+    },
+    "reached": {
+      "max_personal_workspaces": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_business_workspaces": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_bank_connections": "Dit account heeft zijn limiet van {{maximum}} bankkoppelingen in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er minder dan {{maximum}} over zijn en voeg dan een nieuwe toe.",
+      "max_members_per_workspace": "Deze werkruimte heeft zijn limiet van {{maximum}} leden bereikt. Verwijder leden tot er minder dan {{maximum}} over zijn en voeg dan een nieuw lid toe.",
+      "max_assistant_messages_per_month": "De limiet van {{maximum}} berichten aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand."
+    },
+    "ownerReached": {
+      "max_bank_connections": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppelingen bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er minder dan {{maximum}} heeft.",
+      "max_members_per_workspace": "Deze werkruimte heeft de limiet van {{maximum}} leden van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er minder dan {{maximum}} over zijn."
+    },
+    "none": "{{label}}: de limiet van dit account op deze instantie is 0, dus er kan niets worden toegevoegd.",
+    "ownerNone": "{{label}}: de eigenaar van deze werkruimte heeft op deze instantie een limiet van 0, dus er kan niets worden toegevoegd.",
+    "reachedGeneric": "Dit account heeft een van zijn gebruikslimieten bereikt."
+  },
+  "accountClosing": {
+    "title": "Je account wordt gesloten op {{date}}",
+    "detail": "Tot dan kun je alles bekijken en exporteren, maar niets wijzigen.",
+    "notice": "Je account wordt gesloten op {{date}}. Tot dan kun je alles bekijken en exporteren, maar niets wijzigen.",
+    "error": "Dit account wordt gesloten, dus het kan worden bekeken en geëxporteerd, maar niet gewijzigd."
+  },
   "workspaceStatus": {
     "notice": "Deze werkruimte is opgeschort. Je kunt alles lezen en exporteren, maar niets wijzigen.",
     "error": "Deze werkruimte is opgeschort: lezen en exporteren kan, wijzigen niet.",
@@ -4534,7 +4623,6 @@
     "reactivate": "Heractiveren",
     "suspendNamed": "{{name}} opschorten",
     "reactivateNamed": "{{name}} heractiveren",
-    "managedBy": "beheerd door {{email}}",
     "confirmTitle": "{{name}} opschorten?",
     "confirmDescription": "Leden kunnen blijven lezen en exporteren, maar niets wijzigen tot de werkruimte wordt geheractiveerd. Ook geplande taken stoppen.",
     "reasonLabel": "Reden voor deze wijziging",
@@ -4542,6 +4630,7 @@
     "reactivateTitle": "{{name}} heractiveren?",
     "reactivateDescription": "De leden kunnen weer dingen wijzigen, en geplande taken gaan verder waar ze stopten.",
     "range": "{{from}}–{{to}} van {{total}}",
-    "updated": "Werkruimte bijgewerkt"
+    "updated": "Werkruimte bijgewerkt",
+    "managedBy": "beheerd door {{email}}"
   }
 }

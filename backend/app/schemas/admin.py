@@ -160,7 +160,7 @@ class AppSettingUpdate(BaseModel):
 
 
 class EmailTemplate(BaseModel):
-    """What goes into the recovery message, with its placeholders kept."""
+    """What goes into a message the instance sends, with its placeholders kept."""
 
     subject: str
     body: str
@@ -172,7 +172,10 @@ class EmailStateRead(BaseModel):
     enabled: bool
     provider: Literal["smtp", "resend"]
     sender: str
+    #: The recovery message.
     templates: dict[str, EmailTemplate]
+    #: The message an operator-opened account gets to set its first password.
+    first_access_templates: dict[str, EmailTemplate]
 
 
 class ProviderFieldStatus(BaseModel):
