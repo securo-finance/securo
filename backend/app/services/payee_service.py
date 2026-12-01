@@ -3,14 +3,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional, cast
 
-from sqlalchemy import CursorResult, case, literal, select, func, update, delete
+from sqlalchemy import CursorResult, case, literal, or_, select, func, update, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.transaction import Transaction
 from app.models.category import Category
-from app.fiscal.registry import TaxIdKind, normalise_and_validate
+from app.fiscal.registry import TaxIdKind, format_for_display, normalise_and_validate
 from app.schemas.payee import PayeeCreate, PayeeUpdate
 
 
@@ -108,6 +108,8 @@ async def get_or_create_payee(
     *,
     workspace_id: uuid.UUID,
     source: str = "sync",
+    tax_id_kind: Optional[str] = None,
+    tax_id_value: Optional[str] = None,
 ) -> Payee:
     """Find a normalized workspace payee or create it.
 
@@ -126,6 +128,38 @@ async def get_or_create_payee(
 
     if len(name) > 255:
         name = name[:255]
+
+    tax_id: tuple[TaxIdKind, str] | None = None
+    if tax_id_kind and tax_id_value:
+        try:
+            kind = TaxIdKind(tax_id_kind)
+        except ValueError:
+            kind = None
+        if kind is not None:
+            normalized, error = normalise_and_validate(kind, tax_id_value)
+            if error is None:
+                tax_id = (kind, normalized)
+
+    if tax_id is not None:
+        kind, value = tax_id
+        result = await session.execute(
+            select(Payee)
+            .join(PayeeTaxId, PayeeTaxId.payee_id == Payee.id)
+            .where(
+                Payee.workspace_id == workspace_id,
+                PayeeTaxId.workspace_id == workspace_id,
+                PayeeTaxId.kind == kind.value,
+                PayeeTaxId.value == value,
+            )
+            .order_by(Payee.created_at, Payee.id)
+            .limit(1)
+        )
+        payee = result.scalar_one_or_none()
+        if payee is not None:
+            await _attach_sync_tax_id(session, payee, workspace_id, kind, value)
+            await _replace_legacy_document_name(session, payee, workspace_id, name, kind, value)
+            return payee
+
     # Mirrors the uq_payees_workspace_id_lower_name index exactly, so the
     # lookup hits the same row the unique constraint would reject.
     lookup = select(Payee).where(
@@ -134,7 +168,24 @@ async def get_or_create_payee(
     )
     result = await session.execute(lookup)
     payee = result.scalar_one_or_none()
+    if payee is None and tax_id is not None:
+        kind, value = tax_id
+        document_names = {value, format_for_display(kind, value)}
+        result = await session.execute(
+            select(Payee)
+            .where(
+                Payee.workspace_id == workspace_id,
+                or_(*(_same_name_as(document_name) for document_name in document_names)),
+            )
+            .order_by(Payee.created_at, Payee.id)
+            .limit(1)
+        )
+        payee = result.scalar_one_or_none()
     if payee:
+        if tax_id is not None:
+            kind, value = tax_id
+            await _attach_sync_tax_id(session, payee, workspace_id, kind, value)
+            await _replace_legacy_document_name(session, payee, workspace_id, name, kind, value)
         return payee
 
     payee = Payee(
@@ -147,15 +198,81 @@ async def get_or_create_payee(
         async with session.begin_nested():
             session.add(payee)
             await session.flush()
-        return payee
     except IntegrityError:
         # Another sync/import created it after our lookup. The savepoint keeps
         # the caller's transaction usable; return the winner instead.
         result = await session.execute(lookup)
         existing = result.scalar_one_or_none()
         if existing:
-            return existing
-        raise
+            payee = existing
+        else:
+            raise
+
+    if tax_id is not None:
+        kind, value = tax_id
+        await _attach_sync_tax_id(session, payee, workspace_id, kind, value)
+    return payee
+
+
+async def _attach_sync_tax_id(
+    session: AsyncSession,
+    payee: Payee,
+    workspace_id: uuid.UUID,
+    kind: TaxIdKind,
+    value: str,
+) -> None:
+    result = await session.execute(
+        select(PayeeTaxId).where(
+            PayeeTaxId.payee_id == payee.id,
+            PayeeTaxId.kind == kind.value,
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        session.add(
+            PayeeTaxId(
+                payee_id=payee.id,
+                workspace_id=workspace_id,
+                kind=kind.value,
+                value=value,
+            )
+        )
+    elif row.value != value:
+        return
+
+    if payee.type is None:
+        if kind == TaxIdKind.CPF:
+            payee.type = "person"
+        elif kind == TaxIdKind.CNPJ:
+            payee.type = "company"
+    await session.flush()
+
+
+async def _replace_legacy_document_name(
+    session: AsyncSession,
+    payee: Payee,
+    workspace_id: uuid.UUID,
+    incoming_name: str,
+    kind: TaxIdKind,
+    value: str,
+) -> None:
+    if payee.source != "sync":
+        return
+    stored_value, error = normalise_and_validate(kind, payee.name)
+    if error is not None or stored_value != value or incoming_name == payee.name:
+        return
+    conflict = await session.execute(
+        select(Payee.id)
+        .where(
+            Payee.workspace_id == workspace_id,
+            Payee.id != payee.id,
+            _same_name_as(incoming_name),
+        )
+        .limit(1)
+    )
+    if conflict.scalar_one_or_none() is None:
+        payee.name = incoming_name
+        await session.flush()
 
 
 async def _apply_tax_ids(

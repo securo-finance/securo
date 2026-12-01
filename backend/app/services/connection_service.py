@@ -2624,7 +2624,12 @@ async def _run_first_import(
             payee_id = None
             if txn_data.payee:
                 payee_entity = await get_or_create_payee(
-                    session, user_id, txn_data.payee, workspace_id=workspace_id
+                    session,
+                    user_id,
+                    txn_data.payee,
+                    workspace_id=workspace_id,
+                    tax_id_kind=txn_data.payee_tax_id_kind,
+                    tax_id_value=txn_data.payee_tax_id_value,
                 )
                 payee_id = payee_entity.id
 
@@ -3118,14 +3123,14 @@ async def _refresh_provider_values(
             )
             await category_line_service.rescale_lines(session, transaction, old_amount)
 
-    await _refresh_payee(session, transaction, previous.payee, txn_data.payee)
+    await _refresh_payee(session, transaction, previous.payee, txn_data)
 
 
 async def _refresh_payee(
     session: AsyncSession,
     transaction: Transaction,
     previous: Optional[str],
-    incoming: Optional[str],
+    txn_data: TransactionData,
 ) -> Optional[uuid.UUID]:
     """Take a provider's corrected payee where the row still holds its last one.
 
@@ -3134,6 +3139,7 @@ async def _refresh_payee(
     Returns the payee this linked, if any, so the settled row's rules may
     still replace it (`apply_rules_to_settled_transaction`).
     """
+    incoming = txn_data.payee
     if transaction.payee != previous or incoming == previous:
         return None
     transaction.payee = incoming
@@ -3149,7 +3155,12 @@ async def _refresh_payee(
     transaction.payee_id = (
         (
             await get_or_create_payee(
-                session, transaction.user_id, name, workspace_id=transaction.workspace_id
+                session,
+                transaction.user_id,
+                name,
+                workspace_id=transaction.workspace_id,
+                tax_id_kind=txn_data.payee_tax_id_kind,
+                tax_id_value=txn_data.payee_tax_id_value,
             )
         ).id
         if name
@@ -3177,7 +3188,7 @@ async def _refresh_twin_payee(
         or not _takes_plugin_correction(transaction, txn_data)
     ):
         return None
-    return await _refresh_payee(session, transaction, sent.get("payee"), txn_data.payee)
+    return await _refresh_payee(session, transaction, sent.get("payee"), txn_data)
 
 
 def _takes_plugin_correction(transaction: Transaction, txn_data) -> bool:
@@ -5554,6 +5565,8 @@ async def _sync_connection(
                                     user_id,
                                     synced_dup.payee,
                                     workspace_id=workspace_id,
+                                    tax_id_kind=txn_data.payee_tax_id_kind,
+                                    tax_id_value=txn_data.payee_tax_id_value,
                                 )
                             ).id
                             linked_payee_id = synced_dup.payee_id
@@ -5609,6 +5622,8 @@ async def _sync_connection(
                         user_id,
                         txn_data.payee,
                         workspace_id=workspace_id,
+                        tax_id_kind=txn_data.payee_tax_id_kind,
+                        tax_id_value=txn_data.payee_tax_id_value,
                     )
                     sync_payee_id = sync_payee_entity.id
 

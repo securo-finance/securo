@@ -60,6 +60,60 @@ def test_holding_keeps_gross_and_withdrawable_values_separate():
     assert holding.purchase_price == Decimal("5000")
 
 
+@pytest.mark.parametrize(
+    ("txn_type", "counterparty", "description", "expected_name", "expected_kind"),
+    [
+        (
+            "credit",
+            "payer",
+            "Transferência Recebida|PESSOA TESTE UM",
+            "PESSOA TESTE UM",
+            "cpf",
+        ),
+        (
+            "debit",
+            "receiver",
+            "Transferência enviada|PESSOA TESTE DOIS",
+            "PESSOA TESTE DOIS",
+            "cpf",
+        ),
+    ],
+)
+def test_pluggy_extracts_transfer_counterparty_name_and_tax_id(
+    txn_type, counterparty, description, expected_name, expected_kind
+):
+    txn = {
+        "description": description,
+        "paymentData": {
+            counterparty: {
+                "name": None,
+                "documentNumber": {"type": "CPF", "value": "123.456.789-09"},
+            }
+        },
+    }
+
+    assert PluggyProvider._extract_payee(txn, txn_type) == expected_name
+    assert PluggyProvider._extract_payee_tax_id(txn, txn_type) == (
+        expected_kind,
+        "123.456.789-09",
+    )
+
+
+def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description():
+    txn = {
+        "description": "PIX|NAME THAT IS NOT THE PAYEE",
+        "paymentData": {
+            "payer": {
+                "name": "Bank provided name",
+                "documentNumber": {"type": "CPF", "value": "12345678909"},
+            }
+        },
+    }
+
+    assert PluggyProvider._extract_payee(txn, "credit") == "Bank provided name"
+    assert PluggyProvider._transfer_description_payee(txn["description"]) is None
+
+
 @pytest.mark.asyncio
 async def test_parser_captures_full_installment_metadata():
     """Happy path: all 4 creditCardMetadata fields flow into TransactionData."""

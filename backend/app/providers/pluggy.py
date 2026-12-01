@@ -974,6 +974,9 @@ class PluggyProvider(BankProvider):
 
                     # Smart payee extraction (merchant → payment data → None)
                     payee = self._extract_payee(txn, txn_type, payee_source)
+                    payee_tax_id_kind, payee_tax_id_value = self._extract_payee_tax_id(
+                        txn, txn_type
+                    )
 
                     # Bank-provided conversion for international transactions
                     amt_in_acct = txn.get("amountInAccountCurrency")
@@ -1046,6 +1049,8 @@ class PluggyProvider(BankProvider):
                             pluggy_category=txn.get("category"),
                             status=status,
                             payee=payee,
+                            payee_tax_id_kind=payee_tax_id_kind,
+                            payee_tax_id_value=payee_tax_id_value,
                             raw_data=txn,
                             installment_number=inst_number if isinstance(inst_number, int) else None,
                             total_installments=inst_total if isinstance(inst_total, int) else None,
@@ -1404,18 +1409,7 @@ class PluggyProvider(BankProvider):
                 return merchant.get("name") or merchant.get("businessName")
             return None
         if payee_source == "payment_data":
-            payment_data = txn.get("paymentData")
-            if not payment_data:
-                return None
-            if txn_type == "debit":
-                receiver = payment_data.get("receiver")
-                if receiver:
-                    return receiver.get("name") or (receiver.get("documentNumber") or {}).get("value")
-            else:
-                payer = payment_data.get("payer")
-                if payer:
-                    return payer.get("name") or (payer.get("documentNumber") or {}).get("value")
-            return None
+            return PluggyProvider._payment_data_payee(txn, txn_type)
 
         # "auto" — original priority chain: merchant > payment_data > None
         merchant = txn.get("merchant")
@@ -1426,26 +1420,69 @@ class PluggyProvider(BankProvider):
 
         payment_data = txn.get("paymentData")
         if payment_data:
-            if txn_type == "debit":
-                receiver = payment_data.get("receiver")
-                if receiver:
-                    name = receiver.get("name")
-                    if name:
-                        return name
-                    doc = receiver.get("documentNumber")
-                    if doc and doc.get("value"):
-                        return doc["value"]
-            else:
-                payer = payment_data.get("payer")
-                if payer:
-                    name = payer.get("name")
-                    if name:
-                        return name
-                    doc = payer.get("documentNumber")
-                    if doc and doc.get("value"):
-                        return doc["value"]
+            name = PluggyProvider._payment_data_payee(txn, txn_type)
+            if name:
+                return name
 
         return None
+
+    @staticmethod
+    def _payment_data_payee(txn: dict, txn_type: str) -> Optional[str]:
+        payment_data = txn.get("paymentData")
+        if not isinstance(payment_data, dict):
+            return None
+        counterparty_key = "receiver" if txn_type == "debit" else "payer"
+        counterparty = payment_data.get(counterparty_key)
+        if not isinstance(counterparty, dict):
+            return None
+
+        name = counterparty.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+
+        # Some Brazilian banks omit the PIX sender's/recipient's name from
+        # paymentData while keeping it after the pipe in the description.
+        description_name = PluggyProvider._transfer_description_payee(txn.get("description"))
+        if description_name:
+            return description_name
+
+        document = counterparty.get("documentNumber")
+        value = document.get("value") if isinstance(document, dict) else None
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    @staticmethod
+    def _transfer_description_payee(description: object) -> Optional[str]:
+        if not isinstance(description, str) or "|" not in description:
+            return None
+        prefix, name = description.split("|", 1)
+        normalized_prefix = prefix.strip().casefold()
+        if normalized_prefix not in {
+            "transferência recebida",
+            "transferência enviada",
+            "transferencia recebida",
+            "transferencia enviada",
+        }:
+            return None
+        name = name.strip()
+        return name or None
+
+    @staticmethod
+    def _extract_payee_tax_id(txn: dict, txn_type: str) -> tuple[Optional[str], Optional[str]]:
+        payment_data = txn.get("paymentData")
+        if not isinstance(payment_data, dict):
+            return None, None
+        counterparty_key = "receiver" if txn_type == "debit" else "payer"
+        counterparty = payment_data.get(counterparty_key)
+        if not isinstance(counterparty, dict):
+            return None, None
+        document = counterparty.get("documentNumber")
+        if not isinstance(document, dict):
+            return None, None
+        kind = document.get("type")
+        value = document.get("value")
+        if kind not in {"CPF", "CNPJ"} or not isinstance(value, str) or not value.strip():
+            return None, None
+        return kind.lower(), value.strip()
 
     @staticmethod
     def _map_account_type(pluggy_type: str, pluggy_subtype: Optional[str] = None) -> str:

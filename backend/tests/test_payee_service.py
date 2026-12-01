@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.payee import Payee, PayeeMapping
+from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.invoice_schedule import InvoiceSchedule
 from app.models.transaction import Transaction
 from app.models.account import Account
@@ -215,6 +215,65 @@ async def test_get_or_create_payee_strips_whitespace(session: AsyncSession, test
         session, test_user.id, "  Trimmed  ", workspace_id=test_workspace.id
     )
     assert payee.name == "Trimmed"
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_payee_matches_and_renames_legacy_document_payee(
+    session: AsyncSession, test_user, test_workspace
+):
+    legacy = Payee(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="12345678909",
+        source="sync",
+    )
+    session.add(legacy)
+    await session.flush()
+
+    resolved = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="123.456.789-09",
+    )
+
+    assert resolved.id == legacy.id
+    assert resolved.name == "PESSOA TESTE UM"
+    assert resolved.type == "person"
+    tax_id = await session.scalar(
+        select(PayeeTaxId).where(PayeeTaxId.payee_id == legacy.id)
+    )
+    assert tax_id is not None
+    assert tax_id.kind == "cpf"
+    assert tax_id.value == "12345678909"
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_payee_reuses_tax_identity_when_name_changes(
+    session: AsyncSession, test_user, test_workspace
+):
+    first = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA TESTE UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="12345678909",
+    )
+
+    second = await get_or_create_payee(
+        session,
+        test_user.id,
+        "PESSOA T. UM",
+        workspace_id=test_workspace.id,
+        tax_id_kind="cpf",
+        tax_id_value="123.456.789-09",
+    )
+
+    assert second.id == first.id
+    assert second.name == "PESSOA TESTE UM"
 
 
 @pytest.mark.asyncio
