@@ -19,7 +19,11 @@ from app.models.payee import Payee, PayeeTaxId
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.providers.pluggy import PluggyProvider
-from app.services.connection_service import _refresh_payee, _refresh_provider_values
+from app.services.connection_service import (
+    SYNC_PAYEE_KEY,
+    _refresh_payee,
+    _refresh_provider_values,
+)
 from app.services.payee_service import get_or_create_payee
 from app.providers.base import TransactionData
 
@@ -173,21 +177,69 @@ async def test_row_linked_by_document_under_another_name_takes_corrections(
 async def test_unchanged_name_moves_row_to_the_payee_holding_the_document(
     session: AsyncSession, test_user: User, test_account: Account
 ):
-    """New entries with the CPF link the holder; a re-synced one does too."""
+    """New entries with the CPF link the holder; a re-synced one does too,
+    when the sync's record shows it gave the row its current payee."""
     by_name = await _payee(session, test_user, test_account, "Alice")
     holder = await _payee(
         session, test_user, test_account, "Alice Silva", tax_id_kind="cpf", tax_id_value=CPF
     )
     raw = _payload(name="Alice")
     row = await _stored_row(
-        session, test_user, test_account, raw, payee_name="Alice", payee_id=by_name.id
+        session, test_user, test_account, {**raw, SYNC_PAYEE_KEY: str(by_name.id)},
+        payee_name="Alice", payee_id=by_name.id,
     )
 
     await _resync(session, row, raw)
 
     assert row.payee == "Alice"
     assert row.payee_id == holder.id
+    # The record follows, so the row does not read as the user's later.
+    assert row.raw_data[SYNC_PAYEE_KEY] == str(holder.id)
     assert await _documents(session, by_name.id) == []
+
+
+@pytest.mark.asyncio
+async def test_same_name_payee_without_a_sync_record_stays(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """A payee the user picked under the payload's own name looks like the
+    sync's; without the sync's record, the row keeps it."""
+    picked = await _payee(session, test_user, test_account, "Alice")
+    holder = await _payee(
+        session, test_user, test_account, "Alice Silva", tax_id_kind="cpf", tax_id_value=CPF
+    )
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=picked.id
+    )
+
+    await _resync(session, row, raw)
+
+    assert row.payee_id == picked.id
+    # The document stays with the payee that already holds it.
+    assert await _documents(session, picked.id) == []
+    assert await _documents(session, holder.id) == [CPF]
+
+
+@pytest.mark.asyncio
+async def test_payee_changed_after_the_sync_record_stays_on_a_name_correction(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """The record names another payee than the row's: the user changed it,
+    even to one with the payload's name."""
+    synced = await _payee(session, test_user, test_account, "ALICE S")
+    picked = await _payee(session, test_user, test_account, "Alice")
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, {**raw, SYNC_PAYEE_KEY: str(synced.id)},
+        payee_name="Alice", payee_id=picked.id,
+    )
+
+    await _resync(session, row, _payload(name="Alice Silva"))
+
+    assert row.payee == "Alice Silva"
+    assert row.payee_id == picked.id
+    assert row.raw_data[SYNC_PAYEE_KEY] == str(synced.id)
 
 
 @pytest.mark.asyncio

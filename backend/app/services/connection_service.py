@@ -3154,13 +3154,16 @@ async def _refresh_payee(
 
     The name follows while the row still holds the one the provider sent
     last. The linked payee follows only while it is still one the sync would
-    have linked for that name or its CPF/CNPJ (`_holds_synced_payee`); one a
-    rule or the user picked stays. A blank name links none.
+    have linked for that name or its CPF/CNPJ (`_holds_synced_payee`) and
+    the sync's record does not show the user changing it
+    (`_sync_gave_payee`); one a rule or the user picked stays. A blank name
+    links none.
 
-    An unchanged name still brings a new valid document: the payee receives
-    it, and the row moves to the payee that already holds it, the one a new
-    entry with the same document links (`get_or_create_payee`). A row whose
-    payee was removed stays without one.
+    An unchanged name still brings a new valid document, which reaches the
+    payee it resolves to (`get_or_create_payee`). The row moves to that payee
+    only when the record shows the sync gave the current one: a payee the
+    user picked under the same name looks the same otherwise, and stays. A
+    row whose payee was removed stays without one.
 
     Returns the payee this linked, if any, so the settled row's rules may
     still replace it (`apply_rules_to_settled_transaction`).
@@ -3174,6 +3177,9 @@ async def _refresh_payee(
         return None
     transaction.payee = incoming
     if not await _holds_synced_payee(session, transaction, previous, previous_tax_id):
+        return None
+    gave_payee = _sync_gave_payee(transaction)
+    if gave_payee is False:
         return None
     name = (incoming or "").strip()
     if unchanged and (transaction.payee_id is None or not name):
@@ -3192,10 +3198,29 @@ async def _refresh_payee(
         if name
         else None
     )
-    if unchanged and resolved_id == transaction.payee_id:
+    if unchanged and (resolved_id == transaction.payee_id or gave_payee is not True):
         return None
     transaction.payee_id = resolved_id
+    raw = transaction.raw_data
+    if gave_payee is True and isinstance(raw, dict):
+        # The sync moved the link itself: keep the record in step, or the
+        # row would read as the user's (`_holds_user_work`).
+        transaction.raw_data = {**raw, SYNC_PAYEE_KEY: str(resolved_id) if resolved_id else ""}
     return resolved_id
+
+
+def _sync_gave_payee(transaction: Transaction) -> Optional[bool]:
+    """Whether the sync's record names the row's current payee.
+
+    True when it does, False when the payee changed after the sync gave one,
+    None when there is no record (`SYNC_PAYEE_KEY` is kept for pending rows
+    only). `USER_EDITED_KEY` is not read: a category edit sets it too.
+    """
+    raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
+    recorded = raw.get(SYNC_PAYEE_KEY)
+    if not isinstance(recorded, str):
+        return None
+    return recorded == (str(transaction.payee_id) if transaction.payee_id else "")
 
 
 async def _holds_synced_payee(
