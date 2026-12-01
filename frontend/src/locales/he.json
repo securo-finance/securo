@@ -19,8 +19,7 @@
     "members": "חברים",
     "addMember": "הוספת חבר",
     "addMemberTitle": "הוספת חבר",
-    "addMemberDescription": "הזמינו משתמש קיים לפי אימייל, או צרו חשבון חדש באמצעות הזנת סיסמה.",
-    "addMemberDescriptionExistingOnly": "הזמינו משתמש קיים לפי אימייל.",
+    "addMemberDescription": "ההזמנה מיועדת לכתובת הזו בלבד. האדם יצטרף אחרי שיאשר אותה.",
     "role": "תפקיד",
     "roleOwner": "בעלים",
     "roleEditor": "עורך",
@@ -30,8 +29,6 @@
     "roleEditorHint": "קריאה וכתיבה של כל הנתונים הפיננסיים",
     "roleViewerHint": "גישת קריאה בלבד",
     "roleManagerHint": "מנהל חיצוני עם הרשאות בעלים בפועל",
-    "passwordForNewUsers": "סיסמה (למשתמשים חדשים בלבד)",
-    "passwordHint": "אם האימייל עדיין לא רשום, סיסמה זו תיצור את החשבון. ניתן לשנות אותה לאחר ההתחברות.",
     "you": "את/ה",
     "remove": "הסרת חבר",
     "removeConfirmTitle": "הסרת חבר",
@@ -42,7 +39,6 @@
     "youManageThis": "את/ה מנהל/ת את סביבת העבודה הזו",
     "saveSuccess": "סביבת העבודה עודכנה",
     "saveError": "לא ניתן לעדכן את סביבת העבודה",
-    "addSuccess": "החבר נוסף",
     "removeSuccess": "החבר הוסר",
     "roleUpdated": "התפקיד עודכן",
     "switcherTitle": "החלפת סביבת עבודה",
@@ -61,7 +57,17 @@
     "archiveHint": "סביבת העבודה תוסתר מהרשימה ומהמחליף. הנתונים נשמרים.",
     "archiveSuccess": "סביבת העבודה הועברה לארכיון",
     "archiveConfirmTitle": "להעביר את סביבת העבודה לארכיון?",
-    "archiveConfirmDescription": "סביבת העבודה \"{{name}}\" תוסר מהרשימה שלך. הנתונים נשמרים ומנהל מערכת יוכל לשחזר אותה בהמשך."
+    "archiveConfirmDescription": "סביבת העבודה \"{{name}}\" תוסר מהרשימה שלך. הנתונים נשמרים ומנהל מערכת יוכל לשחזר אותה בהמשך.",
+    "sendInvitation": "שליחת הזמנה",
+    "invitationSent": "ההזמנה נשלחה אל {{email}}",
+    "invitationLinkHint": "השרת הזה לא יכול לשלוח דוא\"ל. שלחו בעצמכם את הקישור אל {{email}}: הוא עובד פעם אחת ותוקפו יפוג בעוד 7 ימים.",
+    "invitationLink": "קישור ההזמנה",
+    "copyInvitationLink": "העתקת קישור",
+    "invitationLinkCopied": "הקישור הועתק",
+    "pendingInvitations": "הזמנות ממתינות",
+    "invitationExpires": "יפוג ב-{{date}}",
+    "revokeInvitation": "ביטול הזמנה",
+    "invitationRevoked": "ההזמנה בוטלה"
   },
   "app": {
     "name": "Securo",
@@ -4618,5 +4624,21 @@
     "range": "{{from}}–{{to}} מתוך {{total}}",
     "updated": "סביבת העבודה עודכנה",
     "managedBy": "בניהול {{email}}"
+  },
+  "invitation": {
+    "title": "הזמנה לסביבת עבודה",
+    "summary": "{{inviter}} הזמין אותך להצטרף אל \"{{workspace}}\" בתפקיד {{role}}.",
+    "summaryNoInviter": "הוזמנת להצטרף אל \"{{workspace}}\" בתפקיד {{role}}.",
+    "sentTo": "נשלחה אל {{email}}. בתוקף עד {{date}}.",
+    "accept": "אישור ההזמנה",
+    "joined": "הצטרפת אל {{workspace}}",
+    "signInToAccept": "התחברות לאישור",
+    "createAccountHint": "אין עדיין חשבון עבור {{email}}? בחרו סיסמה כדי ליצור אותו ולהצטרף.",
+    "createAccount": "יצירת חשבון והצטרפות",
+    "otherAccount": "התחברת בתור {{current}}, אבל ההזמנה נשלחה אל {{email}}. התחברו עם הכתובת הזו כדי לאשר אותה.",
+    "switchAccount": "התחברות עם חשבון אחר",
+    "gone": "ההזמנה הזו כבר לא בתוקף. בקשו הזמנה חדשה ממי ששלח אותה.",
+    "missing": "הקישור חסר. פתחו שוב את הקישור מההזמנה.",
+    "accountExists": "כבר קיים חשבון עם הכתובת הזו. התחברו כדי לאשר את ההזמנה."
   }
 }

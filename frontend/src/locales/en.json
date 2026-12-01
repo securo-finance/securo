@@ -19,8 +19,7 @@
     "members": "Members",
     "addMember": "Add member",
     "addMemberTitle": "Add member",
-    "addMemberDescription": "Invite an existing user by email, or create a new account by providing a password.",
-    "addMemberDescriptionExistingOnly": "Invite an existing user by email.",
+    "addMemberDescription": "The invitation is for this address only. They join once they accept it.",
     "role": "Role",
     "roleOwner": "Owner",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Can read and write all financial data",
     "roleViewerHint": "Read-only access",
     "roleManagerHint": "External administrator with effective owner rights",
-    "passwordForNewUsers": "Password (only for new users)",
-    "passwordHint": "If the email isn't registered yet, this password creates the account. They can change it after logging in.",
     "you": "you",
     "remove": "Remove member",
     "removeConfirmTitle": "Remove member",
@@ -42,7 +39,6 @@
     "youManageThis": "You manage this workspace",
     "saveSuccess": "Workspace updated",
     "saveError": "Could not update workspace",
-    "addSuccess": "Member added",
     "removeSuccess": "Member removed",
     "roleUpdated": "Role updated",
     "switcherTitle": "Switch workspace",
@@ -61,7 +57,17 @@
     "archiveHint": "The workspace is hidden from the list and switcher. Data is preserved.",
     "archiveSuccess": "Workspace archived",
     "archiveConfirmTitle": "Archive workspace?",
-    "archiveConfirmDescription": "The workspace \"{{name}}\" will be removed from your list. Data is preserved and an admin can restore it later."
+    "archiveConfirmDescription": "The workspace \"{{name}}\" will be removed from your list. Data is preserved and an admin can restore it later.",
+    "sendInvitation": "Send invitation",
+    "invitationSent": "Invitation sent to {{email}}",
+    "invitationLinkHint": "This server can't send email. Send this link to {{email}} yourself: it works once and expires in 7 days.",
+    "invitationLink": "Invitation link",
+    "copyInvitationLink": "Copy link",
+    "invitationLinkCopied": "Link copied",
+    "pendingInvitations": "Pending invitations",
+    "invitationExpires": "Expires {{date}}",
+    "revokeInvitation": "Revoke invitation",
+    "invitationRevoked": "Invitation revoked"
   },
   "app": {
     "name": "Securo",
@@ -4578,5 +4584,21 @@
     "range": "{{from}}–{{to}} of {{total}}",
     "updated": "Workspace updated",
     "managedBy": "managed by {{email}}"
+  },
+  "invitation": {
+    "title": "Workspace invitation",
+    "summary": "{{inviter}} invited you to join \"{{workspace}}\" as {{role}}.",
+    "summaryNoInviter": "You were invited to join \"{{workspace}}\" as {{role}}.",
+    "sentTo": "Sent to {{email}}. Valid until {{date}}.",
+    "accept": "Accept invitation",
+    "joined": "You joined {{workspace}}",
+    "signInToAccept": "Sign in to accept",
+    "createAccountHint": "No account for {{email}} yet? Choose a password to create it and join.",
+    "createAccount": "Create account and join",
+    "otherAccount": "You're signed in as {{current}}, but this invitation was sent to {{email}}. Sign in with that address to accept it.",
+    "switchAccount": "Sign in with another account",
+    "gone": "This invitation is no longer valid. Ask the person who sent it for a new one.",
+    "missing": "This link is incomplete. Open the link from the invitation again.",
+    "accountExists": "An account already uses this address. Sign in to accept the invitation."
   }
 }

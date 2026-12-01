@@ -34,6 +34,7 @@ _SET = text(
 NOT_COVERED: dict[str, str] = {
     "workspace_members": "read to find out which workspace a request may enter",
     "access_tokens": "read by hash before any workspace is known",
+    "workspace_invitations": "read by token hash before any workspace is known",
     "groups": "shared with members in other workspaces",
     "group_members": "shared with members in other workspaces",
     "group_settlements": "shared with members in other workspaces",

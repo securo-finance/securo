@@ -19,8 +19,7 @@
     "members": "メンバー",
     "addMember": "メンバーを追加",
     "addMemberTitle": "メンバーを追加",
-    "addMemberDescription": "メールアドレスで既存ユーザーを招待するか、パスワードを指定して新規アカウントを作成します。",
-    "addMemberDescriptionExistingOnly": "メールアドレスで既存ユーザーを招待します。",
+    "addMemberDescription": "この招待はこのアドレス専用です。相手が承諾すると参加します。",
     "role": "役割",
     "roleOwner": "オーナー",
     "roleEditor": "編集者",
@@ -30,8 +29,6 @@
     "roleEditorHint": "すべての財務データの読み書きが可能です",
     "roleViewerHint": "読み取り専用アクセス",
     "roleManagerHint": "実質的なオーナー権限を持つ外部管理者",
-    "passwordForNewUsers": "パスワード(新規ユーザーのみ)",
-    "passwordHint": "未登録のメールアドレスの場合、このパスワードでアカウントが作成されます。本人はログイン後に変更できます。",
     "you": "あなた",
     "remove": "メンバーを削除",
     "removeConfirmTitle": "メンバーを削除",
@@ -42,7 +39,6 @@
     "youManageThis": "あなたがこのワークスペースを管理しています",
     "saveSuccess": "ワークスペースを更新しました",
     "saveError": "ワークスペースを更新できませんでした",
-    "addSuccess": "メンバーを追加しました",
     "removeSuccess": "メンバーを削除しました",
     "roleUpdated": "役割を更新しました",
     "switcherTitle": "ワークスペースを切り替え",
@@ -61,7 +57,17 @@
     "archiveHint": "ワークスペースは一覧と切り替えメニューから非表示になります。データは保持されます。",
     "archiveSuccess": "ワークスペースをアーカイブしました",
     "archiveConfirmTitle": "ワークスペースをアーカイブしますか?",
-    "archiveConfirmDescription": "ワークスペース「{{name}}」が一覧から削除されます。データは保持され、管理者が後から復元できます。"
+    "archiveConfirmDescription": "ワークスペース「{{name}}」が一覧から削除されます。データは保持され、管理者が後から復元できます。",
+    "sendInvitation": "招待を送信",
+    "invitationSent": "{{email}} に招待を送信しました",
+    "invitationLinkHint": "このサーバーはメールを送信できません。このリンクをご自身で {{email}} に送ってください。1回だけ使え、7日後に期限切れになります。",
+    "invitationLink": "招待リンク",
+    "copyInvitationLink": "リンクをコピー",
+    "invitationLinkCopied": "リンクをコピーしました",
+    "pendingInvitations": "保留中の招待",
+    "invitationExpires": "{{date}} に期限切れ",
+    "revokeInvitation": "招待を取り消す",
+    "invitationRevoked": "招待を取り消しました"
   },
   "app": {
     "name": "Securo",
@@ -4578,5 +4584,21 @@
     "range": "{{total}}件中 {{from}}–{{to}}件",
     "updated": "ワークスペースを更新しました",
     "managedBy": "管理者: {{email}}"
+  },
+  "invitation": {
+    "title": "ワークスペースへの招待",
+    "summary": "{{inviter}} さんがあなたを「{{workspace}}」に{{role}}として招待しました。",
+    "summaryNoInviter": "「{{workspace}}」に{{role}}として招待されています。",
+    "sentTo": "{{email}} 宛て。{{date}} まで有効です。",
+    "accept": "招待を承諾",
+    "joined": "{{workspace}} に参加しました",
+    "signInToAccept": "サインインして承諾",
+    "createAccountHint": "{{email}} のアカウントがまだありませんか？パスワードを決めてアカウントを作成し、参加できます。",
+    "createAccount": "アカウントを作成して参加",
+    "otherAccount": "{{current}} でサインインしていますが、この招待は {{email}} 宛てです。そのアドレスでサインインして承諾してください。",
+    "switchAccount": "別のアカウントでサインイン",
+    "gone": "この招待は無効になっています。送信者に新しい招待を依頼してください。",
+    "missing": "このリンクは不完全です。招待のリンクをもう一度開いてください。",
+    "accountExists": "このアドレスのアカウントは既に存在します。サインインして招待を承諾してください。"
   }
 }

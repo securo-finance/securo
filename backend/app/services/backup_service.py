@@ -352,6 +352,7 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
     "plugin_connections": "plugin secrets",
     "workspace_members": "membership is managed per instance",
+    "workspace_invitations": "membership is managed per instance; links expire within days",
     "workspace_plugins": "install state tied to the plugin runtime",
     "ui_layouts": "per-user screen layout",
     "notifications": "derived from the workspace's state; recreated by the next evaluation",

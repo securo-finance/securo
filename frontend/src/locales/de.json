@@ -19,8 +19,7 @@
     "members": "Mitglieder",
     "addMember": "Mitglied hinzufügen",
     "addMemberTitle": "Mitglied hinzufügen",
-    "addMemberDescription": "Lade einen bestehenden Benutzer per E-Mail ein oder erstelle ein neues Konto durch Angabe eines Passworts.",
-    "addMemberDescriptionExistingOnly": "Lade eine vorhandene Person per E-Mail ein.",
+    "addMemberDescription": "Die Einladung gilt nur für diese Adresse. Die Person tritt bei, sobald sie die Einladung annimmt.",
     "role": "Rolle",
     "roleOwner": "Besitzer",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Kann alle Finanzdaten lesen und schreiben",
     "roleViewerHint": "Nur Lesezugriff",
     "roleManagerHint": "Externer Administrator mit Rechten eines Besitzers",
-    "passwordForNewUsers": "Passwort (nur für neue Benutzer)",
-    "passwordHint": "Wenn die E-Mail noch nicht registriert ist, wird mit diesem Passwort das Konto erstellt. Sie können es nach dem Einloggen ändern.",
     "you": "Du",
     "remove": "Mitglied entfernen",
     "removeConfirmTitle": "Mitglied entfernen",
@@ -42,7 +39,6 @@
     "youManageThis": "Du verwaltest diesen Workspace",
     "saveSuccess": "Workspace aktualisiert",
     "saveError": "Workspace konnte nicht aktualisiert werden",
-    "addSuccess": "Mitglied hinzugefügt",
     "removeSuccess": "Mitglied entfernt",
     "roleUpdated": "Rolle aktualisiert",
     "switcherTitle": "Workspace wechseln",
@@ -61,7 +57,17 @@
     "archiveHint": "Der Workspace wird aus der Liste entfernt und ist nicht mehr in der Workspace-Auswahl sichtbar. Die Daten bleiben erhalten.",
     "archiveSuccess": "Workspace archiviert",
     "archiveConfirmTitle": "Workspace archivieren?",
-    "archiveConfirmDescription": "Der Workspace \"{{name}}\" wird aus deiner Liste entfernt. Die Daten bleiben erhalten und ein Administrator kann ihn später wiederherstellen."
+    "archiveConfirmDescription": "Der Workspace \"{{name}}\" wird aus deiner Liste entfernt. Die Daten bleiben erhalten und ein Administrator kann ihn später wiederherstellen.",
+    "sendInvitation": "Einladung senden",
+    "invitationSent": "Einladung an {{email}} gesendet",
+    "invitationLinkHint": "Dieser Server kann keine E-Mails senden. Schicke diesen Link selbst an {{email}}: Er funktioniert einmal und läuft in 7 Tagen ab.",
+    "invitationLink": "Einladungslink",
+    "copyInvitationLink": "Link kopieren",
+    "invitationLinkCopied": "Link kopiert",
+    "pendingInvitations": "Offene Einladungen",
+    "invitationExpires": "Läuft am {{date}} ab",
+    "revokeInvitation": "Einladung zurückziehen",
+    "invitationRevoked": "Einladung zurückgezogen"
   },
   "app": {
     "name": "Securo",
@@ -4579,5 +4585,21 @@
     "range": "{{from}}–{{to}} von {{total}}",
     "updated": "Arbeitsbereich aktualisiert",
     "managedBy": "verwaltet von {{email}}"
+  },
+  "invitation": {
+    "title": "Einladung zu einem Workspace",
+    "summary": "{{inviter}} hat dich eingeladen, \"{{workspace}}\" als {{role}} beizutreten.",
+    "summaryNoInviter": "Du wurdest eingeladen, \"{{workspace}}\" als {{role}} beizutreten.",
+    "sentTo": "Gesendet an {{email}}. Gültig bis {{date}}.",
+    "accept": "Einladung annehmen",
+    "joined": "Du bist {{workspace}} beigetreten",
+    "signInToAccept": "Zum Annehmen anmelden",
+    "createAccountHint": "Noch kein Konto für {{email}}? Wähle ein Passwort, um es zu erstellen und beizutreten.",
+    "createAccount": "Konto erstellen und beitreten",
+    "otherAccount": "Du bist als {{current}} angemeldet, aber diese Einladung wurde an {{email}} gesendet. Melde dich mit dieser Adresse an, um sie anzunehmen.",
+    "switchAccount": "Mit einem anderen Konto anmelden",
+    "gone": "Diese Einladung ist nicht mehr gültig. Bitte die Person, die sie gesendet hat, um eine neue.",
+    "missing": "Dieser Link ist unvollständig. Öffne den Link aus der Einladung erneut.",
+    "accountExists": "Für diese Adresse gibt es bereits ein Konto. Melde dich an, um die Einladung anzunehmen."
   }
 }

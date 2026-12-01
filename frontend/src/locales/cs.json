@@ -19,8 +19,7 @@
     "members": "Členové",
     "addMember": "Přidat člena",
     "addMemberTitle": "Přidat člena",
-    "addMemberDescription": "Pozvat existujícího uživatele e-mailem nebo vytvořit nový účet zadáním hesla.",
-    "addMemberDescriptionExistingOnly": "Pozvat existujícího uživatele e-mailem.",
+    "addMemberDescription": "Pozvánka platí jen pro tuto adresu. Osoba se připojí, jakmile ji přijme.",
     "role": "Role",
     "roleOwner": "Vlastník",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Může číst a upravovat všechna finanční data",
     "roleViewerHint": "Přístup jen pro čtení",
     "roleManagerHint": "Externí správce s právy na úrovni vlastníka",
-    "passwordForNewUsers": "Heslo (jen pro nové uživatele)",
-    "passwordHint": "Pokud e-mail ještě není zaregistrovaný, vytvoří se s tímto heslem účet. Po přihlášení si ho může změnit.",
     "you": "vy",
     "remove": "Odebrat člena",
     "removeConfirmTitle": "Odebrat člena",
@@ -42,7 +39,6 @@
     "youManageThis": "Tento pracovní prostor spravujete vy",
     "saveSuccess": "Pracovní prostor aktualizován",
     "saveError": "Pracovní prostor se nepodařilo aktualizovat",
-    "addSuccess": "Člen přidán",
     "removeSuccess": "Člen odebrán",
     "roleUpdated": "Role aktualizována",
     "switcherTitle": "Přepnout pracovní prostor",
@@ -61,7 +57,17 @@
     "archiveHint": "Pracovní prostor se skryje ze seznamu i z přepínače. Data zůstanou zachována.",
     "archiveSuccess": "Pracovní prostor archivován",
     "archiveConfirmTitle": "Archivovat pracovní prostor?",
-    "archiveConfirmDescription": "Pracovní prostor „{{name}}“ bude odebrán z vašeho seznamu. Data zůstanou zachována a správce ho může později obnovit."
+    "archiveConfirmDescription": "Pracovní prostor „{{name}}“ bude odebrán z vašeho seznamu. Data zůstanou zachována a správce ho může později obnovit.",
+    "sendInvitation": "Odeslat pozvánku",
+    "invitationSent": "Pozvánka odeslána na {{email}}",
+    "invitationLinkHint": "Tento server neumí posílat e-maily. Pošlete tento odkaz na {{email}} sami: funguje jednou a vyprší za 7 dní.",
+    "invitationLink": "Odkaz na pozvánku",
+    "copyInvitationLink": "Kopírovat odkaz",
+    "invitationLinkCopied": "Odkaz zkopírován",
+    "pendingInvitations": "Čekající pozvánky",
+    "invitationExpires": "Vyprší {{date}}",
+    "revokeInvitation": "Zrušit pozvánku",
+    "invitationRevoked": "Pozvánka zrušena"
   },
   "app": {
     "name": "Securo",
@@ -4790,5 +4796,21 @@
     "range": "{{from}}–{{to}} z {{total}}",
     "updated": "Pracovní prostor aktualizován",
     "managedBy": "spravuje {{email}}"
+  },
+  "invitation": {
+    "title": "Pozvánka do pracovního prostoru",
+    "summary": "{{inviter}} vás zve do \"{{workspace}}\" s rolí {{role}}.",
+    "summaryNoInviter": "Byli jste pozváni do \"{{workspace}}\" s rolí {{role}}.",
+    "sentTo": "Odesláno na {{email}}. Platí do {{date}}.",
+    "accept": "Přijmout pozvánku",
+    "joined": "Připojili jste se k {{workspace}}",
+    "signInToAccept": "Přihlásit se a přijmout",
+    "createAccountHint": "Ještě nemáte účet pro {{email}}? Zvolte heslo, vytvořte ho a připojte se.",
+    "createAccount": "Vytvořit účet a připojit se",
+    "otherAccount": "Jste přihlášeni jako {{current}}, ale tato pozvánka byla odeslána na {{email}}. Přihlaste se touto adresou, abyste ji přijali.",
+    "switchAccount": "Přihlásit se jiným účtem",
+    "gone": "Tato pozvánka už neplatí. Požádejte odesílatele o novou.",
+    "missing": "Tento odkaz je neúplný. Otevřete odkaz z pozvánky znovu.",
+    "accountExists": "Účet s touto adresou už existuje. Přihlaste se a pozvánku přijměte."
   }
 }

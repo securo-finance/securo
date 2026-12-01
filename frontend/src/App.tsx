@@ -52,6 +52,7 @@ const InvoiceScheduleDetailPage = lazy(() => import('@/pages/invoice-schedule-de
 const ProductsPage = lazy(() => import('@/pages/products'))
 const InvoiceDetailPage = lazy(() => import('@/pages/invoice-detail'))
 const SharedInvoicePage = lazy(() => import('@/pages/shared-invoice'))
+const InvitationPage = lazy(() => import('@/pages/invitation'))
 const WorkspaceSettingsPage = lazy(() => import('@/pages/workspace-settings'))
 const OAuthCallbackPage = lazy(() => import('@/pages/oauth-callback'))
 const PluginOAuthCallbackPage = lazy(() => import('@/pages/plugin-oauth-callback'))
@@ -109,6 +110,10 @@ function App() {
                     recipient has no account, and the token is the whole
                     credential. */}
                 <Route path="/i/:token" element={<SharedInvoicePage />} />
+                {/* A workspace invitation link (ADR 0062): the invitee may
+                    have no account yet, so it sits outside ProtectedRoute
+                    and accepts once they sign in or create one. */}
+                <Route path="/invitation" element={<InvitationPage />} />
                 <Route
                   element={
                     <ProtectedRoute>
