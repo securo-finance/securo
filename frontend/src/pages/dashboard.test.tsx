@@ -1097,7 +1097,10 @@ it('lists only the user share of a split expense in a category drill-down, like 
   const { user } = renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
   await user.click(await screen.findByText('Concerts'))
   const panel = screen.getByRole('complementary')
-  expect(await within(panel).findByText(/part of \$100\.00/)).toBeInTheDocument()
+  // The row lists the user's $30 share, not the $100 paid, as the category total does.
+  expect(await within(panel).findByText('-$30.00')).toBeInTheDocument()
+  expect(within(panel).queryByText('-$100.00')).not.toBeInTheDocument()
+  expect(within(panel).getByText(/part of \$100\.00/)).toBeInTheDocument()
 })
 
 it('identifies each category in its spending progress bar accessible name', async () => {
