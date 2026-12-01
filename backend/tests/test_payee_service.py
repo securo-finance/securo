@@ -2,6 +2,7 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from unittest.mock import MagicMock
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -324,6 +325,41 @@ async def test_get_or_create_payee_empty_raises(session: AsyncSession, test_user
         await get_or_create_payee(
             session, test_user.id, "  ", workspace_id=test_workspace.id
         )
+
+
+@pytest.mark.asyncio
+async def test_refresh_unchanged_payee_attaches_document_without_changing_link(
+    session, test_user, test_workspace
+):
+    from app.providers.base import TransactionData
+    from app.services.connection_service import _refresh_payee
+
+    payee = await get_or_create_payee(
+        session, test_user.id, "PESSOA TESTE", workspace_id=test_workspace.id
+    )
+    transaction = SimpleNamespace(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        payee=payee.name,
+        payee_id=payee.id,
+    )
+    incoming = TransactionData(
+        external_id="synthetic-transfer",
+        description="Synthetic transfer",
+        amount=Decimal("1.00"),
+        date=date(2026, 1, 1),
+        type="credit",
+        payee=payee.name,
+        payee_tax_id_kind="cpf",
+        payee_tax_id_value="12345678909",
+    )
+    await _refresh_payee(session, transaction, payee.name, incoming)
+    document = await session.scalar(
+        select(PayeeTaxId).where(PayeeTaxId.payee_id == payee.id)
+    )
+    assert document is not None
+    assert document.value == "12345678909"
+    assert transaction.payee_id == payee.id
 
 
 @pytest.mark.asyncio

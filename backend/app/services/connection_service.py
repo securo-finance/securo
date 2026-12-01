@@ -3143,7 +3143,10 @@ async def _refresh_payee(
     still replace it (`apply_rules_to_settled_transaction`).
     """
     incoming = txn_data.payee
-    if transaction.payee != previous or incoming == previous:
+    if transaction.payee != previous:
+        return None
+    unchanged = incoming == previous
+    if unchanged and not (txn_data.payee_tax_id_kind and txn_data.payee_tax_id_value):
         return None
     transaction.payee = incoming
     previous_entity = (
@@ -3155,6 +3158,17 @@ async def _refresh_payee(
     if transaction.payee_id != previous_id:
         return None
     name = (incoming or "").strip()
+    if unchanged:
+        if name:
+            await get_or_create_payee(
+                session,
+                transaction.user_id,
+                name,
+                workspace_id=transaction.workspace_id,
+                tax_id_kind=txn_data.payee_tax_id_kind,
+                tax_id_value=txn_data.payee_tax_id_value,
+            )
+        return None
     transaction.payee_id = (
         (
             await get_or_create_payee(
