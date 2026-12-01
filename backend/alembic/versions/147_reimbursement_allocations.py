@@ -1,8 +1,8 @@
 """link reimbursements and refunds to the transaction they pay back, so user
 P&L counts only the net (issue #1126, ADR 0033)
 
-Revision ID: 144
-Revises: 143
+Revision ID: 147
+Revises: 146
 """
 
 import sqlalchemy as sa
@@ -10,8 +10,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "144"
-down_revision = "143"
+revision = "147"
+down_revision = "146"
 branch_labels = None
 depends_on = None
 
