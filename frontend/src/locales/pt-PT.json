@@ -3458,7 +3458,9 @@
       "noConversations": "Nenhuma conversa ainda.",
       "backToChat": "Voltar ao chat",
       "knowledge": "Base de conhecimento",
-      "managedUnavailable": "O assistente não está disponível neste momento. Tente novamente daqui a pouco."
+      "managedUnavailable": "O assistente não está disponível neste momento. Tente novamente daqui a pouco.",
+      "notAvailable": "Isto não está disponível aqui.",
+      "toolLimit": "O assistente parou depois de passos a mais. Tente pedir em partes mais pequenas."
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",

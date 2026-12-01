@@ -3272,7 +3272,9 @@
       "noConversations": "Aucune conversation pour l'instant.",
       "backToChat": "Retour au chat",
       "knowledge": "Base de connaissances",
-      "managedUnavailable": "L'assistant n'est pas disponible pour le moment. Réessayez dans un instant."
+      "managedUnavailable": "L'assistant n'est pas disponible pour le moment. Réessayez dans un instant.",
+      "notAvailable": "Ce n'est pas disponible ici.",
+      "toolLimit": "L'assistant s'est arrêté après trop d'étapes. Essayez de demander en plus petites parties."
     },
     "form": {
       "createTitle": "Nouvel agent",

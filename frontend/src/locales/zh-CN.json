@@ -3257,7 +3257,9 @@
       "noConversations": "暂无对话记录。",
       "backToChat": "返回对话",
       "knowledge": "知识库",
-      "managedUnavailable": "助手暂时不可用，请稍后再试。"
+      "managedUnavailable": "助手暂时不可用，请稍后再试。",
+      "notAvailable": "此处不可用。",
+      "toolLimit": "助手在执行过多步骤后停止了。请尝试分成更小的部分提问。"
     },
     "form": {
       "createTitle": "新建智能体",

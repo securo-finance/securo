@@ -3257,7 +3257,9 @@
       "noConversations": "会話はまだありません。",
       "backToChat": "チャットに戻る",
       "knowledge": "ナレッジベース",
-      "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。"
+      "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。",
+      "notAvailable": "ここではご利用いただけません。",
+      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。"
     },
     "form": {
       "createTitle": "新規エージェント",

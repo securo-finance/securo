@@ -7,7 +7,7 @@ import { Loader2, Send, Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { agents } from '@/lib/api'
 import type { Agent, AgentMessage } from '@/lib/api'
-import { streamChat, type AgentStreamEvent } from '@/lib/agents-stream'
+import { chatErrorText, streamChat, type AgentStreamEvent } from '@/lib/agents-stream'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Markdown } from '@/components/agents/markdown'
 import { ToolDebugChip } from '@/components/agents/tool-debug-chip'
@@ -182,7 +182,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
           } else if (ev.kind === 'error') {
             errorThisTurn = ev.quota
               ? quotaMessage(ev.quota)
-              :`${ev.error_code || 'error'}: ${ev.error_message || ''}`
+              : chatErrorText(ev)
             setDraft((d) => (d ? { ...d, error: errorThisTurn || undefined } : d))
           } else if (ev.kind === 'done') {
             setDraft((d) => (d ? { ...d, pending: false } : d))

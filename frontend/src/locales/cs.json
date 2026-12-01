@@ -3439,7 +3439,9 @@
       "noConversations": "Zatím žádné konverzace.",
       "backToChat": "Zpět na chat",
       "knowledge": "Znalostní báze",
-      "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu."
+      "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu.",
+      "notAvailable": "Tady to není k dispozici.",
+      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech."
     },
     "form": {
       "createTitle": "Nový agent",

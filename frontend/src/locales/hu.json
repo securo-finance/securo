@@ -3257,7 +3257,9 @@
       "noConversations": "Még nincs beszélgetés.",
       "backToChat": "Vissza a csevegéshez",
       "knowledge": "Tudásbázis",
-      "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később."
+      "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később.",
+      "notAvailable": "Ez itt nem érhető el.",
+      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni."
     },
     "form": {
       "createTitle": "Új ügynök",

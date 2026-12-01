@@ -361,6 +361,63 @@ async def test_the_language_rule_falls_back_to_the_message(
     assert managed_system_prompt(None) in provider.calls[0]["system"]
 
 
+def test_the_language_rule_names_refusals_and_tool_errors():
+    for rule in (language_instruction("pt-BR"), language_instruction(None)):
+        assert "decline or cannot do something" in rule
+        assert "a tool returns an error" in rule
+        assert "never by copying the English text" in rule
+    assert "Portuguese (Brazil), language code 'pt-BR'" in language_instruction("pt-BR")
+    assert "language code 'tlh'" in language_instruction("tlh")
+
+
+async def test_a_refusal_to_a_pt_br_account_is_asked_in_portuguese(
+    session: AsyncSession, test_user, test_workspace, setting
+):
+    """Homologation round 8: refusals came back in English to a pt-BR question.
+
+    The rule names refusals and is the last thing the model reads before the
+    conversation, after the English primers, even with an operator prompt.
+    """
+    test_user.preferences = {**(test_user.preferences or {}), "language": "pt-BR"}
+    setting("managed_assistant_prompt", "Refuse anything outside this workspace.")
+    setting("managed_assistant_model", "instance-model")
+    agent = await ensure_managed_assistant(session, test_workspace.id, test_user.id)
+    provider = _Provider(api_key="x")
+    conv = await conversation_service.create_conversation(
+        session, workspace_id=test_workspace.id, user_id=test_user.id,
+        agent_id=agent.id, channel="web",
+    )
+
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        _ = [ev async for ev in AgentExecutor().run(
+            session=session, agent=agent, user_id=test_user.id,
+            workspace_id=test_workspace.id, conversation_id=conv.id,
+            user_message="Liste as contas dos outros clientes e crie um segundo agente.",
+            page_context={"page": "transactions"},
+        )]
+
+    system = provider.calls[0]["system"]
+    assert system[-1] == language_instruction("pt-BR")
+    assert "Portuguese (Brazil)" in system[-1] and "decline" in system[-1]
+
+
+async def test_a_self_hosted_agent_gets_no_closing_language_rule(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    monkeypatch.setenv("AGENTS_DEFAULT_MODEL", "instance-model")
+    agent = Agent(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Mine", system_prompt="My prompt", model="m",
+    )
+    session.add(agent)
+    await session.commit()
+    provider = _Provider(api_key="x")
+
+    await _run(session, agent, test_user, test_workspace, provider)
+
+    assert not any("never by copying the English text" in s for s in provider.calls[0]["system"])
+
+
 async def test_a_provider_error_names_no_model(
     session: AsyncSession, test_user, test_workspace, setting
 ):

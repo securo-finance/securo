@@ -3258,7 +3258,9 @@
       "noConversations": "Noch keine Konversationen.",
       "backToChat": "Zurück zum Chat",
       "knowledge": "Wissensdatenbank",
-      "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal."
+      "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal.",
+      "notAvailable": "Das ist hier nicht verfügbar.",
+      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen."
     },
     "form": {
       "createTitle": "Neuer Agent",
