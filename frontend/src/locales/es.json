@@ -919,9 +919,7 @@
     "ratesRefreshed": "Tipos FX actualizados",
     "ratesError": "No se pudo actualizar los tipos FX",
     "cashBalance": "Efectivo",
-    "investmentAccounts": "Cuentas de inversión",
-    "balanceReimbursements": "Neto de reembolsos",
-    "balanceReimbursementsHint": "Activado: los reembolsos y devoluciones cuentan solo tu parte. Desactivado: el saldo real de tus cuentas."
+    "investmentAccounts": "Cuentas de inversión"
   },
   "transactions": {
     "title": "Transacciones",

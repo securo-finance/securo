@@ -929,9 +929,7 @@
     "fxRateUsed": "שער חליפין: {{rate}}",
     "refreshRates": "רענון שערי חליפין",
     "ratesRefreshed": "שערי החליפין עודכנו",
-    "ratesError": "עדכון שערי החליפין נכשל",
-    "balanceReimbursements": "נטו אחרי החזרים",
-    "balanceReimbursementsHint": "פעיל: החזרים וזיכויים נספרים רק בחלק שלך. כבוי: היתרה בפועל בחשבונות."
+    "ratesError": "עדכון שערי החליפין נכשל"
   },
   "transactions": {
     "title": "תנועות",

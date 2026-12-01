@@ -916,9 +916,7 @@
     "fxRateUsed": "FX rate: {{rate}}",
     "refreshRates": "Refresh FX rates",
     "ratesRefreshed": "FX rates updated",
-    "ratesError": "Failed to update FX rates",
-    "balanceReimbursements": "Net reimbursements",
-    "balanceReimbursementsHint": "On: reimbursements and refunds count for your share only. Off: the real balance of your accounts."
+    "ratesError": "Failed to update FX rates"
   },
   "transactions": {
     "title": "Transactions",

@@ -916,9 +916,7 @@
     "ratesRefreshed": "Wechselkurse aktualisiert",
     "ratesError": "Fehler beim Aktualisieren der Wechselkurse",
     "cashBalance": "Liquide Mittel",
-    "investmentAccounts": "Anlagekonten",
-    "balanceReimbursements": "Erstattungen verrechnen",
-    "balanceReimbursementsHint": "An: Erstattungen und Rückerstattungen zählen nur mit deinem Anteil. Aus: der tatsächliche Kontostand."
+    "investmentAccounts": "Anlagekonten"
   },
   "transactions": {
     "title": "Transaktionen",

@@ -926,9 +926,7 @@
     "ratesRefreshed": "Курси валют оновлено",
     "ratesError": "Не вдалося оновити курси валют",
     "cashBalance": "Готівка",
-    "investmentAccounts": "Інвестиційні рахунки",
-    "balanceReimbursements": "За вирахуванням відшкодувань",
-    "balanceReimbursementsHint": "Увімк.: відшкодування та повернення враховуються лише у вашій частці. Вимк.: реальний баланс рахунків."
+    "investmentAccounts": "Інвестиційні рахунки"
   },
   "transactions": {
     "title": "Транзакції",

@@ -918,9 +918,7 @@
     "ratesRefreshed": "Taxas de câmbio atualizadas",
     "ratesError": "Erro ao atualizar taxas de câmbio",
     "cashBalance": "Caixa",
-    "investmentAccounts": "Contas de investimento",
-    "balanceReimbursements": "Líquido de reembolsos",
-    "balanceReimbursementsHint": "Ligado: reembolsos e devoluções contam só a sua parte. Desligado: o saldo real das suas contas."
+    "investmentAccounts": "Contas de investimento"
   },
   "transactions": {
     "title": "Transações",

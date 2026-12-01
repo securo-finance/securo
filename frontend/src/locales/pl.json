@@ -928,9 +928,7 @@
     "ratesRefreshed": "Zaktualizowano kursy FX",
     "ratesError": "Nie udało się zaktualizować kursów FX",
     "cashBalance": "Gotówka",
-    "investmentAccounts": "Konta inwestycyjne",
-    "balanceReimbursements": "Netto po zwrotach",
-    "balanceReimbursementsHint": "Wł.: zwroty i refundacje liczą się tylko w twojej części. Wył.: rzeczywiste saldo kont."
+    "investmentAccounts": "Konta inwestycyjne"
   },
   "transactions": {
     "title": "Transakcje",

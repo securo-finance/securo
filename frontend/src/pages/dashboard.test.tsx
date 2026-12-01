@@ -499,26 +499,19 @@ describe('Dashboard balance netting switch', () => {
 
   const lastHistoryCall = () => api.dashboard.balanceHistory.mock.calls.at(-1)
 
-  it('starts netted and asks for the real balance when switched off', async () => {
-    const { user } = renderDashboard()
+  it('always asks for the netted balance and offers no switch', async () => {
+    renderDashboard()
 
-    const toggle = await screen.findByRole('switch', { name: t('dashboard.balanceReimbursements') })
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(lastHistoryCall()?.[3]).toBe(true))
-
-    await user.click(toggle)
-
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    await waitFor(() => expect(lastHistoryCall()?.[3]).toBe(false))
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
-  it('offers no switch for a collection, which scopes the chart to some accounts', async () => {
+  it('asks for the netted balance with a collection too', async () => {
     collectionFilter.activeAccountIds = ['checking']
     renderDashboard()
 
-    await waitFor(() => expect(api.dashboard.balanceHistory).toHaveBeenCalled())
-
-    expect(screen.queryByRole('switch', { name: t('dashboard.balanceReimbursements') })).not.toBeInTheDocument()
+    await waitFor(() => expect(lastHistoryCall()?.[3]).toBe(true))
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 })
 
