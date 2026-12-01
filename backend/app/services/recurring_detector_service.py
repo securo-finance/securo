@@ -73,6 +73,16 @@ def normalize_merchant_name(raw_name: Optional[str]) -> str:
     return cleaned if len(cleaned) >= 2 else raw_name.strip()
 
 
+def merchant_key(raw_name: Optional[str]) -> str:
+    """Key that groups one merchant's charges: the normalized name, lowercased,
+    letters and digits only. Banks print the same merchant with different
+    spacing and punctuation ("EBN*SPOTIFY", "EBN   *SPOTIFY", "Apple.Com/Bill",
+    "Applecombill"), which would otherwise split it into patterns too sparse
+    to detect."""
+    name = normalize_merchant_name(raw_name).lower()
+    return re.sub(r"[\W_]+", "", name) or name
+
+
 
 
 def calculate_cadence(average_interval: float) -> tuple[CadenceEnum, float]:
@@ -227,9 +237,8 @@ async def detect_recurring_patterns(
         raw_name = tx.payee or tx.description
         if not raw_name:
             continue
-        norm_name = normalize_merchant_name(raw_name)
         direction = FlowDirectionEnum.INFLOW if tx.type == "credit" else FlowDirectionEnum.OUTFLOW
-        key = (norm_name.lower(), direction)
+        key = (merchant_key(raw_name), direction)
         clusters.setdefault(key, []).append(tx)
 
     detected_items: list[DetectedRecurringItem] = []
@@ -237,12 +246,15 @@ async def detect_recurring_patterns(
     total_annual_sub_cost = Decimal("0.00")
     active_subs_count = 0
 
-    for (norm_key, direction), tx_list in clusters.items():
+    for (_cluster_key, direction), tx_list in clusters.items():
         if len(tx_list) < min_occurrences:
             continue
 
         # Sort dates
         sorted_txs = sorted(tx_list, key=lambda t: t.date)
+        # Spellings vary inside a cluster; name it after the latest charge, in the
+        # same form callers compare against (normalize_merchant_name, lowercased).
+        norm_key = normalize_merchant_name(sorted_txs[-1].payee or sorted_txs[-1].description).lower()
         dates = [t.date for t in sorted_txs]
 
         # Calculate interval deltas

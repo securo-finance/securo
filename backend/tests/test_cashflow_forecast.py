@@ -831,6 +831,25 @@ async def test_cashflow_forecast_burn_keeps_debit_named_like_a_detected_inflow(s
 
 
 @pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_every_spelling_of_a_detected_charge(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Spelling WS")
+    # One monthly charge the bank prints two ways; all of it is recurring.
+    for tx_date, name in (
+        (date(2026, 6, 10), "EBN*SPOTIFY"),
+        (date(2026, 7, 10), "EBN   *SPOTIFY"),
+        (date(2026, 8, 10), "EBN*SPOTIFY"),
+    ):
+        session.add(_posted_debit(user_id, ws.id, checking.id, name, "40.90", tx_date))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
 async def test_cashflow_forecast_burn_divides_by_the_full_window(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Window WS")
     # One purchase three days ago is 900 over 90 days, not 900 over 3 days.

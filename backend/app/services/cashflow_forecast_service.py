@@ -405,8 +405,10 @@ async def generate_cashflow_forecast(
         hist_txs = hist_result.all()
 
         # Filter out recurring items from discretionary calculation
+        # merchant_key on both sides: a detected merchant's other spellings
+        # ("EBN*SPOTIFY", "EBN *SPOTIFY") are the same recurring charge.
         detected_outflow_keys = {
-            item.normalized_key.lower()
+            recurring_detector_service.merchant_key(item.normalized_key)
             for item in detected_res.items
             if item.direction == FlowDirectionEnum.OUTFLOW
         }
@@ -414,7 +416,7 @@ async def generate_cashflow_forecast(
         for t, pnl_amount in hist_txs:
             if t.recurring_transaction_id in manual_recurring_ids:
                 continue
-            name_key = recurring_detector_service.normalize_merchant_name(t.payee or t.description).lower()
+            name_key = recurring_detector_service.merchant_key(t.payee or t.description)
             if name_key in detected_outflow_keys:
                 continue
             amount = await recurring_detector_service.amount_in_currency(
