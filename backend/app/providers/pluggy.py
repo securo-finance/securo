@@ -4,9 +4,10 @@ import hashlib
 import json
 import logging
 import time
+import unicodedata
 from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Literal, Optional
+from typing import Literal, NamedTuple, Optional
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -730,6 +731,75 @@ def _build_account_data(acc: dict, type_mapper) -> AccountData:
     )
 
 
+class _PayeeChoice(NamedTuple):
+    """A payee name and the document of the same party, when Pluggy sent one."""
+
+    name: Optional[str]
+    tax_id_kind: Optional[str] = None
+    tax_id_value: Optional[str] = None
+    legacy_aliases: tuple[str, ...] = ()
+
+
+def _merchant_name(txn: dict) -> Optional[str]:
+    merchant = txn.get("merchant")
+    if not isinstance(merchant, dict):
+        return None
+    return merchant.get("name") or merchant.get("businessName")
+
+
+def _fold(text: str) -> str:
+    """Lower case without accents: banks write "TRANSFERENCIA" and "Transferência"."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
+#: Description prefixes before "|" that name the counterparty after it, by the
+#: direction they describe. A prefix of the other direction names someone
+#: else (or nothing useful), so it is not read.
+_TRANSFER_DESCRIPTION_PREFIXES = {
+    "credit": frozenset({"transferencia recebida"}),
+    "debit": frozenset({"transferencia enviada"}),
+}
+
+
+def _transfer_description_payee(description: object, txn_type: str) -> Optional[str]:
+    if not isinstance(description, str) or "|" not in description:
+        return None
+    prefix, name = description.split("|", 1)
+    prefix = " ".join(_fold(prefix).split())
+    if prefix not in _TRANSFER_DESCRIPTION_PREFIXES.get(txn_type, frozenset()):
+        return None
+    name = " ".join(name.split())
+    return name or None
+
+
+#: Pluggy's document types the payee tax ids store.
+_PAYEE_TAX_ID_KINDS = {"CPF": "cpf", "CNPJ": "cnpj"}
+
+
+def _counterparty_tax_id(document: object) -> tuple[Optional[str], Optional[str]]:
+    """The CPF or CNPJ of a ``documentNumber``, unvalidated.
+
+    The payee service checks the digits; a masked value ("***.456.789-**")
+    fails there and links by name only. A missing ``type`` is read from the
+    digit count, which tells the two apart.
+    """
+    if not isinstance(document, dict):
+        return None, None
+    value = document.get("value")
+    if not isinstance(value, str) or not value.strip():
+        return None, None
+    raw_kind = document.get("type")
+    if isinstance(raw_kind, str) and raw_kind.strip():
+        kind = _PAYEE_TAX_ID_KINDS.get(raw_kind.strip().upper())
+    else:
+        digits = sum(c.isdigit() for c in value)
+        kind = {11: "cpf", 14: "cnpj"}.get(digits)
+    if kind is None:
+        return None, None
+    return kind, value.strip()
+
+
 class PluggyProvider(BankProvider):
     """Pluggy (MeuPluggy) open finance provider.
 
@@ -955,110 +1025,7 @@ class PluggyProvider(BankProvider):
                     break
 
                 for txn in results:
-                    amount_raw = txn.get("amount", 0)
-                    amount = Decimal(str(abs(amount_raw)))
-
-                    # Use Pluggy's explicit type field when available
-                    pluggy_type = txn.get("type", "").upper()
-                    if pluggy_type == "DEBIT":
-                        txn_type = "debit"
-                    elif pluggy_type == "CREDIT":
-                        txn_type = "credit"
-                    else:
-                        txn_type = "credit" if amount_raw >= 0 else "debit"
-
-                    txn_date = date.fromisoformat(txn["date"][:10])
-
-                    # Pending vs booked status
-                    status = "pending" if txn.get("status") == "PENDING" else "posted"
-
-                    # Smart payee extraction (merchant → payment data → None)
-                    payee, payee_tax_id_kind, payee_tax_id_value = (
-                        self._extract_payee_with_tax_id(txn, txn_type, payee_source)
-                    )
-
-                    # Bank-provided conversion for international transactions
-                    amt_in_acct = txn.get("amountInAccountCurrency")
-                    amount_in_account_currency = (
-                        Decimal(str(abs(amt_in_acct))) if amt_in_acct is not None else None
-                    )
-
-                    # Installment metadata from creditCardMetadata (parcelamento).
-                    # Pluggy reports installment_number, total, original amount and
-                    # purchase date on each charge for CC connectors that support it.
-                    cc_meta = txn.get("creditCardMetadata") or {}
-                    inst_number = cc_meta.get("installmentNumber")
-                    inst_total = cc_meta.get("totalInstallments")
-                    inst_total_amount = cc_meta.get("totalAmount")
-                    inst_purchase_date_raw = cc_meta.get("purchaseDate")
-                    inst_purchase_date: Optional[date] = None
-                    if inst_purchase_date_raw:
-                        try:
-                            inst_purchase_date = date.fromisoformat(str(inst_purchase_date_raw)[:10])
-                        except ValueError:
-                            inst_purchase_date = None
-                    # Mercado Pago reports every installment not billed yet
-                    # with the purchase timestamp as its date, so a 10x
-                    # purchase lands whole in the month it was made. The
-                    # tell is `date` being an exact copy of `purchaseDate`,
-                    # time included: connectors that schedule installments
-                    # (Nubank) send a date of their own, even on the same
-                    # day. Such a row moves to the purchase day N-1 months
-                    # on, where Nubank puts the same installment. Posted rows
-                    # are never moved: Itaú sends billed installments with a
-                    # purchaseDate equal to their own charge date.
-                    if (
-                        status == "pending"
-                        and isinstance(inst_number, int)
-                        and inst_number > 1
-                        and inst_purchase_date is not None
-                        and txn.get("date") == inst_purchase_date_raw
-                    ):
-                        txn_date = _add_months(inst_purchase_date, inst_number - 1)
-                    inst_total_amount_dec = (
-                        Decimal(str(abs(inst_total_amount)))
-                        if inst_total_amount is not None
-                        else None
-                    )
-                    # Bill linkage: Pluggy stamps each charge with the id of
-                    # the bill it lands in. The sync layer resolves this to a
-                    # credit_card_bills FK; we just capture the string here.
-                    bill_external_id_raw = cc_meta.get("billId")
-                    bill_external_id = (
-                        str(bill_external_id_raw) if bill_external_id_raw else None
-                    )
-                    # Only a string can be a card number; mask_last4 would
-                    # turn a stray boolean into the ending "True".
-                    raw_card_number = cc_meta.get("cardNumber")
-                    card_masked_number = (
-                        mask_last4(raw_card_number)
-                        if isinstance(raw_card_number, str)
-                        else None
-                    )
-
-                    all_transactions.append(
-                        TransactionData(
-                            external_id=txn["id"],
-                            description=txn.get("description", ""),
-                            amount=amount,
-                            date=txn_date,
-                            type=txn_type,
-                            currency=txn.get("currencyCode"),
-                            amount_in_account_currency=amount_in_account_currency,
-                            pluggy_category=txn.get("category"),
-                            status=status,
-                            payee=payee,
-                            payee_tax_id_kind=payee_tax_id_kind,
-                            payee_tax_id_value=payee_tax_id_value,
-                            raw_data=txn,
-                            installment_number=inst_number if isinstance(inst_number, int) else None,
-                            total_installments=inst_total if isinstance(inst_total, int) else None,
-                            installment_total_amount=inst_total_amount_dec,
-                            installment_purchase_date=inst_purchase_date,
-                            bill_external_id=bill_external_id,
-                            card_masked_number=card_masked_number,
-                        )
-                    )
+                    all_transactions.append(self._parse_transaction(txn, payee_source))
 
                 next_after = self._extract_after(data.get("next"))
                 if not next_after or next_after == after:
@@ -1396,181 +1363,189 @@ class PluggyProvider(BankProvider):
         return bills
 
     @staticmethod
-    def _extract_payee(txn: dict, txn_type: str, payee_source: str = "auto") -> Optional[str]:
-        """Extract payee name based on configured source."""
-        if payee_source == "none":
-            return None
-        if payee_source == "description":
-            return txn.get("description")
-        if payee_source == "merchant":
-            merchant = txn.get("merchant")
-            if merchant:
-                return merchant.get("name") or merchant.get("businessName")
-            return None
-        if payee_source == "payment_data":
-            return PluggyProvider._payment_data_payee(txn, txn_type)
+    def _parse_transaction(txn: dict, payee_source: str) -> TransactionData:
+        """One Pluggy entry as a TransactionData.
 
-        # "auto" — original priority chain: merchant > payment_data > None
-        merchant = txn.get("merchant")
-        if merchant:
-            name = merchant.get("name") or merchant.get("businessName")
-            if name:
-                return name
+        The listing and `parse_raw_transaction` both go through here, so the
+        snapshot a re-sync rebuilds from ``raw_data`` is exactly what the
+        listing sent for that payload.
+        """
+        amount_raw = txn.get("amount", 0)
+        amount = Decimal(str(abs(amount_raw)))
 
-        payment_data = txn.get("paymentData")
-        if payment_data:
-            name = PluggyProvider._payment_data_payee(txn, txn_type)
-            if name:
-                return name
+        # Use Pluggy's explicit type field when available
+        pluggy_type = str(txn.get("type") or "").upper()
+        if pluggy_type == "DEBIT":
+            txn_type = "debit"
+        elif pluggy_type == "CREDIT":
+            txn_type = "credit"
+        else:
+            txn_type = "credit" if amount_raw >= 0 else "debit"
 
-        return None
+        txn_date = date.fromisoformat(txn["date"][:10])
 
-    @staticmethod
-    def _extract_payee_with_tax_id(
-        txn: dict, txn_type: str, payee_source: str = "auto"
-    ) -> tuple[Optional[str], Optional[str], Optional[str]]:
-        """Return the selected payee and only the tax ID for that same source."""
-        payee = PluggyProvider._extract_payee(txn, txn_type, payee_source)
-        if not payee or payee_source in {"none", "description", "merchant"}:
-            return payee, None, None
+        # Pending vs booked status
+        status = "pending" if txn.get("status") == "PENDING" else "posted"
 
-        if payee_source == "auto":
-            merchant = txn.get("merchant")
-            if isinstance(merchant, dict) and (
-                merchant.get("name") or merchant.get("businessName")
-            ):
-                return payee, None, None
+        # Smart payee extraction (merchant → payment data → None)
+        choice = PluggyProvider._choose_payee(txn, txn_type, payee_source)
 
-        tax_id_kind, tax_id_value = PluggyProvider._extract_payee_tax_id(
-            txn, txn_type
+        # Bank-provided conversion for international transactions
+        amt_in_acct = txn.get("amountInAccountCurrency")
+        amount_in_account_currency = (
+            Decimal(str(abs(amt_in_acct))) if amt_in_acct is not None else None
         )
-        return payee, tax_id_kind, tax_id_value
+
+        # Installment metadata from creditCardMetadata (parcelamento).
+        # Pluggy reports installment_number, total, original amount and
+        # purchase date on each charge for CC connectors that support it.
+        cc_meta = txn.get("creditCardMetadata") or {}
+        inst_number = cc_meta.get("installmentNumber")
+        inst_total = cc_meta.get("totalInstallments")
+        inst_total_amount = cc_meta.get("totalAmount")
+        inst_purchase_date_raw = cc_meta.get("purchaseDate")
+        inst_purchase_date: Optional[date] = None
+        if inst_purchase_date_raw:
+            try:
+                inst_purchase_date = date.fromisoformat(str(inst_purchase_date_raw)[:10])
+            except ValueError:
+                inst_purchase_date = None
+        # Mercado Pago reports every installment not billed yet
+        # with the purchase timestamp as its date, so a 10x
+        # purchase lands whole in the month it was made. The
+        # tell is `date` being an exact copy of `purchaseDate`,
+        # time included: connectors that schedule installments
+        # (Nubank) send a date of their own, even on the same
+        # day. Such a row moves to the purchase day N-1 months
+        # on, where Nubank puts the same installment. Posted rows
+        # are never moved: Itaú sends billed installments with a
+        # purchaseDate equal to their own charge date.
+        if (
+            status == "pending"
+            and isinstance(inst_number, int)
+            and inst_number > 1
+            and inst_purchase_date is not None
+            and txn.get("date") == inst_purchase_date_raw
+        ):
+            txn_date = _add_months(inst_purchase_date, inst_number - 1)
+        inst_total_amount_dec = (
+            Decimal(str(abs(inst_total_amount)))
+            if inst_total_amount is not None
+            else None
+        )
+        # Bill linkage: Pluggy stamps each charge with the id of
+        # the bill it lands in. The sync layer resolves this to a
+        # credit_card_bills FK; we just capture the string here.
+        bill_external_id_raw = cc_meta.get("billId")
+        bill_external_id = (
+            str(bill_external_id_raw) if bill_external_id_raw else None
+        )
+        # Only a string can be a card number; mask_last4 would
+        # turn a stray boolean into the ending "True".
+        raw_card_number = cc_meta.get("cardNumber")
+        card_masked_number = (
+            mask_last4(raw_card_number)
+            if isinstance(raw_card_number, str)
+            else None
+        )
+
+        return TransactionData(
+            external_id=txn["id"],
+            description=txn.get("description", ""),
+            amount=amount,
+            date=txn_date,
+            type=txn_type,
+            currency=txn.get("currencyCode"),
+            amount_in_account_currency=amount_in_account_currency,
+            pluggy_category=txn.get("category"),
+            status=status,
+            payee=choice.name,
+            payee_tax_id_kind=choice.tax_id_kind,
+            payee_tax_id_value=choice.tax_id_value,
+            previous_payee_aliases=choice.legacy_aliases,
+            raw_data=txn,
+            installment_number=inst_number if isinstance(inst_number, int) else None,
+            total_installments=inst_total if isinstance(inst_total, int) else None,
+            installment_total_amount=inst_total_amount_dec,
+            installment_purchase_date=inst_purchase_date,
+            bill_external_id=bill_external_id,
+            card_masked_number=card_masked_number,
+        )
 
     def parse_raw_transaction(
         self, raw: dict, payee_source: str = "auto"
     ) -> Optional[TransactionData]:
-        """Rebuild the stored payee so a later sync can apply provider corrections."""
-        external_id = raw.get("id")
-        amount_raw = raw.get("amount")
-        date_raw = raw.get("date")
-        if external_id is None or amount_raw is None or not isinstance(date_raw, str):
+        """Rebuild what the listing sent for a stored Pluggy payload.
+
+        ``previous_payee_aliases`` carries the name the parser stored before
+        it read transfer descriptions, so a row synced back then still reads
+        as the provider's and takes the corrected name.
+        """
+        if raw.get("id") is None or not isinstance(raw.get("date"), str):
             return None
         try:
-            amount_value = Decimal(str(amount_raw))
-            txn_date = date.fromisoformat(date_raw[:10])
-        except (InvalidOperation, ValueError):
+            return PluggyProvider._parse_transaction(raw, payee_source)
+        except (InvalidOperation, ValueError, TypeError, AttributeError):
             return None
 
-        raw_type = str(raw.get("type") or "").upper()
-        if raw_type == "DEBIT":
-            txn_type = "debit"
-        elif raw_type == "CREDIT":
-            txn_type = "credit"
-        else:
-            txn_type = "credit" if amount_value >= 0 else "debit"
-        # This is the payee the parser stored before the description-suffix
-        # fallback was added. It lets sync recognise legacy document-only
-        # names as provider-owned while still preserving edited payees.
-        legacy_payee = self._extract_legacy_payee(raw, txn_type, payee_source)
-        payee = self._extract_payee(raw, txn_type, payee_source)
-        return TransactionData(
-            external_id=str(external_id),
-            description=str(raw.get("description") or ""),
-            amount=abs(amount_value),
-            date=txn_date,
-            type=txn_type,
-            payee=payee,
-            previous_payee_aliases=(legacy_payee,) if legacy_payee else (),
-            raw_data=raw,
-        )
+    @staticmethod
+    def _extract_payee(txn: dict, txn_type: str, payee_source: str = "auto") -> Optional[str]:
+        """Extract payee name based on configured source."""
+        return PluggyProvider._choose_payee(txn, txn_type, payee_source).name
 
     @staticmethod
-    def _extract_legacy_payee(
-        txn: dict, txn_type: str, payee_source: str
-    ) -> Optional[str]:
-        """Reproduce the historical payee parser for stored-row comparisons."""
+    def _choose_payee(txn: dict, txn_type: str, payee_source: str = "auto") -> "_PayeeChoice":
+        """The payee for an entry, with the CPF/CNPJ of that same party.
+
+        A document is an identity: the sync links every entry carrying it to
+        one payee. So it travels only with a name read from the counterparty
+        that holds it, never beside a merchant name (the receiver of a card
+        charge is often the acquirer, shared by unrelated shops).
+        """
         if payee_source == "none":
-            return None
+            return _PayeeChoice(None)
         if payee_source == "description":
-            return txn.get("description")
+            return _PayeeChoice(txn.get("description"))
         if payee_source in {"merchant", "auto"}:
-            merchant = txn.get("merchant")
-            if isinstance(merchant, dict):
-                name = merchant.get("name") or merchant.get("businessName")
-                if name or payee_source == "merchant":
-                    return name
-            elif payee_source == "merchant":
-                return None
-        payment_data = txn.get("paymentData")
-        if not isinstance(payment_data, dict):
-            return None
-        counterparty = payment_data.get(
-            "receiver" if txn_type == "debit" else "payer"
-        )
-        if not isinstance(counterparty, dict):
-            return None
-        name = counterparty.get("name")
-        document = counterparty.get("documentNumber")
-        value = document.get("value") if isinstance(document, dict) else None
-        return name or value
+            merchant = _merchant_name(txn)
+            if merchant or payee_source == "merchant":
+                return _PayeeChoice(merchant)
+        return PluggyProvider._counterparty_payee(txn, txn_type)
 
     @staticmethod
-    def _payment_data_payee(txn: dict, txn_type: str) -> Optional[str]:
+    def _counterparty_payee(txn: dict, txn_type: str) -> "_PayeeChoice":
+        """Name and document of the party across from the account.
+
+        The receiver of a debit, the payer of a credit. Some banks leave the
+        PIX counterparty's name out of ``paymentData`` and keep it after the
+        pipe in the description ("Transferência recebida|NAME"); that name is
+        taken before the bare document number.
+        """
         payment_data = txn.get("paymentData")
         if not isinstance(payment_data, dict):
-            return None
-        counterparty_key = "receiver" if txn_type == "debit" else "payer"
-        counterparty = payment_data.get(counterparty_key)
+            return _PayeeChoice(None)
+        counterparty = payment_data.get("receiver" if txn_type == "debit" else "payer")
         if not isinstance(counterparty, dict):
-            return None
+            return _PayeeChoice(None)
 
-        name = counterparty.get("name")
-        if isinstance(name, str) and name.strip():
-            return name.strip()
-
-        # Some Brazilian banks omit the PIX sender's/recipient's name from
-        # paymentData while keeping it after the pipe in the description.
-        description_name = PluggyProvider._transfer_description_payee(txn.get("description"))
-        if description_name:
-            return description_name
-
+        raw_name = counterparty.get("name")
         document = counterparty.get("documentNumber")
-        value = document.get("value") if isinstance(document, dict) else None
-        return value.strip() if isinstance(value, str) and value.strip() else None
+        raw_document = document.get("value") if isinstance(document, dict) else None
+        name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
+        if name is None:
+            name = _transfer_description_payee(txn.get("description"), txn_type)
+        if name is None and isinstance(raw_document, str) and raw_document.strip():
+            name = raw_document.strip()
 
-    @staticmethod
-    def _transfer_description_payee(description: object) -> Optional[str]:
-        if not isinstance(description, str) or "|" not in description:
-            return None
-        prefix, name = description.split("|", 1)
-        normalized_prefix = prefix.strip().casefold()
-        if normalized_prefix not in {
-            "transferência recebida",
-            "transferência enviada",
-            "transferencia recebida",
-            "transferencia enviada",
-        }:
-            return None
-        name = name.strip()
-        return name or None
+        # What the parser stored before it trimmed names and read
+        # descriptions: a row synced back then holds this value.
+        legacy = raw_name or raw_document
+        aliases = (legacy,) if isinstance(legacy, str) and legacy and legacy != name else ()
 
-    @staticmethod
-    def _extract_payee_tax_id(txn: dict, txn_type: str) -> tuple[Optional[str], Optional[str]]:
-        payment_data = txn.get("paymentData")
-        if not isinstance(payment_data, dict):
-            return None, None
-        counterparty_key = "receiver" if txn_type == "debit" else "payer"
-        counterparty = payment_data.get(counterparty_key)
-        if not isinstance(counterparty, dict):
-            return None, None
-        document = counterparty.get("documentNumber")
-        if not isinstance(document, dict):
-            return None, None
-        kind = document.get("type")
-        value = document.get("value")
-        if kind not in {"CPF", "CNPJ"} or not isinstance(value, str) or not value.strip():
-            return None, None
-        return kind.lower(), value.strip()
+        kind, value = _counterparty_tax_id(document)
+        if name is None:
+            return _PayeeChoice(None)
+        return _PayeeChoice(name, kind, value, aliases)
 
     @staticmethod
     def _map_account_type(pluggy_type: str, pluggy_subtype: Optional[str] = None) -> str:

@@ -104,7 +104,12 @@ from app.services.fx_rate_service import (
     stamp_account_amount,
     stamp_primary_amount,
 )
-from app.services.payee_service import find_payee_by_name, get_or_create_payee
+from app.services.payee_service import (
+    find_payee_by_name,
+    find_sync_payee,
+    get_or_create_payee,
+    parse_sync_tax_id,
+)
 from app.services.transaction_match_service import find_unique_transaction_match
 from app.services.workspace_status_service import (
     SUSPENDED_DETAIL,
@@ -3123,10 +3128,18 @@ async def _refresh_provider_values(
             )
             await category_line_service.rescale_lines(session, transaction, old_amount)
 
+    # A row synced by an older parser holds the name that parser gave for
+    # the same payload; it is still the provider's, not the user's.
     previous_payee = previous.payee
     if transaction.payee in previous.previous_payee_aliases:
         previous_payee = transaction.payee
-    await _refresh_payee(session, transaction, previous_payee, txn_data)
+    await _refresh_payee(
+        session,
+        transaction,
+        previous_payee,
+        txn_data,
+        previous_tax_id=(previous.payee_tax_id_kind, previous.payee_tax_id_value),
+    )
 
 
 async def _refresh_payee(
@@ -3134,11 +3147,21 @@ async def _refresh_payee(
     transaction: Transaction,
     previous: Optional[str],
     txn_data: TransactionData,
+    *,
+    previous_tax_id: tuple[Optional[str], Optional[str]] = (None, None),
 ) -> Optional[uuid.UUID]:
     """Take a provider's corrected payee where the row still holds its last one.
 
-    The linked payee follows only while it is still the one the old name
-    gave; one a rule or the user picked stays. A blank name links none.
+    The name follows while the row still holds the one the provider sent
+    last. The linked payee follows only while it is still one the sync would
+    have linked for that name or its CPF/CNPJ (`_holds_synced_payee`); one a
+    rule or the user picked stays. A blank name links none.
+
+    An unchanged name still brings a new valid document: the payee receives
+    it, and the row moves to the payee that already holds it, the one a new
+    entry with the same document links (`get_or_create_payee`). A row whose
+    payee was removed stays without one.
+
     Returns the payee this linked, if any, so the settled row's rules may
     still replace it (`apply_rules_to_settled_transaction`).
     """
@@ -3146,30 +3169,16 @@ async def _refresh_payee(
     if transaction.payee != previous:
         return None
     unchanged = incoming == previous
-    if unchanged and not (txn_data.payee_tax_id_kind and txn_data.payee_tax_id_value):
+    incoming_tax_id = parse_sync_tax_id(txn_data.payee_tax_id_kind, txn_data.payee_tax_id_value)
+    if unchanged and incoming_tax_id is None:
         return None
     transaction.payee = incoming
-    previous_entity = (
-        await find_payee_by_name(session, transaction.workspace_id, previous)
-        if previous
-        else None
-    )
-    previous_id = previous_entity.id if previous_entity else None
-    if transaction.payee_id != previous_id:
+    if not await _holds_synced_payee(session, transaction, previous, previous_tax_id):
         return None
     name = (incoming or "").strip()
-    if unchanged:
-        if name:
-            await get_or_create_payee(
-                session,
-                transaction.user_id,
-                name,
-                workspace_id=transaction.workspace_id,
-                tax_id_kind=txn_data.payee_tax_id_kind,
-                tax_id_value=txn_data.payee_tax_id_value,
-            )
+    if unchanged and (transaction.payee_id is None or not name):
         return None
-    transaction.payee_id = (
+    resolved_id = (
         (
             await get_or_create_payee(
                 session,
@@ -3183,7 +3192,42 @@ async def _refresh_payee(
         if name
         else None
     )
-    return transaction.payee_id
+    if unchanged and resolved_id == transaction.payee_id:
+        return None
+    transaction.payee_id = resolved_id
+    return resolved_id
+
+
+async def _holds_synced_payee(
+    session: AsyncSession,
+    transaction: Transaction,
+    previous: Optional[str],
+    previous_tax_id: tuple[Optional[str], Optional[str]],
+) -> bool:
+    """Whether the row still links a payee the last payload gave it.
+
+    That is the payee named like the last payload's name, or the one its
+    CPF/CNPJ resolves to: a document can link a payee under another name. No
+    link counts as the provider's only where neither finds a payee (the last
+    payload named nobody the workspace knows).
+    """
+    candidates: set[Optional[uuid.UUID]] = set()
+    if previous:
+        by_name = await find_payee_by_name(session, transaction.workspace_id, previous)
+        if by_name is not None:
+            candidates.add(by_name.id)
+    kind, value = previous_tax_id
+    if parse_sync_tax_id(kind, value) is not None:
+        by_document = await find_sync_payee(
+            session,
+            transaction.workspace_id,
+            previous,
+            tax_id_kind=kind,
+            tax_id_value=value,
+        )
+        if by_document is not None:
+            candidates.add(by_document.id)
+    return transaction.payee_id in (candidates or {None})
 
 
 async def _refresh_twin_payee(
