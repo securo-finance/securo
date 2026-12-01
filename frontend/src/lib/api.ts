@@ -97,6 +97,8 @@ import type {
   Workspace,
   WorkspaceKind,
   WorkspaceMember,
+  WorkspaceInvitation,
+  InvitationPreview,
   WorkspaceRole,
   ArchivedAssetCounts,
   Asset,
@@ -252,9 +254,18 @@ export const workspaces = {
     const { data } = await api.get(`/workspaces/${id}/members`)
     return data
   },
-  invite: async (id: string, payload: { email: string; role?: WorkspaceRole; password?: string }): Promise<WorkspaceMember> => {
-    const { data } = await api.post(`/workspaces/${id}/members`, payload)
+  // Membership takes the invited person's acceptance (ADR 0062): the owner
+  // names an address and gets the same answer whether it has an account.
+  invite: async (id: string, payload: { email: string; role?: WorkspaceRole }): Promise<WorkspaceInvitation> => {
+    const { data } = await api.post(`/workspaces/${id}/invitations`, payload)
     return data
+  },
+  listInvitations: async (id: string): Promise<WorkspaceInvitation[]> => {
+    const { data } = await api.get(`/workspaces/${id}/invitations`)
+    return data
+  },
+  revokeInvitation: async (id: string, invitationId: string): Promise<void> => {
+    await api.delete(`/workspaces/${id}/invitations/${invitationId}`)
   },
   changeRole: async (id: string, memberUserId: string, role: WorkspaceRole): Promise<WorkspaceMember> => {
     const { data } = await api.patch(`/workspaces/${id}/members/${memberUserId}`, { role })
@@ -269,6 +280,26 @@ export const workspaces = {
   },
   archive: async (id: string): Promise<Workspace> => {
     const { data } = await api.post(`/workspaces/${id}/archive`)
+    return data
+  },
+}
+
+// The invited person's side: the link's token is the credential.
+export const invitations = {
+  preview: async (token: string): Promise<InvitationPreview> => {
+    const { data } = await api.get(`/invitations/${encodeURIComponent(token)}`)
+    return data
+  },
+  accept: async (token: string): Promise<Workspace> => {
+    const { data } = await api.post('/invitations/accept', { token })
+    return data
+  },
+  acceptWithNewAccount: async (
+    token: string,
+    password: string,
+    language?: string,
+  ): Promise<{ access_token: string; token_type: string }> => {
+    const { data } = await api.post('/invitations/accept-new', { token, password, language })
     return data
   },
 }

@@ -19,8 +19,7 @@
     "members": "Członkowie",
     "addMember": "Dodaj członka",
     "addMemberTitle": "Dodaj członka",
-    "addMemberDescription": "Zaproś istniejącego użytkownika przez e-mail albo utwórz nowe konto, podając hasło.",
-    "addMemberDescriptionExistingOnly": "Zaproś istniejącego użytkownika przez e-mail.",
+    "addMemberDescription": "Zaproszenie dotyczy tylko tego adresu. Osoba dołączy po jego zaakceptowaniu.",
     "role": "Rola",
     "roleOwner": "Właściciel",
     "roleEditor": "Edytor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Odczyt i zapis wszystkich danych finansowych",
     "roleViewerHint": "Dostęp tylko do odczytu",
     "roleManagerHint": "Administrator zewnętrzny z faktycznymi uprawnieniami właściciela",
-    "passwordForNewUsers": "Hasło (tylko dla nowych użytkowników)",
-    "passwordHint": "Jeśli e-mail nie jest jeszcze zarejestrowany, to hasło utworzy konto. Użytkownik może je zmienić po zalogowaniu.",
     "you": "Ty",
     "remove": "Usuń członka",
     "removeConfirmTitle": "Usuń członka",
@@ -42,7 +39,6 @@
     "youManageThis": "Zarządzasz tym obszarem roboczym",
     "saveSuccess": "Zaktualizowano obszar roboczy",
     "saveError": "Nie udało się zaktualizować obszaru roboczego",
-    "addSuccess": "Dodano członka",
     "removeSuccess": "Usunięto członka",
     "roleUpdated": "Zaktualizowano rolę",
     "switcherTitle": "Przełącz obszar roboczy",
@@ -61,7 +57,17 @@
     "archiveHint": "Obszar roboczy zostanie ukryty z listy i przełącznika. Dane zostają zachowane.",
     "archiveSuccess": "Zarchiwizowano obszar roboczy",
     "archiveConfirmTitle": "Zarchiwizować obszar roboczy?",
-    "archiveConfirmDescription": "Obszar roboczy „{{name}}” zostanie usunięty z listy. Dane zostają zachowane, a administrator może go później przywrócić."
+    "archiveConfirmDescription": "Obszar roboczy „{{name}}” zostanie usunięty z listy. Dane zostają zachowane, a administrator może go później przywrócić.",
+    "sendInvitation": "Wyślij zaproszenie",
+    "invitationSent": "Zaproszenie wysłane do {{email}}",
+    "invitationLinkHint": "Ten serwer nie może wysyłać e-maili. Przekaż ten link do {{email}} samodzielnie: działa raz i wygasa za 7 dni.",
+    "invitationLink": "Link z zaproszeniem",
+    "copyInvitationLink": "Kopiuj link",
+    "invitationLinkCopied": "Link skopiowany",
+    "pendingInvitations": "Oczekujące zaproszenia",
+    "invitationExpires": "Wygasa {{date}}",
+    "revokeInvitation": "Wycofaj zaproszenie",
+    "invitationRevoked": "Zaproszenie wycofane"
   },
   "app": {
     "name": "Securo",
@@ -4792,5 +4798,21 @@
     "range": "{{from}}–{{to}} z {{total}}",
     "updated": "Przestrzeń robocza zaktualizowana",
     "managedBy": "zarządza: {{email}}"
+  },
+  "invitation": {
+    "title": "Zaproszenie do przestrzeni roboczej",
+    "summary": "{{inviter}} zaprasza Cię do \"{{workspace}}\" z rolą {{role}}.",
+    "summaryNoInviter": "Otrzymujesz zaproszenie do \"{{workspace}}\" z rolą {{role}}.",
+    "sentTo": "Wysłane do {{email}}. Ważne do {{date}}.",
+    "accept": "Zaakceptuj zaproszenie",
+    "joined": "Dołączono do {{workspace}}",
+    "signInToAccept": "Zaloguj się, aby zaakceptować",
+    "createAccountHint": "Nie masz jeszcze konta dla {{email}}? Wybierz hasło, aby je utworzyć i dołączyć.",
+    "createAccount": "Utwórz konto i dołącz",
+    "otherAccount": "Jesteś zalogowany jako {{current}}, ale to zaproszenie wysłano do {{email}}. Zaloguj się tym adresem, aby je zaakceptować.",
+    "switchAccount": "Zaloguj się na inne konto",
+    "gone": "To zaproszenie jest już nieważne. Poproś nadawcę o nowe.",
+    "missing": "Ten link jest niekompletny. Otwórz ponownie link z zaproszenia.",
+    "accountExists": "Konto z tym adresem już istnieje. Zaloguj się, aby zaakceptować zaproszenie."
   }
 }

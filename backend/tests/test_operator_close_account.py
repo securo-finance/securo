@@ -313,8 +313,8 @@ async def test_owner_routes_are_held_but_settling_is_not(
         ),
         await client.patch(base, json={"name": "Renamed"}, headers=auth_headers),
         await client.post(
-            f"{base}/members",
-            json={"email": "partner@example.com", "role": "viewer"},
+            f"{base}/invitations",
+            json={"email": "friend@example.com", "role": "viewer"},
             headers=auth_headers,
         ),
         await client.post(f"{base}/archive", headers=auth_headers),

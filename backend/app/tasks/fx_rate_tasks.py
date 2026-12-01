@@ -7,7 +7,7 @@ from app.core.app_clock import use_timezone
 from app.worker import celery_app
 from app.core.config import get_settings
 from app.core.money import MoneyOutOfRange
-from app.core.row_security import workspace_makers
+from app.core.row_security import in_session_workspace, workspace_makers
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,33 @@ async def _restamp_fallback_transactions() -> int:
         await engine.dispose()
 
 
+def _candidates_to_heal(session: AsyncSession):
+    """The rows this session still has to heal, with their owners.
+
+    The workspace is named here as well as left to the policy, because the
+    policy's second arm (``or shared with me``) is an OR and no index can serve
+    an OR: a job that runs once per workspace and leaves the filter to the
+    policy scans every transaction of the instance each time (#2114).
+    """
+    from sqlalchemy import or_, select
+
+    from app.models.transaction import Transaction
+    from app.models.user import User
+
+    return (
+        select(Transaction, User)
+        .outerjoin(User, User.id == Transaction.user_id)
+        .where(
+            in_session_workspace(session, Transaction.workspace_id),
+            or_(
+                Transaction.amount_primary.is_(None),
+                Transaction.fx_rate_used == 1,
+            ),
+            Transaction.currency != _owner_currency(),
+        )
+    )
+
+
 async def _restamp_fallback_transactions_in(session_maker) -> int:
     """Heal cross-currency transactions that lack a real FX rate.
 
@@ -114,24 +141,10 @@ async def _restamp_fallback_transactions_in(session_maker) -> int:
     query leaves those out instead of loading them, and brings only the owners
     of the rows it returns, not every user of the instance.
     """
-    from sqlalchemy import or_, select
-
-    from app.models.transaction import Transaction
-    from app.models.user import User
     from app.services.fx_rate_service import stamp_primary_amount
 
     async with session_maker() as session, use_timezone(session, fresh=True):
-        result = await session.execute(
-            select(Transaction, User)
-            .outerjoin(User, User.id == Transaction.user_id)
-            .where(
-                or_(
-                    Transaction.amount_primary.is_(None),
-                    Transaction.fx_rate_used == 1,
-                ),
-                Transaction.currency != _owner_currency(),
-            )
-        )
+        result = await session.execute(_candidates_to_heal(session))
         count = 0
         for tx, _owner in result.all():
             before = (tx.amount_primary, tx.fx_rate_used)

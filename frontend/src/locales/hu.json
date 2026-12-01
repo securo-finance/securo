@@ -19,8 +19,7 @@
     "members": "Tagok",
     "addMember": "Tag hozzáadása",
     "addMemberTitle": "Tag hozzáadása",
-    "addMemberDescription": "Hívj meg egy meglévő felhasználót e-mail-cím alapján, vagy hozz létre új fiókot egy jelszó megadásával.",
-    "addMemberDescriptionExistingOnly": "Hívj meg egy meglévő felhasználót e-mail-cím alapján.",
+    "addMemberDescription": "A meghívó csak erre a címre szól. A személy akkor csatlakozik, amikor elfogadja.",
     "role": "Szerepkör",
     "roleOwner": "Tulajdonos",
     "roleEditor": "Szerkesztő",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Minden pénzügyi adatot olvashat és írhat",
     "roleViewerHint": "Csak olvasási hozzáférés",
     "roleManagerHint": "Külső adminisztrátor, gyakorlatilag tulajdonosi jogokkal",
-    "passwordForNewUsers": "Jelszó (csak új felhasználóknak)",
-    "passwordHint": "Ha az e-mail-cím még nincs regisztrálva, ezzel a jelszóval jön létre a fiók. Bejelentkezés után módosítható.",
     "you": "te",
     "remove": "Tag eltávolítása",
     "removeConfirmTitle": "Tag eltávolítása",
@@ -42,7 +39,6 @@
     "youManageThis": "Ezt a munkaterületet te kezeled",
     "saveSuccess": "Munkaterület frissítve",
     "saveError": "Nem sikerült frissíteni a munkaterületet",
-    "addSuccess": "Tag hozzáadva",
     "removeSuccess": "Tag eltávolítva",
     "roleUpdated": "Szerepkör frissítve",
     "switcherTitle": "Munkaterület váltása",
@@ -61,7 +57,17 @@
     "archiveHint": "A munkaterület eltűnik a listából és a váltóból. Az adatok megmaradnak.",
     "archiveSuccess": "Munkaterület archiválva",
     "archiveConfirmTitle": "Archiválod a munkaterületet?",
-    "archiveConfirmDescription": "Ez a munkaterület kikerül a listádból: „{{name}}”. Az adatok megmaradnak, és egy adminisztrátor később visszaállíthatja."
+    "archiveConfirmDescription": "Ez a munkaterület kikerül a listádból: „{{name}}”. Az adatok megmaradnak, és egy adminisztrátor később visszaállíthatja.",
+    "sendInvitation": "Meghívó küldése",
+    "invitationSent": "Meghívó elküldve ide: {{email}}",
+    "invitationLinkHint": "Ez a szerver nem tud e-mailt küldeni. Küldd el ezt a linket te magad ide: {{email}}. Egyszer használható, és 7 nap múlva lejár.",
+    "invitationLink": "Meghívó link",
+    "copyInvitationLink": "Link másolása",
+    "invitationLinkCopied": "Link másolva",
+    "pendingInvitations": "Függő meghívók",
+    "invitationExpires": "Lejár: {{date}}",
+    "revokeInvitation": "Meghívó visszavonása",
+    "invitationRevoked": "Meghívó visszavonva"
   },
   "app": {
     "name": "Securo",
@@ -4630,5 +4636,21 @@
     "range": "{{from}}–{{to}} / {{total}}",
     "updated": "Munkaterület frissítve",
     "managedBy": "kezeli: {{email}}"
+  },
+  "invitation": {
+    "title": "Meghívó munkaterületre",
+    "summary": "{{inviter}} meghívott a(z) \"{{workspace}}\" munkaterületre {{role}} szerepkörrel.",
+    "summaryNoInviter": "Meghívást kaptál a(z) \"{{workspace}}\" munkaterületre {{role}} szerepkörrel.",
+    "sentTo": "Elküldve ide: {{email}}. Érvényes eddig: {{date}}.",
+    "accept": "Meghívó elfogadása",
+    "joined": "Csatlakoztál: {{workspace}}",
+    "signInToAccept": "Jelentkezz be az elfogadáshoz",
+    "createAccountHint": "Még nincs fiókod ehhez: {{email}}? Válassz jelszót a létrehozásához és a csatlakozáshoz.",
+    "createAccount": "Fiók létrehozása és csatlakozás",
+    "otherAccount": "{{current}} fiókkal vagy bejelentkezve, de ezt a meghívót ide küldték: {{email}}. Jelentkezz be ezzel a címmel az elfogadáshoz.",
+    "switchAccount": "Bejelentkezés másik fiókkal",
+    "gone": "Ez a meghívó már nem érvényes. Kérj újat attól, aki küldte.",
+    "missing": "Ez a link hiányos. Nyisd meg újra a meghívóban lévő linket.",
+    "accountExists": "Ehhez a címhez már tartozik fiók. Jelentkezz be a meghívó elfogadásához."
   }
 }

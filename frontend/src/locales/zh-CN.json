@@ -19,8 +19,7 @@
     "members": "成员",
     "addMember": "添加成员",
     "addMemberTitle": "添加成员",
-    "addMemberDescription": "通过邮箱邀请现有用户，或设置密码直接创建新账号。",
-    "addMemberDescriptionExistingOnly": "通过邮箱邀请现有用户。",
+    "addMemberDescription": "此邀请仅限该地址使用。对方接受后即可加入。",
     "role": "角色",
     "roleOwner": "所有者",
     "roleEditor": "编辑者",
@@ -30,8 +29,6 @@
     "roleEditorHint": "可查看并编辑所有财务数据",
     "roleViewerHint": "仅限只读访问",
     "roleManagerHint": "拥有等效所有者权限的外部管理员",
-    "passwordForNewUsers": "密码（仅限新用户）",
-    "passwordHint": "若该邮箱尚未注册，将使用此密码创建账号。对方登录后可自行修改密码。",
     "you": "你",
     "remove": "移除成员",
     "removeConfirmTitle": "移除成员",
@@ -42,7 +39,6 @@
     "youManageThis": "你管理此工作区",
     "saveSuccess": "工作区已更新",
     "saveError": "无法更新工作区",
-    "addSuccess": "已添加成员",
     "removeSuccess": "已移除成员",
     "roleUpdated": "角色已更新",
     "switcherTitle": "切换工作区",
@@ -61,7 +57,17 @@
     "archiveHint": "该工作区将从列表和切换器中隐藏，但数据会被保留。",
     "archiveSuccess": "工作区已归档",
     "archiveConfirmTitle": "归档工作区？",
-    "archiveConfirmDescription": "工作区“{{name}}”将从你的列表中移除。数据会完整保留，管理员之后可以恢复。"
+    "archiveConfirmDescription": "工作区“{{name}}”将从你的列表中移除。数据会完整保留，管理员之后可以恢复。",
+    "sendInvitation": "发送邀请",
+    "invitationSent": "已向 {{email}} 发送邀请",
+    "invitationLinkHint": "此服务器无法发送邮件。请自行将此链接发给 {{email}}：链接只能使用一次，7 天后过期。",
+    "invitationLink": "邀请链接",
+    "copyInvitationLink": "复制链接",
+    "invitationLinkCopied": "链接已复制",
+    "pendingInvitations": "待处理的邀请",
+    "invitationExpires": "{{date}} 过期",
+    "revokeInvitation": "撤销邀请",
+    "invitationRevoked": "邀请已撤销"
   },
   "app": {
     "name": "Securo",
@@ -4630,5 +4636,21 @@
     "range": "第 {{from}}–{{to}} 条，共 {{total}} 条",
     "updated": "工作区已更新",
     "managedBy": "由 {{email}} 管理"
+  },
+  "invitation": {
+    "title": "工作区邀请",
+    "summary": "{{inviter}} 邀请你以{{role}}身份加入“{{workspace}}”。",
+    "summaryNoInviter": "你被邀请以{{role}}身份加入“{{workspace}}”。",
+    "sentTo": "发送至 {{email}}。有效期至 {{date}}。",
+    "accept": "接受邀请",
+    "joined": "你已加入 {{workspace}}",
+    "signInToAccept": "登录以接受",
+    "createAccountHint": "还没有 {{email}} 的账户？设置密码即可创建账户并加入。",
+    "createAccount": "创建账户并加入",
+    "otherAccount": "你当前以 {{current}} 登录，但此邀请发送给了 {{email}}。请用该地址登录后接受。",
+    "switchAccount": "使用其他账户登录",
+    "gone": "此邀请已失效。请向发送者索取新的邀请。",
+    "missing": "此链接不完整。请重新打开邀请中的链接。",
+    "accountExists": "该地址已有账户。请登录后接受邀请。"
   }
 }

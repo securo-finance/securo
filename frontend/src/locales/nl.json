@@ -19,7 +19,7 @@
     "members": "Leden",
     "addMember": "Lid toevoegen",
     "addMemberTitle": "Lid toevoegen",
-    "addMemberDescription": "Nodig een bestaande gebruiker uit via e-mail of maak een nieuw account aan door een wachtwoord op te geven.",
+    "addMemberDescription": "De uitnodiging geldt alleen voor dit adres. De persoon doet mee zodra die de uitnodiging accepteert.",
     "role": "Rol",
     "roleOwner": "Eigenaar",
     "roleEditor": "Redacteur",
@@ -29,8 +29,6 @@
     "roleEditorHint": "Kan alle financiële gegevens lezen en schrijven",
     "roleViewerHint": "Alleen-lezen toegang",
     "roleManagerHint": "Externe beheerder met effectieve eigenaarsrechten",
-    "passwordForNewUsers": "Wachtwoord (alleen voor nieuwe gebruikers)",
-    "passwordHint": "Als de e-mail nog niet is geregistreerd, wordt met dit wachtwoord het account aangemaakt. Ze kunnen dit wijzigen nadat ze zijn ingelogd.",
     "you": "uzelf",
     "remove": "Lid verwijderen",
     "removeConfirmTitle": "Lid verwijderen",
@@ -41,7 +39,6 @@
     "youManageThis": "U beheert deze workspace",
     "saveSuccess": "Workspace bijgewerkt",
     "saveError": "Kan de workspace niet updaten",
-    "addSuccess": "Lid toegevoegd",
     "removeSuccess": "Lid verwijderd",
     "roleUpdated": "Rol bijgewerkt",
     "switcherTitle": "Wissel van workspace",
@@ -61,7 +58,16 @@
     "archiveSuccess": "Workspace gearchiveerd",
     "archiveConfirmTitle": "Workspace archiveren?",
     "archiveConfirmDescription": "De workspace \"{{name}}\" wordt uit uw lijst verwijderd. Gegevens blijven behouden en een beheerder kan deze later herstellen.",
-    "addMemberDescriptionExistingOnly": "Nodig een bestaande gebruiker uit via e-mail."
+    "sendInvitation": "Uitnodiging versturen",
+    "invitationSent": "Uitnodiging verstuurd naar {{email}}",
+    "invitationLinkHint": "Deze server kan geen e-mail versturen. Stuur deze link zelf naar {{email}}: hij werkt één keer en verloopt over 7 dagen.",
+    "invitationLink": "Uitnodigingslink",
+    "copyInvitationLink": "Link kopiëren",
+    "invitationLinkCopied": "Link gekopieerd",
+    "pendingInvitations": "Openstaande uitnodigingen",
+    "invitationExpires": "Verloopt op {{date}}",
+    "revokeInvitation": "Uitnodiging intrekken",
+    "invitationRevoked": "Uitnodiging ingetrokken"
   },
   "app": {
     "name": "Securo",
@@ -4632,5 +4638,21 @@
     "range": "{{from}}–{{to}} van {{total}}",
     "updated": "Werkruimte bijgewerkt",
     "managedBy": "beheerd door {{email}}"
+  },
+  "invitation": {
+    "title": "Uitnodiging voor een workspace",
+    "summary": "{{inviter}} heeft je uitgenodigd om lid te worden van \"{{workspace}}\" als {{role}}.",
+    "summaryNoInviter": "Je bent uitgenodigd om lid te worden van \"{{workspace}}\" als {{role}}.",
+    "sentTo": "Verstuurd naar {{email}}. Geldig tot {{date}}.",
+    "accept": "Uitnodiging accepteren",
+    "joined": "Je bent lid geworden van {{workspace}}",
+    "signInToAccept": "Inloggen om te accepteren",
+    "createAccountHint": "Nog geen account voor {{email}}? Kies een wachtwoord om het aan te maken en mee te doen.",
+    "createAccount": "Account aanmaken en meedoen",
+    "otherAccount": "Je bent ingelogd als {{current}}, maar deze uitnodiging is verstuurd naar {{email}}. Log in met dat adres om haar te accepteren.",
+    "switchAccount": "Inloggen met een ander account",
+    "gone": "Deze uitnodiging is niet meer geldig. Vraag de afzender om een nieuwe.",
+    "missing": "Deze link is onvolledig. Open de link uit de uitnodiging opnieuw.",
+    "accountExists": "Er bestaat al een account met dit adres. Log in om de uitnodiging te accepteren."
   }
 }

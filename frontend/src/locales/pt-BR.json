@@ -19,8 +19,7 @@
     "members": "Membros",
     "addMember": "Adicionar membro",
     "addMemberTitle": "Adicionar membro",
-    "addMemberDescription": "Convide um usuário existente por email, ou crie uma nova conta fornecendo uma senha.",
-    "addMemberDescriptionExistingOnly": "Convide um usuário existente pelo e-mail.",
+    "addMemberDescription": "O convite vale só para este endereço. A pessoa entra depois de aceitar.",
     "role": "Papel",
     "roleOwner": "Dono",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Pode ler e escrever todos os dados financeiros",
     "roleViewerHint": "Acesso somente leitura",
     "roleManagerHint": "Administrador externo com direitos efetivos de dono",
-    "passwordForNewUsers": "Senha (apenas para novos usuários)",
-    "passwordHint": "Se o email ainda não estiver registrado, essa senha cria a conta. O usuário pode alterá-la após o primeiro login.",
     "you": "você",
     "remove": "Remover membro",
     "removeConfirmTitle": "Remover membro",
@@ -42,7 +39,6 @@
     "youManageThis": "Você gerencia este workspace",
     "saveSuccess": "Workspace atualizado",
     "saveError": "Não foi possível atualizar o workspace",
-    "addSuccess": "Membro adicionado",
     "removeSuccess": "Membro removido",
     "roleUpdated": "Papel atualizado",
     "switcherTitle": "Trocar de workspace",
@@ -61,7 +57,17 @@
     "archiveHint": "O workspace fica oculto da lista e do switcher. Os dados continuam preservados.",
     "archiveSuccess": "Workspace arquivado",
     "archiveConfirmTitle": "Arquivar workspace?",
-    "archiveConfirmDescription": "O workspace \"{{name}}\" será removido da sua lista. Os dados ficam preservados e um admin pode restaurar mais tarde."
+    "archiveConfirmDescription": "O workspace \"{{name}}\" será removido da sua lista. Os dados ficam preservados e um admin pode restaurar mais tarde.",
+    "sendInvitation": "Enviar convite",
+    "invitationSent": "Convite enviado para {{email}}",
+    "invitationLinkHint": "Este servidor não envia e-mail. Mande este link para {{email}}: ele vale uma vez e expira em 7 dias.",
+    "invitationLink": "Link do convite",
+    "copyInvitationLink": "Copiar link",
+    "invitationLinkCopied": "Link copiado",
+    "pendingInvitations": "Convites pendentes",
+    "invitationExpires": "Expira em {{date}}",
+    "revokeInvitation": "Cancelar convite",
+    "invitationRevoked": "Convite cancelado"
   },
   "app": {
     "name": "Securo",
@@ -4645,5 +4651,21 @@
     "range": "{{from}}–{{to}} de {{total}}",
     "updated": "Espaço de trabalho atualizado",
     "managedBy": "gerido por {{email}}"
+  },
+  "invitation": {
+    "title": "Convite para workspace",
+    "summary": "{{inviter}} convidou você para entrar em \"{{workspace}}\" como {{role}}.",
+    "summaryNoInviter": "Você foi convidado para entrar em \"{{workspace}}\" como {{role}}.",
+    "sentTo": "Enviado para {{email}}. Vale até {{date}}.",
+    "accept": "Aceitar convite",
+    "joined": "Você entrou em {{workspace}}",
+    "signInToAccept": "Entrar para aceitar",
+    "createAccountHint": "Ainda não tem conta com {{email}}? Escolha uma senha para criar a conta e entrar.",
+    "createAccount": "Criar conta e entrar",
+    "otherAccount": "Você está conectado como {{current}}, mas este convite foi enviado para {{email}}. Entre com esse endereço para aceitar.",
+    "switchAccount": "Entrar com outra conta",
+    "gone": "Este convite não é mais válido. Peça um novo a quem enviou.",
+    "missing": "Este link está incompleto. Abra de novo o link do convite.",
+    "accountExists": "Já existe uma conta com este endereço. Entre para aceitar o convite."
   }
 }

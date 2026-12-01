@@ -57,6 +57,7 @@ from app.api.transactions import router as transactions_router
 from app.api.two_factor import router as two_factor_router
 from app.api.user_lookup import router as user_lookup_router
 from app.api.workspaces import router as workspaces_router
+from app.api.invitations import router as invitations_router
 from app.api.access_log import router as access_log_router
 from app.api.account_email import router as account_email_router
 from app.api.users_me import router as users_me_router
@@ -318,6 +319,7 @@ app.include_router(quotas_router)
 app.include_router(products_router)
 app.include_router(settings_router)
 app.include_router(workspaces_router)
+app.include_router(invitations_router)
 app.include_router(access_tokens_router)
 app.include_router(token_info_router)
 app.include_router(plugins_router)

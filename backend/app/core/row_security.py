@@ -17,7 +17,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from sqlalchemy import Connection, Table, event, select, text
+from sqlalchemy import ColumnElement, Connection, Table, event, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,7 @@ _SET = text(
 NOT_COVERED: dict[str, str] = {
     "workspace_members": "read to find out which workspace a request may enter",
     "access_tokens": "read by hash before any workspace is known",
+    "workspace_invitations": "read by token hash before any workspace is known",
     "groups": "shared with members in other workspaces",
     "group_members": "shared with members in other workspaces",
     "group_settlements": "shared with members in other workspaces",
@@ -110,6 +111,22 @@ async def bound(session: AsyncSession, workspace_id: uuid.UUID) -> AsyncGenerato
 def bound_to(session: AsyncSession) -> uuid.UUID | None:
     """The workspace this session works for, if it is bound to one."""
     return session.sync_session.info.get(_WORKSPACE)
+
+
+def in_session_workspace(
+    session: AsyncSession, workspace_column: Any
+) -> ColumnElement[bool]:
+    """`workspace_column` holds the workspace this session works for.
+
+    Always true for a session bound to none, which reads what it always read.
+    The policy already decides which rows a session may see, but its second arm
+    (``or shared with me``) is an OR, and no index can serve an OR: a job that
+    runs once per workspace and leaves the filter to the policy scans the whole
+    table each time (#2114). Naming the workspace as a plain equality gives the
+    planner a qual the ``workspace_id`` index answers.
+    """
+    workspace_id = bound_to(session)
+    return true() if workspace_id is None else workspace_column == workspace_id
 
 
 def scoped_maker(session_maker: Any, workspace_id: uuid.UUID) -> async_sessionmaker:
