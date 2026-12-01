@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.core.config import get_settings
 from app.core.feature_flags import feature_flag
+from app.services.document_ai_settings_service import document_ai_available
 
 router = APIRouter(prefix="/api", tags=["info"])
 
@@ -29,7 +30,8 @@ async def get_app_info():
             "plugins": feature_flag("PLUGINS_ENABLED"),
             # Document reading rides on the agents module (ADR 0037); each
             # workspace turns it on by picking one of its LLM connections.
-            "document_ai": feature_flag("AGENTS_ENABLED"),
+            # Off on a managed instance, which offers no connections (ADR 0064).
+            "document_ai": document_ai_available(),
             # A hosted instance (ADR 0045): the shell hides what only a
             # self-hoster acts on, such as update checks and server docs.
             "managed": get_settings().managed_instance,

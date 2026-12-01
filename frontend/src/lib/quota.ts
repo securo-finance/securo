@@ -80,6 +80,17 @@ export function safeInfoUrl(url: string | null | undefined): string | null {
   return /^https?:\/\//i.test(value) || (value.startsWith('/') && !value.startsWith('//')) ? value : null
 }
 
+/**
+ * Whether the account may create no workspace of any kind: both workspace
+ * limits are 0, as for someone who only joined through an invitation on a
+ * managed instance. The action is then not offered at all.
+ */
+export function noWorkspaceAllowed(quotas: MyQuotas | undefined): boolean {
+  return ['max_personal_workspaces', 'max_business_workspaces'].every((counter) =>
+    quotas?.counters.some((c) => c.counter === counter && c.maximum === 0),
+  )
+}
+
 /** The counter when it is already at its maximum, so the action can stop before the attempt. */
 export function fullCounter(quotas: MyQuotas | undefined, counter: string): QuotaUsage | null {
   const usage = quotas?.counters.find((c) => c.counter === counter)

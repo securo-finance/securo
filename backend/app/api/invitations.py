@@ -36,6 +36,13 @@ router = APIRouter(prefix="/api/invitations", tags=["invitations"])
 
 ACCOUNT_EXISTS = "An account already uses this address. Sign in to accept the invitation."
 
+# A guest's own limits on a managed instance: no workspace of their own. The
+# other counters are charged to the workspace's owner, so they stay unset.
+GUEST_LIMITS = {
+    quota_service.PERSONAL_WORKSPACES: 0,
+    quota_service.BUSINESS_WORKSPACES: 0,
+}
+
 
 def _joined(workspace: Workspace, role: str) -> WorkspaceRead:
     item = WorkspaceRead.model_validate(workspace)
@@ -118,7 +125,14 @@ async def accept_invitation_with_new_account(
         # The link reached this mailbox, which is what verifying it proves.
         user.is_verified = True
         session.add(user)
-        await workspace_service.create_personal_workspace_for_user(session, user)
+        if quota_service.enforced():
+            # On a managed instance workspaces come with an account the
+            # operator opens (ADR 0051); someone who only came in through an
+            # invitation is a guest in the inviter's workspace, with none of
+            # their own and no room to create one until the operator says so.
+            await quota_service.set_quota(session, user.id, GUEST_LIMITS)
+        else:
+            await workspace_service.create_personal_workspace_for_user(session, user)
         invitation = await invitation_service.lock_for_acceptance(session, body.token)
         await invitation_service.accept(session, invitation, user)
     except HTTPException:
