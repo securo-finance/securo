@@ -26,6 +26,7 @@ import anyio
 import httpx
 
 from app.core.config import Settings, get_settings
+from app.services import email_layout
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,9 @@ class Email:
     to: str
     subject: str
     text: str
+    #: The language the text is written in, so the HTML part says the same
+    #: thing in its button label: "en" or "pt" (see `template_language`).
+    language: str = "en"
 
 
 DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
@@ -390,11 +394,12 @@ def password_reset_email(
     templates: dict[str, dict[str, str]] | None = None,
 ) -> Email:
     """The recovery message in the account's language."""
-    template = effective_templates(templates)[template_language(language)]
+    language = template_language(language)
+    template = effective_templates(templates)[language]
     subject, text = render_template(
         template, app_name=app_name, link=link, minutes=token_minutes
     )
-    return Email(to=to, subject=subject, text=text)
+    return Email(to=to, subject=subject, text=text, language=language)
 
 
 #: The message an account the operator opened gets, to set its first password
@@ -452,7 +457,10 @@ def first_access_email(
     template = effective_first_access_templates(templates)[language]
     values = {"app_name": app_name, "link": link, "lifetime": _lifetime(language, token_minutes)}
     return Email(
-        to=to, subject=template["subject"].format(**values), text=template["body"].format(**values)
+        to=to,
+        subject=template["subject"].format(**values),
+        text=template["body"].format(**values),
+        language=language,
     )
 
 
@@ -505,6 +513,16 @@ async def deliver(message: Email, settings: Settings | None = None) -> None:
         )
 
 
+def _html_part(message: Email, settings: Settings) -> str:
+    """The same message as a document, beside its plain text (ADR 0046)."""
+    return email_layout.render(
+        message.text,
+        app_name=settings.app_name,
+        frontend_url=settings.frontend_url,
+        language=message.language,
+    )
+
+
 async def _send_via_api(settings: Settings, message: Email) -> None:
     """POST the message to the provider's send endpoint."""
     url = f"{settings.resend_api_url.rstrip('/')}/emails"
@@ -513,6 +531,7 @@ async def _send_via_api(settings: Settings, message: Email) -> None:
         "to": [message.to],
         "subject": message.subject,
         "text": message.text,
+        "html": _html_part(message, settings),
     }
     headers = {
         "Authorization": f"Bearer {settings.resend_api_key.get_secret_value()}",
@@ -529,6 +548,9 @@ def _send_now(settings: Settings, message: Email) -> None:
     email["To"] = message.to
     email["Subject"] = message.subject
     email.set_content(message.text)
+    # The HTML part goes beside it, not instead of it: a client that shows no
+    # HTML still reads the plain message (ADR 0046).
+    email.add_alternative(_html_part(message, settings), subtype="html")
 
     # An explicit context: smtplib's own default skips certificate checks for
     # STARTTLS, which would let anything on the path take the relay's place.

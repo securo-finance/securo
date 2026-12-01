@@ -201,7 +201,8 @@ def test_a_link_inside_a_sentence_stays_text():
     document = email_layout.render(
         f"Open {LINK} to continue.", app_name="Securo", frontend_url="https://app.example.com"
     )
-    assert "securo-button" not in document
+    # The class also names the hover rule in <style>, so look for the anchor.
+    assert 'class="securo-button"' not in document
     assert LINK in document
 
 
@@ -243,7 +244,7 @@ def test_a_body_without_a_link_gets_no_button():
     document = email_layout.render(
         "Nothing to open.", app_name="Securo", frontend_url="https://app.example.com"
     )
-    assert "securo-button" not in document
+    assert 'class="securo-button"' not in document
     assert "Nothing to open." in document
 
 

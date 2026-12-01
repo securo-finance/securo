@@ -124,12 +124,14 @@ async def test_the_api_provider_posts_the_message_with_the_key(monkeypatch, emai
     assert str(request.url) == "https://api.resend.example/emails"
     assert request.method == "POST"
     assert request.headers["authorization"] == "Bearer test-key"
-    assert json.loads(request.content) == {
-        "from": "Securo <no-reply@example.com>",
-        "to": ["ana@example.com"],
-        "subject": "Reset your password",
-        "text": "Open the link.",
-    }
+    payload = json.loads(request.content)
+    assert set(payload) == {"from", "to", "subject", "text", "html"}
+    assert payload["from"] == "Securo <no-reply@example.com>"
+    assert payload["to"] == ["ana@example.com"]
+    assert payload["subject"] == "Reset your password"
+    assert payload["text"] == "Open the link."
+    assert payload["html"].startswith("<!DOCTYPE html>")
+    assert "Open the link." in payload["html"]
 
 
 @pytest.mark.asyncio
