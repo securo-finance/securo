@@ -18,6 +18,7 @@ from app.agents.providers.base import (
     ToolDefinition,
     Usage,
 )
+from app.agents.providers.dsml import DsmlFilter
 
 
 def normalize_openai_base_url(url: str) -> str:
@@ -207,6 +208,9 @@ class OpenAIProvider(LLMProvider):
                     last_key: Optional[tuple[str, object]] = None
                     finish_reason: Optional[str] = None
                     usage: Optional[Usage] = None
+                    # Tool calls a model wrote as markup in the text (DSML);
+                    # see `app/agents/providers/dsml.py`.
+                    dsml = DsmlFilter()
                     async for raw in resp.aiter_lines():
                         if not raw.startswith("data:"):
                             continue
@@ -223,7 +227,9 @@ class OpenAIProvider(LLMProvider):
                         for choice in chunk.get("choices", []):
                             delta = choice.get("delta") or {}
                             if delta.get("content"):
-                                yield ChatChunk(type="text_delta", text=delta["content"])
+                                shown = dsml.feed(delta["content"])
+                                if shown:
+                                    yield ChatChunk(type="text_delta", text=shown)
                             for tc in delta.get("tool_calls") or []:
                                 last_key = _tool_call_key(tc, last_key)
                                 fn = tc.get("function") or {}
@@ -247,6 +253,15 @@ class OpenAIProvider(LLMProvider):
                                     state["args"] += fn["arguments"]
                             if choice.get("finish_reason"):
                                 finish_reason = choice["finish_reason"]
+                    tail = dsml.finish()
+                    if tail:
+                        yield ChatChunk(type="text_delta", text=tail)
+                    for number, call in enumerate(dsml.calls):
+                        calls[("dsml", number)] = {
+                            "id": None, "name": call.name, "args": json.dumps(call.arguments),
+                        }
+                    if dsml.calls and finish_reason in (None, "stop"):
+                        finish_reason = "tool_calls"
                     for position, state in enumerate(calls.values()):
                         # A call with no name cannot be dispatched.
                         if not state["name"]:
