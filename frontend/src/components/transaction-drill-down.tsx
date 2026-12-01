@@ -208,6 +208,10 @@ export function TransactionDrillDown({
             ? parentAmount - (splits.reduce((sum, s) => sum + Number(s.share_amount), 0) - Number(tx.viewer_share ?? 0)) - settled
             : null
       const share = viewerShare ?? ownShare
+      // A row the user's part is nothing of (a credit paid back in full, an
+      // expense split entirely to others) adds nothing to the total; listing
+      // it at 0 only pushes down the rows that make it up.
+      if (!isPart && share != null && Math.abs(share) < 0.005) continue
       // Shares are in the row's own currency, so the primary amount scales
       // by the same ratio.
       const amount = isPart ? Number(tx.matched_amount) : share ?? parentAmount
