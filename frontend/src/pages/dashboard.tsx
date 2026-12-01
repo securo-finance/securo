@@ -363,10 +363,12 @@ export default function DashboardPage() {
     ),
     enabled: !noAccounts && (defaultComparison || !comparisonMonthsLoading) && shows('balance-flow'),
   })
-  // What the chart compares to: the months the server used for its default
-  // until the list of months arrives, then the selection made from it.
-  const comparisonMonths = defaultComparison && !comparisonMonthOptions
-    ? balanceHistory?.comparison_months ?? EMPTY_COMPARISON_MONTHS
+  // What the chart compares to. By default, the months the server used, so
+  // the line drawn always matches the data it came with (a list of months
+  // read later may already count a newer month); the local default only
+  // stands in before the chart answers.
+  const comparisonMonths = defaultComparison
+    ? balanceHistory?.comparison_months ?? requestedMonths
     : requestedMonths
 
   const { data: currentMonthTxs, isLoading: currentTxLoading } = useQuery({

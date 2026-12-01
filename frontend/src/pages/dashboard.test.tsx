@@ -855,6 +855,28 @@ describe('Dashboard balance comparisons', () => {
     expect(api.dashboard.balanceHistory).toHaveBeenCalledWith('2026-04-01', undefined, undefined, true)
   })
 
+  it('compares to the months the chart came with when the list of months differs', async () => {
+    api.dashboard.balanceHistoryMonths.mockResolvedValue(['2026-02', '2026-03'])
+    api.dashboard.balanceHistory.mockResolvedValue({
+      current: [],
+      opening_balance: 0,
+      baseline: [],
+      comparison: [],
+      comparison_months: ['2026-02'],
+      comparison_month: '2026-02',
+      comparison_opening_balance: 0,
+    })
+
+    renderDashboard('/?month=2026-04')
+
+    await waitFor(() => expect(api.dashboard.balanceHistoryMonths).toHaveBeenCalled())
+    // One month: the picker is named after it, not "Compare months (2)".
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: monthLabel('2026-02', 'en') })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: `${t('dashboard.compareMonths')} (2)` })).not.toBeInTheDocument()
+  })
+
   it('asks for the chart without waiting for the list of months', async () => {
     api.dashboard.balanceHistoryMonths.mockReturnValue(new Promise(() => {}))
     api.dashboard.balanceHistory.mockResolvedValue({
