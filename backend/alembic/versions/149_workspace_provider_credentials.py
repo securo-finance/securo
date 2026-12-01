@@ -1,15 +1,15 @@
 """Let a workspace use its own provider credentials.
 
-Revision ID: 145
-Revises: 144
+Revision ID: 149
+Revises: 148
 """
 
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision = "145"
-down_revision = "144"
+revision = "149"
+down_revision = "148"
 branch_labels = None
 depends_on = None
 

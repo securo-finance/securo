@@ -456,6 +456,50 @@ def first_access_email(
     )
 
 
+#: The message a workspace invitation sends (ADR 0062). It names neither the
+#: workspace nor who sent it: both are typed by the inviter, and in an email
+#: they would let anyone with an account dress a link up as someone else's.
+#: The page the link opens shows them, after the reader chose to open it.
+INVITATION_TEMPLATES: dict[str, dict[str, str]] = {
+    "en": {
+        "subject": "You were invited to a workspace on {app_name}",
+        "body": (
+            "Hi,\n\n"
+            "Someone invited this address to share a workspace on {app_name}.\n"
+            "Open the link below to see the invitation and accept it. It is valid for {lifetime}:\n\n"
+            "{link}\n\n"
+            "If you were not expecting this, ignore this message: nothing changes until you accept.\n"
+        ),
+    },
+    "pt": {
+        "subject": "Você recebeu um convite para um espaço no {app_name}",
+        "body": (
+            "Olá,\n\n"
+            "Alguém convidou este endereço para compartilhar um espaço no {app_name}.\n"
+            "Abra o link abaixo para ver o convite e aceitá-lo. Ele vale por {lifetime}:\n\n"
+            "{link}\n\n"
+            "Se você não esperava por isso, ignore esta mensagem: nada muda até você aceitar.\n"
+        ),
+    },
+}
+
+
+_DAYS = {"en": "{n} days", "pt": "{n} dias"}
+
+
+def invitation_email(
+    to: str, link: str, language: object, days: int, *, app_name: str = "Securo"
+) -> Email:
+    """The invitation message, in the inviter's language: the reader's is not
+    known, and looking it up would treat a known address differently."""
+    language = template_language(language)
+    template = INVITATION_TEMPLATES[language]
+    values = {"app_name": app_name, "link": link, "lifetime": _DAYS[language].format(n=days)}
+    return Email(
+        to=to, subject=template["subject"].format(**values), text=template["body"].format(**values)
+    )
+
+
 def _httpx_client(timeout: float) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout)
 
@@ -475,7 +519,9 @@ async def send_email(message: Email, settings: Settings | None = None) -> None:
         await anyio.to_thread.run_sync(_send_now, settings, message)
 
 
-async def deliver(message: Email, settings: Settings | None = None) -> None:
+async def deliver(
+    message: Email, settings: Settings | None = None, *, kind: str = "password recovery"
+) -> None:
     """Send after the response is on its way, logging a refusal instead of raising.
 
     The forgot-password answer must not depend on the provider: a slow or
@@ -498,7 +544,8 @@ async def deliver(message: Email, settings: Settings | None = None) -> None:
         else:
             detail = ""
         logger.warning(
-            "Could not send the password recovery email to %s (%s%s)",
+            "Could not send the %s email to %s (%s%s)",
+            kind,
             message.to,
             type(exc).__name__,
             detail,

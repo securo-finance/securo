@@ -19,6 +19,8 @@ export interface User {
    * (ADR 0059, ISO date). Until then it reads and exports and writes nothing.
    */
   closing_on?: string | null
+  /** The operator of a managed instance opened this account, so it is the one that pays for it. */
+  is_account_holder?: boolean
 }
 
 export interface AdminUser {
@@ -176,6 +178,26 @@ export interface WorkspaceMember {
   display_name: string | null
   role: WorkspaceRole
   joined_at: string
+}
+
+/** A pending invitation, as the workspace owner sees it (ADR 0062). `link` is
+ *  only set when the instance can't send email, for the owner to pass on. */
+export interface WorkspaceInvitation {
+  id: string
+  email: string
+  role: WorkspaceRole
+  created_at: string
+  expires_at: string
+  link: string | null
+}
+
+/** What the holder of an invitation link sees before accepting it. */
+export interface InvitationPreview {
+  workspace_name: string
+  invited_by: string | null
+  email: string
+  role: WorkspaceRole
+  expires_at: string
 }
 
 export interface UserPreferences {
@@ -464,6 +486,15 @@ export interface Transaction {
    */
   fx_typed?: boolean
   attachment_count?: number
+  /**
+   * Reimbursement links (#1126). An anchor carries its amount less what its
+   * counterparts pay back (negative once paid back more than in full, null
+   * without a rate for a counterpart in another currency); a counterpart
+   * what is left of it once its allocations are taken off.
+   */
+  reimbursement_role?: 'anchor' | 'counterpart' | null
+  reimbursement_net?: number | null
+  reimbursement_unallocated?: number | null
   installment_number: number | null
   total_installments: number | null
   installment_total_amount: number | null
@@ -1619,6 +1650,12 @@ export interface AccountRunningBalancePoint {
 
 export interface BalanceHistory {
   current: DailyBalance[]
+  /**
+   * True when the curve counts rows linked by reimbursements for the user's
+   * share only (netting). False for the real balance, including a chart
+   * scoped to some accounts, which cannot net.
+   */
+  netted?: boolean
   opening_balance: number
   baseline: DailyBaseline[]
   comparison: DailyBalance[] | null
@@ -2867,6 +2904,46 @@ export interface LoanSchedule {
   projected_payoff_date: string | null
   paid_off: boolean
   installments: LoanInstallment[]
+}
+
+/**
+ * Transactions by their place in a reimbursement link: either side (`linked`),
+ * the original row that has reimbursements (`anchor`), a row that reimburses
+ * another (`counterpart`), or neither (`unlinked`).
+ */
+export type ReimbursementFilter = 'linked' | 'anchor' | 'counterpart' | 'unlinked'
+
+/** The row on the other side of a reimbursement allocation. */
+export interface ReimbursementLinkedTransaction {
+  id: string
+  account_id: string
+  description: string
+  date: string
+  amount: number | string
+  currency: string
+  type: 'debit' | 'credit'
+  /** What is left of the row once its allocations are taken off. */
+  unallocated: number | string
+}
+
+export interface ReimbursementAllocation {
+  id: string
+  anchor_id: string
+  counterpart_id: string
+  /** The part of the counterpart that pays the anchor back, in its currency. */
+  amount: number | string
+  created_at: string
+  transaction: ReimbursementLinkedTransaction
+}
+
+/** A transaction's reimbursement links, from its own side. */
+export interface TransactionReimbursements {
+  transaction_id: string
+  counterparts: ReimbursementAllocation[]
+  anchors: ReimbursementAllocation[]
+  unallocated: number | string
+  over_allocated: boolean
+  net_amount: number | string | null
 }
 
 export type AppNotificationKind =

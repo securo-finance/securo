@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 
 from app.api import workspaces as workspaces_api
 from app.core.app_clock import app_today
-from app.core.auth import UserManager
+from app.core.auth import UserManager, get_jwt_strategy
 from app.models.account import Account
 from app.models.admin_access_log import AdminAccessLog
 from app.models.asset import Asset
@@ -29,9 +29,9 @@ from app.schemas.group import GroupCreate, GroupMemberCreate
 from app.schemas.group_settlement import GroupSettlementCreate, GroupSettlementUpdate
 from app.schemas.transaction import TransactionPaybackInput
 from app.services import (
-    account_lookup_service,
     connection_service,
     group_service,
+    invitation_service,
     invoice_schedule_service,
     recurring_transaction_service,
     settlement_service,
@@ -273,9 +273,9 @@ async def test_settings_and_roster_cannot_grow(client, auth_headers, suspended, 
         f"/api/workspaces/{suspended.id}", headers=auth_headers, json={"name": "Renamed"}
     )
     invite = await client.post(
-        f"/api/workspaces/{suspended.id}/members",
+        f"/api/workspaces/{suspended.id}/invitations",
         headers=auth_headers,
-        json={"email": "someone@example.com", "role": "editor", "password": "password123"},
+        json={"email": "someone@example.com", "role": "editor"},
     )
     role = await client.patch(
         f"/api/workspaces/{suspended.id}/members/{test_user.id}",
@@ -475,14 +475,43 @@ async def test_update_workspace_without_currency_change_locks_once(
     assert events == ["check(lock=True)"]
 
 
-async def test_invite_new_user_suspended_mid_request_returns_403_and_cleans_up_created_user(
-    client, session, auth_headers, test_workspace
+async def _pending(session, workspace_id, owner, email):
+    """An invitation sent while the workspace was active; returns its token."""
+    _invitation, token = await invitation_service.create_invitation(
+        session, workspace_id=workspace_id, email=email, role="editor", invited_by=owner
+    )
+    await session.commit()
+    return token
+
+
+async def test_an_invitation_is_not_revoked_while_suspended(
+    client, session, auth_headers, test_user, test_workspace
+):
+    await _pending(session, test_workspace.id, test_user, "kept@example.com")
+    pending = await client.get(f"/api/workspaces/{test_workspace.id}/invitations", headers=auth_headers)
+    invitation_id = pending.json()[0]["id"]
+    await _suspend(session, test_workspace.id)
+    await session.commit()
+
+    resp = await client.delete(
+        f"/api/workspaces/{test_workspace.id}/invitations/{invitation_id}", headers=auth_headers
+    )
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    still = await client.get(f"/api/workspaces/{test_workspace.id}/invitations", headers=auth_headers)
+    assert [row["id"] for row in still.json()] == [invitation_id]
+
+
+async def test_new_account_accepting_while_suspended_mid_request_returns_403_and_cleans_up(
+    client, session, test_user, test_workspace
 ):
     """If the workspace is suspended after `user_manager.create` commits,
     `require_not_suspended(..., lock=True)` before `add_member` raises 403 and
     the `except HTTPException` cleanup removes the newly created account and
     rolls back its personal workspace."""
     workspace_id = test_workspace.id
+    token = await _pending(session, workspace_id, test_user, "midrace-new@example.com")
     workspaces_before = await session.scalar(select(func.count()).select_from(Workspace))
     members_before = await session.scalar(
         select(func.count()).select_from(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)
@@ -516,13 +545,8 @@ async def test_invite_new_user_suspended_mid_request_returns_403_and_cleans_up_c
         patch.object(workspace_service, "drop_unattached_account", drop),
     ):
         resp = await client.post(
-            f"/api/workspaces/{workspace_id}/members",
-            headers=auth_headers,
-            json={
-                "email": "midrace-new@example.com",
-                "role": "editor",
-                "password": "a-long-password-1",
-            },
+            "/api/invitations/accept-new",
+            json={"token": token, "password": "a-long-password-1"},
         )
 
     assert resp.status_code == 403
@@ -542,8 +566,8 @@ async def test_invite_new_user_suspended_mid_request_returns_403_and_cleans_up_c
     )
 
 
-async def test_invite_existing_user_suspended_mid_request_returns_403_and_preserves_user(
-    client, session, auth_headers, test_workspace
+async def test_existing_account_accepting_into_a_suspended_workspace_is_refused_and_kept(
+    client, session, test_user, test_workspace
 ):
     existing = User(
         id=uuid.uuid4(),
@@ -556,43 +580,17 @@ async def test_invite_existing_user_suspended_mid_request_returns_403_and_preser
     await session.commit()
     existing_id = existing.id
     workspace_id = test_workspace.id
-
-    events: list[str] = []
-    real_require = workspace_status_service.require_not_suspended
-    real_lookup = account_lookup_service.find_account_by_email
-    real_add = workspace_service.add_member
+    token = await _pending(session, workspace_id, test_user, "existing-race@example.com")
+    await _suspend(session, workspace_id)
+    await session.commit()
     drop = AsyncMock(wraps=workspace_service.drop_unattached_account)
+    headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(existing)}"}
 
-    async def tracked_require(s, ws_id, *, lock=False):
-        events.append(f"check(lock={lock})")
-        return await real_require(s, ws_id, lock=lock)
-
-    async def lookup_then_suspend(s, email):
-        found = await real_lookup(s, email)
-        events.append("lookup")
-        await _suspend(s, workspace_id)
-        await s.commit()
-        return found
-
-    async def tracked_add(*args, **kwargs):
-        events.append("add_member")
-        return await real_add(*args, **kwargs)
-
-    with (
-        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
-        patch.object(account_lookup_service, "find_account_by_email", side_effect=lookup_then_suspend),
-        patch.object(workspace_service, "add_member", side_effect=tracked_add),
-        patch.object(workspace_service, "drop_unattached_account", drop),
-    ):
-        resp = await client.post(
-            f"/api/workspaces/{workspace_id}/members",
-            headers=auth_headers,
-            json={"email": "existing-race@example.com", "role": "editor"},
-        )
+    with patch.object(workspace_service, "drop_unattached_account", drop):
+        resp = await client.post("/api/invitations/accept", json={"token": token}, headers=headers)
 
     assert resp.status_code == 403
     assert resp.json()["detail"] == SUSPENDED_DETAIL
-    assert events == ["check(lock=False)", "lookup", "check(lock=True)"]
     drop.assert_not_awaited()
 
     session.expire_all()
@@ -600,8 +598,8 @@ async def test_invite_existing_user_suspended_mid_request_returns_403_and_preser
     assert await workspace_service.get_membership(session, workspace_id, existing_id) is None
 
 
-async def test_invite_member_active_locks_before_add_member(
-    client, session, auth_headers, test_workspace
+async def test_acceptance_locks_the_workspace_before_add_member(
+    client, session, test_user, test_workspace
 ):
     existing = User(
         id=uuid.uuid4(),
@@ -612,6 +610,9 @@ async def test_invite_member_active_locks_before_add_member(
     )
     session.add(existing)
     await session.commit()
+    existing_token = await _pending(session, test_workspace.id, test_user, "active-existing@example.com")
+    new_token = await _pending(session, test_workspace.id, test_user, "active-new@example.com")
+    headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(existing)}"}
 
     events: list[str] = []
     real_require = workspace_status_service.require_not_suspended
@@ -630,24 +631,17 @@ async def test_invite_member_active_locks_before_add_member(
         patch.object(workspace_service, "add_member", side_effect=tracked_add),
     ):
         existing_resp = await client.post(
-            f"/api/workspaces/{test_workspace.id}/members",
-            headers=auth_headers,
-            json={"email": "active-existing@example.com", "role": "editor"},
+            "/api/invitations/accept", json={"token": existing_token}, headers=headers
         )
-        assert existing_resp.status_code == 201, existing_resp.text
-        assert events == ["check(lock=False)", "check(lock=True)", "add_member"]
+        assert existing_resp.status_code == 200, existing_resp.text
+        assert events == ["check(lock=True)", "add_member"]
 
         events.clear()
         new_resp = await client.post(
-            f"/api/workspaces/{test_workspace.id}/members",
-            headers=auth_headers,
-            json={
-                "email": "active-new@example.com",
-                "role": "viewer",
-                "password": "a-long-password-1",
-            },
+            "/api/invitations/accept-new",
+            json={"token": new_token, "password": "a-long-password-1"},
         )
-        assert new_resp.status_code == 201, new_resp.text
+        assert new_resp.status_code == 200, new_resp.text
         assert events == ["check(lock=False)", "check(lock=True)", "add_member"]
 
 

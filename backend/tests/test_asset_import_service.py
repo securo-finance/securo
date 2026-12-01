@@ -1596,6 +1596,28 @@ async def test_a_split_sent_without_a_usable_ratio_is_reported_not_raised(
 
 
 @pytest.mark.asyncio
+async def test_a_split_with_oversized_quantity_on_an_existing_holding_is_reported(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    await _apple_in_usd(session, test_user, test_workspace)
+    orders = [
+        AssetOrderImport(
+            row=1, ticker="AAPL", date=date(2026, 1, 15), kind="split",
+            quantity=Decimal("1E1000"), price=Decimal("0"), old_units=1, new_units=2,
+        ),
+        AssetOrderImport(
+            row=2, ticker="AAPL", date=date(2026, 1, 16), kind="buy",
+            quantity=Decimal("1"), price=Decimal("100"),
+        ),
+    ]
+    summary = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id, orders, market_provider=provider,
+    )
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(1, "invalid_split")]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["buy", "sell"])
 async def test_a_ratio_on_a_trade_row_from_the_body_is_reported_not_raised(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider, kind
@@ -1986,19 +2008,19 @@ async def test_the_size_check_reads_the_price_stored_under_the_lock(
 async def test_a_quantity_with_more_decimals_than_the_column_is_stored_rounded(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):
-    """`asset_transactions.quantity` keeps six decimals, so the ledger the
-    import checks is the one the database stores: a seventh is rounded here,
+    """`asset_transactions.quantity` keeps eight decimals, so the ledger the
+    import checks is the one the database stores: a ninth is rounded here,
     not by whichever database the code happens to run on."""
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price",
-        "AAPL,2026-01-15,0.1234567,100.00",
+        "AAPL,2026-01-15,0.123456785,100.00",
     ), provider)
 
     assert summary["imported"] == 1
     stored = await _only_asset(session, test_workspace)
-    assert stored.units == Decimal("0.123457")
+    assert stored.units == Decimal("0.12345679")
     row = (await session.execute(select(AssetTransaction))).scalar_one()
-    assert row.quantity == Decimal("0.123457")
+    assert row.quantity == Decimal("0.12345679")
 
 
 @pytest.mark.asyncio
@@ -2007,13 +2029,112 @@ async def test_reuploading_an_order_with_more_decimals_than_the_column_keeps_is_
 ):
     """Duplicate matching reads the quantity the ledger stores, so the same
     order looks the same on the second upload instead of being added twice."""
-    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,0.1234567,100.00")
+    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,0.123456785,100.00")
     await _import(session, test_workspace, test_user, content, provider)
     summary = await _import(session, test_workspace, test_user, content, provider)
 
     assert summary["imported"] == 0
     assert summary["skipped"] == 1
-    assert (await _only_asset(session, test_workspace)).units == Decimal("0.123457")
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.12345679")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quantity", ["0.24488414", "0.244884495"])
+async def test_reupload_reports_a_legacy_rounded_order_as_a_possible_duplicate(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, quantity
+):
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,100.00",
+    ), provider)
+    [row] = await _ledger(session)
+    row.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", f"AAPL,2026-01-15,{quantity},100.00",
+    ), provider)
+
+    assert summary["imported"] == 0
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.244884")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('currency', 'price'), [('USD', '100'), ('EUR', '100'), ('EUR', '80')])
+async def test_legacy_orders_without_source_metadata_match_currency_uploads(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, currency, price
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,100",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,currency", f"AAPL,2026-01-15,0.24488414,{price},{currency}",
+    ), provider)
+
+    assert summary["imported"] == 0
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.244884")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("new_price", ["80", "100"])
+async def test_legacy_quantity_match_is_rechecked_after_quote_fetch(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, new_price
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,120",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    class CorrectingPriceProvider(FakeProvider):
+        async def get_quotes(self, symbols):
+            legacy.price = Decimal(new_price)
+            await session.flush()
+            return await super().get_quotes(symbols)
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,currency",
+        "AAPL,2026-01-15,0.244884495,80,EUR",
+        "MSFT,2026-01-15,1,100,USD",
+    ), CorrectingPriceProvider(known=("AAPL", "MSFT")))
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+
+
+@pytest.mark.asyncio
+async def test_legacy_converted_duplicates_match_the_source_price(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    header = "ticker,date,quantity,price,currency"
+    await _import(session, test_workspace, test_user, _csv(
+        header, "AAPL,2026-01-15,0.244884,80,EUR",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        header,
+        "AAPL,2026-01-15,0.24488414,80,EUR",
+        "AAPL,2026-01-15,0.24488414,100,EUR",
+    ), provider)
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert [(tx.price, tx.source_price) for tx in await _ledger(session)] == [
+        (Decimal("100"), Decimal("80")),
+        (Decimal("125"), Decimal("100")),
+    ]
 
 
 @pytest.mark.asyncio
@@ -2037,11 +2158,11 @@ async def test_a_quantity_too_large_for_the_column_is_reported_against_its_row(
 async def test_a_trade_that_rounds_to_no_units_is_reported_against_its_row(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):
-    """0.0000004 units round to none in the column: booking the row would take
+    """0.000000004 units round to none in the column: booking the row would take
     its fee and no units, so it is named like any other bad quantity."""
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price,fee",
-        "AAPL,2026-01-15,0.0000004,100.00,1",
+        "AAPL,2026-01-15,0.000000004,100.00,1",
         "AAPL,2026-02-15,5,100.00,",
     ), provider)
 

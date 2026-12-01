@@ -19,8 +19,7 @@
     "members": "Members",
     "addMember": "Add member",
     "addMemberTitle": "Add member",
-    "addMemberDescription": "Invite an existing user by email, or create a new account by providing a password.",
-    "addMemberDescriptionExistingOnly": "Invite an existing user by email.",
+    "addMemberDescription": "The invitation is for this address only. They join once they accept it.",
     "role": "Role",
     "roleOwner": "Owner",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Can read and write all financial data",
     "roleViewerHint": "Read-only access",
     "roleManagerHint": "External administrator with effective owner rights",
-    "passwordForNewUsers": "Password (only for new users)",
-    "passwordHint": "If the email isn't registered yet, this password creates the account. They can change it after logging in.",
     "you": "you",
     "remove": "Remove member",
     "removeConfirmTitle": "Remove member",
@@ -42,7 +39,6 @@
     "youManageThis": "You manage this workspace",
     "saveSuccess": "Workspace updated",
     "saveError": "Could not update workspace",
-    "addSuccess": "Member added",
     "removeSuccess": "Member removed",
     "roleUpdated": "Role updated",
     "switcherTitle": "Switch workspace",
@@ -61,7 +57,17 @@
     "archiveHint": "The workspace is hidden from the list and switcher. Data is preserved.",
     "archiveSuccess": "Workspace archived",
     "archiveConfirmTitle": "Archive workspace?",
-    "archiveConfirmDescription": "The workspace \"{{name}}\" will be removed from your list. Data is preserved and an admin can restore it later."
+    "archiveConfirmDescription": "The workspace \"{{name}}\" will be removed from your list. Data is preserved and an admin can restore it later.",
+    "sendInvitation": "Send invitation",
+    "invitationSent": "Invitation sent to {{email}}",
+    "invitationLinkHint": "This server can't send email. Send this link to {{email}} yourself: it works once and expires in 7 days.",
+    "invitationLink": "Invitation link",
+    "copyInvitationLink": "Copy link",
+    "invitationLinkCopied": "Link copied",
+    "pendingInvitations": "Pending invitations",
+    "invitationExpires": "Expires {{date}}",
+    "revokeInvitation": "Revoke invitation",
+    "invitationRevoked": "Invitation revoked"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Agents",
     "aiAgents": "AI Agents",
+    "assistant": "Assistant",
     "documentation": "Documentation",
+    "mySubscription": "My subscription",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "Use your security key or device passkey to approve this sign-in.",
     "passkeySecondFactorPrompt": "Click the button below and follow your browser's security-key prompt.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Security and privacy",
     "passkeysDescription": "Use security keys or device passkeys to sign in without entering your password. Enrolled passkeys also protect password sign-in as a second factor; passkey-only sign-in skips the authenticator-code step because the key already verifies possession.",
     "passkeysCleanupDescription": "Local sign-in is disabled. You can remove saved passkeys, but cannot add new ones.",
     "passkeyLoadError": "Could not load passkeys",
@@ -907,7 +916,9 @@
     "fxRateUsed": "FX rate: {{rate}}",
     "refreshRates": "Refresh FX rates",
     "ratesRefreshed": "FX rates updated",
-    "ratesError": "Failed to update FX rates"
+    "ratesError": "Failed to update FX rates",
+    "balanceReimbursements": "Net reimbursements",
+    "balanceReimbursementsHint": "On: reimbursements and refunds count for your share only. Off: the real balance of your accounts."
   },
   "transactions": {
     "title": "Transactions",
@@ -1261,7 +1272,12 @@
     "suggestionBadge": "Question",
     "suggestionBadgeTooltip": "A payment may settle this. Open the queue to answer.",
     "clearGroupFilter": "Clear group filter",
-    "attachmentNoPreview": "There's no preview for this file. Download it to open it."
+    "attachmentNoPreview": "There's no preview for this file. Download it to open it.",
+    "reimbursementFilter": "Reimbursements",
+    "reimbursementLinked": "Linked to reimbursements",
+    "reimbursementAnchor": "Has reimbursements",
+    "reimbursementCounterpart": "Is a reimbursement",
+    "reimbursementUnlinked": "Not linked"
   },
   "accounts": {
     "title": "Accounts",
@@ -2949,6 +2965,7 @@
   },
   "backup": {
     "button": "Download backup",
+    "exportMyData": "Export my data",
     "downloading": "Downloading…",
     "success": "Backup downloaded",
     "error": "Could not download backup",
@@ -3251,7 +3268,11 @@
       "empty": "Choose an agent and start a conversation with your financial data.",
       "openAgents": "Go to Agents",
       "noConversations": "No conversations yet.",
-      "backToChat": "Back to chat"
+      "backToChat": "Back to chat",
+      "knowledge": "Knowledge base",
+      "managedUnavailable": "The assistant isn't available right now. Try again in a moment.",
+      "notAvailable": "This isn't available here.",
+      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts."
     },
     "form": {
       "createTitle": "New agent",
@@ -4388,6 +4409,51 @@
     },
     "unreadPages": "Pages not read (scans, and the model does not read images): {{pages}}. Their lines are missing from this review."
   },
+  "reimbursements": {
+    "title": "Reimbursements & refunds",
+    "manage": "Manage",
+    "addReimbursements": "Add reimbursements…",
+    "linkAsReimbursement": "Link as reimbursement of…",
+    "linkAsTitle": "Link as a reimbursement",
+    "counterpartsDescription": "Link the payments that paid this back, or a refund. Only the net amount counts in reports and budgets.",
+    "anchorsDescription": "Choose what this pays back. Only the net amount counts in reports and budgets.",
+    "linked": "Linked",
+    "paysBack": "Pays back",
+    "noLinks": "Nothing linked yet",
+    "available": "{{amount}} available",
+    "amountFor": "Amount for {{description}}",
+    "remove": "Remove {{description}}",
+    "netPreview": "Net counted: {{amount}}",
+    "link": "Link",
+    "searchPlaceholder": "Search all transactions…",
+    "results": "Results",
+    "suggestions": "Suggestions",
+    "noCandidates": "No matching transactions",
+    "overAllocated": "The bank lowered this amount after it was linked; reports scale its links down to fit.",
+    "saved": "Reimbursements saved",
+    "badge": "Reimbursement",
+    "badgeTooltip": "Fully linked to what it pays back",
+    "rowNet": "Net {{amount}}",
+    "rowLeft": "{{amount}} not linked",
+    "sectionEmpty": "Link payments that paid this back, or a refund, so only the net counts.",
+    "sectionLinked": "Linked to reimbursements",
+    "sectionNet": "Counts as {{amount}} in reports",
+    "sectionLeft": "{{amount}} not linked yet",
+    "errors": {
+      "transfer": "A transfer cannot be linked as a reimbursement.",
+      "excluded": "A transaction left out of reports cannot be linked as a reimbursement.",
+      "notLinkable": "This transaction cannot be linked as a reimbursement.",
+      "noAmount": "A transaction with no amount cannot be linked as a reimbursement.",
+      "category": "A transaction in an ignored or transfer category cannot be linked as a reimbursement.",
+      "groupSplit": "A transaction split among people cannot be linked as a reimbursement.",
+      "chain": "A reimbursement cannot have reimbursements of its own.",
+      "direction": "A reimbursement must go in the opposite direction.",
+      "beyondAmount": "A reimbursement cannot be linked for more than its amount.",
+      "shrink": "The amount cannot be less than what is linked out of it.",
+      "unlinkFirstDirection": "Unlink the reimbursements before changing the direction.",
+      "unlinkFirstGroupSplit": "Unlink the reimbursements before splitting among people."
+    }
+  },
   "notifications": {
     "title": "Notifications",
     "unread": "Unread",
@@ -4594,5 +4660,21 @@
     "range": "{{from}}–{{to}} of {{total}}",
     "updated": "Workspace updated",
     "managedBy": "managed by {{email}}"
+  },
+  "invitation": {
+    "title": "Workspace invitation",
+    "summary": "{{inviter}} invited you to join \"{{workspace}}\" as {{role}}.",
+    "summaryNoInviter": "You were invited to join \"{{workspace}}\" as {{role}}.",
+    "sentTo": "Sent to {{email}}. Valid until {{date}}.",
+    "accept": "Accept invitation",
+    "joined": "You joined {{workspace}}",
+    "signInToAccept": "Sign in to accept",
+    "createAccountHint": "No account for {{email}} yet? Choose a password to create it and join.",
+    "createAccount": "Create account and join",
+    "otherAccount": "You're signed in as {{current}}, but this invitation was sent to {{email}}. Sign in with that address to accept it.",
+    "switchAccount": "Sign in with another account",
+    "gone": "This invitation is no longer valid. Ask the person who sent it for a new one.",
+    "missing": "This link is incomplete. Open the link from the invitation again.",
+    "accountExists": "An account already uses this address. Sign in to accept the invitation."
   }
 }

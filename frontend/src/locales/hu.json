@@ -19,8 +19,7 @@
     "members": "Tagok",
     "addMember": "Tag hozzáadása",
     "addMemberTitle": "Tag hozzáadása",
-    "addMemberDescription": "Hívj meg egy meglévő felhasználót e-mail-cím alapján, vagy hozz létre új fiókot egy jelszó megadásával.",
-    "addMemberDescriptionExistingOnly": "Hívj meg egy meglévő felhasználót e-mail-cím alapján.",
+    "addMemberDescription": "A meghívó csak erre a címre szól. A személy akkor csatlakozik, amikor elfogadja.",
     "role": "Szerepkör",
     "roleOwner": "Tulajdonos",
     "roleEditor": "Szerkesztő",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Minden pénzügyi adatot olvashat és írhat",
     "roleViewerHint": "Csak olvasási hozzáférés",
     "roleManagerHint": "Külső adminisztrátor, gyakorlatilag tulajdonosi jogokkal",
-    "passwordForNewUsers": "Jelszó (csak új felhasználóknak)",
-    "passwordHint": "Ha az e-mail-cím még nincs regisztrálva, ezzel a jelszóval jön létre a fiók. Bejelentkezés után módosítható.",
     "you": "te",
     "remove": "Tag eltávolítása",
     "removeConfirmTitle": "Tag eltávolítása",
@@ -42,7 +39,6 @@
     "youManageThis": "Ezt a munkaterületet te kezeled",
     "saveSuccess": "Munkaterület frissítve",
     "saveError": "Nem sikerült frissíteni a munkaterületet",
-    "addSuccess": "Tag hozzáadva",
     "removeSuccess": "Tag eltávolítva",
     "roleUpdated": "Szerepkör frissítve",
     "switcherTitle": "Munkaterület váltása",
@@ -61,7 +57,17 @@
     "archiveHint": "A munkaterület eltűnik a listából és a váltóból. Az adatok megmaradnak.",
     "archiveSuccess": "Munkaterület archiválva",
     "archiveConfirmTitle": "Archiválod a munkaterületet?",
-    "archiveConfirmDescription": "Ez a munkaterület kikerül a listádból: „{{name}}”. Az adatok megmaradnak, és egy adminisztrátor később visszaállíthatja."
+    "archiveConfirmDescription": "Ez a munkaterület kikerül a listádból: „{{name}}”. Az adatok megmaradnak, és egy adminisztrátor később visszaállíthatja.",
+    "sendInvitation": "Meghívó küldése",
+    "invitationSent": "Meghívó elküldve ide: {{email}}",
+    "invitationLinkHint": "Ez a szerver nem tud e-mailt küldeni. Küldd el ezt a linket te magad ide: {{email}}. Egyszer használható, és 7 nap múlva lejár.",
+    "invitationLink": "Meghívó link",
+    "copyInvitationLink": "Link másolása",
+    "invitationLinkCopied": "Link másolva",
+    "pendingInvitations": "Függő meghívók",
+    "invitationExpires": "Lejár: {{date}}",
+    "revokeInvitation": "Meghívó visszavonása",
+    "invitationRevoked": "Meghívó visszavonva"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Ügynökök",
     "aiAgents": "AI-ügynökök",
+    "assistant": "Asszisztens",
     "documentation": "Dokumentáció",
+    "mySubscription": "Előfizetésem",
     "collapseSidebar": "Oldalsáv összecsukása",
     "expandSidebar": "Oldalsáv kinyitása"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "Hagyd jóvá ezt a bejelentkezést a biztonsági kulcsoddal vagy az eszközöd jelkulcsával.",
     "passkeySecondFactorPrompt": "Kattints az alábbi gombra, és kövesd a böngésződ biztonsági kulcsra vonatkozó utasításait.",
     "passkeysTitle": "Jelkulcsok",
+    "securityAndPrivacy": "Biztonság és adatvédelem",
     "passkeysDescription": "Biztonsági kulccsal vagy az eszközöd jelkulcsával jelszó nélkül is bejelentkezhetsz. A regisztrált jelkulcsok második faktorként a jelszavas bejelentkezést is védik; a csak jelkulccsal történő bejelentkezésnél nincs szükség hitelesítő kódra, mert a kulcs már igazolja a birtoklást.",
     "passkeysCleanupDescription": "A helyi bejelentkezés ki van kapcsolva. A mentett jelkulcsokat eltávolíthatod, de újakat nem adhatsz hozzá.",
     "passkeyLoadError": "Nem sikerült betölteni a jelkulcsokat",
@@ -907,7 +916,9 @@
     "fxRateUsed": "Árfolyam: {{rate}}",
     "refreshRates": "Árfolyamok frissítése",
     "ratesRefreshed": "Árfolyamok frissítve",
-    "ratesError": "Nem sikerült frissíteni az árfolyamokat"
+    "ratesError": "Nem sikerült frissíteni az árfolyamokat",
+    "balanceReimbursements": "Visszatérítésekkel csökkentve",
+    "balanceReimbursementsHint": "Be: a visszatérítések és visszáruk csak a te részed erejéig számítanak. Ki: a számláid tényleges egyenlege."
   },
   "transactions": {
     "title": "Tranzakciók",
@@ -1261,7 +1272,12 @@
     "suggestionBadge": "Kérdés",
     "suggestionBadgeTooltip": "Lehet, hogy egy befizetés kiegyenlíti ezt. Nyisd meg a sort a válaszhoz.",
     "clearGroupFilter": "Csoportszűrő törlése",
-    "attachmentNoPreview": "Ehhez a fájlhoz nincs előnézet. Töltsd le a megnyitáshoz."
+    "attachmentNoPreview": "Ehhez a fájlhoz nincs előnézet. Töltsd le a megnyitáshoz.",
+    "reimbursementFilter": "Visszatérítések",
+    "reimbursementLinked": "Visszatérítésekhez kapcsolva",
+    "reimbursementAnchor": "Vannak visszatérítései",
+    "reimbursementCounterpart": "Visszatérítés",
+    "reimbursementUnlinked": "Nincs kapcsolva"
   },
   "accounts": {
     "title": "Számlák",
@@ -2949,6 +2965,7 @@
   },
   "backup": {
     "button": "Biztonsági mentés",
+    "exportMyData": "Adataim exportálása",
     "downloading": "Letöltés...",
     "success": "A biztonsági mentés sikeresen letöltve",
     "error": "Nem sikerült letölteni a biztonsági mentést",
@@ -3251,7 +3268,11 @@
       "empty": "Válassz egy ügynököt, és kezdj beszélgetést a pénzügyi adataidról.",
       "openAgents": "Ugrás az ügynökökhöz",
       "noConversations": "Még nincs beszélgetés.",
-      "backToChat": "Vissza a csevegéshez"
+      "backToChat": "Vissza a csevegéshez",
+      "knowledge": "Tudásbázis",
+      "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később.",
+      "notAvailable": "Ez itt nem érhető el.",
+      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni."
     },
     "form": {
       "createTitle": "Új ügynök",
@@ -4388,6 +4409,51 @@
     },
     "unreadPages": "Be nem olvasott oldalak (szkennelt, és a modell nem olvas képeket): {{pages}}. A soraik hiányoznak ebből az áttekintésből."
   },
+  "reimbursements": {
+    "title": "Visszatérítések és visszáruk",
+    "manage": "Kezelés",
+    "addReimbursements": "Visszatérítések hozzáadása…",
+    "linkAsReimbursement": "Összekapcsolás visszatérítésként ehhez…",
+    "linkAsTitle": "Összekapcsolás visszatérítésként",
+    "counterpartsDescription": "Kapcsold össze a kifizetéseket, amelyekkel ezt visszafizették, vagy egy visszárut. A jelentésekben és költségkeretekben csak a nettó összeg számít.",
+    "anchorsDescription": "Válaszd ki, mit fizet vissza ez a tranzakció. A jelentésekben és költségkeretekben csak a nettó összeg számít.",
+    "linked": "Összekapcsolva",
+    "paysBack": "Visszafizeti",
+    "noLinks": "Még nincs semmi összekapcsolva",
+    "available": "{{amount}} elérhető",
+    "amountFor": "Összeg ehhez: {{description}}",
+    "remove": "{{description}} eltávolítása",
+    "netPreview": "Számított nettó: {{amount}}",
+    "link": "Összekapcsolás",
+    "searchPlaceholder": "Keresés az összes tranzakcióban…",
+    "results": "Találatok",
+    "suggestions": "Javaslatok",
+    "noCandidates": "Nincs egyező tranzakció",
+    "overAllocated": "A bank az összekapcsolás után csökkentette ezt az összeget; a jelentések arányosan csökkentik a kapcsolatait.",
+    "saved": "Visszatérítések mentve",
+    "badge": "Visszatérítés",
+    "badgeTooltip": "Teljesen összekapcsolva azzal, amit visszafizet",
+    "rowNet": "Nettó {{amount}}",
+    "rowLeft": "{{amount}} nincs összekapcsolva",
+    "sectionEmpty": "Kapcsold össze a kifizetéseket, amelyekkel ezt visszafizették, vagy egy visszárut, hogy csak a nettó számítson.",
+    "sectionLinked": "Visszatérítésekkel összekapcsolva",
+    "sectionNet": "A jelentésekben {{amount}} összeggel számít",
+    "sectionLeft": "{{amount}} még nincs összekapcsolva",
+    "errors": {
+      "transfer": "Átvezetés nem kapcsolható össze visszatérítésként.",
+      "excluded": "A jelentésekből kihagyott tranzakció nem kapcsolható össze visszatérítésként.",
+      "notLinkable": "Ez a tranzakció nem kapcsolható össze visszatérítésként.",
+      "noAmount": "Összeg nélküli tranzakció nem kapcsolható össze visszatérítésként.",
+      "category": "Figyelmen kívül hagyott vagy átvezetési kategóriájú tranzakció nem kapcsolható össze visszatérítésként.",
+      "groupSplit": "Személyek között megosztott tranzakció nem kapcsolható össze visszatérítésként.",
+      "chain": "Egy visszatérítésnek nem lehetnek saját visszatérítései.",
+      "direction": "A visszatérítésnek ellenkező irányba kell mennie.",
+      "beyondAmount": "Egy visszatérítés nem kapcsolható össze az összegénél többre.",
+      "shrink": "Az összeg nem lehet kevesebb annál, amennyi már összekapcsolva van belőle.",
+      "unlinkFirstDirection": "Az irány módosítása előtt bontsd a visszatérítések kapcsolatát.",
+      "unlinkFirstGroupSplit": "A személyek közötti megosztás előtt bontsd a visszatérítések kapcsolatát."
+    }
+  },
   "notifications": {
     "title": "Értesítések",
     "unread": "Olvasatlan",
@@ -4594,5 +4660,21 @@
     "range": "{{from}}–{{to}} / {{total}}",
     "updated": "Munkaterület frissítve",
     "managedBy": "kezeli: {{email}}"
+  },
+  "invitation": {
+    "title": "Meghívó munkaterületre",
+    "summary": "{{inviter}} meghívott a(z) \"{{workspace}}\" munkaterületre {{role}} szerepkörrel.",
+    "summaryNoInviter": "Meghívást kaptál a(z) \"{{workspace}}\" munkaterületre {{role}} szerepkörrel.",
+    "sentTo": "Elküldve ide: {{email}}. Érvényes eddig: {{date}}.",
+    "accept": "Meghívó elfogadása",
+    "joined": "Csatlakoztál: {{workspace}}",
+    "signInToAccept": "Jelentkezz be az elfogadáshoz",
+    "createAccountHint": "Még nincs fiókod ehhez: {{email}}? Válassz jelszót a létrehozásához és a csatlakozáshoz.",
+    "createAccount": "Fiók létrehozása és csatlakozás",
+    "otherAccount": "{{current}} fiókkal vagy bejelentkezve, de ezt a meghívót ide küldték: {{email}}. Jelentkezz be ezzel a címmel az elfogadáshoz.",
+    "switchAccount": "Bejelentkezés másik fiókkal",
+    "gone": "Ez a meghívó már nem érvényes. Kérj újat attól, aki küldte.",
+    "missing": "Ez a link hiányos. Nyisd meg újra a meghívóban lévő linket.",
+    "accountExists": "Ehhez a címhez már tartozik fiók. Jelentkezz be a meghívó elfogadásához."
   }
 }

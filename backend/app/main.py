@@ -50,20 +50,22 @@ from app.api.operator import router as operator_router
 from app.api.quotas import router as quotas_router
 from app.api.notifications import router as notifications_router
 from app.api.payees import router as payees_router
+from app.api.reimbursements import router as reimbursements_router
 from app.api.settings import router as settings_router
 from app.api.timezones import router as timezones_router
 from app.api.transactions import router as transactions_router
 from app.api.two_factor import router as two_factor_router
 from app.api.user_lookup import router as user_lookup_router
 from app.api.workspaces import router as workspaces_router
+from app.api.invitations import router as invitations_router
 from app.api.access_log import router as access_log_router
 from app.api.account_email import router as account_email_router
 from app.api.users_me import router as users_me_router
-from app.api.access_tokens import router as access_tokens_router
+from app.api.access_tokens import router as access_tokens_router, token_info_router
 from app.api.plugins import router as plugins_router
 from app.api.ui_layouts import router as ui_layouts_router
 from app.api.admin import router as admin_router, check_registration_enabled
-from app.core.auth import fastapi_users
+from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users
 from app.core.auth_policy import require_local_auth_enabled
 from app.core.config import get_settings
 from app.core.rate_limit import login_rate_limit, register_rate_limit, password_reset_rate_limit
@@ -193,6 +195,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # A frontend on another origin reads the session handed back after a
+    # password change (ADR 0063).
+    expose_headers=[SESSION_TOKEN_HEADER],
 )
 
 
@@ -277,6 +282,7 @@ app.include_router(category_groups_router)
 app.include_router(rules_router)
 app.include_router(reconciliation_router)
 app.include_router(transactions_router)
+app.include_router(reimbursements_router)
 app.include_router(mortgage_payments_router)
 app.include_router(import_router)
 app.include_router(import_logs_router)
@@ -313,7 +319,9 @@ app.include_router(quotas_router)
 app.include_router(products_router)
 app.include_router(settings_router)
 app.include_router(workspaces_router)
+app.include_router(invitations_router)
 app.include_router(access_tokens_router)
+app.include_router(token_info_router)
 app.include_router(plugins_router)
 app.include_router(ui_layouts_router)
 app.include_router(admin_router)

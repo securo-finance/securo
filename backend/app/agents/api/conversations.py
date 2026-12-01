@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.schemas.conversation import ConversationRead, MessageRead
-from app.agents.services import agent_service, conversation_service
+from app.agents.services import agent_service, conversation_service, managed_assistant
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import (
@@ -117,6 +117,10 @@ async def generate_title(
 
     agent = await agent_service.get_agent(session, conv.agent_id, ctx.workspace.id)
     if agent is None:
+        return conv
+    if managed_assistant.managed_assistant_enabled() and not agent.is_managed:
+        # Only the assistant runs on a managed instance (ADR 0064); an older
+        # agent's own model and connection are not called, not even for a title.
         return conv
 
     try:

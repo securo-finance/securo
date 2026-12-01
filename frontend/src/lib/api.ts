@@ -37,6 +37,9 @@ import type {
   LoanSchedule,
   DescriptionSuggestion,
   Transaction,
+  TransactionReimbursements,
+  ReimbursementFilter,
+  ReimbursementLinkedTransaction,
   Payee,
   PayeeSummary,
   DeductionKind,
@@ -94,6 +97,8 @@ import type {
   Workspace,
   WorkspaceKind,
   WorkspaceMember,
+  WorkspaceInvitation,
+  InvitationPreview,
   WorkspaceRole,
   ArchivedAssetCounts,
   Asset,
@@ -249,9 +254,18 @@ export const workspaces = {
     const { data } = await api.get(`/workspaces/${id}/members`)
     return data
   },
-  invite: async (id: string, payload: { email: string; role?: WorkspaceRole; password?: string }): Promise<WorkspaceMember> => {
-    const { data } = await api.post(`/workspaces/${id}/members`, payload)
+  // Membership takes the invited person's acceptance (ADR 0062): the owner
+  // names an address and gets the same answer whether it has an account.
+  invite: async (id: string, payload: { email: string; role?: WorkspaceRole }): Promise<WorkspaceInvitation> => {
+    const { data } = await api.post(`/workspaces/${id}/invitations`, payload)
     return data
+  },
+  listInvitations: async (id: string): Promise<WorkspaceInvitation[]> => {
+    const { data } = await api.get(`/workspaces/${id}/invitations`)
+    return data
+  },
+  revokeInvitation: async (id: string, invitationId: string): Promise<void> => {
+    await api.delete(`/workspaces/${id}/invitations/${invitationId}`)
   },
   changeRole: async (id: string, memberUserId: string, role: WorkspaceRole): Promise<WorkspaceMember> => {
     const { data } = await api.patch(`/workspaces/${id}/members/${memberUserId}`, { role })
@@ -266,6 +280,26 @@ export const workspaces = {
   },
   archive: async (id: string): Promise<Workspace> => {
     const { data } = await api.post(`/workspaces/${id}/archive`)
+    return data
+  },
+}
+
+// The invited person's side: the link's token is the credential.
+export const invitations = {
+  preview: async (token: string): Promise<InvitationPreview> => {
+    const { data } = await api.get(`/invitations/${encodeURIComponent(token)}`)
+    return data
+  },
+  accept: async (token: string): Promise<Workspace> => {
+    const { data } = await api.post('/invitations/accept', { token })
+    return data
+  },
+  acceptWithNewAccount: async (
+    token: string,
+    password: string,
+    language?: string,
+  ): Promise<{ access_token: string; token_type: string }> => {
+    const { data } = await api.post('/invitations/accept-new', { token, password, language })
     return data
   },
 }
@@ -323,9 +357,14 @@ export const auth = {
     const { data } = await api.patch('/users/me', updates)
     return data
   },
-  changePassword: async (password: string): Promise<User> => {
-    const { data } = await api.patch('/users/me', { password })
-    return data
+  /**
+   * A new password ends every session issued under the old one, this one
+   * included; the answer hands back a session under the new password.
+   */
+  changePassword: async (password: string): Promise<{ user: User; sessionToken: string | null }> => {
+    const { data, headers } = await api.patch('/users/me', { password })
+    const sessionToken = headers['x-session-token']
+    return { user: data, sessionToken: typeof sessionToken === 'string' ? sessionToken : null }
   },
   /**
    * Move the account to the address an administrator asked for (ADR 0042,
@@ -763,6 +802,7 @@ export const transactions = {
     flag_due?: FlagDue
     unpaid_only?: boolean
     unread_only?: boolean
+    reimbursement?: ReimbursementFilter
     tags?: string[]
     min_amount?: number
     max_amount?: number
@@ -937,6 +977,25 @@ export const transactions = {
   unlinkTransfer: async (pairId: string): Promise<void> => {
     await api.delete(`/connections/transfers/${pairId}`)
   },
+  reimbursements: async (transactionId: string): Promise<TransactionReimbursements> => {
+    const { data } = await api.get(`/transactions/${transactionId}/reimbursements`)
+    return data
+  },
+  /** Replace every counterpart of the anchor `transactionId`. */
+  replaceReimbursements: async (
+    transactionId: string,
+    allocations: { counterpart_id: string; amount: string }[],
+  ): Promise<TransactionReimbursements> => {
+    const { data } = await api.put(`/transactions/${transactionId}/reimbursements`, { allocations })
+    return data
+  },
+  reimbursementCandidates: async (
+    transactionId: string,
+    params: { looking_for: 'counterparts' | 'anchors'; q?: string; from?: string; to?: string; limit?: number },
+  ): Promise<ReimbursementLinkedTransaction[]> => {
+    const { data } = await api.get(`/transactions/${transactionId}/reimbursement-candidates`, { params })
+    return data
+  },
   previewImport: async (file: File, options?: {
     date_format?: string
     flip_amount?: boolean
@@ -1001,6 +1060,7 @@ export const transactions = {
     flag_due?: FlagDue
     unpaid_only?: boolean
     unread_only?: boolean
+    reimbursement?: ReimbursementFilter
     transaction_ids?: string[]
   }): Promise<void> => {
     const { data } = await api.get('/transactions/export', {
@@ -1676,6 +1736,8 @@ export const dashboard = {
     month?: string,
     accountIds?: string[],
     comparisonMonths?: string[],
+    /** Count rows linked by reimbursements for the user's share only. On unless false. */
+    netting?: boolean,
   ): Promise<BalanceHistory> => {
     const extra = acctIdsParam(accountIds)
     const { data } = await api.get('/dashboard/balance-history', {
@@ -1683,6 +1745,7 @@ export const dashboard = {
         month,
         ...(extra.params ?? {}),
         ...(comparisonMonths?.length ? { comparison_months: comparisonMonths } : {}),
+        ...(netting === false ? { netting: false } : {}),
       },
       paramsSerializer: { indexes: null },
     })
@@ -2517,7 +2580,9 @@ export const search = {
 
 // App-level feature flags (whether optional modules like agents are mounted)
 export interface AppInfo {
-  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean }
+  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; managed?: boolean }
+  /** The operator's page for the account holder's subscription; only a hosted instance sends one. */
+  account_management_url?: string | null
 }
 
 export const info = {
@@ -2667,6 +2732,8 @@ export interface Agent {
   auto_context: boolean
   is_archived: boolean
   is_default: boolean
+  // The workspace's assistant on a managed instance (ADR 0064).
+  is_managed?: boolean
   // Populated by GET /agents (list endpoint) for the agents page.
   // Single-agent endpoints leave them at 0 since the row-level page
   // already shows tabs for both lists.

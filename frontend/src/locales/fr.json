@@ -19,8 +19,7 @@
     "members": "Membres",
     "addMember": "Ajouter un membre",
     "addMemberTitle": "Ajouter un membre",
-    "addMemberDescription": "Invitez un utilisateur existant par e-mail, ou créez un nouveau compte en fournissant un mot de passe.",
-    "addMemberDescriptionExistingOnly": "Invitez un utilisateur existant par e-mail.",
+    "addMemberDescription": "L'invitation est réservée à cette adresse. La personne rejoint l'espace une fois l'invitation acceptée.",
     "role": "Rôle",
     "roleOwner": "Propriétaire",
     "roleEditor": "Éditeur",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Peut lire et modifier toutes les données financières",
     "roleViewerHint": "Accès en lecture seule",
     "roleManagerHint": "Administrateur externe disposant de droits équivalents à ceux du propriétaire",
-    "passwordForNewUsers": "Mot de passe (uniquement pour les nouveaux utilisateurs)",
-    "passwordHint": "Si l'e-mail n'est pas encore enregistré, ce mot de passe crée le compte. Il pourra être modifié après connexion.",
     "you": "vous",
     "remove": "Retirer le membre",
     "removeConfirmTitle": "Retirer le membre",
@@ -42,7 +39,6 @@
     "youManageThis": "Vous gérez cet espace de travail",
     "saveSuccess": "Espace de travail mis à jour",
     "saveError": "Impossible de mettre à jour l'espace de travail",
-    "addSuccess": "Membre ajouté",
     "removeSuccess": "Membre retiré",
     "roleUpdated": "Rôle mis à jour",
     "switcherTitle": "Changer d'espace de travail",
@@ -61,7 +57,17 @@
     "archiveHint": "L'espace de travail est masqué de la liste et du sélecteur. Les données sont conservées.",
     "archiveSuccess": "Espace de travail archivé",
     "archiveConfirmTitle": "Archiver l'espace de travail ?",
-    "archiveConfirmDescription": "L'espace de travail « {{name}} » sera retiré de votre liste. Les données sont conservées et un administrateur pourra le restaurer ultérieurement."
+    "archiveConfirmDescription": "L'espace de travail « {{name}} » sera retiré de votre liste. Les données sont conservées et un administrateur pourra le restaurer ultérieurement.",
+    "sendInvitation": "Envoyer l'invitation",
+    "invitationSent": "Invitation envoyée à {{email}}",
+    "invitationLinkHint": "Ce serveur ne peut pas envoyer d'e-mails. Envoyez ce lien à {{email}} vous-même : il fonctionne une fois et expire dans 7 jours.",
+    "invitationLink": "Lien d'invitation",
+    "copyInvitationLink": "Copier le lien",
+    "invitationLinkCopied": "Lien copié",
+    "pendingInvitations": "Invitations en attente",
+    "invitationExpires": "Expire le {{date}}",
+    "revokeInvitation": "Révoquer l'invitation",
+    "invitationRevoked": "Invitation révoquée"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "IA",
     "agents": "Agents",
     "aiAgents": "Agents IA",
+    "assistant": "Assistant",
     "documentation": "Documentation",
+    "mySubscription": "Mon abonnement",
     "collapseSidebar": "Réduire la barre latérale",
     "expandSidebar": "Développer la barre latérale"
   },
@@ -802,6 +810,7 @@
     "passkeySecondFactorDescription": "Utilisez votre clé de sécurité ou la clé d'accès de votre appareil pour approuver cette connexion.",
     "passkeySecondFactorPrompt": "Cliquez sur le bouton ci-dessous et suivez l'invite de clé de sécurité de votre navigateur.",
     "passkeysTitle": "Clés d'accès",
+    "securityAndPrivacy": "Sécurité et confidentialité",
     "passkeysDescription": "Utilisez des clés de sécurité ou les clés d'accès de vos appareils pour vous connecter sans saisir votre mot de passe. Les clés d'accès enregistrées protègent également la connexion par mot de passe comme second facteur ; la connexion par clé d'accès seule ignore l'étape du code d'authentification, car la clé vérifie déjà la possession.",
     "passkeysCleanupDescription": "La connexion locale est désactivée. Vous pouvez supprimer les clés d’accès enregistrées, mais pas en ajouter.",
     "passkeyLoadError": "Impossible de charger les clés d'accès",
@@ -910,7 +919,9 @@
     "ratesRefreshed": "Taux de change mis à jour",
     "ratesError": "Échec de la mise à jour des taux de change",
     "cashBalance": "Liquidités",
-    "investmentAccounts": "Comptes d'investissement"
+    "investmentAccounts": "Comptes d'investissement",
+    "balanceReimbursements": "Net des remboursements",
+    "balanceReimbursementsHint": "Activé : les remboursements et retours ne comptent que pour votre part. Désactivé : le solde réel de vos comptes."
   },
   "transactions": {
     "title": "Transactions",
@@ -1265,7 +1276,12 @@
     "suggestionBadge": "Question",
     "suggestionBadgeTooltip": "Un paiement peut solder cette facture. Ouvrez la file pour répondre.",
     "clearGroupFilter": "Effacer le filtre de groupe",
-    "attachmentNoPreview": "Pas d'aperçu pour ce fichier. Téléchargez-le pour l'ouvrir."
+    "attachmentNoPreview": "Pas d'aperçu pour ce fichier. Téléchargez-le pour l'ouvrir.",
+    "reimbursementFilter": "Remboursements",
+    "reimbursementLinked": "Liées à des remboursements",
+    "reimbursementAnchor": "A des remboursements",
+    "reimbursementCounterpart": "Est un remboursement",
+    "reimbursementUnlinked": "Non liées"
   },
   "accounts": {
     "title": "Comptes",
@@ -2958,6 +2974,7 @@
   },
   "backup": {
     "button": "Sauvegarde",
+    "exportMyData": "Exporter mes données",
     "downloading": "Téléchargement...",
     "success": "Sauvegarde téléchargée avec succès",
     "error": "Échec du téléchargement de la sauvegarde",
@@ -3266,7 +3283,11 @@
       "empty": "Choisissez un agent et commencez une conversation avec vos données financières.",
       "openAgents": "Aller aux agents",
       "noConversations": "Aucune conversation pour l'instant.",
-      "backToChat": "Retour au chat"
+      "backToChat": "Retour au chat",
+      "knowledge": "Base de connaissances",
+      "managedUnavailable": "L'assistant n'est pas disponible pour le moment. Réessayez dans un instant.",
+      "notAvailable": "Ce n'est pas disponible ici.",
+      "toolLimit": "L'assistant s'est arrêté après trop d'étapes. Essayez de demander en plus petites parties."
     },
     "form": {
       "createTitle": "Nouvel agent",
@@ -4403,6 +4424,51 @@
     },
     "unreadPages": "Pages non lues (numérisées, et le modèle ne lit pas les images) : {{pages}}. Leurs lignes manquent dans cette vérification."
   },
+  "reimbursements": {
+    "title": "Remboursements et retours",
+    "manage": "Gérer",
+    "addReimbursements": "Ajouter des remboursements…",
+    "linkAsReimbursement": "Lier comme remboursement de…",
+    "linkAsTitle": "Lier comme remboursement",
+    "counterpartsDescription": "Liez les paiements qui ont remboursé cette transaction, ou un retour. Seul le montant net compte dans les rapports et les budgets.",
+    "anchorsDescription": "Choisissez ce que cette transaction rembourse. Seul le montant net compte dans les rapports et les budgets.",
+    "linked": "Liés",
+    "paysBack": "Rembourse",
+    "noLinks": "Rien de lié pour l'instant",
+    "available": "{{amount}} disponible",
+    "amountFor": "Montant pour {{description}}",
+    "remove": "Retirer {{description}}",
+    "netPreview": "Net comptabilisé : {{amount}}",
+    "link": "Lier",
+    "searchPlaceholder": "Rechercher dans toutes les transactions…",
+    "results": "Résultats",
+    "suggestions": "Suggestions",
+    "noCandidates": "Aucune transaction correspondante",
+    "overAllocated": "La banque a réduit ce montant après la liaison ; les rapports réduisent ses liens en proportion.",
+    "saved": "Remboursements enregistrés",
+    "badge": "Remboursement",
+    "badgeTooltip": "Entièrement lié à ce qu'il rembourse",
+    "rowNet": "Net {{amount}}",
+    "rowLeft": "{{amount}} non lié",
+    "sectionEmpty": "Liez les paiements qui ont remboursé cette transaction, ou un retour, pour ne compter que le net.",
+    "sectionLinked": "Lié à des remboursements",
+    "sectionNet": "Compte pour {{amount}} dans les rapports",
+    "sectionLeft": "{{amount}} pas encore lié",
+    "errors": {
+      "transfer": "Un virement ne peut pas être lié comme remboursement.",
+      "excluded": "Une transaction exclue des rapports ne peut pas être liée comme remboursement.",
+      "notLinkable": "Cette transaction ne peut pas être liée comme remboursement.",
+      "noAmount": "Une transaction sans montant ne peut pas être liée comme remboursement.",
+      "category": "Une transaction dans une catégorie ignorée ou de virement ne peut pas être liée comme remboursement.",
+      "groupSplit": "Une transaction partagée entre personnes ne peut pas être liée comme remboursement.",
+      "chain": "Un remboursement ne peut pas avoir ses propres remboursements.",
+      "direction": "Un remboursement doit aller dans le sens opposé.",
+      "beyondAmount": "Un remboursement ne peut pas être lié pour plus que son montant.",
+      "shrink": "Le montant ne peut pas être inférieur à ce qui en est déjà lié.",
+      "unlinkFirstDirection": "Déliez les remboursements avant de changer le sens.",
+      "unlinkFirstGroupSplit": "Déliez les remboursements avant de partager entre personnes."
+    }
+  },
   "notifications": {
     "title": "Notifications",
     "unread": "Non lue",
@@ -4609,5 +4675,21 @@
     "range": "{{from}}–{{to}} sur {{total}}",
     "updated": "Espace de travail mis à jour",
     "managedBy": "géré par {{email}}"
+  },
+  "invitation": {
+    "title": "Invitation à un espace de travail",
+    "summary": "{{inviter}} vous invite à rejoindre « {{workspace}} » en tant que {{role}}.",
+    "summaryNoInviter": "Vous êtes invité à rejoindre « {{workspace}} » en tant que {{role}}.",
+    "sentTo": "Envoyée à {{email}}. Valable jusqu'au {{date}}.",
+    "accept": "Accepter l'invitation",
+    "joined": "Vous avez rejoint {{workspace}}",
+    "signInToAccept": "Se connecter pour accepter",
+    "createAccountHint": "Pas encore de compte pour {{email}} ? Choisissez un mot de passe pour le créer et rejoindre l'espace.",
+    "createAccount": "Créer le compte et rejoindre",
+    "otherAccount": "Vous êtes connecté en tant que {{current}}, mais cette invitation a été envoyée à {{email}}. Connectez-vous avec cette adresse pour l'accepter.",
+    "switchAccount": "Se connecter avec un autre compte",
+    "gone": "Cette invitation n'est plus valable. Demandez-en une nouvelle à la personne qui l'a envoyée.",
+    "missing": "Ce lien est incomplet. Rouvrez le lien de l'invitation.",
+    "accountExists": "Un compte utilise déjà cette adresse. Connectez-vous pour accepter l'invitation."
   }
 }

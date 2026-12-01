@@ -19,8 +19,7 @@
     "members": "Membros",
     "addMember": "Adicionar membro",
     "addMemberTitle": "Adicionar membro",
-    "addMemberDescription": "Convide um usuário existente por email, ou crie uma nova conta fornecendo uma senha.",
-    "addMemberDescriptionExistingOnly": "Convide um usuário existente pelo e-mail.",
+    "addMemberDescription": "O convite vale só para este endereço. A pessoa entra depois de aceitar.",
     "role": "Papel",
     "roleOwner": "Dono",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Pode ler e escrever todos os dados financeiros",
     "roleViewerHint": "Acesso somente leitura",
     "roleManagerHint": "Administrador externo com direitos efetivos de dono",
-    "passwordForNewUsers": "Senha (apenas para novos usuários)",
-    "passwordHint": "Se o email ainda não estiver registrado, essa senha cria a conta. O usuário pode alterá-la após o primeiro login.",
     "you": "você",
     "remove": "Remover membro",
     "removeConfirmTitle": "Remover membro",
@@ -42,7 +39,6 @@
     "youManageThis": "Você gerencia este workspace",
     "saveSuccess": "Workspace atualizado",
     "saveError": "Não foi possível atualizar o workspace",
-    "addSuccess": "Membro adicionado",
     "removeSuccess": "Membro removido",
     "roleUpdated": "Papel atualizado",
     "switcherTitle": "Trocar de workspace",
@@ -61,7 +57,17 @@
     "archiveHint": "O workspace fica oculto da lista e do switcher. Os dados continuam preservados.",
     "archiveSuccess": "Workspace arquivado",
     "archiveConfirmTitle": "Arquivar workspace?",
-    "archiveConfirmDescription": "O workspace \"{{name}}\" será removido da sua lista. Os dados ficam preservados e um admin pode restaurar mais tarde."
+    "archiveConfirmDescription": "O workspace \"{{name}}\" será removido da sua lista. Os dados ficam preservados e um admin pode restaurar mais tarde.",
+    "sendInvitation": "Enviar convite",
+    "invitationSent": "Convite enviado para {{email}}",
+    "invitationLinkHint": "Este servidor não envia e-mail. Mande este link para {{email}}: ele vale uma vez e expira em 7 dias.",
+    "invitationLink": "Link do convite",
+    "copyInvitationLink": "Copiar link",
+    "invitationLinkCopied": "Link copiado",
+    "pendingInvitations": "Convites pendentes",
+    "invitationExpires": "Expira em {{date}}",
+    "revokeInvitation": "Cancelar convite",
+    "invitationRevoked": "Convite cancelado"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "IA",
     "agents": "Agentes",
     "aiAgents": "Agentes IA",
+    "assistant": "Assistente",
     "documentation": "Documentação",
+    "mySubscription": "Minha assinatura",
     "collapseSidebar": "Recolher barra lateral",
     "expandSidebar": "Expandir barra lateral"
   },
@@ -802,6 +810,7 @@
     "passkeySecondFactorDescription": "Use sua chave de segurança ou chave de acesso do dispositivo para aprovar este login.",
     "passkeySecondFactorPrompt": "Clique no botão abaixo e siga a solicitação de chave de segurança do navegador.",
     "passkeysTitle": "Chaves de acesso",
+    "securityAndPrivacy": "Segurança e privacidade",
     "passkeysDescription": "Use chaves de segurança ou chaves de acesso do dispositivo para entrar sem digitar sua senha. Chaves de acesso cadastradas também protegem o login por senha como segundo fator; o login somente por chave pula o código autenticador porque a chave já comprova a posse.",
     "passkeysCleanupDescription": "O acesso local está desativado. Você pode remover chaves de acesso salvas, mas não adicionar novas.",
     "passkeyLoadError": "Não foi possível carregar as chaves de acesso",
@@ -909,7 +918,9 @@
     "fxRateUsed": "Taxa de câmbio: {{rate}}",
     "refreshRates": "Atualizar taxas de câmbio",
     "ratesRefreshed": "Taxas de câmbio atualizadas",
-    "ratesError": "Erro ao atualizar taxas de câmbio"
+    "ratesError": "Erro ao atualizar taxas de câmbio",
+    "balanceReimbursements": "Líquido de reembolsos",
+    "balanceReimbursementsHint": "Ligado: reembolsos e estornos contam só a sua parte. Desligado: o saldo real das suas contas."
   },
   "transactions": {
     "title": "Transações",
@@ -1265,7 +1276,12 @@
     "suggestionBadge": "Pergunta",
     "suggestionBadgeTooltip": "Um pagamento pode quitar esta cobrança. Abra a fila para responder.",
     "clearGroupFilter": "Limpar filtro de grupo",
-    "attachmentNoPreview": "Não há prévia para este arquivo. Baixe-o para abrir."
+    "attachmentNoPreview": "Não há prévia para este arquivo. Baixe-o para abrir.",
+    "reimbursementFilter": "Reembolsos",
+    "reimbursementLinked": "Vinculadas a reembolsos",
+    "reimbursementAnchor": "Tem reembolsos",
+    "reimbursementCounterpart": "É um reembolso",
+    "reimbursementUnlinked": "Sem vínculo"
   },
   "accounts": {
     "title": "Contas",
@@ -2958,6 +2974,7 @@
   },
   "backup": {
     "button": "Baixar backup",
+    "exportMyData": "Exportar meus dados",
     "downloading": "Baixando…",
     "success": "Backup baixado",
     "error": "Não foi possível baixar o backup",
@@ -3453,7 +3470,11 @@
       "empty": "Escolha um agente e comece uma conversa com seus dados financeiros.",
       "openAgents": "Ir para Agentes",
       "noConversations": "Nenhuma conversa ainda.",
-      "backToChat": "Voltar ao chat"
+      "backToChat": "Voltar ao chat",
+      "knowledge": "Base de conhecimento",
+      "managedUnavailable": "O assistente não está disponível agora. Tente de novo em instantes.",
+      "notAvailable": "Isso não está disponível aqui.",
+      "toolLimit": "O assistente parou depois de passos demais. Tente pedir em partes menores."
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",
@@ -4403,6 +4424,51 @@
     },
     "unreadPages": "Páginas não lidas (escaneadas, e o modelo não lê imagens): {{pages}}. As linhas delas não estão nesta revisão."
   },
+  "reimbursements": {
+    "title": "Reembolsos e estornos",
+    "manage": "Gerenciar",
+    "addReimbursements": "Adicionar reembolsos…",
+    "linkAsReimbursement": "Vincular como reembolso de…",
+    "linkAsTitle": "Vincular como reembolso",
+    "counterpartsDescription": "Vincule os pagamentos que reembolsaram esta transação, ou um estorno. Só o valor líquido conta nos relatórios e orçamentos.",
+    "anchorsDescription": "Escolha o que esta transação reembolsa. Só o valor líquido conta nos relatórios e orçamentos.",
+    "linked": "Vinculados",
+    "paysBack": "Reembolsa",
+    "noLinks": "Nada vinculado ainda",
+    "available": "{{amount}} disponível",
+    "amountFor": "Valor de {{description}}",
+    "remove": "Remover {{description}}",
+    "netPreview": "Líquido considerado: {{amount}}",
+    "link": "Vincular",
+    "searchPlaceholder": "Buscar em todas as transações…",
+    "results": "Resultados",
+    "suggestions": "Sugestões",
+    "noCandidates": "Nenhuma transação encontrada",
+    "overAllocated": "O banco reduziu este valor depois do vínculo; os relatórios ajustam os vínculos proporcionalmente.",
+    "saved": "Reembolsos salvos",
+    "badge": "Reembolso",
+    "badgeTooltip": "Totalmente vinculado ao que reembolsa",
+    "rowNet": "Líquido {{amount}}",
+    "rowLeft": "{{amount}} sem vínculo",
+    "sectionEmpty": "Vincule pagamentos que reembolsaram esta transação, ou um estorno, para que só o líquido conte.",
+    "sectionLinked": "Vinculado a reembolsos",
+    "sectionNet": "Conta como {{amount}} nos relatórios",
+    "sectionLeft": "{{amount}} ainda sem vínculo",
+    "errors": {
+      "transfer": "Uma transferência não pode ser vinculada como reembolso.",
+      "excluded": "Uma transação fora dos relatórios não pode ser vinculada como reembolso.",
+      "notLinkable": "Esta transação não pode ser vinculada como reembolso.",
+      "noAmount": "Uma transação sem valor não pode ser vinculada como reembolso.",
+      "category": "Uma transação em categoria ignorada ou de transferência não pode ser vinculada como reembolso.",
+      "groupSplit": "Uma transação dividida entre pessoas não pode ser vinculada como reembolso.",
+      "chain": "Um reembolso não pode ter reembolsos próprios.",
+      "direction": "Um reembolso precisa ir na direção oposta.",
+      "beyondAmount": "Um reembolso não pode ser vinculado por mais do que o seu valor.",
+      "shrink": "O valor não pode ser menor do que o já vinculado a partir dele.",
+      "unlinkFirstDirection": "Desvincule os reembolsos antes de mudar a direção.",
+      "unlinkFirstGroupSplit": "Desvincule os reembolsos antes de dividir entre pessoas."
+    }
+  },
   "notifications": {
     "title": "Notificações",
     "unread": "Não lida",
@@ -4609,5 +4675,21 @@
     "range": "{{from}}–{{to}} de {{total}}",
     "updated": "Espaço de trabalho atualizado",
     "managedBy": "gerido por {{email}}"
+  },
+  "invitation": {
+    "title": "Convite para workspace",
+    "summary": "{{inviter}} convidou você para entrar em \"{{workspace}}\" como {{role}}.",
+    "summaryNoInviter": "Você foi convidado para entrar em \"{{workspace}}\" como {{role}}.",
+    "sentTo": "Enviado para {{email}}. Vale até {{date}}.",
+    "accept": "Aceitar convite",
+    "joined": "Você entrou em {{workspace}}",
+    "signInToAccept": "Entrar para aceitar",
+    "createAccountHint": "Ainda não tem conta com {{email}}? Escolha uma senha para criar a conta e entrar.",
+    "createAccount": "Criar conta e entrar",
+    "otherAccount": "Você está conectado como {{current}}, mas este convite foi enviado para {{email}}. Entre com esse endereço para aceitar.",
+    "switchAccount": "Entrar com outra conta",
+    "gone": "Este convite não é mais válido. Peça um novo a quem enviou.",
+    "missing": "Este link está incompleto. Abra de novo o link do convite.",
+    "accountExists": "Já existe uma conta com este endereço. Entre para aceitar o convite."
   }
 }

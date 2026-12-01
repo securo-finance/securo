@@ -19,8 +19,7 @@
     "members": "成员",
     "addMember": "添加成员",
     "addMemberTitle": "添加成员",
-    "addMemberDescription": "通过邮箱邀请现有用户，或设置密码直接创建新账号。",
-    "addMemberDescriptionExistingOnly": "通过邮箱邀请现有用户。",
+    "addMemberDescription": "此邀请仅限该地址使用。对方接受后即可加入。",
     "role": "角色",
     "roleOwner": "所有者",
     "roleEditor": "编辑者",
@@ -30,8 +29,6 @@
     "roleEditorHint": "可查看并编辑所有财务数据",
     "roleViewerHint": "仅限只读访问",
     "roleManagerHint": "拥有等效所有者权限的外部管理员",
-    "passwordForNewUsers": "密码（仅限新用户）",
-    "passwordHint": "若该邮箱尚未注册，将使用此密码创建账号。对方登录后可自行修改密码。",
     "you": "你",
     "remove": "移除成员",
     "removeConfirmTitle": "移除成员",
@@ -42,7 +39,6 @@
     "youManageThis": "你管理此工作区",
     "saveSuccess": "工作区已更新",
     "saveError": "无法更新工作区",
-    "addSuccess": "已添加成员",
     "removeSuccess": "已移除成员",
     "roleUpdated": "角色已更新",
     "switcherTitle": "切换工作区",
@@ -61,7 +57,17 @@
     "archiveHint": "该工作区将从列表和切换器中隐藏，但数据会被保留。",
     "archiveSuccess": "工作区已归档",
     "archiveConfirmTitle": "归档工作区？",
-    "archiveConfirmDescription": "工作区“{{name}}”将从你的列表中移除。数据会完整保留，管理员之后可以恢复。"
+    "archiveConfirmDescription": "工作区“{{name}}”将从你的列表中移除。数据会完整保留，管理员之后可以恢复。",
+    "sendInvitation": "发送邀请",
+    "invitationSent": "已向 {{email}} 发送邀请",
+    "invitationLinkHint": "此服务器无法发送邮件。请自行将此链接发给 {{email}}：链接只能使用一次，7 天后过期。",
+    "invitationLink": "邀请链接",
+    "copyInvitationLink": "复制链接",
+    "invitationLinkCopied": "链接已复制",
+    "pendingInvitations": "待处理的邀请",
+    "invitationExpires": "{{date}} 过期",
+    "revokeInvitation": "撤销邀请",
+    "invitationRevoked": "邀请已撤销"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "智能体",
     "aiAgents": "AI 智能体",
+    "assistant": "助手",
     "documentation": "文档",
+    "mySubscription": "我的订阅",
     "collapseSidebar": "收起侧边栏",
     "expandSidebar": "展开侧边栏"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "使用你的安全密钥或设备通行密钥确认此次登录。",
     "passkeySecondFactorPrompt": "点击下方按钮，并按浏览器的安全密钥提示完成操作。",
     "passkeysTitle": "通行密钥",
+    "securityAndPrivacy": "安全与隐私",
     "passkeysDescription": "使用安全密钥或设备通行密钥无需密码即可登录。已注册的通行密钥也可在密码登录时作为第二重验证；仅使用通行密钥登录时会自动跳过验证器验证码步骤，因为密钥本身已验证你的设备持有权。",
     "passkeysCleanupDescription": "本地登录已禁用。你可以移除已保存的通行密钥，但无法添加新的密钥。",
     "passkeyLoadError": "无法加载通行密钥",
@@ -907,7 +916,9 @@
     "fxRateUsed": "使用汇率：{{rate}}",
     "refreshRates": "刷新汇率",
     "ratesRefreshed": "汇率已更新",
-    "ratesError": "汇率更新失败"
+    "ratesError": "汇率更新失败",
+    "balanceReimbursements": "净额计算报销",
+    "balanceReimbursementsHint": "开启：报销和退款只计入你的份额。关闭：显示账户的实际余额。"
   },
   "transactions": {
     "title": "交易记录",
@@ -1261,7 +1272,12 @@
     "suggestionBadge": "待确认",
     "suggestionBadgeTooltip": "可能有一笔付款用于结算此项，打开待处理队列进行确认。",
     "clearGroupFilter": "清除群组筛选",
-    "attachmentNoPreview": "此文件不支持预览，请下载后打开。"
+    "attachmentNoPreview": "此文件不支持预览，请下载后打开。",
+    "reimbursementFilter": "报销",
+    "reimbursementLinked": "已关联报销",
+    "reimbursementAnchor": "有报销",
+    "reimbursementCounterpart": "是报销",
+    "reimbursementUnlinked": "未关联"
   },
   "accounts": {
     "title": "账户",
@@ -2949,6 +2965,7 @@
   },
   "backup": {
     "button": "下载备份",
+    "exportMyData": "导出我的数据",
     "downloading": "正在下载…",
     "success": "备份已下载",
     "error": "无法下载备份",
@@ -3251,7 +3268,11 @@
       "empty": "选择一个智能体，开始围绕你的财务数据进行对话。",
       "openAgents": "前往智能体",
       "noConversations": "暂无对话记录。",
-      "backToChat": "返回对话"
+      "backToChat": "返回对话",
+      "knowledge": "知识库",
+      "managedUnavailable": "助手暂时不可用，请稍后再试。",
+      "notAvailable": "此处不可用。",
+      "toolLimit": "助手在执行过多步骤后停止了。请尝试分成更小的部分提问。"
     },
     "form": {
       "createTitle": "新建智能体",
@@ -4388,6 +4409,51 @@
     },
     "unreadPages": "未识别页面（扫描件，且当前模型不支持图像识别）：{{pages}}。这些页面的交易记录未包含在本次核对中。"
   },
+  "reimbursements": {
+    "title": "报销与退款",
+    "manage": "管理",
+    "addReimbursements": "添加报销…",
+    "linkAsReimbursement": "关联为以下交易的报销…",
+    "linkAsTitle": "关联为报销",
+    "counterpartsDescription": "关联偿还此笔交易的付款或退款。报表和预算只计入净额。",
+    "anchorsDescription": "选择此笔交易偿还的内容。报表和预算只计入净额。",
+    "linked": "已关联",
+    "paysBack": "偿还",
+    "noLinks": "尚未关联任何交易",
+    "available": "可用 {{amount}}",
+    "amountFor": "{{description}} 的金额",
+    "remove": "移除 {{description}}",
+    "netPreview": "计入净额：{{amount}}",
+    "link": "关联",
+    "searchPlaceholder": "搜索所有交易…",
+    "results": "结果",
+    "suggestions": "建议",
+    "noCandidates": "没有匹配的交易",
+    "overAllocated": "银行在关联后调低了此金额；报表会按比例缩减其关联金额以使其相符。",
+    "saved": "报销已保存",
+    "badge": "报销",
+    "badgeTooltip": "已全额关联到其偿还的交易",
+    "rowNet": "净额 {{amount}}",
+    "rowLeft": "{{amount}} 未关联",
+    "sectionEmpty": "关联偿还此笔交易的付款或退款，使其只计入净额。",
+    "sectionLinked": "已关联报销",
+    "sectionNet": "在报表中计为 {{amount}}",
+    "sectionLeft": "{{amount}} 尚未关联",
+    "errors": {
+      "transfer": "转账不能关联为报销。",
+      "excluded": "不计入报表的交易不能关联为报销。",
+      "notLinkable": "此交易不能关联为报销。",
+      "noAmount": "没有金额的交易不能关联为报销。",
+      "category": "属于忽略或转账分类的交易不能关联为报销。",
+      "groupSplit": "已在多人之间分摊的交易不能关联为报销。",
+      "chain": "报销本身不能再有报销。",
+      "direction": "报销的方向必须与原交易相反。",
+      "beyondAmount": "报销的关联金额不能超过其自身金额。",
+      "shrink": "金额不能小于已从中关联出去的金额。",
+      "unlinkFirstDirection": "请先取消关联报销，再更改方向。",
+      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。"
+    }
+  },
   "notifications": {
     "title": "通知",
     "unread": "未读",
@@ -4594,5 +4660,21 @@
     "range": "第 {{from}}–{{to}} 条，共 {{total}} 条",
     "updated": "工作区已更新",
     "managedBy": "由 {{email}} 管理"
+  },
+  "invitation": {
+    "title": "工作区邀请",
+    "summary": "{{inviter}} 邀请你以{{role}}身份加入“{{workspace}}”。",
+    "summaryNoInviter": "你被邀请以{{role}}身份加入“{{workspace}}”。",
+    "sentTo": "发送至 {{email}}。有效期至 {{date}}。",
+    "accept": "接受邀请",
+    "joined": "你已加入 {{workspace}}",
+    "signInToAccept": "登录以接受",
+    "createAccountHint": "还没有 {{email}} 的账户？设置密码即可创建账户并加入。",
+    "createAccount": "创建账户并加入",
+    "otherAccount": "你当前以 {{current}} 登录，但此邀请发送给了 {{email}}。请用该地址登录后接受。",
+    "switchAccount": "使用其他账户登录",
+    "gone": "此邀请已失效。请向发送者索取新的邀请。",
+    "missing": "此链接不完整。请重新打开邀请中的链接。",
+    "accountExists": "该地址已有账户。请登录后接受邀请。"
   }
 }

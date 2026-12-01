@@ -7,21 +7,21 @@ it.
 """
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi_users import schemas as fu_schemas
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import is_valid_timezone
-from app.core.auth import current_active_user, get_user_manager, UserManager
-from app.core.auth_policy import local_auth_enabled, require_local_auth_enabled
+from app.core.auth import current_active_user
+from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.row_security import bind_workspace
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.models.user import User
 from app.models.workspace import MANAGER_VIRTUAL_ROLE, Workspace, WorkspaceMember
 from app.schemas.workspace import (
-    MemberInvite,
+    InvitationCreate,
+    InvitationRead,
     MemberRead,
     MemberRoleUpdate,
     WorkspaceCreate,
@@ -29,7 +29,8 @@ from app.schemas.workspace import (
     WorkspaceUpdate,
 )
 from app.services import (
-    account_lookup_service,
+    email_service,
+    invitation_service,
     module_service,
     quota_service,
     workspace_service,
@@ -213,118 +214,93 @@ async def list_workspace_members(
     ]
 
 
-@router.post(
-    "/{workspace_id}/members",
-    response_model=MemberRead,
-    status_code=status.HTTP_201_CREATED,
-)
-async def invite_member(
-    workspace_id: uuid.UUID,
-    body: MemberInvite,
-    session: AsyncSession = Depends(get_async_session),
-    user: User = Depends(current_active_user),
-    user_manager: UserManager = Depends(get_user_manager),
-):
+async def _require_owner_who_can_write(
+    session: AsyncSession, workspace_id: uuid.UUID, user: User
+) -> None:
     await workspace_service.require_membership(
         session, workspace_id, user.id, min_role="owner"
     )
-    await workspace_status_service.require_not_suspended(session, workspace_id)
     workspace_status_service.require_account_writable(user)
 
-    # Find the account without regard to case, the way sign-in resolves the
-    # address: an account stored as `Ana@example.com` must be found when the
-    # owner invites `ana@example.com`, or the invite would try to create a
-    # second account for the same mailbox (#556). One resolver for every
-    # address, so an instance that still holds two rows for it (#568) adds the
-    # person instead of answering 500.
-    target = await account_lookup_service.find_account_by_email(session, body.email)
 
-    if target is None:
-        # Brand-new user — creating the account here mints a local password,
-        # so it is only allowed while local credentials are accepted.
-        if body.password:
-            require_local_auth_enabled()
-        elif not local_auth_enabled():
-            # There is no password to ask for in OIDC-only mode, so point at
-            # what actually unblocks the invite.
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "User not found. They must sign in through the identity "
-                    "provider once before they can be added."
-                ),
-            )
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail="User not found. Provide a password to create them.",
-            )
-        # Creating the account commits on its own, so the member limit is
-        # checked first: a refusal after it would leave a user with no
-        # workspace who can sign in with the password typed here.
-        await quota_service.check_new_member(session, workspace_id, None)
-        try:
-            create_payload = fu_schemas.BaseUserCreate(
-                email=body.email,
-                password=body.password,
-            )
-            target = await user_manager.create(create_payload)
-            # A user created to join this workspace inherits its currency
-            # as their display currency, so the app comes up in the
-            # workspace's currency rather than the USD default. Set this
-            # before bootstrapping their Personal workspace below, which
-            # reads currency_display for its own default_currency.
-            ws = await session.get(Workspace, workspace_id)
-            if ws is not None:
-                target.preferences = {
-                    **(target.preferences or {}),
-                    "currency_display": ws.default_currency,
-                }
-                session.add(target)
-                await session.flush()
-            # The fresh user gets their own Personal workspace by virtue
-            # of the registration hook (called below via on_after_register
-            # when request is non-None; programmatic call leaves it empty,
-            # so we bootstrap explicitly).
-            await workspace_service.create_personal_workspace_for_user(session, target)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Could not create user: {e}")
-        created_user_id = target.id
-    else:
-        created_user_id = None
+@router.post(
+    "/{workspace_id}/invitations",
+    response_model=InvitationRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_invitation(
+    workspace_id: uuid.UUID,
+    body: InvitationCreate,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user),
+):
+    """Invite an address to the workspace (ADR 0062).
 
-    try:
-        # Lock the workspace row right before adding the member (after any
-        # `user_manager.create` commit) so a concurrent suspension waits for
-        # this commit or is read here and cleans up any created account (ADR 0052).
-        await workspace_status_service.require_not_suspended(
-            session, workspace_id, lock=True
-        )
-        member = await workspace_service.add_member(
-            session,
-            workspace_id=workspace_id,
-            user_id=target.id,
-            role=body.role,
-            invited_by_user_id=user.id,
-        )
-    except HTTPException:
-        # The seat can go to a parallel invite, or the workspace can be
-        # suspended, between the check above and this one; the account made
-        # for this invite goes with the refusal.
-        if created_user_id is not None:
-            await session.rollback()
-            await workspace_service.drop_unattached_account(session, created_user_id)
-            await session.commit()
-        raise
-    await session.commit()
-    return MemberRead(
-        id=member.id,
-        user_id=target.id,
-        email=target.email,
-        display_name=target.display_name,
-        role=member.role,
-        joined_at=member.joined_at,
+    The address is never looked up: the answer is the same whether it has
+    an account or not, and nobody joins until they accept the link.
+    """
+    await _require_owner_who_can_write(session, workspace_id, user)
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
+    # Told now rather than when the person accepts; acceptance checks again,
+    # since the seat can be taken meanwhile.
+    await quota_service.check_new_member(session, workspace_id, None)
+    invitation, token = await invitation_service.create_invitation(
+        session,
+        workspace_id=workspace_id,
+        email=body.email,
+        role=body.role,
+        invited_by=user,
     )
+    await session.commit()
+    settings = get_settings()
+    link = invitation_service.invitation_link(token, settings)
+    out = InvitationRead.model_validate(invitation)
+    if settings.email_enabled:
+        message = email_service.invitation_email(
+            invitation.email,
+            link,
+            (user.preferences or {}).get("language"),
+            invitation_service.INVITATION_DAYS,
+        )
+        background_tasks.add_task(
+            email_service.deliver, message, kind="workspace invitation"
+        )
+    else:
+        # No way to send it: the owner passes the link on themselves.
+        out.link = link
+    return out
+
+
+@router.get("/{workspace_id}/invitations", response_model=list[InvitationRead])
+async def list_invitations(
+    workspace_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user),
+):
+    """The invitations still waiting for an answer."""
+    await workspace_service.require_membership(
+        session, workspace_id, user.id, min_role="owner"
+    )
+    rows = await invitation_service.list_open(session, workspace_id)
+    return [InvitationRead.model_validate(row) for row in rows]
+
+
+@router.delete(
+    "/{workspace_id}/invitations/{invitation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def revoke_invitation(
+    workspace_id: uuid.UUID,
+    invitation_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user),
+):
+    """Withdraw an invitation that was not accepted yet; its link stops working."""
+    await _require_owner_who_can_write(session, workspace_id, user)
+    await workspace_status_service.require_not_suspended(session, workspace_id, lock=True)
+    await invitation_service.revoke(session, workspace_id, invitation_id)
+    await session.commit()
 
 
 @router.patch(

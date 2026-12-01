@@ -19,7 +19,7 @@
     "members": "Leden",
     "addMember": "Lid toevoegen",
     "addMemberTitle": "Lid toevoegen",
-    "addMemberDescription": "Nodig een bestaande gebruiker uit via e-mail of maak een nieuw account aan door een wachtwoord op te geven.",
+    "addMemberDescription": "De uitnodiging geldt alleen voor dit adres. De persoon doet mee zodra die de uitnodiging accepteert.",
     "role": "Rol",
     "roleOwner": "Eigenaar",
     "roleEditor": "Redacteur",
@@ -29,8 +29,6 @@
     "roleEditorHint": "Kan alle financiële gegevens lezen en schrijven",
     "roleViewerHint": "Alleen-lezen toegang",
     "roleManagerHint": "Externe beheerder met effectieve eigenaarsrechten",
-    "passwordForNewUsers": "Wachtwoord (alleen voor nieuwe gebruikers)",
-    "passwordHint": "Als de e-mail nog niet is geregistreerd, wordt met dit wachtwoord het account aangemaakt. Ze kunnen dit wijzigen nadat ze zijn ingelogd.",
     "you": "uzelf",
     "remove": "Lid verwijderen",
     "removeConfirmTitle": "Lid verwijderen",
@@ -41,7 +39,6 @@
     "youManageThis": "U beheert deze workspace",
     "saveSuccess": "Workspace bijgewerkt",
     "saveError": "Kan de workspace niet updaten",
-    "addSuccess": "Lid toegevoegd",
     "removeSuccess": "Lid verwijderd",
     "roleUpdated": "Rol bijgewerkt",
     "switcherTitle": "Wissel van workspace",
@@ -61,7 +58,16 @@
     "archiveSuccess": "Workspace gearchiveerd",
     "archiveConfirmTitle": "Workspace archiveren?",
     "archiveConfirmDescription": "De workspace \"{{name}}\" wordt uit uw lijst verwijderd. Gegevens blijven behouden en een beheerder kan deze later herstellen.",
-    "addMemberDescriptionExistingOnly": "Nodig een bestaande gebruiker uit via e-mail."
+    "sendInvitation": "Uitnodiging versturen",
+    "invitationSent": "Uitnodiging verstuurd naar {{email}}",
+    "invitationLinkHint": "Deze server kan geen e-mail versturen. Stuur deze link zelf naar {{email}}: hij werkt één keer en verloopt over 7 dagen.",
+    "invitationLink": "Uitnodigingslink",
+    "copyInvitationLink": "Link kopiëren",
+    "invitationLinkCopied": "Link gekopieerd",
+    "pendingInvitations": "Openstaande uitnodigingen",
+    "invitationExpires": "Verloopt op {{date}}",
+    "revokeInvitation": "Uitnodiging intrekken",
+    "invitationRevoked": "Uitnodiging ingetrokken"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Agents",
     "aiAgents": "AI-agents",
+    "assistant": "Assistent",
     "documentation": "Documentatie",
+    "mySubscription": "Mijn abonnement",
     "collapseSidebar": "Zijbalk inklappen",
     "expandSidebar": "Zijbalk uitklappen"
   },
@@ -798,6 +806,7 @@
     "passkeySecondFactorDescription": "Gebruik uw beveiligingssleutel of de passkey van uw apparaat om deze aanmelding goed te keuren.",
     "passkeySecondFactorPrompt": "Klik op de onderstaande knop en volg de prompt van de beveiligingssleutel van uw browser.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Beveiliging en privacy",
     "passkeysDescription": "Gebruik beveiligingssleutels of passkeys van uw apparaat om in te loggen zonder uw wachtwoord in te voeren. Geregistreerde passkeys beschermen ook het inloggen met een wachtwoord als tweede factor; bij inloggen met alleen een passkey wordt de stap met de authenticatiecode overgeslagen, omdat de sleutel het bezit al verifieert.",
     "passkeysCleanupDescription": "Lokaal aanmelden is uitgeschakeld. U kunt opgeslagen passkeys verwijderen, maar geen nieuwe toevoegen.",
     "passkeyLoadError": "Kan de passkeys niet laden",
@@ -907,7 +916,9 @@
     "ratesRefreshed": "FX-tarieven bijgewerkt",
     "ratesError": "Kan de valutakoersen niet updaten",
     "cashBalance": "Contant",
-    "investmentAccounts": "Beleggingsrekeningen"
+    "investmentAccounts": "Beleggingsrekeningen",
+    "balanceReimbursements": "Terugbetalingen verrekenen",
+    "balanceReimbursementsHint": "Aan: terugbetalingen en retouren tellen alleen voor jouw deel. Uit: het werkelijke saldo van je rekeningen."
   },
   "transactions": {
     "title": "Transacties",
@@ -1261,7 +1272,12 @@
     "suggestionBadge": "Vraag",
     "suggestionBadgeTooltip": "Een betaling kan deze factuur voldoen. Open de wachtrij om te antwoorden.",
     "clearGroupFilter": "Groepsfilter wissen",
-    "attachmentNoPreview": "Er is geen voorbeeld van dit bestand. Download het om het te openen."
+    "attachmentNoPreview": "Er is geen voorbeeld van dit bestand. Download het om het te openen.",
+    "reimbursementFilter": "Terugbetalingen",
+    "reimbursementLinked": "Gekoppeld aan terugbetalingen",
+    "reimbursementAnchor": "Heeft terugbetalingen",
+    "reimbursementCounterpart": "Is een terugbetaling",
+    "reimbursementUnlinked": "Niet gekoppeld"
   },
   "accounts": {
     "title": "Rekeningen",
@@ -2951,6 +2967,7 @@
   },
   "backup": {
     "button": "Back-up",
+    "exportMyData": "Mijn gegevens exporteren",
     "downloading": "Downloaden...",
     "success": "Back-up succesvol gedownload",
     "error": "Kan back-up niet downloaden",
@@ -3253,7 +3270,11 @@
       "empty": "Kies een makelaar en ga een gesprek aan met uw financiële gegevens.",
       "openAgents": "Ga naar Agents",
       "noConversations": "Nog geen gesprekken.",
-      "backToChat": "Terug naar chat"
+      "backToChat": "Terug naar chat",
+      "knowledge": "Kennisbank",
+      "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw.",
+      "notAvailable": "Dit is hier niet beschikbaar.",
+      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen."
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -4390,6 +4411,51 @@
     },
     "unreadPages": "Niet gelezen pagina's (scans, en het model leest geen afbeeldingen): {{pages}}. Hun regels ontbreken in deze controle."
   },
+  "reimbursements": {
+    "title": "Terugbetalingen & retouren",
+    "manage": "Beheren",
+    "addReimbursements": "Terugbetalingen toevoegen…",
+    "linkAsReimbursement": "Koppelen als terugbetaling van…",
+    "linkAsTitle": "Koppelen als terugbetaling",
+    "counterpartsDescription": "Koppel de betalingen waarmee dit is terugbetaald, of een retour. Alleen het nettobedrag telt in rapporten en budgetten.",
+    "anchorsDescription": "Kies wat deze transactie terugbetaalt. Alleen het nettobedrag telt in rapporten en budgetten.",
+    "linked": "Gekoppeld",
+    "paysBack": "Betaalt terug",
+    "noLinks": "Nog niets gekoppeld",
+    "available": "{{amount}} beschikbaar",
+    "amountFor": "Bedrag voor {{description}}",
+    "remove": "{{description}} verwijderen",
+    "netPreview": "Meegeteld netto: {{amount}}",
+    "link": "Koppelen",
+    "searchPlaceholder": "Zoeken in alle transacties…",
+    "results": "Resultaten",
+    "suggestions": "Suggesties",
+    "noCandidates": "Geen overeenkomende transacties",
+    "overAllocated": "De bank heeft dit bedrag na het koppelen verlaagd; rapporten verkleinen de koppelingen naar verhouding.",
+    "saved": "Terugbetalingen opgeslagen",
+    "badge": "Terugbetaling",
+    "badgeTooltip": "Volledig gekoppeld aan wat het terugbetaalt",
+    "rowNet": "Netto {{amount}}",
+    "rowLeft": "{{amount}} niet gekoppeld",
+    "sectionEmpty": "Koppel betalingen waarmee dit is terugbetaald, of een retour, zodat alleen het netto telt.",
+    "sectionLinked": "Gekoppeld aan terugbetalingen",
+    "sectionNet": "Telt als {{amount}} in rapporten",
+    "sectionLeft": "{{amount}} nog niet gekoppeld",
+    "errors": {
+      "transfer": "Een overboeking kan niet als terugbetaling worden gekoppeld.",
+      "excluded": "Een transactie die buiten rapporten valt, kan niet als terugbetaling worden gekoppeld.",
+      "notLinkable": "Deze transactie kan niet als terugbetaling worden gekoppeld.",
+      "noAmount": "Een transactie zonder bedrag kan niet als terugbetaling worden gekoppeld.",
+      "category": "Een transactie in een genegeerde of overboekingscategorie kan niet als terugbetaling worden gekoppeld.",
+      "groupSplit": "Een transactie die over personen is verdeeld, kan niet als terugbetaling worden gekoppeld.",
+      "chain": "Een terugbetaling kan geen eigen terugbetalingen hebben.",
+      "direction": "Een terugbetaling moet de andere kant op gaan.",
+      "beyondAmount": "Een terugbetaling kan niet voor meer dan haar bedrag worden gekoppeld.",
+      "shrink": "Het bedrag kan niet lager zijn dan wat er al van is gekoppeld.",
+      "unlinkFirstDirection": "Ontkoppel de terugbetalingen voordat je de richting wijzigt.",
+      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt."
+    }
+  },
   "notifications": {
     "title": "Meldingen",
     "unread": "Ongelezen",
@@ -4596,5 +4662,21 @@
     "range": "{{from}}–{{to}} van {{total}}",
     "updated": "Werkruimte bijgewerkt",
     "managedBy": "beheerd door {{email}}"
+  },
+  "invitation": {
+    "title": "Uitnodiging voor een workspace",
+    "summary": "{{inviter}} heeft je uitgenodigd om lid te worden van \"{{workspace}}\" als {{role}}.",
+    "summaryNoInviter": "Je bent uitgenodigd om lid te worden van \"{{workspace}}\" als {{role}}.",
+    "sentTo": "Verstuurd naar {{email}}. Geldig tot {{date}}.",
+    "accept": "Uitnodiging accepteren",
+    "joined": "Je bent lid geworden van {{workspace}}",
+    "signInToAccept": "Inloggen om te accepteren",
+    "createAccountHint": "Nog geen account voor {{email}}? Kies een wachtwoord om het aan te maken en mee te doen.",
+    "createAccount": "Account aanmaken en meedoen",
+    "otherAccount": "Je bent ingelogd als {{current}}, maar deze uitnodiging is verstuurd naar {{email}}. Log in met dat adres om haar te accepteren.",
+    "switchAccount": "Inloggen met een ander account",
+    "gone": "Deze uitnodiging is niet meer geldig. Vraag de afzender om een nieuwe.",
+    "missing": "Deze link is onvolledig. Open de link uit de uitnodiging opnieuw.",
+    "accountExists": "Er bestaat al een account met dit adres. Log in om de uitnodiging te accepteren."
   }
 }

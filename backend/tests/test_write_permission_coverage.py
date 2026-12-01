@@ -75,7 +75,12 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/workspaces"): "creates the workspace there is no membership in yet",
     ("PATCH", "/api/workspaces/{workspace_id}"): "owner floor inside the handler",
     ("POST", "/api/workspaces/{workspace_id}/archive"): "owner floor inside the handler",
-    ("POST", "/api/workspaces/{workspace_id}/members"): "owner floor inside the handler",
+    ("POST", "/api/workspaces/{workspace_id}/invitations"): "owner floor inside the handler",
+    ("DELETE", "/api/workspaces/{workspace_id}/invitations/{invitation_id}"): "owner floor inside the handler",
+    # The invited person is not a member yet: the token names the workspace,
+    # and acceptance checks the address, the suspension and the member limit.
+    ("POST", "/api/invitations/accept"): "joins the workspace the token names; no membership yet",
+    ("POST", "/api/invitations/accept-new"): "creates the account the token was sent to; no session yet",
     ("PATCH", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     ("DELETE", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     # Deliberate: a POST that persists nothing. See the comment on the route.
@@ -159,6 +164,7 @@ PUBLIC_ROUTES = {
         "/login", "/logout", "/register", "/forgot-password", "/reset-password",
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
+        "/api/invitations/accept-new",
     )
 }
 WORKSPACE_READ_ROUTES = {

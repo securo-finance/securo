@@ -19,8 +19,7 @@
     "members": "Členovia",
     "addMember": "Pridať člena",
     "addMemberTitle": "Pridať člena",
-    "addMemberDescription": "Pozvi existujúceho používateľa e-mailom alebo vytvor nový účet zadaním hesla.",
-    "addMemberDescriptionExistingOnly": "Pozvi existujúceho používateľa e-mailom.",
+    "addMemberDescription": "Pozvánka platí len pre túto adresu. Osoba sa pripojí, keď ju prijme.",
     "role": "Rola",
     "roleOwner": "Vlastník",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Môže čítať a upravovať všetky finančné údaje",
     "roleViewerHint": "Prístup len na čítanie",
     "roleManagerHint": "Externý správca s právami na úrovni vlastníka",
-    "passwordForNewUsers": "Heslo (len pre nových používateľov)",
-    "passwordHint": "Ak e-mail ešte nie je zaregistrovaný, týmto heslom sa vytvorí účet. Po prihlásení si ho môže zmeniť.",
     "you": "ty",
     "remove": "Odstrániť člena",
     "removeConfirmTitle": "Odstrániť člena",
@@ -42,7 +39,6 @@
     "youManageThis": "Tento pracovný priestor spravuješ ty",
     "saveSuccess": "Pracovný priestor aktualizovaný",
     "saveError": "Pracovný priestor sa nepodarilo aktualizovať",
-    "addSuccess": "Člen pridaný",
     "removeSuccess": "Člen odstránený",
     "roleUpdated": "Rola aktualizovaná",
     "switcherTitle": "Prepnúť pracovný priestor",
@@ -61,7 +57,17 @@
     "archiveHint": "Pracovný priestor sa skryje zo zoznamu aj z prepínača. Údaje zostanú zachované.",
     "archiveSuccess": "Pracovný priestor archivovaný",
     "archiveConfirmTitle": "Archivovať pracovný priestor?",
-    "archiveConfirmDescription": "Pracovný priestor „{{name}}“ sa odstráni z tvojho zoznamu. Údaje zostanú zachované a správca ho môže neskôr obnoviť."
+    "archiveConfirmDescription": "Pracovný priestor „{{name}}“ sa odstráni z tvojho zoznamu. Údaje zostanú zachované a správca ho môže neskôr obnoviť.",
+    "sendInvitation": "Odoslať pozvánku",
+    "invitationSent": "Pozvánka odoslaná na {{email}}",
+    "invitationLinkHint": "Tento server nevie posielať e-maily. Pošlite tento odkaz na {{email}} sami: funguje raz a vyprší o 7 dní.",
+    "invitationLink": "Odkaz na pozvánku",
+    "copyInvitationLink": "Kopírovať odkaz",
+    "invitationLinkCopied": "Odkaz skopírovaný",
+    "pendingInvitations": "Čakajúce pozvánky",
+    "invitationExpires": "Vyprší {{date}}",
+    "revokeInvitation": "Zrušiť pozvánku",
+    "invitationRevoked": "Pozvánka zrušená"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Agenti",
     "aiAgents": "AI agenti",
+    "assistant": "Asistent",
     "documentation": "Dokumentácia",
+    "mySubscription": "Moje predplatné",
     "collapseSidebar": "Zbaliť bočný panel",
     "expandSidebar": "Rozbaliť bočný panel"
   },
@@ -808,6 +816,7 @@
     "passkeySecondFactorDescription": "Na schválenie tohto prihlásenia použi bezpečnostný kľúč alebo passkey zariadenia.",
     "passkeySecondFactorPrompt": "Klikni na tlačidlo nižšie a postupuj podľa výzvy prehliadača pre bezpečnostný kľúč.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Zabezpečenie a súkromie",
     "passkeysDescription": "Prihlasuj sa bezpečnostnými kľúčmi alebo passkey zariadenia bez zadávania hesla. Zaregistrované passkey chránia aj prihlásenie heslom ako druhý faktor; prihlásenie len cez passkey preskočí krok s kódom z overovacej aplikácie, pretože kľúč už overuje vlastníctvo.",
     "passkeysCleanupDescription": "Lokálne prihlásenie je vypnuté. Uložené prístupové kľúče môžete odstrániť, ale nemôžete pridávať nové.",
     "passkeyLoadError": "Passkey sa nepodarilo načítať",
@@ -921,7 +930,9 @@
     "ratesRefreshed": "Kurzy aktualizované",
     "ratesError": "Kurzy sa nepodarilo aktualizovať",
     "cashBalance": "Hotovosť",
-    "investmentAccounts": "Investičné účty"
+    "investmentAccounts": "Investičné účty",
+    "balanceReimbursements": "Po odpočítaní náhrad",
+    "balanceReimbursementsHint": "Zapnuté: náhrady a vratky sa počítajú len vo vašom podiele. Vypnuté: skutočný zostatok účtov."
   },
   "transactions": {
     "title": "Transakcie",
@@ -1315,7 +1326,12 @@
     "suggestionBadge": "Otázka",
     "suggestionBadgeTooltip": "Platba môže uhradiť túto faktúru. Otvorte front a odpovedzte.",
     "clearGroupFilter": "Zrušiť filter skupiny",
-    "attachmentNoPreview": "Tento súbor nemá náhľad. Stiahnite si ho a otvorte."
+    "attachmentNoPreview": "Tento súbor nemá náhľad. Stiahnite si ho a otvorte.",
+    "reimbursementFilter": "Náhrady",
+    "reimbursementLinked": "Prepojené s náhradami",
+    "reimbursementAnchor": "Má náhrady",
+    "reimbursementCounterpart": "Je náhradou",
+    "reimbursementUnlinked": "Neprepojené"
   },
   "accounts": {
     "title": "Účty",
@@ -3103,6 +3119,7 @@
   },
   "backup": {
     "button": "Zálohovať",
+    "exportMyData": "Exportovať moje údaje",
     "downloading": "Sťahuje sa...",
     "success": "Záloha úspešne stiahnutá",
     "error": "Zálohu sa nepodarilo stiahnuť",
@@ -3417,7 +3434,11 @@
       "empty": "Vyber si agenta a začni konverzáciu so svojimi finančnými dátami.",
       "openAgents": "Prejsť na agentov",
       "noConversations": "Zatiaľ žiadne konverzácie.",
-      "backToChat": "Späť na chat"
+      "backToChat": "Späť na chat",
+      "knowledge": "Znalostná báza",
+      "managedUnavailable": "Asistent teraz nie je k dispozícii. Skúste to o chvíľu znova.",
+      "notAvailable": "Toto tu nie je k dispozícii.",
+      "toolLimit": "Asistent sa zastavil po príliš mnohých krokoch. Skúste sa pýtať po menších častiach."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -4584,6 +4605,51 @@
     },
     "unreadPages": "Neprečítané strany (skeny, a model nečíta obrázky): {{pages}}. Ich riadky v tejto kontrole chýbajú."
   },
+  "reimbursements": {
+    "title": "Náhrady a vratky",
+    "manage": "Spravovať",
+    "addReimbursements": "Pridať náhrady…",
+    "linkAsReimbursement": "Prepojiť ako náhradu za…",
+    "linkAsTitle": "Prepojiť ako náhradu",
+    "counterpartsDescription": "Prepojte platby, ktorými vám to bolo vrátené, alebo vratku. V prehľadoch a rozpočtoch sa počíta len čistá suma.",
+    "anchorsDescription": "Vyberte, čo táto transakcia vracia. V prehľadoch a rozpočtoch sa počíta len čistá suma.",
+    "linked": "Prepojené",
+    "paysBack": "Vracia",
+    "noLinks": "Zatiaľ nič neprepojené",
+    "available": "K dispozícii {{amount}}",
+    "amountFor": "Suma pre {{description}}",
+    "remove": "Odstrániť {{description}}",
+    "netPreview": "Započítaná čistá suma: {{amount}}",
+    "link": "Prepojiť",
+    "searchPlaceholder": "Hľadať vo všetkých transakciách…",
+    "results": "Výsledky",
+    "suggestions": "Návrhy",
+    "noCandidates": "Žiadne zodpovedajúce transakcie",
+    "overAllocated": "Banka túto sumu po prepojení znížila; prehľady jej prepojenia pomerne zmenšia.",
+    "saved": "Náhrady uložené",
+    "badge": "Náhrada",
+    "badgeTooltip": "Úplne prepojené s tým, čo vracia",
+    "rowNet": "Čisto {{amount}}",
+    "rowLeft": "Neprepojené {{amount}}",
+    "sectionEmpty": "Prepojte platby, ktorými vám to bolo vrátené, alebo vratku, aby sa počítala len čistá suma.",
+    "sectionLinked": "Prepojené s náhradami",
+    "sectionNet": "V prehľadoch sa počíta ako {{amount}}",
+    "sectionLeft": "Zatiaľ neprepojené {{amount}}",
+    "errors": {
+      "transfer": "Prevod nemožno prepojiť ako náhradu.",
+      "excluded": "Transakciu vyradenú z prehľadov nemožno prepojiť ako náhradu.",
+      "notLinkable": "Túto transakciu nemožno prepojiť ako náhradu.",
+      "noAmount": "Transakciu bez sumy nemožno prepojiť ako náhradu.",
+      "category": "Transakciu v ignorovanej alebo prevodovej kategórii nemožno prepojiť ako náhradu.",
+      "groupSplit": "Transakciu rozdelenú medzi osoby nemožno prepojiť ako náhradu.",
+      "chain": "Náhrada nemôže mať vlastné náhrady.",
+      "direction": "Náhrada musí ísť opačným smerom.",
+      "beyondAmount": "Náhradu nemožno prepojiť na viac, než je jej suma.",
+      "shrink": "Suma nemôže byť nižšia, než čo je z nej už prepojené.",
+      "unlinkFirstDirection": "Pred zmenou smeru zrušte prepojenie náhrad.",
+      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad."
+    }
+  },
   "notifications": {
     "title": "Oznámenia",
     "unread": "Neprečítané",
@@ -4790,5 +4856,21 @@
     "range": "{{from}}–{{to}} z {{total}}",
     "updated": "Pracovný priestor aktualizovaný",
     "managedBy": "spravuje {{email}}"
+  },
+  "invitation": {
+    "title": "Pozvánka do pracovného priestoru",
+    "summary": "{{inviter}} vás pozýva do \"{{workspace}}\" s rolou {{role}}.",
+    "summaryNoInviter": "Boli ste pozvaní do \"{{workspace}}\" s rolou {{role}}.",
+    "sentTo": "Odoslané na {{email}}. Platí do {{date}}.",
+    "accept": "Prijať pozvánku",
+    "joined": "Pripojili ste sa k {{workspace}}",
+    "signInToAccept": "Prihlásiť sa a prijať",
+    "createAccountHint": "Ešte nemáte účet pre {{email}}? Zvoľte heslo, vytvorte ho a pripojte sa.",
+    "createAccount": "Vytvoriť účet a pripojiť sa",
+    "otherAccount": "Ste prihlásení ako {{current}}, ale táto pozvánka bola odoslaná na {{email}}. Prihláste sa touto adresou, aby ste ju prijali.",
+    "switchAccount": "Prihlásiť sa iným účtom",
+    "gone": "Táto pozvánka už neplatí. Požiadajte odosielateľa o novú.",
+    "missing": "Tento odkaz je neúplný. Otvorte odkaz z pozvánky znova.",
+    "accountExists": "Účet s touto adresou už existuje. Prihláste sa a pozvánku prijmite."
   }
 }

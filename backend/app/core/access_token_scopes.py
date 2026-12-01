@@ -5,7 +5,8 @@ Read covers GET and HEAD, write covers every other method.
 
 The route map is deny by default: an access token can only reach a path
 listed in `_ROUTE_RESOURCES` (or `_OPEN_TO_ANY_TOKEN`). Everything else
-(account settings, workspace membership, admin, minting more tokens) stays
+(account settings, workspace membership and invitations, admin, minting
+more tokens) stays
 reachable only from a signed-in session, so a leaked token can never widen
 its own access.
 
@@ -44,8 +45,12 @@ _ROUTE_RESOURCES: dict[str, tuple[str, ...]] = {
 # Resources whose routes only ever read: a `:write` scope is meaningless.
 _READ_ONLY_RESOURCES = frozenset({"reports"})
 
-# Reference data any token may read, whatever its scopes.
-_OPEN_TO_ANY_TOKEN: tuple[str, ...] = ("/api/currencies", "/api/timezones")
+# Reference data and token self-inspection any token may read, whatever its scopes.
+_OPEN_TO_ANY_TOKEN: tuple[str, ...] = (
+    "/api/currencies",
+    "/api/timezones",
+    "/api/auth/token-info",
+)
 
 RESOURCES: tuple[str, ...] = tuple(_ROUTE_RESOURCES)
 

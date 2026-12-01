@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
     update: vi.fn(),
     archive: vi.fn(),
     invite: vi.fn(),
+    listInvitations: vi.fn().mockResolvedValue([]),
+    revokeInvitation: vi.fn(),
     removeMember: vi.fn(),
     changeRole: vi.fn(),
   },

@@ -19,8 +19,7 @@
     "members": "Membros",
     "addMember": "Adicionar membro",
     "addMemberTitle": "Adicionar membro",
-    "addMemberDescription": "Convida um utilizador existente através do e-mail ou cria uma nova conta ao definir uma palavra-passe.",
-    "addMemberDescriptionExistingOnly": "Convide um utilizador existente pelo e-mail.",
+    "addMemberDescription": "O convite é válido apenas para este endereço. A pessoa entra depois de o aceitar.",
     "role": "Função",
     "roleOwner": "Proprietário",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Pode consultar e editar todos os dados financeiros",
     "roleViewerHint": "Acesso apenas de leitura",
     "roleManagerHint": "Administrador externo com os mesmos privilégios do proprietário",
-    "passwordForNewUsers": "Palavra-passe (apenas para novos utilizadores)",
-    "passwordHint": "Se o e-mail ainda não estiver registado, esta palavra-passe cria a conta. O utilizador poderá alterá-la após o primeiro início de sessão.",
     "you": "tu",
     "remove": "Remover membro",
     "removeConfirmTitle": "Remover membro",
@@ -42,7 +39,6 @@
     "youManageThis": "Geres este espaço de trabalho",
     "saveSuccess": "Espaço de trabalho atualizado",
     "saveError": "Não foi possível atualizar o espaço de trabalho",
-    "addSuccess": "Membro adicionado",
     "removeSuccess": "Membro removido",
     "roleUpdated": "Função atualizada",
     "switcherTitle": "Mudar de espaço de trabalho",
@@ -61,7 +57,17 @@
     "archiveHint": "O espaço de trabalho fica oculto da lista e do seletor. Os dados permanecem preservados.",
     "archiveSuccess": "Espaço de trabalho arquivado",
     "archiveConfirmTitle": "Arquivar espaço de trabalho?",
-    "archiveConfirmDescription": "O espaço de trabalho \"{{name}}\" será removido da tua lista. Os dados permanecem preservados e um administrador poderá restaurá-lo mais tarde."
+    "archiveConfirmDescription": "O espaço de trabalho \"{{name}}\" será removido da tua lista. Os dados permanecem preservados e um administrador poderá restaurá-lo mais tarde.",
+    "sendInvitation": "Enviar convite",
+    "invitationSent": "Convite enviado para {{email}}",
+    "invitationLinkHint": "Este servidor não envia e-mail. Envie esta ligação a {{email}}: funciona uma vez e expira em 7 dias.",
+    "invitationLink": "Ligação do convite",
+    "copyInvitationLink": "Copiar ligação",
+    "invitationLinkCopied": "Ligação copiada",
+    "pendingInvitations": "Convites pendentes",
+    "invitationExpires": "Expira a {{date}}",
+    "revokeInvitation": "Cancelar convite",
+    "invitationRevoked": "Convite cancelado"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "IA",
     "agents": "Agentes",
     "aiAgents": "Agentes de IA",
+    "assistant": "Assistente",
     "documentation": "Documentação",
+    "mySubscription": "A minha subscrição",
     "collapseSidebar": "Recolher barra lateral",
     "expandSidebar": "Expandir barra lateral"
   },
@@ -802,6 +810,7 @@
     "passkeySecondFactorDescription": "Utiliza a tua chave de segurança ou a chave de acesso do dispositivo para aprovar este início de sessão.",
     "passkeySecondFactorPrompt": "Clica no botão abaixo e segue o pedido de chave de segurança do navegador.",
     "passkeysTitle": "Chaves de acesso",
+    "securityAndPrivacy": "Segurança e privacidade",
     "passkeysDescription": "Utiliza chaves de segurança ou chaves de acesso do dispositivo para iniciar sessão sem introduzir a palavra-passe. As chaves de acesso registadas também protegem o início de sessão com palavra-passe como segundo fator; o início de sessão apenas com chave dispensa o código autenticador, uma vez que a chave já comprova a identidade.",
     "passkeysCleanupDescription": "O início de sessão local está desativado. Pode remover chaves de acesso guardadas, mas não adicionar novas.",
     "passkeyLoadError": "Não foi possível carregar as chaves de acesso",
@@ -909,7 +918,9 @@
     "ratesRefreshed": "Taxas de câmbio atualizadas",
     "ratesError": "Erro ao atualizar taxas de câmbio",
     "cashBalance": "Caixa",
-    "investmentAccounts": "Contas de investimento"
+    "investmentAccounts": "Contas de investimento",
+    "balanceReimbursements": "Líquido de reembolsos",
+    "balanceReimbursementsHint": "Ligado: reembolsos e devoluções contam só a sua parte. Desligado: o saldo real das suas contas."
   },
   "transactions": {
     "title": "Transações",
@@ -1264,7 +1275,12 @@
     "suggestionBadge": "Pergunta",
     "suggestionBadgeTooltip": "Um pagamento pode liquidar esta cobrança. Abra a fila para responder.",
     "clearGroupFilter": "Limpar filtro de grupo",
-    "attachmentNoPreview": "Não há pré-visualização para este ficheiro. Transfira-o para o abrir."
+    "attachmentNoPreview": "Não há pré-visualização para este ficheiro. Transfira-o para o abrir.",
+    "reimbursementFilter": "Reembolsos",
+    "reimbursementLinked": "Associadas a reembolsos",
+    "reimbursementAnchor": "Tem reembolsos",
+    "reimbursementCounterpart": "É um reembolso",
+    "reimbursementUnlinked": "Sem associação"
   },
   "accounts": {
     "title": "Contas",
@@ -2957,6 +2973,7 @@
   },
   "backup": {
     "button": "Backup",
+    "exportMyData": "Exportar os meus dados",
     "downloading": "A transferir...",
     "success": "Backup baixado com sucesso",
     "error": "Erro ao transferir backup",
@@ -3452,7 +3469,11 @@
       "empty": "Escolhe um agente e começa uma conversa com os teus dados financeiros.",
       "openAgents": "Ir para Agentes",
       "noConversations": "Nenhuma conversa ainda.",
-      "backToChat": "Voltar ao chat"
+      "backToChat": "Voltar ao chat",
+      "knowledge": "Base de conhecimento",
+      "managedUnavailable": "O assistente não está disponível neste momento. Tente novamente daqui a pouco.",
+      "notAvailable": "Isto não está disponível aqui.",
+      "toolLimit": "O assistente parou depois de passos a mais. Tente pedir em partes mais pequenas."
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",
@@ -4402,6 +4423,51 @@
     },
     "unreadPages": "Páginas não lidas (digitalizadas, e o modelo não lê imagens): {{pages}}. As linhas delas não estão nesta revisão."
   },
+  "reimbursements": {
+    "title": "Reembolsos e devoluções",
+    "manage": "Gerir",
+    "addReimbursements": "Adicionar reembolsos…",
+    "linkAsReimbursement": "Associar como reembolso de…",
+    "linkAsTitle": "Associar como reembolso",
+    "counterpartsDescription": "Associe os pagamentos que reembolsaram esta transação, ou uma devolução. Só o valor líquido conta nos relatórios e orçamentos.",
+    "anchorsDescription": "Escolha o que esta transação reembolsa. Só o valor líquido conta nos relatórios e orçamentos.",
+    "linked": "Associados",
+    "paysBack": "Reembolsa",
+    "noLinks": "Nada associado ainda",
+    "available": "{{amount}} disponível",
+    "amountFor": "Montante de {{description}}",
+    "remove": "Remover {{description}}",
+    "netPreview": "Líquido considerado: {{amount}}",
+    "link": "Associar",
+    "searchPlaceholder": "Pesquisar em todas as transações…",
+    "results": "Resultados",
+    "suggestions": "Sugestões",
+    "noCandidates": "Nenhuma transação encontrada",
+    "overAllocated": "O banco reduziu este montante depois da associação; os relatórios ajustam as associações proporcionalmente.",
+    "saved": "Reembolsos guardados",
+    "badge": "Reembolso",
+    "badgeTooltip": "Totalmente associado ao que reembolsa",
+    "rowNet": "Líquido {{amount}}",
+    "rowLeft": "{{amount}} por associar",
+    "sectionEmpty": "Associe pagamentos que reembolsaram esta transação, ou uma devolução, para que só o líquido conte.",
+    "sectionLinked": "Associado a reembolsos",
+    "sectionNet": "Conta como {{amount}} nos relatórios",
+    "sectionLeft": "{{amount}} ainda por associar",
+    "errors": {
+      "transfer": "Uma transferência não pode ser associada como reembolso.",
+      "excluded": "Uma transação fora dos relatórios não pode ser associada como reembolso.",
+      "notLinkable": "Esta transação não pode ser associada como reembolso.",
+      "noAmount": "Uma transação sem montante não pode ser associada como reembolso.",
+      "category": "Uma transação numa categoria ignorada ou de transferência não pode ser associada como reembolso.",
+      "groupSplit": "Uma transação dividida entre pessoas não pode ser associada como reembolso.",
+      "chain": "Um reembolso não pode ter reembolsos próprios.",
+      "direction": "Um reembolso tem de ir no sentido oposto.",
+      "beyondAmount": "Um reembolso não pode ser associado por mais do que o seu montante.",
+      "shrink": "O montante não pode ser inferior ao já associado a partir dele.",
+      "unlinkFirstDirection": "Desassocie os reembolsos antes de mudar o sentido.",
+      "unlinkFirstGroupSplit": "Desassocie os reembolsos antes de dividir entre pessoas."
+    }
+  },
   "notifications": {
     "title": "Notificações",
     "unread": "Por ler",
@@ -4608,5 +4674,21 @@
     "range": "{{from}}–{{to}} de {{total}}",
     "updated": "Espaço de trabalho atualizado",
     "managedBy": "gerido por {{email}}"
+  },
+  "invitation": {
+    "title": "Convite para workspace",
+    "summary": "{{inviter}} convidou-o para entrar em \"{{workspace}}\" como {{role}}.",
+    "summaryNoInviter": "Foi convidado para entrar em \"{{workspace}}\" como {{role}}.",
+    "sentTo": "Enviado para {{email}}. Válido até {{date}}.",
+    "accept": "Aceitar convite",
+    "joined": "Entrou em {{workspace}}",
+    "signInToAccept": "Iniciar sessão para aceitar",
+    "createAccountHint": "Ainda não tem conta com {{email}}? Escolha uma palavra-passe para criar a conta e entrar.",
+    "createAccount": "Criar conta e entrar",
+    "otherAccount": "Tem sessão iniciada como {{current}}, mas este convite foi enviado para {{email}}. Inicie sessão com esse endereço para o aceitar.",
+    "switchAccount": "Iniciar sessão com outra conta",
+    "gone": "Este convite já não é válido. Peça um novo a quem o enviou.",
+    "missing": "Esta ligação está incompleta. Abra novamente a ligação do convite.",
+    "accountExists": "Já existe uma conta com este endereço. Inicie sessão para aceitar o convite."
   }
 }

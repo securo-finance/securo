@@ -19,8 +19,7 @@
     "members": "Miembros",
     "addMember": "Añadir miembro",
     "addMemberTitle": "Añadir miembro",
-    "addMemberDescription": "Invita a un usuario existente por correo, o crea una cuenta nueva proporcionando una contraseña.",
-    "addMemberDescriptionExistingOnly": "Invita por correo a un usuario existente.",
+    "addMemberDescription": "La invitación es solo para esta dirección. La persona se une cuando la acepte.",
     "role": "Rol",
     "roleOwner": "Propietario",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Puede leer y escribir todos los datos financieros",
     "roleViewerHint": "Acceso solo lectura",
     "roleManagerHint": "Administrador externo con permisos efectivos de propietario",
-    "passwordForNewUsers": "Contraseña (solo para nuevos usuarios)",
-    "passwordHint": "Si el correo no está registrado, esta contraseña crea la cuenta. Podrán cambiarla después de iniciar sesión.",
     "you": "tú",
     "remove": "Eliminar miembro",
     "removeConfirmTitle": "Eliminar miembro",
@@ -42,7 +39,6 @@
     "youManageThis": "Tú gestionas este espacio de trabajo",
     "saveSuccess": "Espacio de trabajo actualizado",
     "saveError": "No se pudo actualizar el espacio de trabajo",
-    "addSuccess": "Miembro añadido",
     "removeSuccess": "Miembro eliminado",
     "roleUpdated": "Rol actualizado",
     "switcherTitle": "Cambiar espacio de trabajo",
@@ -61,7 +57,17 @@
     "archiveHint": "El espacio de trabajo se oculta de la lista y del selector. Los datos se conservan.",
     "archiveSuccess": "Espacio de trabajo archivado",
     "archiveConfirmTitle": "¿Archivar espacio de trabajo?",
-    "archiveConfirmDescription": "El espacio de trabajo \"{{name}}\" se eliminará de tu lista. Los datos se conservan y un administrador puede restaurarlo más tarde."
+    "archiveConfirmDescription": "El espacio de trabajo \"{{name}}\" se eliminará de tu lista. Los datos se conservan y un administrador puede restaurarlo más tarde.",
+    "sendInvitation": "Enviar invitación",
+    "invitationSent": "Invitación enviada a {{email}}",
+    "invitationLinkHint": "Este servidor no puede enviar correos. Envía este enlace a {{email}}: funciona una vez y caduca en 7 días.",
+    "invitationLink": "Enlace de invitación",
+    "copyInvitationLink": "Copiar enlace",
+    "invitationLinkCopied": "Enlace copiado",
+    "pendingInvitations": "Invitaciones pendientes",
+    "invitationExpires": "Caduca el {{date}}",
+    "revokeInvitation": "Revocar invitación",
+    "invitationRevoked": "Invitación revocada"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "IA",
     "agents": "Agentes",
     "aiAgents": "Agentes IA",
+    "assistant": "Asistente",
     "documentation": "Documentación",
+    "mySubscription": "Mi suscripción",
     "collapseSidebar": "Contraer barra lateral",
     "expandSidebar": "Expandir barra lateral"
   },
@@ -802,6 +810,7 @@
     "passkeySecondFactorDescription": "Usa tu llave de seguridad o llave de acceso del dispositivo para aprobar este inicio de sesión.",
     "passkeySecondFactorPrompt": "Haz clic en el botón de abajo y sigue la solicitud de llave de seguridad del navegador.",
     "passkeysTitle": "Llaves de acceso",
+    "securityAndPrivacy": "Seguridad y privacidad",
     "passkeysDescription": "Usa llaves de seguridad o llaves de acceso del dispositivo para iniciar sesión sin introducir la contraseña. Las llaves registradas también protegen el inicio con contraseña como segundo factor; el inicio solo con llave omite el código autenticador porque la llave ya verifica la posesión.",
     "passkeysCleanupDescription": "El inicio de sesión local está desactivado. Puede eliminar claves de acceso guardadas, pero no añadir nuevas.",
     "passkeyLoadError": "No se pudieron cargar las llaves de acceso",
@@ -910,7 +919,9 @@
     "ratesRefreshed": "Tipos FX actualizados",
     "ratesError": "No se pudo actualizar los tipos FX",
     "cashBalance": "Efectivo",
-    "investmentAccounts": "Cuentas de inversión"
+    "investmentAccounts": "Cuentas de inversión",
+    "balanceReimbursements": "Neto de reembolsos",
+    "balanceReimbursementsHint": "Activado: los reembolsos y devoluciones cuentan solo tu parte. Desactivado: el saldo real de tus cuentas."
   },
   "transactions": {
     "title": "Transacciones",
@@ -1265,7 +1276,12 @@
     "suggestionBadge": "Pregunta",
     "suggestionBadgeTooltip": "Un pago puede saldar esta factura. Abre la cola para responder.",
     "clearGroupFilter": "Quitar filtro de grupo",
-    "attachmentNoPreview": "No hay vista previa de este archivo. Descárgalo para abrirlo."
+    "attachmentNoPreview": "No hay vista previa de este archivo. Descárgalo para abrirlo.",
+    "reimbursementFilter": "Reembolsos",
+    "reimbursementLinked": "Vinculadas a reembolsos",
+    "reimbursementAnchor": "Tiene reembolsos",
+    "reimbursementCounterpart": "Es un reembolso",
+    "reimbursementUnlinked": "Sin vincular"
   },
   "accounts": {
     "title": "Cuentas",
@@ -2958,6 +2974,7 @@
   },
   "backup": {
     "button": "Copia de seguridad",
+    "exportMyData": "Exportar mis datos",
     "downloading": "Descargando...",
     "success": "Copia de seguridad descargada correctamente",
     "error": "No se pudo descargar la copia de seguridad",
@@ -3453,7 +3470,11 @@
       "empty": "Elige un agente y empieza una conversación con tus datos financieros.",
       "openAgents": "Ir a Agentes",
       "noConversations": "Aún no hay conversaciones.",
-      "backToChat": "Volver al chat"
+      "backToChat": "Volver al chat",
+      "knowledge": "Base de conocimiento",
+      "managedUnavailable": "El asistente no está disponible ahora. Inténtalo de nuevo en un momento.",
+      "notAvailable": "Esto no está disponible aquí.",
+      "toolLimit": "El asistente se detuvo tras demasiados pasos. Intenta pedirlo en partes más pequeñas."
     },
     "mcpExternal": {
       "title": "Acceso MCP externo",
@@ -4403,6 +4424,51 @@
     },
     "unreadPages": "Páginas no leídas (escaneadas, y el modelo no lee imágenes): {{pages}}. Sus líneas no están en esta revisión."
   },
+  "reimbursements": {
+    "title": "Reembolsos y devoluciones",
+    "manage": "Gestionar",
+    "addReimbursements": "Añadir reembolsos…",
+    "linkAsReimbursement": "Vincular como reembolso de…",
+    "linkAsTitle": "Vincular como reembolso",
+    "counterpartsDescription": "Vincula los pagos que devolvieron esta transacción, o una devolución. Solo el importe neto cuenta en informes y presupuestos.",
+    "anchorsDescription": "Elige qué devuelve esta transacción. Solo el importe neto cuenta en informes y presupuestos.",
+    "linked": "Vinculados",
+    "paysBack": "Devuelve",
+    "noLinks": "Aún no hay nada vinculado",
+    "available": "{{amount}} disponible",
+    "amountFor": "Importe de {{description}}",
+    "remove": "Quitar {{description}}",
+    "netPreview": "Neto contabilizado: {{amount}}",
+    "link": "Vincular",
+    "searchPlaceholder": "Buscar en todas las transacciones…",
+    "results": "Resultados",
+    "suggestions": "Sugerencias",
+    "noCandidates": "No hay transacciones que coincidan",
+    "overAllocated": "El banco redujo este importe después de vincularlo; los informes reducen sus vínculos en proporción.",
+    "saved": "Reembolsos guardados",
+    "badge": "Reembolso",
+    "badgeTooltip": "Vinculado por completo a lo que devuelve",
+    "rowNet": "Neto {{amount}}",
+    "rowLeft": "{{amount}} sin vincular",
+    "sectionEmpty": "Vincula los pagos que devolvieron esta transacción, o una devolución, para que solo cuente el neto.",
+    "sectionLinked": "Vinculado a reembolsos",
+    "sectionNet": "Cuenta como {{amount}} en los informes",
+    "sectionLeft": "{{amount}} aún sin vincular",
+    "errors": {
+      "transfer": "Una transferencia no puede vincularse como reembolso.",
+      "excluded": "Una transacción excluida de los informes no puede vincularse como reembolso.",
+      "notLinkable": "Esta transacción no puede vincularse como reembolso.",
+      "noAmount": "Una transacción sin importe no puede vincularse como reembolso.",
+      "category": "Una transacción en una categoría ignorada o de transferencia no puede vincularse como reembolso.",
+      "groupSplit": "Una transacción dividida entre personas no puede vincularse como reembolso.",
+      "chain": "Un reembolso no puede tener reembolsos propios.",
+      "direction": "Un reembolso debe ir en la dirección opuesta.",
+      "beyondAmount": "Un reembolso no puede vincularse por más de su importe.",
+      "shrink": "El importe no puede ser menor que lo ya vinculado desde él.",
+      "unlinkFirstDirection": "Desvincula los reembolsos antes de cambiar la dirección.",
+      "unlinkFirstGroupSplit": "Desvincula los reembolsos antes de dividir entre personas."
+    }
+  },
   "notifications": {
     "title": "Notificaciones",
     "unread": "Sin leer",
@@ -4609,5 +4675,21 @@
     "range": "{{from}}–{{to}} de {{total}}",
     "updated": "Espacio de trabajo actualizado",
     "managedBy": "gestionado por {{email}}"
+  },
+  "invitation": {
+    "title": "Invitación a un espacio de trabajo",
+    "summary": "{{inviter}} te invitó a unirte a \"{{workspace}}\" como {{role}}.",
+    "summaryNoInviter": "Te invitaron a unirte a \"{{workspace}}\" como {{role}}.",
+    "sentTo": "Enviada a {{email}}. Válida hasta el {{date}}.",
+    "accept": "Aceptar invitación",
+    "joined": "Te uniste a {{workspace}}",
+    "signInToAccept": "Inicia sesión para aceptar",
+    "createAccountHint": "¿Aún no tienes cuenta con {{email}}? Elige una contraseña para crearla y unirte.",
+    "createAccount": "Crear cuenta y unirme",
+    "otherAccount": "Has iniciado sesión como {{current}}, pero esta invitación se envió a {{email}}. Inicia sesión con esa dirección para aceptarla.",
+    "switchAccount": "Iniciar sesión con otra cuenta",
+    "gone": "Esta invitación ya no es válida. Pide una nueva a quien la envió.",
+    "missing": "Este enlace está incompleto. Vuelve a abrir el enlace de la invitación.",
+    "accountExists": "Ya existe una cuenta con esta dirección. Inicia sesión para aceptar la invitación."
   }
 }

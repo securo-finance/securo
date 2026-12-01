@@ -14,6 +14,7 @@ from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.transaction import Transaction
 from app.models.rule import Rule
 from app.models.workspace_plugin import WorkspacePlugin
+from app.models.workspace_invitation import WorkspaceInvitation
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
@@ -38,6 +39,7 @@ from app.models.group import Group, GroupMember
 from app.models.transaction_split import TransactionSplit
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.recurring_transaction_category_line import RecurringTransactionCategoryLine
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.group_settlement import GroupSettlement
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.invoice import (
@@ -87,6 +89,7 @@ __all__ = [
     "Transaction",
     "Rule",
     "WorkspacePlugin",
+    "WorkspaceInvitation",
     "PluginConnection",
     "PluginConnectionRoutine",
     "PluginLogo",
@@ -114,6 +117,7 @@ __all__ = [
     "TransactionSplit",
     "TransactionCategoryLine",
     "RecurringTransactionCategoryLine",
+    "ReimbursementAllocation",
     "GroupSettlement",
     "Collection",
     "Invoice",
