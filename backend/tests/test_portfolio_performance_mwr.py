@@ -268,6 +268,7 @@ async def test_money_weighted_performance_compares_shadow_benchmarks(
     assert twr.method == "twr"
     assert twr.portfolio_return == pytest.approx(0.0)
     assert twr.money_weighted is None
+    assert twr.risk is not None
 
     mwr = await get_portfolio_performance_multi(
         session,
@@ -282,7 +283,10 @@ async def test_money_weighted_performance_compares_shadow_benchmarks(
     )
     assert mwr.method == "mwr"
     assert mwr.portfolio_return == pytest.approx(expected, abs=1e-5)
+    assert mwr.risk is None
     same, flat = mwr.benchmarks
+    assert same.risk is None
+    assert flat.risk is None
     assert same.benchmark_return == pytest.approx(expected, abs=1e-5)
     assert same.excess_return == pytest.approx(0.0, abs=1e-5)
     assert flat.benchmark_return == pytest.approx(0.0, abs=1e-5)
