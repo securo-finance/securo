@@ -137,6 +137,7 @@
     "groupAgents": "AI",
     "agents": "Agents",
     "aiAgents": "AI-agents",
+    "assistant": "Assistent",
     "documentation": "Documentatie",
     "mySubscription": "Mijn abonnement",
     "collapseSidebar": "Zijbalk inklappen",
@@ -3262,7 +3263,9 @@
       "empty": "Kies een makelaar en ga een gesprek aan met uw financiële gegevens.",
       "openAgents": "Ga naar Agents",
       "noConversations": "Nog geen gesprekken.",
-      "backToChat": "Terug naar chat"
+      "backToChat": "Terug naar chat",
+      "knowledge": "Kennisbank",
+      "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw."
     },
     "form": {
       "createTitle": "Nieuwe agent",

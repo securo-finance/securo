@@ -184,7 +184,7 @@ describe('AssistantWidget', () => {
   function renderAssistant(available: boolean) {
     const ask = vi.fn()
     const result = renderWithProviders(
-      <AssistantContext.Provider value={{ available, ask }}>
+      <AssistantContext.Provider value={{ available, ask, open: vi.fn() }}>
         <AssistantWidget />
       </AssistantContext.Provider>,
     )

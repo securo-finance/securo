@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { DOCS_URL, WorkspaceSwitcher } from '@/components/workspace-switcher'
+import { AssistantContext } from '@/contexts/assistant-context'
 import { renderWithProviders, t } from '@/test/utils'
 
 const WORKSPACE = {
@@ -360,4 +361,59 @@ it('never shows the subscription link on a self-hosted instance', async () => {
   await openMenuOnExportItem()
 
   expect(screen.queryByRole('menuitem', { name: t('nav.mySubscription') })).not.toBeInTheDocument()
+})
+
+function renderWithAssistant(assistant: { available: boolean; ask: () => void; open: () => void }) {
+  return renderWithProviders(
+    <AssistantContext.Provider value={assistant}>
+      <WorkspaceSwitcher
+        onChangePassword={vi.fn()}
+        onTwoFactor={vi.fn()}
+        onPasskeys={vi.fn()}
+        onBackup={vi.fn()}
+        onAccessLog={vi.fn()}
+        onUsageLimits={vi.fn()}
+        onUpdateAvailable={vi.fn()}
+        agentsEnabled
+        localAuthEnabled
+      />
+    </AssistantContext.Provider>,
+  )
+}
+
+it('opens the agents page from the account menu on a self-hosted instance', async () => {
+  const assistant = { available: true, ask: vi.fn(), open: vi.fn() }
+  const user = userEvent.setup()
+  renderWithAssistant(assistant)
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await user.click(await screen.findByRole('menuitem', { name: t('nav.aiAgents') }))
+
+  expect(navigate).toHaveBeenCalledWith('/agents')
+  expect(assistant.open).not.toHaveBeenCalled()
+})
+
+it('opens the chat with the assistant instead of the agents page on a hosted instance', async () => {
+  flags.managedInstance = true
+  const assistant = { available: true, ask: vi.fn(), open: vi.fn() }
+  const user = userEvent.setup()
+  renderWithAssistant(assistant)
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await user.click(await screen.findByRole('menuitem', { name: t('nav.assistant') }))
+
+  expect(assistant.open).toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalledWith('/agents')
+  expect(screen.queryByRole('menuitem', { name: t('nav.aiAgents') })).not.toBeInTheDocument()
+})
+
+it('leaves the assistant out of the menu on a hosted instance when the chat cannot open', async () => {
+  flags.managedInstance = true
+  const user = userEvent.setup()
+  renderWithAssistant({ available: false, ask: vi.fn(), open: vi.fn() })
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await screen.findByRole('menuitem', { name: t('backup.exportMyData') })
+
+  expect(screen.queryByRole('menuitem', { name: t('nav.assistant') })).not.toBeInTheDocument()
 })

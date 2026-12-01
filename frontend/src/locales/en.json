@@ -137,6 +137,7 @@
     "groupAgents": "AI",
     "agents": "Agents",
     "aiAgents": "AI Agents",
+    "assistant": "Assistant",
     "documentation": "Documentation",
     "mySubscription": "My subscription",
     "collapseSidebar": "Collapse sidebar",
@@ -3260,7 +3261,9 @@
       "empty": "Choose an agent and start a conversation with your financial data.",
       "openAgents": "Go to Agents",
       "noConversations": "No conversations yet.",
-      "backToChat": "Back to chat"
+      "backToChat": "Back to chat",
+      "knowledge": "Knowledge base",
+      "managedUnavailable": "The assistant isn't available right now. Try again in a moment."
     },
     "form": {
       "createTitle": "New agent",

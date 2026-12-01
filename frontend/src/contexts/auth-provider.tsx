@@ -9,9 +9,7 @@ import { accountLanguageToApply, markLanguageFromAccount } from '@/lib/account-l
 import { AuthContext, type LoginResult } from '@/contexts/auth-context'
 import { endProviderSession } from '@/lib/provider-logout'
 import { reconnectDelay } from '@/lib/reconnect-delay'
-
-/** Marks a session that came from the OIDC provider (issue #1623). */
-const OIDC_SESSION_KEY = 'oidc_session'
+import { OIDC_SESSION_KEY, isOidcSession } from '@/lib/oidc-session'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -192,7 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [login])
 
   const logout = useCallback(() => {
-    const signedInWithOidc = localStorage.getItem(OIDC_SESSION_KEY) === '1'
+    const signedInWithOidc = isOidcSession()
     const generationAtSignOut = signInGeneration.current
     localStorage.removeItem('token')
     localStorage.removeItem(OIDC_SESSION_KEY)

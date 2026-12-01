@@ -137,6 +137,7 @@
     "groupAgents": "AI",
     "agents": "エージェント",
     "aiAgents": "AIエージェント",
+    "assistant": "アシスタント",
     "documentation": "ドキュメント",
     "mySubscription": "サブスクリプション",
     "collapseSidebar": "サイドバーを折りたたむ",
@@ -3260,7 +3261,9 @@
       "empty": "エージェントを選んで、財務データとの会話を始めましょう。",
       "openAgents": "エージェントへ",
       "noConversations": "会話はまだありません。",
-      "backToChat": "チャットに戻る"
+      "backToChat": "チャットに戻る",
+      "knowledge": "ナレッジベース",
+      "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。"
     },
     "form": {
       "createTitle": "新規エージェント",

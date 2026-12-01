@@ -27,8 +27,10 @@ Rows are matched by `user_id`, the same owner `stamp_primary_amount` converts
 for, so a member's switch leaves rows other members created alone.
 
 The restamp only reads stored rates and never commits. Fetching today's quotes
-from the provider commits the session, so callers do it first, with
-`fetch_missing_today_rates`, before any write they still have to commit.
+from the provider commits the session, unless the caller runs it inside
+`rates_in_callers_transaction`, so callers do it first, with
+`fetch_missing_today_rates`, before any write they still have to commit. A
+caller holding a row lock it must keep wraps the fetch in that context.
 """
 from __future__ import annotations
 
@@ -190,7 +192,9 @@ async def fetch_missing_today_rates(
     provider failure only leaves the stored history to fall back on.
 
     `sync_rates` commits the session, so call this before making any change
-    the caller still has to commit.
+    the caller still has to commit. Inside `rates_in_callers_transaction` it
+    writes the rates in a savepoint instead and the caller's commit stores
+    them, which keeps any row lock the caller already holds.
     """
     today = app_today()
     for code in sorted(await _row_currencies(session, user_id) | {currency}):
@@ -216,7 +220,8 @@ async def restamp_user_primary_amounts(
     # Lock the owner's row until the caller commits, so a currency switch
     # committed meanwhile cannot leave rows stamped in the one read here. A
     # pending switch in this same session is flushed first, so the reload
-    # sees it. Call it after `fetch_missing_today_rates`, which commits.
+    # sees it. Call it after `fetch_missing_today_rates`, which commits
+    # unless run inside `rates_in_callers_transaction`.
     await session.flush()
     user = (
         await session.execute(

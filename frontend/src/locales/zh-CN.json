@@ -137,6 +137,7 @@
     "groupAgents": "AI",
     "agents": "智能体",
     "aiAgents": "AI 智能体",
+    "assistant": "助手",
     "documentation": "文档",
     "mySubscription": "我的订阅",
     "collapseSidebar": "收起侧边栏",
@@ -3260,7 +3261,9 @@
       "empty": "选择一个智能体，开始围绕你的财务数据进行对话。",
       "openAgents": "前往智能体",
       "noConversations": "暂无对话记录。",
-      "backToChat": "返回对话"
+      "backToChat": "返回对话",
+      "knowledge": "知识库",
+      "managedUnavailable": "助手暂时不可用，请稍后再试。"
     },
     "form": {
       "createTitle": "新建智能体",

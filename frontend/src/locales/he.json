@@ -137,6 +137,7 @@
     "groupAgents": "AI",
     "agents": "סוכנים",
     "aiAgents": "סוכני AI",
+    "assistant": "עוזר",
     "documentation": "תיעוד",
     "mySubscription": "המינוי שלי",
     "collapseSidebar": "כיווץ סרגל הצד",
@@ -3289,7 +3290,9 @@
       "empty": "בחרו סוכן והתחילו שיחה עם הנתונים הפיננסיים שלכם.",
       "openAgents": "מעבר לסוכנים",
       "noConversations": "אין עדיין שיחות.",
-      "backToChat": "חזרה לצ'אט"
+      "backToChat": "חזרה לצ'אט",
+      "knowledge": "מאגר ידע",
+      "managedUnavailable": "העוזר אינו זמין כרגע. נסו שוב בעוד רגע."
     },
     "form": {
       "createTitle": "סוכן חדש",

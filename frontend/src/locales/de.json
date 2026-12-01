@@ -137,6 +137,7 @@
     "groupAgents": "KI",
     "agents": "Agenten",
     "aiAgents": "KI-Agenten",
+    "assistant": "Assistent",
     "documentation": "Dokumentation",
     "mySubscription": "Mein Abonnement",
     "collapseSidebar": "Seitenleiste einklappen",
@@ -3261,7 +3262,9 @@
       "empty": "Wähle einen Agenten und starte ein Gespräch über deine Finanzdaten.",
       "openAgents": "Gehe zu Agenten",
       "noConversations": "Noch keine Konversationen.",
-      "backToChat": "Zurück zum Chat"
+      "backToChat": "Zurück zum Chat",
+      "knowledge": "Wissensdatenbank",
+      "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal."
     },
     "form": {
       "createTitle": "Neuer Agent",
