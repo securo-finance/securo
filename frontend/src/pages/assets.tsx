@@ -106,7 +106,7 @@ import {
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatUnits, unitsInputValue } from '@/lib/format'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
 
@@ -1006,7 +1006,7 @@ export default function AssetsPage() {
     resetMarketPriceForm()
     if (asset.valuation_method === 'market_price' && asset.ticker) {
       setFormTickerQuery(asset.ticker)
-      setFormUnits(asset.units?.toString() ?? '')
+      setFormUnits(unitsInputValue(asset.units))
       // Synthesize a quote from the cached fields so the preview shows
       // immediately — we skip a round-trip to yfinance on edit open.
       if (asset.last_price != null) {
@@ -1327,7 +1327,7 @@ export default function AssetsPage() {
             <>
           {/* Quant. */}
           <div className="text-end tabular-nums text-muted-foreground">
-            {asset.units != null ? mask(`${asset.units}`) : '—'}
+            {asset.units != null ? mask(formatUnits(asset.units, locale)) : '—'}
           </div>
           {/* Preço Médio */}
           <div className="text-end tabular-nums">
@@ -3198,7 +3198,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                           </div>
                         ) : (
                           <div key={tx.id} style={{ marginTop: 3, fontSize: 11, fontWeight: 500, color: tx.kind === 'buy' ? '#10B981' : '#F43F5E' }}>
-                            {tx.kind === 'buy' ? t('assets.txBuy') : t('assets.txSell')} {mask(`${tx.quantity}`)} × {mask(formatCurrency(tx.price, currency, loc))}
+                            {tx.kind === 'buy' ? t('assets.txBuy') : t('assets.txSell')} {mask(formatUnits(tx.quantity, loc))} × {mask(formatCurrency(tx.price, currency, loc))}
                           </div>
                         ))}
                       </div>
@@ -3446,7 +3446,7 @@ function AssetTransactionsTab({
     setEditingTx(tx)
     setFormKind(tx.kind)
     setFormHolding(tx.asset_id)
-    setFormQuantity(`${tx.quantity}`)
+    setFormQuantity(unitsInputValue(tx.quantity))
     setFormPrice(`${tx.price}`)
     setFormFee(tx.fee ? `${tx.fee}` : '')
     setFormOldUnits(`${tx.old_units ?? ''}`)
@@ -3567,7 +3567,7 @@ function AssetTransactionsTab({
                     {new Date(tx.date + 'T00:00:00').toLocaleDateString(dateLocale)} ·{' '}
                     {tx.kind === 'split'
                       ? splitRatio(tx, locale)
-                      : <>{mask(`${tx.quantity}`)} × {mask(formatCurrency(tx.price, cur, locale))}</>}
+                      : <>{mask(formatUnits(tx.quantity, locale))} × {mask(formatCurrency(tx.price, cur, locale))}</>}
                   </p>
                 </div>
                 {tx.kind !== 'split' && (
@@ -3840,7 +3840,7 @@ export function HoldingLedger({
                 {new Date(tx.date + 'T00:00:00').toLocaleDateString(dateLocale)} ·{' '}
                 {tx.kind === 'split'
                   ? splitRatio(tx, locale)
-                  : <>{mask(`${tx.quantity}`)} × {mask(formatCurrency(tx.price, asset.currency, locale))}</>}
+                  : <>{mask(formatUnits(tx.quantity, locale))} × {mask(formatCurrency(tx.price, asset.currency, locale))}</>}
               </span>
               {tx.kind !== 'split' && (
                 <span className="text-xs font-semibold tabular-nums text-foreground">

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, Download, FileText, Info, Settings2, Upload, X } from 'lucide-react'
 
 import { assets as assetsApi, assetGroups as assetGroupsApi } from '@/lib/api'
-import { formatCurrency, forwardArrow, ltrAmount } from '@/lib/format'
+import { formatCurrency, formatUnits, forwardArrow, ltrAmount } from '@/lib/format'
 import type { AssetImportPreview, AssetImportRowError, AssetOrderImport } from '@/types'
 import { ImportHistory } from '@/components/import-history'
 import { Button } from '@/components/ui/button'
@@ -427,7 +427,7 @@ export function AssetImportPanel() {
                           <span className="mt-0.5 block text-xs font-normal text-muted-foreground tabular-nums sm:hidden">
                             {entry.order.kind === 'split'
                               ? `${entry.order.date} · ${t('assetImport.kind.split')} · ${t('assetImport.splitRatio', { old: entry.order.old_units, new: entry.order.new_units })}`
-                              : `${entry.order.date} · ${t(`assetImport.kind.${entry.order.kind}`)} · ${entry.order.quantity} × ${entry.order.currency ? statedAmount(entry.order.price, entry.order.currency, locale) : entry.order.price}${entry.order.fee ? ` · ${t('assetImport.field.fee')} ${entry.order.currency ? statedAmount(entry.order.fee, entry.order.currency, locale) : entry.order.fee}` : ''}`}
+                              : `${entry.order.date} · ${t(`assetImport.kind.${entry.order.kind}`)} · ${formatUnits(entry.order.quantity, locale)} × ${entry.order.currency ? statedAmount(entry.order.price, entry.order.currency, locale) : entry.order.price}${entry.order.fee ? ` · ${t('assetImport.field.fee')} ${entry.order.currency ? statedAmount(entry.order.fee, entry.order.currency, locale) : entry.order.fee}` : ''}`}
                           </span>
                         </td>
                         <td className="hidden px-3 py-1.5 sm:table-cell">{entry.order.date}</td>
@@ -453,7 +453,7 @@ export function AssetImportPanel() {
                           </td>
                         ) : (
                           <>
-                            <td className="hidden px-3 py-1.5 text-end tabular-nums sm:table-cell">{entry.order.quantity}</td>
+                            <td className="hidden px-3 py-1.5 text-end tabular-nums sm:table-cell">{formatUnits(entry.order.quantity, locale)}</td>
                             <td className="hidden px-3 py-1.5 text-end tabular-nums sm:table-cell">{moneyCell(entry.order, 'price', locale)}</td>
                             <td className="hidden px-3 py-1.5 text-end tabular-nums sm:table-cell">{moneyCell(entry.order, 'fee', locale)}</td>
                           </>

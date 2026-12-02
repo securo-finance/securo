@@ -277,6 +277,22 @@ describe('AssetImportPanel refused rows', () => {
     }
   })
 
+  it('writes a satoshi quantity as a plain decimal on both layouts', async () => {
+    api.previewImport.mockResolvedValue({
+      ...successPreview,
+      orders: [{ ...order(2, 'BTC', '2026-01-15'), quantity: 0.00000001 }],
+    })
+    const rendered = renderWithProviders(<AssetImportPanel />)
+    await uploadFile(rendered)
+
+    await screen.findByText(t('assetImport.confirm', { count: 1 }))
+    const okRow = screen.getByText('BTC').closest('tr') as HTMLTableRowElement
+    const cells = [...okRow.querySelectorAll('td')]
+    expect(cells[0]).toHaveTextContent('0.00000001 × 150')
+    expect(cells.some((cell) => cell.textContent === '0.00000001')).toBe(true)
+    expect(okRow).not.toHaveTextContent('e-')
+  })
+
   it('keeps a refusal past the first page of the table one click away', async () => {
     // 51 orders fill more than the first page of 50: the refused row at the
     // end of the file would otherwise be counted but never explained.
