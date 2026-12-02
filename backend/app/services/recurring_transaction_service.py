@@ -39,7 +39,7 @@ from app.services.fx_rate_service import (
     resolve_primary_stamp,
     stamp_primary_amount,
 )
-from app.services.rule_service import apply_rules_to_transaction
+from app.services.rule_service import apply_rules_to_transaction, share_by_rule
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
@@ -1197,6 +1197,7 @@ async def _generate_pending(
                 # template's category is already set, so category rules
                 # leave it alone.
                 await apply_rules_to_transaction(session, user_id, transaction)
+                await share_by_rule(session, transaction)
                 if transaction.status == "pending":
                     # The matcher skips ignored placeholders, so an ignored
                     # one would leave its bank charge to land beside it.

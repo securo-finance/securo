@@ -35,7 +35,7 @@ _RULE_CAPABILITIES = (
     "Amount is signed in comparisons: credits are positive, debits negative, "
     "so op gt with value 0 selects income and op lt with value 0 selects "
     "expenses. Actions can set category, payee, or description, append notes, "
-    "or ignore the transaction."
+    "ignore the transaction, or share an expense with a group (add_to_group)."
 )
 
 

@@ -1,0 +1,149 @@
+"""Rules that add a matching expense to a group (#2009): split like the bulk
+"Add to group", on arrival and on a re-apply, and never failing on a group
+that went stale."""
+
+import uuid
+
+import pytest
+
+from tests.test_transactions_bulk_add_to_group import (
+    _create_account,
+    _create_group_with_members,
+)
+
+
+async def _rule(client, auth_headers, share: dict, *more_actions):
+    return await client.post("/api/rules", headers=auth_headers, json={
+        "name": "Family plan",
+        "conditions": [{"field": "description", "op": "contains", "value": "SPOTIFY"}],
+        "actions": [{"op": "add_to_group", "value": share}, *more_actions],
+        "apply_to_existing": False,
+    })
+
+
+async def _arrive(client, auth_headers, account_id, **fields) -> dict:
+    resp = await client.post("/api/transactions", headers=auth_headers, json={
+        "account_id": account_id, "description": "SPOTIFY FAMILY", "amount": "45.01",
+        "date": "2026-11-28", "type": "debit", "currency": "USD", **fields,
+    })
+    assert resp.status_code == 201, resp.text
+    return (await client.get(f"/api/transactions/{resp.json()['id']}", headers=auth_headers)).json()
+
+
+def _shares(tx: dict) -> dict[str, float]:
+    return {s["group_member_id"]: float(s["share_amount"]) for s in tx["splits"]}
+
+
+@pytest.mark.parametrize("share_type", ["equal", "percent"])
+async def test_rule_shares_a_matching_expense_on_arrival(client, auth_headers, share_type):
+    account = await _create_account(client, auth_headers)
+    group, (me, ana, _bea) = await _create_group_with_members(
+        client, auth_headers, "Me", "Ana", "Bea"
+    )
+    pcts = {"equal": (None, None), "percent": ("70", "30")}[share_type]
+    resp = await _rule(client, auth_headers, {
+        "group_id": group["id"],
+        "share_type": share_type,
+        "member_splits": [
+            {"group_member_id": m["id"], "share_pct": pct} for m, pct in zip((me, ana), pcts)
+        ],
+    })
+    assert resp.status_code == 201, resp.text
+
+    tx = await _arrive(client, auth_headers, account["id"])
+
+    expected = {"equal": (22.50, 22.51), "percent": (31.51, 13.50)}[share_type]
+    assert _shares(tx) == dict(zip((me["id"], ana["id"]), expected))
+
+
+async def test_rule_leaves_alone_what_the_bulk_action_skips(client, auth_headers):
+    """Income, a pending row, a transfer, a row split across categories and
+    one the user shares themselves."""
+    account = await _create_account(client, auth_headers)
+    savings = await _create_account(client, auth_headers, "Savings")
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    _other, (_me, cy) = await _create_group_with_members(client, auth_headers, "Me too", "Cy")
+    food, fun = [
+        (await client.post("/api/categories", headers=auth_headers, json={"name": n})).json()
+        for n in ("Food", "Fun")
+    ]
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+    lines = [{"category_id": c["id"], "share_pct": "50"} for c in (food, fun)]
+    by_hand = {"share_type": "equal", "splits": [{"group_member_id": cy["id"]}]}
+
+    rows = [
+        await _arrive(client, auth_headers, account["id"], **fields)
+        for fields in (
+            {"type": "credit"},
+            {"status": "pending"},
+            {"category_lines": {"share_type": "percent", "lines": lines}},
+            {"splits": by_hand},
+        )
+    ]
+    transfer = await client.post("/api/transactions/transfer", headers=auth_headers, json={
+        "from_account_id": account["id"], "to_account_id": savings["id"],
+        "amount": "45.01", "date": "2026-11-28", "description": "SPOTIFY SAVINGS",
+    })
+
+    assert [_shares(tx) for tx in rows] == [{}, {}, {}, {cy["id"]: 45.01}]
+    assert transfer.json()["debit"]["splits"] == []
+
+
+@pytest.mark.parametrize("stale", ["deleted", "archived"])
+async def test_rule_with_a_stale_group_still_runs_its_other_actions(
+    client, auth_headers, stale
+):
+    account = await _create_account(client, auth_headers)
+    group, _members = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    note = {"op": "append_notes", "value": "#family"}
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]}, note)).status_code == 201
+    if stale == "deleted":
+        await client.delete(f"/api/groups/{group['id']}", headers=auth_headers)
+    else:
+        await client.patch(
+            f"/api/groups/{group['id']}", headers=auth_headers, json={"is_archived": True}
+        )
+
+    tx = await _arrive(client, auth_headers, account["id"])
+
+    assert (tx["splits"], tx["notes"]) == ([], "#family")
+
+
+async def test_reapply_all_shares_matching_rows_already_there(client, auth_headers):
+    account = await _create_account(client, auth_headers)
+    group, (me, ana) = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    _other, (_me, cy) = await _create_group_with_members(client, auth_headers, "Me too", "Cy")
+    earlier = await _arrive(client, auth_headers, account["id"])
+    by_hand = await _arrive(client, auth_headers, account["id"], splits={
+        "share_type": "equal", "splits": [{"group_member_id": cy["id"]}],
+    })
+    assert (await _rule(client, auth_headers, {"group_id": group["id"]})).status_code == 201
+
+    assert (await client.post("/api/rules/apply-all", headers=auth_headers)).status_code == 200
+
+    shares = [
+        _shares((await client.get(f"/api/transactions/{tx['id']}", headers=auth_headers)).json())
+        for tx in (earlier, by_hand)
+    ]
+    assert shares == [{me["id"]: 22.50, ana["id"]: 22.51}, {cy["id"]: 45.01}]
+
+
+async def test_rule_refuses_a_group_action_it_could_not_run(client, auth_headers):
+    group, (me, ana) = await _create_group_with_members(client, auth_headers, "Me", "Ana")
+    archived, _members = await _create_group_with_members(client, auth_headers, "Old")
+    _other, (_me, cy) = await _create_group_with_members(client, auth_headers, "Me too", "Cy")
+    await client.patch(
+        f"/api/groups/{archived['id']}", headers=auth_headers, json={"is_archived": True}
+    )
+    percent = [{"group_member_id": m["id"], "share_pct": "40"} for m in (me, ana)]
+
+    for share, detail in [
+        ({"group_id": str(uuid.uuid4())}, "Group not found"),
+        ({"group_id": archived["id"]}, "Group not found"),
+        ({"group_id": group["id"], "member_splits": [{"group_member_id": cy["id"]}]},
+         "split members not found"),
+        ({"group_id": group["id"], "share_type": "percent", "member_splits": percent},
+         "sum to 100"),
+    ]:
+        resp = await _rule(client, auth_headers, share)
+        assert resp.status_code == 400 and detail in resp.json()["detail"], (share, resp.text)

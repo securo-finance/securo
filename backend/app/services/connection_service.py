@@ -128,6 +128,7 @@ from app.services.rule_service import (
     preview_rules_for_transaction,
     read_description_is_manual,
     rule_payee_ids,
+    share_by_rule,
 )
 from app.services.card_mirror_service import ignore_mirrored_card_charges
 from app.services.card_refund_service import link_card_refunds
@@ -4021,6 +4022,7 @@ async def _run_first_import(
             if transaction.category_id is None and not transaction.has_category_lines:
                 transaction.category_id = category_id
             _record_sync_category(transaction)
+            await share_by_rule(session, transaction)
 
             acct_currency = acc_data.currency or user_currency
             await _stamp_synced_primary_amount(
@@ -9570,6 +9572,7 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    await share_by_rule(session, placeholder, getattr(preview, "_sharing_rule", None))
                     merged_count += 1
                     continue
 
@@ -9608,6 +9611,7 @@ async def _sync_connection(
                 if transaction.category_id is None and not transaction.has_category_lines:
                     transaction.category_id = category_id
                 _record_sync_category(transaction)
+                await share_by_rule(session, transaction)
 
                 await _stamp_synced_primary_amount(
                     session, user_id, transaction, converted,

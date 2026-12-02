@@ -50,6 +50,7 @@ from app.services.rule_service import (
     apply_rules_to_transaction,
     load_workspace_rules,
     preview_rules_for_transaction,
+    share_by_rule,
 )
 from app.services.fx_rate_service import stamp_account_amount, stamp_primary_amount
 from app.services.payee_service import get_or_create_payee
@@ -2582,6 +2583,7 @@ async def import_transactions(
             placeholder.notes = merge_notes(placeholder.notes, preview.notes)
             if preview.is_ignored:
                 placeholder.is_ignored = True
+            await share_by_rule(session, placeholder, getattr(preview, "_sharing_rule", None))
             imported += 1
             continue
 
@@ -2642,6 +2644,7 @@ async def import_transactions(
             await stamp_account_amount(session, incoming)
         else:
             await stamp_primary_amount(session, user_id, incoming)
+        await share_by_rule(session, incoming)
 
         imported += 1
         landed.append(incoming)

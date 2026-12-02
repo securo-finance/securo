@@ -1,9 +1,11 @@
 # backend/app/schemas/rule.py
 import datetime
 import uuid
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.transaction_split import TransactionSplitInput
 
 
 class RuleCondition(BaseModel):
@@ -60,8 +62,17 @@ RuleConditionNode = Union[RuleConditionGroup, RuleCondition]
 
 
 class RuleAction(BaseModel):
-    op: str      # set_category, set_payee, set_description, append_notes, ignore
-    value: Any   # entity UUID or text depending on action
+    op: str      # set_category, set_payee, set_description, append_notes, ignore, add_to_group
+    value: Any   # entity UUID or text depending on action, RuleGroupShare for add_to_group
+
+
+class RuleGroupShare(BaseModel):
+    """An `add_to_group` value: the bulk "Add to group" choices without the
+    transactions. No `member_splits` means every member of the group."""
+
+    group_id: uuid.UUID
+    share_type: Literal["equal", "percent"] = "equal"
+    member_splits: list[TransactionSplitInput] = []
 
 
 class RuleCreate(BaseModel):
