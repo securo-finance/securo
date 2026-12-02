@@ -3281,7 +3281,10 @@
       "knowledge": "Knowledge base",
       "managedUnavailable": "The assistant isn't available right now. Try again in a moment.",
       "notAvailable": "This isn't available here.",
-      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts."
+      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts.",
+      "float": "Open as floating window",
+      "dock": "Dock to the side",
+      "move": "Move window"
     },
     "form": {
       "createTitle": "New agent",
@@ -3361,7 +3364,14 @@
       "loading": "Loading tools…"
     },
     "chat": {
-      "placeholder": "Talk to {{name}}..."
+      "placeholder": "Talk to {{name}}...",
+      "thinking": "Thinking…",
+      "usingTool": "Using {{name}}…",
+      "toolCalls": "Tool calls ({{n}})",
+      "toolArguments": "Arguments",
+      "toolResult": "Result",
+      "toolEmpty": "(empty)",
+      "toolResultCount": "Results: {{n}}"
     },
     "chart": {
       "noData": "No data to chart"

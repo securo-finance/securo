@@ -3281,7 +3281,10 @@
       "knowledge": "Tudásbázis",
       "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később.",
       "notAvailable": "Ez itt nem érhető el.",
-      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni."
+      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni.",
+      "float": "Megnyitás lebegő ablakként",
+      "dock": "Rögzítés oldalra",
+      "move": "Ablak mozgatása"
     },
     "form": {
       "createTitle": "Új ügynök",
@@ -3361,7 +3364,14 @@
       "loading": "Eszközök betöltése…"
     },
     "chat": {
-      "placeholder": "Írj neki: {{name}}..."
+      "placeholder": "Írj neki: {{name}}...",
+      "thinking": "Gondolkodik…",
+      "usingTool": "{{name}} használata…",
+      "toolCalls": "Eszközhívások ({{n}})",
+      "toolArguments": "Argumentumok",
+      "toolResult": "Eredmény",
+      "toolEmpty": "(üres)",
+      "toolResultCount": "Eredmények: {{n}}"
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"

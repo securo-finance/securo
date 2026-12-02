@@ -3310,7 +3310,10 @@
       "knowledge": "מאגר ידע",
       "managedUnavailable": "העוזר אינו זמין כרגע. נסו שוב בעוד רגע.",
       "notAvailable": "זה לא זמין כאן.",
-      "toolLimit": "העוזר נעצר אחרי יותר מדי צעדים. נסו לשאול בחלקים קטנים יותר."
+      "toolLimit": "העוזר נעצר אחרי יותר מדי צעדים. נסו לשאול בחלקים קטנים יותר.",
+      "float": "פתיחה כחלון צף",
+      "dock": "הצמדה לצד",
+      "move": "הזזת החלון"
     },
     "form": {
       "createTitle": "סוכן חדש",
@@ -3390,7 +3393,14 @@
       "loading": "טוען כלים…"
     },
     "chat": {
-      "placeholder": "דברו עם {{name}}..."
+      "placeholder": "דברו עם {{name}}...",
+      "thinking": "חושב…",
+      "usingTool": "משתמש ב-{{name}}…",
+      "toolCalls": "קריאות לכלים ({{n}})",
+      "toolArguments": "ארגומנטים",
+      "toolResult": "תוצאה",
+      "toolEmpty": "(ריק)",
+      "toolResultCount": "תוצאות: {{n}}"
     },
     "chart": {
       "noData": "אין נתונים לתרשים"

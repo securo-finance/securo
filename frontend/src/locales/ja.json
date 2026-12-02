@@ -3281,7 +3281,10 @@
       "knowledge": "ナレッジベース",
       "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。",
       "notAvailable": "ここではご利用いただけません。",
-      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。"
+      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。",
+      "float": "フローティングウィンドウで開く",
+      "dock": "サイドに固定",
+      "move": "ウィンドウを移動"
     },
     "form": {
       "createTitle": "新規エージェント",
@@ -3361,7 +3364,14 @@
       "loading": "ツールを読み込み中…"
     },
     "chat": {
-      "placeholder": "{{name}}に話しかける..."
+      "placeholder": "{{name}}に話しかける...",
+      "thinking": "考え中…",
+      "usingTool": "{{name}} を使用中…",
+      "toolCalls": "ツール呼び出し（{{n}}）",
+      "toolArguments": "引数",
+      "toolResult": "結果",
+      "toolEmpty": "（空）",
+      "toolResultCount": "結果: {{n}}"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"

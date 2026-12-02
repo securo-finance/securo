@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 
 import { GlobalChatPanel } from '@/components/global-chat-panel'
 import { renderWithProviders, t } from '@/test/utils'
@@ -206,5 +206,190 @@ describe('GlobalChatPanel on a hosted instance', () => {
 
     expect(await screen.findByText(t('agents.globalChat.managedUnavailable'))).toBeInTheDocument()
     expect(screen.queryByText(t('agents.globalChat.openAgents'))).not.toBeInTheDocument()
+  })
+})
+
+const WINDOW_KEY = 'securo.global-chat.window'
+
+function setScreen(width: number, height: number, wide: boolean) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+  window.matchMedia = ((query: string) => ({
+    matches: wide,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as unknown as typeof window.matchMedia
+}
+
+function chatWindow() {
+  return screen.getByRole('dialog')
+}
+
+describe('GlobalChatPanel floating window', () => {
+  const originalMatchMedia = window.matchMedia
+  const originalSize = { width: window.innerWidth, height: window.innerHeight }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([])
+    setScreen(1440, 900, true)
+  })
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia
+    setScreen(originalSize.width, originalSize.height, false)
+  })
+
+  it('pops out into a floating window and docks back, remembering the choice', async () => {
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
+
+    await user.click(screen.getByRole('button', { name: t('agents.globalChat.float') }))
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'floating')
+    // Opens in the bottom-right corner, 16px from the edges.
+    expect(chatWindow().style.left).toBe(`${1440 - 420 - 16}px`)
+    expect(chatWindow().style.top).toBe(`${900 - 640 - 16}px`)
+    expect(JSON.parse(localStorage.getItem(WINDOW_KEY)!)).toMatchObject({ mode: 'floating' })
+    // The page behind stays usable: no veil over it.
+    expect(document.querySelector('.backdrop-blur-\\[3px\\]')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: t('agents.globalChat.dock') }))
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
+    expect(JSON.parse(localStorage.getItem(WINDOW_KEY)!)).toMatchObject({ mode: 'panel' })
+  })
+
+  it('moves with the arrow keys on its grip and keeps the spot for next time', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user, unmount } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow().style.left).toBe('200px')
+
+    // The chat takes focus once it mounts; move it to the grip after that.
+    await screen.findByRole('textbox')
+    screen.getByRole('button', { name: t('agents.globalChat.move') }).focus()
+    await user.keyboard('{ArrowRight}{ArrowDown}')
+    expect(chatWindow().style.left).toBe('224px')
+    expect(chatWindow().style.top).toBe('124px')
+    unmount()
+
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow().style.left).toBe('224px')
+    expect(chatWindow().style.top).toBe('124px')
+  })
+
+  it('never leaves the screen, also when the screen gets smaller', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 1000, y: 240 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow().style.left).toBe('1000px')
+
+    // Pushed against the top edge, it stops at the margin.
+    await screen.findByRole('textbox')
+    screen.getByRole('button', { name: t('agents.globalChat.move') }).focus()
+    await user.keyboard('{ArrowUp>20/}')
+    expect(chatWindow().style.top).toBe('16px')
+
+    act(() => {
+      setScreen(1024, 600, true)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(chatWindow().style.left).toBe(`${1024 - 420 - 16}px`)
+    // Shorter than the window: it shrinks to fit between the margins.
+    expect(chatWindow().style.height).toBe(`${600 - 32}px`)
+    expect(chatWindow().style.top).toBe('16px')
+  })
+
+  it('stays a panel on a phone, whatever was chosen on a wider screen', async () => {
+    setScreen(390, 800, false)
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 10, y: 10 } }))
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
+    expect(screen.queryByRole('button', { name: t('agents.globalChat.float') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('agents.globalChat.move') })).not.toBeInTheDocument()
+  })
+
+  it('closes with its close button', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating' }))
+    const onOpenChange = vi.fn()
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={onOpenChange} />)
+
+    await user.click(screen.getByRole('button', { name: t('common.close') }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('GlobalChatPanel agent activity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+  })
+
+  it('says what the agent is doing while it runs, with the tool calls folded away', async () => {
+    api.messages.mockResolvedValue([])
+    let emit: (ev: unknown) => void = () => {}
+    let finish: () => void = () => {}
+    api.streamChat.mockImplementation((opts: { onEvent: (ev: unknown) => void }) => {
+      emit = opts.onEvent
+      return new Promise<void>((done) => { finish = done })
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await user.type(await screen.findByRole('textbox'), 'How much on food?{Enter}')
+    expect(await screen.findByRole('status')).toHaveTextContent(t('agents.chat.thinking'))
+
+    act(() => emit({ kind: 'tool_call', tool_name: 'list_transactions', tool_args: { category: 'Food' } }))
+    expect(screen.getByRole('status')).toHaveTextContent(t('agents.chat.usingTool', { name: 'list_transactions' }))
+    const toolLine = screen.getByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })
+    expect(toolLine).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(/"category"/)).not.toBeInTheDocument()
+
+    act(() => emit({ kind: 'tool_result', tool_name: 'list_transactions', tool_result: { ok: true, data: { items: [1, 2] } } }))
+    expect(screen.getByRole('status')).toHaveTextContent(t('agents.chat.thinking'))
+
+    act(() => emit({ kind: 'text_delta', text: 'You spent 42 on food.' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByText(/You spent 42 on food/)).toBeInTheDocument()
+
+    await user.click(toolLine)
+    await user.click(screen.getByRole('button', { name: /list_transactions/ }))
+    expect(screen.getByText(t('agents.chat.toolArguments'))).toBeInTheDocument()
+    expect(screen.getByText(/"category": "Food"/)).toBeInTheDocument()
+
+    await act(async () => {
+      emit({ kind: 'done' })
+      finish()
+    })
+  })
+
+  it('folds the tool calls of a reopened conversation the same way', async () => {
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Balance?' },
+      { id: 'm2', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'get_accounts', arguments: { kind: 'checking' } }] },
+      { id: 'm3', role: 'tool', content: '{"items":[]}', tool_result: { tool_call_id: 'tc1', ok: true, data: { items: [] } } },
+      { id: 'm4', role: 'assistant', content: 'Your balance is 10.' },
+    ])
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    const toolLine = await screen.findByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })
+    expect(screen.getByText('Your balance is 10.')).toBeInTheDocument()
+    expect(screen.queryByText(/get_accounts/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    await user.click(toolLine)
+    await user.click(screen.getByRole('button', { name: /get_accounts/ }))
+    expect(screen.getByText(t('agents.chat.toolResult'))).toBeInTheDocument()
+    expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
   })
 })

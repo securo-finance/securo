@@ -3282,7 +3282,10 @@
       "knowledge": "Wissensdatenbank",
       "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal.",
       "notAvailable": "Das ist hier nicht verfügbar.",
-      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen."
+      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen.",
+      "float": "Als schwebendes Fenster öffnen",
+      "dock": "Seitlich andocken",
+      "move": "Fenster verschieben"
     },
     "form": {
       "createTitle": "Neuer Agent",
@@ -3362,7 +3365,14 @@
       "loading": "Werkzeuge werden geladen…"
     },
     "chat": {
-      "placeholder": "Schreibe mit {{name}}..."
+      "placeholder": "Schreibe mit {{name}}...",
+      "thinking": "Denkt nach…",
+      "usingTool": "Verwendet {{name}}…",
+      "toolCalls": "Werkzeugaufrufe ({{n}})",
+      "toolArguments": "Argumente",
+      "toolResult": "Ergebnis",
+      "toolEmpty": "(leer)",
+      "toolResultCount": "Ergebnisse: {{n}}"
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"

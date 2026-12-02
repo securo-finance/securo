@@ -3463,7 +3463,10 @@
       "knowledge": "Znalostní báze",
       "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu.",
       "notAvailable": "Tady to není k dispozici.",
-      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech."
+      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech.",
+      "float": "Otevřít jako plovoucí okno",
+      "dock": "Ukotvit na boku",
+      "move": "Přesunout okno"
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3547,7 +3550,14 @@
       "loading": "Načítání nástrojů…"
     },
     "chat": {
-      "placeholder": "Napsat agentovi {{name}}..."
+      "placeholder": "Napsat agentovi {{name}}...",
+      "thinking": "Přemýšlím…",
+      "usingTool": "Používám {{name}}…",
+      "toolCalls": "Volání nástrojů ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Výsledek",
+      "toolEmpty": "(prázdné)",
+      "toolResultCount": "Výsledky: {{n}}"
     },
     "chart": {
       "noData": "Žádná data pro graf"

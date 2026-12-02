@@ -3283,7 +3283,10 @@
       "knowledge": "Kennisbank",
       "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw.",
       "notAvailable": "Dit is hier niet beschikbaar.",
-      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen."
+      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen.",
+      "float": "Openen als zwevend venster",
+      "dock": "Aan de zijkant vastzetten",
+      "move": "Venster verplaatsen"
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -3363,7 +3366,14 @@
       "loading": "Gereedschappen laden…"
     },
     "chat": {
-      "placeholder": "Praat met {{name}}..."
+      "placeholder": "Praat met {{name}}...",
+      "thinking": "Denkt na…",
+      "usingTool": "{{name}} gebruiken…",
+      "toolCalls": "Toolaanroepen ({{n}})",
+      "toolArguments": "Argumenten",
+      "toolResult": "Resultaat",
+      "toolEmpty": "(leeg)",
+      "toolResultCount": "Resultaten: {{n}}"
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"

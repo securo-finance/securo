@@ -3356,7 +3356,14 @@
       "loading": "Carregando ferramentas…"
     },
     "chat": {
-      "placeholder": "Converse com {{name}}..."
+      "placeholder": "Converse com {{name}}...",
+      "thinking": "Pensando…",
+      "usingTool": "Usando {{name}}…",
+      "toolCalls": "Chamadas de ferramenta ({{n}})",
+      "toolArguments": "Argumentos",
+      "toolResult": "Resultado",
+      "toolEmpty": "(vazio)",
+      "toolResultCount": "Resultados: {{n}}"
     },
     "chart": {
       "noData": "Sem dados para o gráfico"
@@ -3483,7 +3490,10 @@
       "knowledge": "Base de conhecimento",
       "managedUnavailable": "O assistente não está disponível agora. Tente de novo em instantes.",
       "notAvailable": "Isso não está disponível aqui.",
-      "toolLimit": "O assistente parou depois de passos demais. Tente pedir em partes menores."
+      "toolLimit": "O assistente parou depois de passos demais. Tente pedir em partes menores.",
+      "float": "Abrir como janela flutuante",
+      "dock": "Fixar na lateral",
+      "move": "Mover janela"
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",
