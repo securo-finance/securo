@@ -9,11 +9,12 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import and_, case, exists, func, literal_column, or_, select
+from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
+from app.core import row_security
 from app.core.shared_scope import (
     bound_workspace_id,
     in_bound_workspace,
@@ -367,10 +368,40 @@ def is_transfer_row():
     """SQL filter for a transaction *list*: the row is a paired transfer, or
     its category or any of its category lines is transfer-like. A list shows
     whole rows, so it cannot join the lines."""
+    shared = []
+    if row_security.enabled():
+        shared.append(shared_row_where(lambda c: or_(c.transfer, c.transfer_amount.is_not(None))))
     return or_(
         is_transfer(Transaction.category_id),
         any_line_in(_transfer_category_ids()),
+        *shared,
     )
+
+
+def shared_classification():
+    """The owner's classification of the rows shared from another workspace,
+    for row security, where their categories and lines are hidden (ADR 0043,
+    issue #2080). See `securo_shared_classification` in `row_security`."""
+    return (
+        func.securo_shared_classification()
+        .table_valued(
+            "transaction_id", "transfer", "ignored", "lines_counting",
+            "transfer_amount", "outside_amount",
+        )
+        .render_derived()
+    )
+
+
+def shared_row_where(pick):
+    """SQL filter: the row is a shared one whose classification meets
+    `pick(columns)`. Read as `id = ANY(ARRAY(...))`, one InitPlan, so the
+    planner keeps the list's own access path."""
+    c = shared_classification().c
+    ids = func.array(
+        select(c.transaction_id).where(pick(c)).scalar_subquery(),
+        type_=ARRAY(Uuid),
+    )
+    return Transaction.id == any_(ids)
 
 
 def counts_as_pnl(category_id):
@@ -395,7 +426,25 @@ def counts_as_pnl(category_id):
     Does NOT exclude `source='opening_balance'` — callers that already
     filter those keep doing so; this helper only handles the transfer-like
     exclusion family so both rules stay visible at each call site.
+
+    With row security on, the categories and category lines of a row shared
+    from another workspace are hidden (ADR 0043), so the category test above
+    lets every such row through. Postgres names the ones their owner keeps
+    out, and they stay out here too (issue #2080).
     """
+    shared_outside = []
+    if row_security.enabled():
+        by_lines = category_id is not Transaction.category_id
+
+        def out(c):
+            # By the row's own category, as this judges a row; by lines, also
+            # a split row none of whose lines counts, as it judges each part.
+            flags = [c.transfer, c.ignored]
+            if by_lines:
+                flags.append(c.lines_counting.is_(False))
+            return or_(*flags)
+
+        shared_outside.append(~shared_row_where(out))
     return and_(
         Transaction.transfer_pair_id.is_(None),
         Transaction.is_ignored.is_(False),
@@ -408,6 +457,7 @@ def counts_as_pnl(category_id):
         # parent transaction. So we keep credits, drop debits.
         ~and_(Transaction.source == "settlement", Transaction.type == "debit"),
         or_(category_id.is_(None), category_id.not_in(_non_pnl_category_ids())),
+        *shared_outside,
     )
 
 
@@ -556,6 +606,10 @@ def counts_as_user_pnl_row():
     """SQL filter for a transaction *list*: the row counts toward the user's
     P/L, judging a split row by its parts (it counts when any part does).
     A list shows whole rows, so it cannot join the lines."""
+    shared = []
+    if row_security.enabled():
+        # The lines of a row shared from another workspace are hidden.
+        shared.append(shared_row_where(lambda c: c.lines_counting.is_(True)))
     return and_(
         counts_as_user_pnl(Transaction.category_id),
         or_(
@@ -564,6 +618,7 @@ def counts_as_user_pnl_row():
                 TransactionCategoryLine.transaction_id == Transaction.id,
                 TransactionCategoryLine.category_id.not_in(_non_pnl_category_ids()),
             ),
+            *shared,
         ),
     )
 
