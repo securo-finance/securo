@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
+import { Toaster } from 'sonner'
 
 import GoalsPage from '@/pages/goals'
 import { renderWithProviders, t } from '@/test/utils'
@@ -12,9 +13,6 @@ const api = vi.hoisted(() => ({
   currencies: { list: vi.fn() },
 }))
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-
-vi.mock('sonner', () => ({ toast }))
 vi.mock('@/lib/api', () => ({
   goals: api.goals,
   accounts: api.accounts,
@@ -42,29 +40,31 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
+async function saveNewGoal() {
+  // The real Toaster renders the toast, so the test reads what the user sees.
+  const { user } = renderWithProviders(<><GoalsPage /><Toaster /></>)
+
+  await user.click(await screen.findByRole('button', { name: t('goals.add') }))
+  await user.type(screen.getByLabelText(t('goals.name')), 'Trip')
+  await user.type(screen.getByLabelText(t('goals.targetAmount')), '100')
+  await user.click(screen.getByRole('button', { name: t('common.save') }))
+  await waitFor(() => expect(api.goals.create).toHaveBeenCalled())
+}
+
 describe('goal save errors', () => {
   it("shows the API's message when a goal cannot be saved", async () => {
     api.goals.create.mockRejectedValue({ response: { status: 400, data: { detail: MESSAGE } } })
-    const { user } = renderWithProviders(<GoalsPage />)
 
-    await user.click(await screen.findByRole('button', { name: t('goals.add') }))
-    await user.type(screen.getByLabelText(t('goals.name')), 'Trip')
-    await user.type(screen.getByLabelText(t('goals.targetAmount')), '100')
-    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await saveNewGoal()
 
-    await waitFor(() => expect(api.goals.create).toHaveBeenCalled())
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(MESSAGE))
+    expect(await screen.findByText(MESSAGE)).toBeInTheDocument()
   })
 
   it('falls back to the generic error when the API sends no message', async () => {
     api.goals.create.mockRejectedValue(new Error('Network Error'))
-    const { user } = renderWithProviders(<GoalsPage />)
 
-    await user.click(await screen.findByRole('button', { name: t('goals.add') }))
-    await user.type(screen.getByLabelText(t('goals.name')), 'Trip')
-    await user.type(screen.getByLabelText(t('goals.targetAmount')), '100')
-    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await saveNewGoal()
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('common.error')))
+    expect(await screen.findByText(t('common.error'))).toBeInTheDocument()
   })
 })
