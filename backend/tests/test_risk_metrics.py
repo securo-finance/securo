@@ -86,9 +86,10 @@ def test_calmar_uses_the_annualized_return_once_the_window_spans_a_year():
     metrics = compute_risk_metrics(values)
 
     # 252 trading days are exactly one year, so the rate is the window return.
-    assert metrics.annualized_return == pytest.approx(values[-1] / values[0] - 1)
+    annualized = values[-1] / values[0] - 1
+    assert metrics.annualized_return == pytest.approx(annualized)
     assert max_drawdown < 0
-    assert metrics.calmar == pytest.approx(metrics.annualized_return / abs(max_drawdown))
+    assert metrics.calmar == pytest.approx(annualized / abs(max_drawdown))
 
 
 def test_ratios_stay_undefined_one_observation_below_the_minimum():
