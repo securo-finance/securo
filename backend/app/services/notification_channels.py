@@ -260,7 +260,12 @@ async def _send(session: AsyncSession, delivery: NotificationDelivery) -> bool:
             outcome = {"error": error, "next_attempt_at": _now() + _RETRY_AFTER[attempt - 1]}
     # Whatever the channel left half done in the session goes; the outcome stays,
     # unless the lease ran out and the try belongs to another worker by now, or
-    # the workspace was suspended meanwhile (ADR 0052).
+    # the workspace was suspended meanwhile (ADR 0052). We intentionally do not
+    # hold `hold_active`'s row lock across external HTTP/SMTP `channel.send`
+    # calls, which would block suspension on slow or hanging endpoints; instead
+    # we enforce ADR 0052's zero-writes-after-suspension invariant here and
+    # accept at-least-once redelivery after reactivation if suspension races an
+    # in-flight send (the same semantics as a worker crash before commit).
     await session.rollback()
     if workspace_id not in await hold_active(session, [workspace_id]):
         await session.rollback()

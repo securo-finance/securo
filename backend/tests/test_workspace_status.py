@@ -41,6 +41,7 @@ from app.schemas.transaction import TransactionPaybackInput
 from app.services import (
     connection_service,
     document_extraction_service,
+    document_reader,
     group_service,
     invitation_service,
     invoice_schedule_service,
@@ -63,6 +64,7 @@ from tests.test_document_ai import (
     FakeProvider,
     MemoryStorage,
     text_pdf,
+    text_scan_text_pdf,
     turn_on,
 )
 
@@ -1915,6 +1917,95 @@ async def test_quota_changed_skips_suspended_workspace_and_updates_active(
     assert suspended_note is not None and suspended_note.resolved_at is None
 
 
+async def test_closing_changed_skips_suspended_workspace_and_updates_active(
+    session, test_user, test_workspace, monkeypatch
+):
+    """`notification_service.closing_changed` writes and resolves `account_closing`
+    notices only in active workspaces, leaving suspended workspaces (both member
+    and managed) untouched (ADR 0052, ADR 0059)."""
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    other = await workspace_service.create_workspace(
+        session, name="Active Closing Target", creator=test_user, seed_defaults=False
+    )
+    managed_suspended = Workspace(
+        name="Managed Account-Suspended",
+        created_by_user_id=test_user.id,
+        managed_by_user_id=test_user.id,
+        account_suspended_at=datetime.now(timezone.utc),
+    )
+    session.add(managed_suspended)
+    await session.flush()
+
+    now = datetime.now(timezone.utc)
+    # Pre-existing open closing notice on the admin-suspended workspace must not
+    # be touched or resolved when closing_changed runs.
+    preexisting = Notification(
+        workspace_id=test_workspace.id,
+        user_id=test_user.id,
+        kind=notification_service.ACCOUNT_CLOSING,
+        dedup_key=f"{notification_service.ACCOUNT_CLOSING}:old",
+        data={"closing_on": (app_today() + timedelta(days=1)).isoformat()},
+        notified_at=now - timedelta(days=1),
+    )
+    session.add(preexisting)
+    test_workspace.status = "suspended"
+    test_user.closing_on = app_today() + timedelta(days=7)
+    await session.commit()
+
+    preexisting_id = preexisting.id
+    suspended_id, active_id, managed_id = test_workspace.id, other.id, managed_suspended.id
+
+    await notification_service.closing_changed(session, test_user.id)
+    await session.commit()
+
+    active_open = (
+        await session.scalars(
+            select(Notification).where(
+                Notification.workspace_id == active_id,
+                Notification.kind == notification_service.ACCOUNT_CLOSING,
+                Notification.resolved_at.is_(None),
+            )
+        )
+    ).all()
+    suspended_all = (
+        await session.scalars(
+            select(Notification).where(Notification.workspace_id == suspended_id)
+        )
+    ).all()
+    managed_all = (
+        await session.scalars(
+            select(Notification).where(Notification.workspace_id == managed_id)
+        )
+    ).all()
+    assert len(active_open) == 1
+    assert [(n.id, n.resolved_at) for n in suspended_all] == [(preexisting_id, None)]
+    assert managed_all == []
+
+    # Clearing closing_on resolves the active workspace's notice while still
+    # leaving suspended workspaces untouched.
+    test_user.closing_on = None
+    await session.commit()
+    await notification_service.closing_changed(session, test_user.id)
+    await session.commit()
+
+    active_still_open = await session.scalar(
+        select(func.count())
+        .select_from(Notification)
+        .where(
+            Notification.workspace_id == active_id,
+            Notification.kind == notification_service.ACCOUNT_CLOSING,
+            Notification.resolved_at.is_(None),
+        )
+    )
+    suspended_note = await session.get(Notification, preexisting_id, populate_existing=True)
+    managed_after = await session.scalar(
+        select(func.count()).select_from(Notification).where(Notification.workspace_id == managed_id)
+    )
+    assert active_still_open == 0
+    assert suspended_note is not None and suspended_note.resolved_at is None
+    assert managed_after == 0
+
+
 # --- document extraction & agent knowledge ingest ---------------------------
 
 
@@ -2054,6 +2145,79 @@ async def test_document_extraction_suspended_before_llm_skips_provider(
     stored = await session.get(DocumentExtraction, extraction_id, populate_existing=True)
     assert stored is not None
     assert stored.status == "processing" and stored.result is None and stored.completed_at is None
+
+
+@pytest.mark.parametrize("mode", ["text_chunks", "mixed_text_and_scan", "scanned_batches"])
+async def test_document_extraction_suspended_mid_multichunk_stops_subsequent_calls(
+    session, test_user, test_workspace, mode, monkeypatch
+):
+    """When a workspace is suspended after chunk/batch 1, subsequent chunks or
+    scanned-page batches must never call the LLM provider and zero DB writes
+    occur (ADR 0052)."""
+    import io
+
+    from reportlab.pdfgen import canvas
+
+    async def no_probe(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.document_ai_capabilities.ollama_vision", no_probe)
+    if mode == "text_chunks":
+        monkeypatch.setattr(document_reader, "MAX_CHARS_PER_CHUNK", 100)
+        pdf_bytes = text_pdf(STATEMENT_LINES, pages=2)
+    elif mode == "mixed_text_and_scan":
+        pdf_bytes = text_scan_text_pdf()
+    else:
+        monkeypatch.setattr(document_reader, "IMAGES_PER_CALL", 1)
+        buf = io.BytesIO()
+        pdf = canvas.Canvas(buf)
+        for _ in range(2):
+            pdf.rect(50, 50, 300, 300, fill=1)
+            pdf.showPage()
+        pdf.save()
+        pdf_bytes = buf.getvalue()
+
+    store = MemoryStorage()
+    await turn_on(session, test_workspace, test_user)
+    with patch.object(document_extraction_service, "get_storage_provider", return_value=store):
+        extraction = await document_extraction_service.create_extraction(
+            session,
+            test_workspace.id,
+            test_user.id,
+            kind="statement",
+            filename="multichunk.pdf",
+            content=pdf_bytes,
+        )
+    extraction_id = extraction.id
+    workspace_id = test_workspace.id
+    maker = async_sessionmaker(session.bind, expire_on_commit=False)
+
+    class _SuspendAfterFirstChunkProvider(FakeProvider):
+        async def chat_stream(self, messages, *, model, tools=None, temperature=0.4, max_tokens=None):
+            async for chunk in super().chat_stream(
+                messages, model=model, tools=tools, temperature=temperature, max_tokens=max_tokens
+            ):
+                yield chunk
+            if len(self.calls) == 1:
+                async with maker() as admin_session:
+                    await _suspend(admin_session, workspace_id)
+                    await admin_session.commit()
+
+    provider = _SuspendAfterFirstChunkProvider([STATEMENT_ANSWER, STATEMENT_ANSWER, STATEMENT_ANSWER])
+    with (
+        patch.object(document_extraction_service, "get_storage_provider", return_value=store),
+        patch.object(ai_settings, "build_provider", return_value=provider),
+    ):
+        await document_extraction_service.run_extraction(session, extraction_id)
+
+    assert len(provider.calls) == 1
+    stored = await session.get(DocumentExtraction, extraction_id, populate_existing=True)
+    assert stored is not None
+    assert stored.status == "processing"
+    assert stored.result is None
+    assert stored.error is None
+    assert stored.error_code is None
+    assert stored.completed_at is None
 
 
 async def test_document_extraction_get_does_not_mark_timeout_when_suspended(

@@ -1000,7 +1000,11 @@ async def _check_closing(session: AsyncSession, workspace: Workspace) -> None:
 
 
 async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
-    """Tell the person now, in every workspace they are in, after the operator writes. Does not commit."""
+    """Tell the person now, in every active workspace they are in, after the operator writes. Does not commit.
+
+    Suspended workspaces take zero writes and active workspaces are held
+    active through the caller's commit (ADR 0052).
+    """
     rows = await session.execute(
         select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
     )
@@ -1009,9 +1013,14 @@ async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
     if not workspace_ids:
         return
     live = await session.execute(
-        select(Workspace.id).where(Workspace.id.in_(workspace_ids), Workspace.is_archived.is_(False))
+        select(Workspace.id).where(
+            Workspace.id.in_(workspace_ids),
+            Workspace.is_archived.is_(False),
+            in_active_workspace(Workspace.id),
+        )
     )
-    for workspace_id in sorted(live.scalars().all(), key=str):
+    active = await hold_active(session, live.scalars().all())
+    for workspace_id in sorted(active, key=str):
         async with row_security.bound(session, workspace_id):
             await _reconcile(session, workspace_id, ACCOUNT_CLOSING, await _closing_wanted(session, workspace_id))
             await session.flush()

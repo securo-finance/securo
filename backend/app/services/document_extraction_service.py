@@ -27,7 +27,7 @@ from app.providers import get_storage_provider
 from app.schemas.transaction import TransactionCreate, TransactionImport
 from app.services import document_ai_settings_service as ai_settings
 from app.services.attachment_service import sanitize_filename
-from app.services.document_reader import ReaderError, read_document, sniff
+from app.services.document_reader import ReaderAborted, ReaderError, read_document, sniff
 from app.services.workspace_status_service import hold_active, is_suspended
 
 logger = logging.getLogger(__name__)
@@ -196,34 +196,60 @@ async def run_extraction(session: AsyncSession, extraction_id: uuid.UUID) -> Non
     if workspace_id not in await hold_active(session, [workspace_id]):
         await session.rollback()
         return
+    extraction_kind = extraction.kind
+    storage_key = extraction.storage_key
     extraction.status = "processing"
     await session.commit()
+
+    async def _end_read_tx() -> None:
+        # Close any read-only transaction so the next query reads a fresh
+        # snapshot and no transaction stays open across model round trips.
+        # Commit rather than rollback so callers sharing a session with
+        # expire_on_commit=False keep their loaded objects un-expired.
+        if session.in_transaction() and not (session.new or session.dirty or session.deleted):
+            await session.commit()
+
+    async def _should_stop() -> bool:
+        await _end_read_tx()
+        suspended = await is_suspended(session, workspace_id)
+        await _end_read_tx()
+        return suspended
 
     try:
         resolved = await ai_settings.resolve_model(session, workspace_id)
         if not resolved.configured:
             raise ReaderError("not_configured", "No model is set up to read documents.")
-        content = await get_storage_provider().download(extraction.storage_key)
-        if await is_suspended(session, workspace_id):
+        content = await get_storage_provider().download(storage_key)
+        if await _should_stop():
             return
         answer = await ai_settings.vision_for(resolved)
-        if await is_suspended(session, workspace_id):
+        if await _should_stop():
             return
         provider = ai_settings.build_provider(resolved)
         categories = list((await category_choices(session, workspace_id)).keys())
-        if await is_suspended(session, workspace_id):
+        if await _should_stop():
             return
         outcome = await read_document(
             provider=provider,
             model=resolved.model,
-            kind="receipt" if extraction.kind == "receipt" else "statement",
+            kind="receipt" if extraction_kind == "receipt" else "statement",
             content=content,
             vision=answer.vision,
             max_pages=get_settings().document_ai_max_pages,
             categories=categories,
+            should_stop=_should_stop,
         )
+    except ReaderAborted:
+        if session.in_transaction():
+            await session.rollback()
+        return
     except ReaderError as exc:
+        await _end_read_tx()
         if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return
+        extraction = await session.get(DocumentExtraction, extraction_id, populate_existing=True)
+        if extraction is None:
             await session.rollback()
             return
         extraction.status = "failed"
@@ -236,10 +262,13 @@ async def run_extraction(session: AsyncSession, extraction_id: uuid.UUID) -> Non
         logger.exception("Document extraction %s failed", extraction_id)
         if not session.is_active:
             await session.rollback()
-            extraction = await session.get(DocumentExtraction, extraction_id)
-            if extraction is None:
-                return
+        else:
+            await _end_read_tx()
         if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return
+        extraction = await session.get(DocumentExtraction, extraction_id, populate_existing=True)
+        if extraction is None:
             await session.rollback()
             return
         extraction.status = "failed"
@@ -249,7 +278,12 @@ async def run_extraction(session: AsyncSession, extraction_id: uuid.UUID) -> Non
         await session.commit()
         return
 
+    await _end_read_tx()
     if workspace_id not in await hold_active(session, [workspace_id]):
+        await session.rollback()
+        return
+    extraction = await session.get(DocumentExtraction, extraction_id, populate_existing=True)
+    if extraction is None:
         await session.rollback()
         return
     result = dict(outcome.result)
