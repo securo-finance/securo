@@ -234,6 +234,13 @@ class Transaction(Base):
     exclude_from_pnl: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
+    # Display only (issue #2056): keep the row out of the dashboard's list of
+    # the month's transactions. It still counts in every balance, total,
+    # report and drill-down, and the transactions page still lists it. For a
+    # row that repeats often enough to be noise, like a daily yield credit.
+    hide_from_dashboard: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     # A marker the user sets to come back to a row later (issue #56), with an
     # optional reminder date and note. Only the flagged views read them; no
     # total, balance or report does. Both are cleared with the flag.

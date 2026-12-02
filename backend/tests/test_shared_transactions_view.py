@@ -424,3 +424,52 @@ async def test_linked_member_does_not_see_or_filter_by_owner_flag(
     owner_items = (await client.get("/api/transactions", headers=auth_headers)).json()["items"]
     owner_row = next(t for t in owner_items if t["id"] == tx_id)
     assert owner_row["flag_note"] == "ask for the receipt"
+
+
+@pytest.mark.asyncio
+async def test_owner_hiding_a_shared_row_keeps_it_on_the_members_dashboard(
+    client, auth_headers, test_user, session
+):
+    """Hide from dashboard belongs to the workspace that set it (#2056)."""
+    friend_email = "shared-hide-friend@example.com"
+    await _register(client, friend_email, "friendpassword12")
+    friend_headers = await _login(client, friend_email, "friendpassword12")
+
+    account = await _create_account(client, auth_headers)
+    _, me_member, friend_member = await _create_group_with_self_and_friend(
+        client, auth_headers, friend_email
+    )
+    resp = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": account["id"],
+            "description": "Dinner",
+            "amount": 60,
+            "date": "2026-04-28",
+            "type": "debit",
+            "currency": "USD",
+            "splits": {
+                "share_type": "equal",
+                "splits": [
+                    {"group_member_id": me_member["id"]},
+                    {"group_member_id": friend_member["id"]},
+                ],
+            },
+        },
+    )
+    assert resp.status_code == 201
+    tx_id = resp.json()["id"]
+    hidden = await client.patch(
+        f"/api/transactions/{tx_id}", headers=auth_headers, json={"hide_from_dashboard": True}
+    )
+    assert hidden.json()["hide_from_dashboard"] is True
+
+    dashboard_list = {"exclude_hidden_from_dashboard": True}
+    owner = await client.get("/api/transactions", headers=auth_headers, params=dashboard_list)
+    assert tx_id not in {t["id"] for t in owner.json()["items"]}
+
+    friend = await client.get("/api/transactions", headers=friend_headers, params=dashboard_list)
+    shared = [t for t in friend.json()["items"] if t["id"] == tx_id]
+    assert len(shared) == 1
+    assert shared[0]["hide_from_dashboard"] is False
