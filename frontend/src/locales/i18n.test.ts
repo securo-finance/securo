@@ -277,6 +277,25 @@ describe('i18n locale files', () => {
     }
   })
 
+  // The form a limit of 1 picks names the maximum once, in the limit itself:
+  // advice built on it ("until fewer than 1 are left") cannot be followed.
+  // Japanese and Chinese have one form for every number, and the Russian and
+  // Ukrainian "one" also covers 21, so their advice cannot count at all.
+  it('gives advice a limit of 1 can follow in every usage limit sentence', () => {
+    const en = JSON.parse(readRaw('en')) as { quota: Record<string, Record<string, string>> }
+    for (const locale of LOCALES) {
+      const data = JSON.parse(readRaw(locale)) as { quota: Record<string, Record<string, string>> }
+      const category = new Intl.PluralRules(locale).select(1)
+      const counting = ['reached', 'ownerReached'].flatMap((group) =>
+        Object.keys(en.quota[group])
+          .filter((k) => k.endsWith('_other'))
+          .map((k) => `${group}.${k.replace(/_other$/, `_${category}`)}`)
+          .filter((k) => (data.quota[k.split('.')[0]][k.split('.')[1]].match(/\{\{maximum\}\}/g) ?? []).length > 1),
+      )
+      expect(counting, `Usage limit sentences in ${locale} that count down to the maximum at 1:`).toEqual([])
+    }
+  })
+
   // Every screen that offers a language picker reads SUPPORTED_LANGS, so a
   // translation that ships a bundle without landing in that list is offered
   // nowhere. Read the source rather than importing it: the module initialises
