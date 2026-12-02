@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import and_, case, func, literal_column, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -125,21 +125,26 @@ async def _settled_credit_offset_by_category(
     proportions. Only the lines the statement itself counts take part, so a
     credit with one ignored line does not report an offset for it. What the
     credit holds beyond the settled part stays income, as on the dashboard
-    and in Income vs Expenses (#493).
+    and in Income vs Expenses (#493). Each line's part is rounded to cents
+    the way the dashboard rounds it (:func:`others_in_stamp`).
     """
     from app.models.group_settlement import GroupSettlement
 
-    settled_part = (
-        GroupSettlement.amount
-        * func.abs(line_primary_or_amount())
-        * literal_column("1.0")
-        / func.nullif(func.abs(Transaction.amount), 0)
+    settled = (
+        select(
+            GroupSettlement.receiver_transaction_id.label("transaction_id"),
+            func.sum(GroupSettlement.amount).label("amount"),
+        )
+        .group_by(GroupSettlement.receiver_transaction_id)
+        .subquery()
     )
     result = await session.execute(
         with_category_lines(
-            select(line_category_id(), func.sum(settled_part))
-            .select_from(GroupSettlement)
-            .join(Transaction, GroupSettlement.receiver_transaction_id == Transaction.id)
+            select(
+                line_category_id(), Transaction.amount, line_primary_or_amount(), settled.c.amount,
+            )
+            .select_from(Transaction)
+            .join(settled, settled.c.transaction_id == Transaction.id)
         )
         .where(
             *filters,
@@ -147,9 +152,11 @@ async def _settled_credit_offset_by_category(
             Transaction.type == "credit",
             Transaction.user_id == user_id,
         )
-        .group_by(line_category_id())
     )
-    return {cat_id: float(total or 0) for cat_id, total in result.all()}
+    return _sum_by_category(
+        (cat_id, others_in_stamp(part, amount, stamp))
+        for cat_id, amount, stamp, part in result.all()
+    )
 
 
 async def _reimbursement_offset_by_category(

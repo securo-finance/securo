@@ -20,6 +20,7 @@ from app.models.account import Account
 from app.models.budget import Budget
 from app.models.fx_rate import FxRate
 from app.models.group import Group, GroupMember
+from app.models.group_settlement import GroupSettlement
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
 from app.models.user import User
@@ -144,3 +145,68 @@ async def test_a_converted_member_split_counts_in_cents_alike_in_every_view(
         assert report.status_code == 200, report.text
         breakdowns = {b["key"]: b["value"] for b in report.json()["summary"]["breakdowns"]}
         assert breakdowns["expenses"] == 2.0
+
+
+@pytest.mark.asyncio
+async def test_a_converted_settled_credit_counts_in_cents_alike_in_every_view(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace,
+    test_categories,
+):
+    """Two € 10.03 credits stamped R$ 2.01, each settling € 5.02 of a group
+    debt. The settled part of each is R$ 1.00598, so R$ 1.01, and R$ 1.00 of
+    each credit stays income. Summed exactly, the two parts came to R$ 2.012
+    and the statement read 2.01 where the dashboard read 2.00."""
+    from app.services.category_statement_service import _settled_credit_offset_by_category
+
+    group = Group(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Casa")
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Euro",
+        type="checking", balance=Decimal("0"), currency="EUR",
+    )
+    session.add_all([group, account])
+    await session.flush()
+    me = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        name="Me", is_self=True,
+    )
+    friend = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id, name="Friend",
+    )
+    session.add_all([me, friend])
+    category = test_categories[0]
+    for day in (10, 12):
+        credit = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account.id, category_id=category.id, description="Payback",
+            amount=Decimal("10.03"), amount_primary=Decimal("2.01"), currency="EUR",
+            date=date(2025, 2, day), type="credit", source="manual", status="posted",
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(credit)
+        await session.flush()
+        session.add(GroupSettlement(
+            id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+            from_member_id=friend.id, to_member_id=me.id, amount=Decimal("5.02"),
+            currency="EUR", date=date(2025, 2, day), receiver_transaction_id=credit.id,
+        ))
+    await session.commit()
+
+    summary = await client.get(
+        "/api/dashboard/summary", headers=auth_headers, params={"month": MONTH.isoformat()},
+    )
+    assert summary.status_code == 200, summary.text
+    statement = await client.get(
+        "/api/reports/category-statement", headers=auth_headers,
+        params={"month": "2025-02", "months": 1},
+    )
+    assert statement.status_code == 200, statement.text
+
+    assert summary.json()["monthly_income_primary"] == 2.0
+    assert statement.json()["income"]["totals"] == [2.0]
+
+    # The lifetime section is decided by the same offset, read over all time.
+    lifetime = await _settled_credit_offset_by_category(
+        session, test_user.id,
+        [Transaction.workspace_id == test_workspace.id, Transaction.date < date(2025, 3, 1)],
+    )
+    assert lifetime == {category.id: 2.02}
