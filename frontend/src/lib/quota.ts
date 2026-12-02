@@ -62,12 +62,20 @@ export function quotaMessageKey(counter: string, ownedByOther: boolean, maximum?
   return owners && !ONE_REACHED_SENTENCE.has(counter) ? `quota.ownerReached.${counter}` : `quota.reached.${counter}`
 }
 
-/** The values every quota sentence reads, the counter's translated name included. */
+/**
+ * The values every quota sentence reads, the counter's translated name included.
+ * `count` is the maximum, so a limit of 1 reads in the singular.
+ */
 export function quotaMessageValues(
   t: (key: string) => string,
   usage: QuotaUsage,
-): { current: number; maximum: number; label: string } {
-  return { current: usage.current, maximum: usage.maximum, label: t(`quota.counters.${usage.counter}`) }
+): { current: number; maximum: number; count: number; label: string } {
+  return {
+    current: usage.current,
+    maximum: usage.maximum,
+    count: usage.maximum,
+    label: t(`quota.counters.${usage.counter}`),
+  }
 }
 
 /**
