@@ -478,19 +478,21 @@ def user_pnl_parts(tx: Transaction) -> list[tuple[Optional[uuid.UUID], Optional[
     ):
         return []
 
-    def counts(category: Optional[Category]) -> bool:
-        return not (category and (category.treat_as_transfer or category.is_ignored))
-
     if not tx.has_category_lines or not tx.category_lines:
-        return [(tx.category_id, tx.category, Decimal("1"))] if counts(tx.category) else []
+        return [(tx.category_id, tx.category, Decimal("1"))] if category_counts_as_pnl(tx.category) else []
     total = abs(Decimal(str(tx.amount)))
     if not total:
         return []
     return [
         (line.category_id, line.category, Decimal(str(line.amount)) / total)
         for line in tx.category_lines
-        if counts(line.category)
+        if category_counts_as_pnl(line.category)
     ]
+
+
+def category_counts_as_pnl(category: Optional[Category]) -> bool:
+    """Python twin of the category half of `counts_as_pnl`."""
+    return not (category and (category.treat_as_transfer or category.is_ignored))
 
 
 def user_pnl_ratio(tx: Transaction) -> Decimal:
