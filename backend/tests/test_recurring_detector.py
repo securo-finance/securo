@@ -305,6 +305,39 @@ def test_merchant_key_ignores_spacing_and_punctuation():
     assert merchant_key("Netflix") != merchant_key("Spotify")
 
 
+def test_merchant_key_keeps_emoji_and_symbols_apart():
+    # An emoji is how someone told two places apart, not punctuation.
+    assert merchant_key("Café ☕") != merchant_key("Café 🍕")
+    assert merchant_key("Café ☕") == merchant_key("Café  ☕")
+    # The emoji's presentation selector is not part of the merchant.
+    assert merchant_key("Café ☕️") == merchant_key("Café ☕")
+    assert merchant_key("☕") != merchant_key("🍕")
+
+
+@pytest.mark.asyncio
+async def test_detector_keeps_merchants_told_apart_by_an_emoji(session):
+    user_id, ws, account = await _detector_workspace(session, "Emoji WS")
+    for month in range(5, 12):
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "15.00", date(2026, month, 10),
+            description="Café ☕",
+        ))
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "70.00", date(2026, month, 18),
+            description="Café 🍕",
+        ))
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, min_occurrences=3, reference_date=date(2026, 12, 1)
+    )
+
+    by_amount = sorted(result.items, key=lambda item: item.average_amount)
+    assert [item.average_amount for item in by_amount] == [Decimal("15.00"), Decimal("70.00")]
+    assert all(item.cadence == CadenceEnum.MONTHLY for item in by_amount)
+    assert all(item.occurrence_count == 7 for item in by_amount)
+
+
 @pytest.mark.asyncio
 async def test_detector_groups_a_merchant_printed_two_ways(session):
     user_id, ws, account = await _detector_workspace(session, "Spacing WS")
