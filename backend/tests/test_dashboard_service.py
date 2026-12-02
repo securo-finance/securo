@@ -807,6 +807,24 @@ async def test_pending_categorization_matches_the_uncategorized_list(
 
 
 @pytest.mark.asyncio
+async def test_pending_categorization_skips_closed_accounts(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Rows of a closed account are not counted as needing categorization."""
+    open_account = await _make_account(session, test_user.id, "Open")
+    closed_account = await _make_account(session, test_user.id, "Closed", is_closed=True)
+    today = date.today()
+
+    await _add_txn(session, test_user.id, open_account.id, 100, "debit", today)
+    await _add_txn(session, test_user.id, closed_account.id, 40, "debit", today)
+    await _add_txn(session, test_user.id, closed_account.id, 7, "credit", today)
+
+    summary = await get_summary(session, test_workspace.id, test_user.id)
+    assert summary.pending_categorization == 1
+    assert summary.pending_categorization_amount == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
 async def test_get_summary_with_specific_month(session: AsyncSession, test_user, test_workspace):
     """Summary uses the specified month."""
     account = await _make_account(session, test_user.id, "Month Test")

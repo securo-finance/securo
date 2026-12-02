@@ -569,9 +569,11 @@ async def get_summary(
     # counter uses (user_pnl_only), so ignored rows, rows excluded from P/L,
     # transfer pairs and settlement movements stay out of both. Opening
     # balances are left out too, and so are rows split across categories:
-    # they have no category of their own but every part has one.
+    # they have no category of their own but every part has one. Closed
+    # accounts are not something to act on, so their rows stay out as well.
     pending_cat_filters = [
         Transaction.workspace_id == workspace_id,
+        Account.is_closed.is_(False),
         Transaction.category_id.is_(None),
         Transaction.has_category_lines.is_(False),
         Transaction.source != "opening_balance",
@@ -606,6 +608,7 @@ async def get_summary(
             func.coalesce(func.sum(pending_amount), 0),
         )
         .select_from(Transaction)
+        .join(Account, Transaction.account_id == Account.id)
         .where(*pending_cat_filters)
     )
     pending_categorization, pending_categorization_amount = (
