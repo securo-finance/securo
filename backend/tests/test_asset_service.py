@@ -8,6 +8,7 @@ import pytest_asyncio
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
@@ -1136,6 +1137,44 @@ async def test_portfolio_trend_total_drops_asset_sold_after_last_value(
 
     result = await get_portfolio_trend(session, test_workspace.id, test_user.id)
     assert result["total"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_portfolio_trend_counts_a_future_sale_as_still_held(
+    session: AsyncSession, test_user: User, test_workspace,
+):
+    """A sale dated after today is not a point on the chart yet: the holding
+    keeps its current value, and the total matches the holdings list (177,
+    not 180 with the 80 sale price on the sale day)."""
+    today = app_today()
+    valued = today - timedelta(days=10)
+    for position, (name, value, sale) in enumerate((
+        ("Fund", "100", None),
+        ("Bond", "77", (today + timedelta(days=23), Decimal("80"))),
+    )):
+        asset = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name=name,
+            type="investment", currency=test_user.primary_currency, valuation_method="manual",
+            purchase_date=valued, purchase_price=Decimal(value), position=position,
+            sell_date=sale[0] if sale else None, sell_price=sale[1] if sale else None,
+        )
+        session.add(asset)
+        await session.flush()
+        session.add(AssetValue(
+            id=uuid.uuid4(), asset_id=asset.id, amount=Decimal(value), date=valued, source="manual",
+        ))
+    await session.commit()
+
+    result = await get_portfolio_trend(session, test_workspace.id, test_user.id)
+
+    assert result["total"] == 177.0
+    assert all(date.fromisoformat(row["date"]) <= today for row in result["trend"])
+    # What the dashboard counts as held today.
+    _, held_today = await asset_service.get_asset_values_at(
+        session, test_workspace.id, as_of_date=today,
+        primary_currency=test_user.primary_currency, by_workspace=True,
+    )
+    assert result["total"] == float(held_today)
 
 
 @pytest.mark.asyncio
