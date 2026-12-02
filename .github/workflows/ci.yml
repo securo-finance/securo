@@ -61,7 +61,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -124,7 +124,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -211,7 +211,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
