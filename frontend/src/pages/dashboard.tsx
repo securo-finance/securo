@@ -900,7 +900,10 @@ export default function DashboardPage() {
   }, [currentMonthTxs, projectedTxs, txSortDesc, groupNameById])
 
   const txTotalPages = Math.ceil(allDisplayRows.length / txPerPage)
-  const pagedRows = allDisplayRows.slice((txPage - 1) * txPerPage, txPage * txPerPage)
+  // Rows can leave the month while it is open (deleted, ignored or hidden
+  // from the dashboard), so the page is clamped to the ones left (#2056).
+  const shownTxPage = Math.min(txPage, Math.max(txTotalPages, 1))
+  const pagedRows = allDisplayRows.slice((shownTxPage - 1) * txPerPage, shownTxPage * txPerPage)
   const txListLoading = currentTxLoading || projectedTxLoading
 
   // Savings rate display
@@ -1915,19 +1918,19 @@ export default function DashboardPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage <= 1}
-                          onClick={() => setTxPage(txPage - 1)}
+                          disabled={shownTxPage <= 1}
+                          onClick={() => setTxPage(shownTxPage - 1)}
                         >
                           {t('dashboard.previous')}
                         </Button>
                         <span className="text-sm text-muted-foreground">
-                          {txPage} / {txTotalPages}
+                          {shownTxPage} / {txTotalPages}
                         </span>
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage >= txTotalPages}
-                          onClick={() => setTxPage(txPage + 1)}
+                          disabled={shownTxPage >= txTotalPages}
+                          onClick={() => setTxPage(shownTxPage + 1)}
                         >
                           {t('dashboard.next')}
                         </Button>
