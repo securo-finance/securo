@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 
-import AssetsPage, { HoldingLedger } from '@/pages/assets'
+import AssetsPage, { AddHoldingTransactionDialog, HoldingLedger } from '@/pages/assets'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Asset, AssetTransaction } from '@/types'
 
@@ -205,5 +205,49 @@ describe('Assets page', () => {
     const [quantity] = screen.getAllByRole('spinbutton') as HTMLInputElement[]
     expect(quantity.value).toBe('0.00000001')
     expect(document.body).not.toHaveTextContent('1e-8')
+  })
+})
+
+describe('Oversell warning', () => {
+  const THREE_SATOSHIS = 0.00000003
+
+  it.each([
+    ['pt-BR', '0,00000003'],
+    ['en-US', '0.00000003'],
+  ])('names a tiny holding as a plain decimal in the add-transaction dialog in %s', async (locale, held) => {
+    const { user } = renderWithProviders(
+      <AddHoldingTransactionDialog
+        assetId="asset-1"
+        holding={makeHolding({ units: THREE_SATOSHIS })}
+        locale={locale}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: t('assets.txSell') }))
+    await user.type(screen.getAllByRole('spinbutton')[0], '1')
+
+    expect(screen.getByText(t('assets.oversellWarning', { available: held }))).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('3e-8')
+  })
+
+  it.each([
+    ['pt-BR', '0,00000003'],
+    ['en-US', '0.00000003'],
+  ])('names a tiny holding as a plain decimal in the Transactions tab form in %s', async (locale, held) => {
+    display.locale = locale
+    api.assets.list.mockResolvedValue([makeHolding({ units: THREE_SATOSHIS })])
+    api.assets.allTransactions.mockResolvedValue([])
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    await screen.findByText('Bitcoin')
+    await user.click(screen.getByRole('button', { name: t('assets.tabTransactions') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.addTransaction') }))
+    await user.click(await screen.findByRole('button', { name: t('assets.txSell') }))
+    await user.type(screen.getAllByRole('spinbutton')[0], '1')
+
+    expect(screen.getByText(t('assets.oversellWarning', { available: held }))).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('3e-8')
   })
 })
