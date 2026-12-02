@@ -199,6 +199,42 @@ describe('TransactionDrillDown', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
   })
 
+  it('lists only the counted part of a split row in the Expenses panel', async () => {
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [
+        {
+          id: 'split', description: 'Split transfer', date: '2026-10-05', type: 'debit', amount: 90,
+          amount_primary: 90, currency: 'USD', status: 'posted', category: null, category_id: null,
+          has_category_lines: true, matched_amount: 30, matched_amount_primary: 30,
+          category_lines: [
+            { category_id: 'transfers', amount: 60, category: { id: 'transfers', name: 'Transfers', icon: null, color: null } },
+            { category_id: 'groceries', amount: 30, category: { id: 'groceries', name: 'Groceries', icon: null, color: null } },
+          ],
+          attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me',
+        },
+        {
+          id: 'plain', description: 'Coffee', date: '2026-10-06', type: 'debit', amount: 5,
+          amount_primary: 5, currency: 'USD', status: 'posted', category: null,
+          attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me',
+        },
+      ],
+      total: 2,
+    } as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Expenses', type: 'debit', from: '2026-10-01', to: '2026-10-31', ownShare: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Split transfer')).toBeInTheDocument()
+    expect(screen.getByText('-$30.00')).toBeInTheDocument()
+    expect(screen.getByText(/part of \$90\.00/)).toBeInTheDocument()
+    expect(screen.getAllByText('$35.00').length).toBeGreaterThan(0)
+    expect(screen.queryByText('-$90.00')).not.toBeInTheDocument()
+  })
+
   it('totals only the user share of a split expense and asks for posted rows', async () => {
     const tx = (overrides: Record<string, unknown>) => ({
       id: 'tx', description: 'Dinner', date: '2026-09-05', type: 'debit', amount: 100,

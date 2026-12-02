@@ -473,7 +473,10 @@ export function TransactionDrillDown({
                     }
                   }}
                 >
-                  {item.transaction && isSplitByCategory(item.transaction) && item.partOf == null ? (
+                  {/* A split row shows its own category when one part is
+                      listed, and the split icon when the list counts several
+                      (the Expenses drill-down leaves out transfer parts). */}
+                  {item.transaction && isSplitByCategory(item.transaction) && !item.categoryName ? (
                     <TransactionCategoryIcon tx={item.transaction} size="lg" />
                   ) : (
                     <CategoryIcon

@@ -287,6 +287,51 @@ async def test_the_list_filters_and_totals_a_split_row_by_its_parts(scene):
     plain = [row for row in by_food["items"] if row["id"] != target_id]
     assert plain and all(row["matched_amount"] is None for row in plain)
 
+
+async def test_the_expense_drill_down_lists_only_the_counted_part(scene):
+    """The dashboard's Expenses drill-down (`user_pnl_only`, no category)
+    adds up to the card: a split row lists only its parts outside the
+    transfer-like and ignored categories, not its full amount."""
+    # A split can't take an ignored category, but one can be ignored later.
+    ignored = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Gifts",
+        icon="gift", color="#64748B",
+    )
+    scene["session"].add(ignored)
+    await scene["session"].commit()
+    await _split(scene, (scene["food"], 110), (scene["invest"], 60), (ignored, 30))
+    ignored.is_ignored = True
+    await scene["session"].commit()
+    target_id = scene["target"]["id"]
+    month = scene["day"].isoformat()
+
+    summary = await _get(scene, "/api/dashboard/summary", month=month)
+    assert _r(summary["monthly_expenses"]) == 360  # 150 + 100 + the 110 part
+
+    drill = await _get(
+        scene, "/api/transactions", type="debit", user_pnl_only="true",
+        **{"from": month, "to": app_today().isoformat()},
+    )
+    rows = {row["id"]: row for row in drill["items"]}
+    assert rows[target_id]["matched_amount"] == "110.00"
+    assert rows[target_id]["matched_amount_primary"] in (None, "110.00")
+    listed = sum(
+        Decimal(row["matched_amount"] or row["amount"]) for row in rows.values()
+    )
+    assert listed == Decimal(str(summary["monthly_expenses"]))
+    # Rows counted whole carry no matched amount.
+    assert all(
+        row["matched_amount"] is None for row in rows.values() if row["id"] != target_id
+    )
+
+    # The Food drill-down still lists the Food part alone.
+    by_food = await _get(
+        scene, "/api/transactions", category_id=str(scene["food"].id),
+        user_pnl_only="true", **{"from": month, "to": app_today().isoformat()},
+    )
+    food_rows = {row["id"]: row for row in by_food["items"]}
+    assert food_rows[target_id]["matched_amount"] == "110.00"
+
     uncategorized = await _get(scene, "/api/transactions", uncategorized=True)
     assert target_id not in {row["id"] for row in uncategorized["items"]}
 
