@@ -155,6 +155,30 @@ async def test_a_first_call_opens_the_account_ready_to_use(managed, operator, cl
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("language", "date_format"), [("pt-BR", "DD/MM/YYYY"), ("en", "MM/DD/YYYY")])
+async def test_the_account_reads_dates_the_way_its_language_does(
+    managed, operator, client: AsyncClient, session: AsyncSession, language, date_format
+):
+    resp = await client.post(URL, json=_body(language=language), headers=operator)
+    assert resp.status_code == 201, resp.text
+    [user] = await _accounts(session, "ana@example.com")
+    assert (user.preferences or {}).get("date_format") == date_format
+
+
+@pytest.mark.parametrize(
+    ("language", "date_format"),
+    [
+        ("en", "MM/DD/YYYY"), ("en-US", "MM/DD/YYYY"), ("EN_us", "MM/DD/YYYY"),
+        ("en-GB", "DD/MM/YYYY"), ("pt-BR", "DD/MM/YYYY"), ("pt-PT", "DD/MM/YYYY"),
+        ("de", "DD/MM/YYYY"), ("fr", "DD/MM/YYYY"), ("es", "DD/MM/YYYY"),
+        ("ja", "YYYY-MM-DD"), ("zh-CN", "YYYY-MM-DD"), ("hu", "YYYY-MM-DD"),
+    ],
+)
+def test_date_format_for(language, date_format):
+    assert operator_account_service.date_format_for(language) == date_format
+
+
+@pytest.mark.asyncio
 async def test_the_account_cannot_be_signed_in_to(managed, operator, client: AsyncClient):
     assert (await client.post(URL, json=_body(), headers=operator)).status_code == 201
     for password in ("", "x", "crm-0042", "ana@example.com"):

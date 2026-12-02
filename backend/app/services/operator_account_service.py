@@ -89,6 +89,26 @@ def _wallet_name(language: str) -> str:
     return "Carteira" if language.lower().startswith("pt") else "Wallet"
 
 
+#: Where the month comes first. Bare `en` counts as US English, the app's default.
+_MONTH_FIRST = {"en", "en-us"}
+#: Languages that write the year first.
+_YEAR_FIRST = {"hu", "ja", "ko", "zh"}
+
+
+def date_format_for(language: str) -> str:
+    """The date format an account opened in `language` starts with.
+
+    The operator sends only the language, so the account would otherwise read
+    dates the US way in Portuguese or German. Anything not listed puts the day first.
+    """
+    tag = language.strip().lower().replace("_", "-")
+    if tag in _MONTH_FIRST:
+        return "MM/DD/YYYY"
+    if tag.split("-")[0] in _YEAR_FIRST:
+        return "YYYY-MM-DD"
+    return "DD/MM/YYYY"
+
+
 async def _by_reference(session: AsyncSession, reference: str) -> Optional[User]:
     return await session.scalar(select(User).where(User.external_reference == reference))
 
@@ -223,7 +243,11 @@ async def open_account(
         # Nobody has shown they read this mailbox yet: the operator typed it.
         is_verified=False,
         external_reference=external_reference,
-        preferences={"language": language, "date_format": "MM/DD/YYYY", "currency_display": currency},
+        preferences={
+            "language": language,
+            "date_format": date_format_for(language),
+            "currency_display": currency,
+        },
     )
     session.add(user)
     try:
