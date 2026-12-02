@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { ArrowRight, Flag, RefreshCw, SendHorizontal, Sparkles } from 'lucide-react'
 
-import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices as invoicesApi, transactions as transactionsApi } from '@/lib/api'
+import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices as invoicesApi, recurring as recurringApi, transactions as transactionsApi } from '@/lib/api'
 import { flagState } from '@/lib/transaction-flag'
 import { AGING_BUCKETS, displayNumber } from '@/lib/invoice-utils'
 import { sumAccountBalances, getAccountLabel } from '@/lib/account-utils'
@@ -14,7 +14,8 @@ import { monthLastDay, shiftMonth } from '@/lib/month-utils'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAssistant } from '@/contexts/assistant-context'
-import { useHasModule } from '@/contexts/workspace-context'
+import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
+import { readHidden, storageKey } from '@/lib/card-recurring-hidden'
 import { AccountIcon } from '@/components/account-icon'
 import { CategoryIcon } from '@/components/category-icon'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -793,6 +794,62 @@ export function RecurringRevenueWidget({ scope }: { scope: DashboardScope }) {
               </p>
             </div>
           </div>
+        </div>
+      )}
+    </WidgetCard>
+  )
+}
+
+const CARD_SUBSCRIPTION_ROWS = 5
+
+/** Subscriptions found on card charges: what the active ones cost a month, and the biggest. */
+export function CardSubscriptionsWidget() {
+  const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  const { mask } = usePrivacyMode()
+  const { current } = useWorkspace()
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['card-recurring', current?.id],
+    queryFn: () => recurringApi.cardDetected(),
+  })
+  // What was marked "not a subscription" on the recurring page stays out here too.
+  const hidden = readHidden(storageKey(current?.id))
+  const active = (data?.items ?? [])
+    .filter((item) => item.kind === 'subscription' && item.is_active && !hidden.has(item.key))
+    .sort((a, b) => Number(b.monthly_cost) - Number(a.monthly_cost))
+  const total = active.reduce((sum, item) => sum + Number(item.monthly_cost), 0)
+  const money = (value: number | string) => mask(formatCurrency(Number(value), data?.currency ?? 'BRL', locale))
+
+  // Said under the total, or under "none" when every subscription was in a currency left out.
+  const unconverted = data && data.unconverted_currencies.length > 0 && (
+    <p className="text-xs text-amber-600">
+      {t('cardRecurring.unconverted', { currencies: data.unconverted_currencies.join(', ') })}
+    </p>
+  )
+
+  return (
+    <WidgetCard title={t('cardRecurring.subscriptions')} action={<CardLink to="/recurring" label={t('widgets.viewAll')} />}>
+      {isLoading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : isError ? (
+        <Failed onRetry={() => void refetch()} />
+      ) : active.length === 0 ? (
+        <>
+          <Empty>{t('cardRecurring.none')}</Empty>
+          {unconverted}
+        </>
+      ) : (
+        <div className="flex flex-1 flex-col gap-3">
+          <p className="text-2xl font-bold tabular-nums">{t('cardRecurring.perMonth', { amount: money(total) })}</p>
+          {unconverted}
+          <ul className="space-y-1.5">
+            {active.slice(0, CARD_SUBSCRIPTION_ROWS).map((item) => (
+              <li key={item.key} data-testid="card-subscription-row" className="flex items-center justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate" title={item.merchant_names.join(' / ')}>{item.merchant_names[0] ?? item.brand}</span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">{money(item.monthly_cost)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </WidgetCard>
