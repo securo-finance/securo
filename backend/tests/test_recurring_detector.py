@@ -312,6 +312,11 @@ def test_merchant_key_keeps_emoji_and_symbols_apart():
     # The emoji's presentation selector is not part of the merchant.
     assert merchant_key("Café ☕️") == merchant_key("Café ☕")
     assert merchant_key("☕") != merchant_key("🍕")
+    # A skin tone is part of the emoji, not a separator.
+    assert merchant_key("👍🏽") != merchant_key("👍🏿")
+    assert merchant_key("Bar 👍🏽") != merchant_key("Bar 👍🏿")
+    # Other modifier symbols stay punctuation.
+    assert merchant_key("Apple´s") == merchant_key("Apples")
 
 
 @pytest.mark.asyncio

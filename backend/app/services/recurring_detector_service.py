@@ -82,10 +82,14 @@ def merchant_key(raw_name: Optional[str]) -> str:
     patterns too sparse to detect. Emoji and other symbols stay: "Café ☕" and
     "Café 🍕" are two places someone told apart on purpose."""
     name = normalize_merchant_name(raw_name).lower()
-    key = "".join(
-        char for char in name if char.isalnum() or unicodedata.category(char) == "So"
-    )
+    key = "".join(char for char in name if char.isalnum() or _is_merchant_symbol(char))
     return key or name
+
+
+def _is_merchant_symbol(char: str) -> bool:
+    """Emoji and other symbols, with the skin-tone modifiers that make 👍🏽 and
+    👍🏿 two names (Unicode files those as Sk, with the accents a bank may print)."""
+    return unicodedata.category(char) == "So" or "\U0001f3fb" <= char <= "\U0001f3ff"
 
 
 
