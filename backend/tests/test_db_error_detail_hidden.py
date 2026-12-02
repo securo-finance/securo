@@ -90,7 +90,9 @@ async def test_goal_create_keeps_the_service_refusal(client: AsyncClient, auth_h
     assert resp.json() == {"detail": "Linked account not found"}
 
 
-_ID = uuid.uuid4()
+# Fixed, not uuid4(): the id lands in the parametrized test ids, and
+# pytest-xdist refuses to run when its workers collect different ids.
+_ID = uuid.UUID("5a1e7c3e-0000-4000-8000-000000000645")
 
 
 def _reconnectable_connection() -> MagicMock:
