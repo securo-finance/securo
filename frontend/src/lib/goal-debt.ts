@@ -28,6 +28,17 @@ export function goalRemainingAmount(goal: GoalLike): number {
 }
 
 /**
+ * Whether a debt payoff goal's debt is actually cleared (balance >= 0),
+ * rather than merely having reached a negative partial-payoff milestone.
+ */
+export function isDebtCleared(goal: GoalLike): boolean {
+  const current = Number(goal.current_amount)
+  if (Number.isFinite(current) && current >= 0) return true
+  const target = Number(goal.target_amount)
+  return Number.isFinite(target) && target >= 0 && goalRemainingAmount(goal) <= 0
+}
+
+/**
  * Amount paid down so far vs total payoff span for a debt payoff goal.
  * Returns null when no valid negative-to-target baseline exists.
  */

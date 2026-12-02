@@ -1727,10 +1727,12 @@
     "debtPayoff": "פירעון חוב",
     "remainingDebt": "חוב נותר {{amount}}",
     "debtPaidOff": "נפרע במלואו",
+    "debtTargetReached": "היעד הושג",
     "paidOffProgress": "שולם {{paid}} / {{total}}",
     "targetAmountHint": "הזינו 0 כדי לעקוב אחר פירעון חוב עם יתרה שלילית.",
     "initialAmount": "יתרת פתיחה",
     "initialAmountHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי להשתמש ביתרה הנוכחית.",
+    "initialAmountEditHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי לשמור על יתרת הפתיחה הקיימת.",
     "invalidTargetAmount": "סכום היעד חייב להיות גדול מאפס, או גדול מיתרת פתיחה שלילית עבור יעדי פירעון חוב."
   },
   "recurring": {

@@ -35,7 +35,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
-import { debtPayoffProgressAmounts, goalRemainingAmount, isDebtPayoffGoal } from '@/lib/goal-debt'
+import { debtPayoffProgressAmounts, goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 
 const PRESET_COLORS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
@@ -153,6 +153,7 @@ export default function GoalsPage() {
   const [selectedColor, setSelectedColor] = useState('#3B82F6')
   const [targetDate, setTargetDate] = useState('')
   const [targetAmountInput, setTargetAmountInput] = useState('')
+  const [initialAmountInput, setInitialAmountInput] = useState('')
 
   const { data: goalsList } = useQuery({
     queryKey: ['goals', statusFilter],
@@ -226,6 +227,7 @@ export default function GoalsPage() {
     setSelectedColor('#3B82F6')
     setTargetDate('')
     setTargetAmountInput('')
+    setInitialAmountInput('')
     setDialogOpen(true)
   }
 
@@ -236,6 +238,11 @@ export default function GoalsPage() {
     setSelectedColor(goal.color ?? '#3B82F6')
     setTargetDate(goal.target_date ?? '')
     setTargetAmountInput(goal.target_amount.toString())
+    setInitialAmountInput(
+      isDebtPayoffGoal(goal) && goal.initial_amount != null
+        ? goal.initial_amount.toString()
+        : ''
+    )
     setDialogOpen(true)
   }
 
@@ -335,7 +342,9 @@ export default function GoalsPage() {
                                 ? t('goals.remainingDebt', {
                                     amount: mask(formatCurrency(remaining, goal.currency, locale)),
                                   })
-                                : t('goals.debtPaidOff')}
+                                : isDebtCleared(goal)
+                                  ? t('goals.debtPaidOff')
+                                  : t('goals.debtTargetReached')}
                             </span>
                             {payoffAmounts && (
                               <span className="tabular-nums">
@@ -476,7 +485,7 @@ export default function GoalsPage() {
                 color: selectedColor || null,
               }
 
-              const rawInitial = ((formData.get('initial_amount') as string | null) ?? '').trim()
+              const rawInitial = (showInitialAmountField ? initialAmountInput : '').trim()
               if (rawInitial !== '') {
                 const parsedInitial = parseFloat(rawInitial)
                 if (Number.isFinite(parsedInitial)) {
@@ -550,13 +559,12 @@ export default function GoalsPage() {
                   name="initial_amount"
                   type="number"
                   step="0.01"
-                  defaultValue={
-                    editing && isDebtPayoffGoal(editing) && editing.initial_amount != null
-                      ? editing.initial_amount.toString()
-                      : ''
-                  }
+                  value={initialAmountInput}
+                  onChange={(e) => setInitialAmountInput(e.target.value)}
                 />
-                <p className="text-xs text-muted-foreground">{t('goals.initialAmountHint')}</p>
+                <p className="text-xs text-muted-foreground">
+                  {editing ? t('goals.initialAmountEditHint') : t('goals.initialAmountHint')}
+                </p>
               </div>
             )}
 

@@ -1712,10 +1712,12 @@
     "debtPayoff": "Debt payoff",
     "remainingDebt": "{{amount}} remaining debt",
     "debtPaidOff": "Paid off",
+    "debtTargetReached": "Target reached",
     "paidOffProgress": "{{paid}} / {{total}} paid",
     "targetAmountHint": "Use 0 to track paying off a negative-balance debt.",
     "initialAmount": "Starting Balance",
     "initialAmountHint": "Original negative balance (e.g. -10000). Leave blank to use the current balance.",
+    "initialAmountEditHint": "Original negative balance (e.g. -10000). Leave blank to keep the existing starting balance.",
     "invalidTargetAmount": "Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals."
   },
   "recurring": {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   debtPayoffProgressAmounts,
   goalRemainingAmount,
+  isDebtCleared,
   isDebtPayoffGoal,
 } from './goal-debt'
 
@@ -63,5 +64,57 @@ describe('goal-debt helpers (#1759)', () => {
     expect(isDebtPayoffGoal(savings)).toBe(false)
     expect(goalRemainingAmount(savings)).toBe(7500)
     expect(debtPayoffProgressAmounts(savings)).toBeNull()
+  })
+
+  it('distinguishes cleared debt from reached negative partial-payoff targets', () => {
+    expect(
+      isDebtCleared({
+        initial_amount: -10000,
+        current_amount: 0,
+        target_amount: 0,
+        remaining_amount: 0,
+        is_debt_payoff: true,
+      }),
+    ).toBe(true)
+
+    expect(
+      isDebtCleared({
+        initial_amount: -10000,
+        current_amount: 250,
+        target_amount: 0,
+        remaining_amount: 0,
+        is_debt_payoff: true,
+      }),
+    ).toBe(true)
+
+    expect(
+      isDebtCleared({
+        initial_amount: -10000,
+        current_amount: -2000,
+        target_amount: -2000,
+        remaining_amount: 0,
+        is_debt_payoff: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      isDebtCleared({
+        initial_amount: -10000,
+        current_amount: -1000,
+        target_amount: -2000,
+        remaining_amount: 0,
+        is_debt_payoff: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      isDebtCleared({
+        initial_amount: -10000,
+        current_amount: 0,
+        target_amount: -2000,
+        remaining_amount: 0,
+        is_debt_payoff: true,
+      }),
+    ).toBe(true)
   })
 })

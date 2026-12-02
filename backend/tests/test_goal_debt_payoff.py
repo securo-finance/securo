@@ -3,22 +3,28 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.models.account import Account
+from app.models.goal import Goal
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.workspace import Workspace
+from app.schemas.goal import GoalUpdate
 from app.services.goal_service import (
     _compute_monthly_contribution,
     _compute_on_track,
     _compute_percentage,
     _compute_remaining_amount,
     _is_debt_payoff_goal,
+    update_goal,
 )
 
 
@@ -362,3 +368,85 @@ async def test_invalid_zero_or_negative_targets_rejected(
         headers=auth_headers,
     )
     assert nan_resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_goal_locks_row_with_for_update_and_populate_existing():
+    """update_goal locks the goal row and refreshes it from committed state."""
+    mock_session = AsyncMock(spec=AsyncSession)
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    mock_session.execute.return_value = result
+
+    updated = await update_goal(
+        mock_session,
+        uuid.uuid4(),
+        uuid.uuid4(),
+        uuid.uuid4(),
+        GoalUpdate(target_amount=Decimal("-8000.00")),
+    )
+
+    assert updated is None
+    statement = mock_session.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert sql.rstrip().endswith("FOR UPDATE")
+    assert statement.get_execution_options().get("populate_existing") is True
+
+
+@pytest.mark.asyncio
+async def test_update_goal_reloads_committed_bounds_before_validation(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """Stale identity-map bounds cannot bypass validation after another writer updates initial_amount."""
+    goal_id = uuid.uuid4()
+    goal = Goal(
+        id=goal_id,
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Concurrent debt goal",
+        target_amount=Decimal("0.00"),
+        initial_amount=Decimal("-10000.00"),
+        current_amount=Decimal("-4000.00"),
+        currency="EUR",
+        tracking_type="manual",
+    )
+    session.add(goal)
+    await session.commit()
+
+    # Keep the stale goal in the session identity map (initial_amount=-10000),
+    # then simulate Request A updating initial_amount to -5000 in the database.
+    loaded = (
+        await session.execute(select(Goal).where(Goal.id == goal_id))
+    ).scalar_one()
+    assert loaded.initial_amount == Decimal("-10000.00")
+
+    await session.execute(
+        update(Goal)
+        .where(Goal.id == goal_id)
+        .values(initial_amount=Decimal("-5000.00"))
+        .execution_options(synchronize_session=False)
+    )
+    assert loaded.initial_amount == Decimal("-10000.00")
+
+    # Request B tries to set target_amount=-8000, which would pass against -10000
+    # but violates initial_amount < target_amount against the committed -5000.
+    with pytest.raises(ValueError, match="Target amount must be greater than zero"):
+        await update_goal(
+            session,
+            goal_id,
+            test_workspace.id,
+            test_user.id,
+            GoalUpdate(target_amount=Decimal("-8000.00")),
+        )
+
+    await session.rollback()
+    stored = (
+        await session.execute(
+            select(Goal)
+            .where(Goal.id == goal_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert stored.target_amount == Decimal("0.00")

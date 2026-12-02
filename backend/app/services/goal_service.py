@@ -387,7 +387,10 @@ async def update_goal(
     data: GoalUpdate,
 ) -> Optional[GoalRead]:
     result = await session.execute(
-        select(Goal).where(Goal.id == goal_id, Goal.workspace_id == workspace_id)
+        select(Goal)
+        .where(Goal.id == goal_id, Goal.workspace_id == workspace_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     goal = result.scalar_one_or_none()
     if not goal:

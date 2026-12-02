@@ -1714,10 +1714,12 @@
     "debtPayoff": "Schuldaflossing",
     "remainingDebt": "{{amount}} resterende schuld",
     "debtPaidOff": "Afgelost",
+    "debtTargetReached": "Doel bereikt",
     "paidOffProgress": "{{paid}} / {{total}} afgelost",
     "targetAmountHint": "Gebruik 0 om het aflossen van een negatief saldo te volgen.",
     "initialAmount": "Beginsaldo",
     "initialAmountHint": "Oorspronkelijk negatief saldo (bijv. -10000). Laat leeg om het huidige saldo te gebruiken.",
+    "initialAmountEditHint": "Oorspronkelijk negatief saldo (bijv. -10000). Laat leeg om het bestaande beginsaldo te behouden.",
     "invalidTargetAmount": "Het doelbedrag moet groter zijn dan nul, of groter dan een negatief beginsaldo bij schuldaflossingsdoelen."
   },
   "recurring": {

@@ -182,4 +182,143 @@ describe('GoalsPage debt payoff goals (#1759)', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('goals.invalidTargetAmount')))
   })
+
+  it('shows target-reached instead of paid-off for a reached negative partial payoff target', async () => {
+    api.goals.list.mockResolvedValue([
+      makeGoal(
+        {
+          id: 'debt-partial-reached',
+          name: 'Reduce Mortgage to -2000',
+          currency: 'EUR',
+          initial_amount: -10000,
+          current_amount: -2000,
+          target_amount: -2000,
+          remaining_amount: 0,
+          is_debt_payoff: true,
+          percentage: 100,
+          on_track: 'achieved',
+        },
+        TODAY,
+      ),
+      makeGoal(
+        {
+          id: 'debt-partial-cleared',
+          name: 'Mortgage Fully Cleared',
+          currency: 'EUR',
+          initial_amount: -10000,
+          current_amount: 0,
+          target_amount: -2000,
+          remaining_amount: 0,
+          is_debt_payoff: true,
+          percentage: 100,
+          on_track: 'achieved',
+        },
+        TODAY,
+      ),
+    ])
+
+    renderWithProviders(<GoalsPage />)
+
+    expect(await screen.findByText('Reduce Mortgage to -2000')).toBeInTheDocument()
+    expect(screen.getByText(t('goals.debtTargetReached'))).toBeInTheDocument()
+    expect(screen.getByText('Mortgage Fully Cleared')).toBeInTheDocument()
+    expect(screen.getByText(t('goals.debtPaidOff'))).toBeInTheDocument()
+  })
+
+  it('preserves starting balance across clearing and re-entering target amount, and omits it for savings targets', async () => {
+    const { user } = renderWithProviders(<GoalsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('goals.add') }))
+    await user.type(screen.getByLabelText(t('goals.name')), 'Student Loan')
+
+    const targetInput = screen.getByLabelText(t('goals.targetAmount'))
+    await user.type(targetInput, '0')
+    const initialInput = await screen.findByLabelText(t('goals.initialAmount'))
+    await user.type(initialInput, '-10000')
+    const currentInput = screen.getByLabelText(t('goals.currentAmount'))
+    await user.clear(currentInput)
+    await user.type(currentInput, '-4000')
+
+    // Clearing target removes the conditional starting-balance input
+    await user.clear(targetInput)
+    expect(screen.queryByLabelText(t('goals.initialAmount'))).not.toBeInTheDocument()
+
+    // Re-entering 0 restores the preserved -10000 baseline
+    await user.type(targetInput, '0')
+    expect(await screen.findByLabelText(t('goals.initialAmount'))).toHaveValue(-10000)
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() =>
+      expect(api.goals.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Student Loan',
+          target_amount: 0,
+          initial_amount: -10000,
+          current_amount: -4000,
+        }),
+      ),
+    )
+
+    // Switching to a positive savings target hides starting balance and does not submit stale initial_amount
+    api.goals.create.mockClear()
+    await user.click(await screen.findByRole('button', { name: t('goals.add') }))
+    await user.type(screen.getByLabelText(t('goals.name')), 'Vacation Fund')
+    const newTargetInput = screen.getByLabelText(t('goals.targetAmount'))
+    await user.type(newTargetInput, '0')
+    await user.type(await screen.findByLabelText(t('goals.initialAmount')), '-10000')
+    await user.clear(newTargetInput)
+    await user.type(newTargetInput, '5000')
+    expect(screen.queryByLabelText(t('goals.initialAmount'))).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() => expect(api.goals.create).toHaveBeenCalledTimes(1))
+    const savingsPayload = api.goals.create.mock.calls[0][0] as Record<string, unknown>
+    expect(savingsPayload.target_amount).toBe(5000)
+    expect(savingsPayload).not.toHaveProperty('initial_amount')
+  })
+
+  it('shows create vs edit starting-balance hint and retains existing baseline when cleared on edit', async () => {
+    api.goals.list.mockResolvedValue([
+      makeGoal(
+        {
+          id: 'debt-edit-1',
+          name: 'Car Loan Payoff',
+          currency: 'EUR',
+          initial_amount: -10000,
+          current_amount: -4000,
+          target_amount: 0,
+          remaining_amount: 4000,
+          is_debt_payoff: true,
+          percentage: 60,
+          tracking_type: 'manual',
+        },
+        TODAY,
+      ),
+    ])
+
+    const { user } = renderWithProviders(<GoalsPage />)
+
+    // Create mode shows the creation hint
+    await user.click(await screen.findByRole('button', { name: t('goals.add') }))
+    await user.type(screen.getByLabelText(t('goals.targetAmount')), '0')
+    expect(await screen.findByText(t('goals.initialAmountHint'))).toBeInTheDocument()
+    expect(screen.queryByText(t('goals.initialAmountEditHint'))).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+
+    // Edit mode shows the edit hint and keeps the existing initial_amount when cleared
+    await user.click(await screen.findByTitle(t('common.edit')))
+    const editInitialInput = await screen.findByLabelText(t('goals.initialAmount'))
+    expect(editInitialInput).toHaveValue(-10000)
+    expect(screen.getByText(t('goals.initialAmountEditHint'))).toBeInTheDocument()
+    expect(screen.queryByText(t('goals.initialAmountHint'))).not.toBeInTheDocument()
+
+    await user.clear(editInitialInput)
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.goals.update).toHaveBeenCalledTimes(1))
+    const [updatedId, updatePayload] = api.goals.update.mock.calls[0] as [string, Record<string, unknown>]
+    expect(updatedId).toBe('debt-edit-1')
+    expect(updatePayload).not.toHaveProperty('initial_amount')
+  })
 })

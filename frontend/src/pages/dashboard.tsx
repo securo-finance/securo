@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
-import { goalRemainingAmount, isDebtPayoffGoal } from '@/lib/goal-debt'
+import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -1624,7 +1624,9 @@ export default function DashboardPage() {
                             ? t('goals.remainingDebt', {
                                 amount: mask(formatCurrency(remaining, goal.currency, locale)),
                               })
-                            : t('goals.debtPaidOff')
+                            : isDebtCleared(goal)
+                              ? t('goals.debtPaidOff')
+                              : t('goals.debtTargetReached')
                           : `${mask(formatCurrency(goal.current_amount, goal.currency, locale))} / ${mask(formatCurrency(goal.target_amount, goal.currency, locale))}`}
                       </span>
                     </div>

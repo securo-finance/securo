@@ -1773,10 +1773,12 @@
     "debtPayoff": "Spłata długu",
     "remainingDebt": "Pozostały dług: {{amount}}",
     "debtPaidOff": "Spłacono",
+    "debtTargetReached": "Cel osiągnięty",
     "paidOffProgress": "Spłacono {{paid}} / {{total}}",
     "targetAmountHint": "Wpisz 0, aby śledzić spłatę ujemnego salda.",
     "initialAmount": "Saldo początkowe",
     "initialAmountHint": "Pierwotne ujemne saldo (np. -10000). Zostaw puste, aby użyć bieżącego salda.",
+    "initialAmountEditHint": "Pierwotne ujemne saldo (np. -10000). Zostaw puste, aby zachować istniejące saldo początkowe.",
     "invalidTargetAmount": "Kwota docelowa musi być większa od zera lub większa od ujemnego salda początkowego dla celów spłaty długu."
   },
   "recurring": {

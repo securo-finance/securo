@@ -1641,3 +1641,48 @@ it('shows remaining debt for debt payoff goals in Dashboard Goals widget (#1759)
     screen.getByText(`${formatCurrency(2500, 'USD', 'en-US')} / ${formatCurrency(10000, 'USD', 'en-US')}`),
   ).toBeInTheDocument()
 })
+
+it('distinguishes target-reached from paid-off for debt payoff goals in Dashboard Goals widget (#1759)', async () => {
+  layouts.saved = { dashboard: [{ id: 'goals' }] }
+  api.goals.summary.mockResolvedValue([
+    {
+      id: 'debt-partial-reached',
+      name: 'Partial Debt Milestone',
+      target_amount: -2000,
+      current_amount: -2000,
+      initial_amount: -10000,
+      remaining_amount: 0,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#3B82F6',
+      percentage: 100,
+      monthly_contribution: null,
+      on_track: 'achieved',
+    },
+    {
+      id: 'debt-cleared',
+      name: 'Cleared Credit Card',
+      target_amount: 0,
+      current_amount: 0,
+      initial_amount: -2500,
+      remaining_amount: 0,
+      is_debt_payoff: true,
+      currency: 'EUR',
+      target_date: null,
+      status: 'active',
+      icon: 'target',
+      color: '#10B981',
+      percentage: 100,
+      monthly_contribution: null,
+      on_track: 'achieved',
+    },
+  ])
+  renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  expect(await screen.findByText('Partial Debt Milestone')).toBeInTheDocument()
+  expect(screen.getByText(t('goals.debtTargetReached'))).toBeInTheDocument()
+  expect(screen.getByText('Cleared Credit Card')).toBeInTheDocument()
+  expect(screen.getByText(t('goals.debtPaidOff'))).toBeInTheDocument()
+})
