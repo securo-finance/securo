@@ -108,6 +108,23 @@ class QuotaRead(QuotaValues):
     excess_effective_at: Optional[datetime] = None
 
 
+class QuotaDefaultsWrite(QuotaValues):
+    """The defaults to set; at least one counter, explicit null for unbounded.
+
+    Every account without a row of its own follows them, so `{}` or a typo'd
+    key must not quietly set "a default with no limit". Clearing them is the
+    DELETE route.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _names_a_counter(self) -> "QuotaDefaultsWrite":
+        if not self.model_fields_set:
+            raise ValueError("name at least one limit; use null for no limit, or DELETE to clear the defaults")
+        return self
+
+
 class QuotaDefaultsRead(QuotaValues):
     """Null on every counter with `is_set` false: no default, accounts without a row are unbounded."""
 
@@ -223,7 +240,7 @@ async def read_quota_defaults(session: AsyncSession = Depends(get_async_session)
 
 
 @router.put("/quota-defaults", response_model=QuotaDefaultsRead, dependencies=[Depends(operator_only)])
-async def write_quota_defaults(body: QuotaValues, session: AsyncSession = Depends(get_async_session)):
+async def write_quota_defaults(body: QuotaDefaultsWrite,session: AsyncSession = Depends(get_async_session)):
     """The limits every account without a row of its own is held to. Rewrites no account."""
     defaults = await quota_service.set_defaults(session, body.model_dump())
     await session.commit()
