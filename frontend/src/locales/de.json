@@ -982,6 +982,7 @@
     "installmentScopeThis": "Nur diese",
     "installmentScopeFuture": "Diese und zukünftige",
     "installmentScopeAll": "Alle Raten",
+    "installmentScopeAmbiguous": "Mehr als ein Einkauf passt zu diesen Raten; bearbeite oder lösche jede einzeln.",
     "recurringBadge": "Wiederkehrend",
     "recurringLinkedTooltip": "Mit einer wiederkehrenden Rechnung verknüpft",
     "recurringLinkedInfo": "Diese Transaktion ist mit einer wiederkehrenden Rechnung verknüpft.",

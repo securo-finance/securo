@@ -26,6 +26,8 @@ from app.schemas.transaction import (
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import group_service
 from app.services.transaction_service import (
+    AMBIGUOUS_INSTALLMENT_SERIES_ERROR,
+    _installment_merchant_key,
     create_installment_series,
     create_transaction,
     delete_transaction,
@@ -1099,3 +1101,364 @@ async def test_api_delete_installments_scope_this(
     listing = await client.get("/api/transactions", headers=auth_headers)
     remaining = [t for t in listing.json()["items"] if t["description"] == "Keep others"]
     assert len(remaining) == 2
+
+
+# ---------------------------------------------------------------------------
+# Synced installment scoped deletion & purchase-level discriminators (#633)
+# ---------------------------------------------------------------------------
+
+
+def _synced_series(
+    account: Account,
+    workspace_id: uuid.UUID,
+    *,
+    prefix: str = "LOJA EXEMPLO",
+    purchase_date: date = date(2026, 1, 15),
+    total_installments: int = 3,
+    amounts: list[Decimal] | None = None,
+    total_amount: Decimal | None = Decimal("300.00"),
+    currency: str = "BRL",
+    tx_type: str = "debit",
+    payee: str | None = None,
+    card_masked_number: str | None = None,
+    raw_purchase_date: str | None = None,
+    suffix_fmt: str = " {i}/{n:02d}",
+) -> list[Transaction]:
+    per_parcel = amounts or [Decimal("100.00")] * total_installments
+    rows: list[Transaction] = []
+    for i, amt in enumerate(per_parcel, start=1):
+        desc = f"{prefix}{suffix_fmt.format(i=i, n=total_installments)}" if suffix_fmt else prefix
+        raw_data = (
+            {"creditCardMetadata": {"purchaseDate": raw_purchase_date}}
+            if raw_purchase_date is not None
+            else None
+        )
+        rows.append(
+            _transaction(
+                account,
+                workspace_id=workspace_id,
+                source="sync",
+                external_id=f"ext-{uuid.uuid4()}",
+                description=desc,
+                original_description=desc,
+                amount=amt,
+                currency=currency,
+                date=date(2026, i, 15),
+                effective_date=date(2026, i, 15),
+                type=tx_type,
+                payee=payee,
+                card_masked_number=card_masked_number,
+                raw_data=raw_data,
+                installment_number=i,
+                total_installments=total_installments,
+                installment_total_amount=total_amount,
+                installment_purchase_date=purchase_date,
+                installment_series_id=None,
+            )
+        )
+    return rows
+
+
+def test_installment_merchant_key_strips_only_own_parcel_counter(installment_account: Account):
+    def _row(text: str, num: int, total: int, *, original: str | None = None) -> Transaction:
+        return _transaction(
+            installment_account,
+            description=text,
+            original_description=original,
+            installment_number=num,
+            total_installments=total,
+        )
+
+    assert _installment_merchant_key(_row("LOJA EXEMPLO 1/06", 1, 6)) == "loja exemplo"
+    assert _installment_merchant_key(_row("LOJA EXEMPLO 02/06", 2, 6)) == "loja exemplo"
+    assert _installment_merchant_key(_row("LOJA EXEMPLO - Parcela 2/6", 2, 6)) == "loja exemplo"
+    assert _installment_merchant_key(_row("LOJA EXEMPLO PARC. 2 de 6", 2, 6)) == "loja exemplo"
+    assert _installment_merchant_key(_row("LOJA EXEMPLO (2 of 6)", 2, 6)) == "loja exemplo"
+    # Preserves unrelated store numbers like 24/7 while stripping the parcel counter.
+    assert _installment_merchant_key(_row("LOJA 24/7 2/6", 2, 6)) == "loja 24 7"
+    # Prefers original_description so a user rename on one parcel does not split the series.
+    assert (
+        _installment_merchant_key(_row("My Renamed Laptop", 2, 6, original="LOJA EXEMPLO 2/06"))
+        == "loja exemplo"
+    )
+
+
+@pytest.mark.asyncio
+async def test_delete_synced_installments_future_and_all_across_changing_suffixes(
+    session: AsyncSession, test_workspace, installment_account
+):
+    rows = _synced_series(installment_account, test_workspace.id, prefix="LOJA SÃO PAULO")
+    # Simulate a user renaming parcel 2 while original_description keeps bank text.
+    rows[1].description = "Presente de aniversário"
+    session.add_all(rows)
+    await session.commit()
+
+    assert await delete_transaction(session, rows[1].id, test_workspace.id, apply_to="future") is True
+    assert await get_transaction(session, rows[0].id, test_workspace.id) is not None
+    assert await get_transaction(session, rows[1].id, test_workspace.id) is None
+    assert await get_transaction(session, rows[2].id, test_workspace.id) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["all", "future"])
+async def test_delete_synced_installments_does_not_touch_other_purchase_with_different_total(
+    session: AsyncSession, test_workspace, installment_account, scope
+):
+    purchase_a = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="LOJA A",
+        amounts=[Decimal("100.00")] * 3,
+        total_amount=Decimal("300.00"),
+    )
+    purchase_b = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="LOJA A",
+        amounts=[Decimal("200.00")] * 3,
+        total_amount=Decimal("600.00"),
+    )
+    session.add_all([*purchase_a, *purchase_b])
+    await session.commit()
+
+    target = purchase_a[0] if scope == "all" else purchase_a[1]
+    assert await delete_transaction(session, target.id, test_workspace.id, apply_to=scope) is True
+
+    if scope == "all":
+        for tx in purchase_a:
+            assert await get_transaction(session, tx.id, test_workspace.id) is None
+    else:
+        assert await get_transaction(session, purchase_a[0].id, test_workspace.id) is not None
+        assert await get_transaction(session, purchase_a[1].id, test_workspace.id) is None
+        assert await get_transaction(session, purchase_a[2].id, test_workspace.id) is None
+
+    for tx in purchase_b:
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["all", "future"])
+async def test_delete_synced_installments_separates_same_day_same_total_different_merchants(
+    session: AsyncSession, test_workspace, installment_account, scope
+):
+    amazon = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="AMAZON BR",
+        total_amount=Decimal("300.00"),
+    )
+    mercadolivre = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="MERCADO LIVRE",
+        total_amount=Decimal("300.00"),
+    )
+    session.add_all([*amazon, *mercadolivre])
+    await session.commit()
+
+    target = amazon[0] if scope == "all" else amazon[1]
+    assert await delete_transaction(session, target.id, test_workspace.id, apply_to=scope) is True
+
+    if scope == "all":
+        for tx in amazon:
+            assert await get_transaction(session, tx.id, test_workspace.id) is None
+    else:
+        assert await get_transaction(session, amazon[0].id, test_workspace.id) is not None
+        assert await get_transaction(session, amazon[1].id, test_workspace.id) is None
+        assert await get_transaction(session, amazon[2].id, test_workspace.id) is None
+
+    for tx in mercadolivre:
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_synced_installments_separates_different_virtual_cards(
+    session: AsyncSession, test_workspace, installment_account
+):
+    card_a = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="AMAZON BR",
+        card_masked_number="1234",
+    )
+    card_b = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="AMAZON BR",
+        card_masked_number="5678",
+    )
+    session.add_all([*card_a, *card_b])
+    await session.commit()
+
+    assert await delete_transaction(session, card_a[0].id, test_workspace.id, apply_to="all") is True
+
+    for tx in card_a:
+        assert await get_transaction(session, tx.id, test_workspace.id) is None
+    for tx in card_b:
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_synced_installments_separates_different_purchase_timestamps(
+    session: AsyncSession, test_workspace, installment_account
+):
+    morning = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="MERCADOLIVRE*MERCADOLIVRE",
+        suffix_fmt="",
+        raw_purchase_date="2026-01-15T10:15:00.000Z",
+    )
+    evening = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="MERCADOLIVRE*MERCADOLIVRE",
+        suffix_fmt="",
+        raw_purchase_date="2026-01-15T19:42:30.000Z",
+    )
+    session.add_all([*morning, *evening])
+    await session.commit()
+
+    assert await delete_transaction(session, morning[0].id, test_workspace.id, apply_to="all") is True
+
+    for tx in morning:
+        assert await get_transaction(session, tx.id, test_workspace.id) is None
+    for tx in evening:
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_synced_installments_without_total_amount_uses_parcel_amount_tolerance(
+    session: AsyncSession, test_workspace, installment_account
+):
+    # Provider omitted totalAmount; parcel 1 absorbs a 1-cent rounding remainder.
+    purchase_a = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="MERCADOLIVRE*MERCADOLIVRE",
+        suffix_fmt="",
+        amounts=[Decimal("33.34"), Decimal("33.33"), Decimal("33.33")],
+        total_amount=None,
+    )
+    purchase_b = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="MERCADOLIVRE*MERCADOLIVRE",
+        suffix_fmt="",
+        amounts=[Decimal("80.00"), Decimal("80.00"), Decimal("80.00")],
+        total_amount=None,
+    )
+    session.add_all([*purchase_a, *purchase_b])
+    await session.commit()
+
+    assert await delete_transaction(session, purchase_a[0].id, test_workspace.id, apply_to="all") is True
+
+    for tx in purchase_a:
+        assert await get_transaction(session, tx.id, test_workspace.id) is None
+    for tx in purchase_b:
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_synced_installments_does_not_touch_manual_series_on_same_day(
+    session: AsyncSession, test_user, test_workspace, installment_account
+):
+    manual = await create_installment_series(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _series_payload(installment_account, installments=3),
+    )
+    synced = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="Notebook",
+        suffix_fmt="",
+        purchase_date=date(2026, 1, 15),
+        total_installments=3,
+        amounts=[Decimal("100.00")] * 3,
+        total_amount=Decimal("300.00"),
+    )
+    session.add_all(synced)
+    await session.commit()
+
+    assert await delete_transaction(session, synced[0].id, test_workspace.id, apply_to="all") is True
+
+    for tx in synced:
+        assert await get_transaction(session, tx.id, test_workspace.id) is None
+    for tx in manual:
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["all", "future"])
+async def test_delete_indistinguishable_synced_purchases_refuses_scoped_delete_and_preserves_rows(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_workspace, test_account, scope
+):
+    twin_a = _synced_series(
+        test_account,
+        test_workspace.id,
+        prefix="AMAZON BR",
+        total_amount=Decimal("300.00"),
+    )
+    twin_b = _synced_series(
+        test_account,
+        test_workspace.id,
+        prefix="AMAZON BR",
+        total_amount=Decimal("300.00"),
+    )
+    session.add_all([*twin_a, *twin_b])
+    await session.commit()
+
+    response = await client.delete(
+        f"/api/transactions/{twin_a[0].id}",
+        headers=auth_headers,
+        params={"apply_to": scope},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == AMBIGUOUS_INSTALLMENT_SERIES_ERROR
+
+    # Neither purchase was damaged.
+    for tx in (*twin_a, *twin_b):
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+    # Deleting a single installment ("this") still succeeds cleanly.
+    single = await client.delete(
+        f"/api/transactions/{twin_a[0].id}",
+        headers=auth_headers,
+        params={"apply_to": "this"},
+    )
+    assert single.status_code == 204
+    assert await get_transaction(session, twin_a[0].id, test_workspace.id) is None
+    for tx in (*twin_a[1:], *twin_b):
+        assert await get_transaction(session, tx.id, test_workspace.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_single_installment_1_of_1_never_deletes_other_same_day_row(
+    session: AsyncSession, test_workspace, installment_account
+):
+    first = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="CAFE",
+        total_installments=1,
+        amounts=[Decimal("20.00")],
+        total_amount=Decimal("20.00"),
+        suffix_fmt="",
+    )[0]
+    second = _synced_series(
+        installment_account,
+        test_workspace.id,
+        prefix="CAFE",
+        total_installments=1,
+        amounts=[Decimal("20.00")],
+        total_amount=Decimal("20.00"),
+        suffix_fmt="",
+    )[0]
+    session.add_all([first, second])
+    await session.commit()
+
+    assert await delete_transaction(session, first.id, test_workspace.id, apply_to="all") is True
+    assert await get_transaction(session, first.id, test_workspace.id) is None
+    assert await get_transaction(session, second.id, test_workspace.id) is not None

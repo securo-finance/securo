@@ -1012,6 +1012,7 @@
     "installmentScopeThis": "Jen tuto",
     "installmentScopeFuture": "Tuto a budoucí",
     "installmentScopeAll": "Všechny splátky",
+    "installmentScopeAmbiguous": "Těmto splátkám odpovídá více nákupů; upravte nebo smažte každou zvlášť.",
     "recurringBadge": "Opakovaná",
     "recurringLinkedTooltip": "Propojená s opakovanou platbou",
     "recurringLinkedInfo": "Tato transakce je propojená s opakovanou platbou.",

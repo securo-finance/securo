@@ -106,6 +106,16 @@ describe('localized API errors', () => {
   })
 
   it.each([
+    ['en', 'More than one purchase matches these installments; edit or delete each one on its own.'],
+    ['pt-BR', 'Mais de uma compra corresponde a estas parcelas; edite ou exclua cada uma individualmente.'],
+  ])('shows the ambiguous installment series error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+    const message = 'More than one purchase matches these installments; edit or delete each one on its own'
+
+    expect(extractApiError(apiError(message))).toBe(expected)
+  })
+
+  it.each([
     ['en', 'Enter a valid http or https endpoint URL'],
     ['pt-BR', 'Informe uma URL de endpoint http ou https válida'],
   ])('shows the invalid connection base URL error in %s', async (language, expected) => {

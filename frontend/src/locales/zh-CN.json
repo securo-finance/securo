@@ -982,6 +982,7 @@
     "installmentScopeThis": "仅此一期",
     "installmentScopeFuture": "此期及之后各期",
     "installmentScopeAll": "全部分期",
+    "installmentScopeAmbiguous": "有多笔消费匹配这些分期；请逐一编辑或删除。",
     "recurringBadge": "周期性",
     "recurringLinkedTooltip": "已关联至周期性账单",
     "recurringLinkedInfo": "这笔交易已关联至一笔周期性账单。",

@@ -994,6 +994,7 @@
     "installmentScopeThis": "Tylko ta",
     "installmentScopeFuture": "Ta i przyszłe",
     "installmentScopeAll": "Wszystkie raty",
+    "installmentScopeAmbiguous": "Więcej niż jeden zakup pasuje do tych rat; edytuj lub usuń każdą z osobna.",
     "recurringBadge": "Cykliczna",
     "recurringLinkedTooltip": "Powiązana z cyklicznym rachunkiem",
     "recurringLinkedInfo": "Ta transakcja jest powiązana z cyklicznym rachunkiem.",

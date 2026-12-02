@@ -984,6 +984,7 @@
     "installmentScopeThis": "Apenas esta",
     "installmentScopeFuture": "Esta e as futuras",
     "installmentScopeAll": "Todas as prestações",
+    "installmentScopeAmbiguous": "Mais de uma compra corresponde a estas prestações; edite ou elimine cada uma individualmente.",
     "recurringBadge": "Recorrente",
     "recurringLinkedTooltip": "Vinculada a uma conta recorrente",
     "recurringLinkedInfo": "Esta transação está vinculada a uma conta recorrente.",

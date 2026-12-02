@@ -167,9 +167,16 @@ describe('isInstallmentSeriesRow', () => {
 
   it('recognizes manual installment series rows and last installments', () => {
     expect(isInstallmentSeriesRow({
+      installment_series_id: 'series-1',
       installment_number: 3,
       total_installments: 3,
       installment_purchase_date: '2026-01-15',
+    })).toBe(true)
+    expect(isInstallmentSeriesRow({
+      installment_series_id: 'series-1',
+      installment_number: 2,
+      total_installments: 3,
+      installment_purchase_date: null,
     })).toBe(true)
   })
 

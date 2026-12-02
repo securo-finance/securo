@@ -985,6 +985,7 @@
     "installmentScopeThis": "Solo esta",
     "installmentScopeFuture": "Esta y futuras",
     "installmentScopeAll": "Todas las cuotas",
+    "installmentScopeAmbiguous": "Más de una compra coincide con estas cuotas; edita o elimina cada una por separado.",
     "recurringBadge": "Recurrente",
     "recurringLinkedTooltip": "Vinculada a una factura recurrente",
     "recurringLinkedInfo": "Esta transacción está vinculada a una factura recurrente.",

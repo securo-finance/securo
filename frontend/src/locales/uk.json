@@ -992,6 +992,7 @@
     "installmentScopeThis": "Тільки цей",
     "installmentScopeFuture": "Цей і майбутні",
     "installmentScopeAll": "Усі платежі",
+    "installmentScopeAmbiguous": "Цим платежам відповідає більше однієї покупки; змініть або видаліть кожен окремо.",
     "recurringBadge": "Регулярна",
     "recurringLinkedTooltip": "Пов'язана з регулярним платежем",
     "recurringLinkedInfo": "Ця транзакція пов'язана з регулярним платежем.",

@@ -995,6 +995,7 @@
     "installmentScopeThis": "רק זה",
     "installmentScopeFuture": "זה והבאים",
     "installmentScopeAll": "כל התשלומים",
+    "installmentScopeAmbiguous": "יותר מרכישה אחת תואמת לתשלומים אלה; יש לערוך או למחוק כל אחד בנפרד.",
     "recurringBadge": "חוזרת",
     "recurringLinkedTooltip": "מקושרת לחיוב חוזר",
     "recurringLinkedInfo": "תנועה זו מקושרת לחיוב חוזר.",

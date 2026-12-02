@@ -1283,6 +1283,7 @@
     "installmentScopeThis": "Μόνο αυτή",
     "installmentScopeFuture": "Αυτή και οι μελλοντικές",
     "installmentScopeAll": "Όλες οι δόσεις",
+    "installmentScopeAmbiguous": "Περισσότερες από μία αγορές ταιριάζουν με αυτές τις δόσεις· επεξεργαστείτε ή διαγράψτε καθεμία ξεχωριστά.",
     "recurringBadge": "Επαναλαμβανόμενη",
     "recurringLinkedTooltip": "Συνδεδεμένη με επαναλαμβανόμενο λογαριασμό",
     "recurringLinkedInfo": "Αυτή η συναλλαγή είναι συνδεδεμένη με επαναλαμβανόμενο λογαριασμό.",

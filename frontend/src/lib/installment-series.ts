@@ -60,19 +60,16 @@ export function isManualInstallmentSeriesRow(
  * can expand to sibling installments.
  *
  * Mirrors `_is_installment` in `backend/app/services/transaction_service.py`
- * (`installment_number`, `total_installments`, and `installment_purchase_date`
- * all set), plus `total_installments > 1` so single-installment rows (1/1) do
- * not prompt for a scope. Covers both manual series (matched server-side by
- * `installment_series_id`) and provider-synced installment rows (matched by
- * account, purchase date, and total installments when `installment_series_id`
- * is null).
+ * (`installment_number` set, `total_installments > 1`, and either
+ * `installment_series_id` or `installment_purchase_date` present). Covers both
+ * manual series (matched server-side by `installment_series_id`) and
+ * provider-synced installment rows (matched server-side by their full purchase
+ * fingerprint when `installment_series_id` is null).
  */
 export function isInstallmentSeriesRow(
   tx:
-    | Pick<
-        Transaction,
-        'installment_number' | 'total_installments' | 'installment_purchase_date'
-      >
+    | (Pick<Transaction, 'installment_number' | 'total_installments' | 'installment_purchase_date'> &
+        Partial<Pick<Transaction, 'installment_series_id'>>)
     | null
     | undefined,
 ): boolean {
@@ -80,7 +77,7 @@ export function isInstallmentSeriesRow(
     tx?.installment_number != null &&
     tx.total_installments != null &&
     tx.total_installments > 1 &&
-    Boolean(tx.installment_purchase_date)
+    (tx.installment_series_id != null || Boolean(tx.installment_purchase_date))
   )
 }
 

@@ -13,6 +13,8 @@ import { quotaMessageKey } from '@/lib/quota'
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Cannot change amount or date on a synchronized transaction': 'transactions.syncedAmountDateError',
+  'More than one purchase matches these installments; edit or delete each one on its own':
+    'transactions.installmentScopeAmbiguous',
   'A category split needs at least two lines': 'categoryLines.errors.tooFewLines',
   'Each category can appear only once in a split': 'categoryLines.errors.duplicateCategory',
   'Each line needs an amount': 'categoryLines.errors.invalidLines',
