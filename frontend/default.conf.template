@@ -57,6 +57,18 @@ server {
         try_files $uri =404;
     }
 
+    # Vite writes every JS/CSS chunk here with a content hash in its name
+    # (build.assetsDir in vite.config.ts), so a file at a given URL never
+    # changes and the browser can keep it without asking again. A missing file
+    # is a 404, never the SPA shell: a shell cached for a year under a chunk's
+    # URL would break the app until the cache is cleared. The server block adds
+    # no headers of its own, so the add_header below drops nothing; one added
+    # at server level later has to be repeated here.
+    location /static/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
     # The entry page stays indexable; every other app route (accounts,
     # transactions, settings...) is private data and gets noindex, so a URL
     # that leaks into a search engine is dropped from its index. try_files

@@ -1622,6 +1622,64 @@ def test_normalize_comparison_months_defaults_and_deduplicates():
     assert selected == [date(2026, 1, 1), date(2026, 3, 1)]
 
 
+@pytest.mark.asyncio
+async def test_balance_history_defaults_to_months_with_data_in_the_last_12(
+    session: AsyncSession, test_user, test_workspace
+):
+    viewed = app_today().replace(day=1)
+
+    def months_back(count: int) -> date:
+        cursor = viewed
+        for _ in range(count):
+            cursor = (cursor - timedelta(days=1)).replace(day=1)
+        return cursor
+
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Default months", type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    for back in (2, 5, 14):
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account.id, description="Spend", amount=Decimal("10"),
+            currency="BRL", date=months_back(back).replace(day=3), type="debit",
+            source="manual", status="posted",
+        ))
+    await session.commit()
+
+    history = await get_balance_history(session, test_workspace.id, test_user.id)
+
+    # The month 14 back is outside the window; months without data are left out.
+    assert history.comparison_months == [
+        months_back(5).strftime("%Y-%m"), months_back(2).strftime("%Y-%m"),
+    ]
+
+    # One month with data compares to that month, as the dashboard would ask.
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="Spend", amount=Decimal("10"),
+        currency="BRL", date=months_back(15).replace(day=3), type="debit",
+        source="manual", status="posted",
+    ))
+    await session.commit()
+    single = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=months_back(14),
+    )
+    assert single.comparison_months == [months_back(15).strftime("%Y-%m")]
+    assert single.comparison_month == months_back(15).strftime("%Y-%m")
+
+
+@pytest.mark.asyncio
+async def test_balance_history_defaults_to_the_last_12_months_without_data(
+    session: AsyncSession, test_user, test_workspace
+):
+    history = await get_balance_history(session, test_workspace.id, test_user.id)
+
+    assert len(history.comparison_months) == 12
+    assert history.comparison is None
+
+
 @pytest.mark.parametrize(
     "months",
     [

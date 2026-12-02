@@ -67,13 +67,19 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("DELETE", "/api/admin/settings/{key}"): "superuser-gated instance administration",
     ("PATCH", "/api/admin/provider-settings/{provider}"): "superuser-gated instance administration",
     ("PUT", "/api/admin/email"): "superuser-gated instance administration",
+    ("PATCH", "/api/admin/workspaces/{workspace_id}/status"): "superuser-gated instance administration",
     # Workspace administration: uses its own, stricter owner floor via
     # `require_membership(min_role="owner")` inside the handler. Converting
     # these to the write gate would *widen* access, since editors can write.
     ("POST", "/api/workspaces"): "creates the workspace there is no membership in yet",
     ("PATCH", "/api/workspaces/{workspace_id}"): "owner floor inside the handler",
     ("POST", "/api/workspaces/{workspace_id}/archive"): "owner floor inside the handler",
-    ("POST", "/api/workspaces/{workspace_id}/members"): "owner floor inside the handler",
+    ("POST", "/api/workspaces/{workspace_id}/invitations"): "owner floor inside the handler",
+    ("DELETE", "/api/workspaces/{workspace_id}/invitations/{invitation_id}"): "owner floor inside the handler",
+    # The invited person is not a member yet: the token names the workspace,
+    # and acceptance checks the address, the suspension and the member limit.
+    ("POST", "/api/invitations/accept"): "joins the workspace the token names; no membership yet",
+    ("POST", "/api/invitations/accept-new"): "creates the account the token was sent to; no session yet",
     ("PATCH", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     ("DELETE", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     # Deliberate: a POST that persists nothing. See the comment on the route.
@@ -116,6 +122,38 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     # untouched, so a viewer may arrange their view too.
     ("PUT", "/api/ui/layouts/{surface}"): "the requester's own view of the workspace, no workspace data",
     ("DELETE", "/api/ui/layouts/{surface}"): "the requester's own view of the workspace, no workspace data",
+    # The operator of a managed instance, by OPERATOR_TOKEN and never by a
+    # user: the customer's administrator must not reach these (ADR 0049).
+    ("PUT", "/api/operator/quotas/{user_id}"): "operator-token-gated per-account limits, no user",
+    ("POST", "/api/operator/quotas/{user_id}/fit-check"): "operator-token-gated read of the account's counts",
+    ("PUT", "/api/operator/quotas/{user_id}/excess-date"): "operator-token-gated date an excess takes effect (ADR 0055)",
+    ("PUT", "/api/operator/modules/{user_id}"): "operator-token-gated per-account module list, no user",
+    ("POST", "/api/operator/accounts"): "operator-token-gated opening of a new account, no user (#1965)",
+    ("POST", "/api/operator/accounts/{user_id}/first-access-link"): "operator-token-gated resend of the first-access link (#1967)",
+    ("PUT", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
+    ("DELETE", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
+    ("PUT", "/api/operator/accounts/{user_id}/suspension"): "operator-token-gated suspension of an account (#1970)",
+    ("DELETE", "/api/operator/accounts/{user_id}/suspension"): "operator-token-gated lift of an account's suspension (#1970)",
+    ("PUT", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated scheduling of an account's closing (#1974)",
+    ("DELETE", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated undo of an account's closing (#1974)",
+    ("POST", "/api/operator/accounts/{user_id}/close"): "operator-token-gated closing of an account (#1974)",
+}
+
+# Gated by the operator's token instead of a user (ADR 0049).
+OPERATOR_ROUTES = {
+    ("PUT", "/api/operator/quotas/{user_id}"),
+    ("POST", "/api/operator/quotas/{user_id}/fit-check"),
+    ("PUT", "/api/operator/quotas/{user_id}/excess-date"),
+    ("PUT", "/api/operator/modules/{user_id}"),
+    ("POST", "/api/operator/accounts"),
+    ("POST", "/api/operator/accounts/{user_id}/first-access-link"),
+    ("PUT", "/api/operator/quota-defaults"),
+    ("DELETE", "/api/operator/quota-defaults"),
+    ("PUT", "/api/operator/accounts/{user_id}/suspension"),
+    ("DELETE", "/api/operator/accounts/{user_id}/suspension"),
+    ("PUT", "/api/operator/accounts/{user_id}/closing"),
+    ("DELETE", "/api/operator/accounts/{user_id}/closing"),
+    ("POST", "/api/operator/accounts/{user_id}/close"),
 }
 
 # These routes establish authentication (or end it), so requiring an existing
@@ -126,6 +164,7 @@ PUBLIC_ROUTES = {
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
         "/api/auth/demo-login",
+        "/api/invitations/accept-new",
     )
 }
 WORKSPACE_READ_ROUTES = {
@@ -195,7 +234,10 @@ def test_a_mutating_route_declares_a_permission_decision(method, path):
     if (method, path) in ALLOWLIST:
         assert ALLOWLIST[(method, path)].strip(), "an exemption needs a reason"
         assert not names & WRITE_GATES, "remove the redundant write-gate exemption"
-        if (method, path) in PUBLIC_ROUTES:
+        if (method, path) in OPERATOR_ROUTES:
+            assert "operator_only" in names, "operator routes require the operator token"
+            assert "current_user_dependency" not in names, "no user, not even a superuser, reaches these"
+        elif (method, path) in PUBLIC_ROUTES:
             assert "current_user_dependency" not in names, "login cannot require an existing user"
         else:
             assert "current_user_dependency" in names, "the exemption still requires authentication"

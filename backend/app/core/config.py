@@ -57,6 +57,46 @@ class Settings(BaseSettings):
             return False
         return value
 
+    # The operator's own credential for writing per-account limits on a managed
+    # instance (ADR 0049), sent as a bearer token to /api/operator/quotas.
+    # Unset, that route does not exist (404).
+    operator_token: SecretStr = SecretStr("")
+    # Optional page the operator keeps about the limits above (#1972). When
+    # set, the app links to it from a limit message and shows nothing else
+    # about why the limit exists.
+    quota_info_url: str = ""
+    # Optional page where the holder of an account on a managed instance
+    # manages their subscription (#2093). When set, the user menu links to it
+    # with the person's email as `?email=`; read only with managed_instance on.
+    account_management_url: str = ""
+    # The workspace assistant on a managed instance (ADR 0064). All four are
+    # the operator's and are read on every run, so a change reaches the
+    # assistants that already exist after a restart, with no migration.
+    # Provider and model fall back to AGENTS_DEFAULT_PROVIDER and
+    # AGENTS_DEFAULT_MODEL, with the instance's AGENTS_* keys; the
+    # temperature falls back to 0.4. The prompt replaces the one in
+    # app/agents/services/managed_assistant.py; MANAGED_ASSISTANT_PROMPT_FILE
+    # names a file holding it and wins over MANAGED_ASSISTANT_PROMPT.
+    managed_assistant_provider: str = ""
+    managed_assistant_model: str = ""
+    managed_assistant_temperature: float | None = None
+    managed_assistant_prompt: str = ""
+    managed_assistant_prompt_file: str = ""
+
+    @field_validator("managed_assistant_temperature", mode="before")
+    @classmethod
+    def _blank_managed_assistant_temperature_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("managed_assistant_temperature")
+    @classmethod
+    def _managed_assistant_temperature_range(cls, value: float | None) -> float | None:
+        if value is not None and (not isfinite(value) or not 0 <= value <= 2):
+            raise ValueError("MANAGED_ASSISTANT_TEMPERATURE must be between 0 and 2")
+        return value
+
     # Database
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/securo"
     # Connections the API keeps open, and how many extra ones a burst may open
@@ -213,9 +253,17 @@ class Settings(BaseSettings):
     email_from: str = ""
     # How long a recovery link stays valid.
     password_reset_token_minutes: int = 60
+    # How long the link an operator-opened account gets to set its first
+    # password stays valid (#1967). Longer than recovery: a first access is
+    # often opened hours or days later.
+    first_access_token_minutes: int = 4320
 
     @model_validator(mode="after")
     def validate_email_settings(self):
+        # The link can also be handed out in the operator's response, with
+        # email off, so its lifetime is checked either way.
+        if self.first_access_token_minutes <= 0:
+            raise ValueError("FIRST_ACCESS_TOKEN_MINUTES must be positive")
         if not self.email_enabled:
             return self
         if self.email_provider == "resend":

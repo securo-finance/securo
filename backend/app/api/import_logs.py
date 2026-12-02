@@ -3,6 +3,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.core.module_gate import assert_module, require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -14,7 +16,10 @@ from app.models.transaction import Transaction
 from app.schemas.import_log import ImportLogRead
 from app.services import asset_import_service
 
-router = APIRouter(prefix="/api/import-logs", tags=["import-logs"])
+router = APIRouter(
+    prefix="/api/import-logs", tags=["import-logs"],
+    dependencies=[Depends(require_module(ModuleId.IMPORT))],
+)
 
 
 @router.get("", response_model=list[ImportLogRead])
@@ -67,6 +72,9 @@ async def delete_import_log(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import log not found")
 
     if log.entity == "asset_orders":
+        # Undoing orders writes holdings, so it needs the assets module
+        # as well as import.
+        assert_module(ctx, ModuleId.ASSETS)
         # Orders derive a position, so undoing them is more than a delete:
         # the service recomputes what is left and drops holdings the import
         # itself created.

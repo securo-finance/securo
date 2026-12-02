@@ -15,6 +15,7 @@ from sqlalchemy import (
     or_,
     select,
     tuple_,
+    union_all,
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,11 +32,13 @@ from app.core.money import (
     check_zero_rate,
 )
 from app.core.shared_scope import (
+    bound_workspace_id,
     in_bound_workspace,
     invited_group_member_ids,
     viewer_member_predicate,
 )
 from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
 from app.models.account_card import AccountCard
@@ -57,7 +60,13 @@ from app.schemas.transaction import (
     TransferCreate,
 )
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
-from app.services import category_line_service, notification_service, reconciliation_service, split_service
+from app.services import (
+    category_line_service,
+    notification_service,
+    reconciliation_service,
+    reimbursement_service,
+    split_service,
+)
 from app.services.account_service import get_account, get_running_balances
 from app.services.primary_restamp_service import typed_primary_amount
 from app.services.credit_card_service import apply_effective_date, cc_cycle_bill_due_dates
@@ -74,6 +83,7 @@ from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
     CATEGORY_LINE,
     any_line_in,
+    any_unmapped_pnl_line,
     counts_as_pnl,
     counts_as_user_pnl_row,
     is_not_ignored,
@@ -81,12 +91,38 @@ from app.services._query_filters import (
     is_transfer_row,
     line_category_id,
     line_primary_or_amount,
+    matching_foreign_category_ids,
     reporting_date_col,
     reporting_date_value,
+    resolve_viewer_category_map,
     with_category_lines,
     member_shares,
 )
 from app.services.recurring_transaction_service import _advance_date
+
+
+async def _candidate_foreign_category_ids(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    foreign_tx_ids_subq,
+) -> set[uuid.UUID]:
+    """Distinct foreign category IDs referenced by cross-workspace rows
+    reachable in the current query scope (plain or split category lines)."""
+    if bound_workspace_id() is not None or foreign_tx_ids_subq is None:
+        return set()
+    rows = await session.execute(
+        with_category_lines(
+            select(line_category_id()).select_from(Transaction)
+        )
+        .where(
+            Transaction.id.in_(foreign_tx_ids_subq),
+            Transaction.workspace_id != workspace_id,
+            in_bound_workspace(Transaction.workspace_id),
+            line_category_id().is_not(None),
+        )
+        .distinct()
+    )
+    return {cid for cid in rows.scalars().all() if cid is not None}
 
 
 async def _ensure_category_in_workspace(
@@ -188,7 +224,7 @@ async def _fx_override_in_owner_currency(
         return update_data
     editor = await session.get(User, editor_id)
     viewer = await viewer_currency(session, editor.primary_currency if editor else None)
-    if viewer.stamp_currency(tx.user_id) == viewer.currency:
+    if await viewer.stamp_currency(session, tx.user_id) == viewer.currency:
         return update_data
 
     amount_primary = update_data.get("amount_primary")
@@ -237,7 +273,7 @@ async def _fx_override_in_owner_currency(
     if not await viewer.has_rate(session, tx.user_id, on_date):
         raise ValueError(
             f"No exchange rate between {viewer.currency} and "
-            f"{viewer.stamp_currency(tx.user_id)} on {on_date.isoformat()} "
+            f"{await viewer.stamp_currency(session, tx.user_id)} on {on_date.isoformat()} "
             "to save the converted amount in the owner's currency"
         )
     ratio = await viewer.ratio(session, tx.user_id, on_date)
@@ -308,6 +344,9 @@ async def _restore_typed_primary(
 
 
 FlagDue = Literal["overdue", "soon"]
+# `linked`: either side of a reimbursement link; `anchor`: has reimbursements
+# linked to it; `counterpart`: is itself a reimbursement of another row.
+ReimbursementFilter = Literal["linked", "anchor", "counterpart", "unlinked"]
 # "Soon" is today and the week after it.
 FLAG_DUE_SOON_DAYS = 7
 
@@ -354,6 +393,7 @@ async def get_transactions(
     flag_due: Optional[FlagDue] = None,
     unpaid_only: bool = False,
     unread_only: bool = False,
+    reimbursement: Optional[ReimbursementFilter] = None,
     include_running_balance: bool = False,
     primary_currency: Optional[str] = None,
     workspace_only: bool = False,
@@ -409,21 +449,24 @@ async def get_transactions(
     filter_date_col = bill_view_date_col if in_statement_view else date_col
     # Base query: user's own transactions (manual or via account), or
     # group-scoped when `group_id` resolves to a visible group.
+    load_options = (
+        selectinload(Transaction.category),
+        selectinload(Transaction.account),
+        selectinload(Transaction.payee_entity),
+        selectinload(Transaction.splits),
+    )
     base_query = (
         select(Transaction)
         .outerjoin(Account)
         .outerjoin(BankConnection)
         .outerjoin(Payee, Transaction.payee_id == Payee.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
-        .options(
-            selectinload(Transaction.category),
-            selectinload(Transaction.account),
-            selectinload(Transaction.payee_entity),
-            selectinload(Transaction.splits),
-        )
+        .options(*load_options)
     )
     if transaction_ids:
         base_query = base_query.where(Transaction.id.in_(transaction_ids))
+    foreign_tx_ids_subq = None
+    union_shared_ids = None
     if use_group_scope:
         from app.models.group import GroupMember
         from app.models.transaction_split import TransactionSplit
@@ -434,6 +477,7 @@ async def get_transactions(
             .where(TransactionSplit.group_member_id.in_(member_ids_subq))
             .distinct()
         )
+        foreign_tx_ids_subq = tx_ids_subq
         # A group can hold splits of expenses from other workspaces; a token
         # bound to one workspace still reads only that workspace's.
         base_query = base_query.where(
@@ -472,12 +516,18 @@ async def get_transactions(
             )
             .distinct()
         )
-        base_query = base_query.where(
-            or_(
-                Transaction.workspace_id == workspace_id,
-                Transaction.id.in_(shared_tx_ids),
+        foreign_tx_ids_subq = shared_tx_ids
+        if _scope_as_union():
+            # Read as two arms after the filters below (issue #2076): an `OR`
+            # of the two hides the workspace_id index and scans the table.
+            union_shared_ids = shared_tx_ids
+        else:
+            base_query = base_query.where(
+                or_(
+                    Transaction.workspace_id == workspace_id,
+                    Transaction.id.in_(shared_tx_ids),
+                )
             )
-        )
 
     # Exclude opening_balance transactions from the normal list unless explicitly requested
     if not include_opening_balance:
@@ -493,19 +543,96 @@ async def get_transactions(
     filter_category_ids = list(category_ids) if category_ids else (
         [category_id] if category_id else []
     )
+    cand_foreign_cat_ids: Optional[set[uuid.UUID]] = None
+    foreign_cat_ids: set[uuid.UUID] = set()
     if filter_category_ids:
-        base_query = base_query.where(
-            or_(
-                Transaction.category_id.in_(filter_category_ids),
-                any_line_in(filter_category_ids),
-            )
+        cand_foreign_cat_ids = await _candidate_foreign_category_ids(
+            session, workspace_id, foreign_tx_ids_subq
         )
+        if cand_foreign_cat_ids:
+            foreign_cat_ids = await matching_foreign_category_ids(
+                session,
+                filter_category_ids,
+                workspace_id,
+                candidate_foreign_cat_ids=cand_foreign_cat_ids,
+            )
+            # Also allow drilling down directly on an unmapped foreign category
+            # slice emitted by Dashboard or Income & Expenses reports.
+            direct_foreign_candidates = set(filter_category_ids) & cand_foreign_cat_ids
+            if direct_foreign_candidates:
+                direct_resolved = await resolve_viewer_category_map(
+                    session, direct_foreign_candidates, workspace_id
+                )
+                foreign_cat_ids |= {
+                    cid
+                    for cid in direct_foreign_candidates
+                    if direct_resolved.get(cid) is None
+                }
+        cat_clauses = [
+            and_(
+                Transaction.workspace_id == workspace_id,
+                or_(
+                    Transaction.category_id.in_(filter_category_ids),
+                    any_line_in(filter_category_ids),
+                ),
+            )
+        ]
+        if foreign_cat_ids:
+            cat_clauses.append(
+                and_(
+                    Transaction.workspace_id != workspace_id,
+                    or_(
+                        Transaction.category_id.in_(foreign_cat_ids),
+                        any_line_in(foreign_cat_ids),
+                    ),
+                )
+            )
+        base_query = base_query.where(or_(*cat_clauses))
     if payee_id:
         base_query = base_query.where(Transaction.payee_id == payee_id)
     if uncategorized and shared_as_uncategorized:
         # The reports' view of uncategorized: this workspace's rows without
         # a category, plus the viewer's shares of expenses from other
-        # workspaces, whose categories this workspace can't show.
+        # workspaces whose categories (or any PnL category line) do not map
+        # to any category in this workspace.
+        if cand_foreign_cat_ids is None:
+            cand_foreign_cat_ids = await _candidate_foreign_category_ids(
+                session, workspace_id, foreign_tx_ids_subq
+            )
+        mapped_foreign_ids: set[uuid.UUID] = set()
+        if cand_foreign_cat_ids:
+            viewer_cat_ids = (
+                await session.execute(
+                    select(Category.id).where(Category.workspace_id == workspace_id)
+                )
+            ).scalars().all()
+            if viewer_cat_ids:
+                mapped_foreign_ids = await matching_foreign_category_ids(
+                    session,
+                    viewer_cat_ids,
+                    workspace_id,
+                    candidate_foreign_cat_ids=cand_foreign_cat_ids,
+                )
+        plain_unmapped = (
+            and_(
+                Transaction.has_category_lines.is_(False),
+                or_(
+                    Transaction.category_id.is_(None),
+                    Transaction.category_id.notin_(mapped_foreign_ids),
+                ),
+            )
+            if mapped_foreign_ids
+            else Transaction.has_category_lines.is_(False)
+        )
+        split_unmapped = and_(
+            Transaction.has_category_lines.is_(True),
+            any_unmapped_pnl_line(mapped_foreign_ids),
+        )
+        foreign_uncat_clause = and_(
+            Transaction.workspace_id != workspace_id,
+            Transaction.type == "debit",
+            or_(plain_unmapped, split_unmapped),
+        )
         base_query = base_query.where(
             or_(
                 and_(
@@ -513,7 +640,7 @@ async def get_transactions(
                     Transaction.category_id.is_(None),
                     Transaction.has_category_lines.is_(False),
                 ),
-                and_(Transaction.workspace_id != workspace_id, Transaction.type == "debit"),
+                foreign_uncat_clause,
             ),
             Transaction.transfer_pair_id.is_(None),
         )
@@ -549,6 +676,8 @@ async def get_transactions(
             Transaction.is_read.is_(False),
             Transaction.workspace_id == workspace_id,
         )
+    if reimbursement is not None:
+        base_query = base_query.where(_reimbursement_link_filter(workspace_id, reimbursement))
     if txn_type == "transfer":
         # Not a value of the `type` column: a transfer is still stored as a
         # credit or a debit, so this narrows to the transfer family instead.
@@ -780,8 +909,26 @@ async def get_transactions(
             ])
         base_query = base_query.where(or_(*clauses))
 
+    # The default scope reads this workspace's rows through the workspace_id
+    # index and the viewer's shares from other workspaces by primary key, in
+    # one UNION ALL; the arms never overlap, since the second leaves out this
+    # workspace. Count, summary and page all read the union, so pagination and
+    # totals stay in one statement each.
+    arms = None
+    if union_shared_ids is not None:
+        arms = (
+            base_query.where(Transaction.workspace_id == workspace_id),
+            base_query.where(
+                Transaction.workspace_id != workspace_id,
+                Transaction.id.in_(union_shared_ids),
+            ),
+        )
+
     # Get total count
-    count_query = select(func.count()).select_from(base_query.subquery())
+    if arms is None:
+        count_query = select(func.count()).select_from(base_query.subquery())
+    else:
+        count_query = select(func.count()).select_from(_union_of(arms).subquery())
     total = await session.scalar(count_query)
 
     # Filtered summary (issue #185): income / expense / net across ALL
@@ -895,9 +1042,14 @@ async def get_transactions(
                 pnl_filter.label("counts"),
                 (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
             ).select_from(Transaction)
-        ).where(Transaction.id.in_(select(base_query.subquery().c.id)))
+        ).where(
+            Transaction.id.in_(
+                select(base_query.subquery().c.id) if arms is None else _union_of(arms)
+            )
+        )
         if filter_category_ids:
-            parts_query = parts_query.where(line_category_id().in_(filter_category_ids))
+            all_filter_cat_ids = list(set(filter_category_ids) | foreign_cat_ids)
+            parts_query = parts_query.where(line_category_id().in_(all_filter_cat_ids))
         if txn_type == "transfer":
             # The rows qualify by holding a transfer part; their income and
             # expense parts are not what this filter asks about.
@@ -966,26 +1118,45 @@ async def get_transactions(
         "flag_due_date": Transaction.flag_due_date,
     }
     chosen_col = sort_columns.get(sort_by) if sort_by else None
-    if chosen_col is None:
-        # Default: by date desc, with created_at as tiebreaker. id comes last
-        # because a bank sync inserts its whole batch in one database
-        # transaction, so those rows share created_at; without a unique key
-        # the order between pages is undefined and rows repeat or vanish.
-        query = base_query.order_by(
-            default_order_col.desc(), Transaction.created_at.desc(), Transaction.id.desc()
-        )
-    else:
-        direction = (chosen_col.asc() if sort_dir == "asc" else chosen_col.desc())
-        if sort_by == "flag_due_date":
-            # Flags without a reminder date come after the dated ones either way.
-            direction = direction.nulls_last()
+    # Default: by date desc, with created_at as tiebreaker. id comes last
+    # because a bank sync inserts its whole batch in one database
+    # transaction, so those rows share created_at; without a unique key
+    # the order between pages is undefined and rows repeat or vanish.
+    order_keys: list[tuple] = [
+        (default_order_col, False, False),
+        (Transaction.created_at, False, False),
+        (Transaction.id, False, False),
+    ]
+    if chosen_col is not None:
         # Always tie-break on date desc + created_at desc so equal values
         # stay in a sensible order (e.g. multiple txs with the same amount).
-        query = base_query.order_by(
-            direction, default_order_col.desc(), Transaction.created_at.desc(), Transaction.id.desc()
+        # Flags without a reminder date come after the dated ones either way.
+        order_keys.insert(0, (chosen_col, sort_dir == "asc", sort_by == "flag_due_date"))
+    if arms is None:
+        query = base_query.order_by(*_ordered(order_keys))
+        if not skip_pagination:
+            query = query.offset((page - 1) * limit).limit(limit)
+    else:
+        # Order and cut the page on the union's ids and sort keys, then load
+        # only that page's rows by primary key.
+        keys = [f"sort_{i}" for i in range(len(order_keys))]
+
+        def ordered_on(table):
+            return _ordered([(table.c[key], *how) for key, (_, *how) in zip(keys, order_keys)])
+
+        scope = _union_of(
+            arms, *(column.label(key) for (column, _, _), key in zip(order_keys, keys))
+        ).subquery()
+        page_ids = select(scope).order_by(*ordered_on(scope))
+        if not skip_pagination:
+            page_ids = page_ids.offset((page - 1) * limit).limit(limit)
+        page_rows = page_ids.subquery()
+        query = (
+            select(Transaction)
+            .join(page_rows, Transaction.id == page_rows.c.id)
+            .options(*load_options)
+            .order_by(*ordered_on(page_rows))
         )
-    if not skip_pagination:
-        query = query.offset((page - 1) * limit).limit(limit)
 
     result = await session.execute(query)
     transactions = list(result.scalars().all())
@@ -1002,6 +1173,7 @@ async def get_transactions(
             .group_by(TransactionAttachment.transaction_id)
         )
         counts = {row[0]: row[1] for row in count_rows.all()}
+        await reimbursement_service.annotate(session, transactions)
         for tx in transactions:
             tx.attachment_count = counts.get(tx.id, 0)
             tx.payee_name = tx.payee_entity.name if tx.payee_entity else None
@@ -1020,6 +1192,35 @@ async def get_transactions(
         # by `group_id`, a linked member sees the owner's transactions
         # and the frontend needs `is_shared` to lock them from edits.
         await _tag_shared_view(session, transactions, user_id, workspace_id)
+        # Remap foreign categories on cross-workspace rows to equivalent
+        # viewer-workspace categories (without dirtying SQLAlchemy objects).
+        foreign_cat_ids_to_remap: set[uuid.UUID] = set()
+        for tx in transactions:
+            if tx.workspace_id != workspace_id:
+                if tx.category_id is not None:
+                    foreign_cat_ids_to_remap.add(tx.category_id)
+                for line in tx.category_lines or ():
+                    if line.category_id is not None:
+                        foreign_cat_ids_to_remap.add(line.category_id)
+        if foreign_cat_ids_to_remap:
+            cat_map = await resolve_viewer_category_map(
+                session, foreign_cat_ids_to_remap, workspace_id
+            )
+            for tx in transactions:
+                if tx.workspace_id != workspace_id:
+                    if tx.category_id is not None:
+                        mapped_cat = cat_map.get(tx.category_id)
+                        if mapped_cat is not None:
+                            set_committed_value(tx, "category", mapped_cat)
+                            set_committed_value(tx, "category_id", mapped_cat.id)
+                    if tx.category_lines:
+                        for line in tx.category_lines:
+                            mapped_line_cat = cat_map.get(line.category_id)
+                            if mapped_line_cat is not None:
+                                set_committed_value(line, "category", mapped_line_cat)
+                                set_committed_value(
+                                    line, "category_id", mapped_line_cat.id
+                                )
         # Paybacks recorded on these rows, so reopening one shows it.
         # Only on the viewer's own rows: another member's row could point at
         # a group the viewer can't see.
@@ -1042,13 +1243,14 @@ async def get_transactions(
         if filter_category_ids:
             # The part of each split row inside the filter, so a drill-down
             # footer computed from the rows matches the report it came from.
+            all_filter_cat_ids = list(set(filter_category_ids) | foreign_cat_ids)
             split_ids = [tx.id for tx in transactions if tx.has_category_lines]
             if split_ids:
                 matched_rows = await session.execute(
                     select(CATEGORY_LINE.transaction_id, func.sum(CATEGORY_LINE.amount))
                     .where(
                         CATEGORY_LINE.transaction_id.in_(split_ids),
-                        CATEGORY_LINE.category_id.in_(filter_category_ids),
+                        CATEGORY_LINE.category_id.in_(all_filter_cat_ids),
                     )
                     .group_by(CATEGORY_LINE.transaction_id)
                 )
@@ -1072,7 +1274,8 @@ async def get_transactions(
                     txn_type, tags, status, currency, account_types, transaction_ids,
                     min_amount is not None, max_amount is not None,
                     exclude_transfers, user_pnl_only, exclude_ignored, flagged_only, flag_due is not None,
-                    unpaid_only, unread_only, group_id,
+                    unpaid_only, unread_only, reimbursement is not None,
+                    group_id,
                     # `bill_id` and `unbilled_only` pick a card's statement
                     # window, not a smaller ledger: the walk still covers
                     # every row that moves the balance (#920).
@@ -1097,6 +1300,29 @@ async def get_transactions(
     return transactions, total or 0, summary
 
 
+def _scope_as_union() -> bool:
+    """Read the default scope as a UNION ALL (issue #2076).
+
+    The `OR` form it replaced stays behind this switch as the reference
+    `tests/test_transactions_list_union_postgres.py` compares the union with.
+    """
+    return True
+
+
+def _union_of(arms, *columns):
+    """UNION ALL of the arms' ids (as `id`) and `columns`, filters and joins kept."""
+    return union_all(*(arm.with_only_columns(Transaction.id.label("id"), *columns) for arm in arms))
+
+
+def _ordered(keys):
+    """ORDER BY terms of `(column, ascending, nulls last)` keys."""
+    terms = []
+    for column, ascending, nulls_last in keys:
+        term = column.asc() if ascending else column.desc()
+        terms.append(term.nulls_last() if nulls_last else term)
+    return terms
+
+
 async def _running_balance_account(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1116,6 +1342,26 @@ async def _running_balance_account(
     if narrowed or not default_order or len(set(account_ids)) != 1:
         return None
     return await get_account(session, account_ids[0], workspace_id)
+
+
+def _reimbursement_link_filter(workspace_id: uuid.UUID, mode: ReimbursementFilter):
+    """Rows by their place in a reimbursement link, whatever the link's effect on reports."""
+    is_anchor = Transaction.id.in_(
+        select(ReimbursementAllocation.anchor_id).where(
+            ReimbursementAllocation.workspace_id == workspace_id
+        )
+    )
+    is_counterpart = Transaction.id.in_(
+        select(ReimbursementAllocation.counterpart_id).where(
+            ReimbursementAllocation.workspace_id == workspace_id
+        )
+    )
+    return {
+        "anchor": is_anchor,
+        "counterpart": is_counterpart,
+        "linked": or_(is_anchor, is_counterpart),
+        "unlinked": ~or_(is_anchor, is_counterpart),
+    }[mode]
 
 
 def _flagged_in_workspace(workspace_id: uuid.UUID, flag_due: Optional[FlagDue] = None):
@@ -1403,6 +1649,7 @@ async def get_transaction(
         )
         transaction.attachment_count = count_result.scalar_one()
         transaction.payee_name = transaction.payee_entity.name if transaction.payee_entity else None
+        await reimbursement_service.annotate(session, [transaction])
     return transaction
 
 
@@ -1732,7 +1979,7 @@ async def create_transfer(
                 session, debit_amount, from_account.currency, to_account.currency, data.date
             )
             # The stored rate can carry an amount that fits past the column on
-            # the other leg: 2e12 USD is 1e13 BRL (issue #422).
+            # the other leg: 2e12 USD is 1e13 BRL (issue #1795).
             credit_amount = bounded_conversion(converted, "amount")
     else:
         credit_amount = debit_amount
@@ -2374,10 +2621,16 @@ async def _apply_update_to_row(
                         paired_date_changed = update_data[key] != paired_tx.date
                     setattr(paired_tx, key, update_data[key])
             if paired_amount_changed or paired_date_changed:
-                _drop_typed_primary(paired_tx)
+                if paired_amount_changed:
+                    _drop_typed_primary(paired_tx)
+                paired_user_id = paired_tx.user_id or user_id
                 await stamp_primary_amount(
-                    session, paired_tx.user_id or user_id, paired_tx, restamp_account=True
+                    session, paired_user_id, paired_tx, restamp_account=True
                 )
+                if await _restore_typed_primary(session, paired_tx, paired_user_id):
+                    await stamp_account_amount(
+                        session, paired_tx, typed_primary=True, recompute=False
+                    )
             if paired_date_changed:
                 paired_account = await session.get(Account, paired_tx.account_id)
                 apply_effective_date(paired_tx, paired_account)
@@ -2601,6 +2854,15 @@ async def update_transaction(
             row_update["currency"] = check_transaction_currency(
                 row_update["currency"], row.currency
             )
+        # Every installment the edit reaches, not only the one opened: a
+        # sibling with reimbursements linked from it must not shrink below them.
+        await reimbursement_service.check_edit(
+            session,
+            row,
+            new_amount=row_update.get("amount"),
+            new_type=row_update.get("type"),
+            adds_splits=row.id == transaction.id and bool(splits_payload and splits_payload.splits),
+        )
         if row.source == "sync":
             for field in ("amount", "date"):
                 if (
@@ -3190,19 +3452,19 @@ async def _restamp_posted_leg(
 ) -> None:
     """Stamp a leg that was just posted today.
 
-    When posting moved the date, the account amount follows it and a
-    conversion typed for the old date no longer holds (ADR 0031). A leg
-    already dated today changed nothing a conversion depends on, so what the
-    user typed stays.
+    Posting only moves the date, so a conversion the owner typed stays
+    (ADR 0039). A derived primary stamp still follows today's rate, and when
+    the date moved the account leg restamps too before any typed figure is
+    put back on an owner-currency account.
     """
     date_changed = transaction.date != previous_date
-    if date_changed:
-        _drop_typed_primary(transaction)
     await stamp_primary_amount(
         session, transaction.user_id, transaction, restamp_account=date_changed
     )
-    if not date_changed:
-        await _restore_typed_primary(session, transaction, transaction.user_id)
+    if await _restore_typed_primary(session, transaction, transaction.user_id):
+        await stamp_account_amount(
+            session, transaction, typed_primary=True, recompute=False
+        )
 
 
 async def toggle_ignore_transaction(

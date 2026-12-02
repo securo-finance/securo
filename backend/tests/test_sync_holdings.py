@@ -493,6 +493,60 @@ async def test_a_sync_value_keeps_the_reported_unit_price(
 
 
 @pytest.mark.asyncio
+async def test_a_balance_reported_as_one_unit_stores_no_unit_price(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A CDB the bank reports as quantity 1 is a balance, not one share: a
+    price equal to the balance would make every deposit read as return."""
+    _MockProvider._holdings = [
+        _holding(
+            external_id="cdb",
+            current_value=Decimal("1500"),
+            quantity=Decimal("1"),
+            metadata={"status": "ACTIVE", "type": "FIXED_INCOME"},
+        )
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    [asset] = await _assets_for(session, test_user)
+    [today] = [v for v in await _values_for(session, asset.id) if v.date == app_today()]
+    assert (today.amount, today.price) == (Decimal("1500"), None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"metadata": {"status": "ACTIVE", "type": "ETF"}},
+        {"ticker": "IVVB11"},
+        {"asset_type": "stock"},
+    ],
+)
+async def test_one_exchange_traded_unit_keeps_its_unit_price(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection, fields: dict
+):
+    """One share of an ETF is a real share count, so its price is kept."""
+    holding = _holding(
+        external_id="etf",
+        current_value=Decimal("320"),
+        quantity=Decimal("1"),
+        metadata=fields.get("metadata", {"status": "ACTIVE"}),
+    )
+    holding.ticker = fields.get("ticker")
+    holding.asset_type = fields.get("asset_type")
+    _MockProvider._holdings = [holding]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    [asset] = await _assets_for(session, test_user)
+    [today] = [v for v in await _values_for(session, asset.id) if v.date == app_today()]
+    assert (today.amount, today.price) == (Decimal("320"), Decimal("320"))
+
+
+@pytest.mark.asyncio
 async def test_sparse_fields_are_preserved_on_later_sync(
     session: AsyncSession, test_user: User, mock_connection: BankConnection
 ):
@@ -935,11 +989,17 @@ async def test_manual_valuation_on_a_synced_asset_hides_the_provider_date(
     assert read is not None
     assert read.provider_value_date == frozen
 
+    # The sync ran yesterday; the user values the holding by hand today. A
+    # valuation dated after today would not be on screen yet (#646).
+    for value in await _values_for(session, asset.id):
+        if value.source == "sync":
+            value.date = app_today() - timedelta(days=1)
+    await session.commit()
     await add_asset_value(
         session,
         asset.id,
         asset.workspace_id,
-        AssetValueCreate(amount=Decimal("1200.00"), date=app_today() + timedelta(days=1)),
+        AssetValueCreate(amount=Decimal("1200.00"), date=app_today()),
     )
 
     read = await get_asset(session, asset.id, asset.workspace_id)

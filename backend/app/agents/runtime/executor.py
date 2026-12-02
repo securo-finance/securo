@@ -43,6 +43,7 @@ from app.agents.providers.base import (
 )
 from app.agents.providers.registry import build_provider
 from app.agents.services import agent_service, context_service, conversation_service, usage_service
+from app.agents.services import managed_assistant
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +75,12 @@ def _provider_for(agent: Agent):
     seam to inject a scripted provider. Production goes through
     `_provider_and_model_for` which prefers user-managed connections.
     """
-    name = agent.provider or os.getenv("AGENTS_DEFAULT_PROVIDER", "ollama")
+    if agent.is_managed:
+        # The operator's MANAGED_ASSISTANT_PROVIDER, read on every run; the
+        # row's own provider is never used (ADR 0064).
+        name = managed_assistant.managed_provider_name()
+    else:
+        name = agent.provider or os.getenv("AGENTS_DEFAULT_PROVIDER", "ollama")
     api_key = ""
     base_url = None
     if name == "openai":
@@ -86,13 +92,40 @@ def _provider_for(agent: Agent):
     elif name == "openai_compatible":
         api_key = os.getenv("AGENTS_OPENAI_COMPAT_API_KEY", "")
         base_url = os.getenv("AGENTS_OPENAI_COMPAT_BASE_URL")
-    return build_provider(name, api_key=api_key, base_url=base_url, model=agent.model)
+    return build_provider(name, api_key=api_key, base_url=base_url, model=(managed_assistant.managed_model() or None) if agent.is_managed else agent.model)
 
 
 def _model_for(agent: Agent) -> str:
+    if agent.is_managed:
+        return managed_assistant.managed_model()
     if agent.model:
         return agent.model
     return os.getenv("AGENTS_DEFAULT_MODEL", "")
+
+
+async def _connection_for(session, agent: Agent):
+    """The user-managed connection the agent runs on, or None for the instance's own."""
+    from app.agents.services import connection_service  # local import: cycle safety
+
+    conn = None
+    if agent.is_managed:
+        # A managed instance's assistant always runs on the instance's own
+        # LLM, never on a connection its creator saved (ADR 0064).
+        return None
+    if agent.connection_id:
+        conn = await connection_service.get_connection(session, agent.connection_id, agent.user_id)
+    if conn is None:
+        conn = await connection_service.get_default_connection(session, agent.user_id)
+    return conn
+
+
+async def uses_instance_connection(session, agent: Agent) -> bool:
+    """Whether the instance's own LLM settings would answer this agent.
+
+    The same resolution as `_provider_and_model_for`: an agent whose creator
+    set a connection, or has a default one, runs on that account's own key.
+    """
+    return await _connection_for(session, agent) is None
 
 
 async def _provider_and_model_for(session, agent: Agent):
@@ -105,18 +138,19 @@ async def _provider_and_model_for(session, agent: Agent):
     """
     from app.agents.services import connection_service  # local import: cycle safety
 
-    conn = None
-    if agent.connection_id:
-        conn = await connection_service.get_connection(session, agent.connection_id, agent.user_id)
-    if conn is None:
-        conn = await connection_service.get_default_connection(session, agent.user_id)
-
+    conn = await _connection_for(session, agent)
     if conn is not None:
         provider = connection_service.build_provider_for_connection(conn)
         model = agent.model or conn.default_model or os.getenv("AGENTS_DEFAULT_MODEL", "")
         return provider, model
 
     return _provider_for(agent), _model_for(agent)
+
+
+# What the person sees when the managed assistant's LLM fails. The provider's
+# own message can name the model or the provider, which a managed instance
+# never shows (ADR 0064); the full error stays in the backend log.
+_MANAGED_UNAVAILABLE = "The assistant is not available right now. Try again in a moment."
 
 
 _RUNTIME_GUARDRAIL = (
@@ -269,6 +303,15 @@ def _format_page_context(page_context: Optional[dict[str, Any]]) -> Optional[str
     return "\n".join(lines) if len(lines) > 2 else None
 
 
+async def _account_language(session: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
+    """The language set on the sender's account, or None when there is none."""
+    from app.models.user import User  # local import: cycle safety
+
+    user = await session.get(User, user_id)
+    language = ((user.preferences or {}) if user is not None else {}).get("language")
+    return language if isinstance(language, str) and language.strip() else None
+
+
 def _build_agent_identity_primer(agent: Agent) -> str:
     """Baseline persona injected BEFORE the user's system_prompt.
 
@@ -338,10 +381,13 @@ class AgentExecutor:
         user_message: str,
         channel: str = "web",
         page_context: Optional[dict[str, Any]] = None,
+        instance_llm: bool = False,
     ) -> AsyncIterator[ExecutorEvent]:
-        # 1. Persist the user message first so it survives crashes.
-        await conversation_service.append_message(
-            session, conversation_id=conversation_id, role="user", content=user_message
+        # 1. Persist the user message first so it survives crashes. It counts
+        #    toward the monthly assistant limit only once the instance's own
+        #    model has answered it (ADR 0053), so it is stored uncounted here.
+        user_msg = await conversation_service.append_message(
+            session, conversation_id=conversation_id, role="user", content=user_message,
         )
         await conversation_service.update_title_if_empty(session, conversation_id, user_message)
 
@@ -373,8 +419,17 @@ class AgentExecutor:
         # User-defined system prompt extends/overrides the identity
         # primer. Goes BEFORE the data primers so it shapes the persona,
         # not just the per-turn answer.
-        if agent.system_prompt and agent.system_prompt.strip():
-            messages.append(ChatMessage(role="system", content=agent.system_prompt))
+        # The managed assistant's prompt is read from the settings on every
+        # run, not from its row, so a change reaches every workspace at once,
+        # and it always ends with the reply-language rule (ADR 0064).
+        language: Optional[str] = None
+        if agent.is_managed:
+            language = await _account_language(session, user_id)
+            system_prompt = managed_assistant.managed_system_prompt(language)
+        else:
+            system_prompt = agent.system_prompt
+        if system_prompt and system_prompt.strip():
+            messages.append(ChatMessage(role="system", content=system_prompt))
         # Optional context primer — user name, currency, accounts, etc.
         # Cheap orientation so the agent doesn't need to call list_accounts
         # on every "what's my balance?" question.
@@ -397,6 +452,13 @@ class AgentExecutor:
         page_primer = _format_page_context(page_context)
         if page_primer:
             messages.append(ChatMessage(role="system", content=page_primer))
+        # The managed assistant's language rule also closes the system
+        # messages: every primer above is in English, and a model asked to
+        # refuse something leans on the last instruction it read.
+        if agent.is_managed:
+            messages.append(ChatMessage(
+                role="system", content=managed_assistant.language_instruction(language),
+            ))
         for m in history:
             tcs = []
             for raw in (m.tool_calls or []):
@@ -446,6 +508,17 @@ class AgentExecutor:
         try:
             provider, model = await _provider_and_model_for(session, agent)
         except Exception:  # noqa: BLE001
+            if not instance_llm:
+                # The account's own connection is broken. Falling back would
+                # have the instance's model answer, uncounted (ADR 0053).
+                logger.exception("the agent's own LLM connection could not be built")
+                yield ExecutorEvent(
+                    type="error",
+                    error_code="config",
+                    error_message="The agent's LLM connection could not be used. Check its settings.",
+                )
+                yield ExecutorEvent(type="done", finish_reason="error")
+                return
             logger.exception("provider resolution failed; falling back to legacy path")
             provider = _provider_for(agent)
             model = _model_for(agent)
@@ -453,10 +526,14 @@ class AgentExecutor:
         # session id; providers that support it read this as a header.
         provider.session_id = str(conversation_id)
         if not model:
+            logger.error("agent %s has no model configured", agent.id)
             yield ExecutorEvent(
                 type="error",
                 error_code="config",
-                error_message="Agent has no model configured. Pick a connection or set agent.model.",
+                error_message=(
+                    _MANAGED_UNAVAILABLE if agent.is_managed
+                    else "Agent has no model configured. Pick a connection or set agent.model."
+                ),
             )
             yield ExecutorEvent(type="done", finish_reason="error")
             return
@@ -475,7 +552,7 @@ class AgentExecutor:
                     messages,
                     model=model,
                     tools=tool_defs or None,
-                    temperature=agent.temperature,
+                    temperature=managed_assistant.managed_temperature() if agent.is_managed else agent.temperature,
                 ):
                     async for ev in _process_chunk(chunk, text_buf, open_calls):
                         yield ev
@@ -490,14 +567,28 @@ class AgentExecutor:
                 # httpx error) in the backend logs for debugging.
                 logger.exception("LLM provider call failed (kind=%s)", type(exc).__name__)
                 code, msg = _classify_error(exc)
-                yield ExecutorEvent(type="error", error_code=code, error_message=msg)
+                yield ExecutorEvent(
+                    type="error", error_code=code,
+                    error_message=_MANAGED_UNAVAILABLE if agent.is_managed else msg,
+                )
                 yield ExecutorEvent(type="done", finish_reason="error")
                 return
             except Exception as exc:  # noqa: BLE001
                 logger.exception("provider stream failed")
-                yield ExecutorEvent(type="error", error_code="unknown", error_message=str(exc))
+                yield ExecutorEvent(
+                    type="error", error_code="unknown",
+                    error_message=_MANAGED_UNAVAILABLE if agent.is_managed else str(exc),
+                )
                 yield ExecutorEvent(type="done", finish_reason="error")
                 return
+
+            if instance_llm and iteration == 0 and (
+                text_buf or open_calls or usage_input or usage_output
+            ):
+                # The instance's model answered: the message counts, committed
+                # with the assistant turn below. An empty answer (the
+                # empty_response case further down) spends nothing.
+                user_msg.instance_llm = True
 
             assistant_text = "".join(text_buf)
             assembled_calls: list[ToolCall] = []
@@ -554,7 +645,7 @@ class AgentExecutor:
                     yield ExecutorEvent(
                         type="error",
                         error_code="empty_response",
-                        error_message=(
+                        error_message=_MANAGED_UNAVAILABLE if agent.is_managed else (
                             f"The {provider.name} endpoint returned no content. "
                             "Check that the connection's base URL is correct and points to an OpenAI-compatible /v1 root, "
                             "and that the model name matches what's loaded on the server."

@@ -22,9 +22,12 @@ vi.mock('@/lib/api', () => ({
   backup: api,
 }))
 
+const workspace = vi.hoisted(() => ({ canWrite: true }))
+
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({
     current: { id: 'workspace-1' },
+    canWrite: workspace.canWrite,
     refresh: vi.fn().mockResolvedValue(undefined),
   }),
 }))
@@ -74,6 +77,7 @@ function preview(name: string): BackupPreview {
 describe('BackupPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    workspace.canWrite = true
     api.getConfig.mockResolvedValue(config)
     api.list.mockResolvedValue([])
   })
@@ -212,4 +216,67 @@ describe('BackupPage', () => {
     const summary = await screen.findByText(/Total: 2/)
     expect(summary).not.toHaveTextContent(t('backup.counts.empty'))
   })
+
+  // A viewer, a suspended workspace and an account being closed all lose
+  // write access: the server refuses runs, schedules and restores, so the
+  // page keeps only the downloads and says why.
+  it('keeps only the downloads when the workspace cannot be written', async () => {
+    workspace.canWrite = false
+    api.list.mockResolvedValue([storedBackup])
+    renderWithProviders(<BackupPage />)
+
+    await screen.findByText(storedBackup.filename)
+    expect(screen.getByRole('status')).toHaveTextContent(t('backup.readOnlyNotice'))
+    expect(screen.getByRole('button', { name: t('backup.downloadNow') })).toBeEnabled()
+    expect(screen.getByRole('button', { name: t('backup.download') })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: t('backup.runNow') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('backup.restore') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('backup.chooseFile') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: t('backup.scheduleTitle') })).not.toBeInTheDocument()
+  })
+
+  it('closes an open restore dialog when write access is lost', async () => {
+    api.list.mockResolvedValue([storedBackup])
+    const { rerender, user } = renderWithProviders(<BackupPage />)
+
+    await screen.findByText(storedBackup.filename)
+    // The upload panel has its own Restore; the stored backup's is the last one.
+    await user.click(screen.getAllByRole('button', { name: t('backup.restore') }).at(-1)!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    workspace.canWrite = false
+    rerender(<BackupPage />)
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // Write access coming back does not reopen the abandoned restore.
+    workspace.canWrite = true
+    rerender(<BackupPage />)
+    await screen.findByRole('button', { name: t('backup.runNow') })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(api.restoreStored).not.toHaveBeenCalled()
+  })
+
+  it('offers running, scheduling and restoring when the workspace can be written', async () => {
+    api.list.mockResolvedValue([storedBackup])
+    renderWithProviders(<BackupPage />)
+
+    await screen.findByText(storedBackup.filename)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('backup.runNow') })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: t('backup.restore') })).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeInTheDocument()
+  })
 })
+
+const storedBackup: BackupItem = {
+  id: 'backup-2',
+  filename: 'stored.zip',
+  size_bytes: 64,
+  created_at: '2026-10-24T12:00:00Z',
+  workspace_id: 'workspace-1',
+  workspace_name: 'Workspace',
+  content: 'both',
+  entity_counts: { accounts: 1 },
+}

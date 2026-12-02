@@ -14,6 +14,13 @@ export interface User {
    * `email` until then.
    */
   pending_email?: string | null
+  /**
+   * The day the operator of a managed instance closes this account on
+   * (ADR 0059, ISO date). Until then it reads and exports and writes nothing.
+   */
+  closing_on?: string | null
+  /** The operator of a managed instance opened this account, so it is the one that pays for it. */
+  is_account_holder?: boolean
 }
 
 export interface AdminUser {
@@ -32,6 +39,23 @@ export interface AdminUserList {
   total: number
 }
 
+export interface AdminWorkspace {
+  id: string
+  name: string
+  kind: string
+  status: WorkspaceStatus
+  status_changed_at: string | null
+  /** Emails of the members with the owner role. */
+  owners: string[]
+  /** Email of the account that manages it; a managed workspace may have no owner member. */
+  manager: string | null
+}
+
+export interface AdminWorkspaceList {
+  items: AdminWorkspace[]
+  total: number
+}
+
 /** One field an administrative action touched, with its old and new value. */
 export interface AccessLogFieldChange {
   from?: string | boolean | null
@@ -46,8 +70,12 @@ export interface AccessLogFieldChange {
 export interface AdminAccessLogEntry {
   id: string
   actor_email: string
-  target_email: string
+  /** The account's address; null for an entry about a workspace. */
+  target_email: string | null
   target_user_id: string | null
+  /** The workspace acted on, with the name it had at the time. */
+  target_workspace_id?: string | null
+  target_workspace_name?: string | null
   action: string
   /** Every field the action changed, keyed by field name (#556). */
   changes?: Record<string, AccessLogFieldChange> | null
@@ -59,6 +87,34 @@ export interface AdminAccessLogEntry {
 export interface AdminAccessLogList {
   items: AdminAccessLogEntry[]
   total: number
+}
+
+/** One limited counter of the account and what it holds now (ADR 0049). */
+export interface QuotaUsage {
+  counter: string
+  current: number
+  maximum: number
+}
+
+/** The account's own limits. `enforced` false: the instance sets none. */
+export interface MyQuotas {
+  enforced: boolean
+  /** The operator's page about the limits, when it set one. */
+  info_url: string | null
+  /** False when the account fits every limit, or has none. */
+  above: boolean
+  /** When an excess starts to have an effect (ADR 0055); null, never. */
+  effective_at: string | null
+  in_effect: boolean
+  /** Bank sync stops while the account holds more connections than its limit. */
+  sync_paused: boolean
+  /** Only the bounded counters; an unbounded one is never listed. */
+  counters: QuotaUsageExcess[]
+}
+
+/** A bounded counter with how many to remove to fit it. */
+export interface QuotaUsageExcess extends QuotaUsage {
+  excess: number
 }
 
 export interface Passkey {
@@ -86,6 +142,9 @@ export type WorkspaceRole = 'owner' | 'editor' | 'viewer' | 'manager'
 
 export type WorkspaceKind = 'personal' | 'business'
 
+/** A suspended workspace is read and exported, never changed (ADR 0052). */
+export type WorkspaceStatus = 'active' | 'suspended'
+
 export interface Workspace {
   id: string
   name: string
@@ -93,6 +152,7 @@ export interface Workspace {
   // still has to render. Writes are narrowed to WorkspaceKind.
   kind: string
   is_archived: boolean
+  status: WorkspaceStatus
   default_currency: string
   locale: string | null
   /** The calendar this workspace keeps its books in, or null to follow the
@@ -120,12 +180,34 @@ export interface WorkspaceMember {
   joined_at: string
 }
 
+/** A pending invitation, as the workspace owner sees it (ADR 0062). `link` is
+ *  only set when the instance can't send email, for the owner to pass on. */
+export interface WorkspaceInvitation {
+  id: string
+  email: string
+  role: WorkspaceRole
+  created_at: string
+  expires_at: string
+  link: string | null
+}
+
+/** What the holder of an invitation link sees before accepting it. */
+export interface InvitationPreview {
+  workspace_name: string
+  invited_by: string | null
+  email: string
+  role: WorkspaceRole
+  expires_at: string
+}
+
 export interface UserPreferences {
   language?: string
   date_format?: string
   currency_display?: string
   display_name?: string
   onboarding_completed?: boolean
+  /** The first access confirmed the language and theme. */
+  first_access_confirmed?: boolean
   /** Saved portfolio-performance selections, keyed by workspace id. */
   performance_views?: Record<string, SavedPerformanceView[]>
 }
@@ -404,6 +486,15 @@ export interface Transaction {
    */
   fx_typed?: boolean
   attachment_count?: number
+  /**
+   * Reimbursement links (#1126). An anchor carries its amount less what its
+   * counterparts pay back (negative once paid back more than in full, null
+   * without a rate for a counterpart in another currency); a counterpart
+   * what is left of it once its allocations are taken off.
+   */
+  reimbursement_role?: 'anchor' | 'counterpart' | null
+  reimbursement_net?: number | null
+  reimbursement_unallocated?: number | null
   installment_number: number | null
   total_installments: number | null
   installment_total_amount: number | null
@@ -967,7 +1058,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'
@@ -1559,9 +1650,17 @@ export interface AccountRunningBalancePoint {
 
 export interface BalanceHistory {
   current: DailyBalance[]
+  /**
+   * True when the curve counts rows linked by reimbursements for the user's
+   * share only (netting). False for the real balance, including a chart
+   * scoped to some accounts, which cannot net.
+   */
+  netted?: boolean
   opening_balance: number
   baseline: DailyBaseline[]
   comparison: DailyBalance[] | null
+  /** The months ("YYYY-MM") compared to: the ones asked for, or the server's default. */
+  comparison_months?: string[]
   comparison_month: string | null
   comparison_opening_balance: number | null
 }
@@ -1766,12 +1865,38 @@ export interface BenchmarkMatch {
 
 export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
 
+/** Time-weighted (how the holdings did) or money-weighted (how your money did). */
+export type PerformanceMethod = 'twr' | 'mwr'
+
+/** Per-point values and money moved, aligned with `points`, for range IRRs. */
+/** Money put in and money taken out on one date, both positive. */
+export type MoneyFlow = [number, number]
+
+export interface MoneyWeightedSeries {
+  values: number[]
+  flows: MoneyFlow[]
+  benchmark_values: Record<string, number[]>
+  benchmark_flows: Record<string, MoneyFlow[]>
+}
+
 export interface PortfolioPerformancePoint {
   date: string
   portfolio: number
   benchmark: number | null
   // A benchmark is absent on dates before its own start_date.
   benchmarks: Record<string, number>
+}
+
+export interface PortfolioRisk {
+  start_date: string
+  observations: number
+  annualized_return: number | null
+  annualized_volatility: number | null
+  max_drawdown: number | null
+  current_drawdown: number | null
+  sharpe: number | null
+  sortino: number | null
+  calmar: number | null
 }
 
 export interface BenchmarkPerformance {
@@ -1784,6 +1909,7 @@ export interface BenchmarkPerformance {
   // First date this benchmark is compared from. Later than the response's
   // start_date when the benchmark's history begins after the portfolio's.
   start_date: string | null
+  risk?: PortfolioRisk | null
 }
 
 export interface HoldingTradeImport {
@@ -1806,6 +1932,7 @@ export interface HoldingTradeImportIssue {
 export interface PortfolioPerformance {
   benchmark_symbol: string | null
   benchmark_provider: string | null
+  method: PerformanceMethod
   period: PortfolioPerformancePeriod
   start_date: string
   end_date: string
@@ -1814,12 +1941,26 @@ export interface PortfolioPerformance {
   excess_return: number | null
   benchmarks: BenchmarkPerformance[]
   points: PortfolioPerformancePoint[]
+  money_weighted?: MoneyWeightedSeries | null
+  risk?: PortfolioRisk | null
 }
 
 export interface AssetPriceRefreshResult {
   refreshed: number
   skipped: number
   rate_limited: number
+}
+
+export interface ArchivedAssetCounts {
+  count: number
+  by_wallet: Record<string, number>
+  ungrouped: number
+}
+
+// Cumulative net money put into the portfolio's assets, one point per day it changed.
+export interface PortfolioInvestedPoint {
+  date: string
+  amount: number
 }
 
 export interface AssetGroup {
@@ -2781,6 +2922,46 @@ export interface LoanSchedule {
   installments: LoanInstallment[]
 }
 
+/**
+ * Transactions by their place in a reimbursement link: either side (`linked`),
+ * the original row that has reimbursements (`anchor`), a row that reimburses
+ * another (`counterpart`), or neither (`unlinked`).
+ */
+export type ReimbursementFilter = 'linked' | 'anchor' | 'counterpart' | 'unlinked'
+
+/** The row on the other side of a reimbursement allocation. */
+export interface ReimbursementLinkedTransaction {
+  id: string
+  account_id: string
+  description: string
+  date: string
+  amount: number | string
+  currency: string
+  type: 'debit' | 'credit'
+  /** What is left of the row once its allocations are taken off. */
+  unallocated: number | string
+}
+
+export interface ReimbursementAllocation {
+  id: string
+  anchor_id: string
+  counterpart_id: string
+  /** The part of the counterpart that pays the anchor back, in its currency. */
+  amount: number | string
+  created_at: string
+  transaction: ReimbursementLinkedTransaction
+}
+
+/** A transaction's reimbursement links, from its own side. */
+export interface TransactionReimbursements {
+  transaction_id: string
+  counterparts: ReimbursementAllocation[]
+  anchors: ReimbursementAllocation[]
+  unallocated: number | string
+  over_allocated: boolean
+  net_amount: number | string | null
+}
+
 export type AppNotificationKind =
   | 'connection_error'
   | 'recurring_failed'
@@ -2791,6 +2972,21 @@ export type AppNotificationKind =
   | 'group_expense'
   | 'group_settlement'
   | 'backup_failed'
+  | 'quota_excess'
+  | 'account_closing'
+
+export type QuotaCounter =
+  | 'max_personal_workspaces'
+  | 'max_business_workspaces'
+  | 'max_bank_connections'
+  | 'max_members_per_workspace'
+
+export interface QuotaCounterExcess {
+  counter: QuotaCounter
+  current: number
+  maximum: number | null
+  excess: number
+}
 
 export interface NotificationPreference {
   kind: AppNotificationKind
@@ -2854,6 +3050,11 @@ export type AppNotification = {
       }
     }
   | { kind: 'backup_failed'; data: { failed_at: string } }
+  | {
+      kind: 'quota_excess'
+      data: { effective_at: string; in_effect: boolean; sync_paused: boolean; counters: QuotaCounterExcess[] }
+    }
+  | { kind: 'account_closing'; data: { closing_on: string } }
 )
 
 export interface AppNotificationList {

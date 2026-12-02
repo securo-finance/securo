@@ -7,6 +7,10 @@
  *   - New-conversation +
  *   - Close ×
  *
+ * On a managed instance there is no selector and no link to the builder:
+ * the panel talks to the workspace's one assistant and shows its
+ * knowledge base in place of the settings link (ADR 0064).
+ *
  * Conversation persistence: the active conversationId is kept in
  * localStorage keyed by agent. Re-opening the panel resumes the same
  * thread instead of starting fresh — the explicit "+" button is the
@@ -21,7 +25,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, History, Loader2, Plus, Settings, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, History, Loader2, Plus, Settings, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -33,6 +37,8 @@ import {
 import { agents } from '@/lib/api'
 import type { Agent, AgentConversation } from '@/lib/api'
 import { ChatPanel } from '@/components/agents/chat-panel'
+import { KnowledgeSection } from '@/components/agents/knowledge-section'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { getEffectivePageChatContext } from '@/lib/page-chat-context'
 import { formatRelative } from '@/lib/relative-time'
 import { cn } from '@/lib/utils'
@@ -74,7 +80,10 @@ function writeState(s: PersistedState) {
 export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const [view, setView] = useState<'chat' | 'history'>('chat')
+  // On a managed instance the workspace has one assistant, created by the
+  // default lookup; there is no list to pick from and no builder (ADR 0064).
+  const { managedInstance } = useFeatureFlags()
+  const [view, setView] = useState<'chat' | 'history' | 'knowledge'>('chat')
   // Bumped on every "new conversation" click + agent switch so the
   // textarea refocuses even when conversationId itself doesn't change.
   const [focusBump, setFocusBump] = useState(0)
@@ -85,7 +94,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   const { data: agentsList, isLoading: loadingAgents } = useQuery({
     queryKey: ['agents'],
     queryFn: () => agents.list(false),
-    enabled: open,
+    enabled: open && !managedInstance,
     staleTime: 1000 * 30,
   })
   // A saved choice counts only while that agent still exists; otherwise the
@@ -94,7 +103,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   const { data: defaultAgent, isFetched: defaultChecked } = useQuery({
     queryKey: ['agents-default'],
     queryFn: () => agents.getDefault(),
-    enabled: open && !savedAgentExists,
+    enabled: open && (managedInstance || !savedAgentExists),
     retry: false,
     staleTime: 1000 * 60,
   })
@@ -107,6 +116,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   // still exists; falls back gracefully when the persisted one was
   // archived/deleted.
   const activeAgent: Agent | undefined = useMemo(() => {
+    if (managedInstance) return defaultAgent
     if (!agentsList || agentsList.length === 0) return undefined
     if (persisted.agentId) {
       const hit = agentsList.find((a) => a.id === persisted.agentId)
@@ -116,7 +126,9 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
       return agentsList.find((a) => a.id === defaultAgent.id)
     }
     return agentsList[0]
-  }, [agentsList, persisted.agentId, defaultAgent])
+  }, [managedInstance, agentsList, persisted.agentId, defaultAgent])
+  const loading = managedInstance ? open && !defaultChecked : loadingAgents
+  const noAgent = managedInstance ? defaultChecked && !defaultAgent : Boolean(agentsList && agentsList.length === 0)
 
   const conversationId = activeAgent ? persisted.conversationByAgent?.[activeAgent.id] ?? null : null
 
@@ -189,7 +201,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
 
           <header className="flex items-center justify-between gap-2 px-3 py-2 border-b shrink-0">
             <div className="flex items-center gap-1 min-w-0 flex-1">
-              {view === 'history' ? (
+              {view !== 'chat' ? (
                 <>
                   <Button
                     size="sm"
@@ -201,10 +213,12 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     <ArrowLeft className="h-4 w-4" />
                   </Button>
                   <span className="text-sm font-medium truncate">
-                    {t('agents.globalChat.history', 'Recent conversations')}
+                    {view === 'history'
+                      ? t('agents.globalChat.history', 'Recent conversations')
+                      : t('agents.globalChat.knowledge')}
                   </span>
                 </>
-              ) : agentsList && agentsList.length > 1 ? (
+              ) : !managedInstance && agentsList && agentsList.length > 1 ? (
                 // Styled Radix Select — matches the rest of the app and
                 // gets a proper popover with active-state styling. The
                 // trigger sheds borders to fit the slim header bar.
@@ -251,9 +265,11 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     aria-hidden
                   />
                   <span className="text-sm font-medium truncate">
-                    {activeAgent?.name ?? t('agents.globalChat.title')}
+                    {activeAgent?.is_managed
+                      ? t('nav.assistant')
+                      : activeAgent?.name ?? t('agents.globalChat.title')}
                   </span>
-                  {activeAgent?.is_default && (
+                  {activeAgent?.is_default && !activeAgent.is_managed && (
                     <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 shrink-0">
                       {t('agents.defaultBadge', 'Default')}
                     </span>
@@ -287,20 +303,36 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   </Button>
                 </>
               )}
-              {/* Settings — jumps to /agents (the management page).
-                  Closing the panel after navigation so the user lands
-                  on a clean view of the agents config. */}
-              <Button
-                asChild
-                size="sm"
-                variant="ghost"
-                aria-label={t('agents.globalChat.openSettings', 'Agent settings')}
-                title={t('agents.globalChat.openSettings', 'Agent settings')}
-              >
-                <Link to="/agents" onClick={() => onOpenChange(false)}>
-                  <Settings className="h-4 w-4" />
-                </Link>
-              </Button>
+              {managedInstance ? (
+                // No builder on a managed instance: the assistant's only
+                // setting is its knowledge base, shown inside the panel.
+                view === 'chat' && activeAgent && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setView('knowledge')}
+                    aria-label={t('agents.globalChat.knowledge')}
+                    title={t('agents.globalChat.knowledge')}
+                  >
+                    <BookOpen className="h-4 w-4" />
+                  </Button>
+                )
+              ) : (
+                // Settings — jumps to /agents (the management page).
+                // Closing the panel after navigation so the user lands
+                // on a clean view of the agents config.
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t('agents.globalChat.openSettings', 'Agent settings')}
+                  title={t('agents.globalChat.openSettings', 'Agent settings')}
+                >
+                  <Link to="/agents" onClick={() => onOpenChange(false)}>
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                </Button>
+              )}
               <DialogPrimitive.Close asChild>
                 <Button size="sm" variant="ghost" aria-label={t('common.close')}>
                   <X className="h-4 w-4" />
@@ -310,23 +342,29 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
           </header>
 
           <div className="flex-1 min-h-0 flex flex-col">
-            {loadingAgents && (
+            {loading && (
               <div className="flex-1 flex items-center justify-center text-muted-foreground gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="text-sm">{t('common.loading', 'Loading…')}</span>
               </div>
             )}
-            {!loadingAgents && agentsList && agentsList.length === 0 && (
+            {!loading && noAgent && (
               <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2 text-sm text-muted-foreground">
-                <span>
-                  {t(
-                    'agents.globalChat.empty',
-                    'No agent available. Create one in the Agents page to enable the global chat.',
-                  )}
-                </span>
-                <a href="/agents" className="underline text-foreground">
-                  {t('agents.globalChat.openAgents', 'Go to Agents')}
-                </a>
+                {managedInstance ? (
+                  <span>{t('agents.globalChat.managedUnavailable')}</span>
+                ) : (
+                  <>
+                    <span>
+                      {t(
+                        'agents.globalChat.empty',
+                        'No agent available. Create one in the Agents page to enable the global chat.',
+                      )}
+                    </span>
+                    <a href="/agents" className="underline text-foreground">
+                      {t('agents.globalChat.openAgents', 'Go to Agents')}
+                    </a>
+                  </>
+                )}
               </div>
             )}
             {activeAgent && view === 'chat' && (
@@ -361,6 +399,11 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   setFocusBump((n) => n + 1)
                 }}
               />
+            )}
+            {activeAgent && view === 'knowledge' && (
+              <div className="flex-1 overflow-y-auto p-4">
+                <KnowledgeSection agentId={activeAgent.id} />
+              </div>
             )}
           </div>
         </DialogPrimitive.Content>

@@ -19,8 +19,7 @@
     "members": "Členové",
     "addMember": "Přidat člena",
     "addMemberTitle": "Přidat člena",
-    "addMemberDescription": "Pozvat existujícího uživatele e-mailem nebo vytvořit nový účet zadáním hesla.",
-    "addMemberDescriptionExistingOnly": "Pozvat existujícího uživatele e-mailem.",
+    "addMemberDescription": "Pozvánka platí jen pro tuto adresu. Osoba se připojí, jakmile ji přijme.",
     "role": "Role",
     "roleOwner": "Vlastník",
     "roleEditor": "Editor",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Může číst a upravovat všechna finanční data",
     "roleViewerHint": "Přístup jen pro čtení",
     "roleManagerHint": "Externí správce s právy na úrovni vlastníka",
-    "passwordForNewUsers": "Heslo (jen pro nové uživatele)",
-    "passwordHint": "Pokud e-mail ještě není zaregistrovaný, vytvoří se s tímto heslem účet. Po přihlášení si ho může změnit.",
     "you": "vy",
     "remove": "Odebrat člena",
     "removeConfirmTitle": "Odebrat člena",
@@ -42,7 +39,6 @@
     "youManageThis": "Tento pracovní prostor spravujete vy",
     "saveSuccess": "Pracovní prostor aktualizován",
     "saveError": "Pracovní prostor se nepodařilo aktualizovat",
-    "addSuccess": "Člen přidán",
     "removeSuccess": "Člen odebrán",
     "roleUpdated": "Role aktualizována",
     "switcherTitle": "Přepnout pracovní prostor",
@@ -61,7 +57,17 @@
     "archiveHint": "Pracovní prostor se skryje ze seznamu i z přepínače. Data zůstanou zachována.",
     "archiveSuccess": "Pracovní prostor archivován",
     "archiveConfirmTitle": "Archivovat pracovní prostor?",
-    "archiveConfirmDescription": "Pracovní prostor „{{name}}“ bude odebrán z vašeho seznamu. Data zůstanou zachována a správce ho může později obnovit."
+    "archiveConfirmDescription": "Pracovní prostor „{{name}}“ bude odebrán z vašeho seznamu. Data zůstanou zachována a správce ho může později obnovit.",
+    "sendInvitation": "Odeslat pozvánku",
+    "invitationSent": "Pozvánka odeslána na {{email}}",
+    "invitationLinkHint": "Tento server neumí posílat e-maily. Pošlete tento odkaz na {{email}} sami: funguje jednou a vyprší za 7 dní.",
+    "invitationLink": "Odkaz na pozvánku",
+    "copyInvitationLink": "Kopírovat odkaz",
+    "invitationLinkCopied": "Odkaz zkopírován",
+    "pendingInvitations": "Čekající pozvánky",
+    "invitationExpires": "Vyprší {{date}}",
+    "revokeInvitation": "Zrušit pozvánku",
+    "invitationRevoked": "Pozvánka zrušena"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Agenti",
     "aiAgents": "AI agenti",
+    "assistant": "Asistent",
     "documentation": "Dokumentace",
+    "mySubscription": "Moje předplatné",
     "collapseSidebar": "Sbalit boční panel",
     "expandSidebar": "Rozbalit boční panel"
   },
@@ -824,6 +832,7 @@
     "passkeySecondFactorDescription": "Ke schválení tohoto přihlášení použijte bezpečnostní klíč nebo passkey zařízení.",
     "passkeySecondFactorPrompt": "Klikněte na tlačítko níže a postupujte podle výzvy prohlížeče pro bezpečnostní klíč.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Zabezpečení a soukromí",
     "passkeysDescription": "Přihlašujte se bezpečnostními klíči nebo passkey zařízení bez zadávání hesla. Zaregistrované passkey chrání i přihlášení heslem jako druhý faktor; přihlášení jen přes passkey přeskočí krok s kódem z ověřovací aplikace, protože klíč už ověřuje vlastnictví.",
     "passkeysCleanupDescription": "Lokální přihlášení je vypnuté. Uložené přístupové klíče můžete odstranit, ale nemůžete přidávat nové.",
     "passkeyLoadError": "Passkey se nepodařilo načíst",
@@ -1331,7 +1340,12 @@
     "suggestionBadge": "Otázka",
     "suggestionBadgeTooltip": "Platba může uhradit tuto fakturu. Otevřete frontu a odpovězte.",
     "clearGroupFilter": "Zrušit filtr skupiny",
-    "attachmentNoPreview": "Tento soubor nemá náhled. Stáhněte si ho a otevřete."
+    "attachmentNoPreview": "Tento soubor nemá náhled. Stáhněte si ho a otevřete.",
+    "reimbursementFilter": "Náhrady",
+    "reimbursementLinked": "Propojené s náhradami",
+    "reimbursementAnchor": "Má náhrady",
+    "reimbursementCounterpart": "Je náhradou",
+    "reimbursementUnlinked": "Nepropojené"
   },
   "accounts": {
     "title": "Účty",
@@ -1500,6 +1514,21 @@
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguraci. Pro jeho zapnutí nastavte požadované přihlašovací údaje.",
     "connectorAskAdmin": "Tento konektor není nastaven. Požádejte správce o jeho konfiguraci.",
     "noConnectorsAvailable": "Nejsou dostupné žádné bankovní konektory",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazilské banky",
+        "description": "Propojte své účty u bank v Brazílii a mějte zůstatky a transakce stále aktuální."
+      },
+      "enable_banking": {
+        "name": "Evropské banky",
+        "description": "Banky v Evropě."
+      },
+      "simplefin": {
+        "name": "Banky v USA a Kanadě",
+        "description": "Banky ve Spojených státech a Kanadě."
+      },
+      "unavailable": "Momentálně nedostupné. Zkuste to později."
+    },
     "selectCountry": "Vybrat zemi",
     "selectCountryDesc": "Vybrat zemi, ve které je vaše banka",
     "selectBank": "Vybrat banku",
@@ -1949,6 +1978,11 @@
     "invalidDescriptionValue": "Popis je povinný a může mít nejvýše 500 znaků.",
     "setPayee": "Nastavit příjemce",
     "selectPayee": "Vybrat příjemce...",
+    "assignedPayeesHiddenHint": "Příjemci již použití v jiných pravidlech jsou skryti.",
+    "allPayeesAssignedHint": "Všichni příjemci jsou již použiti v jiných pravidlech.",
+    "showingAllPayeesHint": "Zobrazují se i příjemci již použití v jiných pravidlech.",
+    "showAllPayees": "Zobrazit vše",
+    "hideAssignedPayees": "Skrýt přiřazené",
     "appendNotes": "Připojit tagy/poznámky",
     "ignoreAction": "Ignorovat transakci",
     "ignoreActionHint": "(nevyžaduje hodnotu)",
@@ -2523,9 +2557,9 @@
     "newWallet": "Nová peněženka",
     "editWallet": "Upravit peněženku",
     "deleteWallet": "Smazat peněženku",
-    "reorderWallet": "Přetažením změníte pořadí: {{name}}",
-    "moveWalletUp": "Posunout nahoru",
-    "moveWalletDown": "Posunout dolů",
+    "reorder": "Přetažením změníte pořadí: {{name}}",
+    "moveUp": "Posunout nahoru",
+    "moveDown": "Posunout dolů",
     "walletName": "Název",
     "walletNamePlaceholder": "např. Americké akcie, Dlouhodobé dluhopisy",
     "walletColor": "Barva",
@@ -2548,6 +2582,10 @@
     "chartDrawMode": "Vykreslení grafu",
     "chartStacked": "Skládaný",
     "chartLines": "Čáry",
+    "chartPeriod": "Období grafu",
+    "rangeAll": "Vše",
+    "chartInvested": "Čistě investováno",
+    "chartInvestedHint": "Čistě vložené peníze: nákupy a poplatky minus výnosy z prodejů, podle kurzu každého dne",
     "portfolioValue": "Hodnota portfolia",
     "tabPerformance": "Výkonnost",
     "performanceTitle": "Výkonnost portfolia",
@@ -2564,6 +2602,17 @@
     "performanceCustomAssets": "Peněženky nebo aktiva",
     "performanceSelectAssets": "Vyberte peněženky a aktiva",
     "performanceBenchmarks": "Benchmarky",
+    "performanceRisk": "Riziko",
+    "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskSeries": "Řada",
+    "performanceRiskObservations": "Výnosy",
+    "performanceRiskAnnualizedReturn": "Roční výnos",
+    "performanceRiskPortfolio": "Portfolio",
+    "performanceRiskVolatility": "Volatilita",
+    "performanceRiskMaxDrawdown": "Maximální pokles",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "Vyhledejte a přidejte další benchmark.",
     "performanceBenchmarkLimit": "Najednou lze porovnat až pět benchmarků.",
     "performanceNoSelection": "Pro výpočet výkonnosti vyberte alespoň jednu peněženku nebo aktivum.",
@@ -2599,10 +2648,14 @@
     "performanceRangeStartMarked": "Začátek období označen k {{date}}. Přejděte na koncové datum a stiskněte Enter nebo mezerník.",
     "performanceBenchmarkFrom": "od {{date}}",
     "performanceCashFlowHint": "Časově vážený hrubý výnos: změna v každém období očištěná o vklady a výběry, složená dohromady. Vklady a výběry se nikdy nepočítají jako zisk ani ztráta.",
+    "performanceMethod": "Metoda výpočtu",
+    "performanceMethodTimeWeighted": "Časově vážený",
+    "performanceMethodMoneyWeighted": "Peněžně vážený",
+    "performanceMoneyWeightedHint": "Peněžně vážený hrubý výnos (IRR): jediná sazba, při které to, co jste drželi, plus vklady a minus výběry, naroste na současnou hodnotu investic, složená za dobu, po kterou byly peníze investovány. Na rozdíl od časově váženého výnosu záleží na načasování: vklad před růstem ho zvyšuje, před poklesem ho snižuje. Každý srovnávací index se měří stejně, jako by do něj stejné částky vstoupily nebo z něj odešly ve stejné dny.",
     "performanceDashboardHint": "Minulé hodnoty se zde mohou lišit od přehledu. Po importu obchodů z nich stránka Aktiva znovu sestaví historii propojené investice a tato karta měří hrubé hodnoty před daní z příjmu. Přehled ponechává zůstatky, které banka nahlásila k jednotlivým dnům.",
     "performanceBenchmarkCurrencyHint": "Indexy kótované v jiné měně se převádějí na měnu vašeho portfolia kurzem daného dne, takže jejich výnos zahrnuje pohyb měny, stejně jako u vašich vlastních zahraničních investic.",
-    "performanceTradeImportHint": "Importujte historii nákupů a odkupů svých propojených investic, aby výnos přesně sledoval každý obchod. Import začne při příští synchronizaci a přidá požadavky k vašim bankovním připojením.",
-    "performanceTradeImportAction": "Importovat obchody",
+    "performanceTradeImportHint": "Doplní historii obchodů každé propojené investice (nákupy a odkupy, s pořizovací cenou, průměrnou cenou a realizovanými zisky) z vaší banky. Výnos tyto obchody použije tam, kde odpovídají počtu kusů, který banka hlásí. Import začne při příští synchronizaci a přidá požadavky k vašim bankovním připojením.",
+    "performanceTradeImportAction": "Importovat historii obchodů",
     "performanceTradeImportEnabled": "Obchody budou importovány při příští synchronizaci.",
     "performanceTradeImportError": "Import obchodů se nepodařilo zapnout.",
     "performanceTradeImportIssues": "Transakce těchto investic se nepodařilo importovat, proto se jejich výnos odhaduje z hodnot, které hlásí banka:",
@@ -3091,6 +3144,7 @@
   },
   "backup": {
     "button": "Zálohovat",
+    "exportMyData": "Exportovat moje data",
     "downloading": "Stahuje se...",
     "success": "Záloha úspěšně stažena",
     "error": "Zálohu se nepodařilo stáhnout",
@@ -3182,6 +3236,7 @@
     "retentionCount": "Počet uchovávaných záloh",
     "nextRun": "Příští spuštění",
     "secretNotice": "Zálohy záměrně neobsahují údaje pro ověření uživatelů, přístupové klíče, přihlašovací údaje poskytovatelů ani bankovní tokeny.",
+    "readOnlyNotice": "Tento pracovní prostor je pro vás jen pro čtení: zálohy můžete stáhnout, ale ne vytvářet, plánovat ani obnovovat.",
     "scheduleLabel": "Plán",
     "restoreError": "Zálohu se nepodařilo obnovit",
     "scheduleDescription": "Procesy na pozadí každou hodinu kontrolují povolené plány. Aby byly naplánované soubory ZIP trvale uložené, musí být v nasazení povoleno trvalé úložiště záloh.",
@@ -3225,6 +3280,8 @@
       "senderMissing": "Nenastaveno",
       "templatesTitle": "Zpráva pro obnovení",
       "templatesDescription": "To, co člověk čte. Proměnné: {app_name}, {link} a {minutes}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
+      "firstAccessTitle": "E-mail pro první přístup",
+      "firstAccessDescription": "Odesílá se, když se pro někoho otevře účet, aby si zvolil první heslo. Proměnné: {app_name}, {link} a {lifetime}; {link} musí být sám na vlastním řádku a nic jiného nesmí být odkaz.",
       "subject": "Předmět",
       "body": "Tělo",
       "linkRequired": "Tělo musí obsahovat {link}.",
@@ -3331,7 +3388,10 @@
     "skip": "Přeskočit prohlídku",
     "next": "Další",
     "back": "Zpět",
-    "finish": "Začít"
+    "finish": "Začít",
+    "firstAccessTitle": "Než začnete",
+    "firstAccessDesc": "Vyberte jazyk a motiv Securo. Obojí můžete později změnit v nabídce účtu.",
+    "firstAccessContinue": "Pokračovat"
   },
   "agents": {
     "templates": {
@@ -3399,7 +3459,11 @@
       "empty": "Vyberte si agenta a začněte konverzaci se svými finančními daty.",
       "openAgents": "Přejít na agenty",
       "noConversations": "Zatím žádné konverzace.",
-      "backToChat": "Zpět na chat"
+      "backToChat": "Zpět na chat",
+      "knowledge": "Znalostní báze",
+      "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu.",
+      "notAvailable": "Tady to není k dispozici.",
+      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3993,6 +4057,7 @@
     "planIntro": "Toto se v tomto pracovním prostoru změní:",
     "planFailed": "Nepodařilo se načíst, co by se změnilo.",
     "planChanged": "Od tohoto náhledu se něco změnilo. Zkontrolujte ho znovu.",
+    "runnerUnavailable": "Spouštěč pluginů není dostupný. Ujistěte se, že služba pluginů běží, a zkuste to znovu.",
     "privacy": "Tento plugin pouze přidává data do tohoto pracovního prostoru. Nic se nikam neodesílá.",
     "history": "Transakce si ponechají své současné kategorie.",
     "confirm": {
@@ -4546,6 +4611,51 @@
     },
     "unreadPages": "Nepřečtené stránky (skeny, a model nečte obrázky): {{pages}}. Jejich řádky v této kontrole chybí."
   },
+  "reimbursements": {
+    "title": "Náhrady a vratky",
+    "manage": "Spravovat",
+    "addReimbursements": "Přidat náhrady…",
+    "linkAsReimbursement": "Propojit jako náhradu za…",
+    "linkAsTitle": "Propojit jako náhradu",
+    "counterpartsDescription": "Propojte platby, kterými vám to bylo vráceno, nebo vratku. V přehledech a rozpočtech se počítá jen čistá částka.",
+    "anchorsDescription": "Vyberte, co tato transakce vrací. V přehledech a rozpočtech se počítá jen čistá částka.",
+    "linked": "Propojeno",
+    "paysBack": "Vrací",
+    "noLinks": "Zatím nic propojeno",
+    "available": "K dispozici {{amount}}",
+    "amountFor": "Částka pro {{description}}",
+    "remove": "Odebrat {{description}}",
+    "netPreview": "Započítaná čistá částka: {{amount}}",
+    "link": "Propojit",
+    "searchPlaceholder": "Hledat ve všech transakcích…",
+    "results": "Výsledky",
+    "suggestions": "Návrhy",
+    "noCandidates": "Žádné odpovídající transakce",
+    "overAllocated": "Banka tuto částku po propojení snížila; přehledy její propojení poměrně zmenší.",
+    "saved": "Náhrady uloženy",
+    "badge": "Náhrada",
+    "badgeTooltip": "Plně propojeno s tím, co vrací",
+    "rowNet": "Čistě {{amount}}",
+    "rowLeft": "Nepropojeno {{amount}}",
+    "sectionEmpty": "Propojte platby, kterými vám to bylo vráceno, nebo vratku, aby se počítala jen čistá částka.",
+    "sectionLinked": "Propojeno s náhradami",
+    "sectionNet": "V přehledech se počítá jako {{amount}}",
+    "sectionLeft": "Zatím nepropojeno {{amount}}",
+    "errors": {
+      "transfer": "Převod nelze propojit jako náhradu.",
+      "excluded": "Transakci vyřazenou z přehledů nelze propojit jako náhradu.",
+      "notLinkable": "Tuto transakci nelze propojit jako náhradu.",
+      "noAmount": "Transakci bez částky nelze propojit jako náhradu.",
+      "category": "Transakci v ignorované nebo převodové kategorii nelze propojit jako náhradu.",
+      "groupSplit": "Transakci rozdělenou mezi osoby nelze propojit jako náhradu.",
+      "chain": "Náhrada nemůže mít vlastní náhrady.",
+      "direction": "Náhrada musí jít opačným směrem.",
+      "beyondAmount": "Náhradu nelze propojit na víc, než je její částka.",
+      "shrink": "Částka nemůže být nižší než to, co je z ní už propojeno.",
+      "unlinkFirstDirection": "Před změnou směru zrušte propojení náhrad.",
+      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad."
+    }
+  },
   "notifications": {
     "title": "Oznámení",
     "unread": "Nepřečtené",
@@ -4635,6 +4745,14 @@
       "backup_failed": {
         "label": "Zálohy",
         "hint": "Plánovaná záloha selhala."
+      },
+      "quota_excess": {
+        "label": "Limity účtu",
+        "hint": "Váš účet překračuje jeden ze svých limitů."
+      },
+      "account_closing": {
+        "label": "Uzavření účtu",
+        "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
       }
     },
     "group": {
@@ -4651,6 +4769,9 @@
     "empty": "Nejsou zaznamenány žádné administrativní akce.",
     "actionUpdate": "Účet změněn",
     "actionDelete": "Účet smazán",
+    "actionWorkspaceStatus": "Stav pracovního prostoru změněn",
+    "targetWorkspace": "Pracovní prostor {{name}}",
+    "statusChange": "Stav {{from}} → {{to}}",
     "actionOther": "Účet změněn",
     "by": "Provedl {{email}}",
     "target": "Účet {{email}}",
@@ -4672,5 +4793,90 @@
     "failed": "Vaše rozhodnutí se nepodařilo uložit",
     "replaced": "Administrátor poslal novou žádost. Před přijetím zkontrolujte novou adresu",
     "withdrawn": "Žádost byla stažena. Váš účet si ponechá současnou adresu"
+  },
+  "quota": {
+    "aboveTitle": "Váš účet překračuje své limity",
+    "aboveTitleFrom": "Váš účet překračuje své limity. Platí to od {{date}}",
+    "syncPaused": "Synchronizace s bankou je pozastavena, dokud se nevejdete do limitu.",
+    "hint": "Nic se za vás neodstraňuje. Jakmile se vejdete do limitů, vše funguje jako dřív.",
+    "counter": {
+      "max_bank_connections": "Bankovní připojení: {{current}} z {{maximum}}, odeberte {{excess}}",
+      "max_personal_workspaces": "Osobní prostory: {{current}} z {{maximum}}, odeberte {{excess}}",
+      "max_business_workspaces": "Firemní prostory: {{current}} z {{maximum}}, odeberte {{excess}}",
+      "max_members_per_workspace": "Členové v prostoru: {{current}} z {{maximum}}, odeberte {{excess}}"
+    },
+    "title": "Limity využití",
+    "menu": "Limity využití",
+    "description": "Co může tento účet v této instanci vytvořit. Počítadla bez limitu se nezobrazují.",
+    "loadError": "Limity využití se nepodařilo načíst",
+    "usage": "{{current}} z {{maximum}}",
+    "membersHint": "V nejplnějším pracovním prostoru, bez vás",
+    "learnMore": "Další informace",
+    "counters": {
+      "max_personal_workspaces": "Osobní pracovní prostory",
+      "max_business_workspaces": "Firemní pracovní prostory",
+      "max_bank_connections": "Bankovní připojení",
+      "max_members_per_workspace": "Členové na pracovní prostor",
+      "max_assistant_messages_per_month": "Zprávy asistentovi tento měsíc"
+    },
+    "reached": {
+      "max_personal_workspaces": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_bank_connections": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_assistant_messages_per_month": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce."
+    },
+    "ownerReached": {
+      "max_bank_connections": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}."
+    },
+    "none": "{{label}}: limit tohoto účtu na této instanci je 0, takže nelze nic přidat.",
+    "ownerNone": "{{label}}: vlastník tohoto pracovního prostoru má na této instanci limit 0, takže nelze nic přidat.",
+    "reachedGeneric": "Tento účet dosáhl jednoho ze svých limitů využití."
+  },
+  "accountClosing": {
+    "title": "Váš účet bude uzavřen {{date}}",
+    "detail": "Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "notice": "Váš účet bude uzavřen {{date}}. Do té doby můžete vše číst a exportovat, ale nic nelze měnit.",
+    "error": "Tento účet se uzavírá, takže jej lze číst a exportovat, ale ne měnit."
+  },
+  "workspaceStatus": {
+    "notice": "Tento pracovní prostor je pozastaven. Vše můžete číst a exportovat, ale nic nelze měnit.",
+    "error": "Tento pracovní prostor je pozastaven: lze jej číst a exportovat, ale ne měnit.",
+    "title": "Pracovní prostory",
+    "description": "Pozastavený prostor lze číst a exportovat, ale ne měnit, a jeho bankovní připojení se přestanou synchronizovat.",
+    "search": "Hledat podle názvu nebo e-mailu vlastníka...",
+    "empty": "Nenalezeny žádné pracovní prostory",
+    "active": "Aktivní",
+    "suspended": "Pozastaveno",
+    "suspend": "Pozastavit",
+    "reactivate": "Obnovit",
+    "suspendNamed": "Pozastavit {{name}}",
+    "reactivateNamed": "Obnovit {{name}}",
+    "confirmTitle": "Pozastavit {{name}}?",
+    "confirmDescription": "Členové mohou dál číst a exportovat, ale do obnovení nemohou nic měnit. Zastaví se i plánované úlohy.",
+    "reasonLabel": "Důvod této změny",
+    "reasonPlaceholder": "Proč se tento pracovní prostor mění",
+    "reactivateTitle": "Obnovit {{name}}?",
+    "reactivateDescription": "Členové mohou znovu měnit věci a naplánované úlohy pokračují tam, kde se zastavily.",
+    "range": "{{from}}–{{to}} z {{total}}",
+    "updated": "Pracovní prostor aktualizován",
+    "managedBy": "spravuje {{email}}"
+  },
+  "invitation": {
+    "title": "Pozvánka do pracovního prostoru",
+    "summary": "{{inviter}} vás zve do \"{{workspace}}\" s rolí {{role}}.",
+    "summaryNoInviter": "Byli jste pozváni do \"{{workspace}}\" s rolí {{role}}.",
+    "sentTo": "Odesláno na {{email}}. Platí do {{date}}.",
+    "accept": "Přijmout pozvánku",
+    "joined": "Připojili jste se k {{workspace}}",
+    "signInToAccept": "Přihlásit se a přijmout",
+    "createAccountHint": "Ještě nemáte účet pro {{email}}? Zvolte heslo, vytvořte ho a připojte se.",
+    "createAccount": "Vytvořit účet a připojit se",
+    "otherAccount": "Jste přihlášeni jako {{current}}, ale tato pozvánka byla odeslána na {{email}}. Přihlaste se touto adresou, abyste ji přijali.",
+    "switchAccount": "Přihlásit se jiným účtem",
+    "gone": "Tato pozvánka už neplatí. Požádejte odesílatele o novou.",
+    "missing": "Tento odkaz je neúplný. Otevřete odkaz z pozvánky znovu.",
+    "accountExists": "Účet s touto adresou už existuje. Přihlaste se a pozvánku přijměte."
   }
 }

@@ -15,6 +15,7 @@ from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.models.account import Account
 from app.models.asset import (
     ASSET_PRICE_DECIMALS,
+    ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     Asset,
@@ -29,6 +30,7 @@ from app.providers.market_price import (
     get_market_price_provider,
 )
 from app.schemas.asset import (
+    ArchivedAssetCountsRead,
     AssetCreate,
     AssetUpdate,
     AssetValueCreate,
@@ -36,15 +38,30 @@ from app.schemas.asset import (
     AssetValueRead,
     MarketSymbolMatch,
 )
+from app.services.ordering import place_in_order
 from app.services.asset_group_service import ensure_group_in_workspace
-from app.services.fx_rate_service import convert, convert_or_none, has_rate, stamp_primary_amount
+from app.services.fx_rate_service import (
+    DatedRateBook,
+    convert,
+    convert_or_none,
+    has_rate,
+    stamp_primary_amount,
+)
+from app.services.workspace_status_service import hold_active, in_active_workspace
 
 logger = logging.getLogger(__name__)
 
 ValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, amount, price_per_share)
 TxRecord = tuple[date, str, Decimal, Optional[Decimal]]  # (date, kind, quantity, price_per_share)
 GrossValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, net, gross)
-SplitRecord = tuple[date, int, int]  # (date, old_units, new_units)
+SplitRecord = tuple[date, int, int, bool]  # (date, old_units, new_units, legacy_precision)
+
+
+# The order holdings list in. Asset.position counts from 1 within a wallet, and
+# 0 means nobody placed the holding yet: those list after the placed ones, by
+# name, so a new or moved holding lands at the end of an order someone set,
+# whichever path created it.
+_LIST_ORDER = (Asset.position == 0, Asset.position, Asset.name, Asset.id)
 
 
 def _next_due_date(last_date: date, frequency: str) -> date:
@@ -231,14 +248,12 @@ def _asset_to_read(
 
 
 async def _get_latest_value(session: AsyncSession, asset_id: uuid.UUID) -> Optional[AssetValue]:
-    """Get the most recent AssetValue for an asset."""
-    result = await session.execute(
-        select(AssetValue)
-        .where(AssetValue.asset_id == asset_id)
-        .order_by(desc(AssetValue.date), desc(AssetValue.id))
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
+    """Get the AssetValue an asset is worth today.
+
+    A valuation dated after today has not happened yet, so it is left out,
+    as the dashboard, net worth and goals leave it out (#646).
+    """
+    return await _get_value_as_of(session, asset_id, app_today())
 
 
 async def _get_value_as_of(
@@ -254,17 +269,21 @@ async def _get_value_as_of(
     return result.scalar_one_or_none()
 
 
-_UNIT_STEP = Decimal("0.000001")  # asset_transactions.quantity keeps six decimals
+LEGACY_UNIT_STEP = Decimal("0.000001")
+_UNIT_STEP = Decimal(1).scaleb(-ASSET_QUANTITY_DECIMALS)
 
 
-def split_units(quantity: Decimal, old_units: int, new_units: int) -> Decimal:
+def split_units(
+    quantity: Decimal, old_units: int, new_units: int, *, legacy_precision: bool = False,
+) -> Decimal:
     """Units held after an `old_units` → `new_units` split of `quantity`.
 
-    Rounded down to the six decimals a ledger quantity can hold, so a sell
-    can always close the whole position after a split whose ratio doesn't
-    divide evenly (10 units through a 3 → 1 reverse split are 3.333333).
+    Rounded down to the ledger's quantity scale so a sell can close the
+    position after a ratio that doesn't divide evenly (10 units through a
+    3 → 1 reverse split are 3.33333333). Existing splits keep six decimals.
     """
-    return (quantity * new_units / old_units).quantize(_UNIT_STEP, rounding=ROUND_DOWN)
+    step = LEGACY_UNIT_STEP if legacy_precision else _UNIT_STEP
+    return (quantity * new_units / old_units).quantize(step, rounding=ROUND_DOWN)
 
 
 def is_historical_seed(
@@ -452,9 +471,9 @@ def build_market_value_series(
         if p is not None:
             tx_price[d] = p
 
-    split_by_date: dict[date, list[tuple[int, int]]] = {}
-    for d, old_units, new_units in splits:
-        split_by_date.setdefault(d, []).append((old_units, new_units))
+    split_by_date: dict[date, list[tuple[int, int, bool]]] = {}
+    for d, old_units, new_units, legacy in splits:
+        split_by_date.setdefault(d, []).append((old_units, new_units, legacy))
 
     # Stored value points by date (last write wins on duplicate dates).
     value_by_date: dict[date, tuple[Decimal, Optional[Decimal]]] = {
@@ -466,9 +485,9 @@ def build_market_value_series(
     last_price: Optional[Decimal] = None  # most recent known per-share price
     seen_market = False  # has a stored market price been reached yet?
     for d in sorted(set(value_by_date) | set(tx_delta) | set(split_by_date)):
-        for old_units, new_units in split_by_date.get(d, ()):
+        for old_units, new_units, legacy in split_by_date.get(d, ()):
             # A split lands before that day's trades, as in the ledger replay.
-            qty = split_units(qty, old_units, new_units)
+            qty = split_units(qty, old_units, new_units, legacy_precision=legacy)
             if last_price is not None:
                 # A price carried from before the split is per pre-split unit.
                 last_price = last_price * old_units / new_units
@@ -670,12 +689,13 @@ async def _load_asset_native_values(
         tq = select(
             AssetTransaction.asset_id, AssetTransaction.date,
             AssetTransaction.kind, AssetTransaction.quantity, AssetTransaction.price,
-            AssetTransaction.old_units, AssetTransaction.new_units, AssetTransaction.source,
+            AssetTransaction.old_units, AssetTransaction.new_units,
+            AssetTransaction.legacy_quantity_precision, AssetTransaction.source,
         ).where(AssetTransaction.asset_id.in_(asset_ids))
         # Same-day trades replay in the order they were recorded (a buy then a
         # sell is not a sell then a buy), so the ledger order must be fixed.
         tq = tq.order_by(AssetTransaction.date, AssetTransaction.created_at, AssetTransaction.id)
-        for aid, d, kind, qty, price, old_units, new_units, source in (await session.execute(tq)).all():
+        for aid, d, kind, qty, price, old_units, new_units, legacy, source in (await session.execute(tq)).all():
             owner = by_id[str(aid)]
             if _replays_provider_ledger(owner):
                 # Every row decides whether the provider's trades add up (hand trades
@@ -690,7 +710,7 @@ async def _load_asset_native_values(
             if kind == "split":
                 # A split has no quantity or price of its own; replaying it as a
                 # "sell of 0" would leave the units unchanged.
-                splits_by_aid.setdefault(str(aid), []).append((d, old_units, new_units))
+                splits_by_aid.setdefault(str(aid), []).append((d, old_units, new_units, legacy))
                 continue
             txs_by_aid.setdefault(str(aid), []).append(
                 (d, kind, Decimal(str(qty)), Decimal(str(price)) if price is not None else None)
@@ -793,7 +813,7 @@ async def get_assets(
     query = select(Asset).where(Asset.workspace_id == workspace_id)
     if not include_archived:
         query = query.where(Asset.is_archived == False)
-    query = query.order_by(Asset.position, Asset.name)
+    query = query.order_by(*_LIST_ORDER)
 
     result = await session.execute(query)
     assets = list(result.scalars().all())
@@ -806,6 +826,28 @@ async def get_assets(
         reads.append(_asset_to_read(asset, latest, count, tx_counts.get(asset.id, 0)))
     await _fill_closed_positions(session, workspace_id, assets, reads)
     return reads
+
+
+async def get_archived_asset_counts(
+    session: AsyncSession, workspace_id: uuid.UUID
+) -> ArchivedAssetCountsRead:
+    """Count archived holdings in a workspace, broken down by wallet."""
+    result = await session.execute(
+        select(Asset.group_id, func.count(Asset.id))
+        .where(Asset.workspace_id == workspace_id, Asset.is_archived.is_(True))
+        .group_by(Asset.group_id)
+    )
+    by_wallet: dict[str, int] = {}
+    ungrouped = 0
+    total = 0
+    for group_id, row_count in result.all():
+        n = int(row_count)
+        total += n
+        if group_id is None:
+            ungrouped += n
+        else:
+            by_wallet[str(group_id)] = n
+    return ArchivedAssetCountsRead(count=total, by_wallet=by_wallet, ungrouped=ungrouped)
 
 
 async def _fill_closed_positions(
@@ -1146,6 +1188,59 @@ _LEDGER_DERIVED_FIELDS = (
 )
 
 
+class MixedWalletsError(Exception):
+    """A reorder named holdings from more than one wallet."""
+
+
+async def reorder_assets(
+    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: list[uuid.UUID]
+) -> bool:
+    """Put the named holdings of one wallet in this order.
+
+    The other holdings of that wallet (sold, archived) keep their places, and
+    every holding of the wallet is numbered from 1, which places the ones that
+    were not placed yet. False when an id is not a holding of this workspace;
+    MixedWalletsError when the ids span wallets.
+
+    Locked the way wallets are (#1944): in id order, which concurrent reorders
+    don't change, so two of them can't deadlock; then read in list order, so
+    names that tie keep the order the database's collation shows.
+    """
+    named = await session.execute(
+        select(Asset.group_id).where(Asset.workspace_id == workspace_id, Asset.id.in_(asset_ids))
+    )
+    group_ids = list(named.scalars().all())
+    if len(group_ids) != len(asset_ids):
+        return False
+    if len(set(group_ids)) > 1:
+        raise MixedWalletsError()
+
+    group_id = group_ids[0]
+    in_wallet = Asset.group_id.is_(None) if group_id is None else Asset.group_id == group_id
+    locked_ids = (
+        await session.execute(
+            select(Asset.id)
+            .where(Asset.workspace_id == workspace_id, in_wallet)
+            .order_by(Asset.id)
+            .with_for_update()
+        )
+    ).scalars().all()
+    result = await session.execute(
+        select(Asset)
+        .where(Asset.id.in_(locked_ids))
+        .order_by(*_LIST_ORDER)
+        .execution_options(populate_existing=True)
+    )
+    holdings = list(result.scalars().all())
+    reordered = place_in_order(holdings, asset_ids)
+    if reordered is None:  # moved to another wallet since the first read
+        return False
+    for position, asset in enumerate(reordered, start=1):
+        asset.position = position
+    await session.commit()
+    return True
+
+
 async def update_asset(
     session: AsyncSession,
     asset_id: uuid.UUID,
@@ -1165,6 +1260,9 @@ async def update_asset(
     update_data = data.model_dump(exclude_unset=True)
     if "group_id" in update_data:
         await ensure_group_in_workspace(session, update_data["group_id"], workspace_id)
+        if update_data["group_id"] != asset.group_id:
+            # Its place belonged to the old wallet: unplaced, it goes to the end.
+            update_data.setdefault("position", 0)
     # Prevent changing valuation_method on existing assets
     update_data.pop("valuation_method", None)
     # Stored uppercase, as on create, so the ledger's ticker filter (which
@@ -1370,12 +1468,12 @@ async def get_asset_value_trend(
                     AssetTransaction.date, AssetTransaction.kind,
                     AssetTransaction.quantity, AssetTransaction.price,
                     AssetTransaction.old_units, AssetTransaction.new_units,
-                    AssetTransaction.source,
+                    AssetTransaction.legacy_quantity_precision, AssetTransaction.source,
                 )
                 .where(AssetTransaction.asset_id == asset_id)
             )
         ).all()
-    provider_units = _provider_units(asset, [(k, q, src) for _, k, q, _, _, _, src in txs])
+    provider_units = _provider_units(asset, [(k, q, src) for _, k, q, _, _, _, _, src in txs])
     if _replays_provider_ledger(asset):
         txs = [tx for tx in txs if tx[-1] == asset.source]
     if _ledger_valued(asset, provider_units):
@@ -1383,10 +1481,10 @@ async def get_asset_value_trend(
             [(d, a, p) for d, a, p in rows],
             [
                 (d, k, Decimal(str(q)), Decimal(str(pr)) if pr is not None else None)
-                for d, k, q, pr, _, _, _ in txs
+                for d, k, q, pr, _, _, _, _ in txs
                 if k != "split"
             ],
-            [(d, old, new) for d, k, _, _, old, new, _ in txs if k == "split"],
+            [(d, old, new, legacy) for d, k, _, _, old, new, legacy, _ in txs if k == "split"],
             keep_stored_amounts=_replays_provider_ledger(asset),
         )
         return [{"date": d.isoformat(), "amount": v} for d, v in series]
@@ -1436,7 +1534,7 @@ async def get_portfolio_trend(
         if not selection_filters:
             return {"assets": [], "trend": [], "total": 0.0}
         query = query.where(or_(*selection_filters))
-    result = await session.execute(query.order_by(Asset.position, Asset.name))
+    result = await session.execute(query.order_by(*_LIST_ORDER))
     active_assets = list(result.scalars().all())
 
     if not active_assets:
@@ -1519,6 +1617,8 @@ async def get_portfolio_trend(
     # Each native-currency amount is converted at the display date `d` so that
     # fill-forwarded values reflect current FX rates — consistent with
     # get_asset_values_at(as_of_date=d).
+    # One series read per currency instead of several lookups per point.
+    rates = DatedRateBook(session)
     trend = []
     last_known: dict[str, float] = {}  # native currency amounts
     for aid in [a["id"] for a in asset_meta]:
@@ -1544,8 +1644,8 @@ async def get_portfolio_trend(
             # Convert native amount to primary currency at this display date
             currency = asset_currency[aid]
             if native != 0.0 and currency != primary_currency:
-                converted, _ = await convert(
-                    session, Decimal(str(native)), currency, primary_currency, d,
+                converted, _ = await rates.convert(
+                    Decimal(str(native)), currency, primary_currency, d,
                     decimals=ASSET_PRICE_DECIMALS,
                 )
                 val = converted
@@ -1840,6 +1940,7 @@ async def refresh_all_market_prices(
         Asset.is_archived == False,
         Asset.sell_date.is_(None),
         Asset.ticker.isnot(None),
+        in_active_workspace(Asset.workspace_id),
     ]
     if workspace_id is not None:
         conditions.append(Asset.workspace_id == workspace_id)
@@ -1910,6 +2011,11 @@ async def refresh_all_market_prices(
     # predicate, lock them and use these rows for the write: an id-only
     # recheck would still write the AAPL quote into a holding that became
     # MSFT, and a write to a deleted row rolls back every price in the batch.
+    # Their workspaces are held first: the re-read then leaves out one
+    # suspended while the provider answered, and a suspension that comes later
+    # waits for this commit instead of landing between the re-read and the
+    # writes (ADR 0052).
+    await hold_active(session, {asset.workspace_id for asset in assets})
     locked = await session.execute(
         select(Asset)
         .where(Asset.id.in_([asset.id for asset in assets]), *conditions)

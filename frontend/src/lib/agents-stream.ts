@@ -6,13 +6,17 @@
  * response stream by hand.
  */
 import { WORKSPACE_STORAGE_KEY } from '@/lib/api'
+import { translateApiMessage } from '@/lib/api-error-translations'
+import { readQuotaRefusalBody } from '@/lib/quota'
+import type { QuotaUsage } from '@/types'
 
 export type AgentStreamEvent =
   | { kind: 'conversation'; conversation_id: string }
   | { kind: 'text_delta'; text: string }
   | { kind: 'tool_call'; tool_name: string; tool_args: Record<string, unknown> }
   | { kind: 'tool_result'; tool_name: string; tool_result: { ok?: boolean; data?: unknown; text?: string | null } }
-  | { kind: 'error'; error_code?: string; error_message?: string }
+  // `quota`: the chat was refused because a usage limit filled (ADR 0053).
+  | { kind: 'error'; error_code?: string; error_message?: string; quota?: QuotaUsage }
   | { kind: 'done'; finish_reason?: string }
 
 export interface SendMessageOptions {
@@ -26,6 +30,23 @@ export interface SendMessageOptions {
   pageContext?: Record<string, unknown> | null
   signal?: AbortSignal
   onEvent: (ev: AgentStreamEvent) => void
+}
+
+/**
+ * The text a chat error shows. A refusal the backend wrote in English (a 403
+ * body, the executor's own message) is shown translated, on its own; a
+ * message with no translation keeps its code in front, as before.
+ */
+export function chatErrorText(ev: { error_code?: string; error_message?: string }): string {
+  let message = ev.error_message || ''
+  try {
+    const body = JSON.parse(message) as { detail?: unknown }
+    if (body && typeof body.detail === 'string') message = body.detail
+  } catch {
+    // Not a JSON body: the message is the text itself.
+  }
+  const translated = translateApiMessage(message)
+  return translated !== message ? translated : `${ev.error_code || 'error'}: ${message}`
 }
 
 export async function streamChat(opts: SendMessageOptions): Promise<void> {
@@ -58,7 +79,10 @@ export async function streamChat(opts: SendMessageOptions): Promise<void> {
     } catch {
       detail = ''
     }
-    opts.onEvent({ kind: 'error', error_code: String(res.status), error_message: detail || res.statusText })
+    const quota = readQuotaRefusalBody(detail)
+    opts.onEvent(quota
+      ? { kind: 'error', error_code: 'quota_exceeded', error_message: detail, quota }
+      : { kind: 'error', error_code: String(res.status), error_message: detail || res.statusText })
     return
   }
 

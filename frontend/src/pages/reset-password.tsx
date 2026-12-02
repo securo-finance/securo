@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '@/contexts/auth-context'
 import { auth as authApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,6 +16,8 @@ type ErrorDetail = string | { code?: string; reason?: string } | undefined
 /** The token travels in the link the recovery email carries. */
 export default function ResetPasswordPage() {
   const { t } = useTranslation()
+  const { loginWithToken } = useAuth()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') ?? ''
   const [password, setPassword] = useState('')
@@ -44,7 +47,18 @@ export default function ResetPasswordPage() {
 
     setIsLoading(true)
     try {
-      await authApi.resetPassword(token, password)
+      const result = await authApi.resetPassword(token, password)
+      // A first-access link signs the person in; with 2FA on, the sign-in
+      // screen asks for the second factor with the password just chosen.
+      if (result && 'access_token' in result) {
+        loginWithToken(result.access_token)
+        navigate('/', { replace: true })
+        return
+      }
+      if (result && 'requires_2fa' in result) {
+        navigate('/login', { replace: true })
+        return
+      }
       setDone(true)
     } catch (err) {
       const axiosErr = err as AxiosError<{ detail?: ErrorDetail }>

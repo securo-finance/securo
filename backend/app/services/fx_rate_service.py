@@ -1,5 +1,6 @@
 import logging
 import uuid
+from bisect import bisect_left, bisect_right
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -8,13 +9,14 @@ from decimal import Decimal
 from typing import NamedTuple, Optional
 
 from sqlalchemy import select, desc, func
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
-from app.core.money import MoneyOutOfRange, bounded_conversion
+from app.core.money import MoneyOutOfRange, quantize_bounded_conversion
 from app.models.account import Account
 from app.models.fx_rate import FxRate
 from app.models.transaction import Transaction
@@ -46,6 +48,7 @@ _quota_blocked_until: Optional[datetime] = None
 _quota_warning_at: Optional[datetime] = None
 
 _stored_only: ContextVar[bool] = ContextVar("fx_stored_rates_only", default=False)
+_caller_commits: ContextVar[bool] = ContextVar("fx_caller_commits", default=False)
 
 
 def _now() -> datetime:
@@ -166,6 +169,21 @@ def stored_rates_only() -> Generator[None]:
         _stored_only.reset(token)
 
 
+@contextmanager
+def rates_in_callers_transaction() -> Generator[None]:
+    """Store a rate fetched on demand without committing the caller's session.
+
+    A job that holds its workspace with `hold_active` keeps that lock until
+    its transaction ends; a commit in the middle of a conversion would release
+    it while the job still writes (ADR 0052). Inside this context the rates
+    are written in a savepoint and the caller's own commit stores them."""
+    token = _caller_commits.set(True)
+    try:
+        yield
+    finally:
+        _caller_commits.reset(token)
+
+
 def _code(currency: str) -> str:
     """A currency code as rates are stored: no spaces, upper case (#1474)."""
     return currency.strip().upper()
@@ -190,6 +208,25 @@ async def sync_rates(
 
     rates = await _fetch(provider, target)
 
+    if _caller_commits.get():
+        # The caller's commit stores the rates; a failed upsert only undoes
+        # its savepoint, not the caller's rows.
+        async with session.begin_nested():
+            count = await _upsert_rates(session, rates, target, supported, provider.name)
+    else:
+        count = await _upsert_rates(session, rates, target, supported, provider.name)
+        await session.commit()
+    logger.info("Synced %d FX rates for %s", count, target)
+    return count
+
+
+async def _upsert_rates(
+    session: AsyncSession,
+    rates: dict[str, Decimal],
+    target: date,
+    supported: set[str],
+    source: str,
+) -> int:
     count = 0
     for currency_code, rate in rates.items():
         currency_code = _code(currency_code)
@@ -200,17 +237,14 @@ async def sync_rates(
             quote_currency=currency_code,
             date=target,
             rate=rate,
-            source=provider.name,
+            source=source,
         )
         stmt = stmt.on_conflict_do_update(
             constraint="uq_fx_rate_base_quote_date",
-            set_={"rate": rate, "source": provider.name},
+            set_={"rate": rate, "source": source},
         )
         await session.execute(stmt)
         count += 1
-
-    await session.commit()
-    logger.info("Synced %d FX rates for %s", count, target)
     return count
 
 
@@ -325,6 +359,10 @@ async def _resolve_rate(
             logger.debug("FX provider not configured; using stored rates for %s", target)
         except FxProviderQuotaExceeded:
             remember_quota_exceeded(target)
+        except DBAPIError:
+            # Storing or reading the rates failed (a deadlock on the upsert,
+            # say), not the provider: the next conversion asks again.
+            logger.warning("Could not store the FX rates for %s", target, exc_info=True)
         except Exception:
             _remember_failure(target)
             logger.warning("On-demand FX rate sync failed for %s", target, exc_info=True)
@@ -553,6 +591,155 @@ class RateBook:
         return (amount * rate).quantize(Decimal(1).scaleb(-decimals)), rate
 
 
+class DatedRateBook:
+    """Rates on many dates for one read, from one query per currency.
+
+    A chart over years of history converted each point with :func:`convert`,
+    which reads ``fx_rates`` two to six times per date: about 9,500 queries
+    for one portfolio trend. The book loads each currency's USD series once
+    and resolves a date in memory with the same chain as
+    :func:`_resolve_rate` (exact date, then closest before, then closest
+    after). A date that would trigger an on-demand provider fetch still goes
+    through :func:`get_rate`, so that path keeps its behavior and its guards.
+    When such a fetch stores nothing for its date (no provider configured, a
+    spent quota, a failed call), the book stops asking: the next dates resolve
+    in memory from the stored series instead of repeating the fetch, the
+    settings read and the closest-rate queries once per date.
+
+    For reads only, like :class:`RateBook`.
+    """
+
+    def __init__(self, session: AsyncSession, *, allow_fetch: bool = True) -> None:
+        self._session = session
+        self._allow_fetch = allow_fetch
+        self._series: dict[str, tuple[list[date], list[Decimal]]] = {}
+        self._rates: dict[tuple[str, str, date], Decimal] = {}
+        self._warned: set[tuple[str, str]] = set()
+        self._fetch_exhausted = False
+
+    async def _load(self, currency: str) -> tuple[list[date], list[Decimal]]:
+        series = self._series.get(currency)
+        if series is None:
+            rows = (
+                await self._session.execute(
+                    select(FxRate.date, FxRate.rate)
+                    .where(FxRate.base_currency == "USD", FxRate.quote_currency == currency)
+                    .order_by(FxRate.date)
+                )
+            ).all()
+            series = ([row[0] for row in rows], [row[1] for row in rows])
+            self._series[currency] = series
+        return series
+
+    @staticmethod
+    def _exact(series: tuple[list[date], list[Decimal]], target: date) -> Optional[Decimal]:
+        dates, rates = series
+        i = bisect_left(dates, target)
+        return rates[i] if i < len(dates) and dates[i] == target else None
+
+    @staticmethod
+    def _closest(series: tuple[list[date], list[Decimal]], target: date) -> Optional[Decimal]:
+        dates, rates = series
+        i = bisect_right(dates, target)
+        if i > 0:
+            return rates[i - 1]
+        return rates[0] if rates else None
+
+    @staticmethod
+    def _month_has(series: tuple[list[date], list[Decimal]], target: date) -> bool:
+        dates, _ = series
+        first = target.replace(day=1)
+        next_first = (first + timedelta(days=32)).replace(day=1)
+        i = bisect_left(dates, first)
+        return i < len(dates) and dates[i] < next_first
+
+    def _may_fetch(self, target: date, legs: dict[str, tuple[list[date], list[Decimal]]]) -> bool:
+        if (
+            not self._allow_fetch
+            or self._fetch_exhausted
+            or _stored_only.get()
+            or _fetch_blocked(target)
+        ):
+            return False
+        if _samples_monthly(target) and legs and all(
+            self._month_has(series, target) for series in legs.values()
+        ):
+            return False
+        return True
+
+    async def _date_has_rates(self, target: date) -> bool:
+        found = await self._session.scalar(
+            select(FxRate.id).where(FxRate.date == target).limit(1)
+        )
+        return found is not None
+
+    async def rate(self, from_currency: str, to_currency: str, target_date: date) -> Decimal:
+        source, quote = _code(from_currency), _code(to_currency)
+        if source == quote:
+            return Decimal("1")
+        target = min(target_date, app_today())
+        key = (source, quote, target)
+        cached = self._rates.get(key)
+        if cached is not None:
+            return cached
+
+        legs = {c: await self._load(c) for c in (source, quote) if c != "USD"}
+        exact = {c: self._exact(series, target) for c, series in legs.items()}
+        if any(value is None for value in exact.values()) and self._may_fetch(target, legs):
+            rate = await get_rate(
+                self._session, source, quote, target, allow_fetch=self._allow_fetch
+            )
+            # The fetch may have stored this date's rows: keep the series current.
+            stored_any = False
+            for currency, series in legs.items():
+                if exact[currency] is None:
+                    stored = await _get_exact_date_rate(self._session, currency, target)
+                    if stored is not None:
+                        stored_any = True
+                        i = bisect_left(series[0], target)
+                        series[0].insert(i, target)
+                        series[1].insert(i, stored)
+            if not stored_any and not await self._date_has_rates(target):
+                # Nothing came back for the day: the provider is off, out of
+                # quota or failing. Asking again for every later date would
+                # give the same answer at the cost of a fetch attempt each.
+                self._fetch_exhausted = True
+            self._rates[key] = rate
+            return rate
+
+        usd = {
+            c: exact[c] if exact[c] is not None else self._closest(series, target)
+            for c, series in legs.items()
+        }
+        usd_to_source = usd.get(source, Decimal("1"))
+        usd_to_target = usd.get(quote, Decimal("1"))
+        if usd_to_source is None or usd_to_target is None or usd_to_source == 0:
+            if (source, quote) not in self._warned:
+                self._warned.add((source, quote))
+                logger.warning(
+                    "No FX rate found for %s -> %s on %s, returning 1", source, quote, target
+                )
+            rate = Decimal("1")
+        else:
+            rate = usd_to_target / usd_to_source
+        self._rates[key] = rate
+        return rate
+
+    async def convert(
+        self,
+        amount: Decimal,
+        from_currency: str,
+        to_currency: str,
+        target_date: date,
+        *,
+        decimals: int = 2,
+    ) -> tuple[Decimal, Decimal]:
+        if from_currency == to_currency:
+            return amount, Decimal("1")
+        rate = await self.rate(from_currency, to_currency, target_date)
+        return (amount * rate).quantize(Decimal(1).scaleb(-decimals)), rate
+
+
 async def stamp_primary_amount(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -589,7 +776,7 @@ async def stamp_primary_amount(
                 recompute=restamp_account,
             )
         except MoneyOutOfRange:
-            # The account leg converts past the column (issue #422): put the
+            # The account leg converts past the column (issue #1795): put the
             # primary stamp back, so the row is left as it was instead of
             # half stamped and out of the healers' reach.
             setattr(obj, primary_field, before[0])
@@ -640,7 +827,10 @@ async def stamp_account_amount(
         transaction.amount_account_source = None
         return
     if bank_amount is not None:
-        transaction.amount_account = Decimal(str(bank_amount)).quantize(Decimal("0.01"))
+        transaction.amount_account = quantize_bounded_conversion(
+            Decimal(str(bank_amount)),
+            "amount_account",
+        )
         transaction.amount_account_source = ACCOUNT_AMOUNT_FROM_BANK
         return
     if (
@@ -665,8 +855,8 @@ async def stamp_account_amount(
         allow_fetch=allow_fetch,
     )
     if rate is not None:
-        transaction.amount_account = bounded_conversion(
-            (Decimal(str(transaction.amount)) * rate).quantize(Decimal("0.01")),
+        transaction.amount_account = quantize_bounded_conversion(
+            Decimal(str(transaction.amount)) * rate,
             "amount_account",
         )
         transaction.amount_account_source = None
@@ -704,7 +894,7 @@ async def resolve_primary_stamp(
     instead of guessing (issue #271).
 
     Raises ``MoneyOutOfRange`` when the conversion does not fit the column
-    (issue #422).
+    (issue #1795).
     """
     amount_dec = Decimal(str(amount))
 
@@ -731,7 +921,7 @@ async def resolve_primary_stamp(
             exact = False
             break
     return PrimaryStamp(
-        bounded_conversion((amount_dec * rate).quantize(Decimal("0.01"))), rate, exact
+        quantize_bounded_conversion(amount_dec * rate), rate, exact
     )
 
 

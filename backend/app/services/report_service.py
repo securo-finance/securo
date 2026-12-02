@@ -29,6 +29,7 @@ from app.services._query_filters import (
     line_category_id,
     line_primary_or_amount,
     reporting_date_col,
+    resolve_viewer_category_map,
     user_pnl_parts,
     user_pnl_ratio,
     viewer_shares_in_primary,
@@ -38,6 +39,7 @@ from app.services._query_filters import (
 )
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.category_defaults import DEFAULT_CATEGORIES, name_variants
+from app.services.reimbursement_netting import reimbursement_offset_parts
 from app.services.account_service import get_account_name
 from app.services.asset_service import (
     _fill_forward_at,
@@ -865,6 +867,27 @@ async def get_income_expenses_report(
         elif tx_type == "debit":
             off_expenses += float(share)
         period_offsets[period] = (off_income, off_expenses)
+    # Reimbursement allocations come off the same way, each side in its own
+    # row's period (see `reimbursement_netting`). A negative part adds to its
+    # total: the excess of an anchor paid back more than in full.
+    reimbursement_offsets = [] if filtered else await reimbursement_offset_parts(
+        session, user_id, start, axis_end,
+        use_effective_date=accounting_mode == "accrual",
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+        end_inclusive=True,
+        label_expr=label_expr,
+        # The actuals above count posted rows up to the window's end, so the
+        # offsets reach as far.
+        cutoff=axis_end,
+    )
+    for part in reimbursement_offsets:
+        off_income, off_expenses = period_offsets.get(part.label, (0.0, 0.0))
+        if part.type == "credit":
+            off_income += float(part.amount)
+        else:
+            off_expenses += float(part.amount)
+        period_offsets[part.label] = (off_income, off_expenses)
     for period, (off_income, off_expenses) in period_offsets.items():
         existing_income, existing_expenses = data_map.get(period, (0.0, 0.0))
         data_map[period] = (
@@ -1226,6 +1249,29 @@ async def get_income_expenses_report(
             continue
         by_period = cat_offsets.setdefault(map_key, {})
         by_period[period_label] = by_period.get(period_label, 0.0) + offset
+    # Reimbursement parts come off both groups. The excess of an anchor paid
+    # back more than in full adds to the other group, where its category may
+    # have had nothing yet.
+    added = {p.category_id for p in reimbursement_offsets if p.amount < 0} - {None}
+    added_categories: dict = {}
+    if added:
+        rows = await session.execute(select(Category).where(Category.id.in_(added)))
+        added_categories = {category.id: category for category in rows.scalars()}
+    for part in reimbursement_offsets:
+        cat_key = str(part.category_id) if part.category_id else "uncategorized"
+        map_key = (cat_key, "income" if part.type == "credit" else "expenses")
+        if map_key not in cat_trend_map:
+            if part.amount >= 0:
+                continue
+            category = added_categories.get(part.category_id)
+            cat_trend_map[map_key] = {
+                "label": category.name if category else "Uncategorized",
+                "color": category.color if category else "#6B7280",
+                "total": 0.0,
+                "periods": {},
+            }
+        by_period = cat_offsets.setdefault(map_key, {})
+        by_period[part.label] = by_period.get(part.label, 0.0) + float(part.amount)
     # The total is the sum of the floored periods, the same boundary the
     # summary uses, so the series and its total always agree.
     for map_key, by_period in cat_offsets.items():
@@ -1261,18 +1307,26 @@ async def get_income_expenses_report(
         viewer,
     )
     shared_category_ids = {cat for (_p, cat) in shared_by_category if cat is not None}
+    shared_category_map = (
+        await resolve_viewer_category_map(session, shared_category_ids, workspace_id)
+        if shared_category_ids
+        else {}
+    )
+    unmapped_foreign_ids = {
+        cid for cid in shared_category_ids if shared_category_map.get(cid) is None
+    }
     shared_category_meta = (
         {
             cat_id: (name, color)
             for cat_id, name, color in (
                 await session.execute(
                     select(Category.id, Category.name, Category.color).where(
-                        Category.id.in_(shared_category_ids)
+                        Category.id.in_(unmapped_foreign_ids)
                     )
                 )
             ).all()
         }
-        if shared_category_ids
+        if unmapped_foreign_ids
         else {}
     )
     shared_slices = [
@@ -1284,11 +1338,17 @@ async def get_income_expenses_report(
         amount = abs(float(value))
         if amount <= 0:
             continue
-        cat_name, cat_color = shared_category_meta.get(cat_id, (None, None))
-        cat_key = str(cat_id) if cat_id else "uncategorized"
+        mapped_cat = shared_category_map.get(cat_id) if cat_id is not None else None
+        if mapped_cat is not None:
+            cat_key = str(mapped_cat.id)
+            label = mapped_cat.name
+            color = mapped_cat.color or "#6B7280"
+        else:
+            cat_name, cat_color = shared_category_meta.get(cat_id, (None, None))
+            cat_key = str(cat_id) if cat_id else "uncategorized"
+            label = cat_name or "Uncategorized"
+            color = cat_color or "#6B7280"
         group = "income" if txn_type == "credit" else "expenses"
-        label = cat_name or "Uncategorized"
-        color = cat_color or "#6B7280"
 
         comp_key = (cat_key, group)
         if comp_key in comp_map:

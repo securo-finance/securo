@@ -71,9 +71,15 @@ def _value(column):
 
 
 def _row(table, **fixed):
+    # A column the table gives a default is left out, so the default applies.
+    # Filling it with a placeholder instead changes what the row means: a
+    # workspace's status would stop being `active` (ADR 0052) and every job
+    # that skips suspended workspaces would skip this one too.
     values = {
         c.name: _value(c) for c in table.columns
-        if c.name not in fixed and (not c.nullable or c.primary_key)
+        if c.name not in fixed
+        and (not c.nullable or c.primary_key)
+        and (c.primary_key or (c.default is None and c.server_default is None))
     }
     return values | fixed
 
@@ -233,6 +239,107 @@ async def test_shared_expense_is_read_only_for_the_member(stack):
             )).rowcount == 0
 
 
+async def test_the_quota_counts_connections_across_workspaces_and_reads_nothing_else(stack):
+    """ADR 0049: bound to one workspace, the request still learns how many
+    connections every workspace its user created holds, and only that number."""
+    from app.services import quota_service
+
+    await _seed(stack)
+    user = uuid.uuid4()
+    async with _unchecked(stack) as session:
+        await session.execute(TABLES["workspaces"].update().values(created_by_user_id=user))
+    connections = TABLES["bank_connections"]
+    async with stack.bound(A)() as session:
+        assert await session.scalar(select(func.count()).select_from(connections)) == 1
+        assert await quota_service.count_bank_connections(session, user) == 2
+        assert await quota_service.count_bank_connections(session, uuid.uuid4()) == 0
+    async with _unchecked(stack) as session:
+        await session.execute(TABLES["workspaces"].update().where(TABLES["workspaces"].c.id == B).values(is_archived=True))
+    async with stack.bound(A)() as session:
+        assert await quota_service.count_bank_connections(session, user) == 1
+    async with stack.owner() as session:
+        public = await session.scalar(text(
+            "SELECT has_function_privilege('public', 'securo_owned_bank_connections(uuid)', 'EXECUTE')"
+        ))
+        assert public is False
+
+
+async def test_the_quota_counts_assistant_messages_across_workspaces_and_reads_nothing_else(stack):
+    """ADR 0050: the monthly assistant count crosses workspaces the same way."""
+    from app.services import quota_service
+
+    await _seed(stack)
+    user = uuid.uuid4()
+    messages = TABLES["agent_messages"]
+    async with _unchecked(stack) as session:
+        await session.execute(TABLES["workspaces"].update().values(created_by_user_id=user))
+        await session.execute(messages.update().values(
+            role="user", instance_llm=True, created_at=datetime(2026, 11, 10, 12, tzinfo=timezone.utc),
+        ))
+    november, october = date(2026, 11, 15), date(2026, 10, 15)
+    async with stack.bound(A)() as session:
+        assert await session.scalar(select(func.count()).select_from(messages)) == 1
+        assert await quota_service.count_assistant_messages(session, user, today=november) == 2
+        assert await quota_service.count_assistant_messages(session, uuid.uuid4(), today=november) == 0
+    # The function bounds the month too: B's message moves to October.
+    async with _unchecked(stack) as session:
+        await session.execute(messages.update().where(messages.c.id == stack.rows["agent_messages", B]["id"]).values(
+            created_at=datetime(2026, 10, 31, 12, tzinfo=timezone.utc),
+        ))
+    async with stack.bound(A)() as session:
+        assert await quota_service.count_assistant_messages(session, user, today=november) == 1
+        assert await quota_service.count_assistant_messages(session, user, today=october) == 1
+        assert await quota_service.count_assistant_messages(session, user, today=date(2026, 12, 15)) == 0
+    async with stack.owner() as session:
+        public = await session.scalar(text(
+            "SELECT has_function_privilege('public', "
+            "'securo_owned_assistant_messages(uuid, timestamptz, timestamptz)', 'EXECUTE')"
+        ))
+        assert public is False
+
+
+async def test_the_operator_tells_an_account_above_its_numbers_in_each_workspace(stack, monkeypatch):
+    """ADR 0055: the operator's request works for no workspace, yet the notice
+    lands in every workspace the account created, and the session works for
+    none again afterwards."""
+    from app.models.notification import Notification
+    from app.services import notification_service
+
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    await _seed(stack)
+    user = uuid.uuid4()
+    async with _unchecked(stack) as session:
+        await session.execute(insert(TABLES["users"]).values(**_row(TABLES["users"], id=user, is_active=True)))
+        await session.execute(TABLES["workspaces"].update().values(created_by_user_id=user))
+        await session.execute(insert(TABLES["user_quotas"]).values(
+            **_row(TABLES["user_quotas"], user_id=user, max_bank_connections=1,
+                   excess_effective_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        ))
+    async with stack.app() as session:
+        await notification_service.quota_changed(session, user)
+        assert row_security.bound_to(session) is None
+        assert await session.scalar(select(func.count()).select_from(Transaction)) == 0
+        await session.commit()
+    async with stack.owner() as session:
+        told = await session.scalars(
+            select(Notification.workspace_id).where(Notification.kind == notification_service.QUOTA_EXCESS)
+        )
+        assert sorted(told.all()) == sorted([A, B])
+
+    async with _unchecked(stack) as session:
+        await session.execute(TABLES["user_quotas"].update().values(excess_effective_at=None))
+    async with stack.app() as session:
+        await notification_service.quota_changed(session, user)
+        await session.commit()
+    async with stack.owner() as session:
+        open_notices = await session.scalar(
+            select(func.count()).select_from(Notification).where(
+                Notification.kind == notification_service.QUOTA_EXCESS, Notification.resolved_at.is_(None)
+            )
+        )
+        assert open_notices == 0
+
+
 async def test_jobs_run_one_workspace_at_a_time(stack):
     await _seed(stack)
     seen = []
@@ -366,6 +473,165 @@ async def test_recurring_job_creates_each_workspace_its_own_rows(stack, monkeypa
     async with stack.owner() as session:
         made = (await session.execute(select(Transaction.workspace_id, Transaction.user_id))).all()
     assert sorted(map(tuple, made)) == sorted(owners.items())
+
+
+async def test_recurring_job_opens_one_session_per_workspace(stack, monkeypatch):
+    """Only the people with a schedule in a workspace are asked to generate there,
+    and each workspace gets one session, however many users the instance has."""
+    from app.services import recurring_transaction_service
+    from app.tasks import recurring_tasks
+
+    owners = await _add_workspaces(stack)
+    table, accounts = TABLES["recurring_transactions"], TABLES["accounts"]
+    async with _unchecked(stack) as session:
+        for n in range(30):
+            user = uuid.uuid4()
+            await session.execute(insert(TABLES["users"]).values(**_row(
+                TABLES["users"], id=user, email=f"idle-{n}-{user}@example.com", preferences={}
+            )))
+        account = _row(accounts, workspace_id=A, user_id=owners[A], type="checking", currency="USD")
+        await session.execute(insert(accounts).values(**account))
+        await session.execute(insert(table).values(**_row(
+            table, workspace_id=A, user_id=owners[A], account_id=account["id"], type="debit",
+            currency="USD", frequency="monthly", weekend_adjustment="none", is_active=True,
+            auto_generate=True, start_date=date(2026, 1, 1), next_occurrence=date(2026, 1, 1),
+            end_date=date(2026, 1, 31),
+        )))
+
+    class Engine:
+        async def dispose(self):
+            pass
+
+    opened: list = []
+    asked: list = []
+    real_makers = recurring_tasks.workspace_makers
+    real_generate = recurring_transaction_service.generate_pending
+
+    async def counting_makers(session_maker):
+        def counted(maker):
+            def open_session():
+                opened.append(maker)
+                return maker()
+            return open_session
+        return [counted(maker) for maker in await real_makers(session_maker)]
+
+    async def counting_generate(session, user_id, **kwargs):
+        asked.append((row_security.bound_to(session), user_id))
+        return await real_generate(session, user_id, **kwargs)
+
+    monkeypatch.setattr(recurring_tasks, "_make_session_maker", lambda: (Engine(), stack.app))
+    monkeypatch.setattr(recurring_tasks, "workspace_makers", counting_makers)
+    monkeypatch.setattr(recurring_transaction_service, "generate_pending", counting_generate)
+    assert await recurring_tasks._generate_all() == 1
+    async with stack.owner() as session:
+        workspaces = await session.scalar(select(func.count()).select_from(TABLES["workspaces"]))
+        users = await session.scalar(select(func.count()).select_from(TABLES["users"]))
+    assert users >= 32
+    # Before, one session per workspace and user: workspaces x users.
+    assert len(opened) == workspaces
+    assert asked == [(A, owners[A])]
+
+
+async def _add_fx_rows(stack, owners):
+    """30 users with nothing in any workspace, and in workspace A one row of each
+    kind in the owner's dollars and one in reais. Returns the reais rows' ids."""
+    recurring, accounts, transactions = (
+        TABLES["recurring_transactions"], TABLES["accounts"], TABLES["transactions"]
+    )
+    async with _unchecked(stack) as session:
+        for n in range(30):
+            user = uuid.uuid4()
+            await session.execute(insert(TABLES["users"]).values(**_row(
+                TABLES["users"], id=user, email=f"idle-{n}-{user}@example.com", preferences={}
+            )))
+        await session.execute(insert(TABLES["fx_rates"]).values(**_row(
+            TABLES["fx_rates"], base_currency="USD", quote_currency="BRL", date=date(2026, 1, 1),
+            rate=Decimal("5"), source="test",
+        )))
+        account = _row(accounts, workspace_id=A, user_id=owners[A], type="checking", currency="BRL")
+        await session.execute(insert(accounts).values(**account))
+        made = {}
+        for currency in ("USD", "BRL"):
+            schedule = _row(
+                recurring, workspace_id=A, user_id=owners[A], account_id=account["id"], type="debit",
+                amount=Decimal("100"), currency=currency, frequency="monthly",
+                weekend_adjustment="none", is_active=True, start_date=date(2026, 1, 1),
+                next_occurrence=date(2026, 1, 1),
+            )
+            row = _row(
+                transactions, workspace_id=A, user_id=owners[A], account_id=account["id"],
+                type="debit", amount=Decimal("100"), currency=currency, date=date(2026, 1, 1),
+                amount_primary=Decimal("100") if currency == "USD" else None,
+                fx_rate_used=Decimal("1") if currency == "USD" else None,
+            )
+            await session.execute(insert(recurring).values(**schedule))
+            await session.execute(insert(transactions).values(**row))
+            made[currency] = (schedule["id"], row["id"])
+    return made["BRL"]
+
+
+async def test_fx_restamp_jobs_read_only_the_rows_to_convert(stack, monkeypatch):
+    """Each workspace takes one query per job, which brings the rows in another
+    currency than their owner's and those owners: not every user of the instance
+    per workspace, nor the rows already in their owner's currency."""
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.user import User
+    from app.tasks import fx_rate_tasks
+
+    owners = await _add_workspaces(stack)
+    schedule_id, transaction_id = await _add_fx_rows(stack, owners)
+
+    class Engine:
+        async def dispose(self):
+            pass
+
+    monkeypatch.setattr(fx_rate_tasks, "_make_session_maker", lambda: (Engine(), stack.app))
+    selects: dict = {}
+    loaded: list = []
+
+    def watch(state):
+        if state.is_select:
+            bound = state.session.info.get(row_security._WORKSPACE)
+            selects[bound] = selects.get(bound, 0) + 1
+
+    def on_load(target, _context):
+        loaded.append((type(target).__name__, target.id))
+
+    listeners = [
+        (Session, "do_orm_execute", watch),
+        (User, "load", on_load),
+        (RecurringTransaction, "load", on_load),
+        (Transaction, "load", on_load),
+    ]
+    for target, name, fn in listeners:
+        event.listen(target, name, fn)
+    try:
+        assert await fx_rate_tasks._restamp_recurring_fx() == 1
+        recurring_selects, selects = selects, {}
+        recurring_loaded, loaded[:] = list(loaded), []
+        assert await fx_rate_tasks._restamp_fallback_transactions() == 1
+    finally:
+        for target, name, fn in listeners:
+            event.remove(target, name, fn)
+
+    async with stack.owner() as session:
+        users = await session.scalar(select(func.count()).select_from(TABLES["users"]))
+        schedule = (await session.execute(
+            select(TABLES["recurring_transactions"]).where(TABLES["recurring_transactions"].c.id == schedule_id)
+        )).one()
+        row = (await session.execute(
+            select(TABLES["transactions"]).where(TABLES["transactions"].c.id == transaction_id)
+        )).one()
+    assert users >= 32
+    assert schedule.amount_primary == Decimal("20.00")
+    assert row.amount_primary == Decimal("20.00")
+    # Before: one more query for every user of the instance in each workspace.
+    assert recurring_selects[B] == 2  # the timezone and the row query
+    assert recurring_selects[A] <= 5  # the same, and the rate lookups of one row
+    assert sorted(recurring_loaded) == sorted([("RecurringTransaction", schedule_id), ("User", owners[A])])
+    # Before: every user, and the owner's dollar row at 1:1, loaded in each workspace.
+    assert selects[B] == 2
+    assert sorted(loaded) == sorted([("Transaction", transaction_id), ("User", owners[A])])
 
 
 async def test_a_bill_whose_account_moved_away_writes_nothing(stack, monkeypatch):

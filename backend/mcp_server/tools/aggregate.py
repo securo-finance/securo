@@ -9,13 +9,15 @@ from app.models.transaction import Transaction
 from app.models.category import Category
 from app.services._query_filters import (
     is_not_transfer,
+    is_not_ignored,
+    reporting_date_col,
     line_category_id,
     line_primary_or_amount,
     with_category_lines,
 )
 from mcp_server.auth import CallContext
-from mcp_server.registry import tool
-from mcp_server.tools._helpers import num, parse_date, parse_uuid_list, resolve_workspace_id
+from mcp_server.registry import ToolInputError, tool
+from mcp_server.tools._helpers import num, parse_bool, parse_date, parse_uuid_list, resolve_workspace_id
 
 
 @tool(
@@ -25,14 +27,23 @@ from mcp_server.tools._helpers import num, parse_date, parse_uuid_list, resolve_
         "(sum|count|avg) and a group_by (category|month|account|payee|day). "
         "Returns a list of {bucket, value, count} rows. Amounts use the "
         "user's primary currency when available, falling back to native. "
-        "By default counts only POSTED transactions (already settled) — "
-        "set status='all' or 'pending' to include scheduled/recurring rows."
+        "By default counts only POSTED transactions (status='posted') and "
+        "excludes transfers (exclude_transfers=true) — set status='all' or "
+        "'pending' to include scheduled/recurring rows, and "
+        "exclude_transfers=false to include transfers. "
+        "Synthetic opening_balance rows are also excluded by default (matching "
+        "list_transactions and P&L reports); to reconcile full table counts "
+        "when pending rows or transfers exist, pass "
+        "include_opening_balance=true alongside status='all' and "
+        "exclude_transfers=false."
     ),
     parameters={
         "type": "object",
         "properties": {
             "metric": {"type": "string", "enum": ["sum", "count", "avg"], "default": "sum"},
             "group_by": {"type": "string", "enum": ["category", "month", "account", "payee", "day"], "default": "category"},
+            "accounting_mode": {"type": "string", "enum": ["cash", "accrual"], "description": "Use accrual to group and filter by effective debit/bill date, including manual date overrides. Omitted preserves purchase-date behavior."},
+            "exclude_ignored": {"type": "boolean", "default": False, "description": "Exclude transactions and category parts marked ignored."},
             "from_date": {"type": "string", "format": "date"},
             "to_date": {"type": "string", "format": "date"},
             "account_ids": {"type": "array", "items": {"type": "string", "format": "uuid"}},
@@ -43,6 +54,18 @@ from mcp_server.tools._helpers import num, parse_date, parse_uuid_list, resolve_
             "description_contains": {"type": "string", "description": "Case-insensitive substring match against the transaction description — use this to scope to a merchant/keyword like 'uber', 'spotify', 'amigos do bem'."},
             "status": {"type": "string", "enum": ["posted", "pending", "all"], "default": "posted", "description": "Default 'posted' = only money that already moved. Use 'pending' for scheduled/recurring not yet settled, or 'all' to include both."},
             "exclude_transfers": {"type": "boolean", "default": True, "description": "Leave out transfers: paired transfer legs and rows in a category flagged treat_as_transfer."},
+            "include_opening_balance": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Include synthetic opening_balance rows. False by default "
+                    "(matching list_transactions and P&L reports); when "
+                    "reconciling full table counts (and pending rows or "
+                    "transfers exist), pair include_opening_balance=true with "
+                    "status='all' and exclude_transfers=false since aggregate "
+                    "defaults to status='posted' and exclude_transfers=true."
+                ),
+            },
             "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 25, "description": "Max bucket rows in the result. Capped at 50."},
         },
         "additionalProperties": False,
@@ -55,6 +78,8 @@ async def aggregate(
     ctx: CallContext,
     metric: str = "sum",
     group_by: str = "category",
+    accounting_mode: str | None = None,
+    exclude_ignored: bool | None = False,
     from_date: str | None = None,
     to_date: str | None = None,
     account_ids: list[str] | None = None,
@@ -65,11 +90,19 @@ async def aggregate(
     description_contains: str | None = None,
     status: str = "posted",
     exclude_transfers: bool = True,
+    include_opening_balance: bool | None = False,
     limit: int = 25,
 ) -> dict[str, Any]:
     # Hard cap regardless of LLM input — keeps payload small enough for
     # token-tight providers.
     limit = max(1, min(int(limit), 50))
+    include_opening_balance = parse_bool(
+        include_opening_balance, field="include_opening_balance", default=False
+    )
+    exclude_ignored = parse_bool(exclude_ignored, field="exclude_ignored", default=False)
+    if accounting_mode not in (None, "cash", "accrual"):
+        raise ToolInputError("accounting_mode must be cash or accrual")
+    period_date = reporting_date_col(accounting_mode) if accounting_mode else Transaction.date
     ws_id = await resolve_workspace_id(session, ctx)
     # Read category parts: a transaction split across categories becomes one
     # row per part, so every sum below takes the part's share and every
@@ -89,10 +122,10 @@ async def aggregate(
         bucket_id = Transaction.payee_id
         label_q = None
     elif group_by == "month":
-        bucket_id = func.to_char(Transaction.date, "YYYY-MM")
+        bucket_id = func.to_char(period_date, "YYYY-MM")
         label_q = None
     elif group_by == "day":
-        bucket_id = func.to_char(Transaction.date, "YYYY-MM-DD")
+        bucket_id = func.to_char(period_date, "YYYY-MM-DD")
         label_q = None
     else:
         return {"error": f"unknown group_by: {group_by}"}
@@ -110,12 +143,14 @@ async def aggregate(
         .select_from(Transaction)
     ).where(Transaction.workspace_id == ws_id)
 
+    if exclude_ignored:
+        q = q.where(is_not_ignored(category_col))
     fd = parse_date(from_date)
     td = parse_date(to_date)
     if fd:
-        q = q.where(Transaction.date >= fd)
+        q = q.where(period_date >= fd)
     if td:
-        q = q.where(Transaction.date <= td)
+        q = q.where(period_date <= td)
 
     accs = parse_uuid_list(account_ids)
     if accs:
@@ -153,6 +188,12 @@ async def aggregate(
         # same transfers the reports leave out of income and expenses.
         q = q.where(is_not_transfer(category_col))
 
+    if not include_opening_balance:
+        # Synthetic opening-balance rows seed an account's initial balance
+        # rather than representing real income/expense, so exclude them by
+        # default (matching list_transactions and P&L reports).
+        q = q.where(Transaction.source != "opening_balance")
+
     q = q.group_by(bucket_id).order_by(value_expr.desc().nulls_last()).limit(int(limit))
 
     rows = (await session.execute(q)).mappings().all()
@@ -171,6 +212,8 @@ async def aggregate(
         for r in rows
     ]
     return {
+        "accounting_mode": accounting_mode,
+        "date_basis": "reporting_date" if accounting_mode else "purchase_date",
         "metric": metric,
         "group_by": group_by,
         "from_date": fd.isoformat() if fd else None,
