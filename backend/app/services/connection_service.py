@@ -3744,6 +3744,137 @@ def _common_prefix_len(left: str, right: str) -> int:
     return count
 
 
+#: Placeholder values some PSD2/ISO 20022 banks put in `transaction_id` when
+#: no unique transaction identifier was issued.
+_EB_PLACEHOLDER_IDS = frozenset({"0", "NOTPROVIDED", "N/A", "NONE", "NULL"})
+
+#: Minimum non-zero stem length and maximum trailing sequence width for two
+#: Enable Banking `entry_reference` values to count as re-issues of the same
+#: entry across a revised `booking_date` (#995). Santander PT references are
+#: 24 digits: a 20-character stem (`YYYYMMDDHHMMSS` + 6-digit transaction
+#: block) plus a 4-digit trailing sequence.
+_EB_MIN_REF_STEM = 20
+_EB_MAX_REF_SEQUENCE = 4
+
+
+def _eb_transaction_id(raw: dict) -> Optional[str]:
+    """The bank's non-placeholder `transaction_id` on an Enable Banking
+    payload, if present."""
+    value = raw.get("transaction_id")
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or cleaned.upper() in _EB_PLACEHOLDER_IDS:
+        return None
+    return cleaned
+
+
+def _eb_same_transaction_id(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads carry the same non-placeholder
+    `transaction_id`."""
+    held_id = _eb_transaction_id(held)
+    return held_id is not None and held_id == _eb_transaction_id(incoming)
+
+
+def _eb_transaction_ids_disagree(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads carry non-placeholder
+    `transaction_id` values and they differ."""
+    held_id = _eb_transaction_id(held)
+    incoming_id = _eb_transaction_id(incoming)
+    return (
+        held_id is not None
+        and incoming_id is not None
+        and held_id != incoming_id
+    )
+
+
+def _eb_same_ref_stem(left: str, right: str) -> bool:
+    """Whether two distinct `entry_reference` values share a long transaction
+    stem and differ only in a short trailing numeric sequence (#995).
+
+    Santander PT references carry a 20-character stem (`YYYYMMDDHHMMSS` +
+    6-digit block) followed by a 4-digit sequence that rotates on re-fetch.
+    Requiring at least `_EB_MIN_REF_STEM` non-zero stem characters and at most
+    `_EB_MAX_REF_SEQUENCE` differing trailing digits lets revised-
+    `booking_date` re-keys tie the two payloads together without collapsing
+    distinct next-day purchases that merely share an account prefix or
+    date-based sequence (e.g. `2026-09-21.1` vs `2026-09-21.2`, or Bankinter's
+    zero-padded account counter).
+    """
+    if not left or not right or left == right:
+        return False
+    prefix_len = _common_prefix_len(left, right)
+    left_tail = left[prefix_len:]
+    right_tail = right[prefix_len:]
+    if not (
+        1 <= len(left_tail) <= _EB_MAX_REF_SEQUENCE
+        and 1 <= len(right_tail) <= _EB_MAX_REF_SEQUENCE
+        and left_tail.isascii()
+        and left_tail.isdigit()
+        and right_tail.isascii()
+        and right_tail.isdigit()
+    ):
+        return False
+    # Walk back across shared digits before the differing tail to see whether a
+    # punctuation separator marks a trailing zero-padded or variable-width
+    # sequence (`<stem>-0001`, `<stem>.9` -> `<stem>.10`).
+    seq_start = prefix_len
+    while (
+        seq_start > 0
+        and left[seq_start - 1].isascii()
+        and left[seq_start - 1].isdigit()
+    ):
+        seq_start -= 1
+    if (
+        seq_start > 0
+        and not left[seq_start - 1].isalnum()
+        and not left[seq_start:prefix_len].strip("0")
+    ):
+        if (
+            len(left) - seq_start > _EB_MAX_REF_SEQUENCE
+            or len(right) - seq_start > _EB_MAX_REF_SEQUENCE
+        ):
+            return False
+        stem = left[: seq_start - 1].lstrip("0")
+        return len(stem) >= _EB_MIN_REF_STEM
+    # Undelimited fixed-width reference (e.g. Santander's 20-char stem +
+    # 4-digit sequence): both references must keep the same length, and the
+    # non-zero stem before the trailing sequence slot must reach
+    # `_EB_MIN_REF_STEM`.
+    if len(left) != len(right):
+        return False
+    stem_end = min(prefix_len, len(left) - _EB_MAX_REF_SEQUENCE)
+    stem = left[:stem_end].lstrip("0")
+    return len(stem) >= _EB_MIN_REF_STEM
+
+
+def _eb_value_date_revision_tied(
+    held: dict,
+    incoming: dict,
+    *,
+    held_ref: Optional[str] = None,
+    incoming_ref: Optional[str] = None,
+) -> bool:
+    """Whether an explicit payload anchor ties two Enable Banking entries
+    together across a revised `booking_date` (#995).
+
+    Sharing a `value_date`, amount, and merchant is not enough on its own:
+    when an earlier booked purchase falls off the start of the sync window,
+    a genuine new purchase the next day at the same shop with the same
+    `value_date` would otherwise overwrite it. Require either the same
+    non-placeholder `transaction_id` or two `entry_reference` values that
+    share a transaction stem (`_eb_same_ref_stem`). Disagreement between two
+    populated `transaction_id` values always vetoes the tie.
+    """
+    if _eb_transaction_ids_disagree(held, incoming):
+        return False
+    if _eb_same_transaction_id(held, incoming):
+        return True
+    if held_ref and incoming_ref:
+        return _eb_same_ref_stem(held_ref, incoming_ref)
+    return False
+
+
 def _eb_exact_twin_in_batch(
     held: Transaction,
     txn_data,
@@ -3763,6 +3894,8 @@ def _eb_exact_twin_in_batch(
     """
     excluded = exclude_external_ids or set()
     held_raw = held.raw_data if isinstance(held.raw_data, dict) else {}
+    incoming_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+    anchored_by_txid = _eb_same_transaction_id(held_raw, incoming_raw)
     # A row stored before the provider's date order changed keeps the date it
     # was given then; its payload names the date its entry carries now.
     stored_date = entry_date(held_raw)
@@ -3781,6 +3914,8 @@ def _eb_exact_twin_in_batch(
             and not _eb_booking_date_revised(held_raw, other_raw)
             and token_overlap(held_text, other.description) >= 0.9
             and not _eb_counterparties_disagree(held_raw, other_raw)
+            and not _eb_transaction_ids_disagree(held_raw, other_raw)
+            and (not anchored_by_txid or _eb_same_transaction_id(held_raw, other_raw))
         ):
             return True
     return False
@@ -3800,9 +3935,14 @@ def _eb_better_ref_claimants(
     """Unclaimed entries in `incoming_batch` that outrank `txn_data` for
     `candidate` — either by carrying `candidate`'s exact `entry_reference`, by
     matching `candidate`'s own date when `txn_data` only matched by
-    `value_date`, or by sharing a strictly longer `entry_reference` prefix."""
-    current_prefix = _common_prefix_len(candidate_ref, entry_ref)
+    `value_date`, by matching `candidate`'s `transaction_id`, or by sharing a
+    strictly longer `entry_reference` prefix."""
     cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
+    incoming_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+    current_rank = (
+        _eb_same_transaction_id(cand_raw, incoming_raw),
+        _common_prefix_len(candidate_ref, entry_ref),
+    )
     stored_date = entry_date(cand_raw)
     cand_dates = {candidate.date} if stored_date is None else {candidate.date, stored_date}
     cand_text = candidate.original_description or candidate.description
@@ -3838,18 +3978,40 @@ def _eb_better_ref_claimants(
             and not _eb_booking_date_revised(cand_raw, other_raw)
         )
         if match_value_date and exact_date_other:
-            # Any unclaimed exact-date twin outranks a value-date-only match.
-            pass
+            # An unclaimed exact-date twin outranks a value-date revision match
+            # only when it is also tied to `candidate` (rather than an
+            # unrelated same-day sibling with a different stem).
+            if not _eb_value_date_revision_tied(
+                cand_raw,
+                other_raw,
+                held_ref=candidate_ref,
+                incoming_ref=other_ref,
+            ):
+                continue
+            if _eb_same_transaction_id(
+                cand_raw, incoming_raw
+            ) and not _eb_same_transaction_id(cand_raw, other_raw):
+                continue
         else:
             if not other_ref or other_ref == "0":
                 continue
-            if _common_prefix_len(candidate_ref, other_ref) <= current_prefix:
+            other_rank = (
+                _eb_same_transaction_id(cand_raw, other_raw),
+                _common_prefix_len(candidate_ref, other_ref),
+            )
+            if other_rank <= current_rank:
                 continue
             if match_value_date:
                 if (
                     not within_window
                     or not _eb_has_text(other_raw)
                     or not _eb_same_value_date_revision(cand_raw, other_raw)
+                    or not _eb_value_date_revision_tied(
+                        cand_raw,
+                        other_raw,
+                        held_ref=candidate_ref,
+                        incoming_ref=other_ref,
+                    )
                 ):
                     continue
             elif not exact_date_other:
@@ -3874,18 +4036,29 @@ def _pick_eb_rewritten_ref_match(
 ) -> Optional[Transaction]:
     """Choose the held row to re-key among rewritten-reference candidates.
 
-    Prefers candidates with the longest shared `entry_reference` prefix (keeping
-    oldest-first order on ties). When another unclaimed entry in the same fetch
-    outranks `txn_data` for a candidate — for example, a brand-new purchase
-    arriving ahead of an existing purchase whose trailing sequence was
-    re-issued, or an exact-date copy arriving after a value-date revision
-    (#995) — prefer uncontested candidates first, and yield when enough
-    strictly better claimants exist to cover every candidate.
+    Prefers candidates tied by `transaction_id`, then those with the longest
+    shared `entry_reference` prefix (keeping oldest-first order on ties). When
+    another unclaimed entry in the same fetch outranks `txn_data` for a
+    candidate — for example, a brand-new purchase arriving ahead of an existing
+    purchase whose trailing sequence was re-issued, or an exact-date copy
+    arriving after a value-date revision (#995) — prefer uncontested candidates
+    first, and yield when enough strictly better claimants exist to cover every
+    candidate.
     """
     if not matches:
         return None
+    incoming_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
+
+    def _rank(pair: tuple[Transaction, str]) -> tuple[bool, int]:
+        cand, cand_ref = pair
+        cand_raw = cand.raw_data if isinstance(cand.raw_data, dict) else {}
+        return (
+            _eb_same_transaction_id(cand_raw, incoming_raw),
+            _common_prefix_len(cand_ref, entry_ref),
+        )
+
     if not incoming_batch:
-        return max(matches, key=lambda pair: _common_prefix_len(pair[1], entry_ref))[0]
+        return max(matches, key=_rank)[0]
     uncontested: list[tuple[Transaction, str]] = []
     all_better_claimants: set[str] = set()
     for candidate, candidate_ref in matches:
@@ -3904,10 +4077,12 @@ def _pick_eb_rewritten_ref_match(
         else:
             all_better_claimants |= better
     if uncontested:
-        return max(uncontested, key=lambda pair: _common_prefix_len(pair[1], entry_ref))[0]
+        return max(uncontested, key=_rank)[0]
     if len(all_better_claimants) < len(matches):
-        return max(matches, key=lambda pair: _common_prefix_len(pair[1], entry_ref))[0]
+        return max(matches, key=_rank)[0]
     return None
+
+
 async def _find_settled_eb_hold(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -4297,7 +4472,8 @@ async def _find_synced_duplicate(
     # so the id the held row was stored under never comes back. Such a row is
     # the same transaction when both agree on the account, date (or on a
     # complete fetch, a shared `value_date` for a booked entry without
-    # conflicting `transaction_date`), amount, direction, currency, status,
+    # conflicting `transaction_date` and tied by a matching `transaction_id`
+    # or shared reference stem), amount, direction, currency, status,
     # merchant text and counterparty (when both payloads name one), and the
     # held id is absent from this fetch. When two identical purchases are held
     # at once, candidates sharing the longest `entry_reference` prefix win
@@ -4421,6 +4597,7 @@ async def _find_synced_duplicate(
                     late_ref_matches.append(candidate)
                 elif (
                     same_value_date_revision
+                    and _eb_value_date_revision_tied(candidate.raw_data, raw)
                     and description_matches
                     and not counterparties_disagree
                     and not _eb_exact_twin_in_batch(
@@ -4439,7 +4616,15 @@ async def _find_synced_duplicate(
             ):
                 if same_date:
                     rewritten_ref_matches.append((candidate, candidate_ref))
-                elif same_value_date_revision:
+                elif (
+                    same_value_date_revision
+                    and _eb_value_date_revision_tied(
+                        candidate.raw_data,
+                        raw,
+                        held_ref=candidate_ref,
+                        incoming_ref=entry_ref,
+                    )
+                ):
                     rewritten_value_date_matches.append((candidate, candidate_ref))
         if len(rekey_matches) == 1:
             return rekey_matches[0]
@@ -4476,11 +4661,16 @@ async def _find_synced_duplicate(
         and _eb_date_field(raw, "value_date") is not None
         and booking_date(raw) is not None
         and _eb_has_text(raw)
+        and _eb_transaction_id(raw) is not None
     ):
         # A booked Enable Banking entry without an entry_reference is keyed by
         # its payload fingerprint, which hashes `booking_date`. If the bank
-        # later revises `booking_date` while keeping `value_date` fixed, re-key
-        # the unique held reference-less row instead of inserting a duplicate.
+        # later revises `booking_date` while keeping `value_date` and a
+        # non-placeholder `transaction_id` fixed, re-key the unique held
+        # reference-less row instead of inserting a duplicate. Without a
+        # matching `transaction_id`, leave both rows apart so a genuine
+        # next-day purchase at the same merchant and value date never swallows
+        # an older row that fell off the sync window.
         statement = (
             select(Transaction)
             .where(
@@ -4530,6 +4720,7 @@ async def _find_synced_duplicate(
             if (
                 _eb_has_text(candidate.raw_data)
                 and _eb_same_value_date_revision(candidate.raw_data, raw)
+                and _eb_value_date_revision_tied(candidate.raw_data, raw)
                 and token_overlap(
                     candidate.original_description or candidate.description,
                     txn_data.description,

@@ -2448,6 +2448,7 @@ def _santander_payload(
     booking_date: str = "2026-09-21",
     value_date: str | None = "2026-09-21",
     transaction_date: str | None = None,
+    transaction_id: str | None = None,
     remittance: str | None = "COMPRA  4658 7737589",
     creditor: dict | None = None,
     creditor_account: dict | None = None,
@@ -2455,7 +2456,7 @@ def _santander_payload(
     """Santander Totta (PT) booked payload as seen through Enable Banking (#995)."""
     payload: dict = {
         "entry_reference": entry_ref,
-        "transaction_id": None,
+        "transaction_id": transaction_id,
         "status": "BOOK",
         "transaction_amount": {"currency": "EUR", "amount": amount},
         "credit_debit_indicator": "DBIT",
@@ -2883,11 +2884,15 @@ async def test_sync_connection_enable_banking_late_reference_with_revised_bookin
 ):
     """A booked row initially returned without an entry_reference whose
     booking_date is revised when the reference arrives is re-keyed via its
-    stable value_date."""
+    stable value_date when a matching transaction_id ties the two payloads
+    together."""
     conn, account = await _eb_account(session, test_user.id, test_workspace.id)
     account_id = account.id
     first = _eb_txn(_santander_payload(
-        None, booking_date="2026-09-22", value_date="2026-09-21",
+        None,
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        transaction_id="tx-late-995",
     ))
     held = _bankinter_row(test_user.id, test_workspace.id, account, first)
     session.add(held)
@@ -2895,7 +2900,10 @@ async def test_sync_connection_enable_banking_late_reference_with_revised_bookin
     held_id = held.id
 
     refetched = _eb_txn(_santander_payload(
-        "2026-09-21.1", booking_date="2026-09-21", value_date="2026-09-21",
+        "2026-09-21.1",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        transaction_id="tx-late-995",
     ))
     assert refetched.external_id != first.external_id
     await _sync_eb(session, conn, test_workspace.id, test_user.id, [refetched])
@@ -2909,12 +2917,16 @@ async def test_sync_connection_enable_banking_referenceless_booking_date_revisio
     session: AsyncSession, test_user, test_workspace,
 ):
     """A reference-less booked row whose booking_date is revised while
-    value_date stays fixed re-keys on a complete fetch (including if
-    booking_date flaps back), while a truncated fetch leaves both rows alone."""
+    value_date and transaction_id stay fixed re-keys on a complete fetch
+    (including if booking_date flaps back), while a truncated fetch leaves
+    both rows alone."""
     conn, account = await _eb_account(session, test_user.id, test_workspace.id)
     account_id = account.id
     first = _eb_txn(_santander_payload(
-        None, booking_date="2026-09-22", value_date="2026-09-21",
+        None,
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        transaction_id="tx-noref-995",
     ))
     held = _bankinter_row(test_user.id, test_workspace.id, account, first)
     held.notes = "keep me"
@@ -2923,7 +2935,10 @@ async def test_sync_connection_enable_banking_referenceless_booking_date_revisio
     held_id = held.id
 
     revised = _eb_txn(_santander_payload(
-        None, booking_date="2026-09-21", value_date="2026-09-21",
+        None,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        transaction_id="tx-noref-995",
     ))
     assert revised.external_id != first.external_id
     await _sync_eb(session, conn, test_workspace.id, test_user.id, [revised])
@@ -2946,6 +2961,288 @@ async def test_sync_connection_enable_banking_referenceless_booking_date_revisio
     )
     rows = await _account_rows(session, account_id)
     assert {row.external_id for row in rows} == {first.external_id, revised.external_id}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("held_ref", "incoming_ref", "held_kwargs", "incoming_kwargs"),
+    [
+        # Santander distinct stems, back-valued (value_date = Sep 21).
+        (
+            "202609211000001111110001",
+            "202609220900002222220001",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Santander distinct stems, forward-valued (value_date = Sep 22).
+        (
+            "202609211000001111110001",
+            "202609220900002222220001",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-22"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-22"},
+        ),
+        # Santander same timestamp, adjacent 6-digit block (5 trailing chars differ).
+        (
+            "202609211000001111110001",
+            "202609211000001111120001",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Date-based sequential references on the same value_date.
+        (
+            "2026-09-21.1",
+            "2026-09-21.2",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Short sequential references without a transaction-specific stem.
+        (
+            "ref-1",
+            "ref-2",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Date-prefixed sequential references (12-char stem < 20).
+        (
+            "TXN-20260921-0001",
+            "TXN-20260921-0002",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Bankinter zero-padded account prefix + sequential counter.
+        (
+            "000000000000948TAB040031669678",
+            "000000000000948TAB040031669999",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Long account prefix + wide zero-padded sequential counter (> 4 digits).
+        (
+            "LONG-ACCOUNT-PREFIX-HERE-00000001",
+            "LONG-ACCOUNT-PREFIX-HERE-00000002",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Matching reference stem vetoed by disagreeing transaction_ids.
+        (
+            "202609211430250992980001",
+            "202609211430250992980002",
+            {
+                "booking_date": "2026-09-21",
+                "value_date": "2026-09-21",
+                "transaction_id": "tx-day1",
+            },
+            {
+                "booking_date": "2026-09-22",
+                "value_date": "2026-09-21",
+                "transaction_id": "tx-day2",
+            },
+        ),
+        # Late reference without a transaction_id anchor.
+        (
+            None,
+            "2026-09-22.1",
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Reference-less without transaction_id (back-valued).
+        (
+            None,
+            None,
+            {"booking_date": "2026-09-21", "value_date": "2026-09-21"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-21"},
+        ),
+        # Reference-less without transaction_id (forward-valued).
+        (
+            None,
+            None,
+            {"booking_date": "2026-09-21", "value_date": "2026-09-22"},
+            {"booking_date": "2026-09-22", "value_date": "2026-09-22"},
+        ),
+        # Reference-less with distinct transaction_ids.
+        (
+            None,
+            None,
+            {
+                "booking_date": "2026-09-21",
+                "value_date": "2026-09-21",
+                "transaction_id": "tx-day1",
+            },
+            {
+                "booking_date": "2026-09-22",
+                "value_date": "2026-09-21",
+                "transaction_id": "tx-day2",
+            },
+        ),
+        # Reference-less with placeholder transaction_ids.
+        (
+            None,
+            None,
+            {
+                "booking_date": "2026-09-21",
+                "value_date": "2026-09-21",
+                "transaction_id": "NOTPROVIDED",
+            },
+            {
+                "booking_date": "2026-09-22",
+                "value_date": "2026-09-21",
+                "transaction_id": "NOTPROVIDED",
+            },
+        ),
+        (
+            None,
+            None,
+            {
+                "booking_date": "2026-09-21",
+                "value_date": "2026-09-21",
+                "transaction_id": "0",
+            },
+            {
+                "booking_date": "2026-09-22",
+                "value_date": "2026-09-21",
+                "transaction_id": "0",
+            },
+        ),
+    ],
+    ids=[
+        "santander-distinct-stem-back-valued",
+        "santander-distinct-stem-forward-valued",
+        "santander-adjacent-6-digit-block",
+        "date-sequential-ref",
+        "short-sequential-ref",
+        "date-prefixed-sequential-ref",
+        "bankinter-zero-padded-counter",
+        "long-zero-padded-delimited-counter",
+        "disagreeing-transaction-ids",
+        "late-ref-without-anchor",
+        "referenceless-no-anchor-back-valued",
+        "referenceless-no-anchor-forward-valued",
+        "referenceless-distinct-transaction-ids",
+        "referenceless-placeholder-notprovided",
+        "referenceless-placeholder-zero",
+    ],
+)
+async def test_sync_connection_enable_banking_next_day_purchase_missing_held_stays_two_rows(
+    session: AsyncSession, test_user, test_workspace,
+    held_ref, incoming_ref, held_kwargs, incoming_kwargs,
+):
+    """Review on #2071: a held booked purchase missing from a complete fetch
+    (for example right at the edge of the sync window) plus a genuine new
+    purchase the next day at the same shop, same amount and same value_date
+    stays two rows unless an explicit reference-stem or transaction_id anchor
+    ties them together."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    first = _eb_txn(_santander_payload(held_ref, **held_kwargs))
+    held = _bankinter_row(test_user.id, test_workspace.id, account, first)
+    held.notes = "day-1 purchase"
+    session.add(held)
+    await session.commit()
+
+    second = _eb_txn(_santander_payload(incoming_ref, **incoming_kwargs))
+    assert second.external_id != first.external_id
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [second])
+
+    rows = await _account_rows(session, account_id)
+    assert {row.external_id for row in rows} == {first.external_id, second.external_id}
+    assert next(row for row in rows if row.external_id == first.external_id).notes == (
+        "day-1 purchase"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("held_ref", "incoming_ref", "extra_kwargs"),
+    [
+        # Santander 4-digit sequence rollover across all 4 trailing digits.
+        ("202609211430250992980999", "202609211430250992981000", {}),
+        # Santander 6-digit block ending in zero.
+        ("202609211430250992900001", "202609211430250992900002", {}),
+        # Delimited long stem with variable-width sequence rollover.
+        ("20260921143025099298.9", "20260921143025099298.10", {}),
+        # Hyphen inside stem + fixed-width 4-digit trailing sequence.
+        ("20260921-1430250992980001", "20260921-1430250992980002", {}),
+        # Short references tied by a matching non-placeholder transaction_id.
+        ("ref-1", "ref-2", {"transaction_id": "tx-anchored-995"}),
+    ],
+    ids=[
+        "santander-sequence-rollover",
+        "santander-block-ending-zero",
+        "delimited-long-stem-rollover",
+        "hyphen-in-stem-fixed-width",
+        "short-refs-same-transaction-id",
+    ],
+)
+async def test_sync_connection_enable_banking_value_date_revision_tied_anchors(
+    session: AsyncSession, test_user, test_workspace,
+    held_ref, incoming_ref, extra_kwargs,
+):
+    """Revised booking_date entries tied by a shared reference stem (varying
+    only in a trailing numeric sequence) or a matching transaction_id re-key
+    onto the held row."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        **extra_kwargs,
+    ))
+    held = _bankinter_row(test_user.id, test_workspace.id, account, first)
+    held.notes = "keep me"
+    session.add(held)
+    await session.commit()
+    held_id = held.id
+
+    revised = _eb_txn(_santander_payload(
+        incoming_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        **extra_kwargs,
+    ))
+    assert revised.external_id != first.external_id
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [revised])
+
+    rows = await _account_rows(session, account_id)
+    assert [(row.id, row.external_id, row.notes) for row in rows] == [
+        (held_id, revised.external_id, "keep me"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shifted_first", [True, False], ids=["shifted_first", "exact_first"])
+async def test_sync_connection_enable_banking_same_stem_value_date_revision_yields_to_exact_date_twin(
+    session: AsyncSession, test_user, test_workspace, shifted_first,
+):
+    """Even when a revised-booking_date entry shares the 20-char reference stem,
+    an unclaimed exact-date twin in the same fetch still claims the held row
+    regardless of arrival order."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    first_a = _eb_txn(_santander_payload(
+        "202609211000001111110001", booking_date="2026-09-21", value_date="2026-09-21",
+    ))
+    held_a = _bankinter_row(test_user.id, test_workspace.id, account, first_a)
+    held_a.notes = "day-1 purchase"
+    session.add(held_a)
+    await session.commit()
+    id_a = held_a.id
+
+    shifted = _eb_txn(_santander_payload(
+        "202609211000001111110009", booking_date="2026-09-22", value_date="2026-09-21",
+    ))
+    exact = _eb_txn(_santander_payload(
+        "202609211000001111110002", booking_date="2026-09-21", value_date="2026-09-21",
+    ))
+    batch = [shifted, exact] if shifted_first else [exact, shifted]
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, batch)
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 2
+    by_ext = {row.external_id: row for row in rows}
+    assert set(by_ext) == {shifted.external_id, exact.external_id}
+    assert by_ext[exact.external_id].id == id_a
+    assert by_ext[exact.external_id].notes == "day-1 purchase"
 
 
 @pytest.mark.asyncio
