@@ -266,3 +266,22 @@ async def test_a_date_on_the_line_is_not_an_installment(session):
     assert [(i.brand, i.kind) for i in result.items] == [
         ("netflix", CardRecurringKindEnum.SUBSCRIPTION)
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_charge_date_printed_on_the_line_is_not_an_installment(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        session.add(
+            _tx(
+                user_id, ws, card, f"SPOTIFY 05/{m:02d}", "21.90", date(2026, m, 5), payee="Spotify"
+            )
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert result.installment_rows_left_out == 0
+    assert [(i.brand, i.kind) for i in result.items] == [
+        ("spotify", CardRecurringKindEnum.SUBSCRIPTION)
+    ]

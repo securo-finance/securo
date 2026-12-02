@@ -53,10 +53,16 @@ _ACQUIRER_PREFIX = re.compile(
 _INSTALLMENT_MARK = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
 
 
-def _has_installment_mark(text: str) -> bool:
-    """ "03/06" is installment 3 of 6; "28/01" is a date, not installment 28 of 1."""
+def _has_installment_mark(text: str, charged_on: date) -> bool:
+    """ "03/06" is installment 3 of 6. "28/01" (no installment 28 of 1) and the
+    charge's own day/month are dates.
+
+    ponytail: any other date on the line (05/12 on a charge of 07/12) still
+    reads as an installment; bank installment metadata is checked first.
+    """
+    own_date = (charged_on.day, charged_on.month)
     return any(
-        1 <= int(n) <= int(total) and int(total) >= 2
+        1 <= int(n) <= int(total) and int(total) >= 2 and (int(n), int(total)) != own_date
         for n, total in _INSTALLMENT_MARK.findall(text)
     )
 
@@ -204,7 +210,7 @@ async def detect_card_recurring(
         description = tx.payee or tx.description or ""
         # The mark can be on the bank's line when the payee was renamed.
         if tx.total_installments or any(
-            _has_installment_mark(text) for text in (description, tx.description or "")
+            _has_installment_mark(text, tx.date) for text in (description, tx.description or "")
         ):
             installments_left_out += 1
             continue
