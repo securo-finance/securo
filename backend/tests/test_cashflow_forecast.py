@@ -873,6 +873,37 @@ async def test_cashflow_forecast_name_match_within_guards_counts_bill_once(sessi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rule_name", "spellings"),
+    [
+        # The latest charge names the detected item, and it is the glued one.
+        ("Spotify", ("EBN *SPOTIFY", "EBN*SPOTIFY", "EBN *SPOTIFY", "EBN*SPOTIFY")),
+        ("Spotify", ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY")),
+        # A rule named the way the bank glues it, without the asterisk.
+        ("EBNSPOTIFY", ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY")),
+    ],
+    ids=["mixed-spellings-latest-glued", "always-glued", "rule-named-glued"],
+)
+async def test_cashflow_forecast_manual_rule_absorbs_charge_glued_to_asterisk(session, rule_name, spellings):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Glued Asterisk WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, rule_name, "monthly", date(2026, 9, 10), amount=Decimal("40.90"),
+    ))
+    for month, name in zip((5, 6, 7, 8), spellings):
+        session.add(_posted_debit(user_id, ws.id, checking.id, name, "40.90", date(2026, month, 10)))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=60, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("81.80")
+    bill_day = next(p for p in forecast.daily_trajectory if p.date == date(2026, 9, 10))
+    assert bill_day.events == [f"-40.90 {rule_name}"]
+
+
+@pytest.mark.asyncio
 async def test_cashflow_forecast_burn_keeps_one_off_named_like_a_rule(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Name WS")
     session.add(_manual_recurring(

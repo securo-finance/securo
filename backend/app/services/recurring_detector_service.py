@@ -58,6 +58,8 @@ MIN_OCCURRENCES_BY_CADENCE = {
 
 
 DATE_AND_ID_CLEANUP_REGEX = re.compile(r"(\b\d{2}/\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|#\s*\w+|\b\d{4,}\b|\*+)", re.IGNORECASE)
+# Trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
+TRAILING_PLACE_REGEX = re.compile(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$")
 
 
 def normalize_merchant_name(raw_name: Optional[str]) -> str:
@@ -66,10 +68,15 @@ def normalize_merchant_name(raw_name: Optional[str]) -> str:
         return "Unknown"
 
     cleaned = NOISE_PREFIX_REGEX.sub("", raw_name.strip())
-    cleaned = DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)
-    # Remove trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
-    cleaned = re.sub(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$", "", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    # A space, not nothing: "EBN*SPOTIFY" must keep "spotify" as a word for the
+    # whole-word match against a manual rule named "Spotify".
+    spaced = DATE_AND_ID_CLEANUP_REGEX.sub(" ", cleaned).strip()
+    # Decide on the place suffix from the name without those spaces, so the
+    # grouping key stays the same for "ACME*US" and "ACMEUS" (no suffix) and
+    # for "ACME CA*" and "ACME CA" (suffix dropped).
+    if TRAILING_PLACE_REGEX.search(DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)):
+        spaced = TRAILING_PLACE_REGEX.sub("", spaced)
+    cleaned = re.sub(r"\s+", " ", spaced).strip()
     return cleaned if len(cleaned) >= 2 else raw_name.strip()
 
 
