@@ -248,7 +248,9 @@ services:
       timeout: 6s
       start_period: 30s
       retries: 12
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    # One process by default. WEB_CONCURRENCY runs more, each with its own
+    # database pool (see .env.example).
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-1}
     # Loopback only by default: the frontend's nginx proxies /api over the
     # Compose network, so nothing outside the host needs this port. Set
     # BACKEND_BIND_ADDRESS=0.0.0.0 to reach it from other machines.

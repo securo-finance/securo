@@ -313,6 +313,7 @@ async def _sum_to_primary(
     buckets: dict[str, float],
     primary_currency: str,
     target_date: Optional[date],
+    rates: Optional[dict[str, Optional[Decimal]]] = None,
 ) -> tuple[float, bool]:
     """Sum per-currency buckets in the primary currency, real rates only.
 
@@ -320,7 +321,11 @@ async def _sum_to_primary(
     returned flag reports the estimate, so the UI can surface it instead of
     a foreign balance passing as converted (issue #1165, same rule as the
     account list in app/api/accounts.py).
+
+    ``rates`` keeps each currency's resolved rate (or its absence) for the
+    other sums of the same read, at the same ``target_date``.
     """
+    rates = {} if rates is None else rates
     total = 0.0
     fx_fallback = False
     for currency, amount in buckets.items():
@@ -330,7 +335,11 @@ async def _sum_to_primary(
         if not amount:
             # Zero is zero in any currency: no rate needed, nothing estimated.
             continue
-        rate = await _resolve_rate(session, currency, primary_currency, target_date)
+        if currency not in rates:
+            rates[currency] = await _resolve_rate(
+                session, currency, primary_currency, target_date
+            )
+        rate = rates[currency]
         if rate is None:
             fx_fallback = True
             total += float(amount)
@@ -385,9 +394,20 @@ async def get_summary(
     # ``total_balance`` is deliberately current/posted-only. Forecast rows are
     # accumulated separately so a future installment or pending bank row never
     # silently changes the number labelled as the current balance.
-    total_balance = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, open_on_cutoff=True,
+    # Net worth, cash and investment accounts read the same accounts at the
+    # same cutoff, so they are summed in one pass (issue #697). Cash vs
+    # investment *accounts* (issue #959) are typed so the UI never labels
+    # brokerage cash as "available"; net worth still includes both + assets.
+    balances = await _balances_by_currency_for_types(
+        session, workspace_id, cutoff, account_ids,
+        {
+            "total": None,
+            "cash": _CASH_ACCOUNT_TYPES,
+            "investment": _INVESTMENT_ACCOUNT_TYPES,
+        },
+        open_on_cutoff=True,
     )
+    total_balance = balances["total"]
     projected_balance = dict(total_balance)
 
     # For current/future months, project the balance by adding recurring
@@ -623,17 +643,8 @@ async def get_summary(
         group_ids=(asset_group_ids or []) if filtered else None,
     )
 
-    # Cash vs investment *accounts* (issue #959). Same cutoff / account filter
-    # as total_balance, but typed so the UI never labels brokerage cash as
-    # "available". Net worth (total_balance) still includes both + assets.
-    cash_balance = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, account_types=_CASH_ACCOUNT_TYPES,
-        open_on_cutoff=True,
-    )
-    investment_accounts = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, account_types=_INVESTMENT_ACCOUNT_TYPES,
-        open_on_cutoff=True,
-    )
+    cash_balance = balances["cash"]
+    investment_accounts = balances["investment"]
 
     # Add asset values to total balance
     for currency, amount in assets_value.items():
@@ -643,17 +654,18 @@ async def get_summary(
     # Convert totals to primary currency. A currency bucket without a real
     # rate stays at its native amount and sets the flag, so the estimate is
     # visible instead of foreign money passing as converted (issue #1165).
+    cutoff_rates: dict[str, Optional[Decimal]] = {}
     total_balance_primary, fx_fallback = await _sum_to_primary(
-        session, total_balance, primary_currency, cutoff
+        session, total_balance, primary_currency, cutoff, cutoff_rates
     )
     projected_balance_primary, projected_fx_fallback = await _sum_to_primary(
-        session, projected_balance, primary_currency, cutoff
+        session, projected_balance, primary_currency, cutoff, cutoff_rates
     )
     cash_balance_primary, cash_fx_fallback = await _sum_to_primary(
-        session, cash_balance, primary_currency, cutoff
+        session, cash_balance, primary_currency, cutoff, cutoff_rates
     )
     investment_accounts_primary, investment_fx_fallback = await _sum_to_primary(
-        session, investment_accounts, primary_currency, cutoff
+        session, investment_accounts, primary_currency, cutoff, cutoff_rates
     )
     fx_fallback = (
         fx_fallback
@@ -1798,19 +1810,48 @@ async def _total_balance_by_currency(
     including those closed since, the same set the net-worth report sums for
     that date. Without it only accounts open today are counted.
     """
+    totals = await _balances_by_currency_for_types(
+        session, workspace_id, cutoff, account_ids,
+        {"selected": account_types},
+        include_pending=include_pending,
+        open_on_cutoff=open_on_cutoff,
+    )
+    return totals["selected"]
+
+
+async def _balances_by_currency_for_types(
+    session: AsyncSession, workspace_id: uuid.UUID, cutoff: date,
+    account_ids: Optional[list[uuid.UUID]],
+    type_sets: dict[str, Optional[frozenset[str]]],
+    *,
+    include_pending: bool = False,
+    open_on_cutoff: bool = False,
+) -> dict[str, dict[str, float]]:
+    """``_total_balance_by_currency`` for several account-type filters at once.
+
+    Each key of ``type_sets`` gets the totals of its filter (``None`` for every
+    account), the same numbers a separate call per filter returns. The
+    accounts are loaded and summed once for all of them: the dashboard summary
+    asks for net worth, cash and investment accounts on every load, and three
+    separate passes were most of its statements (issue #697).
+    """
     if open_on_cutoff:
-        accounts = [
+        all_accounts = [
             a for a in await _get_open_accounts(
                 session, workspace_id, account_ids, closed_after=cutoff
             )
             if _open_on(a, cutoff)
         ]
     else:
-        accounts = await _get_open_accounts(session, workspace_id, account_ids)
-    if account_types is not None:
-        accounts = [a for a in accounts if a.type in account_types]
+        all_accounts = await _get_open_accounts(session, workspace_id, account_ids)
+    selections = {
+        key: [a for a in all_accounts if types is None or a.type in types]
+        for key, types in type_sets.items()
+    }
+    chosen_ids = {a.id for chosen in selections.values() for a in chosen}
+    accounts = [a for a in all_accounts if a.id in chosen_ids]
     if not accounts:
-        return {}
+        return {key: {} for key in type_sets}
 
     today = app_today()
     balance_cutoff = min(cutoff, today)
@@ -1850,7 +1891,6 @@ async def _total_balance_by_currency(
                 Transaction.status == "pending",
             )
 
-    totals: dict[str, float] = {}
     balances: dict[uuid.UUID, float] = {}
     for account in accounts:
         if account.connection_id:
@@ -1865,26 +1905,34 @@ async def _total_balance_by_currency(
             bal = manual_sums.get(account.id, 0.0)
         balances[account.id] = bal
 
-    grouped: dict[str, list[Account]] = {}
-    for account in accounts:
-        key = account.shared_balance_group or str(account.id)
-        grouped.setdefault(key, []).append(account)
+    shared_current: dict[uuid.UUID, float] = {}
 
-    for group in grouped.values():
-        total = sum(balances[account.id] for account in group)
-        if len(group) > 1 and group[0].shared_balance_group:
-            # Every card in the group carries the same shared debt, so `total`
-            # counts it len(group) times; strip the duplicates.
-            current_shared = await _account_balance_at(
-                session,
-                group[0],
-                today,
-                include_pending=include_pending,
-            )
-            total -= current_shared * (len(group) - 1)
-        currency = group[0].currency
-        totals[currency] = totals.get(currency, 0) + total
-    return totals
+    async def totals_of(chosen: list[Account]) -> dict[str, float]:
+        grouped: dict[str, list[Account]] = {}
+        for account in chosen:
+            key = account.shared_balance_group or str(account.id)
+            grouped.setdefault(key, []).append(account)
+
+        totals: dict[str, float] = {}
+        for group in grouped.values():
+            total = sum(balances[account.id] for account in group)
+            if len(group) > 1 and group[0].shared_balance_group:
+                # Every card in the group carries the same shared debt, so
+                # `total` counts it len(group) times; strip the duplicates.
+                first = group[0].id
+                if first not in shared_current:
+                    shared_current[first] = await _account_balance_at(
+                        session,
+                        group[0],
+                        today,
+                        include_pending=include_pending,
+                    )
+                total -= shared_current[first] * (len(group) - 1)
+            currency = group[0].currency
+            totals[currency] = totals.get(currency, 0) + total
+        return totals
+
+    return {key: await totals_of(chosen) for key, chosen in selections.items()}
 
 
 async def _balance_at(
