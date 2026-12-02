@@ -459,6 +459,8 @@ export default function DashboardPage() {
       transactions.update(tx.id, { category_id: categoryId }),
     onSuccess: (_result, { tx, categoryId }) => {
       invalidateFinancialQueries(queryClient)
+      // Without the Rules module there is no rule to offer (the API refuses it).
+      if (!hasModule('rules')) return
       toast.success(t('dashboard.quickCategorized'), {
         duration: 8000,
         action: {

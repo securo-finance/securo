@@ -1301,6 +1301,35 @@ describe('Dashboard uncategorized drill-down', () => {
     expect(within(dialog).getByText('Investments')).toBeInTheDocument()
   })
 
+  it('offers no rule after a quick pick when the Rules module is off', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
+    api.categories.list.mockResolvedValue([
+      { id: 'cat-invest', name: 'Investments', icon: null, color: '#10b981', group_id: null },
+    ])
+    api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
+      params?.uncategorized
+        ? { items: [uncategorized('first', 'Investment income', '2026-09-01')], total: 1 }
+        : { items: [], total: 0 }
+    ))
+    api.transactions.update.mockResolvedValue({})
+    toastMock.success.mockClear()
+
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'rules' }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <TooltipProvider delayDuration={0}><DashboardPage /></TooltipProvider>
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-09' },
+    )
+
+    await user.click(await screen.findByText(t('dashboard.categorizeNow'), { exact: false }))
+    await user.click(await screen.findByRole('button', { name: t('dashboard.drillDownQuickCategorize') }))
+    await user.click(await screen.findByText('Investments'))
+
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith('first', { category_id: 'cat-invest' }))
+    expect(toastMock.success).not.toHaveBeenCalledWith(t('dashboard.quickCategorized'), expect.anything())
+  })
+
   it('saves a row and loads the next one into the open dialog with Save & Next', async () => {
     api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
     api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
