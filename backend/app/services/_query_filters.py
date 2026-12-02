@@ -1259,6 +1259,8 @@ def _default_key_for_category(cat: Category) -> Optional[str]:
     """Canonical default key for `cat`: `source_key` first (for renamed defaults), then name."""
     if cat.source is None and cat.source_key in DEFAULT_CATEGORIES:
         return cat.source_key
+    if cat.source_key is not None:
+        return None
     return VARIANT_TO_DEFAULT_KEY.get(normalize_category_name(cat.name))
 
 

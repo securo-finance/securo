@@ -118,6 +118,9 @@ async def _category_ids(
     ).all()
     own = {source_key: cid for cid, _, source, source_key, _, _ in rows if source == manifest.id and source_key}
     by_name = {name: cid for cid, name, _, _, _, _ in rows}
+    unkeyed_by_name = {
+        name: str(cid) for cid, name, _, source_key, _, _ in rows if source_key is None
+    }
     by_default_key = default_category_source_keys(
         (cid, source, source_key, is_sys, is_hid)
         for cid, _, source, source_key, is_sys, is_hid in rows
@@ -125,7 +128,7 @@ async def _category_ids(
     defaults = {
         k: uuid.UUID(v)
         for k, v in resolve_default_category_keys(
-            {n: str(c) for n, c in by_name.items()},
+            unkeyed_by_name,
             categories_by_source_key=by_default_key,
         ).items()
     }

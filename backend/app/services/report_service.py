@@ -600,9 +600,10 @@ def _investment_move_group(
     one-sided leg in the default Transfers category, which only moves money
     between accounts, and a credit on a card or loan, which pays a bill.
     """
-    if (category_source is None and category_source_key == "transfers") or (
-        category_name in _TRANSFER_CATEGORY_NAMES
-    ):
+    if category_source is None and category_source_key in DEFAULT_CATEGORIES:
+        if category_source_key == "transfers":
+            return None
+    elif category_source_key is None and category_name in _TRANSFER_CATEGORY_NAMES:
         return None
     if txn_type != "credit":
         return "investments"

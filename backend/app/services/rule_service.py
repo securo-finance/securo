@@ -222,16 +222,24 @@ def resolve_default_category_keys(
     Prefers canonical `source_key` matches (so renamed default categories keep
     their identity across rule-pack and plugin installs, issue #466), then
     falls back to matching any language variant or alias of the default name
-    for legacy rows without `source_key`.
+    for legacy rows without `source_key`. Rows already identified by
+    `categories_by_source_key` are never matched under another default key by
+    display name; callers should also build `categories_by_name` from unkeyed
+    rows (`source_key is None`) only.
     """
     key_to_id: dict[str, str] = {}
+    keyed_ids = (
+        set(categories_by_source_key.values())
+        if categories_by_source_key
+        else set()
+    )
     for internal_key, data in DEFAULT_CATEGORIES.items():
         if categories_by_source_key and internal_key in categories_by_source_key:
             key_to_id[internal_key] = categories_by_source_key[internal_key]
             continue
         for value in (*data["names"].values(), *data.get("aliases", ())):
             cat_id = categories_by_name.get(value)
-            if cat_id:
+            if cat_id and cat_id not in keyed_ids:
                 key_to_id[internal_key] = cat_id
                 break
     return key_to_id
@@ -296,7 +304,7 @@ async def create_default_rules(
         cat_query = cat_query.where(Category.user_id == user_id)
     result = await session.execute(cat_query)
     cat_rows = list(result.scalars().all())
-    categories = {cat.name: str(cat.id) for cat in cat_rows}
+    categories = {cat.name: str(cat.id) for cat in cat_rows if cat.source_key is None}
     by_source_key = default_category_source_keys(
         (cat.id, cat.source, cat.source_key, cat.is_system, cat.is_hidden)
         for cat in cat_rows
@@ -356,7 +364,7 @@ async def ensure_default_categories(
             )
         ).scalars().all()
     )
-    existing_cat_names = {c.name for c in existing_cats}
+    existing_cat_names = {c.name for c in existing_cats if c.source_key is None}
     existing_cat_keys = default_category_source_keys(
         (c.id, c.source, c.source_key, c.is_system, c.is_hidden) for c in existing_cats
     )
@@ -399,7 +407,14 @@ async def ensure_default_categories(
         match = (
             existing_groups_by_id.get(stamped_id)
             if stamped_id is not None
-            else next((g for g in existing_groups if g.name in name_variants(gdata)), None)
+            else next(
+                (
+                    g
+                    for g in existing_groups
+                    if g.source_key is None and g.name in name_variants(gdata)
+                ),
+                None,
+            )
         )
         if match:
             groups_by_key[gkey] = match

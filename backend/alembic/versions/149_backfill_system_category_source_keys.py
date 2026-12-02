@@ -10,6 +10,10 @@ rows) preserves identity across renames.
 Idempotent: skips rows that already carry a `source` or `source_key`, skips
 non-system rows, and claims at most one row per `(workspace_id, key)` (visible
 rows first, lowest id first) so pre-existing duplicates are never double-stamped.
+Rows already renamed to a non-default name prior to revision 149 carry no
+immutable identifier at revision 148 (name, icon, color and group are all
+user-editable) and are deliberately left with `source_key IS NULL` rather than
+guessed ambiguously.
 
 Revision ID: 149
 Revises: 148
