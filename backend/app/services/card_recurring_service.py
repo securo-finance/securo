@@ -92,8 +92,20 @@ def _months(rows: list[tuple[Transaction, Decimal]]) -> int:
     return len({(tx.date.year, tx.date.month) for tx, _ in rows})
 
 
+def _sellers(rows: list[tuple[Transaction, Decimal]]) -> set[str]:
+    """What follows the "*" in marketplace lines: MERCADOLIVRE*AJAMIX -> ajamix."""
+    return {
+        name.split("*", 1)[1].strip().lower()
+        for tx, _ in rows
+        if "*" in (name := tx.payee or tx.description or "")
+    }
+
+
 def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
     if len(rows) < SUBSCRIPTION_MIN_CHARGES:
+        return False
+    # The same price from different sellers of a marketplace is shopping.
+    if len(_sellers(rows)) > 1:
         return False
     rows = sorted(rows, key=lambda r: r[0].date)
     gaps = [(rows[i][0].date - rows[i - 1][0].date).days for i in range(1, len(rows))]
@@ -191,16 +203,47 @@ async def detect_card_recurring(
     for brand, rows in by_brand.items():
         habit_rows = rows
         if len(rows) / _months(rows) <= HABIT_ONLY_ABOVE_PER_MONTH:
-            habit_rows = []
+            habit_rows, subscription_bands = [], []
             for band in amount_bands(rows, amount=lambda r: r[1]):
                 if _is_subscription(band):
-                    items.append(_item(brand, CardRecurringKindEnum.SUBSCRIPTION, band, currency, today, LOOKBACK_DAYS))
+                    subscription_bands.append(band)
                 else:
                     habit_rows.extend(band)
+            # A store bought from regularly hits the same price now and then:
+            # when the other purchases outnumber the "subscription", it is one habit.
+            if (
+                habit_rows
+                and _months(habit_rows) >= HABIT_MIN_MONTHS
+                and len(habit_rows) > sum(map(len, subscription_bands))
+            ):
+                habit_rows = rows
+                subscription_bands = []
+            for band in subscription_bands:
+                items.append(
+                    _item(
+                        brand,
+                        CardRecurringKindEnum.SUBSCRIPTION,
+                        band,
+                        currency,
+                        today,
+                        LOOKBACK_DAYS,
+                    )
+                )
         if habit_rows and _months(habit_rows) >= HABIT_MIN_MONTHS:
-            items.append(_item(brand, CardRecurringKindEnum.HABIT, habit_rows, currency, today, LOOKBACK_DAYS))
+            items.append(
+                _item(
+                    brand, CardRecurringKindEnum.HABIT, habit_rows, currency, today, LOOKBACK_DAYS
+                )
+            )
 
-    items.sort(key=lambda i: (i.kind != CardRecurringKindEnum.SUBSCRIPTION, -i.annual_cost))
+    # Subscriptions first, the stopped ones at the end of each kind.
+    items.sort(
+        key=lambda i: (
+            i.kind != CardRecurringKindEnum.SUBSCRIPTION,
+            not i.is_active,
+            -i.annual_cost,
+        )
+    )
     active_subs = [i for i in items if i.kind == CardRecurringKindEnum.SUBSCRIPTION and i.is_active]
     return CardRecurringResponse(
         workspace_id=workspace_id,

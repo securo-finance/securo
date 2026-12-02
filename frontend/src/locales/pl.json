@@ -4844,6 +4844,9 @@
     "hideHidden": "Schowaj ukryte",
     "none": "Nic nie znaleziono.",
     "unconverted": "Obciążenia w {{currencies}} są pominięte: brak kursu wymiany.",
-    "installmentsLeftOut": "Pominięte raty: {{count}}"
+    "installmentsLeftOut": "Pominięte raty: {{count}}",
+    "subscriptionsHint": "Ta sama kwota, mniej więcej raz w miesiącu.",
+    "habitsHint": "Częste wydatki w tym samym miejscu, różne kwoty.",
+    "onlyActive": "Tylko aktywne"
   }
 }

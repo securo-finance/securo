@@ -32,10 +32,24 @@ def test_amount_bands_split_two_plans_and_keep_a_price_increase():
 async def _card_workspace(session):
     user_id = uuid.uuid4()
     ws = Workspace(id=uuid.uuid4(), name="Card WS", default_currency="BRL")
-    card = Account(id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, name="Card",
-                   type="credit_card", balance=Decimal("0"), currency="BRL")
-    checking = Account(id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, name="Checking",
-                       type="checking", balance=Decimal("0"), currency="BRL")
+    card = Account(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        workspace_id=ws.id,
+        name="Card",
+        type="credit_card",
+        balance=Decimal("0"),
+        currency="BRL",
+    )
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        workspace_id=ws.id,
+        name="Checking",
+        type="checking",
+        balance=Decimal("0"),
+        currency="BRL",
+    )
     session.add_all([ws, card, checking])
     await session.flush()
     return user_id, ws, card, checking
@@ -43,10 +57,20 @@ async def _card_workspace(session):
 
 def _tx(user_id, ws, account, description, amount, tx_date, **kwargs):
     return Transaction(
-        id=uuid.uuid4(), user_id=user_id, workspace_id=ws.id, account_id=account.id,
-        description=description, amount=Decimal(amount), amount_primary=Decimal(amount),
-        currency="BRL", date=tx_date, effective_date=tx_date, type=kwargs.pop("type", "debit"),
-        source="sync", status="posted", **kwargs,
+        id=uuid.uuid4(),
+        user_id=user_id,
+        workspace_id=ws.id,
+        account_id=account.id,
+        description=description,
+        amount=Decimal(amount),
+        amount_primary=Decimal(amount),
+        currency="BRL",
+        date=tx_date,
+        effective_date=tx_date,
+        type=kwargs.pop("type", "debit"),
+        source="sync",
+        status="posted",
+        **kwargs,
     )
 
 
@@ -60,7 +84,9 @@ async def test_detects_subscriptions_habits_and_leaves_out_installments_and_pix(
     for m in range(1, 7):
         d = date(2026, m, 17)
         # One service under two names, and two plans under one name.
-        session.add(_tx(user_id, ws, card, "NETFLIX.COM" if m % 3 else "NETFLIX ENTRETENIMENTO", "44.90", d))
+        session.add(
+            _tx(user_id, ws, card, "NETFLIX.COM" if m % 3 else "NETFLIX ENTRETENIMENTO", "44.90", d)
+        )
         session.add(_tx(user_id, ws, card, "Apple.Com/Bill", "19.90", date(2026, m, 5)))
         session.add(_tx(user_id, ws, card, "Apple.Com/Bill", "59.90", date(2026, m, 27)))
         # A habit: several rides a month, every one a different amount.
@@ -70,14 +96,32 @@ async def test_detects_subscriptions_habits_and_leaves_out_installments_and_pix(
         session.add(_tx(user_id, ws, checking, "PIX ENVIADO Fulano", "100.00", d))
     # An installment plan is left out, however regular.
     for n in range(1, 7):
-        session.add(_tx(user_id, ws, card, f"LOJA X {n:02d}/06", "50.00", date(2026, n, 9),
-                        installment_number=n, total_installments=6))
+        session.add(
+            _tx(
+                user_id,
+                ws,
+                card,
+                f"LOJA X {n:02d}/06",
+                "50.00",
+                date(2026, n, 9),
+                installment_number=n,
+                total_installments=6,
+            )
+        )
     await session.commit()
 
     result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
 
-    subs = {(i.brand, i.last_amount) for i in result.items if i.kind == CardRecurringKindEnum.SUBSCRIPTION}
-    assert subs == {("netflix", Decimal("44.90")), ("apple", Decimal("19.90")), ("apple", Decimal("59.90"))}
+    subs = {
+        (i.brand, i.last_amount)
+        for i in result.items
+        if i.kind == CardRecurringKindEnum.SUBSCRIPTION
+    }
+    assert subs == {
+        ("netflix", Decimal("44.90")),
+        ("apple", Decimal("19.90")),
+        ("apple", Decimal("59.90")),
+    }
     netflix = next(i for i in result.items if i.brand == "netflix")
     assert netflix.occurrence_count == 6
     assert sorted(netflix.merchant_names) == ["NETFLIX ENTRETENIMENTO", "NETFLIX.COM"]
@@ -86,7 +130,9 @@ async def test_detects_subscriptions_habits_and_leaves_out_installments_and_pix(
     habits = [i for i in result.items if i.kind == CardRecurringKindEnum.HABIT]
     assert [h.brand for h in habits] == ["uber"]
     assert habits[0].occurrence_count == 24
-    assert habits[0].annual_cost == sum(Decimal(ride(m, day)) for m in range(1, 7) for day in (3, 9, 15, 22))
+    assert habits[0].annual_cost == sum(
+        Decimal(ride(m, day)) for m in range(1, 7) for day in (3, 9, 15, 22)
+    )
 
     assert result.installment_rows_left_out == 6
     assert not any(i.brand in ("pix", "loja") for i in result.items)
@@ -106,3 +152,46 @@ async def test_a_subscription_that_stopped_is_not_active(session):
     assert item.kind == CardRecurringKindEnum.SUBSCRIPTION
     assert not item.is_active
     assert result.active_subscriptions_monthly == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_marketplace_sellers_and_a_regular_store_are_habits_not_subscriptions(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    sellers = ["5PRODUTOS", "AJAMIX", "MK4DOLMAS", "LOJAZ", "CASAB", "OUTRA"]
+    for m in range(1, 7):
+        # Different sellers of one marketplace, now and then at the same price.
+        session.add(
+            _tx(user_id, ws, card, f"MERCADOLIVRE*{sellers[m - 1]}", "116.65", date(2026, m, 12))
+        )
+        # A pet shop: the same bag of food every month, other buys in between.
+        session.add(_tx(user_id, ws, card, "COBASI", "88.99", date(2026, m, 4)))
+        for day, amount in (
+            (19, ("37.50", "212.00", "64.90", "18.00", "149.90", "95.30")[m - 1]),
+            (25, ("230.00", "41.20", "120.00", "301.70", "55.00", "176.40")[m - 1]),
+        ):
+            session.add(_tx(user_id, ws, card, "COBASI", amount, date(2026, m, day)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert {(i.brand, i.kind) for i in result.items} == {
+        ("mercadolivre", CardRecurringKindEnum.HABIT),
+        ("cobasi", CardRecurringKindEnum.HABIT),
+    }
+    assert result.active_subscriptions_monthly == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_stopped_items_come_after_the_active_ones(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        session.add(
+            _tx(user_id, ws, card, "Gym Club", "199.00", date(2026, m, 10))
+        )  # stopped, costlier
+    for m in range(4, 12):
+        session.add(_tx(user_id, ws, card, "Streamy", "9.90", date(2026, m, 10)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 11, 20))
+
+    assert [(i.brand, i.is_active) for i in result.items] == [("streamy", True), ("gym", False)]

@@ -4682,6 +4682,9 @@
     "hideHidden": "收起已隐藏",
     "none": "未找到。",
     "unconverted": "{{currencies}} 的扣款未计入：没有汇率。",
-    "installmentsLeftOut": "未计入的分期记录：{{count}}"
+    "installmentsLeftOut": "未计入的分期记录：{{count}}",
+    "subscriptionsHint": "金额相同，大约每月一次。",
+    "habitsHint": "在同一处频繁消费，金额不固定。",
+    "onlyActive": "仅显示有效"
   }
 }

@@ -4683,6 +4683,9 @@
     "hideHidden": "Ausgeblendete verbergen",
     "none": "Nichts gefunden.",
     "unconverted": "Belastungen in {{currencies}} sind ausgenommen: kein Wechselkurs vorhanden.",
-    "installmentsLeftOut": "Ausgenommene Ratenzeilen: {{count}}"
+    "installmentsLeftOut": "Ausgenommene Ratenzeilen: {{count}}",
+    "subscriptionsHint": "Gleicher Betrag, etwa einmal im Monat.",
+    "habitsHint": "Häufige Ausgaben am selben Ort, wechselnde Beträge.",
+    "onlyActive": "Nur aktive"
   }
 }

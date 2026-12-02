@@ -4878,6 +4878,9 @@
     "hideHidden": "Schovať skryté",
     "none": "Nič sa nenašlo.",
     "unconverted": "Platby v {{currencies}} sú vynechané: chýba výmenný kurz.",
-    "installmentsLeftOut": "Vynechané splátky: {{count}}"
+    "installmentsLeftOut": "Vynechané splátky: {{count}}",
+    "subscriptionsHint": "Rovnaká suma, približne raz mesačne.",
+    "habitsHint": "Časté výdavky na rovnakom mieste, rôzne sumy.",
+    "onlyActive": "Len aktívne"
   }
 }

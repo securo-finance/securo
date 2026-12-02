@@ -69,4 +69,17 @@ describe('CardRecurringSection', () => {
     expect(screen.queryByRole('button', { name: t('cardRecurring.hideHidden') })).not.toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem('securo.cardRecurring.hidden.ws-1')!)).toEqual([])
   })
+
+  it('shows only the active ones on request', async () => {
+    api.recurring.cardDetected.mockResolvedValue(response([
+      item({}),
+      item({ key: 'gym:99.00', brand: 'gym', merchant_names: ['GYM CLUB'], is_active: false }),
+    ]))
+    const { user } = renderWithProviders(<CardRecurringSection />)
+
+    expect(await screen.findByText('GYM CLUB')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('cardRecurring.onlyActive') }))
+    expect(screen.queryByText('GYM CLUB')).not.toBeInTheDocument()
+    expect(screen.getByText('NETFLIX.COM')).toBeInTheDocument()
+  })
 })

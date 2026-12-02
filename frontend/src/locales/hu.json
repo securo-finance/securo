@@ -4682,6 +4682,9 @@
     "hideHidden": "Rejtettek elrejtése",
     "none": "Nincs találat.",
     "unconverted": "A(z) {{currencies}} pénznemű terhelések kimaradnak: nincs árfolyam.",
-    "installmentsLeftOut": "Kihagyott részletsorok: {{count}}"
+    "installmentsLeftOut": "Kihagyott részletsorok: {{count}}",
+    "subscriptionsHint": "Ugyanaz az összeg, nagyjából havonta.",
+    "habitsHint": "Gyakori költés ugyanott, változó összegekkel.",
+    "onlyActive": "Csak aktívak"
   }
 }

@@ -4697,6 +4697,9 @@
     "hideHidden": "Cacher les masqués",
     "none": "Rien trouvé.",
     "unconverted": "Les paiements en {{currencies}} sont exclus : aucun taux de change disponible.",
-    "installmentsLeftOut": "Lignes d'échéances exclues : {{count}}"
+    "installmentsLeftOut": "Lignes d'échéances exclues : {{count}}",
+    "subscriptionsHint": "Même montant, environ une fois par mois.",
+    "habitsHint": "Dépenses fréquentes au même endroit, montants variables.",
+    "onlyActive": "Actives seulement"
   }
 }

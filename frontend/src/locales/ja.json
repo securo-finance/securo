@@ -4682,6 +4682,9 @@
     "hideHidden": "非表示を隠す",
     "none": "見つかりませんでした。",
     "unconverted": "{{currencies}} の請求は為替レートがないため除外しています。",
-    "installmentsLeftOut": "除外した分割払いの行: {{count}}"
+    "installmentsLeftOut": "除外した分割払いの行: {{count}}",
+    "subscriptionsHint": "ほぼ毎月、同じ金額。",
+    "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",
+    "onlyActive": "有効のみ"
   }
 }

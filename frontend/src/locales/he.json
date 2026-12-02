@@ -4722,6 +4722,9 @@
     "hideHidden": "הסתר מוסתרים",
     "none": "לא נמצא דבר.",
     "unconverted": "חיובים ב-{{currencies}} אינם נכללים: אין שער חליפין.",
-    "installmentsLeftOut": "שורות תשלומים שלא נכללו: {{count}}"
+    "installmentsLeftOut": "שורות תשלומים שלא נכללו: {{count}}",
+    "subscriptionsHint": "אותו סכום, בערך פעם בחודש.",
+    "habitsHint": "הוצאות תכופות באותו מקום, בסכומים משתנים.",
+    "onlyActive": "פעילים בלבד"
   }
 }

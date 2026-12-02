@@ -4682,6 +4682,9 @@
     "hideHidden": "छिपे हुए छिपाएँ",
     "none": "कुछ नहीं मिला।",
     "unconverted": "{{currencies}} में शुल्क शामिल नहीं हैं: उनकी विनिमय दर नहीं है।",
-    "installmentsLeftOut": "छोड़ी गई किस्त पंक्तियाँ: {{count}}"
+    "installmentsLeftOut": "छोड़ी गई किस्त पंक्तियाँ: {{count}}",
+    "subscriptionsHint": "लगभग हर महीने एक ही राशि।",
+    "habitsHint": "एक ही जगह बार-बार खर्च, राशि बदलती रहती है।",
+    "onlyActive": "केवल सक्रिय"
   }
 }

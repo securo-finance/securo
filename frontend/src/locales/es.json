@@ -4697,6 +4697,9 @@
     "hideHidden": "Esconder ocultos",
     "none": "No se encontró nada.",
     "unconverted": "Los cargos en {{currencies}} quedan fuera: no hay tipo de cambio para ellos.",
-    "installmentsLeftOut": "Cuotas dejadas fuera: {{count}}"
+    "installmentsLeftOut": "Cuotas dejadas fuera: {{count}}",
+    "subscriptionsHint": "Mismo importe, más o menos una vez al mes.",
+    "habitsHint": "Gastos frecuentes en el mismo lugar, con importes variables.",
+    "onlyActive": "Solo activas"
   }
 }

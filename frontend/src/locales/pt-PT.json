@@ -4696,6 +4696,9 @@
     "hideHidden": "Esconder ocultos",
     "none": "Nada encontrado.",
     "unconverted": "Cobranças em {{currencies}} ficaram de fora: não há taxa de câmbio para elas.",
-    "installmentsLeftOut": "Prestações deixadas de fora: {{count}}"
+    "installmentsLeftOut": "Prestações deixadas de fora: {{count}}",
+    "subscriptionsHint": "Mesmo valor, cerca de uma vez por mês.",
+    "habitsHint": "Gastos frequentes no mesmo sítio, com valores variados.",
+    "onlyActive": "Só ativas"
   }
 }

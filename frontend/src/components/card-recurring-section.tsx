@@ -36,6 +36,7 @@ export function CardRecurringSection() {
   const hidden = stored.key === key ? stored.hidden : readHidden(key)
   const setHidden = (next: Set<string>) => setStored({ key, hidden: next })
   const [showHidden, setShowHidden] = useState(false)
+  const [onlyActive, setOnlyActive] = useState(false)
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['card-recurring', current?.id],
@@ -51,8 +52,11 @@ export function CardRecurringSection() {
   }
 
   const visible = useMemo(
-    () => (data?.items ?? []).filter((i) => showHidden || !hidden.has(i.key)),
-    [data, hidden, showHidden],
+    () =>
+      (data?.items ?? []).filter(
+        (i) => (showHidden || !hidden.has(i.key)) && (!onlyActive || i.is_active),
+      ),
+    [data, hidden, showHidden, onlyActive],
   )
   const hiddenCount = (data?.items ?? []).filter((i) => hidden.has(i.key)).length
   const subscriptions = visible.filter((i) => i.kind === 'subscription')
@@ -101,46 +105,74 @@ export function CardRecurringSection() {
     </li>
   )
 
+  const group = (
+    title: string,
+    hint: string,
+    total: string,
+    items: CardRecurringItem[],
+  ) => (
+    <section className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+      <div className="px-4 sm:px-5 py-3 border-b border-border flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+          <p className="text-xs text-muted-foreground">{hint}</p>
+        </div>
+        <p className="text-sm font-medium tabular-nums">{total}</p>
+      </div>
+      {items.length > 0
+        ? <ul>{items.map(row)}</ul>
+        : <p className="px-5 py-3 text-sm text-muted-foreground">{t('cardRecurring.none')}</p>}
+    </section>
+  )
+
   return (
-    <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden mt-6">
-      <div className="px-4 sm:px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
+    <div className="mt-6 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm font-semibold text-foreground">{t('cardRecurring.title')}</p>
           <p className="text-xs text-muted-foreground">{t('cardRecurring.description')}</p>
         </div>
-        {hiddenCount > 0 && (
-          <Button variant="outline" size="sm" onClick={() => setShowHidden((v) => !v)}>
-            {showHidden ? t('cardRecurring.hideHidden') : t('cardRecurring.showHidden', { count: hiddenCount })}
+        <div className="flex gap-2">
+          <Button
+            variant={onlyActive ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={onlyActive}
+            onClick={() => setOnlyActive((v) => !v)}
+          >
+            {t('cardRecurring.onlyActive')}
           </Button>
-        )}
+          {hiddenCount > 0 && (
+            <Button variant="outline" size="sm" onClick={() => setShowHidden((v) => !v)}>
+              {showHidden ? t('cardRecurring.hideHidden') : t('cardRecurring.showHidden', { count: hiddenCount })}
+            </Button>
+          )}
+        </div>
       </div>
 
-      {isLoading && <p className="px-5 py-4 text-sm text-muted-foreground">{t('common.loading')}</p>}
-      {isError && <p className="px-5 py-4 text-sm text-rose-500">{t('common.error')}</p>}
+      {isLoading && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+      {isError && <p className="text-sm text-rose-500">{t('common.error')}</p>}
 
       {data && (
         <>
           {data.unconverted_currencies.length > 0 && (
-            <p className="px-5 py-2 text-xs text-amber-600 border-b border-border">
+            <p className="text-xs text-amber-600">
               {t('cardRecurring.unconverted', { currencies: data.unconverted_currencies.join(', ') })}
             </p>
           )}
-          <div className="px-4 sm:px-5 pt-4 pb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <p className="text-xs font-semibold uppercase text-muted-foreground">{t('cardRecurring.subscriptions')}</p>
-            <p className="text-sm tabular-nums">{t('cardRecurring.activeTotal', { amount: money(activeMonthly) })}</p>
-          </div>
-          {subscriptions.length > 0
-            ? <ul>{subscriptions.map(row)}</ul>
-            : <p className="px-5 pb-3 text-sm text-muted-foreground">{t('cardRecurring.none')}</p>}
-          <div className="px-4 sm:px-5 pt-4 pb-1 flex flex-wrap items-baseline justify-between gap-2 border-t border-border">
-            <p className="text-xs font-semibold uppercase text-muted-foreground">{t('cardRecurring.habits')}</p>
-            <p className="text-sm tabular-nums">{t('cardRecurring.habitsTotal', { amount: money(habitsAnnual) })}</p>
-          </div>
-          {habits.length > 0
-            ? <ul>{habits.map(row)}</ul>
-            : <p className="px-5 pb-3 text-sm text-muted-foreground">{t('cardRecurring.none')}</p>}
+          {group(
+            t('cardRecurring.subscriptions'),
+            t('cardRecurring.subscriptionsHint'),
+            t('cardRecurring.activeTotal', { amount: money(activeMonthly) }),
+            subscriptions,
+          )}
+          {group(
+            t('cardRecurring.habits'),
+            t('cardRecurring.habitsHint'),
+            t('cardRecurring.habitsTotal', { amount: money(habitsAnnual) }),
+            habits,
+          )}
           {data.installment_rows_left_out > 0 && (
-            <p className="px-5 py-3 text-xs text-muted-foreground border-t border-border">
+            <p className="text-xs text-muted-foreground">
               {t('cardRecurring.installmentsLeftOut', { count: data.installment_rows_left_out })}
             </p>
           )}

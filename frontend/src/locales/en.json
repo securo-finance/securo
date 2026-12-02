@@ -4682,6 +4682,9 @@
     "hideHidden": "Hide hidden",
     "none": "Nothing found.",
     "unconverted": "Charges in {{currencies}} are left out: there is no exchange rate for them.",
-    "installmentsLeftOut": "Installment rows left out: {{count}}"
+    "installmentsLeftOut": "Installment rows left out: {{count}}",
+    "subscriptionsHint": "Same amount about once a month.",
+    "habitsHint": "Frequent spending at the same place, amounts vary.",
+    "onlyActive": "Active only"
   }
 }

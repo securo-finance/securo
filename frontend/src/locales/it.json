@@ -4697,6 +4697,9 @@
     "hideHidden": "Nascondi nascosti",
     "none": "Nessun risultato.",
     "unconverted": "Gli addebiti in {{currencies}} sono esclusi: manca il tasso di cambio.",
-    "installmentsLeftOut": "Righe di rate escluse: {{count}}"
+    "installmentsLeftOut": "Righe di rate escluse: {{count}}",
+    "subscriptionsHint": "Stesso importo, circa una volta al mese.",
+    "habitsHint": "Spese frequenti nello stesso posto, importi variabili.",
+    "onlyActive": "Solo attive"
   }
 }
