@@ -155,7 +155,7 @@ async def _semimonthly_payroll_duplicates(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     items: list[DetectedRecurringItem],
-    monthly_income_days: dict[tuple[uuid.UUID, str, Decimal], list[int]],
+    monthly_income_days: dict[tuple[uuid.UUID, str], list[tuple[int, Decimal]]],
 ) -> set[str]:
     candidates: list[tuple[DetectedRecurringItem, int, int]] = []
     for item in items:
@@ -166,9 +166,16 @@ async def _semimonthly_payroll_duplicates(
             or len(item.sample_transaction_ids) < 4
         ):
             continue
-        days = monthly_income_days.get((item.account_id, item.normalized_key, item.average_amount), [])
-        if len(days) == 2 and days[0] != days[1]:
-            candidates.append((item, days[0], days[1]))
+        rules = monthly_income_days.get((item.account_id, item.normalized_key), [])
+        if len(rules) != 2:
+            continue
+        (first_day, first_amount), (second_day, second_amount) = rules
+        # The detector folds both halves into one item at about their mean, so
+        # a payroll split 600/400 shows up as 500: compare against the mean.
+        if first_day != second_day and _amount_near_rule(
+            item.average_amount, {"amount": (first_amount + second_amount) / 2}
+        ):
+            candidates.append((item, first_day, second_day))
 
     if not candidates:
         return set()
@@ -301,7 +308,7 @@ async def generate_cashflow_forecast(
     # What each manual rule looks like to the detector, to drop detected
     # patterns that are the same bill under another payee name.
     manual_rules: list[dict] = []
-    monthly_income_days: dict[tuple[uuid.UUID, str, Decimal], list[int]] = {}
+    monthly_income_days: dict[tuple[uuid.UUID, str], list[tuple[int, Decimal]]] = {}
     for r in manual_recurrings:
         direction = FlowDirectionEnum.INFLOW if r.type == "credit" else FlowDirectionEnum.OUTFLOW
         amount, _ = await convert_or_none(
@@ -332,8 +339,8 @@ async def generate_cashflow_forecast(
             and (r.end_date is None or r.end_date > today)
             and r.next_occurrence <= today + timedelta(days=31)
         ):
-            monthly_income_days.setdefault((r.account_id, name_key, amount), []).append(
-                r.day_of_month or r.start_date.day
+            monthly_income_days.setdefault((r.account_id, name_key), []).append(
+                (r.day_of_month or r.start_date.day, amount)
             )
         occurrences = get_occurrences_in_range(
             start=r.next_occurrence,

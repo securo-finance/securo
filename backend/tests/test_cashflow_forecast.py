@@ -671,6 +671,50 @@ async def test_cashflow_forecast_matches_monthly_payroll_by_date(
     assert forecast.summary.total_projected_inflow == Decimal(projected_income)
 
 
+_UNEVEN_PAYDAYS = tuple(
+    (date(2026, month, day), amount)
+    for month in (7, 8, 9)
+    for day, amount in ((5, "600.00"), (20, "400.00"))
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("history", "projected_income"),
+    [
+        (_UNEVEN_PAYDAYS, "3000.00"),
+        # A real biweekly deposit of the same name drifts around the month:
+        # it is another income, not the two halves.
+        (tuple((d, "500.00") for d in _BIWEEKLY_PAYDAYS), "6000.00"),
+    ],
+    ids=["twice-monthly-uneven-halves", "separate-biweekly-payroll"],
+)
+async def test_cashflow_forecast_matches_twice_monthly_payroll_with_uneven_halves(
+    session, history, projected_income,
+):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Uneven Payroll")
+    for next_date, amount in ((date(2026, 10, 5), "600.00"), (date(2026, 10, 20), "400.00")):
+        payroll = _manual_recurring(
+            user_id, ws.id, checking.id, "Payroll", "monthly", next_date,
+            amount=Decimal(amount),
+        )
+        payroll.type = "credit"
+        session.add(payroll)
+    for tx_date, amount in history:
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Payroll", amount, tx_date,
+            source="sync", type="credit",
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=91, include_discretionary_burn=False,
+        reference_date=date(2026, 10, 1),
+    )
+
+    assert forecast.summary.total_projected_inflow == Decimal(projected_income)
+
+
 @pytest.mark.asyncio
 async def test_cashflow_forecast_keeps_unrelated_bill_on_same_cadence(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Other Bill WS")
