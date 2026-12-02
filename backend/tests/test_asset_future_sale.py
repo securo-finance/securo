@@ -9,17 +9,20 @@ on the asset is sold everywhere.
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_clock import app_today
+from app.core.app_clock import app_today, today_in, use_resolved_timezone
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.user import User
 from app.models.workspace import Workspace
+from app.services.asset_service import refresh_all_market_prices
+from tests.test_market_price_assets import FakeMarketProvider, _quote
 
 
 async def _seed(
@@ -122,3 +125,47 @@ async def test_from_the_sale_day_on_the_asset_is_sold(
     wallet = next(w for w in wallets.json() if w["id"] == str(group.id))
     assert wallet["asset_count"] == 1
     assert wallet["current_value"] == 100.0
+
+
+# UTC+14 and UTC-11: 25 hours apart, so their dates always differ.
+AHEAD, BEHIND = "Pacific/Kiritimati", "Pacific/Pago_Pago"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sweep_zone", "workspace_zone", "sell_in_days", "priced"),
+    [
+        # The sweep's date is already the sale day, the workspace's is the
+        # day before: the holding is still held there and gets its price.
+        (AHEAD, BEHIND, 1, True),
+        # The workspace has reached the sale day while the sweep's date is
+        # behind: the holding is sold there and is left alone.
+        (BEHIND, AHEAD, 0, False),
+    ],
+)
+async def test_the_price_sweep_holds_each_sale_to_its_workspace_date(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    sweep_zone: str,
+    workspace_zone: str,
+    sell_in_days: int,
+    priced: bool,
+):
+    test_workspace.timezone = workspace_zone
+    selling = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Selling", type="investment", currency="USD",
+        valuation_method="market_price", ticker="AAPL", units=Decimal("1"),
+        sell_date=today_in(ZoneInfo(workspace_zone)) + timedelta(days=sell_in_days),
+    )
+    session.add(selling)
+    await session.commit()
+
+    provider = FakeMarketProvider({"AAPL": _quote("AAPL", 180.0)})
+    with use_resolved_timezone(ZoneInfo(sweep_zone)):
+        result = await refresh_all_market_prices(session, market_provider=provider)
+
+    await session.refresh(selling)
+    assert result["refreshed"] == (1 if priced else 0)
+    assert (selling.last_price == Decimal("180.00")) is priced

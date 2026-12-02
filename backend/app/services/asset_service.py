@@ -10,7 +10,7 @@ from sqlalchemy import select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_clock import app_timezone, app_today
+from app.core.app_clock import app_timezone, app_today, today_in, workspace_timezone
 from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.models.account import Account
 from app.models.asset import (
@@ -23,6 +23,7 @@ from app.models.asset import (
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.core.config import get_settings
 from app.providers.market_price import (
     MarketPriceProvider,
@@ -1924,6 +1925,18 @@ async def _last_split_dates(
     return {aid: d for aid, d in rows.all()}
 
 
+async def _workspace_todays(
+    session: AsyncSession, workspace_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, date]:
+    """Today's date in each workspace's own calendar, in one query."""
+    if not workspace_ids:
+        return {}
+    rows = await session.execute(
+        select(Workspace.id, Workspace.timezone).where(Workspace.id.in_(workspace_ids))
+    )
+    return {wid: today_in(workspace_timezone(name)) for wid, name in rows.all()}
+
+
 async def refresh_all_market_prices(
     session: AsyncSession,
     *,
@@ -1950,8 +1963,12 @@ async def refresh_all_market_prices(
     conditions = [
         Asset.valuation_method == "market_price",
         Asset.is_archived == False,
-        # A sale dated in the future leaves the holding priced until then.
-        held_on(),
+        # A sale dated in the future leaves the holding priced until then, in
+        # its own workspace's calendar. The scheduled sweep runs outside any
+        # workspace, and two calendars sit at most two days apart, so the
+        # query keeps every sale that may still be ahead somewhere and each
+        # holding is then held to its workspace's date below.
+        held_on(app_today() - timedelta(days=2)),
         Asset.ticker.isnot(None),
         in_active_workspace(Asset.workspace_id),
     ]
@@ -1960,6 +1977,12 @@ async def refresh_all_market_prices(
 
     result = await session.execute(select(Asset).where(*conditions))
     assets = list(result.scalars().all())
+    todays = await _workspace_todays(session, {asset.workspace_id for asset in assets})
+
+    def still_held(asset: Asset) -> bool:
+        return not is_sold(asset, todays.get(asset.workspace_id))
+
+    assets = [asset for asset in assets if still_held(asset)]
 
     if not assets:
         return {"refreshed": 0, "skipped": 0, "rate_limited": 0}
@@ -2035,7 +2058,7 @@ async def refresh_all_market_prices(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    current_by_id = {asset.id: asset for asset in locked.scalars().all()}
+    current_by_id = {asset.id: asset for asset in locked.scalars().all() if still_held(asset)}
 
     # Split dates are read only now, after the holdings are locked: a split
     # recorded while the provider was answering must be seen by this write,
