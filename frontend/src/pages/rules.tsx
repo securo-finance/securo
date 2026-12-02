@@ -83,6 +83,7 @@ function actionSummary(actions: RuleAction[], categories: Category[], payeesList
     }
     if (a.op === 'append_notes') return `${arrow} ${t('rules.fieldNotes')}: ${a.value}`
     if (a.op === 'ignore') return `${arrow} ${t('rules.ignoreAction')}`
+    if (a.op === 'hide_from_dashboard') return `${arrow} ${t('rules.hideFromDashboardAction')}`
     return a.op
   }).join('  ') || t('rules.noActions')
 }
@@ -93,6 +94,7 @@ const ACTION_FILTERS = [
   { value: 'set_payee', label: 'rules.setPayee' },
   { value: 'append_notes', label: 'rules.appendNotes' },
   { value: 'ignore', label: 'rules.ignoreAction' },
+  { value: 'hide_from_dashboard', label: 'rules.hideFromDashboardAction' },
 ] as const
 
 const FILTER_CONTROL_CLASS = 'h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]'

@@ -1076,6 +1076,15 @@ describe('Dashboard refresh button', () => {
 })
 
 
+it('leaves ignored and dashboard-hidden rows out of the month list (#2056)', async () => {
+  renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  await waitFor(() => expect(api.transactions.list.mock.calls.some(([params]) =>
+    params?.exclude_transfers === true
+    && params?.exclude_ignored === true
+    && params?.exclude_hidden_from_dashboard === true)).toBe(true))
+})
+
+
 it('keeps a wallet-only Expenses drill-down empty instead of querying all accounts', async () => {
   collectionFilter.activeAccountIds = []
   collectionFilter.activeWalletIds = ['wallet-1']

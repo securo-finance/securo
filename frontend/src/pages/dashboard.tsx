@@ -378,8 +378,10 @@ export default function DashboardPage() {
       to: monthEnd,
       limit: 500,
       exclude_transfers: true,
-      // Ignored rows count nowhere, so the month's list leaves them out (#2056).
+      // Ignored rows count nowhere, so the month's list leaves them out, and
+      // so does a row marked hidden from it, which still counts (#2056).
       exclude_ignored: true,
+      exclude_hidden_from_dashboard: true,
       account_ids: acctIds,
     }),
     enabled: !noAccounts && shows('transactions'),
