@@ -202,3 +202,53 @@ async def test_a_sale_day_that_comes_while_the_provider_answers_is_not_priced(
     await session.refresh(selling)
     assert provider.batch_calls == 1
     assert selling.last_price is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sale_in_days, expected", [(2, 1), (0, 0), (-3, 0)])
+async def test_a_growth_rule_accrues_until_the_sale_day(
+    session: AsyncSession, test_user: User, sale_in_days: int, expected: int,
+):
+    """The daily growth task grows a holding until its sale day, never on or after it."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import select
+
+    from app.tasks import asset_tasks
+
+    today = app_today()
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        name="Growing until sold",
+        type="investment",
+        currency="BRL",
+        valuation_method="growth_rule",
+        growth_type="absolute",
+        growth_rate=Decimal("1"),
+        growth_frequency="daily",
+        sell_date=today + timedelta(days=sale_in_days),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(AssetValue(
+        id=uuid.uuid4(), asset_id=asset.id, amount=Decimal("100"),
+        date=today - timedelta(days=1), source="manual",
+    ))
+    await session.commit()
+
+    @asynccontextmanager
+    async def _session():
+        yield session
+
+    with patch.object(asset_tasks, "_make_session_maker", return_value=(AsyncMock(), _session)), \
+         patch.object(asset_tasks, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_tasks, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_tasks, "today_in", return_value=today):
+        assert await asset_tasks._apply_growth_rules() == expected
+
+    rows = (await session.execute(
+        select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.source == "rule")
+    )).scalars().all()
+    assert [r.date for r in rows] == ([today] if expected else [])
