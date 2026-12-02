@@ -69,6 +69,7 @@ from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users
 from app.core.auth_policy import require_local_auth_enabled
 from app.core.config import get_settings
 from app.core.rate_limit import login_rate_limit, register_rate_limit, password_reset_rate_limit
+from app.core import redis as redis_client
 from app.core.redis import close_redis
 from app.schemas.user import UserCreate, UserRead, UserUpdate
 
@@ -134,6 +135,43 @@ async def _check_plugin_runner() -> None:
         logger.exception("Startup: plugin runner reachability check failed")
 
 
+STARTUP_SYNC_CLAIM_KEY = "startup:sync_all_connections"
+STARTUP_SYNC_CLAIM_SECONDS = 600
+
+
+async def _claim_startup_sync() -> bool:
+    """True for the one API process that should dispatch the startup sync.
+
+    With WEB_CONCURRENCY above 1 every process runs the lifespan. Two
+    sync runs started together can both pick the same stale connection and
+    call the bank twice, so the first process to set the key dispatches and
+    the others skip. If Redis can't be reached, dispatch as before.
+    """
+    try:
+        client = await redis_client.get_redis()
+        claimed = await client.set(
+            STARTUP_SYNC_CLAIM_KEY, "1", nx=True, ex=STARTUP_SYNC_CLAIM_SECONDS
+        )
+    except Exception:
+        logger.warning("Startup: could not claim the sync dispatch; dispatching anyway")
+        return True
+    return bool(claimed)
+
+
+async def _dispatch_startup_sync() -> None:
+    """Dispatch a sync of every stale bank connection, once per startup."""
+    if not await _claim_startup_sync():
+        logger.info("Startup: another API process already dispatched sync_all_connections")
+        return
+    try:
+        from app.worker import celery_app  # noqa: F811
+
+        celery_app.send_task("app.tasks.sync_tasks.sync_all_connections")
+        logger.info("Startup: dispatched sync_all_connections task to Celery")
+    except Exception:
+        logger.exception("Startup: failed to dispatch sync task")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Agents on means the API mints MCP tokens and the MCP server accepts
@@ -156,14 +194,7 @@ async def lifespan(app: FastAPI):
     # the event loop, and keep trying while the database comes up.
     app.state.stored_key_task = asyncio.create_task(_load_stored_secret_key())
 
-    # Startup: dispatch sync for all stale bank connections
-    try:
-        from app.worker import celery_app  # noqa: F811
-
-        celery_app.send_task("app.tasks.sync_tasks.sync_all_connections")
-        logger.info("Startup: dispatched sync_all_connections task to Celery")
-    except Exception:
-        logger.exception("Startup: failed to dispatch sync task")
+    await _dispatch_startup_sync()
     # Background pre-warm of the Tesouro cache (non-blocking; gated to BRL
     # instances inside the helper). Kept on app.state so it isn't GC'd.
     app.state.tesouro_warm_task = asyncio.create_task(_warm_tesouro_cache())
