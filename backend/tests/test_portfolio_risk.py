@@ -19,8 +19,65 @@ def test_a_cumulative_series_becomes_the_index_levels():
     assert metrics.observations == 3
     assert metrics.max_drawdown == pytest.approx(-0.10)
     assert metrics.annualized_volatility is not None
-    assert metrics.annualized_return == pytest.approx((1.089) ** (365 / 3) - 1)
+    # Three days are reported as they are, not compounded into a year.
+    assert metrics.annualized_return is None
     assert metrics.sharpe is None
+
+
+def test_two_returns_in_a_week_have_no_annualized_return():
+    # The observed window of a three-month view with two valuations: 9.09%
+    # over a week used to read as a yearly rate of +109% or far more.
+    start = date(2026, 11, 24)
+    series = [
+        (start, 0.0),
+        (start + timedelta(days=3), 4.0),
+        (start + timedelta(days=7), 9.09),
+    ]
+
+    metrics = risk_for_cumulative_series(series)
+
+    assert metrics is not None
+    assert metrics.observations == 2
+    assert metrics.annualized_return is None
+    assert metrics.annualized_volatility is not None
+    assert metrics.max_drawdown == pytest.approx(0.0)
+
+
+def test_a_steep_short_series_does_not_compound_into_a_huge_rate():
+    start = date(2026, 11, 29)
+    series = [
+        (start, 0.0),
+        (start + timedelta(days=1), 50.0),
+        (start + timedelta(days=2), 125.0),
+    ]
+
+    metrics = risk_for_cumulative_series(series)
+
+    assert metrics is not None
+    assert metrics.annualized_return is None
+
+
+def test_a_sparse_irregular_series_is_annualized_by_calendar_time():
+    # Valuations on 29 Feb 2024, two in between, 31 Mar 2025 and today: four
+    # returns over 2.76 years. A rounded frequency of one a year read that as
+    # four years (2.4% a year); a 10% gain over 2.76 years is ~3.5% a year.
+    first = date(2024, 2, 29)
+    last = date(2026, 12, 1)
+    series = [
+        (first, 0.0),
+        (date(2024, 8, 30), 3.0),
+        (date(2024, 12, 31), -1.0),
+        (date(2025, 3, 31), 10.0),
+        (last, 10.0),
+    ]
+
+    metrics = risk_for_cumulative_series(series)
+
+    assert metrics is not None
+    assert metrics.observations == 4
+    elapsed = (last - first).days
+    assert metrics.annualized_return == pytest.approx(1.10 ** (365.25 / elapsed) - 1)
+    assert metrics.annualized_return == pytest.approx(0.035, abs=5e-4)
 
 
 def test_a_single_observation_has_no_risk_metrics():
@@ -69,7 +126,8 @@ def test_a_monthly_series_is_not_annualized_as_if_it_were_daily():
 
     assert metrics is not None
     assert metrics.observations == 60
-    assert metrics.annualized_return == pytest.approx(1.01**12 - 1, rel=2e-3)
+    elapsed = (series[-1][0] - series[0][0]).days
+    assert metrics.annualized_return == pytest.approx(1.01 ** (60 * 365.25 / elapsed) - 1)
     # A smooth 1%-per-month line has no dispersion, so the ratios stay undefined.
     assert metrics.annualized_volatility == pytest.approx(0.0)
     assert metrics.sharpe is None

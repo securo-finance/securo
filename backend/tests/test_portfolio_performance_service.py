@@ -740,7 +740,9 @@ async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
     assert result.risk.observations == 60
     assert result.risk.sharpe is not None
     assert result.risk.sortino is not None
-    assert result.risk.calmar is not None
+    # Sixty days are not a year: no annualized return, so no Calmar either.
+    assert result.risk.annualized_return is None
+    assert result.risk.calmar is None
     metric = result.benchmarks[0]
     assert metric.risk is not None
     assert metric.risk.start_date == result.risk.start_date
@@ -800,12 +802,13 @@ async def test_benchmark_risk_uses_observed_closes_not_chart_fill_dates(
 
     assert result.risk is not None
     assert result.risk.observations == 60
-    assert result.risk.annualized_return is not None
+    assert result.risk.annualized_return is None
     metric = result.benchmarks[0]
     assert metric.risk is not None
     assert metric.risk.start_date == start
     assert metric.risk.observations == 2
-    assert metric.risk.annualized_return is not None
+    # Two closes over sixty days are reported, not compounded into a year.
+    assert metric.risk.annualized_return is None
     assert metric.risk.sharpe is None
     assert metric.risk.sortino is None
     assert metric.risk.calmar is None

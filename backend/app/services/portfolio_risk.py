@@ -46,6 +46,7 @@ def risk_for_cumulative_series(
             values,
             periods_per_year=periods_per_year,
             risk_free_rate=risk_free_rate,
+            elapsed_days=elapsed_days,
         )
     except RiskMetricsError:
         return None
