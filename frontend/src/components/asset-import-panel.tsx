@@ -12,6 +12,7 @@ import { ImportHistory } from '@/components/import-history'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useDisplayLocale } from '@/hooks/use-display-locale'
 
 /** The Securo fields a CSV column can be mapped to; `*` marks the required ones. */
 const MAPPABLE_FIELDS = [
@@ -76,8 +77,10 @@ function moneyCell(order: AssetOrderImport, field: 'price' | 'fee', locale: stri
  * there. Two importers that look different teach the same person two habits.
  */
 export function AssetImportPanel() {
-  const { t, i18n } = useTranslation()
-  const locale = i18n.resolvedLanguage ?? i18n.language
+  const { t } = useTranslation()
+  // The workspace number format, like the holdings: quantity, price and fee
+  // in the preview read the same as they will once imported.
+  const locale = useDisplayLocale()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { canWrite } = useWorkspace()
