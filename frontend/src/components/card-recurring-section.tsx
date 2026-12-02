@@ -11,19 +11,7 @@ import { recurring as recurringApi } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { CardRecurringItem } from '@/types'
-
-// "Not a subscription" is kept in this browser, per workspace: a hint about
-// what to show, not data, so it needs no table and no migration.
-const storageKey = (workspaceId: string | null | undefined) =>
-  `securo.cardRecurring.hidden.${workspaceId ?? 'none'}`
-
-function readHidden(key: string): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as string[])
-  } catch {
-    return new Set()
-  }
-}
+import { readHidden, storageKey } from '@/lib/card-recurring-hidden'
 
 export function CardRecurringSection() {
   const { t } = useTranslation()

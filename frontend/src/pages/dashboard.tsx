@@ -71,6 +71,7 @@ import { WidgetGrid } from '@/components/widget-grid'
 import {
   AgingWidget,
   AssistantWidget,
+  CardSubscriptionsWidget,
   CreditCardsWidget,
   InvoicesDueWidget,
   PluginWidget,
@@ -941,6 +942,7 @@ export default function DashboardPage() {
       (pluginWidgets ?? []).map((entry) => [entry.id, <PluginWidget key={entry.id} entry={entry} scope={widgetScope} />]),
     ),
     'recurring-revenue': <RecurringRevenueWidget scope={widgetScope} />,
+    'card-subscriptions': <CardSubscriptionsWidget />,
     'overview': (
       // A container, so the indicators below lay out by the widget's width, not the screen's.
       <div className="@container bg-card rounded-xl border border-border shadow-sm px-5 pt-5 pb-4">
