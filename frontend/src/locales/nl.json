@@ -982,7 +982,6 @@
     "installmentScopeThis": "Deze",
     "installmentScopeFuture": "Dit en de toekomst",
     "installmentScopeAll": "Alle termijnen",
-    "installmentScopeAmbiguous": "Meerdere aankopen komen overeen met deze termijnen; bewerk of verwijder ze elk afzonderlijk.",
     "recurringBadge": "Terugkerend",
     "recurringLinkedTooltip": "Gekoppeld aan een terugkerende factuur",
     "recurringLinkedInfo": "Deze transactie is gekoppeld aan een terugkerende factuur.",

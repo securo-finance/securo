@@ -996,7 +996,6 @@
     "installmentScopeThis": "Len túto",
     "installmentScopeFuture": "Túto a budúce",
     "installmentScopeAll": "Všetky splátky",
-    "installmentScopeAmbiguous": "Týmto splátkam zodpovedá viac nákupov; upravte alebo odstráňte každú samostatne.",
     "recurringBadge": "Opakovaná",
     "recurringLinkedTooltip": "Prepojená s opakovanou platbou",
     "recurringLinkedInfo": "Táto transakcia je prepojená s opakovanou platbou.",

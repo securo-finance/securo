@@ -70,7 +70,7 @@ function makeTx(overrides: Partial<Transaction> = {}): Transaction {
     total_installments: 6,
     installment_total_amount: 600,
     installment_purchase_date: '2026-01-15',
-    installment_series_id: null,
+    installment_series_id: 'series-1',
     bill_id: null,
     effective_bill_date: null,
     reporting_date_override: null,
@@ -123,7 +123,7 @@ describe('TransactionDialog installment delete scope (#633)', () => {
     ['this and future installments', 'transactions.installmentScopeFuture', 'future'],
     ['all installments', 'transactions.installmentScopeAll', 'all'],
   ] as const)(
-    'prompts for delete scope on a synced installment row and passes %s',
+    'prompts for delete scope on a synced installment row carrying installment_series_id and passes %s',
     async (_label, buttonKey, expectedScope: TransactionApplyScope) => {
       const { user, onDelete } = renderDialog(makeTx())
 
@@ -163,8 +163,9 @@ describe('TransactionDialog installment delete scope (#633)', () => {
     expect(onDelete).not.toHaveBeenCalled()
   })
 
-  it('keeps edit scope manual-only: saving a synced installment row skips the edit-scope prompt', async () => {
-    const { user, onSave } = renderDialog(makeTx())
+  it('skips both edit-scope and delete-scope prompts for an unlinked synced installment lacking installment_series_id', async () => {
+    const unlinkedSyncedTx = makeTx({ installment_series_id: null })
+    const { user, onSave, onDelete } = renderDialog(unlinkedSyncedTx)
 
     const notesInput = await screen.findByPlaceholderText(t('transactions.notesPlaceholder'))
     await user.type(notesInput, 'Gift')
@@ -175,9 +176,15 @@ describe('TransactionDialog installment delete scope (#633)', () => {
       screen.queryByRole('heading', { name: t('transactions.installmentScopeTitle') }),
     ).not.toBeInTheDocument()
     expect(onSave.mock.calls[0][0]).not.toHaveProperty('apply_to')
+
+    await user.click(screen.getByRole('button', { name: t('common.delete') }))
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith('this')
+    expect(
+      screen.queryByRole('heading', { name: t('transactions.installmentScopeTitle') }),
+    ).not.toBeInTheDocument()
   })
 
-  it('still opens both edit-scope and delete-scope prompts for manual installment series rows', async () => {
+  it('opens both edit-scope and delete-scope prompts for manual installment series rows', async () => {
     const manualSeriesTx = makeTx({
       source: 'manual',
       external_id: null,
@@ -210,8 +217,8 @@ describe('TransactionDialog installment delete scope (#633)', () => {
 
   it.each([
     [
-      'a synced row missing installment_purchase_date',
-      makeTx({ installment_purchase_date: null }),
+      'an unlinked synced installment row without installment_series_id',
+      makeTx({ installment_series_id: null }),
     ],
     [
       'a single-installment (1/1) row',
@@ -220,6 +227,7 @@ describe('TransactionDialog installment delete scope (#633)', () => {
     [
       'a non-installment synced row',
       makeTx({
+        installment_series_id: null,
         installment_number: null,
         total_installments: null,
         installment_total_amount: null,

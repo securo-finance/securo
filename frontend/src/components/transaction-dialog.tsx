@@ -57,7 +57,6 @@ import { TransactionReimbursementsSection } from '@/components/transaction-reimb
 import {
   buildInstallmentSeriesInput,
   hasNonStatusChange,
-  isInstallmentSeriesRow,
   isManualInstallmentSeriesRow,
 } from '@/lib/installment-series'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -272,7 +271,7 @@ export function TransactionDialog({
 
   const handleDelete = onDelete
     ? () => {
-        if (transaction && isInstallmentSeriesRow(transaction)) {
+        if (transaction && isManualInstallmentSeriesRow(transaction)) {
           setPendingInstallmentDelete(true)
           return
         }

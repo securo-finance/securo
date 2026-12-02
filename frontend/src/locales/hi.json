@@ -982,7 +982,6 @@
     "installmentScopeThis": "यह वाली",
     "installmentScopeFuture": "यह और आगे की",
     "installmentScopeAll": "सभी किश्तें",
-    "installmentScopeAmbiguous": "एक से अधिक खरीदारियाँ इन किस्तों से मेल खाती हैं; हर एक को अलग-अलग संपादित या हटाएँ।",
     "recurringBadge": "आवर्ती",
     "recurringLinkedTooltip": "किसी आवर्ती बिल से जुड़ा",
     "recurringLinkedInfo": "यह लेन-देन एक आवर्ती बिल से जुड़ा है।",

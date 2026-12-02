@@ -985,7 +985,6 @@
     "installmentScopeThis": "Solo questa",
     "installmentScopeFuture": "Questa e future",
     "installmentScopeAll": "Tutte le rate",
-    "installmentScopeAmbiguous": "Più di un acquisto corrisponde a queste rate; modifica o elimina ciascuna singolarmente.",
     "recurringBadge": "Ricorrente",
     "recurringLinkedTooltip": "Collegata a una spesa ricorrente",
     "recurringLinkedInfo": "Questa transazione è collegata a una spesa ricorrente.",

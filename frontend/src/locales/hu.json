@@ -982,7 +982,6 @@
     "installmentScopeThis": "Csak ezt",
     "installmentScopeFuture": "Ezt és a következőket",
     "installmentScopeAll": "Az összes részletet",
-    "installmentScopeAmbiguous": "Több vásárlás is megfelel ezeknek a részleteknek; szerkeszd vagy töröld mindegyiket egyenként.",
     "recurringBadge": "Ismétlődő",
     "recurringLinkedTooltip": "Ismétlődő tételhez kapcsolva",
     "recurringLinkedInfo": "Ez a tranzakció egy ismétlődő tételhez van kapcsolva.",

@@ -982,7 +982,6 @@
     "installmentScopeThis": "この1件のみ",
     "installmentScopeFuture": "この件と以降",
     "installmentScopeAll": "すべての分割分",
-    "installmentScopeAmbiguous": "これらの分割払いに一致する購入が複数あります。それぞれ個別に編集または削除してください。",
     "recurringBadge": "定期",
     "recurringLinkedTooltip": "定期支払いに紐付けられています",
     "recurringLinkedInfo": "この取引は定期支払いに紐付けられています。",

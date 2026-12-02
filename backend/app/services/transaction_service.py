@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal, Optional, cast
 
@@ -73,7 +73,6 @@ from app.services.account_service import get_account, get_running_balances
 from app.services.primary_restamp_service import typed_primary_amount
 from app.services.credit_card_service import apply_effective_date, cc_cycle_bill_due_dates
 from app.services.rule_service import apply_rules_to_transaction
-from app.services.text_similarity import normalize_words
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -2431,110 +2430,21 @@ async def _resync_bill_link_from_override(
         transaction.bill_id = None
 
 
-AMBIGUOUS_INSTALLMENT_SERIES_ERROR = (
-    "More than one purchase matches these installments; edit or delete each one on its own"
-)
-
-
 def _is_installment(tx: Transaction) -> bool:
-    """Whether a row carries a manual/synced multi-installment fingerprint."""
+    """Whether a row belongs to an installment series with a reliable identity.
+
+    Only rows carrying ``installment_series_id`` (manual series, including
+    parcels later absorbed by bank sync) have a unique series identity.
+    Provider-synced installment metadata without a series ID is only a
+    deduplication fingerprint, not a unique purchase identity, so it must not
+    drive scoped edits or deletes.
+    """
     return (
-        tx.installment_number is not None
+        tx.installment_series_id is not None
+        and tx.installment_number is not None
         and tx.total_installments is not None
         and tx.total_installments > 1
-        and (
-            tx.installment_series_id is not None
-            or tx.installment_purchase_date is not None
-        )
     )
-
-
-def _installment_merchant_key(tx: Transaction) -> str:
-    """Normalize a transaction's provider text with its parcel counter stripped.
-
-    Uses ``original_description`` when present so user or rule renames on a
-    single parcel do not split it from the rest of its synced purchase. Only
-    strips a counter matching this row's own ``(installment_number,
-    total_installments)`` pair so unrelated numbers in merchant names (e.g.
-    ``24/7``) survive intact.
-    """
-    raw = tx.original_description or tx.description or ""
-    if tx.installment_number is not None and tx.total_installments is not None:
-        num_pat = rf"0*{tx.installment_number}"
-        tot_pat = rf"0*{tx.total_installments}"
-        pattern = re.compile(
-            rf"(?<![^\W_])"
-            rf"(?:(?:parcela|parc\.?|installment|inst\.?)\s*)?"
-            rf"{num_pat}(?:\s*/\s*|\s+(?:de|of)\s+){tot_pat}"
-            rf"(?![^\W_])",
-            re.IGNORECASE,
-        )
-        raw = pattern.sub(" ", raw)
-    return " ".join(normalize_words(raw))
-
-
-def _installment_purchase_timestamp(tx: Transaction) -> Optional[datetime]:
-    """Extract a sub-day provider purchase timestamp from ``raw_data``, if any.
-
-    Date-only values (``YYYY-MM-DD``) and midnight placeholders (``T00:00:00``)
-    carry no time-of-day signal and return ``None``.
-    """
-    if not isinstance(tx.raw_data, dict):
-        return None
-    meta = tx.raw_data.get("creditCardMetadata")
-    if not isinstance(meta, dict):
-        return None
-    raw = meta.get("purchaseDate")
-    if not isinstance(raw, str) or "T" not in raw:
-        return None
-    try:
-        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if dt.hour == 0 and dt.minute == 0 and dt.second == 0:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
-
-
-def _matches_synced_installment_purchase(
-    anchor: Transaction, candidate: Transaction
-) -> bool:
-    """Whether ``candidate`` belongs to the same provider-synced purchase as ``anchor``.
-
-    SQL conditions already narrow candidates to rows without
-    ``installment_series_id`` on the same workspace, account, purchase date,
-    total installment count, type, currency, and ``installment_total_amount``.
-    This helper applies the remaining purchase-level discriminators so two
-    separate same-day purchases on the same card are never merged.
-    """
-    if candidate.id == anchor.id:
-        return True
-    if anchor.installment_total_amount is None:
-        max_parcels = min(max((anchor.total_installments or 1) - 1, 1), 24)
-        tolerance = Decimal("0.01") * max_parcels
-        if abs(candidate.amount - anchor.amount) > tolerance:
-            return False
-    if (
-        anchor.card_masked_number
-        and candidate.card_masked_number
-        and candidate.card_masked_number != anchor.card_masked_number
-    ):
-        return False
-    anchor_ts = _installment_purchase_timestamp(anchor)
-    candidate_ts = _installment_purchase_timestamp(candidate)
-    if (
-        anchor_ts is not None
-        and candidate_ts is not None
-        and abs((anchor_ts - candidate_ts).total_seconds()) > 60
-    ):
-        return False
-    anchor_payee = " ".join(normalize_words(anchor.payee))
-    candidate_payee = " ".join(normalize_words(candidate.payee))
-    if anchor_payee and candidate_payee and candidate_payee != anchor_payee:
-        return False
-    return _installment_merchant_key(candidate) == _installment_merchant_key(anchor)
 
 
 async def _get_series_transactions(
@@ -2547,74 +2457,28 @@ async def _get_series_transactions(
 ) -> list[Transaction]:
     """Return the sibling installments of ``tx``'s series, ordered by number.
 
-    Manual series identity is the stable ``installment_series_id`` assigned
-    when the series is created. Provider-synced and legacy rows without that
-    ID are matched by their full purchase fingerprint (account, purchase date,
-    count, type, currency, total amount, card tail, sub-day purchase
-    timestamp, payee, and normalized merchant description) so two separate
-    purchases on the same card and day cannot be modified or deleted together.
-    If more than one indistinguishable purchase still collides on the same
-    installment number, raises ``ValueError`` rather than mutating across
-    purchases.
+    Series identity requires a stable ``installment_series_id`` (assigned when
+    a manual series is created and preserved if bank sync later absorbs a
+    parcel). Rows without ``installment_series_id`` have no reliable purchase
+    identity, so they never expand to other rows and resolve only to ``[tx]``.
 
     For "future" only rows with installment_number >= the anchor's are
     returned.
     """
-    if tx.installment_series_id is not None:
-        conditions = [
-            Transaction.workspace_id == workspace_id,
-            Transaction.installment_series_id == tx.installment_series_id,
-        ]
-        if apply_to == "future" and tx.installment_number is not None:
-            conditions.append(Transaction.installment_number >= tx.installment_number)
-        query = select(Transaction).where(*conditions).order_by(Transaction.installment_number)
-        if for_update:
-            query = query.with_for_update()
-        result = await session.execute(query)
-        return list(result.scalars().all())
+    if tx.installment_series_id is None:
+        return [tx]
 
     conditions = [
         Transaction.workspace_id == workspace_id,
-        Transaction.installment_series_id.is_(None),
-        Transaction.installment_number.is_not(None),
-        Transaction.account_id == tx.account_id,
-        Transaction.installment_purchase_date == tx.installment_purchase_date,
-        Transaction.total_installments == tx.total_installments,
-        Transaction.type == tx.type,
-        Transaction.currency == tx.currency,
+        Transaction.installment_series_id == tx.installment_series_id,
     ]
-    if tx.installment_total_amount is not None:
-        conditions.append(
-            Transaction.installment_total_amount == tx.installment_total_amount
-        )
-    else:
-        conditions.append(Transaction.installment_total_amount.is_(None))
-
+    if apply_to == "future" and tx.installment_number is not None:
+        conditions.append(Transaction.installment_number >= tx.installment_number)
     query = select(Transaction).where(*conditions).order_by(Transaction.installment_number)
     if for_update:
         query = query.with_for_update()
     result = await session.execute(query)
-    candidates = list(result.scalars().all())
-
-    matched = [
-        row for row in candidates if _matches_synced_installment_purchase(tx, row)
-    ]
-    seen_numbers: set[int] = set()
-    for row in matched:
-        if row.installment_number is None:
-            continue
-        if row.installment_number in seen_numbers:
-            raise ValueError(AMBIGUOUS_INSTALLMENT_SERIES_ERROR)
-        seen_numbers.add(row.installment_number)
-
-    if apply_to == "future" and tx.installment_number is not None:
-        matched = [
-            row
-            for row in matched
-            if row.installment_number is not None
-            and row.installment_number >= tx.installment_number
-        ]
-    return matched
+    return list(result.scalars().all())
 
 
 async def _resync_installment_series_total(
@@ -2624,9 +2488,9 @@ async def _resync_installment_series_total(
 
     Editing a parcel's amount (with any scope) changes what the series is
     worth, and the stored total is what the transaction list renders in its
-    installment tooltip. Only series carrying a series id are recomputed:
-    for provider-synced rows the total is the bank's own figure and must
-    stay as reported.
+    installment tooltip. Only manual rows in a series carrying a series id are
+    recomputed: for provider-synced rows the total is the bank's own figure
+    and must stay as reported.
 
     Call only after an actual parcel amount change; an unchanged-amount save
     must preserve the stored total even when a synced row retains a series id.
@@ -2644,7 +2508,8 @@ async def _resync_installment_series_total(
         return
     total = sum((row.amount for row in siblings), Decimal("0"))
     for row in siblings:
-        row.installment_total_amount = total
+        if row.source != "sync":
+            row.installment_total_amount = total
 
 
 def _preserve_original_description(tx: Transaction) -> None:

@@ -985,7 +985,6 @@
     "installmentScopeThis": "Celui-ci uniquement",
     "installmentScopeFuture": "Celui-ci et les suivants",
     "installmentScopeAll": "Tous les versements",
-    "installmentScopeAmbiguous": "Plusieurs achats correspondent à ces échéances ; modifiez ou supprimez chacune séparément.",
     "recurringBadge": "Récurrente",
     "recurringLinkedTooltip": "Liée à une facture récurrente",
     "recurringLinkedInfo": "Cette transaction est liée à une facture récurrente.",

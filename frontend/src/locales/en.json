@@ -982,7 +982,6 @@
     "installmentScopeThis": "This one",
     "installmentScopeFuture": "This and future",
     "installmentScopeAll": "All installments",
-    "installmentScopeAmbiguous": "More than one purchase matches these installments; edit or delete each one on its own.",
     "recurringBadge": "Recurring",
     "recurringLinkedTooltip": "Linked to a recurring bill",
     "recurringLinkedInfo": "This transaction is linked to a recurring bill.",

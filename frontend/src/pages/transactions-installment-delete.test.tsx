@@ -122,7 +122,7 @@ function makeTx(overrides: Partial<Transaction> = {}): Transaction {
     total_installments: 6,
     installment_total_amount: 600,
     installment_purchase_date: '2026-09-20',
-    installment_series_id: null,
+    installment_series_id: 'series-1',
     bill_id: null,
     effective_bill_date: null,
     reporting_date_override: null,
@@ -165,13 +165,13 @@ function mockListItems(items: Transaction[]) {
   })
 }
 
-describe('TransactionsPage synced installment delete scope (#633)', () => {
+describe('TransactionsPage installment delete scope (#633)', () => {
   it.each([
     ['this installment', 'transactions.installmentScopeThis', 'this'],
     ['this and future installments', 'transactions.installmentScopeFuture', 'future'],
     ['all installments', 'transactions.installmentScopeAll', 'all'],
   ] as const)(
-    'opens the scope dialog for a synced installment row and deletes %s',
+    'opens the scope dialog for a synced installment row carrying installment_series_id and deletes %s',
     async (_label, buttonKey, expectedScope: TransactionApplyScope) => {
       const tx = makeTx()
       mockListItems([tx])
@@ -199,6 +199,45 @@ describe('TransactionsPage synced installment delete scope (#633)', () => {
     },
   )
 
+  it('does not offer scope delete for partially present unlinked synced purchases without installment_series_id', async () => {
+    const purchaseAParcel1 = makeTx({
+      id: 'tx-unlinked-a1',
+      description: 'AMAZON BR 1/3',
+      original_description: 'AMAZON BR 1/3',
+      installment_number: 1,
+      total_installments: 3,
+      installment_total_amount: 300,
+      installment_purchase_date: '2026-09-20',
+      installment_series_id: null,
+    })
+    const purchaseBParcel2 = makeTx({
+      id: 'tx-unlinked-b2',
+      description: 'AMAZON BR 2/3',
+      original_description: 'AMAZON BR 2/3',
+      installment_number: 2,
+      total_installments: 3,
+      installment_total_amount: 300,
+      installment_purchase_date: '2026-09-20',
+      installment_series_id: null,
+    })
+    mockListItems([purchaseAParcel1, purchaseBParcel2])
+
+    const { user } = renderWithProviders(<TransactionsPage />, {
+      route: '/transactions',
+      path: '/transactions',
+    })
+
+    await user.click(await screen.findByText(purchaseAParcel1.description))
+    await user.click(await screen.findByRole('button', { name: t('common.delete') }))
+
+    await waitFor(() => {
+      expect(api.transactions.delete).toHaveBeenCalledExactlyOnceWith(purchaseAParcel1.id, 'this')
+    })
+    expect(
+      screen.queryByRole('heading', { name: t('transactions.installmentScopeTitle') }),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([
     [
       'a single-installment (1/1) synced row',
@@ -210,11 +249,11 @@ describe('TransactionsPage synced installment delete scope (#633)', () => {
       }),
     ],
     [
-      'a synced row missing installment_purchase_date',
+      'an unlinked synced installment row without installment_series_id',
       makeTx({
-        id: 'tx-no-purchase-date',
-        description: 'No Purchase Date 2/6',
-        installment_purchase_date: null,
+        id: 'tx-no-series-id',
+        description: 'Unlinked Installment 2/6',
+        installment_series_id: null,
       }),
     ],
     [
@@ -222,6 +261,7 @@ describe('TransactionsPage synced installment delete scope (#633)', () => {
       makeTx({
         id: 'tx-plain',
         description: 'Coffee Shop',
+        installment_series_id: null,
         installment_number: null,
         total_installments: null,
         installment_total_amount: null,
