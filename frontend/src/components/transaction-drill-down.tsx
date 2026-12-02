@@ -182,22 +182,21 @@ export function TransactionDrillDown({
       // Keep the category-matched part and its converted amount authoritative;
       // otherwise apply the viewer's group share for unfiltered Budgets.
       const isPart = tx.matched_amount != null
-      // The part a category drill-down matched, or, in the Income and
-      // Expenses drill-downs (no category filter), the counted part when it
-      // sits in a single category: the lines left after transfer-like and
-      // ignored categories, as the cards count them.
-      const countedLines = isPart && !filter?.category_id
-        ? (tx.category_lines ?? []).filter(
-            (line) => !line.category?.treat_as_transfer && !line.category?.is_ignored,
-          )
-        : []
-      const matchedLine = !isPart
-        ? undefined
+      // The lines behind the listed part: those a category filter matched,
+      // or, in the Income and Expenses drill-downs (no category filter), the
+      // lines left after transfer-like and ignored categories, as the cards
+      // count them. The row names their category when there is only one.
+      const lines = tx.category_lines ?? []
+      const listedLines = !isPart
+        ? []
         : filter?.category_id
-          ? tx.category_lines?.find((line) => line.category_id === filter.category_id)
-          : new Set(countedLines.map((line) => line.category_id)).size === 1
-            ? countedLines[0]
-            : undefined
+          ? lines.filter((line) => line.category_id === filter.category_id)
+          : filter?.category_ids
+            ? lines.filter((line) => filter.category_ids!.includes(line.category_id))
+            : lines.filter((line) => !line.category?.treat_as_transfer && !line.category?.is_ignored)
+      const matchedLine = new Set(listedLines.map((line) => line.category_id)).size === 1
+        ? listedLines[0]
+        : undefined
       const parentAmount = Number(tx.amount)
       const parentPrimary = tx.amount_primary != null ? Number(tx.amount_primary) : null
       // Budgets (useViewerShare): the viewer's group share as the API tags it.
