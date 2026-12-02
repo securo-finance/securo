@@ -55,6 +55,7 @@ import {
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
   timeAxisTicks,
   timestampToDate,
   withSavedViews,
@@ -397,6 +398,16 @@ export function PortfolioPerformance({
       }),
     [locale],
   )
+  // Volatility is never negative, so it carries no sign.
+  const volatilityFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }),
+    [locale],
+  )
   const ratioFormatter = useMemo(
     () =>
       new Intl.NumberFormat(locale, {
@@ -419,6 +430,8 @@ export function PortfolioPerformance({
     value == null ? '—' : mask(percentFormatter.format(value / 100))
   const formatRiskPercent = (value: number | null | undefined) =>
     value == null ? '—' : mask(percentFormatter.format(value))
+  const formatVolatility = (value: number | null | undefined) =>
+    value == null ? '—' : mask(volatilityFormatter.format(value))
   const formatRiskRatio = (value: number | null | undefined) =>
     value == null ? '—' : ratioFormatter.format(value)
 
@@ -584,6 +597,10 @@ export function PortfolioPerformance({
     ),
   ]
   const riskWindow = riskRows[0]?.risk
+  // The window is cut short when the first valuation comes after the start
+  // of the period that was asked for.
+  const riskWindowLimited =
+    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
   const hasCurrentPerformanceSelection =
     !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
@@ -1563,7 +1580,7 @@ export function PortfolioPerformance({
               {t('assets.performanceRisk')}
             </h3>
             <span className="text-xs text-muted-foreground">
-              {t('assets.performanceRiskHint', {
+              {t(riskWindowLimited ? 'assets.performanceRiskHintLimited' : 'assets.performanceRiskHint', {
                 start: formatDate(riskWindow.start_date),
                 end: formatDate(data.end_date),
                 observations: riskWindow.observations,
@@ -1600,7 +1617,7 @@ export function PortfolioPerformance({
                       {formatRiskPercent(row.risk.annualized_return)}
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">
-                      {formatRiskPercent(row.risk.annualized_volatility)}
+                      {formatVolatility(row.risk.annualized_volatility)}
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">
                       {formatRiskPercent(row.risk.max_drawdown)}
