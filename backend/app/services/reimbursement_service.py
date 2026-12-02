@@ -207,6 +207,206 @@ async def _clear_anchor(session: AsyncSession, anchor_id: uuid.UUID) -> None:
     await session.flush()
 
 
+async def cap_counterpart_allocations(
+    session: AsyncSession,
+    tx: Transaction,
+) -> None:
+    """Re-cap allocations out of ``tx`` when settlement lowers its amount below
+    what was allocated against the pending hold (ADR 0033, ADR 0058).
+
+    When ``tx`` settles at 0.00, any allocation touching ``tx`` (anchor or
+    counterpart) is removed because a zero-amount row cannot participate in a
+    reimbursement link. Otherwise counterpart allocations are scaled down
+    proportionally in whole cents, deleting any row that rounds to zero so
+    ``amount > 0`` always holds.
+    """
+    cap = _quantize(_magnitude(tx))
+    if cap <= _ZERO:
+        allocations = list(
+            (
+                await session.execute(
+                    select(ReimbursementAllocation)
+                    .where(
+                        or_(
+                            ReimbursementAllocation.anchor_id == tx.id,
+                            ReimbursementAllocation.counterpart_id == tx.id,
+                        )
+                    )
+                    .order_by(ReimbursementAllocation.created_at, ReimbursementAllocation.id)
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if allocations:
+            for allocation in allocations:
+                await session.delete(allocation)
+            await session.flush()
+        return
+
+    allocations = list(
+        (
+            await session.execute(
+                select(ReimbursementAllocation)
+                .where(ReimbursementAllocation.counterpart_id == tx.id)
+                .order_by(ReimbursementAllocation.created_at, ReimbursementAllocation.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not allocations:
+        return
+    weights = [Decimal(str(a.amount)).copy_abs() for a in allocations]
+    if sum(weights, _ZERO) <= cap:
+        return
+    from app.services import category_line_service
+
+    scaled = category_line_service._distribute(cap, weights, allow_zero=True)
+    for allocation, amount in zip(allocations, scaled):
+        if amount <= _ZERO:
+            await session.delete(allocation)
+        else:
+            allocation.amount = amount
+    await session.flush()
+
+
+async def unlink_same_direction_allocations(
+    session: AsyncSession,
+    tx_ids: Iterable[uuid.UUID],
+) -> None:
+    """Drop reimbursement allocations whose anchor and counterpart ended up
+    with the same direction after settlement flipped one side without the other."""
+    ids = list(set(tx_ids))
+    if not ids:
+        return
+    await session.flush()
+    allocations = list(
+        (
+            await session.execute(
+                select(ReimbursementAllocation)
+                .where(
+                    or_(
+                        ReimbursementAllocation.anchor_id.in_(ids),
+                        ReimbursementAllocation.counterpart_id.in_(ids),
+                    )
+                )
+                .order_by(ReimbursementAllocation.created_at, ReimbursementAllocation.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not allocations:
+        return
+    involved_ids = {a.anchor_id for a in allocations} | {a.counterpart_id for a in allocations}
+    type_by_id = {
+        row.id: row.type
+        for row in (
+            await session.execute(
+                select(Transaction.id, Transaction.type).where(Transaction.id.in_(involved_ids))
+            )
+        ).all()
+    }
+    removed = False
+    for allocation in allocations:
+        anchor_type = type_by_id.get(allocation.anchor_id)
+        counterpart_type = type_by_id.get(allocation.counterpart_id)
+        if anchor_type is None or counterpart_type is None or anchor_type == counterpart_type:
+            await session.delete(allocation)
+            removed = True
+    if removed:
+        await session.flush()
+
+
+async def transfer_allocations(
+    session: AsyncSession,
+    source: Transaction,
+    target: Transaction,
+) -> None:
+    """Move eligible reimbursement allocations from ``source`` to ``target``
+    when a late-linked pending hold reconciles into an already-posted row.
+
+    Keeps every ADR 0033 invariant intact (no self-link, no duplicate pair, no
+    chaining, and ``target`` must be linkable) and caps counterpart allocations
+    against ``target``'s settled amount.
+    """
+    if source.id == target.id:
+        return
+    source_allocs = list(
+        (
+            await session.execute(
+                select(ReimbursementAllocation)
+                .where(
+                    or_(
+                        ReimbursementAllocation.anchor_id == source.id,
+                        ReimbursementAllocation.counterpart_id == source.id,
+                    )
+                )
+                .order_by(ReimbursementAllocation.created_at, ReimbursementAllocation.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not source_allocs:
+        return
+    if await link_block_reason(session, target) is not None:
+        return
+    target_allocs = list(
+        (
+            await session.execute(
+                select(ReimbursementAllocation)
+                .where(
+                    or_(
+                        ReimbursementAllocation.anchor_id == target.id,
+                        ReimbursementAllocation.counterpart_id == target.id,
+                    )
+                )
+                .order_by(ReimbursementAllocation.created_at, ReimbursementAllocation.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    target_is_anchor = any(a.anchor_id == target.id for a in target_allocs)
+    target_is_counterpart = any(a.counterpart_id == target.id for a in target_allocs)
+    existing_pairs = {(a.anchor_id, a.counterpart_id) for a in target_allocs}
+
+    moved_counterpart = False
+    for allocation in source_allocs:
+        if allocation.anchor_id == source.id:
+            if (
+                target_is_counterpart
+                or allocation.counterpart_id == target.id
+                or (target.id, allocation.counterpart_id) in existing_pairs
+            ):
+                continue
+            allocation.anchor_id = target.id
+            existing_pairs.add((target.id, allocation.counterpart_id))
+            target_is_anchor = True
+        else:
+            if (
+                target_is_anchor
+                or allocation.anchor_id == target.id
+                or (allocation.anchor_id, target.id) in existing_pairs
+            ):
+                continue
+            allocation.counterpart_id = target.id
+            existing_pairs.add((allocation.anchor_id, target.id))
+            target_is_counterpart = True
+            moved_counterpart = True
+
+    await session.flush()
+    if moved_counterpart:
+        await cap_counterpart_allocations(session, target)
+
+
 async def check_edit(
     session: AsyncSession,
     tx: Transaction,

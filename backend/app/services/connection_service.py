@@ -46,7 +46,7 @@ from app.models.credit_card_bill import CreditCardBill
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_CLEARED_PAYEE_KEY, USER_EDITED_KEY, Transaction
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.transaction_split import TransactionSplit
 from app.models.transaction_category_line import TransactionCategoryLine
@@ -78,7 +78,13 @@ from app.services.provider_settings import resolve_settings
 from app.services import oauth_state
 from app.services import admin_service
 from app.services import quota_service
-from app.services import category_line_service, notification_service, reconciliation_service, recurring_match_service
+from app.services import (
+    category_line_service,
+    notification_service,
+    reconciliation_service,
+    recurring_match_service,
+    reimbursement_service,
+)
 from app.services.text_similarity import normalize_words, token_overlap
 from app.services.account_service import (
     LIABILITY_ACCOUNT_TYPES,
@@ -2749,7 +2755,9 @@ async def _run_first_import(
         await sync_opening_balance_for_connected_account(session, account)
 
     await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
-    await _unlink_same_direction_settled_reimbursements(session, type_flipped_tx_ids)
+    await reimbursement_service.unlink_same_direction_allocations(
+        session, type_flipped_tx_ids
+    )
 
     await _set_aside_card_mirrors(
         session,
@@ -3221,7 +3229,7 @@ async def _refresh_payee(
         else None
     )
     previous_id = previous_entity.id if previous_entity else None
-    if transaction.payee_id != previous_id:
+    if transaction.payee_id != previous_id or _payee_explicitly_cleared(transaction):
         return None
     name = (incoming or "").strip()
     transaction.payee_id = (
@@ -3352,7 +3360,14 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 #: Keys Securo writes into `raw_data` itself. They are not the provider's,
 #: so payload comparisons leave them out.
 _SECURO_RAW_KEYS = frozenset(
-    {ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY}
+    {
+        ADOPTED_MANUAL_KEY,
+        SYNC_CATEGORY_KEY,
+        SYNC_NOTES_KEY,
+        SYNC_PAYEE_KEY,
+        USER_CLEARED_PAYEE_KEY,
+        USER_EDITED_KEY,
+    }
 )
 
 
@@ -4100,6 +4115,7 @@ async def _promote_settled_pending(
     ):
         return None
     manual_description = await read_description_is_manual(session, transaction)
+    payee_cleared_before = _payee_explicitly_cleared(transaction)
     transaction.status = "posted"
     linked_payee_id = await _refresh_twin_payee(session, transaction, txn_data)
     _merge_sync_metadata(transaction, txn_data, replace_external_id=rekeyed)
@@ -4109,6 +4125,7 @@ async def _promote_settled_pending(
     await apply_rules_to_settled_transaction(
         session, account.user_id, transaction, manual_description=manual_description,
         synced_payee_id=linked_payee_id,
+        skip_payee=payee_cleared_before,
     )
     _relink_bill(transaction, txn_data, account, bills_by_external_id)
     await _remember_linked_card(
@@ -4460,97 +4477,6 @@ async def _unlink_same_direction_settled_transfers(
                 leg.transfer_pair_id = None
 
 
-async def _recap_reimbursement_allocations(
-    session: AsyncSession, tx: Transaction, old_amount: Decimal
-) -> None:
-    """Keep reimbursement allocations out of a settled counterpart within its
-    new amount (ADR 0033, ADR 0058), removing rows that shrink to zero."""
-    new_total = column_amount(Decimal(str(tx.amount)).copy_abs())
-    old_total = column_amount(Decimal(str(old_amount)).copy_abs())
-    if new_total == old_total:
-        return
-    if new_total <= 0:
-        await session.execute(
-            delete(ReimbursementAllocation).where(
-                or_(
-                    ReimbursementAllocation.anchor_id == tx.id,
-                    ReimbursementAllocation.counterpart_id == tx.id,
-                )
-            )
-        )
-        await session.flush()
-        return
-    allocs = list(
-        (
-            await session.execute(
-                select(ReimbursementAllocation)
-                .where(ReimbursementAllocation.counterpart_id == tx.id)
-                .order_by(
-                    ReimbursementAllocation.created_at,
-                    ReimbursementAllocation.id,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not allocs:
-        return
-    weights = [Decimal(str(a.amount)).copy_abs() for a in allocs]
-    if sum(weights, Decimal(0)) <= new_total:
-        return
-    scaled = category_line_service._distribute(new_total, weights, allow_zero=True)
-    for alloc, amount in zip(allocs, scaled):
-        if amount <= 0:
-            await session.delete(alloc)
-        else:
-            alloc.amount = amount
-    await session.flush()
-
-
-async def _unlink_same_direction_settled_reimbursements(
-    session: AsyncSession, tx_ids: Sequence[uuid.UUID]
-) -> None:
-    """Remove reimbursement allocations whose anchor and counterpart ended up
-    with the same direction after settlement flipped one side."""
-    if not tx_ids:
-        return
-    await session.flush()
-    id_set = set(tx_ids)
-    allocs = list(
-        (
-            await session.execute(
-                select(ReimbursementAllocation).where(
-                    or_(
-                        ReimbursementAllocation.anchor_id.in_(id_set),
-                        ReimbursementAllocation.counterpart_id.in_(id_set),
-                    )
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not allocs:
-        return
-    involved_ids = {a.anchor_id for a in allocs} | {a.counterpart_id for a in allocs}
-    tx_map = {
-        row.id: row
-        for row in (
-            await session.execute(
-                select(Transaction).where(Transaction.id.in_(involved_ids))
-            )
-        )
-        .scalars()
-        .all()
-    }
-    for alloc in allocs:
-        anchor = tx_map.get(alloc.anchor_id)
-        counterpart = tx_map.get(alloc.counterpart_id)
-        if anchor is None or counterpart is None or anchor.type == counterpart.type:
-            await session.delete(alloc)
-
-
 async def _reconcile_settled_links(
     session: AsyncSession,
     tx: Transaction,
@@ -4564,7 +4490,7 @@ async def _reconcile_settled_links(
     linked."""
     if column_amount(Decimal(str(tx.amount))) != column_amount(Decimal(str(old_amount))):
         await _rescale_group_splits(session, tx, old_amount)
-        await _recap_reimbursement_allocations(session, tx, old_amount)
+        await reimbursement_service.cap_counterpart_allocations(session, tx)
     if tx.type != old_type and tx.has_category_lines:
         try:
             await category_line_service.validate_existing_lines(session, tx)
@@ -4587,9 +4513,9 @@ def _payee_explicitly_cleared(tx: Transaction) -> bool:
     if tx.payee_id is not None:
         return False
     raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
-    if raw.get(SYNC_PAYEE_KEY):
-        return True
-    return bool(tx.payee and raw.get(USER_EDITED_KEY))
+    return bool(raw.get(USER_CLEARED_PAYEE_KEY)) or _differs_from_sync(
+        raw, SYNC_PAYEE_KEY, tx.payee_id
+    )
 
 
 async def _settle_replaced_pending(
@@ -4769,7 +4695,9 @@ async def _settle_replaced_pending(
             type_flipped_tx_ids.append(pending_tx.id)
         else:
             await _unlink_same_direction_settled_transfers(session, [pending_tx.id])
-            await _unlink_same_direction_settled_reimbursements(session, [pending_tx.id])
+            await reimbursement_service.unlink_same_direction_allocations(
+                session, [pending_tx.id]
+            )
     _merge_sync_metadata(pending_tx, txn_data, replace_external_id=True)
     pending_tx.status = "posted"
     if (
@@ -4811,16 +4739,408 @@ async def _settle_replaced_pending(
     return pending_tx
 
 
-async def _row_has_user_work_or_links(session: AsyncSession, tx: Transaction) -> bool:
-    """Whether a synced transaction carries user edits, flags, or linked records."""
-    if tx.is_ignored or tx.is_flagged or tx.transfer_pair_id is not None:
-        return True
-    expected_payee_id, check_payee_id = await _expected_synced_payee_id(session, tx, {})
-    if _holds_user_work_for_removed(
-        tx, expected_payee_id=expected_payee_id, check_payee_id=check_payee_id
+async def _refresh_existing_synced_transaction(
+    session: AsyncSession,
+    provider,
+    account: Account,
+    existing_tx: Transaction,
+    txn_data: TransactionData,
+    *,
+    user_id: uuid.UUID,
+    payee_source: str,
+    account_currency: str,
+    user_currency: str,
+    bills_by_external_id: dict,
+    type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+) -> None:
+    """Update a row already matched by ``(account_id, external_id)``."""
+    settling = existing_tx.status == "pending" and txn_data.status == "posted"
+    if settling:
+        manual_description = await read_description_is_manual(session, existing_tx)
+    else:
+        manual_description = description_is_manual(existing_tx)
+    payee_was_empty = existing_tx.payee_id is None
+    payee_cleared_before = settling and _payee_explicitly_cleared(existing_tx)
+    amount_before = existing_tx.amount
+    type_before = existing_tx.type
+    linked_payee_id = await _refresh_provider_values(
+        session,
+        provider,
+        existing_tx,
+        txn_data,
+        payee_source=payee_source,
+        account_currency=account_currency,
+        user_currency=user_currency,
+    )
+    if (
+        column_amount(Decimal(str(existing_tx.amount)))
+        != column_amount(Decimal(str(amount_before)))
+        or existing_tx.type != type_before
     ):
-        return True
-    return bool(await _rows_with_links(session, [tx.id]))
+        await _reconcile_settled_links(
+            session, existing_tx, old_amount=amount_before, old_type=type_before
+        )
+        if existing_tx.type != type_before:
+            if type_flipped_tx_ids is not None:
+                type_flipped_tx_ids.append(existing_tx.id)
+            else:
+                await _unlink_same_direction_settled_transfers(session, [existing_tx.id])
+                await reimbursement_service.unlink_same_direction_allocations(
+                    session, [existing_tx.id]
+                )
+    _merge_sync_metadata(existing_tx, txn_data)
+    if settling:
+        existing_tx.status = "posted"
+        await apply_rules_to_settled_transaction(
+            session,
+            user_id,
+            existing_tx,
+            manual_description=manual_description,
+            synced_payee_id=(
+                linked_payee_id
+                or (
+                    existing_tx.payee_id
+                    if payee_was_empty and not payee_cleared_before
+                    else None
+                )
+            ),
+            skip_payee=payee_cleared_before,
+        )
+    # Self-heal bill linkage: a tx that pre-dates the bills
+    # feature (or whose bill we hadn't ingested last time)
+    # picks up bill_id + bank-truth effective_date on the
+    # first sync after the bill becomes available. Same
+    # branch covers re-bucketing if the bank moved a tx to
+    # a different bill (e.g. a chargeback).
+    _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
+
+
+async def _transfer_hold_links(
+    session: AsyncSession,
+    pending_tx: Transaction,
+    existing_tx: Transaction,
+    *,
+    type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+) -> None:
+    """Move FK-linked records from a superseded pending hold onto its
+    already-posted row while maintaining per-table uniqueness and invariants."""
+    for model, col in (
+        (TransactionAttachment, TransactionAttachment.transaction_id),
+        (DocumentExtraction, DocumentExtraction.transaction_id),
+        (InvoiceDeduction, InvoiceDeduction.transaction_id),
+        (GroupSettlement, GroupSettlement.transaction_id),
+        (GroupSettlement, GroupSettlement.receiver_transaction_id),
+    ):
+        await session.execute(
+            update(model)
+            .where(col == pending_tx.id)
+            .values({col.key: existing_tx.id})
+            .execution_options(synchronize_session=False)
+        )
+
+    hold_inv_allocs = list(
+        (
+            await session.execute(
+                select(InvoiceAllocation).where(
+                    InvoiceAllocation.transaction_id == pending_tx.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if hold_inv_allocs:
+        existing_inv_ids = set(
+            (
+                await session.execute(
+                    select(InvoiceAllocation.invoice_id).where(
+                        InvoiceAllocation.transaction_id == existing_tx.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for inv_alloc in hold_inv_allocs:
+            if inv_alloc.invoice_id not in existing_inv_ids:
+                inv_alloc.transaction_id = existing_tx.id
+                existing_inv_ids.add(inv_alloc.invoice_id)
+
+    hold_mort_pmts = list(
+        (
+            await session.execute(
+                select(MortgagePaymentAllocation).where(
+                    MortgagePaymentAllocation.payment_transaction_id == pending_tx.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if (
+        hold_mort_pmts
+        and not existing_tx.has_category_lines
+        and existing_tx.transfer_pair_id is None
+    ):
+        existing_loan_ids = set(
+            (
+                await session.execute(
+                    select(MortgagePaymentAllocation.loan_account_id).where(
+                        MortgagePaymentAllocation.payment_transaction_id == existing_tx.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for mort_alloc in hold_mort_pmts:
+            if mort_alloc.loan_account_id not in existing_loan_ids:
+                mort_alloc.payment_transaction_id = existing_tx.id
+                existing_loan_ids.add(mort_alloc.loan_account_id)
+
+    hold_mort_loan = (
+        await session.execute(
+            select(MortgagePaymentAllocation).where(
+                MortgagePaymentAllocation.loan_transaction_id == pending_tx.id
+            )
+        )
+    ).scalar_one_or_none()
+    if (
+        hold_mort_loan is not None
+        and not existing_tx.has_category_lines
+        and existing_tx.transfer_pair_id is None
+    ):
+        existing_mort_loan = (
+            await session.execute(
+                select(MortgagePaymentAllocation.id).where(
+                    MortgagePaymentAllocation.loan_transaction_id == existing_tx.id
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_mort_loan is None:
+            hold_mort_loan.loan_transaction_id = existing_tx.id
+
+    has_hold_splits = (
+        await session.scalar(
+            select(TransactionSplit.id)
+            .where(TransactionSplit.transaction_id == pending_tx.id)
+            .limit(1)
+        )
+    ) is not None
+    if has_hold_splits:
+        existing_has_splits = (
+            await session.scalar(
+                select(TransactionSplit.id)
+                .where(TransactionSplit.transaction_id == existing_tx.id)
+                .limit(1)
+            )
+        ) is not None
+        if (
+            not existing_has_splits
+            and not existing_tx.has_category_lines
+            and not await reimbursement_service.is_linked(session, existing_tx.id)
+        ):
+            await session.execute(
+                update(TransactionSplit)
+                .where(TransactionSplit.transaction_id == pending_tx.id)
+                .values(transaction_id=existing_tx.id)
+                .execution_options(synchronize_session=False)
+            )
+            await session.flush()
+            await _rescale_group_splits(session, existing_tx, pending_tx.amount)
+
+    await reimbursement_service.transfer_allocations(session, pending_tx, existing_tx)
+    if existing_tx.type != pending_tx.type:
+        if type_flipped_tx_ids is not None:
+            type_flipped_tx_ids.append(existing_tx.id)
+        else:
+            await reimbursement_service.unlink_same_direction_allocations(
+                session, [existing_tx.id]
+            )
+
+    if (
+        pending_tx.transfer_pair_id is not None
+        and existing_tx.transfer_pair_id is None
+        and not existing_tx.has_category_lines
+        and not await reimbursement_service.is_linked(session, existing_tx.id)
+        and (
+            await session.scalar(
+                select(MortgagePaymentAllocation.id)
+                .where(
+                    or_(
+                        MortgagePaymentAllocation.payment_transaction_id == existing_tx.id,
+                        MortgagePaymentAllocation.loan_transaction_id == existing_tx.id,
+                    )
+                )
+                .limit(1)
+            )
+        )
+        is None
+    ):
+        existing_tx.transfer_pair_id = pending_tx.transfer_pair_id
+        pending_tx.transfer_pair_id = None
+        if existing_tx.type != pending_tx.type:
+            if type_flipped_tx_ids is not None:
+                type_flipped_tx_ids.append(existing_tx.id)
+            else:
+                await _unlink_same_direction_settled_transfers(session, [existing_tx.id])
+
+    await session.flush()
+
+
+async def _merge_named_hold_into_posted(
+    session: AsyncSession,
+    account: Account,
+    pending_tx: Transaction,
+    existing_tx: Transaction,
+    *,
+    type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+) -> None:
+    """Preserve a pending hold's user edits and linked records on its already-
+    posted counterpart, then delete (or hide on irreconcilable link conflict)
+    the hold so only one active row remains."""
+    p_raw = dict(existing_tx.raw_data) if isinstance(existing_tx.raw_data, dict) else {}
+    h_raw = pending_tx.raw_data if isinstance(pending_tx.raw_data, dict) else {}
+    p_explicit_user_edit = bool(
+        p_raw.get(USER_EDITED_KEY) or p_raw.get(ADOPTED_MANUAL_KEY)
+    )
+    p_manual_desc = description_is_manual(existing_tx)
+    h_manual_desc = await read_description_is_manual(session, pending_tx)
+    h_cleared_payee = _payee_explicitly_cleared(pending_tx)
+    h_cat_changed = _differs_from_sync(h_raw, SYNC_CATEGORY_KEY, pending_tx.category_id)
+    h_payee_changed = _differs_from_sync(h_raw, SYNC_PAYEE_KEY, pending_tx.payee_id)
+    h_notes_changed = _notes_differ_from_sync(h_raw, pending_tx.notes)
+
+    if pending_tx.has_category_lines:
+        if not existing_tx.has_category_lines and (
+            existing_tx.category_id is None or not p_explicit_user_edit
+        ):
+            await session.refresh(pending_tx, ["category_lines"])
+            await session.refresh(existing_tx, ["category_lines"])
+            if pending_tx.category_lines:
+                if await category_line_service.split_block_reason(session, existing_tx) is None:
+                    category_line_service.copy_lines_to(
+                        existing_tx, pending_tx.category_lines
+                    )
+                    if existing_tx.has_category_lines:
+                        await session.flush()
+                        try:
+                            await category_line_service.validate_existing_lines(
+                                session, existing_tx
+                            )
+                        except ValueError:
+                            largest = max(
+                                existing_tx.category_lines,
+                                key=lambda line: (line.amount, -line.position),
+                            )
+                            existing_tx.category_id = largest.category_id
+                            existing_tx.category_lines.clear()
+                            existing_tx.has_category_lines = False
+                            await session.flush()
+                elif existing_tx.category_id is None:
+                    largest = max(
+                        pending_tx.category_lines,
+                        key=lambda line: (line.amount, -line.position),
+                    )
+                    existing_tx.category_id = largest.category_id
+    elif not existing_tx.has_category_lines:
+        if pending_tx.category_id is not None:
+            if existing_tx.category_id is None or (
+                h_cat_changed and not p_explicit_user_edit
+            ):
+                allow_cat = True
+                if existing_tx.transfer_pair_id is not None:
+                    cat = await session.get(Category, pending_tx.category_id)
+                    allow_cat = cat is None or not cat.is_ignored
+                if allow_cat:
+                    existing_tx.category_id = pending_tx.category_id
+        elif h_cat_changed and not p_explicit_user_edit:
+            existing_tx.category_id = None
+
+    if h_manual_desc and not p_manual_desc:
+        existing_tx.description = pending_tx.description
+        existing_tx.description_is_rule_managed = False
+
+    if h_cleared_payee and not p_explicit_user_edit:
+        existing_tx.payee_id = None
+        p_raw[USER_CLEARED_PAYEE_KEY] = True
+    elif pending_tx.payee_id is not None and h_payee_changed:
+        if existing_tx.payee_id is None or not p_explicit_user_edit:
+            existing_tx.payee_id = pending_tx.payee_id
+
+    if h_notes_changed and (pending_tx.notes or "").strip():
+        existing_tx.notes = merge_notes(existing_tx.notes, pending_tx.notes)
+
+    if pending_tx.is_flagged and not existing_tx.is_flagged:
+        existing_tx.is_flagged = True
+        existing_tx.flag_due_date = pending_tx.flag_due_date
+        existing_tx.flag_note = pending_tx.flag_note
+    if pending_tx.exclude_from_pnl:
+        existing_tx.exclude_from_pnl = True
+    if pending_tx.is_paid is False and not p_explicit_user_edit:
+        existing_tx.is_paid = False
+    if (
+        pending_tx.reporting_date_override is not None
+        and existing_tx.reporting_date_override is None
+    ):
+        existing_tx.reporting_date_override = pending_tx.reporting_date_override
+    if (
+        pending_tx.effective_bill_date is not None
+        and existing_tx.effective_bill_date is None
+    ):
+        existing_tx.effective_bill_date = pending_tx.effective_bill_date
+        apply_effective_date(existing_tx, account)
+    if (
+        pending_tx.recurring_transaction_id is not None
+        and existing_tx.recurring_transaction_id is None
+    ):
+        existing_tx.recurring_transaction_id = pending_tx.recurring_transaction_id
+
+    if (
+        (pending_tx.currency or "").upper() == (existing_tx.currency or "").upper()
+        and column_amount(Decimal(str(pending_tx.amount)))
+        == column_amount(Decimal(str(existing_tx.amount)))
+    ):
+        if (
+            pending_tx.amount_primary_typed is not None
+            and existing_tx.amount_primary_typed is None
+        ):
+            existing_tx.amount_primary = pending_tx.amount_primary
+            existing_tx.fx_rate_used = pending_tx.fx_rate_used
+            existing_tx.amount_primary_typed = pending_tx.amount_primary_typed
+            existing_tx.amount_primary_typed_currency = (
+                pending_tx.amount_primary_typed_currency
+            )
+        if (
+            pending_tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
+            and existing_tx.amount_account_source != ACCOUNT_AMOUNT_FROM_USER
+        ):
+            existing_tx.amount_account = pending_tx.amount_account
+            existing_tx.amount_account_source = ACCOUNT_AMOUNT_FROM_USER
+
+    p_raw[USER_EDITED_KEY] = True
+    if h_raw.get(ADOPTED_MANUAL_KEY):
+        p_raw[ADOPTED_MANUAL_KEY] = True
+    existing_tx.raw_data = p_raw
+
+    await _transfer_hold_links(
+        session,
+        pending_tx,
+        existing_tx,
+        type_flipped_tx_ids=type_flipped_tx_ids,
+    )
+
+    remaining_links = await _rows_with_links(session, [pending_tx.id])
+    if pending_tx.id not in remaining_links and pending_tx.transfer_pair_id is None:
+        # Refresh cascaded collections after bulk UPDATEs so `session.delete`
+        # never triggers delete-orphan on attachments/splits moved to existing_tx.
+        await session.refresh(
+            pending_tx, ["attachments", "splits", "category_lines"]
+        )
+        await session.delete(pending_tx)
+    else:
+        pending_tx.is_ignored = True
+    await session.flush()
 
 
 async def _reconcile_existing_posted_with_named_hold(
@@ -4838,19 +5158,24 @@ async def _reconcile_existing_posted_with_named_hold(
     bills_by_external_id: dict,
     known_linked_card_numbers: dict[uuid.UUID, set[str]],
     claimed_replaced_ids: set[str],
+    promoted_txn_external_ids: dict[uuid.UUID, set[str]],
+    new_tx_ids: list[uuid.UUID],
     type_flipped_tx_ids: list[uuid.UUID],
-) -> Optional[Transaction]:
+) -> bool:
     """Reconcile a two-row state where a posted entry previously landed without
     ``replaces_external_id`` alongside its pending hold, and a later delta sends
     the same posted ``external_id`` with ``replaces_external_id`` naming that hold.
 
-    Returns the settled pending row if it replaced ``existing_tx`` in place, or
-    ``None`` when the caller should proceed refreshing ``existing_tx`` normally.
+    Returns True when this call fully handled ``txn_data`` (so the caller should
+    skip the regular same-ID refresh and move to the next item), or False when
+    the caller should proceed refreshing ``existing_tx`` normally.
     """
-    if not txn_data.replaces_external_id or txn_data.status != "posted":
-        return None
-    if txn_data.replaces_external_id in claimed_replaced_ids:
-        return None
+    if (
+        not txn_data.replaces_external_id
+        or txn_data.status != "posted"
+        or txn_data.replaces_external_id in claimed_replaced_ids
+    ):
+        return False
     pending_tx = (
         await session.execute(
             select(Transaction)
@@ -4865,44 +5190,105 @@ async def _reconcile_existing_posted_with_named_hold(
         )
     ).scalars().first()
     if pending_tx is None:
-        return None
-    if pending_tx.is_ignored:
-        claimed_replaced_ids.add(txn_data.replaces_external_id)
-        return None
+        return False
 
-    pending_protected = await _row_has_user_work_or_links(session, pending_tx)
+    linked_ids = await _rows_with_links(session, [pending_tx.id, existing_tx.id])
+    pending_protected = (
+        pending_tx.is_ignored
+        or pending_tx.is_flagged
+        or pending_tx.transfer_pair_id is not None
+        or pending_tx.id in linked_ids
+        or _holds_user_work(pending_tx)
+    )
+
+    if existing_tx.is_ignored:
+        claimed_replaced_ids.add(txn_data.replaces_external_id)
+        if not pending_protected:
+            await session.delete(pending_tx)
+            await session.flush()
+        return True
+
     if not pending_protected:
         # Stale untouched hold: remove it so only the posted row remains.
         claimed_replaced_ids.add(txn_data.replaces_external_id)
         await session.delete(pending_tx)
         await session.flush()
-        return None
+        return False
 
-    existing_protected = await _row_has_user_work_or_links(session, existing_tx)
-    if existing_protected:
-        # Both rows hold user work or linked records: preserve both safely.
-        claimed_replaced_ids.add(txn_data.replaces_external_id)
-        return None
+    posted_expected_payee_id, posted_check_payee_id = await _expected_synced_payee_id(
+        session, existing_tx, {}
+    )
+    existing_protected = (
+        existing_tx.is_flagged
+        or existing_tx.transfer_pair_id is not None
+        or existing_tx.id in linked_ids
+        or _holds_user_work_for_removed(
+            existing_tx,
+            expected_payee_id=posted_expected_payee_id,
+            check_payee_id=posted_check_payee_id,
+        )
+    )
 
-    # The hold carries user work while the previously-landed posted twin is
-    # untouched: drop the untouched duplicate and settle the hold in place.
-    await session.delete(existing_tx)
-    await session.flush()
-    return await _settle_replaced_pending(
+    if not existing_protected:
+        # The hold carries user work while the previously-landed posted twin is
+        # untouched: drop the untouched duplicate and settle the hold in place.
+        if existing_tx.id in new_tx_ids:
+            new_tx_ids.remove(existing_tx.id)
+        await session.delete(existing_tx)
+        await session.flush()
+        replaced_tx = await _settle_replaced_pending(
+            session,
+            provider,
+            account,
+            txn_data,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            payee_source=payee_source,
+            account_currency=account_currency,
+            user_currency=user_currency,
+            bills_by_external_id=bills_by_external_id,
+            known_linked_card_numbers=known_linked_card_numbers,
+            claimed_replaced_ids=claimed_replaced_ids,
+            type_flipped_tx_ids=type_flipped_tx_ids,
+        )
+        if replaced_tx is not None and not replaced_tx.is_ignored and replaced_tx.external_id:
+            promoted_txn_external_ids.setdefault(account.id, set()).add(
+                replaced_tx.external_id
+            )
+        return True
+
+    claimed_replaced_ids.add(txn_data.replaces_external_id)
+    if pending_tx.is_ignored:
+        # Hold is already inactive; keep updating the active posted row.
+        return False
+
+    # Both rows are active and hold state: refresh the posted row, fold the
+    # hold's edits and links into it, and retire the hold so one active row remains.
+    await _refresh_existing_synced_transaction(
         session,
         provider,
         account,
+        existing_tx,
         txn_data,
         user_id=user_id,
-        workspace_id=workspace_id,
         payee_source=payee_source,
         account_currency=account_currency,
         user_currency=user_currency,
         bills_by_external_id=bills_by_external_id,
-        known_linked_card_numbers=known_linked_card_numbers,
-        claimed_replaced_ids=claimed_replaced_ids,
         type_flipped_tx_ids=type_flipped_tx_ids,
     )
+    await _merge_named_hold_into_posted(
+        session,
+        account,
+        pending_tx,
+        existing_tx,
+        type_flipped_tx_ids=type_flipped_tx_ids,
+    )
+    if existing_tx.external_id:
+        promoted_txn_external_ids.setdefault(account.id, set()).add(
+            existing_tx.external_id
+        )
+    return True
 
 
 def _holds_user_work_for_removed(
@@ -6351,18 +6737,13 @@ async def _sync_connection(
                 # re-inserting, so a stray duplicate is harmless and never grows.
                 existing_tx = existing.scalars().first()
                 if existing_tx:
-                    # User-flagged rows are frozen: skip status/bill drift so
-                    # a re-sync can't revive a transaction the user hid.
-                    if existing_tx.is_ignored:
-                        continue
                     if (
                         existing_tx.source == "sync"
-                        and existing_tx.status == "posted"
                         and txn_data.status == "posted"
                         and txn_data.replaces_external_id
                         and txn_data.replaces_external_id not in claimed_replaced_ids
                     ):
-                        reconciled_tx = await _reconcile_existing_posted_with_named_hold(
+                        if await _reconcile_existing_posted_with_named_hold(
                             session,
                             provider,
                             account,
@@ -6376,49 +6757,28 @@ async def _sync_connection(
                             bills_by_external_id=bills_by_external_id,
                             known_linked_card_numbers=known_linked_card_numbers,
                             claimed_replaced_ids=claimed_replaced_ids,
+                            promoted_txn_external_ids=promoted_txn_external_ids,
+                            new_tx_ids=new_tx_ids,
                             type_flipped_tx_ids=type_flipped_tx_ids,
-                        )
-                        if reconciled_tx is not None:
-                            if not reconciled_tx.is_ignored and reconciled_tx.external_id:
-                                promoted_txn_external_ids.setdefault(account.id, set()).add(
-                                    reconciled_tx.external_id
-                                )
+                        ):
                             continue
-                    if existing_tx.status == "pending" and txn_data.status == "posted":
-                        manual_description = await read_description_is_manual(
-                            session, existing_tx
-                        )
-                    else:
-                        manual_description = description_is_manual(existing_tx)
-                    payee_was_empty = existing_tx.payee_id is None
-                    payee_cleared_before = _payee_explicitly_cleared(existing_tx)
-                    await _refresh_provider_values(
+                    # User-flagged rows are frozen: skip status/bill drift so
+                    # a re-sync can't revive a transaction the user hid.
+                    if existing_tx.is_ignored:
+                        continue
+                    await _refresh_existing_synced_transaction(
                         session,
                         provider,
+                        account,
                         existing_tx,
                         txn_data,
+                        user_id=user_id,
                         payee_source=payee_source,
                         account_currency=acc_data.currency or user_currency,
                         user_currency=user_currency,
+                        bills_by_external_id=bills_by_external_id,
+                        type_flipped_tx_ids=type_flipped_tx_ids,
                     )
-                    _merge_sync_metadata(existing_tx, txn_data)
-                    if existing_tx.status == "pending" and txn_data.status == "posted":
-                        existing_tx.status = "posted"
-                        await apply_rules_to_settled_transaction(
-                            session, user_id, existing_tx,
-                            manual_description=manual_description,
-                            synced_payee_id=(
-                                existing_tx.payee_id if payee_was_empty else None
-                            ),
-                            skip_payee=payee_cleared_before,
-                        )
-                    # Self-heal bill linkage: a tx that pre-dates the bills
-                    # feature (or whose bill we hadn't ingested last time)
-                    # picks up bill_id + bank-truth effective_date on the
-                    # first sync after the bill becomes available. Same
-                    # branch covers re-bucketing if the bank moved a tx to
-                    # a different bill (e.g. a chargeback).
-                    _relink_bill(existing_tx, txn_data, account, bills_by_external_id)
                     continue
 
                 # Pass 1.5: Explicit pending→posted replacement (ADR 0058).
@@ -6860,7 +7220,9 @@ async def _sync_connection(
             await sync_opening_balance_for_connected_account(session, account)
 
         await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
-        await _unlink_same_direction_settled_reimbursements(session, type_flipped_tx_ids)
+        await reimbursement_service.unlink_same_direction_allocations(
+            session, type_flipped_tx_ids
+        )
 
         # Every run, new rows or not: a purchase an earlier run could not
         # decide (its card or account skipped) is retried once both read.

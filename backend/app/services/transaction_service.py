@@ -39,7 +39,7 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_CLEARED_PAYEE_KEY, USER_EDITED_KEY, Transaction
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -2837,8 +2837,14 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
         )
     ):
         return
-    raw = row.raw_data if isinstance(row.raw_data, dict) else {}
-    row.raw_data = {**raw, USER_EDITED_KEY: True}
+    raw = dict(row.raw_data) if isinstance(row.raw_data, dict) else {}
+    raw[USER_EDITED_KEY] = True
+    if "payee_id" in row_update and row_update["payee_id"] != row.payee_id:
+        if row_update["payee_id"] is None:
+            raw[USER_CLEARED_PAYEE_KEY] = True
+        else:
+            raw.pop(USER_CLEARED_PAYEE_KEY, None)
+    row.raw_data = raw
 
 
 async def update_transaction(
