@@ -287,6 +287,18 @@ async def test_the_list_filters_and_totals_a_split_row_by_its_parts(scene):
     plain = [row for row in by_food["items"] if row["id"] != target_id]
     assert plain and all(row["matched_amount"] is None for row in plain)
 
+    uncategorized = await _get(scene, "/api/transactions", uncategorized=True)
+    assert target_id not in {row["id"] for row in uncategorized["items"]}
+
+    transfers = await _get(scene, "/api/transactions", type="transfer")
+    assert [row["id"] for row in transfers["items"]] == [target_id]
+    # The row qualifies by its transfer part; its food part is not a transfer.
+    assert transfers["summary"]["expense"] == 0
+    assert transfers["summary"]["excluded"] == 60
+
+    pnl_only = await _get(scene, "/api/transactions", user_pnl_only=True)
+    assert target_id in {row["id"] for row in pnl_only["items"]}
+
 
 async def test_the_expense_drill_down_lists_only_the_counted_part(scene):
     """The dashboard's Expenses drill-down (`user_pnl_only`, no category)
@@ -331,18 +343,6 @@ async def test_the_expense_drill_down_lists_only_the_counted_part(scene):
     )
     food_rows = {row["id"]: row for row in by_food["items"]}
     assert food_rows[target_id]["matched_amount"] == "110.00"
-
-    uncategorized = await _get(scene, "/api/transactions", uncategorized=True)
-    assert target_id not in {row["id"] for row in uncategorized["items"]}
-
-    transfers = await _get(scene, "/api/transactions", type="transfer")
-    assert [row["id"] for row in transfers["items"]] == [target_id]
-    # The row qualifies by its transfer part; its food part is not a transfer.
-    assert transfers["summary"]["expense"] == 0
-    assert transfers["summary"]["excluded"] == 60
-
-    pnl_only = await _get(scene, "/api/transactions", user_pnl_only=True)
-    assert target_id in {row["id"] for row in pnl_only["items"]}
 
 
 async def test_the_calendar_leaves_out_a_part_whose_category_became_ignored(scene):

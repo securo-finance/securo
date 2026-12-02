@@ -182,9 +182,22 @@ export function TransactionDrillDown({
       // Keep the category-matched part and its converted amount authoritative;
       // otherwise apply the viewer's group share for unfiltered Budgets.
       const isPart = tx.matched_amount != null
-      const matchedLine = isPart
-        ? tx.category_lines?.find((line) => line.category_id === filter?.category_id)
-        : undefined
+      // The part a category drill-down matched, or, in the Income and
+      // Expenses drill-downs (no category filter), the counted part when it
+      // sits in a single category: the lines left after transfer-like and
+      // ignored categories, as the cards count them.
+      const countedLines = isPart && !filter?.category_id
+        ? (tx.category_lines ?? []).filter(
+            (line) => !line.category?.treat_as_transfer && !line.category?.is_ignored,
+          )
+        : []
+      const matchedLine = !isPart
+        ? undefined
+        : filter?.category_id
+          ? tx.category_lines?.find((line) => line.category_id === filter.category_id)
+          : new Set(countedLines.map((line) => line.category_id)).size === 1
+            ? countedLines[0]
+            : undefined
       const parentAmount = Number(tx.amount)
       const parentPrimary = tx.amount_primary != null ? Number(tx.amount_primary) : null
       // Budgets (useViewerShare): the viewer's group share as the API tags it.
@@ -473,9 +486,8 @@ export function TransactionDrillDown({
                     }
                   }}
                 >
-                  {/* A split row shows its own category when one part is
-                      listed, and the split icon when the list counts several
-                      (the Expenses drill-down leaves out transfer parts). */}
+                  {/* A split row shows its category when the listed part
+                      sits in one, and the split icon when it spans several. */}
                   {item.transaction && isSplitByCategory(item.transaction) && !item.categoryName ? (
                     <TransactionCategoryIcon tx={item.transaction} size="lg" />
                   ) : (
