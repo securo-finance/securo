@@ -226,3 +226,43 @@ async def test_an_installment_marked_only_on_the_bank_line_is_left_out(session):
 
     assert result.items == []
     assert result.installment_rows_left_out == 6
+
+
+@pytest.mark.asyncio
+async def test_marketplace_sellers_sharing_a_first_word_stay_apart(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        seller = "ACME TOOLS" if m % 2 else "ACME BOOKS"
+        session.add(_tx(user_id, ws, card, f"MERCADOLIVRE*{seller}", "116.65", date(2026, m, 12)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert [(i.brand, i.kind) for i in result.items] == [
+        ("mercadolivre", CardRecurringKindEnum.HABIT)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_date_on_the_line_is_not_an_installment(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        session.add(
+            _tx(
+                user_id,
+                ws,
+                card,
+                f"NETFLIX 28/{m:02d}",
+                "50.00",
+                date(2026, m, 28),
+                payee="Netflix",
+            )
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert result.installment_rows_left_out == 0
+    assert [(i.brand, i.kind) for i in result.items] == [
+        ("netflix", CardRecurringKindEnum.SUBSCRIPTION)
+    ]

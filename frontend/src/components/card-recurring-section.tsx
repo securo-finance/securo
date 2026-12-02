@@ -49,8 +49,9 @@ export function CardRecurringSection() {
     else next.add(item.key)
     localStorage.setItem(key, JSON.stringify([...next]))
     setHidden(next)
-    // Restoring the last hidden row removes the toggle; leave nothing shown.
-    if (next.size === 0) setShowHidden(false)
+    // Restoring the last hidden row on screen removes the toggle; turn it off.
+    // Keys of items the list no longer returns don't count.
+    if (!(data?.items ?? []).some((i) => next.has(i.key))) setShowHidden(false)
   }
 
   const visible = useMemo(

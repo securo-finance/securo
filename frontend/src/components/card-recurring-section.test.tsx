@@ -95,4 +95,18 @@ describe('CardRecurringSection', () => {
 
     expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
   })
+
+  it('turns "show hidden" off even when a stale key is stored', async () => {
+    localStorage.setItem('securo.cardRecurring.hidden.ws-1', JSON.stringify(['gone:9.90']))
+    const { user } = renderWithProviders(<CardRecurringSection />)
+
+    const shop = () => screen.getByText('PET SHOP').closest('li')!
+    await screen.findByText('PET SHOP')
+    await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.hide') }))
+    await user.click(screen.getByRole('button', { name: t('cardRecurring.showHidden', { count: 1 }) }))
+    await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.unhide') }))
+    await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.hide') }))
+
+    expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
+  })
 })

@@ -50,7 +50,17 @@ _ACQUIRER_PREFIX = re.compile(
     r"^\s*(ebn|dl|mp|pg|pag|ifd|pp|paypal|ec|sumup|stone|cielo|pagseguro|mercpago|iz|ton|hna|gpay)\s*\*+\s*",
     re.IGNORECASE,
 )
-_INSTALLMENT_MARK = re.compile(r"\b\d{1,2}/\d{1,2}\b")
+_INSTALLMENT_MARK = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
+
+
+def _has_installment_mark(text: str) -> bool:
+    """ "03/06" is installment 3 of 6; "28/01" is a date, not installment 28 of 1."""
+    return any(
+        1 <= int(n) <= int(total) and int(total) >= 2
+        for n, total in _INSTALLMENT_MARK.findall(text)
+    )
+
+
 _NOISE = re.compile(
     r"(\b\d{1,2}/\d{1,2}\b|\b\d{4,}\b|\.?com(\.?br)?/?bill\b|\.com(\.br)?\b|/bill\b|\bltda\b|\bs\.?a\.?(?=\s|$)|\bbr\b|\bbrasil\b)",
     re.IGNORECASE,
@@ -93,15 +103,15 @@ def _months(rows: list[tuple[Transaction, Decimal]]) -> int:
 
 
 def _sellers(rows: list[tuple[Transaction, Decimal]]) -> set[str]:
-    """Who sold, after the "*" of marketplace lines: MERCADOLIVRE*AJAMIX -> ajamix.
+    """Who sold, after the "*" of marketplace lines: MERCADOLIVRE*ACME TOOLS -> acme tools.
 
-    Read through ``brand_key``, so one merchant printed two ways after an
-    acquirer code (EBN*NETFLIX.COM, EBN*NETFLIX ENTRETENIMENTO) is one seller.
+    An acquirer code before the "*" (EBN*NETFLIX.COM) names no marketplace,
+    so those lines carry no seller.
     """
     return {
-        brand_key(name.split("*", 1)[1])
+        " ".join(re.split(r"[\W_]+", name.split("*", 1)[1].lower())).strip()
         for tx, _ in rows
-        if "*" in (name := tx.payee or tx.description or "")
+        if "*" in (name := tx.payee or tx.description or "") and not _ACQUIRER_PREFIX.match(name)
     }
 
 
@@ -194,7 +204,7 @@ async def detect_card_recurring(
         description = tx.payee or tx.description or ""
         # The mark can be on the bank's line when the payee was renamed.
         if tx.total_installments or any(
-            _INSTALLMENT_MARK.search(text) for text in (description, tx.description or "")
+            _has_installment_mark(text) for text in (description, tx.description or "")
         ):
             installments_left_out += 1
             continue
