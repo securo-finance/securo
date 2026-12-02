@@ -114,6 +114,21 @@ describe('localized API errors', () => {
     expect(extractApiError(apiError('Enter a valid http or https endpoint URL'))).toBe(expected)
   })
 
+  it.each([
+    ['en', 'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.'],
+    ['pt-BR', 'O grupo de categorias ainda é usado por regras e não pode ser excluído. Atualize ou remova essas regras primeiro.'],
+  ])('shows the category group referenced by rules error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(
+      extractApiError(
+        apiError(
+          'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.',
+        ),
+      ),
+    ).toBe(expected)
+  })
+
   // The fixed answers that replaced an unexpected error's own text (task 645).
   it.each([
     ['The goal could not be saved. Try again.', 'Não foi possível salvar a meta. Tente de novo.'],

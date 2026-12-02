@@ -2197,6 +2197,7 @@
     "noGroup": "Bez skupiny",
     "systemGroup": "Systémová skupina",
     "confirmDeleteDescription": "Skupina kategórií „{{name}}“ bude vymazaná. Jej kategórie zostanú, ale budú bez skupiny. Túto akciu nie je možné vrátiť späť.",
+    "inUseByRules": "Skupina kategórií je stále použitá v pravidlách a nedá sa odstrániť. Najprv tieto pravidlá upravte alebo odstráňte.",
     "hiddenBadge": "Skrytá",
     "showDefault": "Zobraziť predvolenú skupinu",
     "hideDefault": "Skryť predvolenú skupinu"

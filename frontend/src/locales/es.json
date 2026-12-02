@@ -2099,6 +2099,7 @@
     "noGroup": "Sin grupo",
     "systemGroup": "Grupo del sistema",
     "confirmDeleteDescription": "El grupo de categorías \"{{name}}\" se eliminará. Sus categorías permanecerán y quedarán sin grupo. Esta acción no se puede deshacer.",
+    "inUseByRules": "El grupo de categorías todavía está referenciado por reglas y no se puede eliminar. Actualiza o elimina esas reglas primero.",
     "hiddenBadge": "Oculto",
     "showDefault": "Mostrar grupo predeterminado",
     "hideDefault": "Ocultar grupo predeterminado"

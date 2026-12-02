@@ -2093,6 +2093,7 @@
     "noGroup": "未分组",
     "systemGroup": "系统分类组",
     "confirmDeleteDescription": "分类组“{{name}}”将被删除，其下的分类会保留并变为未分组状态。此操作无法撤销。",
+    "inUseByRules": "此分类分组仍被规则引用，无法删除。请先更新或删除这些规则。",
     "hiddenBadge": "已隐藏",
     "showDefault": "显示默认分类组",
     "hideDefault": "隐藏默认分类组"

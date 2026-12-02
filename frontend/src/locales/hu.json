@@ -2093,6 +2093,7 @@
     "noGroup": "Nincs csoport",
     "systemGroup": "Rendszercsoport",
     "confirmDeleteDescription": "A kategóriacsoport („{{name}}”) törlődik. A kategóriái megmaradnak, csoport nélkül. Ez a művelet nem vonható vissza.",
+    "inUseByRules": "A kategóriacsoportra még szabályok hivatkoznak, ezért nem törölhető. Előbb módosítsd vagy töröld azokat a szabályokat.",
     "hiddenBadge": "Rejtett",
     "showDefault": "Alapértelmezett csoport megjelenítése",
     "hideDefault": "Alapértelmezett csoport elrejtése"

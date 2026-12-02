@@ -2099,6 +2099,7 @@
     "noGroup": "Aucun groupe",
     "systemGroup": "Groupe système",
     "confirmDeleteDescription": "Le groupe de catégories « {{name}} » sera supprimé. Ses catégories resteront et ne seront plus regroupées. Cette action est irréversible.",
+    "inUseByRules": "Ce groupe de catégories est encore utilisé par des règles et ne peut pas être supprimé. Modifiez ou supprimez d'abord ces règles.",
     "hiddenBadge": "Masqué",
     "showDefault": "Afficher le groupe par défaut",
     "hideDefault": "Masquer le groupe par défaut"

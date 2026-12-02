@@ -2176,6 +2176,7 @@
     "noGroup": "Brak grupy",
     "systemGroup": "Grupa systemowa",
     "confirmDeleteDescription": "Grupa kategorii „{{name}}” zostanie usunięta. Jej kategorie pozostaną i staną się niezgrupowane. Tej operacji nie można cofnąć.",
+    "inUseByRules": "Ta grupa kategorii jest nadal używana przez reguły i nie można jej usunąć. Najpierw zaktualizuj lub usuń te reguły.",
     "hiddenBadge": "Ukryta",
     "showDefault": "Pokaż domyślną grupę",
     "hideDefault": "Ukryj domyślną grupę"

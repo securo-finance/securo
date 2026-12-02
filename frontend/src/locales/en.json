@@ -2093,6 +2093,7 @@
     "noGroup": "No group",
     "systemGroup": "System group",
     "confirmDeleteDescription": "The category group \"{{name}}\" will be deleted. Its categories will remain and become ungrouped. This action cannot be undone.",
+    "inUseByRules": "Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.",
     "hiddenBadge": "Hidden",
     "showDefault": "Show default group",
     "hideDefault": "Hide default group"

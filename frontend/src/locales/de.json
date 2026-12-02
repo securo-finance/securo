@@ -2094,6 +2094,7 @@
     "noGroup": "Keine Gruppe",
     "systemGroup": "Systemgruppe",
     "confirmDeleteDescription": "Die Kategoriegruppe \"{{name}}\" wird gelöscht. Ihre Kategorien bleiben erhalten und werden keiner Gruppe mehr zugeordnet. Diese Aktion kann nicht rückgängig gemacht werden.",
+    "inUseByRules": "Die Kategoriegruppe wird noch von Regeln verwendet und kann nicht gelöscht werden. Aktualisiere oder entferne diese Regeln zuerst.",
     "hiddenBadge": "Ausgeblendet",
     "showDefault": "Standardgruppe anzeigen",
     "hideDefault": "Standardgruppe ausblenden"

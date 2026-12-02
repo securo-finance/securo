@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RuleDialog } from '@/components/rule-dialog'
 import { rules as rulesApi } from '@/lib/api'
 import { renderWithProviders, t } from '@/test/utils'
-import type { Category, CategoryGroup, Rule } from '@/types'
+import type { Category, CategoryGroup, Payee, Rule } from '@/types'
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
@@ -274,5 +274,76 @@ describe('RuleDialog category and category_group conditions (#926)', () => {
       name: 'Legacy group rule',
       conditions: [{ field: 'category_group_id', op: 'equals', value: 'group-hidden' }],
     })
+  })
+
+  it('keeps assigned payees filtered out (#2062) alongside category and category group conditions', async () => {
+    const makePayee = (id: string, name: string, transaction_count: number): Payee => ({
+      id,
+      user_id: 'user-1',
+      name,
+      type: null,
+      source: 'manual',
+      is_favorite: false,
+      notes: null,
+      email: null,
+      phone: null,
+      address: null,
+      website: null,
+      tax_ids: [],
+      created_at: '2026-01-01T00:00:00Z',
+      transaction_count,
+    })
+    const payees: Payee[] = [
+      makePayee('payee-used', 'Netflix', 2),
+      makePayee('payee-free', 'Spotify', 1),
+    ]
+    const otherRule: Rule = {
+      id: 'rule-other',
+      user_id: 'user-1',
+      name: 'Existing Netflix rule',
+      conditions_op: 'and',
+      conditions: [{ field: 'payee_id', op: 'equals', value: 'payee-used' }],
+      actions: [{ op: 'set_category', value: 'cat-rent' }],
+      priority: 0,
+      is_active: true,
+    }
+
+    renderWithProviders(
+      <RuleDialog
+        open
+        onClose={vi.fn()}
+        rule={null}
+        existingRules={[otherRule]}
+        categories={[rentCategory, groceriesCategory]}
+        categoryGroups={[housingGroup, foodGroup]}
+        accounts={[]}
+        payees={payees}
+        initialData={{
+          name: 'Combined rule',
+          conditions: [
+            { field: 'category_group_id', op: 'equals', value: 'group-food' },
+            { field: 'payee_id', op: 'equals', value: '' },
+          ],
+          actions: [{ op: 'append_notes', value: '#combined' }],
+        }}
+        onSave={vi.fn()}
+        loading={false}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog')
+    const payeeSelect = Array.from(dialog.querySelectorAll('select')).find(
+      (s) => s.options[0]?.textContent === t('rules.selectPayee'),
+    ) as HTMLSelectElement
+    const groupSelect = Array.from(dialog.querySelectorAll('select')).find(
+      (s) => s.options[0]?.textContent === t('rules.selectCategoryGroup'),
+    ) as HTMLSelectElement
+
+    expect(groupSelect.value).toBe('group-food')
+    expect(Array.from(payeeSelect.options).map((o) => o.textContent)).toEqual([
+      t('rules.selectPayee'),
+      'Spotify',
+    ])
+    expect(within(dialog).getByText(t('rules.assignedPayeesHiddenHint'))).toBeInTheDocument()
   })
 })

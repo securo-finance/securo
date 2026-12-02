@@ -59,6 +59,8 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'recurring.alreadyLinked',
   'This category is used in transactions split across categories. Change those splits first.':
     'categoryLines.errors.categoryInUse',
+  'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.':
+    'groups.inUseByRules',
   'Transactions split across categories cannot move into an ignored or hidden category.':
     'categoryLines.errors.destinationInvalid',
   'These budgets are in different currencies and there is no exchange rate for their month to combine them.':

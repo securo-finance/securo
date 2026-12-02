@@ -2095,6 +2095,7 @@
     "systemGroup": "Systeem groep",
     "confirmDeleteTitle": "Categoriegroep verwijderen?",
     "confirmDeleteDescription": "De categoriegroep \"{{name}}\" wordt verwijderd. De categorieën blijven bestaan en worden niet meer gegroepeerd. Deze actie kan niet ongedaan worden gemaakt.",
+    "inUseByRules": "Deze categoriegroep wordt nog gebruikt door regels en kan niet worden verwijderd. Werk die regels eerst bij of verwijder ze.",
     "hiddenBadge": "Verborgen",
     "hideDefault": "Standaardgroep verbergen",
     "showDefault": "Standaardgroep tonen"

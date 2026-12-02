@@ -2213,6 +2213,7 @@
     "noGroup": "Bez skupiny",
     "systemGroup": "Systémová skupina",
     "confirmDeleteDescription": "Skupina kategorií „{{name}}“ bude smazána. Její kategorie zůstanou, ale budou bez skupiny. Tuto akci nelze vrátit zpět.",
+    "inUseByRules": "Skupina kategorií je stále použita v pravidlech a nelze ji smazat. Nejprve tato pravidla upravte nebo smažte.",
     "hiddenBadge": "Skrytá",
     "showDefault": "Zobrazit výchozí skupinu",
     "hideDefault": "Skrýt výchozí skupinu"
