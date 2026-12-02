@@ -380,6 +380,9 @@ export default function DashboardPage() {
       to: monthEnd,
       limit: 500,
       exclude_transfers: true,
+      // A row marked hidden from the dashboard still counts in every total;
+      // it only leaves this list (#2056).
+      exclude_hidden_from_dashboard: true,
       account_ids: acctIds,
     }),
     enabled: !noAccounts && shows('transactions'),

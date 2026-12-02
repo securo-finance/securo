@@ -980,6 +980,9 @@ function TransactionForm({
   const [excludeFromReports, setExcludeFromReports] = useState(
     seed?.exclude_from_pnl ?? false,
   )
+  const [hideFromDashboard, setHideFromDashboard] = useState(
+    seed?.hide_from_dashboard ?? false,
+  )
   const [togglingIgnore, setTogglingIgnore] = useState(false)
   const [isFlagged, setIsFlagged] = useState(seed?.is_flagged ?? false)
   const [togglingFlag, setTogglingFlag] = useState(false)
@@ -1388,7 +1391,7 @@ function TransactionForm({
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
         const pnlExclusionPayload = transaction
-          ? { exclude_from_pnl: excludeFromReports }
+          ? { exclude_from_pnl: excludeFromReports, hide_from_dashboard: hideFromDashboard }
           : {}
         const txData = isSynced
           ? {
@@ -2124,6 +2127,26 @@ function TransactionForm({
             </span>
             <span className="block text-xs text-muted-foreground">
               {t('transactions.excludeFromReportsHint')}
+            </span>
+          </span>
+        </label>
+      )}
+
+      {transaction && (
+        <label htmlFor={`${id}-hide-from-dashboard`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+          <input
+            id={`${id}-hide-from-dashboard`}
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+            checked={hideFromDashboard}
+            onChange={(event) => setHideFromDashboard(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              {t('transactions.hideFromDashboard')}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t('transactions.hideFromDashboardHint')}
             </span>
           </span>
         </label>
