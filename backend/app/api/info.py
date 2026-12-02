@@ -3,8 +3,10 @@
 Tells the frontend which optional features are enabled so it can hide
 nav items, routes, etc. Lightweight — no auth required.
 """
+import tomllib
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -30,7 +32,16 @@ def _app_version() -> str:
     """
     try:
         return package_version("securo-backend")
-    except PackageNotFoundError:  # source tree without an install
+    except PackageNotFoundError:
+        pass
+    # Since v0.24.0 the image installs only the dependencies (`uv sync` into
+    # /opt/venv), not the project itself, so read the version from the
+    # pyproject.toml that ships next to the code.
+    try:
+        pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        with pyproject.open("rb") as fh:
+            return str(tomllib.load(fh)["project"]["version"])
+    except (OSError, KeyError, tomllib.TOMLDecodeError):  # source tree without either
         return "0.0.0-dev"
 
 
