@@ -86,13 +86,21 @@ _BURN_WINDOW_DAYS = 90
 
 
 def _names_match(detected_key: str, manual_key: str) -> bool:
-    """Same merchant when one normalized name is the other or holds it as whole words."""
+    """Same merchant when one normalized name is the other, also once spacing
+    and punctuation are dropped ("ebn spotify" and "ebnspotify"), or holds it
+    as whole words."""
     if not detected_key or not manual_key:
         return False
     if detected_key == manual_key:
         return True
+    if _compact(detected_key) == _compact(manual_key) != "":
+        return True
     shorter, longer = sorted((detected_key, manual_key), key=len)
     return len(shorter) >= 3 and re.search(rf"\b{re.escape(shorter)}\b", longer) is not None
+
+
+def _compact(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name)
 
 
 def _amount_near_rule(amount: Decimal, rule: dict) -> bool:

@@ -799,18 +799,20 @@ async def test_cashflow_forecast_name_match_within_guards_counts_bill_once(sessi
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "spellings",
+    ("rule_name", "spellings"),
     [
         # The latest charge names the detected item, and it is the glued one.
-        ("EBN *SPOTIFY", "EBN*SPOTIFY", "EBN *SPOTIFY", "EBN*SPOTIFY"),
-        ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY"),
+        ("Spotify", ("EBN *SPOTIFY", "EBN*SPOTIFY", "EBN *SPOTIFY", "EBN*SPOTIFY")),
+        ("Spotify", ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY")),
+        # A rule named the way the bank glues it, without the asterisk.
+        ("EBNSPOTIFY", ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY")),
     ],
-    ids=["mixed-spellings-latest-glued", "always-glued"],
+    ids=["mixed-spellings-latest-glued", "always-glued", "rule-named-glued"],
 )
-async def test_cashflow_forecast_manual_rule_absorbs_charge_glued_to_asterisk(session, spellings):
+async def test_cashflow_forecast_manual_rule_absorbs_charge_glued_to_asterisk(session, rule_name, spellings):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Glued Asterisk WS")
     session.add(_manual_recurring(
-        user_id, ws.id, checking.id, "Spotify", "monthly", date(2026, 9, 10), amount=Decimal("40.90"),
+        user_id, ws.id, checking.id, rule_name, "monthly", date(2026, 9, 10), amount=Decimal("40.90"),
     ))
     for month, name in zip((5, 6, 7, 8), spellings):
         session.add(_posted_debit(user_id, ws.id, checking.id, name, "40.90", date(2026, month, 10)))
@@ -823,7 +825,7 @@ async def test_cashflow_forecast_manual_rule_absorbs_charge_glued_to_asterisk(se
 
     assert forecast.summary.total_projected_outflow == Decimal("81.80")
     bill_day = next(p for p in forecast.daily_trajectory if p.date == date(2026, 9, 10))
-    assert bill_day.events == ["-40.90 Spotify"]
+    assert bill_day.events == [f"-40.90 {rule_name}"]
 
 
 @pytest.mark.asyncio
