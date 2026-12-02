@@ -436,6 +436,7 @@ async def get_transactions(
     include_summary: bool = False,
     user_pnl_only: bool = False,
     exclude_ignored: bool = False,
+    exclude_hidden_from_dashboard: bool = False,
     flagged_only: bool = False,
     flag_due: Optional[FlagDue] = None,
     unpaid_only: bool = False,
@@ -712,6 +713,10 @@ async def get_transactions(
         if row_security.enabled():
             # The category of a row shared from another workspace is hidden.
             base_query = base_query.where(~shared_row_where(lambda c: c.ignored))
+    if exclude_hidden_from_dashboard:
+        # Display only (#2056): the row still counts in every total, so it is
+        # left out of the list and nothing else.
+        base_query = base_query.where(Transaction.hide_from_dashboard.is_(False))
     if flagged_only or flag_due is not None:
         base_query = base_query.where(_flagged_in_workspace(workspace_id, flag_due))
     if unpaid_only:
@@ -1354,7 +1359,8 @@ async def get_transactions(
                     category_id, category_ids, payee_id, search, uncategorized,
                     txn_type, tags, status, currency, account_types, transaction_ids,
                     min_amount is not None, max_amount is not None,
-                    exclude_transfers, user_pnl_only, exclude_ignored, flagged_only, flag_due is not None,
+                    exclude_transfers, user_pnl_only, exclude_ignored, exclude_hidden_from_dashboard,
+                    flagged_only, flag_due is not None,
                     unpaid_only, unread_only, reimbursement is not None,
                     group_id,
                     # `bill_id` and `unbilled_only` pick a card's statement
