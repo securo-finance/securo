@@ -1726,6 +1726,8 @@ export interface Asset {
   purchase_price: number | null
   sell_date: string | null
   sell_price: number | null
+  // True once sell_date has come; a sale dated later leaves the holding held until then.
+  is_sold: boolean
   growth_type: string | null
   growth_rate: number | null
   growth_frequency: string | null
