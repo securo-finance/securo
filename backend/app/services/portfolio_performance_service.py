@@ -1541,7 +1541,12 @@ async def get_portfolio_performance_multi(
             if benchmark_risk_series:
                 benchmark_risk = _risk_read(
                     benchmark_risk_series,
-                    risk_for_cumulative_series(benchmark_risk_series),
+                    # The last close is usually before last_date (a weekend,
+                    # a holiday, today's session still open): the year is
+                    # the window's, not the one up to that close.
+                    risk_for_cumulative_series(
+                        benchmark_risk_series, window_end=last_date
+                    ),
                 )
         benchmark_metrics.append(
             BenchmarkPerformanceRead(

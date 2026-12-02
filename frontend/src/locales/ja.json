@@ -2455,7 +2455,8 @@
     "performanceSelectAssets": "ウォレットと資産を選択",
     "performanceBenchmarks": "ベンチマーク",
     "performanceRisk": "リスク",
-    "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskHintLimited": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
     "performanceRiskSeries": "系列",
     "performanceRiskObservations": "リターン",
     "performanceRiskAnnualizedReturn": "年率リターン",
@@ -3281,7 +3282,10 @@
       "knowledge": "ナレッジベース",
       "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。",
       "notAvailable": "ここではご利用いただけません。",
-      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。"
+      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。",
+      "float": "フローティングウィンドウで開く",
+      "dock": "サイドに固定",
+      "move": "ウィンドウを移動"
     },
     "form": {
       "createTitle": "新規エージェント",
@@ -3361,7 +3365,31 @@
       "loading": "ツールを読み込み中…"
     },
     "chat": {
-      "placeholder": "{{name}}に話しかける..."
+      "placeholder": "{{name}}に話しかける...",
+      "thinking": "考え中…",
+      "activity": {
+        "accounts": "口座を確認しています…",
+        "transactions": "取引を確認しています…",
+        "budgets": "予算を確認しています…",
+        "categories": "カテゴリを確認しています…",
+        "goals": "目標を確認しています…",
+        "payees": "支払先を確認しています…",
+        "rules": "ルールを確認しています…",
+        "recurring": "定期取引を確認しています…",
+        "assets": "資産を確認しています…",
+        "groups": "共有経費を確認しています…",
+        "reports": "計算しています…",
+        "transfers": "振替を探しています…",
+        "search": "検索しています…",
+        "knowledge": "ナレッジベースを検索しています…",
+        "proposal": "提案を準備しています…",
+        "other": "ツールを使用しています…"
+      },
+      "toolCalls": "ツール呼び出し（{{n}}）",
+      "toolArguments": "引数",
+      "toolResult": "結果",
+      "toolEmpty": "（空）",
+      "toolResultCount": "結果: {{n}}"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"
@@ -4605,15 +4633,22 @@
       "max_assistant_messages_per_month": "今月のアシスタントへのメッセージ"
     },
     "reached": {
-      "max_personal_workspaces": "このアカウントは個人ワークスペースの上限({{maximum}})に達しました。新しく作成するには、残りが{{maximum}}未満になるまでワークスペースをアーカイブしてください。",
-      "max_business_workspaces": "このアカウントはビジネスワークスペースの上限({{maximum}})に達しました。新しく作成するには、残りが{{maximum}}未満になるまでワークスペースをアーカイブしてください。",
-      "max_bank_connections": "このアカウントは、作成したワークスペース全体で銀行連携の上限({{maximum}})に達しました。追加するには、残りが{{maximum}}未満になるまで連携を削除してください。",
-      "max_members_per_workspace": "このワークスペースはメンバーの上限({{maximum}})に達しました。追加するには、残りが{{maximum}}未満になるまでメンバーを削除してください。",
-      "max_assistant_messages_per_month": "今月のアシスタントへのメッセージ上限 {{maximum}} 件に達しました。翌月の初日に再びリセットされます。"
+      "max_personal_workspaces_one": "このアカウントは個人ワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_personal_workspaces_other": "このアカウントは個人ワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_business_workspaces_one": "このアカウントはビジネスワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_business_workspaces_other": "このアカウントはビジネスワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_bank_connections_one": "このアカウントは、作成したワークスペース全体で銀行連携の上限({{maximum}})に達しました。追加するには、連携を削除して空きを作ってください。",
+      "max_bank_connections_other": "このアカウントは、作成したワークスペース全体で銀行連携の上限({{maximum}})に達しました。追加するには、連携を削除して空きを作ってください。",
+      "max_members_per_workspace_one": "このワークスペースはメンバーの上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作ってください。",
+      "max_members_per_workspace_other": "このワークスペースはメンバーの上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作ってください。",
+      "max_assistant_messages_per_month_one": "今月のアシスタントへのメッセージ上限 {{maximum}} 件に達しました。翌月の初日に再びリセットされます。",
+      "max_assistant_messages_per_month_other": "今月のアシスタントへのメッセージ上限 {{maximum}} 件に達しました。翌月の初日に再びリセットされます。"
     },
     "ownerReached": {
-      "max_bank_connections": "このワークスペースの所有者は銀行連携の上限({{maximum}})に達しました。このワークスペースを編集できる人なら誰でも連携を削除できます。所有者の連携が{{maximum}}未満になると、新しい連携を追加できます。",
-      "max_members_per_workspace": "このワークスペースは所有者のメンバー上限({{maximum}})に達しました。追加するには、残りが{{maximum}}未満になるまでメンバーを削除する必要があります。"
+      "max_bank_connections_one": "このワークスペースの所有者は銀行連携の上限({{maximum}})に達しました。このワークスペースを編集できる人なら誰でも連携を削除できます。所有者の連携に空きができると、新しい連携を追加できます。",
+      "max_bank_connections_other": "このワークスペースの所有者は銀行連携の上限({{maximum}})に達しました。このワークスペースを編集できる人なら誰でも連携を削除できます。所有者の連携に空きができると、新しい連携を追加できます。",
+      "max_members_per_workspace_one": "このワークスペースは所有者のメンバー上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作る必要があります。",
+      "max_members_per_workspace_other": "このワークスペースは所有者のメンバー上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作る必要があります。"
     },
     "none": "{{label}}:このインスタンスでのこのアカウントの上限は0のため、追加できません。",
     "ownerNone": "{{label}}:このインスタンスでのこのワークスペースの所有者の上限は0のため、追加できません。",

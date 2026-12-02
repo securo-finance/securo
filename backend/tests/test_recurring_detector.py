@@ -28,6 +28,22 @@ def test_normalize_merchant_name():
     assert normalize_merchant_name("") == "Unknown"
 
 
+def test_normalize_merchant_name_keeps_words_apart_around_an_asterisk():
+    # Banks glue the processor to the merchant; the merchant must stay a word.
+    assert normalize_merchant_name("EBN*SPOTIFY") == "EBN SPOTIFY"
+    assert normalize_merchant_name("EBN *SPOTIFY") == "EBN SPOTIFY"
+    assert normalize_merchant_name("IFD*RESTAURANTE BOM") == "IFD RESTAURANTE BOM"
+    assert normalize_merchant_name("STORE#1234ABC") == "STORE"
+
+
+def test_merchant_key_ignores_the_space_left_by_a_removed_asterisk():
+    # The space keeps words apart in the name; it must not change the group.
+    assert normalize_merchant_name("ACME*US") == "ACME US"
+    assert merchant_key("ACME*US") == merchant_key("ACMEUS") == "acmeus"
+    assert normalize_merchant_name("ACME CA*") == "ACME"
+    assert merchant_key("ACME CA*") == merchant_key("ACME CA") == "acme"
+
+
 
 def test_calculate_cadence():
     assert calculate_cadence(7.1)[0] == CadenceEnum.WEEKLY
@@ -303,6 +319,44 @@ def test_merchant_key_ignores_spacing_and_punctuation():
     assert merchant_key("EBN*SPOTIFY") == merchant_key("EBN         *SPOTIFY")
     assert merchant_key("Apple.Com/Bill") == merchant_key("Applecombill") == merchant_key("Apple.Com/Bill.")
     assert merchant_key("Netflix") != merchant_key("Spotify")
+
+
+def test_merchant_key_keeps_emoji_and_symbols_apart():
+    # An emoji is how someone told two places apart, not punctuation.
+    assert merchant_key("Café ☕") != merchant_key("Café 🍕")
+    assert merchant_key("Café ☕") == merchant_key("Café  ☕")
+    # The emoji's presentation selector is not part of the merchant.
+    assert merchant_key("Café ☕️") == merchant_key("Café ☕")
+    assert merchant_key("☕") != merchant_key("🍕")
+    # A skin tone is part of the emoji, not a separator.
+    assert merchant_key("👍🏽") != merchant_key("👍🏿")
+    assert merchant_key("Bar 👍🏽") != merchant_key("Bar 👍🏿")
+    # Other modifier symbols stay punctuation.
+    assert merchant_key("Apple´s") == merchant_key("Apples")
+
+
+@pytest.mark.asyncio
+async def test_detector_keeps_merchants_told_apart_by_an_emoji(session):
+    user_id, ws, account = await _detector_workspace(session, "Emoji WS")
+    for month in range(5, 12):
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "15.00", date(2026, month, 10),
+            description="Café ☕",
+        ))
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "70.00", date(2026, month, 18),
+            description="Café 🍕",
+        ))
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, min_occurrences=3, reference_date=date(2026, 12, 1)
+    )
+
+    by_amount = sorted(result.items, key=lambda item: item.average_amount)
+    assert [item.average_amount for item in by_amount] == [Decimal("15.00"), Decimal("70.00")]
+    assert all(item.cadence == CadenceEnum.MONTHLY for item in by_amount)
+    assert all(item.occurrence_count == 7 for item in by_amount)
 
 
 @pytest.mark.asyncio

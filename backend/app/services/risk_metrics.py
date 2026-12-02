@@ -24,9 +24,12 @@ Conventions:
   drawdown.
 * drawdowns are negative fractions from the running peak: a 10% fall is
   ``-0.10``.
-* annualized return needs at least two observed returns. Sharpe, Sortino and
-  Calmar need at least 60: annualizing a short window says little about a
-  portfolio, and one strong month can turn into a Calmar above 30 or a Sortino
+* annualized return needs at least two observed returns spread over at least
+  a year, and is compounded over the elapsed calendar time when the caller
+  knows it. A shorter window is not raised to a yearly rate: two returns in a
+  week can compound into +109%, or into a number with dozens of digits. Calmar
+  divides that rate, so it needs the same year. Sharpe, Sortino and Calmar
+  also need at least 60 returns: one strong month can turn into a Sortino
   above 9.
 
 The module is deliberately free of database, HTTP and clock access so the
@@ -44,6 +47,13 @@ from typing import Optional, Sequence
 DEFAULT_PERIODS_PER_YEAR = 252
 
 MIN_ANNUALIZED_RETURN_OBSERVATIONS = 2
+
+#: A return over less than a year is reported as is, never compounded into a
+#: yearly rate (the GIPS rule). Over a few days that compounding turns a 10%
+#: move into hundreds of percent, or into an overflow with dozens of digits.
+MIN_ANNUALIZED_RETURN_DAYS = 365
+
+DAYS_PER_YEAR = 365.25
 
 #: Annualized risk-adjusted ratios need enough observations to be stable.
 #: With one month of daily returns, a strong rally can annualize into a Calmar
@@ -135,13 +145,23 @@ def _finite_returns(returns: list[float]) -> list[float]:
     return returns
 
 
-def _annualized_return(cleaned: list[float], periods_per_year: int) -> Optional[float]:
-    periods = len(cleaned) - 1
+def _annualized_return(
+    cleaned: list[float],
+    periods_per_year: int,
+    elapsed_days: Optional[float],
+) -> Optional[float]:
+    if len(cleaned) - 1 < MIN_ANNUALIZED_RETURN_OBSERVATIONS:
+        return None
+    # The calendar time between the first and last value is the honest length
+    # of a sparse series; counting its periods against a rounded frequency
+    # misstates it (four returns over 2.76 years read as four years).
+    if elapsed_days is None:
+        elapsed_days = (len(cleaned) - 1) / periods_per_year * DAYS_PER_YEAR
+    if elapsed_days < MIN_ANNUALIZED_RETURN_DAYS:
+        return None
     try:
-        # A window shorter than a year is raised to a fraction of a year, so a
-        # three-month gain reads as the yearly rate it would imply.
-        return (cleaned[-1] / cleaned[0]) ** (periods_per_year / periods) - 1
-    except (OverflowError, ZeroDivisionError):
+        return (cleaned[-1] / cleaned[0]) ** (DAYS_PER_YEAR / elapsed_days) - 1
+    except OverflowError:
         return None
 
 
@@ -159,11 +179,14 @@ def compute_risk_metrics(
     periods_per_year: int = DEFAULT_PERIODS_PER_YEAR,
     risk_free_rate: float = 0.0,
     minimum_acceptable_return: float = 0.0,
+    elapsed_days: Optional[float] = None,
 ) -> RiskMetrics:
     """Risk statistics for a daily series of positive values.
 
     ``values`` are index levels (or adjusted prices) ordered oldest first. The
     first value anchors the window: its own return is not part of the series.
+    ``elapsed_days`` is the calendar time from the first to the last value;
+    without it the window length is inferred from ``periods_per_year``.
 
     Raises :class:`RiskMetricsError` for a non-positive, non-finite or too
     short series, and for rates that cannot be converted to a daily figure.
@@ -192,11 +215,14 @@ def compute_risk_metrics(
     )
     drawdowns = drawdown_series(cleaned)
     scale = math.sqrt(periods_per_year)
-    annualized_return = (
-        _annualized_return(cleaned, periods_per_year)
-        if len(returns) >= MIN_ANNUALIZED_RETURN_OBSERVATIONS
-        else None
-    )
+    if elapsed_days is not None:
+        try:
+            elapsed_days = float(elapsed_days)
+        except (TypeError, ValueError) as exc:
+            raise RiskMetricsError("elapsed_days is not a number") from exc
+        if not math.isfinite(elapsed_days) or elapsed_days <= 0:
+            raise RiskMetricsError("elapsed_days must be a positive number")
+    annualized_return = _annualized_return(cleaned, periods_per_year, elapsed_days)
     annualized_return = _finite_statistic("annualized return", annualized_return)
     max_drawdown = min(drawdowns)
     current_drawdown = drawdowns[-1]

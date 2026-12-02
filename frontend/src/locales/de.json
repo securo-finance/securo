@@ -2452,7 +2452,8 @@
     "performanceSelectAssets": "Wallets und Anlagen auswählen",
     "performanceBenchmarks": "Vergleichsindizes",
     "performanceRisk": "Risiko",
-    "performanceRiskHint": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Der Zeitraum ist durch verfügbare Bewertungen begrenzt; Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskHint": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskHintLimited": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Der Zeitraum ist durch verfügbare Bewertungen begrenzt; Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
     "performanceRiskSeries": "Reihe",
     "performanceRiskObservations": "Renditen",
     "performanceRiskAnnualizedReturn": "Annualisierte Rendite",
@@ -3282,7 +3283,10 @@
       "knowledge": "Wissensdatenbank",
       "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal.",
       "notAvailable": "Das ist hier nicht verfügbar.",
-      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen."
+      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen.",
+      "float": "Als schwebendes Fenster öffnen",
+      "dock": "Seitlich andocken",
+      "move": "Fenster verschieben"
     },
     "form": {
       "createTitle": "Neuer Agent",
@@ -3362,7 +3366,31 @@
       "loading": "Werkzeuge werden geladen…"
     },
     "chat": {
-      "placeholder": "Schreibe mit {{name}}..."
+      "placeholder": "Schreibe mit {{name}}...",
+      "thinking": "Denkt nach…",
+      "activity": {
+        "accounts": "Konten werden geprüft…",
+        "transactions": "Transaktionen werden durchgesehen…",
+        "budgets": "Budgets werden geprüft…",
+        "categories": "Kategorien werden geprüft…",
+        "goals": "Ziele werden geprüft…",
+        "payees": "Zahlungsempfänger werden geprüft…",
+        "rules": "Regeln werden geprüft…",
+        "recurring": "Wiederkehrende Transaktionen werden geprüft…",
+        "assets": "Vermögenswerte werden geprüft…",
+        "groups": "Geteilte Ausgaben werden geprüft…",
+        "reports": "Zahlen werden berechnet…",
+        "transfers": "Überweisungen werden gesucht…",
+        "search": "Suche läuft…",
+        "knowledge": "Wissensdatenbank wird durchsucht…",
+        "proposal": "Vorschlag wird vorbereitet…",
+        "other": "Werkzeug wird verwendet…"
+      },
+      "toolCalls": "Werkzeugaufrufe ({{n}})",
+      "toolArguments": "Argumente",
+      "toolResult": "Ergebnis",
+      "toolEmpty": "(leer)",
+      "toolResultCount": "Ergebnisse: {{n}}"
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"
@@ -4606,15 +4634,22 @@
       "max_assistant_messages_per_month": "Nachrichten an den Assistenten in diesem Monat"
     },
     "reached": {
-      "max_personal_workspaces": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
-      "max_business_workspaces": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
-      "max_bank_connections": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
-      "max_members_per_workspace": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
-      "max_assistant_messages_per_month": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
+      "max_personal_workspaces_one": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereich erreicht. Archiviere Arbeitsbereiche, bis keiner mehr übrig ist, und lege dann einen neuen an.",
+      "max_personal_workspaces_other": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_business_workspaces_one": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereich erreicht. Archiviere Arbeitsbereiche, bis keiner mehr übrig ist, und lege dann einen neuen an.",
+      "max_business_workspaces_other": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_bank_connections_one": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindung in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis keine mehr übrig ist, und füge dann eine neue hinzu.",
+      "max_bank_connections_other": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
+      "max_members_per_workspace_one": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitglied erreicht. Entferne Mitglieder, bis keines mehr übrig ist, und füge dann ein neues hinzu.",
+      "max_members_per_workspace_other": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
+      "max_assistant_messages_per_month_one": "Das Limit von {{maximum}} Nachricht an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu.",
+      "max_assistant_messages_per_month_other": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
     },
     "ownerReached": {
-      "max_bank_connections": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
-      "max_members_per_workspace": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
+      "max_bank_connections_one": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindung erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber keine mehr hat.",
+      "max_bank_connections_other": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
+      "max_members_per_workspace_one": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitglied erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis keines mehr übrig ist.",
+      "max_members_per_workspace_other": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
     },
     "none": "{{label}}: Das Limit dieses Kontos auf dieser Instanz ist 0, daher kann nichts hinzugefügt werden.",
     "ownerNone": "{{label}}: Der Inhaber dieses Arbeitsbereichs hat auf dieser Instanz ein Limit von 0, daher kann nichts hinzugefügt werden.",

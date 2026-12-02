@@ -263,7 +263,7 @@ describe('PortfolioPerformance', () => {
       'Portfolio',
       '60',
       '+12.50%',
-      '+8.10%',
+      '8.10%',
       '-3.20%',
       '1.20',
       '1.80',
@@ -273,7 +273,7 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /\^IXIC/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['^IXIC', '2', '+4.25%', '+12.50%', '-6.40%', '—', '—', '—'])
+    ).toEqual(['^IXIC', '2', '+4.25%', '12.50%', '-6.40%', '—', '—', '—'])
   })
 
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
@@ -303,7 +303,41 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /Portfolio/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['Portfolio', '24', '+8.00%', '+5.26%', '-1.71%', '—', '—', '—'])
+    ).toEqual(['Portfolio', '24', '+8.00%', '5.26%', '-1.71%', '—', '—', '—'])
+  })
+
+  it('only says valuations limit the window when it starts after the requested period', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      period: '3y',
+      start_date: '2023-09-29',
+      risk: {
+        // The full three years up to the end date: nothing cut it short.
+        start_date: '2023-09-29',
+        observations: 36,
+        annualized_return: 0.0712,
+        annualized_volatility: 0.0805,
+        max_drawdown: -0.041,
+        current_drawdown: 0,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Sep 29, 2023 to Sep 29, 2026 (36 returns). Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/limited by available valuations/)).not.toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '36', '+7.12%', '8.05%', '-4.10%', '—', '—', '—'])
   })
 
   it('hides retained risk data when the custom selection is empty', async () => {
@@ -366,7 +400,7 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /\^IXIC/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['^IXIC', '24', '+18.00%', '+12.50%', '-6.40%', '—', '—', '—'])
+    ).toEqual(['^IXIC', '24', '+18.00%', '12.50%', '-6.40%', '—', '—', '—'])
     expect(
       screen.getByText(
         'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',

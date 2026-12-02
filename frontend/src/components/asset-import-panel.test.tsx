@@ -27,6 +27,12 @@ vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
 }))
 
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => display.locale,
+}))
+
 const CSV_COLUMNS = ['Sym', 'TDay', 'Shrs', 'Px', 'Comm', 'Dir']
 
 const FILE = new File(
@@ -274,6 +280,65 @@ describe('AssetImportPanel refused rows', () => {
     for (const cell of [...okRow.querySelectorAll('td')].slice(1)) {
       expect(cell.className).toContain('hidden')
       expect(cell.className).toContain('sm:table-cell')
+    }
+  })
+
+  it('writes a satoshi quantity as a plain decimal on both layouts', async () => {
+    api.previewImport.mockResolvedValue({
+      ...successPreview,
+      orders: [{ ...order(2, 'BTC', '2026-01-15'), quantity: 0.00000001 }],
+    })
+    const rendered = renderWithProviders(<AssetImportPanel />)
+    await uploadFile(rendered)
+
+    await screen.findByText(t('assetImport.confirm', { count: 1 }))
+    const okRow = screen.getByText('BTC').closest('tr') as HTMLTableRowElement
+    const cells = [...okRow.querySelectorAll('td')]
+    expect(cells[0]).toHaveTextContent('0.00000001 × 150')
+    expect(cells.some((cell) => cell.textContent === '0.00000001')).toBe(true)
+    expect(okRow).not.toHaveTextContent('e-')
+  })
+
+  it('writes quantity and price in the workspace number format, not the UI language', async () => {
+    // The UI is in English here; the workspace format is pt-BR, as on the holdings.
+    display.locale = 'pt-BR'
+    try {
+      api.previewImport.mockResolvedValue({
+        ...successPreview,
+        orders: [{ ...order(2, 'BTC', '2026-01-15'), quantity: 0.00000001, currency: 'USD' }],
+      })
+      const rendered = renderWithProviders(<AssetImportPanel />)
+      await uploadFile(rendered)
+
+      await screen.findByText(t('assetImport.confirm', { count: 1 }))
+      const okRow = screen.getByText('BTC').closest('tr') as HTMLTableRowElement
+      const cells = [...okRow.querySelectorAll('td')]
+      expect(cells[0]).toHaveTextContent('0,00000001 ×')
+      expect(cells[0]).toHaveTextContent('150,00')
+      expect(cells.some((cell) => cell.textContent === '0,00000001')).toBe(true)
+    } finally {
+      display.locale = 'en-US'
+    }
+  })
+
+  it('writes a price and fee with no currency in the workspace number format too', async () => {
+    display.locale = 'pt-BR'
+    try {
+      api.previewImport.mockResolvedValue({
+        ...successPreview,
+        orders: [{ ...order(2, 'BTC', '2026-01-15'), quantity: 1.5, price: 1.234, fee: 1.2, currency: null }],
+      })
+      const rendered = renderWithProviders(<AssetImportPanel />)
+      await uploadFile(rendered)
+
+      await screen.findByText(t('assetImport.confirm', { count: 1 }))
+      const okRow = screen.getByText('BTC').closest('tr') as HTMLTableRowElement
+      const cells = [...okRow.querySelectorAll('td')]
+      expect(cells[0]).toHaveTextContent('1,5 × 1,234 · Fee 1,2')
+      const texts = cells.map((cell) => cell.textContent)
+      expect(texts).toEqual(expect.arrayContaining(['1,5', '1,234', '1,2']))
+    } finally {
+      display.locale = 'en-US'
     }
   })
 

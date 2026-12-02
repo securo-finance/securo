@@ -2460,7 +2460,8 @@
     "performanceSelectAssets": "Seleccionar carteras y activos",
     "performanceBenchmarks": "Índices de referencia",
     "performanceRisk": "Riesgo",
-    "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). El período está limitado por las valoraciones disponibles; Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
+    "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
+    "performanceRiskHintLimited": "Observado de {{start}} a {{end}} ({{observations}} retornos). El período está limitado por las valoraciones disponibles; Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
     "performanceRiskSeries": "Serie",
     "performanceRiskObservations": "Rendimientos",
     "performanceRiskAnnualizedReturn": "Rentabilidad anualizada",
@@ -3356,7 +3357,31 @@
       "loading": "Cargando herramientas…"
     },
     "chat": {
-      "placeholder": "Habla con {{name}}..."
+      "placeholder": "Habla con {{name}}...",
+      "thinking": "Pensando…",
+      "activity": {
+        "accounts": "Revisando tus cuentas…",
+        "transactions": "Revisando tus transacciones…",
+        "budgets": "Revisando tus presupuestos…",
+        "categories": "Revisando tus categorías…",
+        "goals": "Revisando tus metas…",
+        "payees": "Revisando tus beneficiarios…",
+        "rules": "Revisando tus reglas…",
+        "recurring": "Revisando tus transacciones recurrentes…",
+        "assets": "Revisando tus activos…",
+        "groups": "Revisando tus gastos compartidos…",
+        "reports": "Haciendo cuentas…",
+        "transfers": "Buscando transferencias…",
+        "search": "Buscando…",
+        "knowledge": "Buscando en la base de conocimiento…",
+        "proposal": "Preparando una sugerencia…",
+        "other": "Usando una herramienta…"
+      },
+      "toolCalls": "Llamadas a herramientas ({{n}})",
+      "toolArguments": "Argumentos",
+      "toolResult": "Resultado",
+      "toolEmpty": "(vacío)",
+      "toolResultCount": "Resultados: {{n}}"
     },
     "chart": {
       "noData": "No hay datos para graficar"
@@ -3483,7 +3508,10 @@
       "knowledge": "Base de conocimiento",
       "managedUnavailable": "El asistente no está disponible ahora. Inténtalo de nuevo en un momento.",
       "notAvailable": "Esto no está disponible aquí.",
-      "toolLimit": "El asistente se detuvo tras demasiados pasos. Intenta pedirlo en partes más pequeñas."
+      "toolLimit": "El asistente se detuvo tras demasiados pasos. Intenta pedirlo en partes más pequeñas.",
+      "float": "Abrir como ventana flotante",
+      "dock": "Anclar al lateral",
+      "move": "Mover ventana"
     },
     "mcpExternal": {
       "title": "Acceso MCP externo",
@@ -4620,15 +4648,29 @@
       "max_assistant_messages_per_month": "Mensajes al asistente este mes"
     },
     "reached": {
-      "max_personal_workspaces": "Esta cuenta alcanzó su límite de {{maximum}} espacios de trabajo personales. Archiva espacios de trabajo hasta que queden menos de {{maximum}} y luego crea otro.",
-      "max_business_workspaces": "Esta cuenta alcanzó su límite de {{maximum}} espacios de trabajo de empresa. Archiva espacios de trabajo hasta que queden menos de {{maximum}} y luego crea otro.",
-      "max_bank_connections": "Esta cuenta alcanzó su límite de {{maximum}} conexiones bancarias en los espacios de trabajo que creó. Elimina conexiones hasta que queden menos de {{maximum}} y luego añade otra.",
-      "max_members_per_workspace": "Este espacio de trabajo alcanzó su límite de {{maximum}} miembros. Elimina miembros hasta que queden menos de {{maximum}} y luego añade otro.",
-      "max_assistant_messages_per_month": "Se alcanzó el límite de {{maximum}} mensajes al asistente de este mes. Vuelve a empezar el primer día del mes siguiente."
+      "max_personal_workspaces_one": "Esta cuenta alcanzó su límite de {{maximum}} espacio de trabajo personal. Archiva espacios de trabajo hasta que no quede ninguno y luego crea otro.",
+      "max_personal_workspaces_other": "Esta cuenta alcanzó su límite de {{maximum}} espacios de trabajo personales. Archiva espacios de trabajo hasta que queden menos de {{maximum}} y luego crea otro.",
+      "max_personal_workspaces_many": "Esta cuenta alcanzó su límite de {{maximum}} espacios de trabajo personales. Archiva espacios de trabajo hasta que queden menos de {{maximum}} y luego crea otro.",
+      "max_business_workspaces_one": "Esta cuenta alcanzó su límite de {{maximum}} espacio de trabajo de empresa. Archiva espacios de trabajo hasta que no quede ninguno y luego crea otro.",
+      "max_business_workspaces_other": "Esta cuenta alcanzó su límite de {{maximum}} espacios de trabajo de empresa. Archiva espacios de trabajo hasta que queden menos de {{maximum}} y luego crea otro.",
+      "max_business_workspaces_many": "Esta cuenta alcanzó su límite de {{maximum}} espacios de trabajo de empresa. Archiva espacios de trabajo hasta que queden menos de {{maximum}} y luego crea otro.",
+      "max_bank_connections_one": "Esta cuenta alcanzó su límite de {{maximum}} conexión bancaria en los espacios de trabajo que creó. Elimina conexiones hasta que no quede ninguna y luego añade otra.",
+      "max_bank_connections_other": "Esta cuenta alcanzó su límite de {{maximum}} conexiones bancarias en los espacios de trabajo que creó. Elimina conexiones hasta que queden menos de {{maximum}} y luego añade otra.",
+      "max_bank_connections_many": "Esta cuenta alcanzó su límite de {{maximum}} conexiones bancarias en los espacios de trabajo que creó. Elimina conexiones hasta que queden menos de {{maximum}} y luego añade otra.",
+      "max_members_per_workspace_one": "Este espacio de trabajo alcanzó su límite de {{maximum}} miembro. Elimina miembros hasta que no quede ninguno y luego añade otro.",
+      "max_members_per_workspace_other": "Este espacio de trabajo alcanzó su límite de {{maximum}} miembros. Elimina miembros hasta que queden menos de {{maximum}} y luego añade otro.",
+      "max_members_per_workspace_many": "Este espacio de trabajo alcanzó su límite de {{maximum}} miembros. Elimina miembros hasta que queden menos de {{maximum}} y luego añade otro.",
+      "max_assistant_messages_per_month_one": "Se alcanzó el límite de {{maximum}} mensaje al asistente de este mes. Vuelve a empezar el primer día del mes siguiente.",
+      "max_assistant_messages_per_month_other": "Se alcanzó el límite de {{maximum}} mensajes al asistente de este mes. Vuelve a empezar el primer día del mes siguiente.",
+      "max_assistant_messages_per_month_many": "Se alcanzó el límite de {{maximum}} mensajes al asistente de este mes. Vuelve a empezar el primer día del mes siguiente."
     },
     "ownerReached": {
-      "max_bank_connections": "La persona propietaria de este espacio de trabajo alcanzó su límite de {{maximum}} conexiones bancarias. Quien pueda editar este espacio de trabajo puede eliminar sus conexiones; cabe una nueva cuando la persona propietaria tenga menos de {{maximum}}.",
-      "max_members_per_workspace": "Este espacio de trabajo alcanzó el límite de {{maximum}} miembros de su propietario. Para añadir otro, hay que eliminar miembros hasta que queden menos de {{maximum}}."
+      "max_bank_connections_one": "La persona propietaria de este espacio de trabajo alcanzó su límite de {{maximum}} conexión bancaria. Quien pueda editar este espacio de trabajo puede eliminar sus conexiones; cabe una nueva cuando la persona propietaria no tenga ninguna.",
+      "max_bank_connections_other": "La persona propietaria de este espacio de trabajo alcanzó su límite de {{maximum}} conexiones bancarias. Quien pueda editar este espacio de trabajo puede eliminar sus conexiones; cabe una nueva cuando la persona propietaria tenga menos de {{maximum}}.",
+      "max_bank_connections_many": "La persona propietaria de este espacio de trabajo alcanzó su límite de {{maximum}} conexiones bancarias. Quien pueda editar este espacio de trabajo puede eliminar sus conexiones; cabe una nueva cuando la persona propietaria tenga menos de {{maximum}}.",
+      "max_members_per_workspace_one": "Este espacio de trabajo alcanzó el límite de {{maximum}} miembro de su propietario. Para añadir otro, hay que eliminar miembros hasta que no quede ninguno.",
+      "max_members_per_workspace_other": "Este espacio de trabajo alcanzó el límite de {{maximum}} miembros de su propietario. Para añadir otro, hay que eliminar miembros hasta que queden menos de {{maximum}}.",
+      "max_members_per_workspace_many": "Este espacio de trabajo alcanzó el límite de {{maximum}} miembros de su propietario. Para añadir otro, hay que eliminar miembros hasta que queden menos de {{maximum}}."
     },
     "none": "{{label}}: el límite de esta cuenta en esta instancia es 0, así que no se puede agregar ninguno.",
     "ownerNone": "{{label}}: la persona propietaria de este espacio de trabajo tiene un límite de 0 en esta instancia, así que no se puede agregar ninguno.",

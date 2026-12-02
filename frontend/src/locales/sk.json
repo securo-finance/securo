@@ -2589,7 +2589,8 @@
     "performanceSelectAssets": "Vyberte peňaženky a aktíva",
     "performanceBenchmarks": "Referenčné indexy",
     "performanceRisk": "Riziko",
-    "performanceRiskHint": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Obdobie obmedzujú dostupné ocenenia; Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
+    "performanceRiskHint": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
+    "performanceRiskHintLimited": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Obdobie obmedzujú dostupné ocenenia; Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
     "performanceRiskSeries": "Séria",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Ročný výnos",
@@ -3447,7 +3448,10 @@
       "knowledge": "Znalostná báza",
       "managedUnavailable": "Asistent teraz nie je k dispozícii. Skúste to o chvíľu znova.",
       "notAvailable": "Toto tu nie je k dispozícii.",
-      "toolLimit": "Asistent sa zastavil po príliš mnohých krokoch. Skúste sa pýtať po menších častiach."
+      "toolLimit": "Asistent sa zastavil po príliš mnohých krokoch. Skúste sa pýtať po menších častiach.",
+      "float": "Otvoriť ako plávajúce okno",
+      "dock": "Ukotviť na boku",
+      "move": "Presunúť okno"
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3531,7 +3535,31 @@
       "loading": "Načítavajú sa nástroje…"
     },
     "chat": {
-      "placeholder": "Napíš agentovi {{name}}..."
+      "placeholder": "Napíš agentovi {{name}}...",
+      "thinking": "Premýšľam…",
+      "activity": {
+        "accounts": "Kontrolujem vaše účty…",
+        "transactions": "Prechádzam vaše transakcie…",
+        "budgets": "Kontrolujem vaše rozpočty…",
+        "categories": "Kontrolujem vaše kategórie…",
+        "goals": "Kontrolujem vaše ciele…",
+        "payees": "Kontrolujem vašich príjemcov…",
+        "rules": "Kontrolujem vaše pravidlá…",
+        "recurring": "Kontrolujem vaše opakované transakcie…",
+        "assets": "Kontrolujem vaše aktíva…",
+        "groups": "Kontrolujem zdieľané výdavky…",
+        "reports": "Počítam…",
+        "transfers": "Hľadám prevody…",
+        "search": "Hľadám…",
+        "knowledge": "Prehľadávam znalostnú bázu…",
+        "proposal": "Pripravujem návrh…",
+        "other": "Používam nástroj…"
+      },
+      "toolCalls": "Volania nástrojov ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Výsledok",
+      "toolEmpty": "(prázdne)",
+      "toolResultCount": "Výsledky: {{n}}"
     },
     "chart": {
       "noData": "Žiadne dáta na graf"
@@ -4801,15 +4829,36 @@
       "max_assistant_messages_per_month": "Správy asistentovi tento mesiac"
     },
     "reached": {
-      "max_personal_workspaces": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
-      "max_business_workspaces": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
-      "max_bank_connections": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšie.",
-      "max_members_per_workspace": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšieho.",
-      "max_assistant_messages_per_month": "Dosiahol sa limit {{maximum}} správ asistentovi na tento mesiac. Začína znova prvým dňom budúceho mesiaca."
+      "max_personal_workspaces_one": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým nezostane žiadny, a potom vytvorte ďalší.",
+      "max_personal_workspaces_other": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_personal_workspaces_few": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_personal_workspaces_many": "Tento účet dosiahol limit osobných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_business_workspaces_one": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým nezostane žiadny, a potom vytvorte ďalší.",
+      "max_business_workspaces_other": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_business_workspaces_few": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_business_workspaces_many": "Tento účet dosiahol limit firemných pracovných priestorov ({{maximum}}). Archivujte pracovné priestory, kým ich nezostane menej ako {{maximum}}, a potom vytvorte ďalší.",
+      "max_bank_connections_one": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým nezostane žiadne, a potom pridajte ďalšie.",
+      "max_bank_connections_other": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšie.",
+      "max_bank_connections_few": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšie.",
+      "max_bank_connections_many": "Tento účet dosiahol limit bankových pripojení ({{maximum}}) v pracovných priestoroch, ktoré vytvoril. Odstraňujte pripojenia, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšie.",
+      "max_members_per_workspace_one": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým nezostane žiadny, a potom pridajte ďalšieho.",
+      "max_members_per_workspace_other": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšieho.",
+      "max_members_per_workspace_few": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšieho.",
+      "max_members_per_workspace_many": "Tento pracovný priestor dosiahol limit členov ({{maximum}}). Odstraňujte členov, kým ich nezostane menej ako {{maximum}}, a potom pridajte ďalšieho.",
+      "max_assistant_messages_per_month_one": "Dosiahol sa limit {{maximum}} správy asistentovi na tento mesiac. Začína znova prvým dňom budúceho mesiaca.",
+      "max_assistant_messages_per_month_other": "Dosiahol sa limit {{maximum}} správ asistentovi na tento mesiac. Začína znova prvým dňom budúceho mesiaca.",
+      "max_assistant_messages_per_month_few": "Dosiahol sa limit {{maximum}} správ asistentovi na tento mesiac. Začína znova prvým dňom budúceho mesiaca.",
+      "max_assistant_messages_per_month_many": "Dosiahol sa limit {{maximum}} správ asistentovi na tento mesiac. Začína znova prvým dňom budúceho mesiaca."
     },
     "ownerReached": {
-      "max_bank_connections": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď bude mať vlastník menej ako {{maximum}}.",
-      "max_members_per_workspace": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým ich nezostane menej ako {{maximum}}."
+      "max_bank_connections_one": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď vlastníkovi nezostane žiadne.",
+      "max_bank_connections_other": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď bude mať vlastník menej ako {{maximum}}.",
+      "max_bank_connections_few": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď bude mať vlastník menej ako {{maximum}}.",
+      "max_bank_connections_many": "Vlastník tohto pracovného priestoru dosiahol limit bankových pripojení ({{maximum}}). Ktokoľvek, kto môže tento pracovný priestor upravovať, môže odstraňovať jeho pripojenia; nové sa zmestí, keď bude mať vlastník menej ako {{maximum}}.",
+      "max_members_per_workspace_one": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým nezostane žiadny.",
+      "max_members_per_workspace_other": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým ich nezostane menej ako {{maximum}}.",
+      "max_members_per_workspace_few": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým ich nezostane menej ako {{maximum}}.",
+      "max_members_per_workspace_many": "Tento pracovný priestor dosiahol limit členov svojho vlastníka ({{maximum}}). Na pridanie ďalšieho treba odstraňovať členov, kým ich nezostane menej ako {{maximum}}."
     },
     "none": "{{label}}: limit tohto účtu na tejto inštancii je 0, takže nie je možné nič pridať.",
     "ownerNone": "{{label}}: vlastník tohto pracovného priestoru má na tejto inštancii limit 0, takže nie je možné nič pridať.",
