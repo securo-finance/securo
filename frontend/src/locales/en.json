@@ -4605,15 +4605,22 @@
       "max_assistant_messages_per_month": "Assistant messages this month"
     },
     "reached": {
-      "max_personal_workspaces": "This account has reached its limit of {{maximum}} personal workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
-      "max_business_workspaces": "This account has reached its limit of {{maximum}} business workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
-      "max_bank_connections": "This account has reached its limit of {{maximum}} bank connections across the workspaces it created. Remove connections until fewer than {{maximum}} are left, then add another.",
-      "max_members_per_workspace": "This workspace has reached its limit of {{maximum}} members. Remove members until fewer than {{maximum}} are left, then add another.",
-      "max_assistant_messages_per_month": "This month's limit of {{maximum}} assistant messages has been reached. It starts again on the first day of next month."
+      "max_personal_workspaces_one": "This account has reached its limit of {{maximum}} personal workspace. Archive workspaces until none are left, then create another.",
+      "max_personal_workspaces_other": "This account has reached its limit of {{maximum}} personal workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
+      "max_business_workspaces_one": "This account has reached its limit of {{maximum}} business workspace. Archive workspaces until none are left, then create another.",
+      "max_business_workspaces_other": "This account has reached its limit of {{maximum}} business workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
+      "max_bank_connections_one": "This account has reached its limit of {{maximum}} bank connection across the workspaces it created. Remove connections until none are left, then add another.",
+      "max_bank_connections_other": "This account has reached its limit of {{maximum}} bank connections across the workspaces it created. Remove connections until fewer than {{maximum}} are left, then add another.",
+      "max_members_per_workspace_one": "This workspace has reached its limit of {{maximum}} member. Remove members until none are left, then add another.",
+      "max_members_per_workspace_other": "This workspace has reached its limit of {{maximum}} members. Remove members until fewer than {{maximum}} are left, then add another.",
+      "max_assistant_messages_per_month_one": "This month's limit of {{maximum}} assistant message has been reached. It starts again on the first day of next month.",
+      "max_assistant_messages_per_month_other": "This month's limit of {{maximum}} assistant messages has been reached. It starts again on the first day of next month."
     },
     "ownerReached": {
-      "max_bank_connections": "This workspace's owner has reached their limit of {{maximum}} bank connections. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has fewer than {{maximum}}.",
-      "max_members_per_workspace": "This workspace has reached its owner's limit of {{maximum}} members. Members have to be removed until fewer than {{maximum}} are left to add another."
+      "max_bank_connections_one": "This workspace's owner has reached their limit of {{maximum}} bank connection. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has none left.",
+      "max_bank_connections_other": "This workspace's owner has reached their limit of {{maximum}} bank connections. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has fewer than {{maximum}}.",
+      "max_members_per_workspace_one": "This workspace has reached its owner's limit of {{maximum}} member. Members have to be removed until none are left to add another.",
+      "max_members_per_workspace_other": "This workspace has reached its owner's limit of {{maximum}} members. Members have to be removed until fewer than {{maximum}} are left to add another."
     },
     "none": "{{label}}: this account's limit is 0 on this instance, so none can be added.",
     "ownerNone": "{{label}}: this workspace's owner has a limit of 0 on this instance, so none can be added.",

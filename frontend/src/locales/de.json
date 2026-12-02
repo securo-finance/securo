@@ -4606,15 +4606,22 @@
       "max_assistant_messages_per_month": "Nachrichten an den Assistenten in diesem Monat"
     },
     "reached": {
-      "max_personal_workspaces": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
-      "max_business_workspaces": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
-      "max_bank_connections": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
-      "max_members_per_workspace": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
-      "max_assistant_messages_per_month": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
+      "max_personal_workspaces_one": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereich erreicht. Archiviere Arbeitsbereiche, bis keiner mehr übrig ist, und lege dann einen neuen an.",
+      "max_personal_workspaces_other": "Dieses Konto hat sein Limit von {{maximum}} privaten Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_business_workspaces_one": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereich erreicht. Archiviere Arbeitsbereiche, bis keiner mehr übrig ist, und lege dann einen neuen an.",
+      "max_business_workspaces_other": "Dieses Konto hat sein Limit von {{maximum}} geschäftlichen Arbeitsbereichen erreicht. Archiviere Arbeitsbereiche, bis weniger als {{maximum}} übrig sind, und lege dann einen neuen an.",
+      "max_bank_connections_one": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindung in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis keine mehr übrig ist, und füge dann eine neue hinzu.",
+      "max_bank_connections_other": "Dieses Konto hat sein Limit von {{maximum}} Bankverbindungen in den von ihm erstellten Arbeitsbereichen erreicht. Entferne Verbindungen, bis weniger als {{maximum}} übrig sind, und füge dann eine neue hinzu.",
+      "max_members_per_workspace_one": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitglied erreicht. Entferne Mitglieder, bis keines mehr übrig ist, und füge dann ein neues hinzu.",
+      "max_members_per_workspace_other": "Dieser Arbeitsbereich hat sein Limit von {{maximum}} Mitgliedern erreicht. Entferne Mitglieder, bis weniger als {{maximum}} übrig sind, und füge dann ein neues hinzu.",
+      "max_assistant_messages_per_month_one": "Das Limit von {{maximum}} Nachricht an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu.",
+      "max_assistant_messages_per_month_other": "Das Limit von {{maximum}} Nachrichten an den Assistenten für diesen Monat ist erreicht. Es beginnt am ersten Tag des nächsten Monats neu."
     },
     "ownerReached": {
-      "max_bank_connections": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
-      "max_members_per_workspace": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
+      "max_bank_connections_one": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindung erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber keine mehr hat.",
+      "max_bank_connections_other": "Der Inhaber dieses Arbeitsbereichs hat sein Limit von {{maximum}} Bankverbindungen erreicht. Wer diesen Arbeitsbereich bearbeiten kann, kann seine Verbindungen entfernen; eine neue passt, sobald der Inhaber weniger als {{maximum}} hat.",
+      "max_members_per_workspace_one": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitglied erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis keines mehr übrig ist.",
+      "max_members_per_workspace_other": "Dieser Arbeitsbereich hat das Limit seines Inhabers von {{maximum}} Mitgliedern erreicht. Um ein neues hinzuzufügen, müssen Mitglieder entfernt werden, bis weniger als {{maximum}} übrig sind."
     },
     "none": "{{label}}: Das Limit dieses Kontos auf dieser Instanz ist 0, daher kann nichts hinzugefügt werden.",
     "ownerNone": "{{label}}: Der Inhaber dieses Arbeitsbereichs hat auf dieser Instanz ein Limit von 0, daher kann nichts hinzugefügt werden.",

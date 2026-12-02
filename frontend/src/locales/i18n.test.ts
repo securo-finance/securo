@@ -254,6 +254,29 @@ describe('i18n locale files', () => {
     }
   })
 
+  // A usage limit's sentence is picked by its maximum, so a limit of 1 reads
+  // in the singular (#685). A missing category falls back to the bare key,
+  // which no longer exists, and the toast would show the key itself.
+  it('contains every locale plural form used by the usage limit sentences', () => {
+    const en = JSON.parse(readRaw('en')) as { quota: Record<string, Record<string, string>> }
+    const bases = (group: string) =>
+      Object.keys(en.quota[group]).filter((k) => k.endsWith('_other')).map((k) => k.replace(/_other$/, ''))
+
+    for (const locale of LOCALES) {
+      const data = JSON.parse(readRaw(locale)) as { quota: Record<string, Record<string, string>> }
+      const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories
+      const missing = ['reached', 'ownerReached'].flatMap((group) =>
+        bases(group).flatMap((base) =>
+          categories
+            .map((category) => `${group}.${base}_${category}`)
+            .filter((k) => !data.quota[group][k.slice(group.length + 1)]?.includes('{{maximum}}')),
+        ),
+      )
+      expect(bases('reached')).toHaveLength(5)
+      expect(missing, `Usage limit plural forms missing in ${locale}:`).toEqual([])
+    }
+  })
+
   // Every screen that offers a language picker reads SUPPORTED_LANGS, so a
   // translation that ships a bundle without landing in that list is offered
   // nowhere. Read the source rather than importing it: the module initialises
