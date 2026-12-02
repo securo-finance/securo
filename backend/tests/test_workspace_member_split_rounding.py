@@ -210,3 +210,64 @@ async def test_a_converted_settled_credit_counts_in_cents_alike_in_every_view(
         [Transaction.workspace_id == test_workspace.id, Transaction.date < date(2025, 3, 1)],
     )
     assert lifetime == {category.id: 2.02}
+
+
+@pytest.mark.asyncio
+async def test_a_settled_credit_split_across_categories_keeps_the_dashboard_cents(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace,
+    test_categories,
+):
+    """A R$ 10.00 credit split 5.01 / 4.99 across two categories settles
+    R$ 5.00. Rounded line by line the settled parts were 2.51 and 2.50, and
+    the statement kept 4.99 of income where the dashboard kept 5.00: the
+    credit's 5.00 is rounded once and its cents shared across the lines."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    group = Group(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Casa")
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add_all([group, account])
+    await session.flush()
+    me = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        name="Me", is_self=True,
+    )
+    friend = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id, name="Friend",
+    )
+    session.add_all([me, friend])
+    credit = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="Payback", has_category_lines=True,
+        amount=Decimal("10.00"), amount_primary=Decimal("10.00"), currency="BRL",
+        date=date(2025, 2, 10), type="credit", source="manual", status="posted",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(credit)
+    await session.flush()
+    for position, (category, amount) in enumerate(zip(test_categories[:2], ("5.01", "4.99"))):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id,
+            category_id=category.id, amount=Decimal(amount), position=position,
+        ))
+    session.add(GroupSettlement(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        from_member_id=friend.id, to_member_id=me.id, amount=Decimal("5.00"),
+        currency="BRL", date=date(2025, 2, 10), receiver_transaction_id=credit.id,
+    ))
+    await session.commit()
+
+    summary = await client.get(
+        "/api/dashboard/summary", headers=auth_headers, params={"month": MONTH.isoformat()},
+    )
+    assert summary.status_code == 200, summary.text
+    statement = await client.get(
+        "/api/reports/category-statement", headers=auth_headers,
+        params={"month": "2025-02", "months": 1},
+    )
+    assert statement.status_code == 200, statement.text
+
+    assert summary.json()["monthly_income_primary"] == 5.0
+    assert statement.json()["income"]["totals"] == [5.0]

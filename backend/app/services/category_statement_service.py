@@ -29,6 +29,7 @@ from app.schemas.report import (
 )
 from app.services._query_filters import (
     counts_as_user_pnl,
+    line_amount,
     line_category_id,
     line_primary_or_amount,
     member_shares,
@@ -125,10 +126,15 @@ async def _settled_credit_offset_by_category(
     proportions. Only the lines the statement itself counts take part, so a
     credit with one ignored line does not report an offset for it. What the
     credit holds beyond the settled part stays income, as on the dashboard
-    and in Income vs Expenses (#493). Each line's part is rounded to cents
-    the way the dashboard rounds it (:func:`others_in_stamp`).
+    and in Income vs Expenses (#493).
+
+    Each credit's settled part is rounded to cents once, the way the
+    dashboard rounds it (:func:`others_in_stamp`), and its cents are then
+    shared out across the credit's lines, so the lines add up to the same
+    cents the dashboard subtracts.
     """
     from app.models.group_settlement import GroupSettlement
+    from app.services.category_line_service import _distribute
 
     settled = (
         select(
@@ -141,7 +147,12 @@ async def _settled_credit_offset_by_category(
     result = await session.execute(
         with_category_lines(
             select(
-                line_category_id(), Transaction.amount, line_primary_or_amount(), settled.c.amount,
+                Transaction.id,
+                line_category_id(),
+                Transaction.amount,
+                func.coalesce(Transaction.amount_primary, Transaction.amount),
+                line_amount(),
+                settled.c.amount,
             )
             .select_from(Transaction)
             .join(settled, settled.c.transaction_id == Transaction.id)
@@ -152,11 +163,34 @@ async def _settled_credit_offset_by_category(
             Transaction.type == "credit",
             Transaction.user_id == user_id,
         )
+        .order_by(Transaction.id, line_category_id())
     )
-    return _sum_by_category(
-        (cat_id, others_in_stamp(part, amount, stamp))
-        for cat_id, amount, stamp, part in result.all()
-    )
+    credits: dict[uuid.UUID, list] = {}
+    for tx_id, cat_id, amount, stamp, line, part in result.all():
+        credits.setdefault(tx_id, []).append((cat_id, amount, stamp, line, part))
+
+    def parts():
+        for lines in credits.values():
+            _cat, amount, stamp, _line, part = lines[0]
+            full = abs(Decimal(str(amount or 0)))
+            if not full:
+                continue
+            weights = [abs(Decimal(str(line or 0))) for _c, _a, _s, line, _p in lines]
+            # An ignored line takes no part, so only the counted lines'
+            # share of the settled amount comes off.
+            counted = sum(weights, Decimal("0"))
+            settled_part = Decimal(str(part or 0))
+            if counted != full:
+                settled_part = settled_part * counted / full
+            total = others_in_stamp(settled_part, amount, stamp)
+            if not total or not counted:
+                continue
+            for (cat_id, *_rest), cents in zip(
+                lines, _distribute(total, weights, allow_zero=True)
+            ):
+                yield cat_id, cents
+
+    return _sum_by_category(parts())
 
 
 async def _reimbursement_offset_by_category(

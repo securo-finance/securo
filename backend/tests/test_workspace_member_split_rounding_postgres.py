@@ -14,6 +14,7 @@ from app.main import app
 from tests.test_workspace_member_split_rounding import (  # noqa: F401 -- rerun here
     test_a_converted_member_split_counts_in_cents_alike_in_every_view,
     test_a_converted_settled_credit_counts_in_cents_alike_in_every_view,
+    test_a_settled_credit_split_across_categories_keeps_the_dashboard_cents,
 )
 
 
