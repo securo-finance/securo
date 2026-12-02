@@ -716,6 +716,37 @@ async def test_cashflow_forecast_matches_twice_monthly_payroll_with_uneven_halve
 
 
 @pytest.mark.asyncio
+async def test_cashflow_forecast_third_payroll_rule_keeps_the_twice_monthly_match(session):
+    # A monthly bonus under the same name is a third rule; the two 1000 halves
+    # still explain the detected payroll, so it is not projected again.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Payroll Bonus")
+    for next_date, amount in (
+        (date(2026, 10, 15), "1000.00"),
+        (date(2026, 10, 31), "1000.00"),
+        (date(2026, 10, 10), "100.00"),
+    ):
+        payroll = _manual_recurring(
+            user_id, ws.id, checking.id, "Payroll", "monthly", next_date,
+            amount=Decimal(amount),
+        )
+        payroll.type = "credit"
+        session.add(payroll)
+    for tx_date in _EXACT_PAYDAYS:
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Payroll", "1000.00", tx_date,
+            source="sync", type="credit",
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=91, include_discretionary_burn=False,
+        reference_date=date(2026, 10, 1),
+    )
+
+    assert forecast.summary.total_projected_inflow == Decimal("6300.00")
+
+
+@pytest.mark.asyncio
 async def test_cashflow_forecast_keeps_unrelated_bill_on_same_cadence(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Other Bill WS")
     session.add(_manual_recurring(

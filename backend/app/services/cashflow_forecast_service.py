@@ -1,4 +1,5 @@
 import calendar
+import itertools
 import re
 import uuid
 from datetime import date, timedelta
@@ -157,7 +158,7 @@ async def _semimonthly_payroll_duplicates(
     items: list[DetectedRecurringItem],
     monthly_income_days: dict[tuple[uuid.UUID, str], list[tuple[int, Decimal]]],
 ) -> set[str]:
-    candidates: list[tuple[DetectedRecurringItem, int, int]] = []
+    candidates: list[tuple[DetectedRecurringItem, list[tuple[int, int]]]] = []
     for item in items:
         if (
             item.direction != FlowDirectionEnum.INFLOW
@@ -167,19 +168,25 @@ async def _semimonthly_payroll_duplicates(
         ):
             continue
         rules = monthly_income_days.get((item.account_id, item.normalized_key), [])
-        if len(rules) != 2:
-            continue
-        (first_day, first_amount), (second_day, second_amount) = rules
         # The detector folds both halves into one item at about their mean, so
         # a payroll split 600/400 shows up as 500: compare against the mean.
-        if first_day != second_day and _amount_near_rule(
-            item.average_amount, {"amount": (first_amount + second_amount) / 2}
-        ):
-            candidates.append((item, first_day, second_day))
+        # Any pair of rules may be the halves; another rule of the same name
+        # (a monthly bonus) does not hide them.
+        pairs = [
+            (first_day, second_day)
+            for (first_day, first_amount), (second_day, second_amount)
+            in itertools.combinations(rules, 2)
+            if first_day != second_day
+            and _amount_near_rule(
+                item.average_amount, {"amount": (first_amount + second_amount) / 2}
+            )
+        ]
+        if pairs:
+            candidates.append((item, pairs))
 
     if not candidates:
         return set()
-    sample_ids = {tx_id for item, _, _ in candidates for tx_id in item.sample_transaction_ids}
+    sample_ids = {tx_id for item, _ in candidates for tx_id in item.sample_transaction_ids}
     rows = await session.execute(
         select(Transaction.id, Transaction.date, Transaction.account_id).where(
             Transaction.workspace_id == workspace_id, Transaction.id.in_(sample_ids),
@@ -188,25 +195,32 @@ async def _semimonthly_payroll_duplicates(
     samples = {tx_id: (tx_date, account_id) for tx_id, tx_date, account_id in rows}
 
     duplicates: set[str] = set()
-    for item, first_day, second_day in candidates:
+    for item, pairs in candidates:
         dates = {
             samples[tx_id][0] for tx_id in item.sample_transaction_ids
             if tx_id in samples and samples[tx_id][1] == item.account_id
         }
         if len(dates) != len(item.sample_transaction_ids):
             continue
-        # A real biweekly schedule drifts around the month. Require every
-        # sampled deposit to land on exactly one of the two fixed monthly days,
-        # or on the business day next to one that fell on a weekend.
-        first = second = 0
-        for tx_date in dates:
-            on_first = _paid_on_day(tx_date, first_day)
-            on_second = _paid_on_day(tx_date, second_day)
-            first += int(on_first and not on_second)
-            second += int(on_second and not on_first)
-        if first >= 2 and second >= 2 and first + second == len(dates):
+        if any(_lands_on_days(dates, first_day, second_day) for first_day, second_day in pairs):
             duplicates.add(item.normalized_key)
     return duplicates
+
+
+def _lands_on_days(dates: set[date], first_day: int, second_day: int) -> bool:
+    """Whether deposits follow two fixed monthly days rather than a biweekly beat.
+
+    A real biweekly schedule drifts around the month. Every deposit must land
+    on exactly one of the two days, or on the business day next to one that
+    fell on a weekend, and each day must be seen at least twice.
+    """
+    first = second = 0
+    for tx_date in dates:
+        on_first = _paid_on_day(tx_date, first_day)
+        on_second = _paid_on_day(tx_date, second_day)
+        first += int(on_first and not on_second)
+        second += int(on_second and not on_first)
+    return first >= 2 and second >= 2 and first + second == len(dates)
 
 
 def _is_manual_bill_payment(name_key: str, amount: Decimal, rule: dict) -> bool:
