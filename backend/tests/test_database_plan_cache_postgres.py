@@ -42,3 +42,24 @@ async def test_the_app_engine_plans_each_statement_with_its_own_values(database_
         await engine.dispose()
 
     assert mode == "force_custom_plan"
+
+
+async def test_the_app_engine_turns_jit_off(database_url):
+    """A session opened by the application's engine reports jit off, even on a
+    server that has it on: the transaction list with shared parts spent more
+    time compiling than running on such a database (#663).
+
+    The CI server runs with the PostgreSQL default (on), so this would fail
+    without the setting.
+    """
+    if get_settings().db_jit:
+        pytest.skip("the instance turned JIT on")
+
+    engine = create_app_engine(database_url)
+    try:
+        async with engine.connect() as connection:
+            jit = await connection.scalar(text("show jit"))
+    finally:
+        await engine.dispose()
+
+    assert jit == "off"
