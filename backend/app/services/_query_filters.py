@@ -967,68 +967,78 @@ async def viewer_shares_in_primary(
     and its drill-down agree to the cent (#269). A row without a stamp has
     its shares converted from the row's currency, as before.
 
+    Each share is rounded to cents before it is added (ADR 0008): a converted
+    share is usually a fraction of a cent, and adding the exact values would
+    let a total grouped by category round apart from the same total taken
+    whole, a cent off between the statement and the dashboard.
+
     ``where`` holds the caller's filters; the query joins `TransactionSplit`
     to `Transaction`.
     """
+    from app.core.money import as_stored_amount
     from app.models.transaction_split import TransactionSplit
     from app.services.fx_rate_service import convert as _convert
     from app.services.viewer_currency import viewer_currency
 
     if viewer is None:
         viewer = await viewer_currency(session, primary_currency)
-    share_primary = (
-        TransactionSplit.share_amount
-        * func.abs(viewer.amount())
-        * literal_column("1.0")
-        / func.nullif(func.abs(Transaction.amount), 0)
-    )
-
-    def _by_type(value):
-        return (
-            func.sum(case((Transaction.type == "credit", value), else_=0)),
-            func.sum(case((Transaction.type == "debit", value), else_=0)),
-        )
 
     out: dict[tuple, tuple[Decimal, Decimal]] = {}
 
-    def _add(key: tuple, income, expense) -> None:
-        prev_income, prev_expense = out.get(key, (Decimal("0"), Decimal("0")))
-        out[key] = (
-            prev_income + Decimal(str(income or 0)),
-            prev_expense + Decimal(str(expense or 0)),
-        )
+    def _add(key: tuple, txn_type: str, share: Decimal) -> None:
+        income, expense = out.get(key, (Decimal("0"), Decimal("0")))
+        share = as_stored_amount(share)
+        if txn_type == "credit":
+            income += share
+        elif txn_type == "debit":
+            expense += share
+        out[key] = (income, expense)
 
+    # One row per share: the arithmetic runs on Decimals here, not in the
+    # database, so every engine rounds the same value.
     stamped = await session.execute(
-        select(*keys, *_by_type(share_primary))
+        select(
+            *keys,
+            Transaction.type,
+            TransactionSplit.share_amount,
+            viewer.amount(),
+            Transaction.amount,
+        )
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .where(*where, Transaction.amount_primary.isnot(None))
-        .group_by(*keys)
     )
     for row in stamped.all():
-        _add(tuple(row[: len(keys)]), row[-2], row[-1])
+        txn_type, share, stamp, amount = row[-4:]
+        full = abs(Decimal(str(amount or 0)))
+        if not full:
+            continue
+        _add(
+            tuple(row[: len(keys)]),
+            txn_type,
+            Decimal(str(share or 0)) * abs(Decimal(str(stamp or 0))) / full,
+        )
 
     unstamped = await session.execute(
-        select(*keys, Transaction.currency, *_by_type(TransactionSplit.share_amount))
+        select(*keys, Transaction.type, TransactionSplit.share_amount, Transaction.currency)
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .where(*where, Transaction.amount_primary.is_(None))
-        .group_by(*keys, Transaction.currency)
     )
+    rates: dict[str, Decimal] = {}
     for row in unstamped.all():
-        currency, raw_income, raw_expense = row[-3], row[-2], row[-1]
-        income = expense = Decimal("0")
-        if raw_income:
-            income, _ = await _convert(
-                session, Decimal(str(raw_income)), currency, primary_currency
-            )
-        if raw_expense:
-            expense, _ = await _convert(
-                session, Decimal(str(raw_expense)), currency, primary_currency
+        txn_type, share, currency = row[-3:]
+        if currency not in rates:
+            _, rates[currency] = await _convert(
+                session, Decimal("1"), currency, primary_currency
             )
         # Signed, like the stamped rows: an exact split may give the viewer
         # a negative share, which lowers the total instead of adding to it.
-        _add(tuple(row[: len(keys)]), income, expense)
+        _add(
+            tuple(row[: len(keys)]),
+            txn_type,
+            Decimal(str(share or 0)) * rates[currency],
+        )
     return out
 
 
