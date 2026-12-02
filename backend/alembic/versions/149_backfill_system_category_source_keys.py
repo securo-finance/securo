@@ -11,8 +11,8 @@ Idempotent: skips rows that already carry a `source` or `source_key`, skips
 non-system rows, and claims at most one row per `(workspace_id, key)` (visible
 rows first, lowest id first) so pre-existing duplicates are never double-stamped.
 
-Revision ID: 142
-Revises: 141
+Revision ID: 149
+Revises: 148
 """
 
 from collections.abc import Callable
@@ -27,8 +27,8 @@ from app.services.category_defaults import (
     default_group_key_for_name,
 )
 
-revision = "142"
-down_revision = "141"
+revision = "149"
+down_revision = "148"
 branch_labels = None
 depends_on = None
 

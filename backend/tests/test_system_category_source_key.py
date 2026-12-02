@@ -51,7 +51,7 @@ MIGRATION_142_PATH = (
     Path(__file__).resolve().parent.parent
     / "alembic"
     / "versions"
-    / "142_backfill_system_category_source_keys.py"
+    / "149_backfill_system_category_source_keys.py"
 )
 
 
