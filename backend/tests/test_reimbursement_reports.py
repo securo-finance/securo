@@ -339,3 +339,53 @@ async def test_the_report_nets_rows_dated_after_today_that_its_window_counts(
     income = sum(point.breakdowns["income"] for point in report.trend)
     expenses = sum(point.breakdowns["expenses"] for point in report.trend)
     assert (income, expenses) == (pytest.approx(0.0), pytest.approx(50.0))
+
+
+@pytest.mark.asyncio
+async def test_a_refund_over_category_lines_comes_off_in_cents_every_view_agrees(
+    session, test_user, test_workspace, test_account
+):
+    """A 5.00 refund of a 9.00 receipt split 3/3/3 takes 1.67 + 1.67 + 1.66
+    off its lines, not 1.666... each: the Statement, which rounds per
+    category, adds up to the 4.00 the dashboard shows."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.services.category_statement_service import get_category_statement
+
+    cats = [
+        Category(user_id=test_user.id, workspace_id=test_workspace.id, name=name, icon="x", color="#000000")
+        for name in ("Food", "Home", "Fun")
+    ]
+    refunds = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Refunds", icon="x", color="#000000")
+    session.add_all([*cats, refunds])
+    await session.flush()
+    receipt = await _row(
+        session, test_user, test_account, test_workspace, "9", "debit", cats[0].id,
+        has_category_lines=True,
+    )
+    for position, cat in enumerate(cats):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=receipt.id,
+            category_id=cat.id, amount=Decimal("3"), position=position,
+        ))
+    await session.flush()
+    await session.refresh(receipt, ["category_lines"])
+    refund = await _row(session, test_user, test_account, test_workspace, "5", "credit", refunds.id)
+    await reimbursement_service.replace_allocations(
+        session, receipt, [ReimbursementAllocationInput(counterpart_id=refund.id, amount=Decimal("5"))]
+    )
+    await session.commit()
+
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    statement = await get_category_statement(
+        session, test_workspace.id, test_user.id, MONTH, months=1, primary_currency="BRL"
+    )
+    budget = {
+        row.category_id: row.actual_amount
+        for row in await budget_service.get_budget_vs_actual(session, test_workspace.id, test_user.id)
+    }
+
+    assert summary.monthly_expenses == pytest.approx(4.0)
+    assert statement.expenses.totals[0] == pytest.approx(-4.0)
+    assert statement.income.totals[0] == pytest.approx(0.0)
+    spent = sorted(Decimal(str(budget[cat.id])) for cat in cats)
+    assert spent == [Decimal("1.33"), Decimal("1.33"), Decimal("1.34")]
