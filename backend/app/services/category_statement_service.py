@@ -18,6 +18,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
+from app.core.money import as_stored_amount
 from app.models.account import Account
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
@@ -129,9 +130,10 @@ async def _settled_credit_offset_by_category(
     and in Income vs Expenses (#493).
 
     Each credit's settled part is rounded to cents once, the way the
-    dashboard rounds it (:func:`others_in_stamp`), and its cents are then
-    shared out across the credit's lines, so the lines add up to the same
-    cents the dashboard subtracts.
+    dashboard rounds it (:func:`others_in_stamp`). The cents that stay
+    income are shared out across the credit's lines and each line gives up
+    the rest of what it reads, so the lines keep the same cents the
+    dashboard keeps, and a credit settled in full keeps none.
     """
     from app.models.group_settlement import GroupSettlement
     from app.services.category_line_service import _distribute
@@ -185,10 +187,26 @@ async def _settled_credit_offset_by_category(
             total = others_in_stamp(settled_part, amount, stamp)
             if not total or not counted:
                 continue
-            for (cat_id, *_rest), cents in zip(
-                lines, _distribute(total, weights, allow_zero=True)
-            ):
-                yield cat_id, cents
+            # The statement sums each line at its exact share of the stamp,
+            # a fraction of a cent. Sharing out the settled cents would leave
+            # one line a sub-cent residue that rounds to 0.01 of income on a
+            # fully settled credit, so the cents that stay income are shared
+            # out instead, and each line gives up the rest of its own share.
+            rate = abs(Decimal(str(stamp or 0))) / full
+            gross = [weight * rate for weight in weights]
+            kept = as_stored_amount(sum(gross, Decimal("0"))) - total
+            if kept < 0:
+                # Settled past the credit: the old cents, clamped by the caller.
+                offsets = _distribute(total, weights, allow_zero=True)
+            else:
+                offsets = [
+                    line_gross - line_kept
+                    for line_gross, line_kept in zip(
+                        gross, _distribute(kept, weights, allow_zero=True)
+                    )
+                ]
+            for (cat_id, *_rest), offset in zip(lines, offsets):
+                yield cat_id, offset
 
     return _sum_by_category(parts())
 

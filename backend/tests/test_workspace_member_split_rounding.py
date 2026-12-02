@@ -271,3 +271,107 @@ async def test_a_settled_credit_split_across_categories_keeps_the_dashboard_cent
 
     assert summary.json()["monthly_income_primary"] == 5.0
     assert statement.json()["income"]["totals"] == [5.0]
+
+
+@pytest.mark.asyncio
+async def test_a_fully_settled_converted_credit_across_categories_leaves_no_income(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace,
+    test_categories,
+):
+    """A R$ 5.56 credit stamped 1.00, split 1.87 / 1.87 / 1.82, settled in
+    full. Its lines read 0.336, 0.336 and 0.327 in the stamp; sharing the
+    settled 1.00 out in cents (0.34 / 0.33 / 0.33) left one line 0.006 that
+    rounded to 0.01 of income, where the dashboard read 0.00."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.services.category_statement_service import _settled_credit_offset_by_category
+
+    group = Group(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Casa")
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Reais",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add_all([group, account])
+    await session.flush()
+    me = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        name="Me", is_self=True,
+    )
+    friend = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id, name="Friend",
+    )
+    session.add_all([me, friend])
+    credit = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="Payback", has_category_lines=True,
+        amount=Decimal("5.56"), amount_primary=Decimal("1.00"), currency="BRL",
+        date=date(2025, 2, 10), type="credit", source="manual", status="posted",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(credit)
+    await session.flush()
+    lines = ("1.87", "1.87", "1.82")
+    categories = test_categories[:3]
+    for position, (category, amount) in enumerate(zip(categories, lines)):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=credit.id,
+            category_id=category.id, amount=Decimal(amount), position=position,
+        ))
+    session.add(GroupSettlement(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        from_member_id=friend.id, to_member_id=me.id, amount=Decimal("5.56"),
+        currency="BRL", date=date(2025, 2, 10), receiver_transaction_id=credit.id,
+    ))
+    await session.commit()
+
+    summary = await client.get(
+        "/api/dashboard/summary", headers=auth_headers, params={"month": MONTH.isoformat()},
+    )
+    assert summary.status_code == 200, summary.text
+    statement = await client.get(
+        "/api/reports/category-statement", headers=auth_headers,
+        params={"month": "2025-02", "months": 1},
+    )
+    assert statement.status_code == 200, statement.text
+
+    assert summary.json()["monthly_income_primary"] == 0.0
+    assert statement.json()["income"]["totals"] == [0.0]
+    values = [
+        value
+        for section in ("income", "expenses")
+        for row in statement.json()[section]["rows"]
+        for value in row["values"]
+    ]
+    assert all(value == 0.0 for value in values), values
+
+    # Each line gives up exactly what it reads, so the lifetime net that
+    # picks the section is zero too, not a cent of income in one category.
+    lifetime = await _settled_credit_offset_by_category(
+        session, test_user.id,
+        [Transaction.workspace_id == test_workspace.id, Transaction.date < date(2025, 3, 1)],
+    )
+    assert round(sum(lifetime.values()), 2) == 1.0
+    for category, amount in zip(categories, lines):
+        assert lifetime[category.id] == pytest.approx(float(Decimal(amount) / Decimal("5.56")))
+
+
+def test_a_converted_part_of_half_a_cent_rounds_away_from_zero():
+    """Half a cent rounds up, as the money columns store it, not to the
+    even cent: R$ 1.00 of a R$ 2.00 row stamped 0.01 is 0.005, so 0.01."""
+    from app.services._query_filters import others_in_stamp
+
+    assert others_in_stamp(Decimal("1.00"), Decimal("2.00"), Decimal("0.01")) == Decimal("0.01")
+    assert others_in_stamp(Decimal("1.00"), Decimal("-2.00"), Decimal("-0.05")) == Decimal("0.03")
+
+
+@pytest.mark.asyncio
+async def test_a_part_converted_at_the_day_rate_rounds_half_a_cent_away_from_zero(
+    session: AsyncSession,
+):
+    """A row with no stored conversion goes through the day's rate; half a
+    cent there rounds up too (0.01 at 0.5 is 0.005, so 0.01)."""
+    from app.services._query_filters import _others_share_in_primary
+
+    day = date(2025, 2, 10)
+    row = (uuid.uuid4(), None, "debit", "BRL", Decimal("3.00"), None, day, Decimal("0.01"))
+    rates: dict[tuple[str, date], Decimal | None] = {("BRL", day): Decimal("0.5")}
+    assert await _others_share_in_primary(session, row, "EUR", rates) == Decimal("0.01")
