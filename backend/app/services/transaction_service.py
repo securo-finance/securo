@@ -714,8 +714,9 @@ async def get_transactions(
             # The category of a row shared from another workspace is hidden.
             base_query = base_query.where(~shared_row_where(lambda c: c.ignored))
     if exclude_hidden_from_dashboard:
-        # Display only (#2056): the row still counts in every total, so it is
-        # left out of the list and nothing else.
+        # Display only (#2056): the dashboard's list asks for it, while its
+        # totals come from the dashboard summary, which still counts the row.
+        # Like every filter here, the summary below covers what the list shows.
         base_query = base_query.where(Transaction.hide_from_dashboard.is_(False))
     if flagged_only or flag_due is not None:
         base_query = base_query.where(_flagged_in_workspace(workspace_id, flag_due))

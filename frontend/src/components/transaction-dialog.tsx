@@ -1321,7 +1321,15 @@ function TransactionForm({
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
         const pnlExclusionPayload = transaction
-          ? { exclude_from_pnl: excludeFromReports, hide_from_dashboard: hideFromDashboard }
+          ? {
+              exclude_from_pnl: excludeFromReports,
+              // Only when changed here: a rule saved from this dialog may have
+              // hidden the row since it opened, and resending the old value
+              // would undo it.
+              ...(hideFromDashboard !== (transaction.hide_from_dashboard ?? false)
+                ? { hide_from_dashboard: hideFromDashboard }
+                : {}),
+            }
           : {}
         const txData = isSynced
           ? {

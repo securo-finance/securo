@@ -1758,3 +1758,36 @@ it('shows propertyName for a secured loan and loan_kind badge for an unsecured l
   expect(within(breakdownSection).getByText(t('accounts.loanKinds.personal'))).toBeInTheDocument()
   expect(within(breakdownSection).queryByText(t('accounts.loanKinds.mortgage'))).not.toBeInTheDocument()
 })
+
+it('sends Hide from dashboard only when the checkbox changed (#2056)', async () => {
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  const onSave = vi.fn()
+  const { user } = renderWithProviders(
+    <TransactionDialog
+      open
+      onClose={vi.fn()}
+      transaction={transferLegFixture('unused', {
+        id: 'tx-yield', type: 'credit', amount: 3.34, source: 'sync', transfer_pair_id: null,
+      })}
+      categories={[]}
+      categoryGroups={[]}
+      accounts={accountFixtures}
+      onSave={onSave}
+      loading={false}
+      error={null}
+      isSynced
+    />,
+  )
+
+  // Unchanged: a rule may have hidden the row since the dialog opened.
+  await user.click(screen.getByRole('button', { name: t('common.save') }))
+  await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+  expect(onSave.mock.calls[0][0]).not.toHaveProperty('hide_from_dashboard')
+
+  await user.click(screen.getByRole('checkbox', { name: new RegExp(t('transactions.hideFromDashboard')) }))
+  await user.click(screen.getByRole('button', { name: t('common.save') }))
+  await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+  expect(onSave.mock.calls[1][0].hide_from_dashboard).toBe(true)
+})
