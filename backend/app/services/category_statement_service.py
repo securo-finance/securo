@@ -11,6 +11,7 @@ split by transaction type into one row per section.
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import and_, case, func, literal_column, or_, select
@@ -30,6 +31,8 @@ from app.services._query_filters import (
     counts_as_user_pnl,
     line_category_id,
     line_primary_or_amount,
+    member_shares,
+    others_in_stamp,
     reporting_date_col,
     resolve_viewer_category_map,
     viewer_shared_spending_by_category,
@@ -57,7 +60,7 @@ def _sum_values(rows: list[CategoryStatementRow], width: int) -> list[float]:
 async def _owner_split_offset_by_category(
     session: AsyncSession,
     user_id: uuid.UUID,
-    amount_expr,
+    stamp_expr,
     filters: list,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the other members' shares of the viewer's own split
@@ -65,7 +68,8 @@ async def _owner_split_offset_by_category(
 
     Shares are scaled into the primary amount by the transaction's own
     ratio, so they use the rate stored at import like the totals they come
-    off, not today's rate.
+    off, not today's rate. Each row's part is rounded to cents the way the
+    dashboard and budgets round it (:func:`others_in_stamp`).
     """
     from app.models.group import Group, GroupMember
     from app.models.transaction_split import TransactionSplit
@@ -80,11 +84,9 @@ async def _owner_split_offset_by_category(
             )
         )
     )
-    share_primary = (
-        TransactionSplit.share_amount * amount_expr / func.nullif(func.abs(Transaction.amount), 0)
-    )
+    columns = (Transaction.id, Transaction.category_id, Transaction.amount, stamp_expr)
     result = await session.execute(
-        select(Transaction.category_id, func.sum(share_primary))
+        select(*columns, func.sum(TransactionSplit.share_amount))
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .join(Account, Transaction.account_id == Account.id)
@@ -94,9 +96,19 @@ async def _owner_split_offset_by_category(
             Transaction.user_id == user_id,
             TransactionSplit.group_member_id.notin_(viewer_member_ids),
         )
-        .group_by(Transaction.category_id)
+        .group_by(*columns)
     )
-    return {cat_id: float(total or 0) for cat_id, total in result.all()}
+    return _sum_by_category(
+        (cat_id, others_in_stamp(others, amount, stamp))
+        for _id, cat_id, amount, stamp, others in result.all()
+    )
+
+
+def _sum_by_category(parts) -> dict[Optional[uuid.UUID], float]:
+    totals: dict[Optional[uuid.UUID], Decimal] = {}
+    for cat_id, part in parts:
+        totals[cat_id] = totals.get(cat_id, Decimal("0")) + part
+    return {cat_id: float(total) for cat_id, total in totals.items()}
 
 
 async def _settled_credit_offset_by_category(
@@ -173,39 +185,37 @@ async def _reimbursement_offset_by_category(
 async def _member_split_offset_by_category(
     session: AsyncSession,
     user_id: uuid.UUID,
-    amount_expr,
+    stamp_expr,
     filters: list,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the part of other members' split expenses in this
     workspace that is not the viewer's share, for the viewer to subtract.
 
-    The share is in the transaction's own currency, so it is scaled into the
-    primary amount by the same ratio as the transaction.
+    The share is in the transaction's own currency, so what is left of the
+    row is scaled into the primary amount by the same ratio as the
+    transaction and rounded to cents, as the dashboard does
+    (:func:`member_split_rows`).
     """
-    from app.models.group import GroupMember
-    from app.models.transaction_split import TransactionSplit
-
-    viewer_member_ids = select(GroupMember.id).where(
-        GroupMember.linked_user_id == user_id,
-        GroupMember.is_self.is_(False),
-    )
-    share_primary = (
-        TransactionSplit.share_amount * amount_expr / func.nullif(func.abs(Transaction.amount), 0)
-    )
+    shares = member_shares(user_id)
     result = await session.execute(
-        select(Transaction.category_id, func.sum(amount_expr - func.coalesce(share_primary, 0)))
-        .select_from(TransactionSplit)
-        .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
+        select(
+            Transaction.category_id,
+            Transaction.amount,
+            stamp_expr,
+            func.abs(Transaction.amount) - shares.c.share,
+        )
+        .join(shares, shares.c.transaction_id == Transaction.id)
         .join(Account, Transaction.account_id == Account.id)
         .where(
             *filters,
             Transaction.type == "debit",
             Transaction.user_id != user_id,
-            TransactionSplit.group_member_id.in_(viewer_member_ids),
         )
-        .group_by(Transaction.category_id)
     )
-    return {cat_id: float(total or 0) for cat_id, total in result.all()}
+    return _sum_by_category(
+        (cat_id, others_in_stamp(others, amount, stamp))
+        for cat_id, amount, stamp, others in result.all()
+    )
 
 
 async def get_category_statement(
@@ -235,7 +245,7 @@ async def get_category_statement(
     report_date = reporting_date_col(accounting_mode)
     # Another member's rows are stamped in their display currency (ADR 0032).
     viewer = await viewer_currency(session, primary_currency)
-    amount_expr = func.abs(func.coalesce(viewer.amount(), Transaction.amount))
+    stamp_expr = func.coalesce(viewer.amount(), Transaction.amount)
     today = app_today()
 
     selected = month.replace(day=1)
@@ -286,7 +296,7 @@ async def get_category_statement(
         if not filtered:
             use_effective_date = accounting_mode == "accrual"
             own_offset = await _owner_split_offset_by_category(
-                session, user_id, amount_expr,
+                session, user_id, stamp_expr,
                 [*row_filters, report_date >= m_start, report_date < m_end],
             )
             for cat_id, offset in own_offset.items():
@@ -305,7 +315,7 @@ async def get_category_statement(
             # Another member's split expense in this workspace is already in
             # the totals at its full amount; keep only the viewer's share.
             member_offset = await _member_split_offset_by_category(
-                session, user_id, amount_expr,
+                session, user_id, stamp_expr,
                 [*row_filters, report_date >= m_start, report_date < m_end],
             )
             for cat_id, offset in member_offset.items():
@@ -362,10 +372,10 @@ async def get_category_statement(
     if not filtered:
         use_effective_date = accounting_mode == "accrual"
         own_offset = await _owner_split_offset_by_category(
-            session, user_id, amount_expr, [*row_filters, report_date < lifetime_end],
+            session, user_id, stamp_expr, [*row_filters, report_date < lifetime_end],
         )
         member_offset = await _member_split_offset_by_category(
-            session, user_id, amount_expr, [*row_filters, report_date < lifetime_end],
+            session, user_id, stamp_expr, [*row_filters, report_date < lifetime_end],
         )
         for offsets in (own_offset, member_offset):
             for cat_id, offset in offsets.items():

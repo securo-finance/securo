@@ -1,0 +1,146 @@
+"""A split another member of the workspace paid, read in another currency.
+
+Ana pays in reais and displays reais; Bruno is in the split and displays
+euros. What comes off Ana's row for Bruno is converted at the row's own
+ratio, which leaves a fraction of a cent. Each report has to take the same
+cents off: summed exactly, the statement (rounded per category) read one
+cent below the dashboard (rounded once) and budgets returned values like
+208.36417.
+"""
+
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.account import Account
+from app.models.budget import Budget
+from app.models.fx_rate import FxRate
+from app.models.group import Group, GroupMember
+from app.models.transaction import Transaction
+from app.models.transaction_split import TransactionSplit
+from app.models.user import User
+from app.models.workspace import WorkspaceMember
+
+MONTH = date(2025, 2, 1)
+
+
+def _cents(value) -> bool:
+    return Decimal(str(value)) == Decimal(str(value)).quantize(Decimal("0.01"))
+
+
+async def _seed(session: AsyncSession, test_user, test_workspace, test_categories):
+    """Two R$ 10.03 rows Ana paid, in two categories, split R$ 5.02 to her
+    and R$ 5.01 to Bruno. At 5 BRL and 1 EUR per dollar each row reads
+    2.01 € to Bruno; the R$ 5.02 that comes off is 1.00598 €, so 1.01 €,
+    and Bruno keeps 1.00 € of each row."""
+    bruno = test_user
+    bruno.preferences = {**(bruno.preferences or {}), "currency_display": "EUR"}
+    ana = User(
+        id=uuid.uuid4(), email="ana@example.com", hashed_password="x",
+        is_active=True, is_superuser=False, is_verified=True,
+        preferences={"currency_display": "BRL"},
+    )
+    session.add(ana)
+    await session.flush()
+    session.add(WorkspaceMember(
+        id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=ana.id, role="editor",
+    ))
+    for quote, rate in (("BRL", "5"), ("EUR", "1")):
+        session.add(FxRate(
+            id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
+            rate=Decimal(rate), date=MONTH, source="test",
+        ))
+    group = Group(id=uuid.uuid4(), user_id=ana.id, workspace_id=test_workspace.id, name="Casa")
+    account = Account(
+        id=uuid.uuid4(), user_id=ana.id, workspace_id=test_workspace.id, name="Ana",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    session.add_all([group, account])
+    await session.flush()
+    ana_member = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        name="Ana", is_self=True,
+    )
+    bruno_member = GroupMember(
+        id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
+        name="Bruno", linked_user_id=bruno.id,
+    )
+    session.add_all([ana_member, bruno_member])
+    categories = test_categories[:2]
+    for category in categories:
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=ana.id, workspace_id=test_workspace.id,
+            account_id=account.id, category_id=category.id, description="Mercado",
+            amount=Decimal("10.03"), amount_primary=Decimal("10.03"), currency="BRL",
+            date=date(2025, 2, 10), type="debit", source="manual", status="posted",
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(tx)
+        await session.flush()
+        session.add_all([
+            TransactionSplit(
+                id=uuid.uuid4(), transaction_id=tx.id, workspace_id=test_workspace.id,
+                group_member_id=ana_member.id, share_amount=Decimal("5.02"),
+            ),
+            TransactionSplit(
+                id=uuid.uuid4(), transaction_id=tx.id, workspace_id=test_workspace.id,
+                group_member_id=bruno_member.id, share_amount=Decimal("5.01"),
+            ),
+        ])
+        session.add(Budget(
+            id=uuid.uuid4(), user_id=bruno.id, workspace_id=test_workspace.id,
+            category_id=category.id, amount=Decimal("50"), month=MONTH, currency="EUR",
+        ))
+    await session.commit()
+    return categories
+
+
+@pytest.mark.asyncio
+async def test_a_converted_member_split_counts_in_cents_alike_in_every_view(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace,
+    test_categories,
+):
+    categories = await _seed(session, test_user, test_workspace, test_categories)
+
+    summary = await client.get(
+        "/api/dashboard/summary", headers=auth_headers, params={"month": MONTH.isoformat()},
+    )
+    assert summary.status_code == 200, summary.text
+    statement = await client.get(
+        "/api/reports/category-statement", headers=auth_headers,
+        params={"month": "2025-02", "months": 1},
+    )
+    assert statement.status_code == 200, statement.text
+    budgets = await client.get(
+        "/api/budgets/comparison", headers=auth_headers, params={"month": MONTH.isoformat()},
+    )
+    assert budgets.status_code == 200, budgets.text
+
+    # Bruno keeps 1.00 € of each row: the statement's two category lines
+    # and the dashboard's one total agree on 2.00.
+    assert summary.json()["monthly_expenses_primary"] == 2.0
+    assert statement.json()["expenses"]["totals"] == [-2.0]
+
+    by_category = {row["category_id"]: row for row in budgets.json()}
+    for category in categories:
+        row = by_category[str(category.id)]
+        assert Decimal(str(row["actual_amount"])) == Decimal("1.00")
+        for field in ("actual_amount", "projected_amount", "prev_month_amount"):
+            assert _cents(row[field]), (field, row[field])
+
+    if session.bind.dialect.name == "postgresql":
+        # Income vs Expenses groups by month with to_char(), Postgres only.
+        report = await client.get(
+            "/api/reports/income-expenses", headers=auth_headers,
+            params={
+                "start_date": MONTH.isoformat(), "end_date": "2025-02-28",
+                "interval": "monthly",
+            },
+        )
+        assert report.status_code == 200, report.text
+        breakdowns = {b["key"]: b["value"] for b in report.json()["summary"]["breakdowns"]}
+        assert breakdowns["expenses"] == 2.0
