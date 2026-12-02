@@ -1646,7 +1646,9 @@
     "syncAssetsHint": "Pokud je vypnuto, propojení synchronizuje účty a transakce, ale investiční pozice od poskytovatele nechá beze změny.",
     "initialSyncSettings": "Možnosti synchronizace",
     "initialSyncSettingsDesc": "Vyberte, co má Securo importovat, než otevřete konektor.",
-    "continueToConnector": "Pokračovat ke konektoru"
+    "continueToConnector": "Pokračovat ke konektoru",
+    "providerFailed": "Bankovní poskytovatel nemohl požadavek dokončit. Zkuste to za chvíli znovu.",
+    "syncFailed": "Synchronizace selhala. Zkuste to za chvíli znovu."
   },
   "settings": {
     "rules": "Pravidla",
@@ -1794,7 +1796,8 @@
     "trackingWallet": "Peněženka",
     "wallet": "Peněženka",
     "selectWallet": "Vybrat peněženku",
-    "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence."
+    "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence.",
+    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -3467,7 +3470,8 @@
       "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech.",
       "float": "Otevřít jako plovoucí okno",
       "dock": "Ukotvit na boku",
-      "move": "Přesunout okno"
+      "move": "Přesunout okno",
+      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu."
     },
     "form": {
       "createTitle": "Nový agent",

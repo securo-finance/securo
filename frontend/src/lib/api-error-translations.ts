@@ -95,6 +95,13 @@ const KNOWN_MESSAGES: Record<string, string> = {
   // The instance has no free database connection right now (issue #600).
   'The instance is at its database connection limit. Try again in a moment.':
     'common.databaseBusy',
+  // Fixed answers to an unexpected error, whose own text stays in the server
+  // log because it can carry SQL and its parameters (task 645).
+  'The goal could not be saved. Try again.': 'goals.saveFailed',
+  'The bank provider could not complete the request. Try again in a moment.':
+    'connections.providerFailed',
+  'The sync failed. Try again in a moment.': 'connections.syncFailed',
+  'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
 }
 
 /**

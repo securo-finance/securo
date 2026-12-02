@@ -1561,7 +1561,9 @@
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
     "initialSyncSettings": "Synchronisierungsoptionen",
     "initialSyncSettingsDesc": "Wähle aus, was Securo importieren soll, bevor der Connector geöffnet wird.",
-    "continueToConnector": "Weiter zum Connector"
+    "continueToConnector": "Weiter zum Connector",
+    "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
+    "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
   "settings": {
     "rules": "Regeln",
@@ -1701,7 +1703,8 @@
     "trackingWallet": "Portfolio",
     "wallet": "Portfolio",
     "selectWallet": "Portfolio auswählen",
-    "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio."
+    "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio.",
+    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
@@ -3286,7 +3289,8 @@
       "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen.",
       "float": "Als schwebendes Fenster öffnen",
       "dock": "Seitlich andocken",
-      "move": "Fenster verschieben"
+      "move": "Fenster verschieben",
+      "unknownError": "Beim Antworten ist etwas schiefgelaufen. Versuche es erneut."
     },
     "form": {
       "createTitle": "Neuer Agent",

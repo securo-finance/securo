@@ -1615,7 +1615,9 @@
     "syncAssetsHint": "Gdy wyłączone, to połączenie synchronizuje konta i transakcje, ale nie zmienia inwestycji dostawcy.",
     "initialSyncSettings": "Opcje synchronizacji",
     "initialSyncSettingsDesc": "Wybierz, co Securo ma zaimportować przed otwarciem konektora.",
-    "continueToConnector": "Przejdź do konektora"
+    "continueToConnector": "Przejdź do konektora",
+    "providerFailed": "Dostawca bankowy nie mógł zrealizować żądania. Spróbuj ponownie za chwilę.",
+    "syncFailed": "Synchronizacja nie powiodła się. Spróbuj ponownie za chwilę."
   },
   "settings": {
     "rules": "Reguły",
@@ -1761,7 +1763,8 @@
     "trackingWallet": "Portfel",
     "wallet": "Portfel",
     "selectWallet": "Wybierz portfel",
-    "walletHint": "Śledź ten cel według łącznej wartości wszystkich aktywów w wybranym portfelu."
+    "walletHint": "Śledź ten cel według łącznej wartości wszystkich aktywów w wybranym portfelu.",
+    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie."
   },
   "recurring": {
     "makeFromTransaction": "Nowa cykliczna z tej transakcji",
@@ -3636,7 +3639,8 @@
       "toolLimit": "Asystent zatrzymał się po zbyt wielu krokach. Spróbuj zapytać w mniejszych częściach.",
       "float": "Otwórz jako pływające okno",
       "dock": "Przypnij z boku",
-      "move": "Przesuń okno"
+      "move": "Przesuń okno",
+      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie."
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",

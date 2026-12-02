@@ -1566,7 +1566,9 @@
     "syncAssetsHint": "Quando desativado, esta conexão sincroniza contas e transações, mas não altera os investimentos do provedor.",
     "initialSyncSettings": "Opções de sincronização",
     "initialSyncSettingsDesc": "Escolha o que o Securo deve importar antes de abrir o conector.",
-    "continueToConnector": "Continuar para o conector"
+    "continueToConnector": "Continuar para o conector",
+    "providerFailed": "O provedor bancário não conseguiu concluir o pedido. Tente de novo em instantes.",
+    "syncFailed": "A sincronização falhou. Tente de novo em instantes."
   },
   "settings": {
     "rules": "Regras",
@@ -1706,7 +1708,8 @@
     "trackingWallet": "Carteira",
     "wallet": "Carteira",
     "selectWallet": "Selecionar carteira",
-    "walletHint": "Acompanhe este objetivo pelo valor combinado de todos os ativos na carteira selecionada."
+    "walletHint": "Acompanhe este objetivo pelo valor combinado de todos os ativos na carteira selecionada.",
+    "saveFailed": "Não foi possível salvar a meta. Tente de novo."
   },
   "recurring": {
     "makeFromTransaction": "Nova recorrente a partir desta transação",
@@ -3511,7 +3514,8 @@
       "toolLimit": "O assistente parou depois de passos demais. Tente pedir em partes menores.",
       "float": "Abrir como janela flutuante",
       "dock": "Fixar na lateral",
-      "move": "Mover janela"
+      "move": "Mover janela",
+      "unknownError": "Algo deu errado ao responder. Tente de novo."
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",

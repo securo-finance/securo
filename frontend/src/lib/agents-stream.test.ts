@@ -64,6 +64,8 @@ describe('chat refusals in the reader language', () => {
       'O assistente não está disponível agora. Tente de novo em instantes.'],
     ['max_iterations', 'Agent reached its tool-call limit.',
       'O assistente parou depois de passos demais. Tente pedir em partes menores.'],
+    ['unknown', 'Something went wrong while answering. Try again.',
+      'Algo deu errado ao responder. Tente de novo.'],
   ])('shows the executor %s error in pt-BR', async (code, message, expected) => {
     await i18n.changeLanguage('pt-BR')
     expect(chatErrorText({ error_code: code, error_message: message })).toBe(expected)
