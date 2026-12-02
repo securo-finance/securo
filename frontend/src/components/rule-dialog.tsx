@@ -796,7 +796,7 @@ export function RuleDialog({
                   <div key={i} className="space-y-1">
                     <div className="relative grid min-w-0 gap-2 pe-7 sm:flex sm:items-center sm:pe-0">
                       <select
-                        className={`${SELECT_CLASS} w-full sm:w-40 sm:shrink-0`}
+                        className={`${SELECT_CLASS} w-full sm:w-auto sm:shrink-0`}
                         value={action.op}
                         onChange={(e) => updateAction(i, 'op', e.target.value)}
                       >
