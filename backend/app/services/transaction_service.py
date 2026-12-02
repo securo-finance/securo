@@ -2827,7 +2827,14 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
         return
     if not any(
         field in row_update and row_update[field] != getattr(row, field)
-        for field in ("category_id", "payee_id", "type", "exclude_from_pnl", "is_paid")
+        for field in (
+            "category_id",
+            "payee_id",
+            "description",
+            "type",
+            "exclude_from_pnl",
+            "is_paid",
+        )
     ):
         return
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}
