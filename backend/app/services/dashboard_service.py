@@ -364,9 +364,11 @@ async def _sum_to_primary(
 def pending_categorization_filters(workspace_id: uuid.UUID) -> list:
     """The rows waiting for a category, as the dashboard's counter counts
     them: uncategorized rows that count toward the user's P/L, not opening
-    balances and not rows split across categories."""
+    balances, not rows split across categories and not rows of a closed
+    account (#2172)."""
     return [
         Transaction.workspace_id == workspace_id,
+        Transaction.account_id.not_in(select(Account.id).where(Account.is_closed.is_(True))),
         Transaction.category_id.is_(None),
         Transaction.has_category_lines.is_(False),
         Transaction.source != "opening_balance",
@@ -639,7 +641,8 @@ async def get_summary(
     # counter uses (user_pnl_only), so ignored rows, rows excluded from P/L,
     # transfer pairs and settlement movements stay out of both. Opening
     # balances are left out too, and so are rows split across categories:
-    # they have no category of their own but every part has one.
+    # they have no category of their own but every part has one. Closed
+    # accounts are not something to act on, so their rows stay out as well.
     pending_cat_filters = [*pending_categorization_filters(workspace_id), *acct_filter]
     # The rows are in different currencies, so the total is read in the
     # viewer's display currency (#462) through the same expression the rest
