@@ -28,6 +28,14 @@ def test_normalize_merchant_name():
     assert normalize_merchant_name("") == "Unknown"
 
 
+def test_normalize_merchant_name_keeps_words_apart_around_an_asterisk():
+    # Banks glue the processor to the merchant; the merchant must stay a word.
+    assert normalize_merchant_name("EBN*SPOTIFY") == "EBN SPOTIFY"
+    assert normalize_merchant_name("EBN *SPOTIFY") == "EBN SPOTIFY"
+    assert normalize_merchant_name("IFD*RESTAURANTE BOM") == "IFD RESTAURANTE BOM"
+    assert normalize_merchant_name("STORE#1234ABC") == "STORE"
+
+
 
 def test_calculate_cadence():
     assert calculate_cadence(7.1)[0] == CadenceEnum.WEEKLY

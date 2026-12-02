@@ -66,7 +66,9 @@ def normalize_merchant_name(raw_name: Optional[str]) -> str:
         return "Unknown"
 
     cleaned = NOISE_PREFIX_REGEX.sub("", raw_name.strip())
-    cleaned = DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)
+    # A space, not nothing: "EBN*SPOTIFY" must keep "spotify" as a word for the
+    # whole-word match against a manual rule named "Spotify".
+    cleaned = DATE_AND_ID_CLEANUP_REGEX.sub(" ", cleaned)
     # Remove trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
     cleaned = re.sub(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
