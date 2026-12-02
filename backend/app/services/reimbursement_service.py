@@ -26,6 +26,7 @@ from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.currency import same_currency
 from app.models.category import Category
 from app.models.mortgage_payment_allocation import MORTGAGE_PRINCIPAL_SOURCE
 from app.models.reimbursement_allocation import ReimbursementAllocation
@@ -210,13 +211,19 @@ async def _clear_anchor(session: AsyncSession, anchor_id: uuid.UUID) -> None:
 async def cap_counterpart_allocations(
     session: AsyncSession,
     tx: Transaction,
+    *,
+    old_currency: Optional[str] = None,
 ) -> None:
     """Re-cap allocations out of ``tx`` when settlement lowers its amount below
-    what was allocated against the pending hold (ADR 0033, ADR 0058).
+    what was allocated against the pending hold, or drop them when settlement
+    changes ``tx``'s currency (ADR 0033, ADR 0058).
 
     When ``tx`` settles at 0.00, any allocation touching ``tx`` (anchor or
     counterpart) is removed because a zero-amount row cannot participate in a
-    reimbursement link. Otherwise counterpart allocations are scaled down
+    reimbursement link. When ``tx``'s currency changes, counterpart allocations
+    are removed because ``ReimbursementAllocation.amount`` is denominated in the
+    counterpart's currency and the old-currency figure cannot be reused in the
+    new currency. Otherwise counterpart allocations are scaled down
     proportionally in whole cents, deleting any row that rounds to zero so
     ``amount > 0`` always holds.
     """
@@ -258,6 +265,11 @@ async def cap_counterpart_allocations(
         .all()
     )
     if not allocations:
+        return
+    if old_currency is not None and not same_currency(tx.currency, old_currency):
+        for allocation in allocations:
+            await session.delete(allocation)
+        await session.flush()
         return
     weights = [Decimal(str(a.amount)).copy_abs() for a in allocations]
     if sum(weights, _ZERO) <= cap:
@@ -377,6 +389,7 @@ async def transfer_allocations(
     target_is_anchor = any(a.anchor_id == target.id for a in target_allocs)
     target_is_counterpart = any(a.counterpart_id == target.id for a in target_allocs)
     existing_pairs = {(a.anchor_id, a.counterpart_id) for a in target_allocs}
+    currency_matches = same_currency(source.currency, target.currency)
 
     moved_counterpart = False
     for allocation in source_allocs:
@@ -391,6 +404,11 @@ async def transfer_allocations(
             existing_pairs.add((target.id, allocation.counterpart_id))
             target_is_anchor = True
         else:
+            if not currency_matches:
+                # `amount` is denominated in `source.currency` (ADR 0033); drop
+                # it instead of reinterpreting it in `target.currency`.
+                await session.delete(allocation)
+                continue
             if (
                 target_is_anchor
                 or allocation.anchor_id == target.id

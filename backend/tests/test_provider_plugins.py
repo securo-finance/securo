@@ -5056,3 +5056,418 @@ async def test_replaces_external_id_reimbursement_service_recaps_multi_and_zeroe
         )
         == []
     )
+
+
+@pytest.mark.asyncio
+async def test_replaces_external_id_drops_stale_reimbursement_allocation_on_currency_change(
+    session: AsyncSession, bank_connection, test_user
+):
+    """`ReimbursementAllocation.amount` is denominated in the counterpart's
+    currency (ADR 0033):
+    - when a USD 100 pending credit with a USD 80 allocation settles as EUR 100
+      (same numeric amount, changed currency), the stale USD 80 allocation is
+      dropped instead of being treated as EUR 80;
+    - when a dual-edited USD 100 pending credit reconciles into an already-posted
+      EUR 100 row via `transfer_allocations`, the stale USD 80 counterpart
+      allocation is dropped and the hold retires cleanly;
+    - when an anchor changes currency (USD 100 -> EUR 100), its counterpart's
+      USD 50 allocation remains valid and stays intact."""
+    from app.models.reimbursement_allocation import ReimbursementAllocation
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    ws_id = bank_connection.workspace_id
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "fx-reimb-counterpart-hold",
+                "description": "Foreign Refund",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "fx-reimb-merge-hold",
+                "description": "Late Merge Refund",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "fx-reimb-anchor-hold",
+                "description": "Foreign Dinner",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            },
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+
+    anchor_1 = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Dinner 1",
+        amount=Decimal("100.00"),
+        currency="USD",
+        date=date(2026, 11, 10),
+        type="debit",
+        source="manual",
+        status="posted",
+    )
+    anchor_2 = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Dinner 2",
+        amount=Decimal("100.00"),
+        currency="USD",
+        date=date(2026, 11, 10),
+        type="debit",
+        source="manual",
+        status="posted",
+    )
+    usd_counterpart = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Friend USD Payback",
+        amount=Decimal("50.00"),
+        currency="USD",
+        date=date(2026, 11, 12),
+        type="credit",
+        source="manual",
+        status="posted",
+    )
+    session.add_all([anchor_1, anchor_2, usd_counterpart])
+    await session.flush()
+
+    counterpart_hold_id = by_ext["fx-reimb-counterpart-hold"].id
+    merge_hold_id = by_ext["fx-reimb-merge-hold"].id
+    anchor_hold_id = by_ext["fx-reimb-anchor-hold"].id
+    by_ext["fx-reimb-merge-hold"].notes = "User note on USD hold"
+
+    await reimbursement_service.replace_allocations(
+        session,
+        anchor_1,
+        [ReimbursementAllocationInput(counterpart_id=counterpart_hold_id, amount=Decimal("80.00"))],
+    )
+    await reimbursement_service.replace_allocations(
+        session,
+        anchor_2,
+        [ReimbursementAllocationInput(counterpart_id=merge_hold_id, amount=Decimal("80.00"))],
+    )
+    await reimbursement_service.replace_allocations(
+        session,
+        by_ext["fx-reimb-anchor-hold"],
+        [ReimbursementAllocationInput(counterpart_id=usd_counterpart.id, amount=Decimal("50.00"))],
+    )
+    await session.commit()
+
+    # Sync 2: settle counterpart_hold and anchor_hold in EUR 100 (same numeric
+    # amount, different currency), and land an unlinked EUR 100 posted twin for
+    # merge_hold.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "fx-reimb-counterpart-posted",
+                "replaces_external_id": "fx-reimb-counterpart-hold",
+                "description": "Foreign Refund",
+                "amount": "100.00",
+                "currency": "EUR",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "fx-reimb-anchor-posted",
+                "replaces_external_id": "fx-reimb-anchor-hold",
+                "description": "Foreign Dinner",
+                "amount": "100.00",
+                "currency": "EUR",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "fx-reimb-merge-posted",
+                "description": "Late Merge Refund",
+                "amount": "100.00",
+                "currency": "EUR",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    second["accounts"][0]["removed_transaction_ids"] = [
+        "fx-reimb-counterpart-hold",
+        "fx-reimb-anchor-hold",
+    ]
+    await _pipeline(session, bank_connection, second, test_user)
+
+    # Counterpart currency changed USD -> EUR: stale USD 80 allocation dropped.
+    assert (
+        await _rows(session, ReimbursementAllocation, counterpart_id=counterpart_hold_id)
+        == []
+    )
+    # Anchor currency changed USD -> EUR, but counterpart is still USD 50: kept.
+    anchor_allocs = await _rows(
+        session, ReimbursementAllocation, anchor_id=anchor_hold_id
+    )
+    assert [a.amount for a in anchor_allocs] == [Decimal("50.00")]
+
+    # Mark posted twin with a user note so Sync 3 exercises dual-edited merge +
+    # `transfer_allocations` across USD -> EUR currency mismatch.
+    mid = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    merge_posted_id = mid["fx-reimb-merge-posted"].id
+    mid["fx-reimb-merge-posted"].notes = "User note on EUR posted"
+    await session.commit()
+
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "fx-reimb-merge-posted",
+                "replaces_external_id": "fx-reimb-merge-hold",
+                "description": "Late Merge Refund",
+                "amount": "100.00",
+                "currency": "EUR",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["fx-reimb-merge-hold"]
+    await _pipeline(session, bank_connection, third, test_user)
+
+    synced_after = {
+        r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    assert "fx-reimb-merge-hold" not in synced_after
+    assert "fx-reimb-merge-posted" in synced_after
+    assert (
+        await _rows(session, ReimbursementAllocation, counterpart_id=merge_posted_id)
+        == []
+    )
+    assert (
+        await _rows(session, ReimbursementAllocation, counterpart_id=merge_hold_id)
+        == []
+    )
+
+
+@pytest.mark.asyncio
+async def test_reconcile_existing_posted_with_named_hold_locks_both_rows_for_update_in_id_order(
+    session: AsyncSession, bank_connection, test_user
+):
+    """`_reconcile_existing_posted_with_named_hold` must lock both the pending
+    hold and existing posted row in deterministic `transactions.id` order with
+    `FOR UPDATE` strictly before checking `_rows_with_links` or deleting."""
+    from sqlalchemy.dialects import postgresql
+
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "lock-hold-1",
+                "description": "Lock Bistro",
+                "amount": "20.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            }
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "lock-posted-1",
+                "description": "Lock Bistro",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, second, test_user)
+
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "lock-posted-1",
+                "replaces_external_id": "lock-hold-1",
+                "description": "Lock Bistro",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["lock-hold-1"]
+
+    compiled_sql: list[str] = []
+    real_execute = session.execute
+
+    async def capture_execute(statement, *args, **kwargs):
+        if hasattr(statement, "compile"):
+            compiled_sql.append(
+                str(statement.compile(dialect=postgresql.dialect())).strip()
+            )
+        return await real_execute(statement, *args, **kwargs)
+
+    with patch.object(session, "execute", side_effect=capture_execute):
+        await _pipeline(session, bank_connection, third, test_user)
+
+    lock_idx = next(
+        (
+            idx
+            for idx, sql in enumerate(compiled_sql)
+            if "FROM transactions" in sql
+            and "ORDER BY transactions.id" in sql
+            and sql.endswith("FOR UPDATE")
+        ),
+        None,
+    )
+    links_idx = next(
+        (
+            idx
+            for idx, sql in enumerate(compiled_sql)
+            if "FROM transaction_attachments" in sql
+        ),
+        None,
+    )
+    assert lock_idx is not None, compiled_sql
+    assert links_idx is not None and lock_idx < links_idx
+
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    remaining = {r.external_id for r in await _rows(session, Transaction, account_id=account.id)}
+    assert remaining == {"lock-posted-1"}
+
+
+@pytest.mark.asyncio
+async def test_same_id_settlement_respects_user_cleared_payee_when_first_provider_payee_arrives(
+    session: AsyncSession, bank_connection, test_user
+):
+    """When a hold starts with no provider payee text, receives a payee from a
+    rule, has that payee explicitly cleared via `update_transaction(payee_id=None)`,
+    and then settles under the SAME `external_id` with the first provider payee,
+    neither `_refresh_provider_values` nor settlement rules repopulate `payee_id`
+    while non-payee rule actions still run."""
+    from app.models.category import Category
+    from app.schemas.rule import RuleAction, RuleCondition, RuleCreate
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import rule_service, transaction_service
+
+    ws_id = bank_connection.workspace_id
+    cat_food = Category(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        name="Same-ID Dining",
+        icon="utensils",
+        color="#222222",
+    )
+    rule_payee = Payee(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        name="Same-ID Bistro Official",
+        source="manual",
+    )
+    session.add_all([cat_food, rule_payee])
+    await session.flush()
+    cat_food_id, rule_payee_id = cat_food.id, rule_payee.id
+
+    await rule_service.create_rule(
+        session,
+        ws_id,
+        test_user.id,
+        RuleCreate(
+            name="Same-ID Bistro Rule",
+            conditions=[RuleCondition(field="description", op="contains", value="Bistro")],
+            actions=[
+                RuleAction(op="set_payee", value=str(rule_payee_id)),
+                RuleAction(op="set_category", value=str(cat_food_id)),
+            ],
+            apply_to_existing=False,
+        ),
+    )
+    await session.commit()
+
+    # Pending hold has NO provider payee text; rule assigns rule_payee_id + cat_food_id.
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "same-id-cleared",
+                "description": "Bistro Auth",
+                "amount": "22.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            }
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    (hold,) = await _rows(session, Transaction, account_id=account_id)
+    assert hold.payee is None
+    assert hold.payee_id == rule_payee_id
+
+    # User clears payee_id (stamps USER_CLEARED_PAYEE_KEY) and clears category to verify non-payee rule still runs.
+    await transaction_service.update_transaction(
+        session,
+        hold.id,
+        ws_id,
+        test_user.id,
+        TransactionUpdate(payee_id=None, category_id=None),
+    )
+
+    # Posted entry arrives under the SAME external_id with the FIRST provider payee text.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "same-id-cleared",
+                "description": "Bistro Final #42",
+                "payee": "Corner Bistro",
+                "amount": "22.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, second, test_user)
+
+    (after,) = await _rows(session, Transaction, account_id=account_id)
+    assert after.status == "posted"
+    assert after.payee == "Corner Bistro"
+    assert after.payee_id is None
+    assert after.category_id == cat_food_id

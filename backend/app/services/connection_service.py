@@ -4483,14 +4483,24 @@ async def _reconcile_settled_links(
     *,
     old_amount: Decimal,
     old_type: str,
+    old_currency: Optional[str] = None,
 ) -> None:
     """Maintain per-transaction linked-record invariants when a replaced pending
-    row changes amount or type. Transfer-pair and reimbursement direction checks
-    run after the sync account loop so two legs flipping in the same sync stay
-    linked."""
-    if column_amount(Decimal(str(tx.amount))) != column_amount(Decimal(str(old_amount))):
+    row changes amount, currency, or type. Transfer-pair and reimbursement
+    direction checks run after the sync account loop so two legs flipping in the
+    same sync stay linked."""
+    amount_changed = column_amount(Decimal(str(tx.amount))) != column_amount(
+        Decimal(str(old_amount))
+    )
+    currency_changed = bool(
+        old_currency is not None and not same_currency(tx.currency, old_currency)
+    )
+    if amount_changed:
         await _rescale_group_splits(session, tx, old_amount)
-        await reimbursement_service.cap_counterpart_allocations(session, tx)
+    if amount_changed or currency_changed:
+        await reimbursement_service.cap_counterpart_allocations(
+            session, tx, old_currency=old_currency
+        )
     if tx.type != old_type and tx.has_category_lines:
         try:
             await category_line_service.validate_existing_lines(session, tx)
@@ -4568,6 +4578,7 @@ async def _settle_replaced_pending(
     payee_explicitly_cleared = _payee_explicitly_cleared(pending_tx)
     amount_before = pending_tx.amount
     type_before = pending_tx.type
+    currency_before = pending_tx.currency
     previous = (
         provider.parse_raw_transaction(pending_tx.raw_data, payee_source)
         if isinstance(provider, BankProvider) and isinstance(pending_tx.raw_data, dict)
@@ -4688,7 +4699,11 @@ async def _settle_replaced_pending(
                 recompute=(pending_tx.amount_account_source is None),
             )
     await _reconcile_settled_links(
-        session, pending_tx, old_amount=amount_before, old_type=type_before
+        session,
+        pending_tx,
+        old_amount=amount_before,
+        old_type=type_before,
+        old_currency=currency_before,
     )
     if pending_tx.type != type_before:
         if type_flipped_tx_ids is not None:
@@ -4763,6 +4778,7 @@ async def _refresh_existing_synced_transaction(
     payee_cleared_before = settling and _payee_explicitly_cleared(existing_tx)
     amount_before = existing_tx.amount
     type_before = existing_tx.type
+    currency_before = existing_tx.currency
     linked_payee_id = await _refresh_provider_values(
         session,
         provider,
@@ -4776,9 +4792,14 @@ async def _refresh_existing_synced_transaction(
         column_amount(Decimal(str(existing_tx.amount)))
         != column_amount(Decimal(str(amount_before)))
         or existing_tx.type != type_before
+        or not same_currency(existing_tx.currency, currency_before)
     ):
         await _reconcile_settled_links(
-            session, existing_tx, old_amount=amount_before, old_type=type_before
+            session,
+            existing_tx,
+            old_amount=amount_before,
+            old_type=type_before,
+            old_currency=currency_before,
         )
         if existing_tx.type != type_before:
             if type_flipped_tx_ids is not None:
@@ -5191,6 +5212,39 @@ async def _reconcile_existing_posted_with_named_hold(
     ).scalars().first()
     if pending_tx is None:
         return False
+
+    # Acquire FOR UPDATE locks on both rows in deterministic id order before
+    # inspecting linked records or user edits so a concurrent upload/edit cannot
+    # commit between `_rows_with_links` and `session.delete(...)` (matches
+    # `_expire_cancelled_holds` and `_delete_removed_transactions`).
+    pending_id, existing_id = pending_tx.id, existing_tx.id
+    locked_rows = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(Transaction)
+                .where(Transaction.id.in_(sorted((pending_id, existing_id))))
+                .order_by(Transaction.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    locked_pending = locked_rows.get(pending_id)
+    locked_existing = locked_rows.get(existing_id)
+    if (
+        locked_pending is None
+        or locked_existing is None
+        or locked_pending.status != "pending"
+        or locked_pending.source != "sync"
+        or locked_existing.status != "posted"
+        or locked_existing.source != "sync"
+    ):
+        return False
+    pending_tx = locked_pending
+    existing_tx = locked_existing
 
     linked_ids = await _rows_with_links(session, [pending_tx.id, existing_tx.id])
     pending_protected = (
