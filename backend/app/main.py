@@ -139,28 +139,82 @@ STARTUP_SYNC_CLAIM_KEY = "startup:sync_all_connections"
 STARTUP_SYNC_CLAIM_SECONDS = 600
 
 
-async def _claim_startup_sync() -> bool:
-    """True for the one API process that should dispatch the startup sync.
+def _process_start_ticks(pid: int) -> str | None:
+    """When the process started, in clock ticks since boot (Linux), or None."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            stat = f.read()
+    except OSError:
+        return None
+    # The command name sits in parentheses and may hold spaces; the start
+    # time is field 22, the 20th after the closing parenthesis.
+    fields = stat.rsplit(")", 1)[-1].split()
+    return fields[19] if len(fields) > 19 else None
+
+
+def _startup_generation() -> str | None:
+    """One id per start of the API, shared by the processes of that start.
+
+    The processes of `uvicorn --workers N` are children of one supervisor, so
+    they share its pid and start time; a restart brings a new supervisor and
+    a new id. A single process (no supervisor) names itself. None when it
+    can't be told, and then each process dispatches as before.
+    """
+    import multiprocessing
+
+    parent = multiprocessing.parent_process()
+    pid = parent.pid if parent is not None and parent.pid else os.getpid()
+    if pid is None:
+        return None
+    started = _process_start_ticks(pid)
+    if started is None:
+        return None
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            boot = f.read().strip()
+    except OSError:
+        boot = "noboot"
+    return f"{boot}:{pid}:{started}"
+
+
+async def _claim_startup_sync() -> str | None:
+    """The claimed key for the one API process that dispatches the startup sync.
 
     With WEB_CONCURRENCY above 1 every process runs the lifespan. Two
     sync runs started together can both pick the same stale connection and
-    call the bank twice, so the first process to set the key dispatches and
-    the others skip. If Redis can't be reached, dispatch as before.
+    call the bank twice, so the first process of a start to set the key
+    dispatches and its siblings skip (None). The key is scoped to that start,
+    so a restart within the expiry still sweeps. "" means dispatch without a
+    claim: Redis can't be reached, or the start can't be told apart.
     """
+    generation = _startup_generation()
+    if generation is None:
+        return ""
+    key = f"{STARTUP_SYNC_CLAIM_KEY}:{generation}"
     try:
         client = await redis_client.get_redis()
-        claimed = await client.set(
-            STARTUP_SYNC_CLAIM_KEY, "1", nx=True, ex=STARTUP_SYNC_CLAIM_SECONDS
-        )
+        claimed = await client.set(key, "1", nx=True, ex=STARTUP_SYNC_CLAIM_SECONDS)
     except Exception:
         logger.warning("Startup: could not claim the sync dispatch; dispatching anyway")
-        return True
-    return bool(claimed)
+        return ""
+    return key if claimed else None
+
+
+async def _release_startup_sync(key: str) -> None:
+    """Give the claim back after a failed dispatch, so a sibling still starting can send it."""
+    if not key:
+        return
+    try:
+        client = await redis_client.get_redis()
+        await client.delete(key)
+    except Exception:
+        logger.warning("Startup: could not release the sync dispatch claim")
 
 
 async def _dispatch_startup_sync() -> None:
     """Dispatch a sync of every stale bank connection, once per startup."""
-    if not await _claim_startup_sync():
+    key = await _claim_startup_sync()
+    if key is None:
         logger.info("Startup: another API process already dispatched sync_all_connections")
         return
     try:
@@ -170,6 +224,7 @@ async def _dispatch_startup_sync() -> None:
         logger.info("Startup: dispatched sync_all_connections task to Celery")
     except Exception:
         logger.exception("Startup: failed to dispatch sync task")
+        await _release_startup_sync(key)
 
 
 @asynccontextmanager
