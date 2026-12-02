@@ -918,8 +918,16 @@ export default function DashboardPage() {
   }, [currentMonthTxs, projectedTxs, txSortDesc, groupNameById])
 
   const txTotalPages = Math.ceil(allDisplayRows.length / txPerPage)
-  const pagedRows = allDisplayRows.slice((txPage - 1) * txPerPage, txPage * txPerPage)
+  // Rows can leave the month while it is open (deleted or hidden
+  // from the dashboard), so the page is clamped to the ones left (#2056).
+  const shownTxPage = Math.min(txPage, Math.max(txTotalPages, 1))
+  const pagedRows = allDisplayRows.slice((shownTxPage - 1) * txPerPage, shownTxPage * txPerPage)
   const txListLoading = currentTxLoading || projectedTxLoading
+  // Keep the clamped page once the list has settled, so a row that comes
+  // back later does not move the list to another page by itself.
+  useEffect(() => {
+    if (!txListLoading && txPage > Math.max(txTotalPages, 1)) setTxPage(Math.max(txTotalPages, 1))
+  }, [txListLoading, txTotalPages, txPage])
 
   // Savings rate display
   const savingsRateColor = income === 0 && expenses > 0
@@ -1957,19 +1965,19 @@ export default function DashboardPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage <= 1}
-                          onClick={() => setTxPage(txPage - 1)}
+                          disabled={shownTxPage <= 1}
+                          onClick={() => setTxPage(shownTxPage - 1)}
                         >
                           {t('dashboard.previous')}
                         </Button>
                         <span className="text-sm text-muted-foreground">
-                          {txPage} / {txTotalPages}
+                          {shownTxPage} / {txTotalPages}
                         </span>
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage >= txTotalPages}
-                          onClick={() => setTxPage(txPage + 1)}
+                          disabled={shownTxPage >= txTotalPages}
+                          onClick={() => setTxPage(shownTxPage + 1)}
                         >
                           {t('dashboard.next')}
                         </Button>

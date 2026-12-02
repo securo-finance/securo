@@ -1125,6 +1125,32 @@ it('leaves dashboard-hidden rows out of the month list and keeps ignored ones (#
 })
 
 
+it('moves back a page when the last row on it leaves the list (#2056)', async () => {
+  const row = (n: number) => ({
+    id: `row-${n}`, description: `Row ${n}`, date: `2026-11-${String(28 - n).padStart(2, '0')}`,
+    type: 'debit', amount: n, amount_primary: n, currency: 'USD', status: 'posted', category: null,
+    attachment_count: 0, splits: [], is_ignored: false,
+  })
+  const rows = Array.from({ length: 11 }, (_, i) => row(i + 1))
+  api.transactions.list.mockResolvedValue({ items: rows, total: rows.length })
+  const { user, queryClient } = renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  await user.click(await screen.findByRole('button', { name: t('common.next') }))
+  expect(await screen.findAllByText('Row 11')).not.toHaveLength(0)
+
+  // The only row on page 2 is hidden from the dashboard elsewhere.
+  api.transactions.list.mockResolvedValue({ items: rows.slice(0, 10), total: 10 })
+  await act(() => queryClient.invalidateQueries({ queryKey: ['transactions'] }))
+  expect(await screen.findAllByText('Row 1')).not.toHaveLength(0)
+  expect(screen.queryByText('Row 11')).not.toBeInTheDocument()
+
+  // The row coming back does not move the list to page 2 by itself.
+  api.transactions.list.mockResolvedValue({ items: rows, total: rows.length })
+  await act(() => queryClient.invalidateQueries({ queryKey: ['transactions'] }))
+  expect(await screen.findAllByText('1 / 2')).not.toHaveLength(0)
+  expect(screen.getAllByText('Row 1')).not.toHaveLength(0)
+})
+
+
 it('keeps a wallet-only Expenses drill-down empty instead of querying all accounts', async () => {
   collectionFilter.activeAccountIds = []
   collectionFilter.activeWalletIds = ['wallet-1']
