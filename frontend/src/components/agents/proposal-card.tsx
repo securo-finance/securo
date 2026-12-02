@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button'
 import { extractApiError } from '@/lib/api-errors'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/date-range-format'
+import { formatCurrency } from '@/lib/format'
 import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
-import { useDateLocale } from '@/hooks/use-display-locale'
+import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import {
   accounts,
   assets,
@@ -58,6 +59,7 @@ class StaleArchiveProposalError extends Error {
 export function ProposalCard({ toolCallId, data }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
+  const displayLocale = useDisplayLocale()
   const qc = useQueryClient()
   const initiallyApplied = loadApplied()[toolCallId]
   const [appliedAt, setAppliedAt] = useState<number | null>(initiallyApplied?.ts ?? null)
@@ -91,7 +93,13 @@ export function ProposalCard({ toolCallId, data }: Props) {
     },
     onError: (err: unknown) => {
       if (err instanceof StaleArchiveProposalError) {
-        const msg = t('agents.proposal.staleTargets', { count: err.missingCount })
+        const msg =
+          err.updatedCount > 0
+            ? t('agents.proposal.staleTargetsPartial', {
+                updated: err.updatedCount,
+                missing: err.missingCount,
+              })
+            : t('agents.proposal.staleTargets', { count: err.missingCount })
         setStaleMessage(msg)
         toast.error(msg)
         if (err.updatedCount > 0) {
@@ -124,7 +132,7 @@ export function ProposalCard({ toolCallId, data }: Props) {
   if (!data.kind) return null
 
   const kind = data.kind
-  const summary = renderSummary(kind, data, t, dateLocale)
+  const summary = renderSummary(kind, data, t, dateLocale, displayLocale)
   const isApplied = appliedAt !== null
   const isStale = !isApplied && staleMessage !== null
 
@@ -235,11 +243,24 @@ function assetTypeLabel(
   return t(`assets.type${suffix}`, { defaultValue: raw })
 }
 
+function formatAssetMoney(
+  amount: unknown,
+  currency: unknown,
+  displayLocale: string,
+): string {
+  if (amount == null) return '?'
+  const n = typeof amount === 'number' ? amount : Number(amount)
+  if (!Number.isFinite(n)) return '?'
+  const c = typeof currency === 'string' && currency ? currency : 'BRL'
+  return formatCurrency(n, c, displayLocale)
+}
+
 function formatChangeEntries(
   changes: Record<string, unknown>,
   target: Record<string, unknown>,
   changeLabels: ProposalData['change_labels'],
   dateLocale: string,
+  displayLocale: string,
   moneyFields: Set<string>,
   dateFields: Set<string>,
 ): string {
@@ -254,7 +275,7 @@ function formatChangeEntries(
       const rawBefore = target[k]
       const formatVal = (val: unknown, currency: unknown) => {
         if (val == null) return '∅'
-        if (moneyFields.has(k)) return fmt(val, currency)
+        if (moneyFields.has(k)) return formatAssetMoney(val, currency, displayLocale)
         if (dateFields.has(k)) return formatDate(String(val), dateLocale)
         return String(val)
       }
@@ -301,6 +322,7 @@ function renderSummary(
   d: ProposalData,
   t: ReturnType<typeof useTranslation>['t'],
   dateLocale: string,
+  displayLocale: string,
 ): string {
   const p = (d.proposed || {}) as Record<string, unknown>
   const tgt = (d.target || {}) as Record<string, unknown>
@@ -465,7 +487,7 @@ function renderSummary(
       return t('agents.proposal.summary.createAsset', {
         name: String(p.name ?? '?'),
         type: assetTypeLabel(p.type, t),
-        amount: val != null ? fmt(val, p.currency) : '—',
+        amount: val != null ? formatAssetMoney(val, p.currency, displayLocale) : '—',
       }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
     }
     case 'update_asset': {
@@ -475,6 +497,7 @@ function renderSummary(
         tgt,
         d.change_labels,
         dateLocale,
+        displayLocale,
         new Set(['purchase_price', 'sell_price']),
         new Set(['purchase_date', 'sell_date', 'growth_start_date']),
       )
@@ -504,7 +527,11 @@ function renderSummary(
       if (changes.purchase_price !== undefined || changes.purchase_date !== undefined) {
         parts.push(
           t('agents.proposal.summary.assetBackfillPurchase', {
-            amount: fmt(changes.purchase_price ?? tgt.purchase_price, tgt.currency),
+            amount: formatAssetMoney(
+              changes.purchase_price ?? tgt.purchase_price,
+              tgt.currency,
+              displayLocale,
+            ),
             date: changes.purchase_date
               ? formatDate(String(changes.purchase_date), dateLocale)
               : tgt.purchase_date

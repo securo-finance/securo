@@ -3316,6 +3316,7 @@
       "applyFailed": "Falha ao aplicar",
       "stale": "desatualizada",
       "staleTargets": "{{count}} ativo(s) de destino não existem mais — peça uma nova proposta",
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino não existem mais — peça uma nova proposta",
       "showRaw": "Detalhes da ferramenta",
       "collision": "nome já usado por {{name}}",
       "kind": {

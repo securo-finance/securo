@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestQueryClient, i18n, renderWithProviders } from '@/test/utils'
 import { isProposalData } from '@/lib/agent-proposals'
+import { formatCurrency } from '@/lib/format'
 import { toast } from 'sonner'
 
 const {
@@ -21,6 +22,7 @@ const {
   deleteBudget,
   updateTransaction,
   createGroup,
+  displayLocaleRef,
 } =
   vi.hoisted(() => ({
     createAccount: vi.fn(),
@@ -38,6 +40,7 @@ const {
     deleteBudget: vi.fn(),
     updateTransaction: vi.fn(),
     createGroup: vi.fn(),
+    displayLocaleRef: { current: 'en-US' },
   }))
 vi.mock('@/lib/api', () => ({
   accounts: { create: createAccount, update: updateAccount },
@@ -58,11 +61,15 @@ vi.mock('@/lib/api', () => ({
   transactions: { linkTransfer, unlinkTransfer, update: updateTransaction },
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-GB' }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDateLocale: () => 'en-GB',
+  useDisplayLocale: () => displayLocaleRef.current,
+}))
 
 import { ProposalCard } from './proposal-card'
 
 afterEach(async () => {
+  displayLocaleRef.current = 'en-US'
   await i18n.changeLanguage('en')
 })
 
@@ -501,8 +508,16 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     expect(isProposalData({ kind: 'asset_purchase_backfill' })).toBe(true)
   })
 
-  it('creates an asset and invalidates assets and asset-groups queries', async () => {
-    createAsset.mockResolvedValue({ id: 'asset-1' })
+  it('creates an asset with pending/retry/applied transitions and invalidates queries after resolution', async () => {
+    let resolveSecond!: (value: { id: string }) => void
+    createAsset
+      .mockRejectedValueOnce(new Error('temporary create failure'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ id: string }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
     const queryClient = createTestQueryClient()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     const { user } = renderWithProviders(
@@ -526,10 +541,17 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     expect(screen.getByText('Add asset')).toBeInTheDocument()
     expect(screen.getByText(/Beach Flat/)).toBeInTheDocument()
 
+    // First attempt rejects -> Apply stays retryable and not marked applied
     await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled()
+    expect(invalidate).not.toHaveBeenCalled()
 
+    // Retry -> disabled while pending, Applied only after deferred promise resolves
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
     await waitFor(() =>
-      expect(createAsset).toHaveBeenCalledWith({
+      expect(createAsset).toHaveBeenLastCalledWith({
         name: 'Beach Flat',
         type: 'real_estate',
         currency: 'BRL',
@@ -537,13 +559,29 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
         group_id: 'grp-1',
       }),
     )
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled()
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(invalidate).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveSecond({ id: 'asset-1' })
+    })
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] }))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['asset-groups'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] })
   })
 
-  it('updates an asset with regenerateGrowth option', async () => {
-    updateAsset.mockResolvedValue({ id: 'asset-2' })
+  it('updates an asset with regenerateGrowth option and tracks pending/retry/applied state', async () => {
+    let resolveSecond!: (value: { id: string }) => void
+    updateAsset
+      .mockRejectedValueOnce(new Error('temporary update failure'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ id: string }>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
     const { user } = renderWithProviders(
       <ProposalCard
         toolCallId="call-update-asset"
@@ -557,15 +595,29 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     )
 
     expect(screen.getByText('Update asset')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Apply/ }))
 
+    // First attempt rejects -> Apply remains enabled for retry
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled()
+
+    // Retry -> stays disabled and unapplied while pending
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
     await waitFor(() =>
-      expect(updateAsset).toHaveBeenCalledWith(
+      expect(updateAsset).toHaveBeenLastCalledWith(
         'asset-2',
         { name: 'CDB 2028', growth_rate: 1.1 },
         { regenerateGrowth: true },
       ),
     )
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled()
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+
+    await act(async () => {
+      resolveSecond({ id: 'asset-2' })
+    })
+    await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
   })
 
   it('formats old amount in target currency and proposed amount in new currency', () => {
@@ -754,5 +806,81 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
     expect(updateAsset).not.toHaveBeenCalled()
     expect(addAssetValue).not.toHaveBeenCalled()
+  })
+
+  it('keeps stale status and reports updated count when partial archive targets are missing', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 2, missing_ids: ['a3'] })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-partial-stale"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1', 'a2', 'a3'],
+          affected_count: 3,
+          affected: [
+            { id: 'a1', name: 'Car' },
+            { id: 'a2', name: 'Watch' },
+            { id: 'a3', name: 'Deleted Ring' },
+          ],
+        }}
+      />,
+      { queryClient },
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    const expectedMsg =
+      '2 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
+    expect(screen.getByText(expectedMsg)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] })
+  })
+
+  it('formats create_asset and asset_purchase_backfill amounts using useDisplayLocale()', () => {
+    displayLocaleRef.current = 'de-DE'
+
+    const { unmount } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-create-asset-locale"
+        data={{
+          kind: 'create_asset',
+          proposed: {
+            name: 'Berlin Apartment',
+            type: 'real_estate',
+            currency: 'EUR',
+            current_value: 300000,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Berlin Apartment/).textContent).toContain(
+      formatCurrency(300000, 'EUR', 'de-DE'),
+    )
+    unmount()
+
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-backfill-locale"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-4', name: 'Gold Bar', currency: 'EUR' },
+          changes: { purchase_date: '2025-01-10', purchase_price: 2000.5 },
+          values: [{ date: '2025-01-10', amount: 2000.5 }],
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Gold Bar/).textContent).toContain(
+      formatCurrency(2000.5, 'EUR', 'de-DE'),
+    )
   })
 })

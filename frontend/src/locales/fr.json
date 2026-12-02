@@ -3332,6 +3332,7 @@
       "applyFailed": "Échec de l'application",
       "stale": "obsolète",
       "staleTargets": "{{count}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
+      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
       "showRaw": "Détails de l'outil",
       "collision": "nom déjà utilisé par {{name}}",
       "kind": {

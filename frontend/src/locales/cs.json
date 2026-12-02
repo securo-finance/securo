@@ -3503,6 +3503,7 @@
       "applyFailed": "Nepodařilo se použít",
       "stale": "zastaralé",
       "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh",
       "showRaw": "Detaily nástroje",
       "collision": "název už používá {{name}}",
       "kind": {

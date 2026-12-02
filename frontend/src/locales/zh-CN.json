@@ -3317,6 +3317,7 @@
       "applyFailed": "应用失败",
       "stale": "已过期",
       "staleTargets": "{{count}} 项目标资产已不存在 — 请请求新的提议",
+      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在 — 请请求新的提议",
       "showRaw": "工具详情",
       "collision": "名称已被 {{name}} 占用",
       "kind": {

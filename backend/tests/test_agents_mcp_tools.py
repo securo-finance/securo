@@ -1428,6 +1428,31 @@ async def test_propose_update_and_archive_assets_and_refusals(
     assert "synced" in (await update_h(session=session, ctx=ext_ctx, asset_id=str(synced_asset.id), name="X"))["error"]
     assert "ledger-backed" in (await update_h(session=session, ctx=ext_ctx, asset_id=str(ledger_asset.id), name="X"))["error"]
 
+    # Out-of-range sell_price is rejected with bounded_money before building a preview
+    from app.core.money import MAX_MONEY_AMOUNT
+
+    too_large_sell = await update_h(
+        session=session,
+        ctx=ext_ctx,
+        asset_id=str(manual_asset.id),
+        sell_price=10_000_000_000_000.0,
+        apply=False,
+    )
+    assert "error" in too_large_sell
+    assert str(MAX_MONEY_AMOUNT) in too_large_sell["error"]
+    assert "kind" not in too_large_sell
+
+    zero_sell = await update_h(
+        session=session,
+        ctx=ext_ctx,
+        asset_id=str(manual_asset.id),
+        sell_price=0.0,
+        apply=False,
+    )
+    assert zero_sell.get("error") is None
+    assert zero_sell["kind"] == "update_asset"
+    assert zero_sell["changes"]["sell_price"] == 0.0
+
     # Update name and ungroup (group_id="")
     updated = await update_h(
         session=session,
@@ -1468,6 +1493,48 @@ async def test_propose_update_and_archive_assets_and_refusals(
     assert archived["missing_ids"] == [missing_id]
     await session.refresh(manual_asset)
     assert manual_asset.is_archived is True
+
+    # Preview and unauthorized apply still refuse when nothing needs changing,
+    # while an authorized direct apply=True retry reaches the locked service and
+    # returns applied=True with updated_count=0.
+    noop_preview = await archive_h(
+        session=session,
+        ctx=ext_ctx,
+        asset_ids=[str(manual_asset.id)],
+        is_archived=True,
+        apply=False,
+    )
+    assert "already have that archive state" in noop_preview["error"]
+
+    in_app_ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, external=False)
+    unauth_retry = await archive_h(
+        session=session,
+        ctx=in_app_ctx,
+        asset_ids=[str(manual_asset.id)],
+        is_archived=True,
+        apply=True,
+    )
+    assert "already have that archive state" in unauth_retry["error"]
+
+    from unittest.mock import patch
+    from app.services import asset_service
+
+    with patch(
+        "app.services.asset_service.set_assets_archived",
+        wraps=asset_service.set_assets_archived,
+    ) as spy_archive:
+        retry_archived = await archive_h(
+            session=session,
+            ctx=ext_ctx,
+            asset_ids=[str(manual_asset.id)],
+            is_archived=True,
+            apply=True,
+        )
+    assert retry_archived.get("error") is None
+    assert retry_archived.get("applied") is True
+    assert retry_archived["updated_count"] == 0
+    assert retry_archived["asset_ids"] == [str(manual_asset.id)]
+    spy_archive.assert_awaited_once()
 
     # Preview keeps `affected` as only assets needing change, while `asset_ids`
     # carries every matched asset ID so browser Apply matches direct apply.

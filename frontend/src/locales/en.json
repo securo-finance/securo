@@ -3317,6 +3317,7 @@
       "applyFailed": "Failed to apply",
       "stale": "stale",
       "staleTargets": "{{count}} target asset(s) no longer exist — ask for a new proposal",
+      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist — ask for a new proposal",
       "showRaw": "Tool details",
       "collision": "name already used by {{name}}",
       "kind": {

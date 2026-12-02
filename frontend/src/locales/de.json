@@ -3318,6 +3318,7 @@
       "applyFailed": "Anwendung fehlgeschlagen",
       "stale": "veraltet",
       "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
       "showRaw": "Werkzeug-Details",
       "collision": "Name bereits verwendet von {{name}}",
       "kind": {

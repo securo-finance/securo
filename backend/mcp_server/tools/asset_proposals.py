@@ -474,11 +474,13 @@ async def propose_update_asset(
                 changes["units"] = float(dec_units)
         if purchase_price is not None:
             dec_pp = _finite_decimal(purchase_price, "purchase_price", allow_zero=True)
+            dec_pp = bounded_money(dec_pp, "purchase_price", allow_zero=True)
             if dec_pp != asset.purchase_price:
                 update_kwargs["purchase_price"] = dec_pp
                 changes["purchase_price"] = float(dec_pp)
         if sell_price is not None:
             dec_sp = _finite_decimal(sell_price, "sell_price", allow_zero=True)
+            dec_sp = bounded_money(dec_sp, "sell_price", allow_zero=True)
             if dec_sp != asset.sell_price:
                 update_kwargs["sell_price"] = dec_sp
                 changes["sell_price"] = float(dec_sp)
@@ -663,8 +665,9 @@ async def propose_archive_assets(
             return {"error": f"{asset.name}: {refusal}"}
 
     target_state = bool(is_archived)
+    can_apply = _can_apply(ctx, apply)
     to_change = [a for a in matched_rows if bool(a.is_archived) != target_state]
-    if not to_change:
+    if not to_change and not can_apply:
         return {"error": "all selected assets already have that archive state"}
 
     affected = [
@@ -688,7 +691,7 @@ async def propose_archive_assets(
         "apply_endpoint": "POST /api/assets/archive",
     }
 
-    if _can_apply(ctx, apply):
+    if can_apply:
         try:
             updated_count, apply_missing_ids = await asset_service.set_assets_archived(
                 session,
