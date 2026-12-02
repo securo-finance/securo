@@ -19,8 +19,7 @@
     "members": "Membri",
     "addMember": "Aggiungi membro",
     "addMemberTitle": "Aggiungi membro",
-    "addMemberDescription": "Invita un utente esistente tramite email, oppure crea un nuovo account fornendo una password.",
-    "addMemberDescriptionExistingOnly": "Invita un utente esistente tramite e-mail.",
+    "addMemberDescription": "L'invito vale solo per questo indirizzo. La persona entra quando lo accetta.",
     "role": "Ruolo",
     "roleOwner": "Proprietario",
     "roleEditor": "Editore",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Può leggere e modificare tutti i dati finanziari",
     "roleViewerHint": "Accesso in sola lettura",
     "roleManagerHint": "Amministratore esterno con diritti effettivi da proprietario",
-    "passwordForNewUsers": "Password (solo per nuovi utenti)",
-    "passwordHint": "Se l'email non è ancora registrata, questa password crea l'account. Potrà cambiarla dopo l'accesso.",
     "you": "tu",
     "remove": "Rimuovi membro",
     "removeConfirmTitle": "Rimuovi membro",
@@ -42,7 +39,6 @@
     "youManageThis": "Gestisci questa area di lavoro",
     "saveSuccess": "Area di lavoro aggiornata",
     "saveError": "Impossibile aggiornare l'area di lavoro",
-    "addSuccess": "Membro aggiunto",
     "removeSuccess": "Membro rimosso",
     "roleUpdated": "Ruolo aggiornato",
     "switcherTitle": "Cambia area di lavoro",
@@ -61,7 +57,17 @@
     "archiveHint": "L'area di lavoro viene nascosta dall'elenco e dal selettore. I dati vengono conservati.",
     "archiveSuccess": "Area di lavoro archiviata",
     "archiveConfirmTitle": "Archiviare l'area di lavoro?",
-    "archiveConfirmDescription": "L'area di lavoro \"{{name}}\" sarà rimossa dal tuo elenco. I dati vengono conservati e un amministratore potrà ripristinarla in seguito."
+    "archiveConfirmDescription": "L'area di lavoro \"{{name}}\" sarà rimossa dal tuo elenco. I dati vengono conservati e un amministratore potrà ripristinarla in seguito.",
+    "sendInvitation": "Invia invito",
+    "invitationSent": "Invito inviato a {{email}}",
+    "invitationLinkHint": "Questo server non può inviare email. Invia tu questo link a {{email}}: funziona una volta e scade tra 7 giorni.",
+    "invitationLink": "Link di invito",
+    "copyInvitationLink": "Copia link",
+    "invitationLinkCopied": "Link copiato",
+    "pendingInvitations": "Inviti in sospeso",
+    "invitationExpires": "Scade il {{date}}",
+    "revokeInvitation": "Revoca invito",
+    "invitationRevoked": "Invito revocato"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "IA",
     "agents": "Agenti",
     "aiAgents": "Agenti IA",
+    "assistant": "Assistente",
     "documentation": "Documentazione",
+    "mySubscription": "Il mio abbonamento",
     "collapseSidebar": "Riduci barra laterale",
     "expandSidebar": "Espandi barra laterale"
   },
@@ -802,6 +810,7 @@
     "passkeySecondFactorDescription": "Usa la tua chiave di sicurezza o passkey del dispositivo per approvare questo accesso.",
     "passkeySecondFactorPrompt": "Fai clic sul pulsante qui sotto e segui la richiesta della chiave di sicurezza del browser.",
     "passkeysTitle": "Passkey",
+    "securityAndPrivacy": "Sicurezza e privacy",
     "passkeysDescription": "Usa chiavi di sicurezza o passkey del dispositivo per accedere senza inserire la password. Le passkey registrate proteggono anche l'accesso con password come secondo fattore; l'accesso solo con passkey salta il codice dell'app di autenticazione perché la chiave verifica già il possesso.",
     "passkeysCleanupDescription": "L’accesso locale è disattivato. Puoi rimuovere le passkey salvate, ma non aggiungerne di nuove.",
     "passkeyLoadError": "Impossibile caricare le passkey",
@@ -1265,7 +1274,12 @@
     "suggestionBadge": "Domanda",
     "suggestionBadgeTooltip": "Un pagamento potrebbe saldare questa fattura. Apri la coda per rispondere.",
     "clearGroupFilter": "Rimuovi filtro gruppo",
-    "attachmentNoPreview": "Nessuna anteprima per questo file. Scaricalo per aprirlo."
+    "attachmentNoPreview": "Nessuna anteprima per questo file. Scaricalo per aprirlo.",
+    "reimbursementFilter": "Rimborsi",
+    "reimbursementLinked": "Collegate a rimborsi",
+    "reimbursementAnchor": "Ha rimborsi",
+    "reimbursementCounterpart": "È un rimborso",
+    "reimbursementUnlinked": "Non collegate"
   },
   "accounts": {
     "title": "Conti",
@@ -1420,6 +1434,21 @@
     "connectorNotConfigured": "Questo connettore richiede configurazione. Imposta le credenziali necessarie per abilitarlo.",
     "connectorAskAdmin": "Questo connettore non è configurato. Chiedi a un amministratore di configurarlo.",
     "noConnectorsAvailable": "Nessun connettore bancario disponibile",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Banche brasiliane",
+        "description": "Collega i tuoi conti presso banche in Brasile e mantieni saldi e transazioni aggiornati."
+      },
+      "enable_banking": {
+        "name": "Banche europee",
+        "description": "Banche in Europa."
+      },
+      "simplefin": {
+        "name": "Banche di Stati Uniti e Canada",
+        "description": "Banche negli Stati Uniti e in Canada."
+      },
+      "unavailable": "Al momento non disponibile. Riprova più tardi."
+    },
     "selectCountry": "Seleziona paese",
     "selectCountryDesc": "Scegli il paese in cui si trova la tua banca",
     "selectBank": "Seleziona banca",
@@ -1537,7 +1566,9 @@
     "syncAssetsHint": "Se disattivato, questa connessione sincronizza conti e transazioni ma lascia invariati gli investimenti del provider.",
     "initialSyncSettings": "Opzioni di sincronizzazione",
     "initialSyncSettingsDesc": "Scegli cosa deve importare Securo prima di aprire il connettore.",
-    "continueToConnector": "Continua al connettore"
+    "continueToConnector": "Continua al connettore",
+    "providerFailed": "Il provider bancario non è riuscito a completare la richiesta. Riprova tra un momento.",
+    "syncFailed": "La sincronizzazione non è riuscita. Riprova tra un momento."
   },
   "settings": {
     "rules": "Regole",
@@ -1677,7 +1708,8 @@
     "trackingWallet": "Portafoglio",
     "wallet": "Portafoglio",
     "selectWallet": "Seleziona portafoglio",
-    "walletHint": "Monitora questo obiettivo con il valore combinato di tutti gli asset nel portafoglio selezionato."
+    "walletHint": "Monitora questo obiettivo con il valore combinato di tutti gli asset nel portafoglio selezionato.",
+    "saveFailed": "Non è stato possibile salvare l'obiettivo. Riprova."
   },
   "recurring": {
     "makeFromTransaction": "Nuova ricorrente da questa transazione",
@@ -1835,6 +1867,11 @@
     "invalidDescriptionValue": "La descrizione è obbligatoria e deve contenere al massimo 500 caratteri.",
     "setPayee": "Imposta beneficiario",
     "selectPayee": "Seleziona beneficiario...",
+    "assignedPayeesHiddenHint": "I beneficiari già usati in altre regole sono nascosti.",
+    "allPayeesAssignedHint": "Tutti i beneficiari sono già usati in altre regole.",
+    "showingAllPayeesHint": "Visualizzazione dei beneficiari già usati in altre regole.",
+    "showAllPayees": "Mostra tutti",
+    "hideAssignedPayees": "Nascondi assegnati",
     "appendNotes": "Aggiungi tag/note",
     "ignoreAction": "Ignora transazione",
     "ignoreActionHint": "(nessun valore richiesto)",
@@ -2425,6 +2462,18 @@
     "performanceCustomAssets": "Portafogli o attività",
     "performanceSelectAssets": "Seleziona portafogli e attività",
     "performanceBenchmarks": "Indici di riferimento",
+    "performanceRisk": "Rischio",
+    "performanceRiskHint": "Osservato dal {{start}} al {{end}} ({{observations}} rendimenti). Sharpe, Sortino e Calmar richiedono almeno 60 rendimenti.",
+    "performanceRiskHintLimited": "Osservato dal {{start}} al {{end}} ({{observations}} rendimenti). Il periodo è limitato dalle valutazioni disponibili; Sharpe, Sortino e Calmar richiedono almeno 60 rendimenti.",
+    "performanceRiskSeries": "Serie",
+    "performanceRiskObservations": "Rendimenti",
+    "performanceRiskAnnualizedReturn": "Rendimento annualizzato",
+    "performanceRiskPortfolio": "Portafoglio",
+    "performanceRiskVolatility": "Volatilità",
+    "performanceRiskMaxDrawdown": "Calo massimo",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "Cerca per aggiungere un altro benchmark.",
     "performanceBenchmarkLimit": "È possibile confrontare fino a cinque benchmark alla volta.",
     "performanceNoSelection": "Seleziona almeno un portafoglio o un'attività per calcolare il rendimento.",
@@ -2466,8 +2515,8 @@
     "performanceMoneyWeightedHint": "Rendimento lordo ponderato per il capitale (TIR): l'unico tasso al quale ciò che possedevi, più i versamenti e meno i prelievi, raggiunge il valore attuale degli investimenti, composto per il tempo in cui il denaro è rimasto investito. A differenza di quello ponderato nel tempo, il momento conta: versare prima di un rialzo lo aumenta, prima di un ribasso lo riduce. Ogni indice è misurato allo stesso modo, come se gli stessi importi vi fossero entrati o usciti negli stessi giorni.",
     "performanceDashboardHint": "I valori passati qui possono differire dalla dashboard. Una volta importate le operazioni, la pagina Beni ricostruisce da esse lo storico di un investimento collegato, e questa scheda misura valori lordi, prima delle imposte sul reddito. La dashboard mantiene i saldi comunicati dalla banca in ogni data.",
     "performanceBenchmarkCurrencyHint": "Gli indici quotati in un'altra valuta vengono convertiti nella valuta del tuo portafoglio al tasso di cambio di ogni giorno, quindi il loro rendimento include il movimento della valuta, come per i tuoi investimenti all'estero.",
-    "performanceTradeImportHint": "Importa lo storico di acquisti e rimborsi dei tuoi investimenti collegati, così il rendimento segue esattamente ogni operazione. Parte dalla prossima sincronizzazione e aggiunge richieste alle tue connessioni bancarie.",
-    "performanceTradeImportAction": "Importa operazioni",
+    "performanceTradeImportHint": "Compila lo storico delle operazioni di ogni investimento collegato (acquisti e rimborsi, con costo di carico, prezzo medio e plusvalenze realizzate) dalla tua banca. Il rendimento usa queste operazioni dove tornano con il numero di quote indicato dalla banca. Parte dalla prossima sincronizzazione e aggiunge richieste alle tue connessioni bancarie.",
+    "performanceTradeImportAction": "Importa lo storico delle operazioni",
     "performanceTradeImportEnabled": "Le operazioni verranno importate alla prossima sincronizzazione.",
     "performanceTradeImportError": "Impossibile attivare l'importazione delle operazioni.",
     "performanceTradeImportIssues": "Non è stato possibile importare le operazioni di questi investimenti, quindi il loro rendimento è stimato dai valori comunicati dalla banca:",
@@ -2938,6 +2987,7 @@
   },
   "backup": {
     "button": "Backup",
+    "exportMyData": "Esporta i miei dati",
     "downloading": "Download...",
     "success": "Backup scaricato con successo",
     "error": "Impossibile scaricare il backup",
@@ -3023,6 +3073,7 @@
     "retentionCount": "Keep latest",
     "nextRun": "Next run",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Questo spazio di lavoro è in sola lettura per te: puoi scaricare i backup, ma non crearli, pianificarli o ripristinarli.",
     "scheduleLabel": "Schedule",
     "restoreError": "Could not restore backup",
     "scheduleDescription": "I processi controllano ogni ora le pianificazioni abilitate. La distribuzione deve abilitare l'archiviazione persistente dei backup affinché i ZIP pianificati vengano conservati in modo permanente.",
@@ -3066,6 +3117,8 @@
       "senderMissing": "Non impostato",
       "templatesTitle": "Messaggio di recupero",
       "templatesDescription": "Quello che legge la persona. Variabili: {app_name}, {link} e {minutes}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
+      "firstAccessTitle": "Email di primo accesso",
+      "firstAccessDescription": "Inviata quando si apre un account per qualcuno, perché scelga la sua prima password. Variabili: {app_name}, {link} e {lifetime}; {link} deve stare da solo su una riga propria e nient'altro può essere un link.",
       "subject": "Oggetto",
       "body": "Corpo",
       "linkRequired": "Il corpo deve contenere {link}.",
@@ -3172,7 +3225,10 @@
     "skip": "Salta il tour",
     "next": "Avanti",
     "back": "Indietro",
-    "finish": "Inizia"
+    "finish": "Inizia",
+    "firstAccessTitle": "Prima di iniziare",
+    "firstAccessDesc": "Scegli la lingua e il tema di Securo. Puoi cambiarli entrambi in seguito dal menu dell'account.",
+    "firstAccessContinue": "Continua"
   },
   "agents": {
     "templates": {
@@ -3304,7 +3360,31 @@
       "loading": "Caricamento strumenti…"
     },
     "chat": {
-      "placeholder": "Parla con {{name}}..."
+      "placeholder": "Parla con {{name}}...",
+      "thinking": "Sto pensando…",
+      "activity": {
+        "accounts": "Controllo dei tuoi conti…",
+        "transactions": "Esame delle tue transazioni…",
+        "budgets": "Controllo dei tuoi budget…",
+        "categories": "Controllo delle tue categorie…",
+        "goals": "Controllo dei tuoi obiettivi…",
+        "payees": "Controllo dei tuoi beneficiari…",
+        "rules": "Controllo delle tue regole…",
+        "recurring": "Controllo delle tue transazioni ricorrenti…",
+        "assets": "Controllo dei tuoi asset…",
+        "groups": "Controllo delle spese condivise…",
+        "reports": "Calcolo in corso…",
+        "transfers": "Ricerca di trasferimenti…",
+        "search": "Ricerca in corso…",
+        "knowledge": "Ricerca nella base di conoscenza…",
+        "proposal": "Preparazione di un suggerimento…",
+        "other": "Uso di uno strumento…"
+      },
+      "toolCalls": "Chiamate a strumenti ({{n}})",
+      "toolArguments": "Argomenti",
+      "toolResult": "Risultato",
+      "toolEmpty": "(vuoto)",
+      "toolResultCount": "Risultati: {{n}}"
     },
     "chart": {
       "noData": "Nessun dato da rappresentare"
@@ -3427,7 +3507,15 @@
       "empty": "Scegli un agente e avvia una conversazione con i tuoi dati finanziari.",
       "openAgents": "Vai agli Agenti",
       "noConversations": "Ancora nessuna conversazione.",
-      "backToChat": "Torna alla chat"
+      "backToChat": "Torna alla chat",
+      "knowledge": "Base di conoscenza",
+      "managedUnavailable": "L'assistente non è disponibile al momento. Riprova tra poco.",
+      "notAvailable": "Questo non è disponibile qui.",
+      "toolLimit": "L'assistente si è fermato dopo troppi passaggi. Prova a chiedere in parti più piccole.",
+      "float": "Apri come finestra mobile",
+      "dock": "Aggancia al lato",
+      "move": "Sposta finestra",
+      "unknownError": "Qualcosa è andato storto durante la risposta. Riprova."
     },
     "mcpExternal": {
       "title": "Accesso MCP esterno",
@@ -4356,6 +4444,51 @@
     },
     "unreadPages": "Pagine non lette (scansioni, e il modello non legge immagini): {{pages}}. Le loro righe mancano da questa revisione."
   },
+  "reimbursements": {
+    "title": "Rimborsi e resi",
+    "manage": "Gestisci",
+    "addReimbursements": "Aggiungi rimborsi…",
+    "linkAsReimbursement": "Collega come rimborso di…",
+    "linkAsTitle": "Collega come rimborso",
+    "counterpartsDescription": "Collega i pagamenti che hanno rimborsato questa transazione, o un reso. Solo l'importo netto conta in report e budget.",
+    "anchorsDescription": "Scegli cosa rimborsa questa transazione. Solo l'importo netto conta in report e budget.",
+    "linked": "Collegati",
+    "paysBack": "Rimborsa",
+    "noLinks": "Ancora nulla di collegato",
+    "available": "{{amount}} disponibile",
+    "amountFor": "Importo per {{description}}",
+    "remove": "Rimuovi {{description}}",
+    "netPreview": "Netto conteggiato: {{amount}}",
+    "link": "Collega",
+    "searchPlaceholder": "Cerca in tutte le transazioni…",
+    "results": "Risultati",
+    "suggestions": "Suggerimenti",
+    "noCandidates": "Nessuna transazione corrispondente",
+    "overAllocated": "La banca ha ridotto questo importo dopo il collegamento; i report riducono i collegamenti in proporzione.",
+    "saved": "Rimborsi salvati",
+    "badge": "Rimborso",
+    "badgeTooltip": "Interamente collegato a ciò che rimborsa",
+    "rowNet": "Netto {{amount}}",
+    "rowLeft": "{{amount}} non collegato",
+    "sectionEmpty": "Collega i pagamenti che hanno rimborsato questa transazione, o un reso, così conta solo il netto.",
+    "sectionLinked": "Collegato a rimborsi",
+    "sectionNet": "Conta come {{amount}} nei report",
+    "sectionLeft": "{{amount}} ancora non collegato",
+    "errors": {
+      "transfer": "Un trasferimento non può essere collegato come rimborso.",
+      "excluded": "Una transazione esclusa dai report non può essere collegata come rimborso.",
+      "notLinkable": "Questa transazione non può essere collegata come rimborso.",
+      "noAmount": "Una transazione senza importo non può essere collegata come rimborso.",
+      "category": "Una transazione in una categoria ignorata o di trasferimento non può essere collegata come rimborso.",
+      "groupSplit": "Una transazione divisa tra persone non può essere collegata come rimborso.",
+      "chain": "Un rimborso non può avere rimborsi propri.",
+      "direction": "Un rimborso deve andare nella direzione opposta.",
+      "beyondAmount": "Un rimborso non può essere collegato per più del suo importo.",
+      "shrink": "L'importo non può essere inferiore a quanto già collegato da esso.",
+      "unlinkFirstDirection": "Scollega i rimborsi prima di cambiare la direzione.",
+      "unlinkFirstGroupSplit": "Scollega i rimborsi prima di dividere tra persone."
+    }
+  },
   "notifications": {
     "title": "Notifiche",
     "unread": "Non letta",
@@ -4449,6 +4582,10 @@
       "quota_excess": {
         "label": "Limiti dell'account",
         "hint": "Il tuo account supera uno dei suoi limiti."
+      },
+      "account_closing": {
+        "label": "Chiusura dell'account",
+        "hint": "Il giorno di chiusura del tuo account è stato fissato o cambiato."
       }
     },
     "group": {
@@ -4516,19 +4653,39 @@
       "max_assistant_messages_per_month": "Messaggi all'assistente questo mese"
     },
     "reached": {
-      "max_personal_workspaces": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro personali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
-      "max_business_workspaces": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro aziendali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
-      "max_bank_connections": "Questo account ha raggiunto il limite di {{maximum}} connessioni bancarie negli spazi di lavoro che ha creato. Rimuovi connessioni finché ne restano meno di {{maximum}}, poi aggiungine un'altra.",
-      "max_members_per_workspace": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri. Rimuovi membri finché ne restano meno di {{maximum}}, poi aggiungine un altro.",
-      "max_assistant_messages_per_month": "È stato raggiunto il limite di {{maximum}} messaggi all'assistente per questo mese. Riparte il primo giorno del mese prossimo."
+      "max_personal_workspaces_one": "Questo account ha raggiunto il limite di {{maximum}} spazio di lavoro personale. Archivia spazi di lavoro finché non ne resta nessuno, poi creane un altro.",
+      "max_personal_workspaces_other": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro personali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
+      "max_personal_workspaces_many": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro personali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
+      "max_business_workspaces_one": "Questo account ha raggiunto il limite di {{maximum}} spazio di lavoro aziendale. Archivia spazi di lavoro finché non ne resta nessuno, poi creane un altro.",
+      "max_business_workspaces_other": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro aziendali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
+      "max_business_workspaces_many": "Questo account ha raggiunto il limite di {{maximum}} spazi di lavoro aziendali. Archivia spazi di lavoro finché ne restano meno di {{maximum}}, poi creane un altro.",
+      "max_bank_connections_one": "Questo account ha raggiunto il limite di {{maximum}} connessione bancaria negli spazi di lavoro che ha creato. Rimuovi connessioni finché non ne resta nessuna, poi aggiungine un'altra.",
+      "max_bank_connections_other": "Questo account ha raggiunto il limite di {{maximum}} connessioni bancarie negli spazi di lavoro che ha creato. Rimuovi connessioni finché ne restano meno di {{maximum}}, poi aggiungine un'altra.",
+      "max_bank_connections_many": "Questo account ha raggiunto il limite di {{maximum}} connessioni bancarie negli spazi di lavoro che ha creato. Rimuovi connessioni finché ne restano meno di {{maximum}}, poi aggiungine un'altra.",
+      "max_members_per_workspace_one": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membro. Rimuovi membri finché non ne resta nessuno, poi aggiungine un altro.",
+      "max_members_per_workspace_other": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri. Rimuovi membri finché ne restano meno di {{maximum}}, poi aggiungine un altro.",
+      "max_members_per_workspace_many": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri. Rimuovi membri finché ne restano meno di {{maximum}}, poi aggiungine un altro.",
+      "max_assistant_messages_per_month_one": "È stato raggiunto il limite di {{maximum}} messaggio all'assistente per questo mese. Riparte il primo giorno del mese prossimo.",
+      "max_assistant_messages_per_month_other": "È stato raggiunto il limite di {{maximum}} messaggi all'assistente per questo mese. Riparte il primo giorno del mese prossimo.",
+      "max_assistant_messages_per_month_many": "È stato raggiunto il limite di {{maximum}} messaggi all'assistente per questo mese. Riparte il primo giorno del mese prossimo."
     },
     "ownerReached": {
-      "max_bank_connections": "Il proprietario di questo spazio di lavoro ha raggiunto il limite di {{maximum}} connessioni bancarie. Chi può modificare questo spazio di lavoro può rimuoverne le connessioni; una nuova entra quando il proprietario ne ha meno di {{maximum}}.",
-      "max_members_per_workspace": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri del suo proprietario. Per aggiungerne un altro bisogna rimuovere membri finché ne restano meno di {{maximum}}."
+      "max_bank_connections_one": "Il proprietario di questo spazio di lavoro ha raggiunto il limite di {{maximum}} connessione bancaria. Chi può modificare questo spazio di lavoro può rimuoverne le connessioni; una nuova entra quando il proprietario non ne ha più nessuna.",
+      "max_bank_connections_other": "Il proprietario di questo spazio di lavoro ha raggiunto il limite di {{maximum}} connessioni bancarie. Chi può modificare questo spazio di lavoro può rimuoverne le connessioni; una nuova entra quando il proprietario ne ha meno di {{maximum}}.",
+      "max_bank_connections_many": "Il proprietario di questo spazio di lavoro ha raggiunto il limite di {{maximum}} connessioni bancarie. Chi può modificare questo spazio di lavoro può rimuoverne le connessioni; una nuova entra quando il proprietario ne ha meno di {{maximum}}.",
+      "max_members_per_workspace_one": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membro del suo proprietario. Per aggiungerne un altro bisogna rimuovere membri finché non ne resta nessuno.",
+      "max_members_per_workspace_other": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri del suo proprietario. Per aggiungerne un altro bisogna rimuovere membri finché ne restano meno di {{maximum}}.",
+      "max_members_per_workspace_many": "Questo spazio di lavoro ha raggiunto il limite di {{maximum}} membri del suo proprietario. Per aggiungerne un altro bisogna rimuovere membri finché ne restano meno di {{maximum}}."
     },
     "none": "{{label}}: il limite di questo account su questa istanza è 0, quindi non se ne possono aggiungere.",
     "ownerNone": "{{label}}: il proprietario di questo spazio di lavoro ha un limite di 0 su questa istanza, quindi non se ne possono aggiungere.",
     "reachedGeneric": "Questo account ha raggiunto uno dei suoi limiti di utilizzo."
+  },
+  "accountClosing": {
+    "title": "Il tuo account verrà chiuso il {{date}}",
+    "detail": "Fino ad allora puoi leggere ed esportare tutto, ma non puoi modificare nulla.",
+    "notice": "Il tuo account verrà chiuso il {{date}}. Fino ad allora puoi leggere ed esportare tutto, ma non puoi modificare nulla.",
+    "error": "Questo account è in chiusura: può essere letto ed esportato, ma non modificato."
   },
   "workspaceStatus": {
     "notice": "Questo spazio di lavoro è sospeso. Puoi leggere ed esportare tutto, ma non modificare nulla.",
@@ -4552,5 +4709,21 @@
     "range": "{{from}}–{{to}} di {{total}}",
     "updated": "Spazio di lavoro aggiornato",
     "managedBy": "gestito da {{email}}"
+  },
+  "invitation": {
+    "title": "Invito a un workspace",
+    "summary": "{{inviter}} ti ha invitato a unirti a \"{{workspace}}\" come {{role}}.",
+    "summaryNoInviter": "Sei stato invitato a unirti a \"{{workspace}}\" come {{role}}.",
+    "sentTo": "Inviato a {{email}}. Valido fino al {{date}}.",
+    "accept": "Accetta invito",
+    "joined": "Sei entrato in {{workspace}}",
+    "signInToAccept": "Accedi per accettare",
+    "createAccountHint": "Non hai ancora un account per {{email}}? Scegli una password per crearlo e unirti.",
+    "createAccount": "Crea account e unisciti",
+    "otherAccount": "Hai effettuato l'accesso come {{current}}, ma questo invito è stato inviato a {{email}}. Accedi con quell'indirizzo per accettarlo.",
+    "switchAccount": "Accedi con un altro account",
+    "gone": "Questo invito non è più valido. Chiedine uno nuovo a chi lo ha inviato.",
+    "missing": "Questo link è incompleto. Riapri il link dell'invito.",
+    "accountExists": "Esiste già un account con questo indirizzo. Accedi per accettare l'invito."
   }
 }

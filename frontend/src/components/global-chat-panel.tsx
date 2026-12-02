@@ -7,6 +7,10 @@
  *   - New-conversation +
  *   - Close ×
  *
+ * On a managed instance there is no selector and no link to the builder:
+ * the panel talks to the workspace's one assistant and shows its
+ * knowledge base in place of the settings link (ADR 0064).
+ *
  * Conversation persistence: the active conversationId is kept in
  * localStorage keyed by agent. Re-opening the panel resumes the same
  * thread instead of starting fresh — the explicit "+" button is the
@@ -15,13 +19,18 @@
  *
  * Page context: each send forwards a `page_context` snapshot built
  * from the active page's registration (or a synthesized fallback).
+ *
+ * Window mode: on a wide screen the panel can pop out into a floating
+ * window, dragged by its header, that leaves the page usable behind it;
+ * the mode and the window's spot are remembered. Phones keep the panel.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, PointerEvent } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, History, Loader2, Plus, Settings, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, GripVertical, History, Loader2, PanelRight, PictureInPicture2, Plus, Settings, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -33,6 +42,19 @@ import {
 import { agents } from '@/lib/api'
 import type { Agent, AgentConversation } from '@/lib/api'
 import { ChatPanel } from '@/components/agents/chat-panel'
+import { KnowledgeSection } from '@/components/agents/knowledge-section'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import {
+  clampToViewport,
+  defaultWindowPosition,
+  floatingWindowSize,
+  readChatWindow,
+  writeChatWindow,
+  type ChatWindowState,
+  type Point,
+  type Size,
+} from '@/lib/floating-chat-window'
 import { getEffectivePageChatContext } from '@/lib/page-chat-context'
 import { formatRelative } from '@/lib/relative-time'
 import { cn } from '@/lib/utils'
@@ -71,10 +93,136 @@ function writeState(s: PersistedState) {
   }
 }
 
+// Below Tailwind's `md` the panel already takes the whole screen; a window
+// there would only be in the way.
+const CAN_FLOAT_QUERY = '(min-width: 768px)'
+const KEYBOARD_STEP = 24
+
+function viewportSize(): Size {
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
+/** Mode, spot and dragging of the floating window. */
+function useChatWindow(open: boolean) {
+  const canFloat = useMediaQuery(CAN_FLOAT_QUERY)
+  const [state, setState] = useState<ChatWindowState>(() => readChatWindow())
+  const floating = canFloat && state.mode === 'floating'
+
+  const [viewport, setViewport] = useState<Size>(viewportSize)
+  useEffect(() => {
+    if (!floating) return
+    const onResize = () => setViewport(viewportSize())
+    // The screen may have changed while the window was off (docked, or too
+    // narrow to float): measure it now, not only on the next resize.
+    onResize()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [floating])
+
+  const size = floatingWindowSize(viewport)
+  // Clamped on every render, so a smaller window never strands it off screen.
+  const saved = clampToViewport(state.position ?? defaultWindowPosition(size, viewport), size, viewport)
+  const [dragPosition, setDragPosition] = useState<Point | null>(null)
+  const position = dragPosition ?? saved
+  const grab = useRef<Point | null>(null)
+
+  // This hook outlives the chat: closing it mid-drag (Esc) takes the header
+  // away before the release arrives, so the drag ends here, unsaved.
+  useEffect(() => {
+    if (open) return
+    grab.current = null
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDragPosition(null)
+  }, [open])
+
+  // Updates build on the latest state: key presses can land before a render.
+  function save(change: (prev: ChatWindowState) => ChatWindowState) {
+    setState((prev) => {
+      const next = change(prev)
+      writeChatWindow(next)
+      return next
+    })
+  }
+
+  function setMode(mode: ChatWindowState['mode']) {
+    // The screen may have changed size while the window was docked.
+    setViewport(viewportSize())
+    save((prev) => ({ ...prev, mode }))
+  }
+
+  function moveTo(point: Point) {
+    save((prev) => ({ ...prev, position: clampToViewport(point, size, viewport) }))
+  }
+
+  function moveBy(dx: number, dy: number) {
+    save((prev) => {
+      const from = clampToViewport(prev.position ?? defaultWindowPosition(size, viewport), size, viewport)
+      return { ...prev, position: clampToViewport({ x: from.x + dx, y: from.y + dy }, size, viewport) }
+    })
+  }
+
+  const dragHandlers = {
+    onPointerDown(e: PointerEvent<HTMLElement>) {
+      if (!floating || e.button !== 0) return
+      // React bubbles events from portals (the agent list) through the
+      // component tree: only a press on the header itself starts a drag.
+      if (!e.currentTarget.contains(e.target as Node)) return
+      // The header's own controls keep their clicks; the grip is the one
+      // control that drags.
+      const target = e.target as HTMLElement
+      if (!target.closest('[data-drag-handle]') && target.closest('button, a, input, textarea, [role="combobox"]')) return
+      grab.current = { x: e.clientX - position.x, y: e.clientY - position.y }
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+      e.preventDefault()
+    },
+    onPointerMove(e: PointerEvent<HTMLElement>) {
+      if (!grab.current) return
+      setDragPosition(clampToViewport({ x: e.clientX - grab.current.x, y: e.clientY - grab.current.y }, size, viewport))
+    },
+    onPointerUp(e: PointerEvent<HTMLElement>) {
+      if (!grab.current) return
+      grab.current = null
+      e.currentTarget.releasePointerCapture?.(e.pointerId)
+      if (dragPosition) moveTo(dragPosition)
+      setDragPosition(null)
+    },
+    // A drag the browser takes away (a cancelled touch, capture lost) ends
+    // where it started: nothing is saved, and the saved spot shows again.
+    onPointerCancel() {
+      grab.current = null
+      setDragPosition(null)
+    },
+    onLostPointerCapture() {
+      grab.current = null
+      setDragPosition(null)
+    },
+  }
+
+  /** Arrow keys on the grip move the window, for whoever can't drag. */
+  function onGripKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
+    const step = {
+      ArrowLeft: { x: -KEYBOARD_STEP, y: 0 },
+      ArrowRight: { x: KEYBOARD_STEP, y: 0 },
+      ArrowUp: { x: 0, y: -KEYBOARD_STEP },
+      ArrowDown: { x: 0, y: KEYBOARD_STEP },
+    }[e.key]
+    if (!step) return
+    e.preventDefault()
+    moveBy(step.x, step.y)
+  }
+
+  return { canFloat, floating, size, position, dragging: dragPosition !== null, setMode, dragHandlers, onGripKeyDown }
+}
+
 export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const [view, setView] = useState<'chat' | 'history'>('chat')
+  const chatWindow = useChatWindow(open)
+  const { floating } = chatWindow
+  // On a managed instance the workspace has one assistant, created by the
+  // default lookup; there is no list to pick from and no builder (ADR 0064).
+  const { managedInstance } = useFeatureFlags()
+  const [view, setView] = useState<'chat' | 'history' | 'knowledge'>('chat')
   // Bumped on every "new conversation" click + agent switch so the
   // textarea refocuses even when conversationId itself doesn't change.
   const [focusBump, setFocusBump] = useState(0)
@@ -85,7 +233,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   const { data: agentsList, isLoading: loadingAgents } = useQuery({
     queryKey: ['agents'],
     queryFn: () => agents.list(false),
-    enabled: open,
+    enabled: open && !managedInstance,
     staleTime: 1000 * 30,
   })
   // A saved choice counts only while that agent still exists; otherwise the
@@ -94,7 +242,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   const { data: defaultAgent, isFetched: defaultChecked } = useQuery({
     queryKey: ['agents-default'],
     queryFn: () => agents.getDefault(),
-    enabled: open && !savedAgentExists,
+    enabled: open && (managedInstance || !savedAgentExists),
     retry: false,
     staleTime: 1000 * 60,
   })
@@ -107,6 +255,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   // still exists; falls back gracefully when the persisted one was
   // archived/deleted.
   const activeAgent: Agent | undefined = useMemo(() => {
+    if (managedInstance) return defaultAgent
     if (!agentsList || agentsList.length === 0) return undefined
     if (persisted.agentId) {
       const hit = agentsList.find((a) => a.id === persisted.agentId)
@@ -116,7 +265,9 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
       return agentsList.find((a) => a.id === defaultAgent.id)
     }
     return agentsList[0]
-  }, [agentsList, persisted.agentId, defaultAgent])
+  }, [managedInstance, agentsList, persisted.agentId, defaultAgent])
+  const loading = managedInstance ? open && !defaultChecked : loadingAgents
+  const noAgent = managedInstance ? defaultChecked && !defaultAgent : Boolean(agentsList && agentsList.length === 0)
 
   const conversationId = activeAgent ? persisted.conversationByAgent?.[activeAgent.id] ?? null : null
 
@@ -160,36 +311,79 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   }
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    // A floating window is not modal: the page behind it stays usable, so
+    // clicks outside neither close it nor are blocked by it.
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={!floating}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className={cn(
-            // Match the command palette (⌘K) overlay: light background-
-            // tinted veil + small blur. Distinct from the heavier
-            // bg-black/30 we had before, which felt like a modal cut.
-            'fixed inset-0 z-50 backdrop-blur-[3px] bg-background/40',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out',
-            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-          )}
-        />
+        {!floating && (
+          <DialogPrimitive.Overlay
+            className={cn(
+              // Match the command palette (⌘K) overlay: light background-
+              // tinted veil + small blur. Distinct from the heavier
+              // bg-black/30 we had before, which felt like a modal cut.
+              'fixed inset-0 z-50 backdrop-blur-[3px] bg-background/40',
+              'data-[state=open]:animate-in data-[state=closed]:animate-out',
+              'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+            )}
+          />
+        )}
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          data-chat-mode={floating ? 'floating' : 'panel'}
+          onInteractOutside={floating ? (e) => e.preventDefault() : undefined}
+          style={
+            floating
+              ? {
+                  left: chatWindow.position.x,
+                  top: chatWindow.position.y,
+                  width: chatWindow.size.width,
+                  height: chatWindow.size.height,
+                }
+              : undefined
+          }
           className={cn(
-            'fixed end-0 top-0 z-50 h-full w-full sm:w-[440px] md:w-[480px] bg-background border-s shadow-xl',
-            'flex flex-col outline-none',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out',
-            'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
-            'rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left',
-            'duration-200',
+            'fixed z-50 bg-background flex flex-col outline-none',
+            'data-[state=open]:animate-in data-[state=closed]:animate-out duration-200',
+            floating
+              ? cn(
+                  'rounded-xl border shadow-2xl overflow-hidden',
+                  'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+                  'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+                  chatWindow.dragging && 'select-none',
+                )
+              : cn(
+                  'end-0 top-0 h-full w-full sm:w-[440px] md:w-[480px] border-s shadow-xl',
+                  'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
+                  'rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left',
+                ),
           )}
         >
           <DialogPrimitive.Title className="sr-only">
             {t('agents.globalChat.title')}
           </DialogPrimitive.Title>
 
-          <header className="flex items-center justify-between gap-2 px-3 py-2 border-b shrink-0">
+          <header
+            {...chatWindow.dragHandlers}
+            className={cn(
+              'flex items-center justify-between gap-2 px-3 py-2 border-b shrink-0',
+              floating && (chatWindow.dragging ? 'cursor-grabbing' : 'cursor-grab'),
+            )}
+          >
             <div className="flex items-center gap-1 min-w-0 flex-1">
-              {view === 'history' ? (
+              {floating && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-drag-handle
+                  className="-ms-1 px-1 cursor-grab text-muted-foreground"
+                  onKeyDown={chatWindow.onGripKeyDown}
+                  aria-label={t('agents.globalChat.move')}
+                  title={t('agents.globalChat.move')}
+                >
+                  <GripVertical className="h-4 w-4" />
+                </Button>
+              )}
+              {view !== 'chat' ? (
                 <>
                   <Button
                     size="sm"
@@ -201,10 +395,12 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     <ArrowLeft className="h-4 w-4" />
                   </Button>
                   <span className="text-sm font-medium truncate">
-                    {t('agents.globalChat.history', 'Recent conversations')}
+                    {view === 'history'
+                      ? t('agents.globalChat.history', 'Recent conversations')
+                      : t('agents.globalChat.knowledge')}
                   </span>
                 </>
-              ) : agentsList && agentsList.length > 1 ? (
+              ) : !managedInstance && agentsList && agentsList.length > 1 ? (
                 // Styled Radix Select — matches the rest of the app and
                 // gets a proper popover with active-state styling. The
                 // trigger sheds borders to fit the slim header bar.
@@ -251,9 +447,11 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     aria-hidden
                   />
                   <span className="text-sm font-medium truncate">
-                    {activeAgent?.name ?? t('agents.globalChat.title')}
+                    {activeAgent?.is_managed
+                      ? t('nav.assistant')
+                      : activeAgent?.name ?? t('agents.globalChat.title')}
                   </span>
-                  {activeAgent?.is_default && (
+                  {activeAgent?.is_default && !activeAgent.is_managed && (
                     <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 shrink-0">
                       {t('agents.defaultBadge', 'Default')}
                     </span>
@@ -287,20 +485,58 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   </Button>
                 </>
               )}
-              {/* Settings — jumps to /agents (the management page).
-                  Closing the panel after navigation so the user lands
-                  on a clean view of the agents config. */}
-              <Button
-                asChild
-                size="sm"
-                variant="ghost"
-                aria-label={t('agents.globalChat.openSettings', 'Agent settings')}
-                title={t('agents.globalChat.openSettings', 'Agent settings')}
-              >
-                <Link to="/agents" onClick={() => onOpenChange(false)}>
-                  <Settings className="h-4 w-4" />
-                </Link>
-              </Button>
+              {managedInstance ? (
+                // No builder on a managed instance: the assistant's only
+                // setting is its knowledge base, shown inside the panel.
+                view === 'chat' && activeAgent && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setView('knowledge')}
+                    aria-label={t('agents.globalChat.knowledge')}
+                    title={t('agents.globalChat.knowledge')}
+                  >
+                    <BookOpen className="h-4 w-4" />
+                  </Button>
+                )
+              ) : (
+                // Settings — jumps to /agents (the management page).
+                // Closing the panel after navigation so the user lands
+                // on a clean view of the agents config.
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t('agents.globalChat.openSettings', 'Agent settings')}
+                  title={t('agents.globalChat.openSettings', 'Agent settings')}
+                >
+                  <Link to="/agents" onClick={() => onOpenChange(false)}>
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                </Button>
+              )}
+              {chatWindow.canFloat &&
+                (floating ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => chatWindow.setMode('panel')}
+                    aria-label={t('agents.globalChat.dock')}
+                    title={t('agents.globalChat.dock')}
+                  >
+                    <PanelRight className="h-4 w-4 rtl:-scale-x-100" />
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => chatWindow.setMode('floating')}
+                    aria-label={t('agents.globalChat.float')}
+                    title={t('agents.globalChat.float')}
+                  >
+                    <PictureInPicture2 className="h-4 w-4" />
+                  </Button>
+                ))}
               <DialogPrimitive.Close asChild>
                 <Button size="sm" variant="ghost" aria-label={t('common.close')}>
                   <X className="h-4 w-4" />
@@ -310,23 +546,29 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
           </header>
 
           <div className="flex-1 min-h-0 flex flex-col">
-            {loadingAgents && (
+            {loading && (
               <div className="flex-1 flex items-center justify-center text-muted-foreground gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="text-sm">{t('common.loading', 'Loading…')}</span>
               </div>
             )}
-            {!loadingAgents && agentsList && agentsList.length === 0 && (
+            {!loading && noAgent && (
               <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2 text-sm text-muted-foreground">
-                <span>
-                  {t(
-                    'agents.globalChat.empty',
-                    'No agent available. Create one in the Agents page to enable the global chat.',
-                  )}
-                </span>
-                <a href="/agents" className="underline text-foreground">
-                  {t('agents.globalChat.openAgents', 'Go to Agents')}
-                </a>
+                {managedInstance ? (
+                  <span>{t('agents.globalChat.managedUnavailable')}</span>
+                ) : (
+                  <>
+                    <span>
+                      {t(
+                        'agents.globalChat.empty',
+                        'No agent available. Create one in the Agents page to enable the global chat.',
+                      )}
+                    </span>
+                    <a href="/agents" className="underline text-foreground">
+                      {t('agents.globalChat.openAgents', 'Go to Agents')}
+                    </a>
+                  </>
+                )}
               </div>
             )}
             {activeAgent && view === 'chat' && (
@@ -361,6 +603,11 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   setFocusBump((n) => n + 1)
                 }}
               />
+            )}
+            {activeAgent && view === 'knowledge' && (
+              <div className="flex-1 overflow-y-auto p-4">
+                <KnowledgeSection agentId={activeAgent.id} />
+              </div>
             )}
           </div>
         </DialogPrimitive.Content>

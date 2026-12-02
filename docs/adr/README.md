@@ -47,6 +47,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0030](0030-plugin-report-period-window.md) | A plugin report reads at most 731 days, and the tab trims its window to that |
 | [0031](0031-typed-primary-amount.md) | A converted amount the user typed is kept apart from the display-currency cache |
 | [0032](0032-viewer-display-currency.md) | Members of a shared workspace read stamps in their own display currency |
+| [0033](0033-reimbursement-allocations.md) | Reimbursements net user P&L through allocations; the rows stay as the bank reports them |
 | [0034](0034-plugin-dashboard-widgets.md) | Plugins add dashboard widgets: a report sized for a card, over the month on screen |
 | [0035](0035-plugin-file-fields-and-routines.md) | Plugin integrations take files in their form and run routines on schedules of their own |
 | [0036](0036-xml-attachments.md) | XML files can be attached, and anything that isn't an image or a PDF is served as a download |
@@ -72,3 +73,10 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0056](0056-operator-quota-defaults.md) | An account with no limits of its own follows the operator's defaults |
 | [0057](0057-account-reads-its-usage-limits.md) | An account can read its own usage limits |
 | [0058](0058-plugin-hosted-signin-and-incremental-sync.md) | Plugin hosted sign-in, incremental cursor feeds, and synced loan terms |
+| [0059](0059-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |
+| [0060](0060-the-operator-suspends-accounts.md) | The operator suspends an account across the workspaces it created |
+| [0061](0061-fractional-asset-quantities.md) | Asset quantities keep eight decimal places |
+| [0062](0062-workspace-invitations.md) | Joining a workspace takes an invitation the person accepts |
+| [0063](0063-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
+| [0064](0064-managed-instance-one-assistant-per-workspace.md) | A managed instance gives each workspace one assistant, with no agent builder |
+| [0065](0065-portfolio-risk-metrics.md) | Portfolio risk metrics come from the same flow-adjusted returns as the Performance chart |

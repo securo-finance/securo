@@ -286,7 +286,10 @@ export default function DashboardPage() {
     ),
     [requestedComparisonMonths, availableComparisonMonths, selectedMonth],
   )
-  const comparisonMonths = validComparisonMonths.length > 0 ? validComparisonMonths : defaultMonths
+  // With no months in the URL the server picks the same default (the months
+  // with data among the previous 12), so the chart is asked for at once
+  // instead of after the list of months.
+  const defaultComparison = requestedComparisonMonths.length === 0
 
   useEffect(() => {
     // Only prune once the options have loaded; a failed request must not drop a shared selection.
@@ -341,15 +344,32 @@ export default function DashboardPage() {
   })
 
 
+  // The balance chart always counts rows linked by reimbursements for the
+  // user's share only. The switch to show the gross balance is not offered
+  // in the interface; it may come back later as a setting.
+  const requestedMonths = validComparisonMonths.length > 0 ? validComparisonMonths : defaultMonths
   const { data: balanceHistory, isLoading: balanceHistoryLoading } = useQuery({
-    queryKey: ['dashboard', 'balance-history', selectedMonth, activeAccountIds, comparisonMonths],
+    queryKey: [
+      'dashboard', 'balance-history', selectedMonth, activeAccountIds,
+      defaultComparison ? 'default' : requestedMonths,
+    ],
     queryFn: () => dashboard.balanceHistory(
       monthParam,
       acctIds,
-      comparisonMonths.length > 0 ? comparisonMonths.map((value) => `${value}-01`) : undefined,
+      !defaultComparison && requestedMonths.length > 0
+        ? requestedMonths.map((value) => `${value}-01`)
+        : undefined,
+      true,
     ),
-    enabled: !noAccounts && !comparisonMonthsLoading && shows('balance-flow'),
+    enabled: !noAccounts && (defaultComparison || !comparisonMonthsLoading) && shows('balance-flow'),
   })
+  // What the chart compares to. By default, the months the server used, so
+  // the line drawn always matches the data it came with (a list of months
+  // read later may already count a newer month); the local default only
+  // stands in before the chart answers.
+  const comparisonMonths = defaultComparison
+    ? balanceHistory?.comparison_months ?? requestedMonths
+    : requestedMonths
 
   const { data: currentMonthTxs, isLoading: currentTxLoading } = useQuery({
     queryKey: ['transactions', 'cumulative', selectedMonth, activeAccountIds],
@@ -1240,6 +1260,9 @@ export default function DashboardPage() {
                         type: 'debit',
                         from: monthStart,
                         to: monthEnd,
+                        // The category total counts only the user's share of
+                        // a split, as the Expenses card does.
+                        ownShare: true,
                       })}
                     >
                       <div className="flex items-center gap-3">

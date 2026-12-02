@@ -53,6 +53,7 @@ import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog
 import { TransactionAttachments } from '@/components/transaction-attachments'
 import type { AttachmentPreview } from '@/components/transaction-attachments'
 import { TransactionSplitsSection, type TransactionSettleInput } from '@/components/transaction-splits-section'
+import { TransactionReimbursementsSection } from '@/components/transaction-reimbursements-section'
 import { buildInstallmentSeriesInput, hasNonStatusChange, isManualInstallmentSeriesRow } from '@/lib/installment-series'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import type { Account, Transaction, RecurringTransaction, TransactionSplitsInput, TransactionEditPayload, InstallmentSeriesInput, TransactionApplyScope, CategoryGroup, Category, CategoryLineShareType, Rule, RuleCondition, RuleConditionNode, Payee } from '@/types'
@@ -2114,6 +2115,15 @@ function TransactionForm({
         <MortgagePaymentEditor transaction={transaction} accounts={accounts} />
       )}
 
+      {/* Rows reports already leave out, or net another way (transfers,
+          settlements, splits among people), cannot be linked. */}
+      {!isCreating && transaction && !transaction.is_shared && !transaction.transfer_pair_id
+        && !transaction.is_ignored && !transaction.exclude_from_pnl
+        && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
+        && !splits?.splits.length && (
+        <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
+      )}
+
       {!isCreating && transaction ? (
         <TransactionAttachments
           transactionId={transaction.id}
@@ -2400,6 +2410,7 @@ function TransactionForm({
           open={true}
           onClose={() => setExtendRuleTarget(null)}
           rule={extendRuleDialogProps.rule}
+          existingRules={rulesList}
           categories={categories}
           categoryGroups={categoryGroups}
           currentCategories={displayCategories}

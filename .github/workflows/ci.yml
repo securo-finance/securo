@@ -61,7 +61,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -124,7 +124,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -211,7 +211,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.10"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -318,6 +318,22 @@ jobs:
 
       - name: Test the installer
         run: python3 .github/ci/test_install_sh.py
+
+  nginx-conf:
+    name: Nginx Config
+    runs-on: ubuntu-latest
+
+    steps:
+      # The frontend image and the Helm chart each carry an nginx server block,
+      # and a caching mistake there (a stale shell, the shell cached under a
+      # chunk's URL) only shows in a browser after a deploy. The test loads
+      # both into the image's own nginx and checks the headers over HTTP.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test the nginx config
+        run: python3 .github/ci/test_nginx_conf.py
 
   frontend-checks:
     name: Frontend Checks

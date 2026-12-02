@@ -26,7 +26,7 @@ from app.models.transaction import Transaction
 from app.schemas.transaction import BulkAddToGroupRequest, BulkCategorizeRequest, DescriptionSuggestion, BulkFlagRequest, BulkTagsRequest, CreateCounterpartRequest, FlaggedSummary, InstallmentSeriesCreate, LinkTransferRequest, TransactionBulkDeleteRequest, TransactionCreate, TransactionRead, TransactionTransferCounterpart, TransactionUpdate, TransferCreate, TransferRead
 from app.schemas.transaction_calendar import TransactionCalendarResponse
 from app.services import transaction_service
-from app.services.transaction_service import FlagDue
+from app.services.transaction_service import FlagDue, ReimbursementFilter
 from app.services.category_line_service import csv_export_parts
 from app.services.csv_safety import csv_safe as _csv_safe
 from app.services.admin_service import get_credit_card_accounting_mode
@@ -154,10 +154,12 @@ async def _in_viewer_currency(
     Only the response objects change; the stored stamp stays the owner's.
     """
     viewer = await viewer_currency(session, primary_currency)
-    if not viewer.foreign_owners:
+    if not viewer.has_foreign_owners:
         return items
+    await viewer.load_stamps(session, (item.user_id for item in items))
     for item in items:
-        if viewer.stamp_currency(item.user_id) == viewer.currency:
+        stamp = await viewer.stamp_currency(session, item.user_id)
+        if stamp == viewer.currency:
             continue
         own_amount = (
             normalize_currency_code(item.currency) == viewer.currency
@@ -168,7 +170,7 @@ async def _in_viewer_currency(
             # a legacy 1:1 stamp scales it and rewrites `fx_rate_used`, which
             # would hide the warning. A row read as its own amount needs no
             # rate, so it carries no warning.
-            _tag_fx_fallback(item, viewer.stamp_currency(item.user_id))
+            _tag_fx_fallback(item, stamp)
         ratio = await viewer.ratio(session, item.user_id, item.date)
         converted = await viewer.convert(
             session, item.user_id, item.amount_primary, item.date,
@@ -199,9 +201,10 @@ async def _read_all_in_viewer_currency(
     # The warning is judged on each row as it was stored, in its owner's
     # currency: a converted row's rate is rewritten, and a 1.0 it lands on
     # by chance is not the legacy fallback.
+    await viewer.load_stamps(session, (item.user_id for item in items))
     converted = {
         item.id for item in items
-        if viewer.stamp_currency(item.user_id) != viewer.currency
+        if await viewer.stamp_currency(session, item.user_id) != viewer.currency
     }
     for item in items:
         if item.id not in converted:
@@ -292,6 +295,7 @@ async def list_transactions(
     unpaid_only: bool = Query(False, description="Return only rows not yet marked as paid (issue #15)"),
     flag_due: Optional[FlagDue] = Query(None, description="Flagged rows past their reminder date (overdue) or due within a week (soon)"),
     unread_only: bool = Query(False, description="Only rows nobody has reviewed yet (issue #636)"),
+    reimbursement: Optional[ReimbursementFilter] = Query(None, description="Rows by their place in a reimbursement link: `linked` (either side), `anchor` (has reimbursements linked to it), `counterpart` (is a reimbursement of another row) or `unlinked`"),
     tags: Optional[List[str]] = Query(None),
     min_amount: Optional[float] = Query(None, ge=0, description="Filter to transactions with absolute amount >= this value (primary currency)."),
     max_amount: Optional[float] = Query(None, ge=0, description="Filter to transactions with absolute amount <= this value (primary currency)."),
@@ -316,6 +320,7 @@ async def list_transactions(
         flag_due=flag_due,
         unpaid_only=unpaid_only,
         unread_only=unread_only,
+        reimbursement=reimbursement,
         status=status,
         accounting_mode=accounting_mode,
         tags=tags,
@@ -415,6 +420,7 @@ async def export_transactions(
     unpaid_only: bool = Query(False, description="Export only rows not yet marked as paid (issue #15)"),
     flag_due: Optional[FlagDue] = Query(None, description="Flagged rows past their reminder date (overdue) or due within a week (soon)"),
     unread_only: bool = Query(False, description="Export only rows nobody has reviewed yet (issue #636)"),
+    reimbursement: Optional[ReimbursementFilter] = Query(None, description="Rows by their place in a reimbursement link: `linked` (either side), `anchor` (has reimbursements linked to it), `counterpart` (is a reimbursement of another row) or `unlinked`"),
     tags: Optional[List[str]] = Query(None),
     transaction_ids: Optional[List[uuid.UUID]] = Query(None, description="If set, exports exactly these rows (scoped to the workspace); other filters are ignored."),
     ctx: WorkspaceContext = Depends(current_workspace),
@@ -444,6 +450,7 @@ async def export_transactions(
             flag_due=flag_due,
             unpaid_only=unpaid_only,
             unread_only=unread_only,
+            reimbursement=reimbursement,
             tags=tags,
         )
 

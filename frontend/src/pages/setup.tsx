@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useTheme } from 'next-themes'
 import { setup, auth as authApi } from '@/lib/api'
 import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
+import { markLanguageChosen } from '@/lib/account-language'
 import { useAuth } from '@/contexts/auth-context'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -111,7 +112,7 @@ export default function SetupPage() {
                   <Globe size={14} />
                   {t('setup.language')}
                 </Label>
-                <Select value={currentLang} onValueChange={(lng) => i18n.changeLanguage(lng)}>
+                <Select value={currentLang} onValueChange={(lng) => { markLanguageChosen(); void i18n.changeLanguage(lng) }}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>

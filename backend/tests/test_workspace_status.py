@@ -8,11 +8,15 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
 
+from app.api import workspaces as workspaces_api
+from app.core.app_clock import app_today
+from app.core.auth import UserManager, get_jwt_strategy
 from app.models.account import Account
 from app.models.admin_access_log import AdminAccessLog
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
+from app.models.fx_rate import FxRate
 from app.models.group_settlement import GroupSettlement
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.recurring_transaction import RecurringTransaction
@@ -27,10 +31,12 @@ from app.schemas.transaction import TransactionPaybackInput
 from app.services import (
     connection_service,
     group_service,
+    invitation_service,
     invoice_schedule_service,
     recurring_transaction_service,
     settlement_service,
     workspace_service,
+    workspace_status_service,
 )
 from app.services.asset_service import refresh_all_market_prices
 from app.services.invoice_schedule_service import due_schedule_ids
@@ -267,9 +273,9 @@ async def test_settings_and_roster_cannot_grow(client, auth_headers, suspended, 
         f"/api/workspaces/{suspended.id}", headers=auth_headers, json={"name": "Renamed"}
     )
     invite = await client.post(
-        f"/api/workspaces/{suspended.id}/members",
+        f"/api/workspaces/{suspended.id}/invitations",
         headers=auth_headers,
-        json={"email": "someone@example.com", "role": "editor", "password": "password123"},
+        json={"email": "someone@example.com", "role": "editor"},
     )
     role = await client.patch(
         f"/api/workspaces/{suspended.id}/members/{test_user.id}",
@@ -279,6 +285,364 @@ async def test_settings_and_roster_cannot_grow(client, auth_headers, suspended, 
     for resp in (rename, invite, role):
         assert resp.status_code == 403
         assert resp.json()["detail"] == SUSPENDED_DETAIL
+
+
+async def test_update_workspace_currency_change_skips_fx_fetch_when_already_suspended(
+    client, session, auth_headers, suspended
+):
+    original_currency = suspended.default_currency
+    original_name = suspended.name
+    fetch_fx = AsyncMock()
+    with patch.object(workspaces_api, "fetch_missing_today_rates", fetch_fx):
+        resp = await client.patch(
+            f"/api/workspaces/{suspended.id}",
+            headers=auth_headers,
+            json={"default_currency": "EUR", "name": "Blocked"},
+        )
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    fetch_fx.assert_not_awaited()
+    stored = await session.get(Workspace, suspended.id, populate_existing=True)
+    assert stored is not None
+    assert stored.default_currency == original_currency
+    assert stored.name == original_name
+
+
+async def test_update_workspace_currency_change_locks_after_fx_fetch_and_aborts_if_suspended_mid_request(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    """`fetch_missing_today_rates` commits on its own via `sync_rates`. It must
+    run before `require_not_suspended(..., lock=True)` so the row lock is never
+    dropped prior to mutations and a suspension during the FX fetch aborts
+    cleanly without mutating workspace, user preferences, or primary amounts."""
+    original_currency = test_workspace.default_currency
+    original_name = test_workspace.name
+    original_prefs = dict(test_user.preferences or {})
+    tx = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Coffee",
+        amount=Decimal("10.00"),
+        amount_primary=Decimal("10.00"),
+        currency="USD",
+        type="debit",
+        source="manual",
+        date=app_today(),
+    )
+    session.add(tx)
+    await session.commit()
+    tx_id = tx.id
+    workspace_id = test_workspace.id
+
+    events: list[str] = []
+    real_require = workspace_status_service.require_not_suspended
+    real_restamp = workspaces_api.restamp_user_primary_amounts
+
+    async def tracked_require(s, ws_id, *, lock=False):
+        events.append(f"check(lock={lock})")
+        return await real_require(s, ws_id, lock=lock)
+
+    async def suspend_during_fx(s, _user_id, _currency):
+        events.append("fetch_fx")
+        await _suspend(s, workspace_id)
+        await s.commit()
+
+    async def tracked_restamp(s, user_id):
+        events.append("restamp")
+        return await real_restamp(s, user_id)
+
+    with (
+        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
+        patch.object(workspaces_api, "fetch_missing_today_rates", side_effect=suspend_during_fx),
+        patch.object(workspaces_api, "restamp_user_primary_amounts", side_effect=tracked_restamp),
+    ):
+        resp = await client.patch(
+            f"/api/workspaces/{workspace_id}",
+            headers=auth_headers,
+            json={"default_currency": "EUR", "name": "Euro Books"},
+        )
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    assert events == ["check(lock=False)", "fetch_fx", "check(lock=True)"]
+
+    stored_ws = await session.get(Workspace, workspace_id, populate_existing=True)
+    stored_user = await session.get(User, test_user.id, populate_existing=True)
+    stored_tx = await session.get(Transaction, tx_id, populate_existing=True)
+    assert stored_ws is not None and stored_user is not None and stored_tx is not None
+    assert stored_ws.default_currency == original_currency
+    assert stored_ws.name == original_name
+    assert (stored_user.preferences or {}) == original_prefs
+    assert stored_tx.amount_primary == Decimal("10.00")
+
+
+async def test_update_workspace_currency_change_succeeds_under_lock_after_fx_fetch(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    today = app_today()
+    session.add(
+        FxRate(
+            base_currency="USD",
+            quote_currency="EUR",
+            date=today,
+            rate=Decimal("0.80"),
+            source="test",
+        )
+    )
+    tx = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Coffee",
+        amount=Decimal("10.00"),
+        amount_primary=Decimal("10.00"),
+        currency="USD",
+        type="debit",
+        source="manual",
+        date=today,
+    )
+    session.add(tx)
+    await session.commit()
+    tx_id = tx.id
+
+    events: list[str] = []
+    real_require = workspace_status_service.require_not_suspended
+    real_fetch = workspaces_api.fetch_missing_today_rates
+    real_restamp = workspaces_api.restamp_user_primary_amounts
+
+    async def tracked_require(s, ws_id, *, lock=False):
+        events.append(f"check(lock={lock})")
+        return await real_require(s, ws_id, lock=lock)
+
+    async def tracked_fetch(s, user_id, currency):
+        events.append("fetch_fx")
+        return await real_fetch(s, user_id, currency)
+
+    async def tracked_restamp(s, user_id):
+        events.append("restamp")
+        return await real_restamp(s, user_id)
+
+    with (
+        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
+        patch.object(workspaces_api, "fetch_missing_today_rates", side_effect=tracked_fetch),
+        patch.object(workspaces_api, "restamp_user_primary_amounts", side_effect=tracked_restamp),
+    ):
+        resp = await client.patch(
+            f"/api/workspaces/{test_workspace.id}",
+            headers=auth_headers,
+            json={"default_currency": "EUR", "name": "Euro Books"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["default_currency"] == "EUR"
+    assert resp.json()["name"] == "Euro Books"
+    assert events == ["check(lock=False)", "fetch_fx", "check(lock=True)", "restamp"]
+
+    stored_user = await session.get(User, test_user.id, populate_existing=True)
+    stored_tx = await session.get(Transaction, tx_id, populate_existing=True)
+    assert stored_user is not None and stored_tx is not None
+    assert (stored_user.preferences or {}).get("currency_display") == "EUR"
+    assert stored_tx.amount_primary == Decimal("8.00")
+
+
+async def test_update_workspace_without_currency_change_locks_once(
+    client, auth_headers, test_workspace
+):
+    events: list[str] = []
+    real_require = workspace_status_service.require_not_suspended
+    fetch_fx = AsyncMock()
+
+    async def tracked_require(s, ws_id, *, lock=False):
+        events.append(f"check(lock={lock})")
+        return await real_require(s, ws_id, lock=lock)
+
+    with (
+        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
+        patch.object(workspaces_api, "fetch_missing_today_rates", fetch_fx),
+    ):
+        resp = await client.patch(
+            f"/api/workspaces/{test_workspace.id}",
+            headers=auth_headers,
+            json={"name": "Renamed"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["name"] == "Renamed"
+    fetch_fx.assert_not_awaited()
+    assert events == ["check(lock=True)"]
+
+
+async def _pending(session, workspace_id, owner, email):
+    """An invitation sent while the workspace was active; returns its token."""
+    _invitation, token = await invitation_service.create_invitation(
+        session, workspace_id=workspace_id, email=email, role="editor", invited_by=owner
+    )
+    await session.commit()
+    return token
+
+
+async def test_an_invitation_is_not_revoked_while_suspended(
+    client, session, auth_headers, test_user, test_workspace
+):
+    await _pending(session, test_workspace.id, test_user, "kept@example.com")
+    pending = await client.get(f"/api/workspaces/{test_workspace.id}/invitations", headers=auth_headers)
+    invitation_id = pending.json()[0]["id"]
+    await _suspend(session, test_workspace.id)
+    await session.commit()
+
+    resp = await client.delete(
+        f"/api/workspaces/{test_workspace.id}/invitations/{invitation_id}", headers=auth_headers
+    )
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    still = await client.get(f"/api/workspaces/{test_workspace.id}/invitations", headers=auth_headers)
+    assert [row["id"] for row in still.json()] == [invitation_id]
+
+
+async def test_new_account_accepting_while_suspended_mid_request_returns_403_and_cleans_up(
+    client, session, test_user, test_workspace
+):
+    """If the workspace is suspended after `user_manager.create` commits,
+    `require_not_suspended(..., lock=True)` before `add_member` raises 403 and
+    the `except HTTPException` cleanup removes the newly created account and
+    rolls back its personal workspace."""
+    workspace_id = test_workspace.id
+    token = await _pending(session, workspace_id, test_user, "midrace-new@example.com")
+    workspaces_before = await session.scalar(select(func.count()).select_from(Workspace))
+    members_before = await session.scalar(
+        select(func.count()).select_from(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)
+    )
+
+    events: list[str] = []
+    real_require = workspace_status_service.require_not_suspended
+    real_create = UserManager.create
+    real_add = workspace_service.add_member
+    drop = AsyncMock(wraps=workspace_service.drop_unattached_account)
+
+    async def tracked_require(s, ws_id, *, lock=False):
+        events.append(f"check(lock={lock})")
+        return await real_require(s, ws_id, lock=lock)
+
+    async def create_then_suspend(self, user_create, safe=False, request=None):
+        created = await real_create(self, user_create, safe=safe, request=request)
+        events.append("user_create")
+        await _suspend(session, workspace_id)
+        await session.commit()
+        return created
+
+    async def tracked_add(*args, **kwargs):
+        events.append("add_member")
+        return await real_add(*args, **kwargs)
+
+    with (
+        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
+        patch.object(UserManager, "create", create_then_suspend),
+        patch.object(workspace_service, "add_member", side_effect=tracked_add),
+        patch.object(workspace_service, "drop_unattached_account", drop),
+    ):
+        resp = await client.post(
+            "/api/invitations/accept-new",
+            json={"token": token, "password": "a-long-password-1"},
+        )
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    assert events == ["check(lock=False)", "user_create", "check(lock=True)"]
+    drop.assert_awaited_once()
+
+    session.expire_all()
+    leftover = await session.scalar(select(User).where(User.email == "midrace-new@example.com"))
+    assert leftover is None
+    assert await session.scalar(select(func.count()).select_from(Workspace)) == workspaces_before
+    assert (
+        await session.scalar(
+            select(func.count()).select_from(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id)
+        )
+        == members_before
+    )
+
+
+async def test_existing_account_accepting_into_a_suspended_workspace_is_refused_and_kept(
+    client, session, test_user, test_workspace
+):
+    existing = User(
+        id=uuid.uuid4(),
+        email="existing-race@example.com",
+        hashed_password="unused",
+        is_active=True,
+        is_verified=True,
+    )
+    session.add(existing)
+    await session.commit()
+    existing_id = existing.id
+    workspace_id = test_workspace.id
+    token = await _pending(session, workspace_id, test_user, "existing-race@example.com")
+    await _suspend(session, workspace_id)
+    await session.commit()
+    drop = AsyncMock(wraps=workspace_service.drop_unattached_account)
+    headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(existing)}"}
+
+    with patch.object(workspace_service, "drop_unattached_account", drop):
+        resp = await client.post("/api/invitations/accept", json={"token": token}, headers=headers)
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == SUSPENDED_DETAIL
+    drop.assert_not_awaited()
+
+    session.expire_all()
+    assert await session.get(User, existing_id) is not None
+    assert await workspace_service.get_membership(session, workspace_id, existing_id) is None
+
+
+async def test_acceptance_locks_the_workspace_before_add_member(
+    client, session, test_user, test_workspace
+):
+    existing = User(
+        id=uuid.uuid4(),
+        email="active-existing@example.com",
+        hashed_password="unused",
+        is_active=True,
+        is_verified=True,
+    )
+    session.add(existing)
+    await session.commit()
+    existing_token = await _pending(session, test_workspace.id, test_user, "active-existing@example.com")
+    new_token = await _pending(session, test_workspace.id, test_user, "active-new@example.com")
+    headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(existing)}"}
+
+    events: list[str] = []
+    real_require = workspace_status_service.require_not_suspended
+    real_add = workspace_service.add_member
+
+    async def tracked_require(s, ws_id, *, lock=False):
+        events.append(f"check(lock={lock})")
+        return await real_require(s, ws_id, lock=lock)
+
+    async def tracked_add(*args, **kwargs):
+        events.append("add_member")
+        return await real_add(*args, **kwargs)
+
+    with (
+        patch.object(workspace_status_service, "require_not_suspended", side_effect=tracked_require),
+        patch.object(workspace_service, "add_member", side_effect=tracked_add),
+    ):
+        existing_resp = await client.post(
+            "/api/invitations/accept", json={"token": existing_token}, headers=headers
+        )
+        assert existing_resp.status_code == 200, existing_resp.text
+        assert events == ["check(lock=True)", "add_member"]
+
+        events.clear()
+        new_resp = await client.post(
+            "/api/invitations/accept-new",
+            json={"token": new_token, "password": "a-long-password-1"},
+        )
+        assert new_resp.status_code == 200, new_resp.text
+        assert events == ["check(lock=False)", "check(lock=True)", "add_member"]
 
 
 async def test_a_member_can_still_leave(

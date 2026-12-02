@@ -15,6 +15,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import get_jwt_strategy
 from app.core.config import get_settings
 from app.models.access_token import AccessToken
 from app.models.account import Account
@@ -24,7 +25,7 @@ from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.plugins import connections
 from app.providers.base import ConnectionData
-from app.services import quota_service, workspace_service
+from app.services import invitation_service, quota_service, workspace_service
 from app.services.connection_service import handle_oauth_callback
 from tests import test_provider_plugins as provider_plugins
 
@@ -149,12 +150,11 @@ async def test_members_fill_the_creators_number(managed, session: AsyncSession, 
 
 
 @pytest.mark.asyncio
-async def test_the_member_route_answers_the_quota(managed, client: AsyncClient, session, test_user, test_workspace, auth_headers):
+async def test_the_invitation_route_answers_the_quota(managed, client: AsyncClient, session, test_user, test_workspace, auth_headers):
+    """A full workspace is told when inviting, not only when the person accepts."""
     await _limit(session, test_user.id, max_members_per_workspace=0)
-    await _user(session, "friend@example.com")
-    await session.commit()
     resp = await client.post(
-        f"/api/workspaces/{test_workspace.id}/members",
+        f"/api/workspaces/{test_workspace.id}/invitations",
         json={"email": "friend@example.com", "role": "editor"},
         headers=auth_headers,
     )
@@ -166,21 +166,44 @@ async def _user_count(session: AsyncSession) -> int:
     return len((await session.execute(select(User.id))).all())
 
 
+async def _pending(session: AsyncSession, workspace: Workspace, owner: User, email: str) -> str:
+    """An invitation sent before the limit was reached; returns its token."""
+    _invitation, token = await invitation_service.create_invitation(
+        session, workspace_id=workspace.id, email=email, role="editor", invited_by=owner
+    )
+    await session.commit()
+    return token
+
+
+async def _accept_new(client: AsyncClient, token: str):
+    return await client.post(
+        "/api/invitations/accept-new", json={"token": token, "password": "a-long-password-1"}
+    )
+
+
 @pytest.mark.asyncio
-async def test_a_refused_invite_creates_no_account(managed, client: AsyncClient, session, test_user, test_workspace, auth_headers):
-    """Over the member limit, inviting a new address leaves no user behind.
+async def test_acceptance_answers_the_quota(managed, client: AsyncClient, session, test_user, test_workspace):
+    """The seat is taken on acceptance, so that is where the limit holds."""
+    friend = await _user(session, "friend@example.com")
+    token = await _pending(session, test_workspace, test_user, "friend@example.com")
+    await _limit(session, test_user.id, max_members_per_workspace=0)
+    headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(friend)}"}
+    resp = await client.post("/api/invitations/accept", json={"token": token}, headers=headers)
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"]["code"] == "quota_exceeded"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_acceptance_creates_no_account(managed, client: AsyncClient, session, test_user, test_workspace):
+    """Over the member limit, accepting with a new account leaves no user behind.
 
     Creating the account commits on its own, so a refusal checked only when
-    the member is added used to leave a user with no workspace who could sign
-    in with the password the owner typed.
+    the member is added would leave a user with no workspace.
     """
+    token = await _pending(session, test_workspace, test_user, "new-person@example.com")
     await _limit(session, test_user.id, max_members_per_workspace=0)
     before = await _user_count(session)
-    resp = await client.post(
-        f"/api/workspaces/{test_workspace.id}/members",
-        json={"email": "new-person@example.com", "role": "editor", "password": "a-long-password-1"},
-        headers=auth_headers,
-    )
+    resp = await _accept_new(client, token)
     assert resp.status_code == 403, resp.text
     assert resp.json()["detail"]["code"] == "quota_exceeded"
     session.expire_all()
@@ -189,11 +212,12 @@ async def test_a_refused_invite_creates_no_account(managed, client: AsyncClient,
 
 
 @pytest.mark.asyncio
-async def test_an_account_created_by_an_invite_that_loses_the_last_seat_is_removed(
-    managed, client: AsyncClient, session, test_user, test_workspace, auth_headers
+async def test_an_account_created_by_an_acceptance_that_loses_the_last_seat_is_removed(
+    managed, client: AsyncClient, session, test_user, test_workspace
 ):
     """The seat can go between the early check and the insert (a parallel
-    invite); the account made for this invite goes with the refusal."""
+    acceptance); the account made for this one goes with the refusal."""
+    token = await _pending(session, test_workspace, test_user, "raced@example.com")
     await _limit(session, test_user.id, max_members_per_workspace=1)
     before = await _user_count(session)
     real = quota_service.check_new_member
@@ -207,11 +231,7 @@ async def test_an_account_created_by_an_invite_that_loses_the_last_seat_is_remov
         await real(*args, **kwargs)
 
     with patch.object(quota_service, "check_new_member", seat_taken_after_the_first_check):
-        resp = await client.post(
-            f"/api/workspaces/{test_workspace.id}/members",
-            json={"email": "raced@example.com", "role": "editor", "password": "a-long-password-1"},
-            headers=auth_headers,
-        )
+        resp = await _accept_new(client, token)
     assert calls == 2
     assert resp.status_code == 403, resp.text
     session.expire_all()
@@ -220,11 +240,12 @@ async def test_an_account_created_by_an_invite_that_loses_the_last_seat_is_remov
 
 
 @pytest.mark.asyncio
-async def test_a_refused_invite_keeps_an_account_another_workspace_already_added(
-    managed, client: AsyncClient, session, test_user, test_workspace, auth_headers
+async def test_a_refused_acceptance_keeps_an_account_another_workspace_already_added(
+    managed, client: AsyncClient, session, test_user, test_workspace
 ):
-    """A parallel invite elsewhere can add the new account and commit before
+    """A parallel acceptance elsewhere can add the new account and commit before
     this one is refused; deleting it then would cascade that membership away."""
+    token = await _pending(session, test_workspace, test_user, "shared@example.com")
     await _limit(session, test_user.id, max_members_per_workspace=1)
     elsewhere_owner = await _user(session, "elsewhere-owner@example.com")
     elsewhere = await _workspace(session, elsewhere_owner, "business")
@@ -246,11 +267,7 @@ async def test_a_refused_invite_keeps_an_account_another_workspace_already_added
     # No Personal workspace, so the only membership is the one made elsewhere.
     with patch.object(quota_service, "check_new_member", added_elsewhere_then_seat_taken), \
             patch.object(workspace_service, "create_personal_workspace_for_user", AsyncMock()):
-        resp = await client.post(
-            f"/api/workspaces/{test_workspace.id}/members",
-            json={"email": "shared@example.com", "role": "editor", "password": "a-long-password-1"},
-            headers=auth_headers,
-        )
+        resp = await _accept_new(client, token)
     assert calls == 2
     assert resp.status_code == 403, resp.text
     assert resp.json()["detail"]["code"] == "quota_exceeded"
@@ -265,9 +282,10 @@ async def test_a_refused_invite_keeps_an_account_another_workspace_already_added
 
 @pytest.mark.asyncio
 async def test_the_refusal_hands_the_new_account_to_the_service(
-    managed, client: AsyncClient, session, test_user, test_workspace, auth_headers
+    managed, client: AsyncClient, session, test_user, test_workspace
 ):
     """The route leaves the decision to keep or delete the account to the service."""
+    token = await _pending(session, test_workspace, test_user, "handed@example.com")
     await _limit(session, test_user.id, max_members_per_workspace=1)
     real = quota_service.check_new_member
     calls = 0
@@ -282,11 +300,7 @@ async def test_the_refusal_hands_the_new_account_to_the_service(
     drop = AsyncMock(wraps=workspace_service.drop_unattached_account)
     with patch.object(quota_service, "check_new_member", seat_taken_after_the_first_check), \
             patch.object(workspace_service, "drop_unattached_account", drop):
-        resp = await client.post(
-            f"/api/workspaces/{test_workspace.id}/members",
-            json={"email": "handed@example.com", "role": "editor", "password": "a-long-password-1"},
-            headers=auth_headers,
-        )
+        resp = await _accept_new(client, token)
     assert resp.status_code == 403, resp.text
     drop.assert_awaited_once()
     session.expire_all()
@@ -296,19 +310,16 @@ async def test_the_refusal_hands_the_new_account_to_the_service(
 
 
 @pytest.mark.asyncio
-async def test_an_existing_account_refused_an_invite_is_never_handed_to_the_service(
-    managed, client: AsyncClient, session, test_user, test_workspace, auth_headers
+async def test_an_existing_account_refused_on_acceptance_is_never_handed_to_the_service(
+    managed, client: AsyncClient, session, test_user, test_workspace
 ):
+    existing = await _user(session, "existing@example.com")
+    token = await _pending(session, test_workspace, test_user, "existing@example.com")
     await _limit(session, test_user.id, max_members_per_workspace=0)
-    await _user(session, "existing@example.com")
-    await session.commit()
+    headers = {"Authorization": f"Bearer {await get_jwt_strategy().write_token(existing)}"}
     drop = AsyncMock()
     with patch.object(workspace_service, "drop_unattached_account", drop):
-        resp = await client.post(
-            f"/api/workspaces/{test_workspace.id}/members",
-            json={"email": "existing@example.com", "role": "editor"},
-            headers=auth_headers,
-        )
+        resp = await client.post("/api/invitations/accept", json={"token": token}, headers=headers)
     assert resp.status_code == 403, resp.text
     drop.assert_not_awaited()
 
@@ -336,14 +347,11 @@ async def test_the_service_keeps_an_account_that_belongs_to_a_workspace(session:
 
 
 @pytest.mark.asyncio
-async def test_an_invite_with_room_still_creates_the_account(managed, client: AsyncClient, session, test_user, test_workspace, auth_headers):
+async def test_an_acceptance_with_room_creates_the_account(managed, client: AsyncClient, session, test_user, test_workspace):
     await _limit(session, test_user.id, max_members_per_workspace=1)
-    resp = await client.post(
-        f"/api/workspaces/{test_workspace.id}/members",
-        json={"email": "fits@example.com", "role": "editor", "password": "a-long-password-1"},
-        headers=auth_headers,
-    )
-    assert resp.status_code in (200, 201), resp.text
+    token = await _pending(session, test_workspace, test_user, "fits@example.com")
+    resp = await _accept_new(client, token)
+    assert resp.status_code == 200, resp.text
     session.expire_all()
     assert await session.scalar(select(User).where(User.email == "fits@example.com")) is not None
 

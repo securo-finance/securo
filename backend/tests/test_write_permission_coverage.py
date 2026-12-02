@@ -73,7 +73,12 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/workspaces"): "creates the workspace there is no membership in yet",
     ("PATCH", "/api/workspaces/{workspace_id}"): "owner floor inside the handler",
     ("POST", "/api/workspaces/{workspace_id}/archive"): "owner floor inside the handler",
-    ("POST", "/api/workspaces/{workspace_id}/members"): "owner floor inside the handler",
+    ("POST", "/api/workspaces/{workspace_id}/invitations"): "owner floor inside the handler",
+    ("DELETE", "/api/workspaces/{workspace_id}/invitations/{invitation_id}"): "owner floor inside the handler",
+    # The invited person is not a member yet: the token names the workspace,
+    # and acceptance checks the address, the suspension and the member limit.
+    ("POST", "/api/invitations/accept"): "joins the workspace the token names; no membership yet",
+    ("POST", "/api/invitations/accept-new"): "creates the account the token was sent to; no session yet",
     ("PATCH", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     ("DELETE", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     # Deliberate: a POST that persists nothing. See the comment on the route.
@@ -126,6 +131,11 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/operator/accounts/{user_id}/first-access-link"): "operator-token-gated resend of the first-access link (#1967)",
     ("PUT", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
     ("DELETE", "/api/operator/quota-defaults"): "operator-token-gated default limits, no user",
+    ("PUT", "/api/operator/accounts/{user_id}/suspension"): "operator-token-gated suspension of an account (#1970)",
+    ("DELETE", "/api/operator/accounts/{user_id}/suspension"): "operator-token-gated lift of an account's suspension (#1970)",
+    ("PUT", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated scheduling of an account's closing (#1974)",
+    ("DELETE", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated undo of an account's closing (#1974)",
+    ("POST", "/api/operator/accounts/{user_id}/close"): "operator-token-gated closing of an account (#1974)",
 }
 
 # Gated by the operator's token instead of a user (ADR 0049).
@@ -138,6 +148,11 @@ OPERATOR_ROUTES = {
     ("POST", "/api/operator/accounts/{user_id}/first-access-link"),
     ("PUT", "/api/operator/quota-defaults"),
     ("DELETE", "/api/operator/quota-defaults"),
+    ("PUT", "/api/operator/accounts/{user_id}/suspension"),
+    ("DELETE", "/api/operator/accounts/{user_id}/suspension"),
+    ("PUT", "/api/operator/accounts/{user_id}/closing"),
+    ("DELETE", "/api/operator/accounts/{user_id}/closing"),
+    ("POST", "/api/operator/accounts/{user_id}/close"),
 }
 
 # These routes establish authentication (or end it), so requiring an existing
@@ -147,6 +162,7 @@ PUBLIC_ROUTES = {
         "/login", "/logout", "/register", "/forgot-password", "/reset-password",
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
+        "/api/invitations/accept-new",
     )
 }
 WORKSPACE_READ_ROUTES = {

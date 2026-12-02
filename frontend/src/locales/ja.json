@@ -19,8 +19,7 @@
     "members": "メンバー",
     "addMember": "メンバーを追加",
     "addMemberTitle": "メンバーを追加",
-    "addMemberDescription": "メールアドレスで既存ユーザーを招待するか、パスワードを指定して新規アカウントを作成します。",
-    "addMemberDescriptionExistingOnly": "メールアドレスで既存ユーザーを招待します。",
+    "addMemberDescription": "この招待はこのアドレス専用です。相手が承諾すると参加します。",
     "role": "役割",
     "roleOwner": "オーナー",
     "roleEditor": "編集者",
@@ -30,8 +29,6 @@
     "roleEditorHint": "すべての財務データの読み書きが可能です",
     "roleViewerHint": "読み取り専用アクセス",
     "roleManagerHint": "実質的なオーナー権限を持つ外部管理者",
-    "passwordForNewUsers": "パスワード(新規ユーザーのみ)",
-    "passwordHint": "未登録のメールアドレスの場合、このパスワードでアカウントが作成されます。本人はログイン後に変更できます。",
     "you": "あなた",
     "remove": "メンバーを削除",
     "removeConfirmTitle": "メンバーを削除",
@@ -42,7 +39,6 @@
     "youManageThis": "あなたがこのワークスペースを管理しています",
     "saveSuccess": "ワークスペースを更新しました",
     "saveError": "ワークスペースを更新できませんでした",
-    "addSuccess": "メンバーを追加しました",
     "removeSuccess": "メンバーを削除しました",
     "roleUpdated": "役割を更新しました",
     "switcherTitle": "ワークスペースを切り替え",
@@ -61,7 +57,17 @@
     "archiveHint": "ワークスペースは一覧と切り替えメニューから非表示になります。データは保持されます。",
     "archiveSuccess": "ワークスペースをアーカイブしました",
     "archiveConfirmTitle": "ワークスペースをアーカイブしますか?",
-    "archiveConfirmDescription": "ワークスペース「{{name}}」が一覧から削除されます。データは保持され、管理者が後から復元できます。"
+    "archiveConfirmDescription": "ワークスペース「{{name}}」が一覧から削除されます。データは保持され、管理者が後から復元できます。",
+    "sendInvitation": "招待を送信",
+    "invitationSent": "{{email}} に招待を送信しました",
+    "invitationLinkHint": "このサーバーはメールを送信できません。このリンクをご自身で {{email}} に送ってください。1回だけ使え、7日後に期限切れになります。",
+    "invitationLink": "招待リンク",
+    "copyInvitationLink": "リンクをコピー",
+    "invitationLinkCopied": "リンクをコピーしました",
+    "pendingInvitations": "保留中の招待",
+    "invitationExpires": "{{date}} に期限切れ",
+    "revokeInvitation": "招待を取り消す",
+    "invitationRevoked": "招待を取り消しました"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "エージェント",
     "aiAgents": "AIエージェント",
+    "assistant": "アシスタント",
     "documentation": "ドキュメント",
+    "mySubscription": "サブスクリプション",
     "collapseSidebar": "サイドバーを折りたたむ",
     "expandSidebar": "サイドバーを展開する"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "セキュリティキーまたはデバイスのパスキーを使って、このサインインを承認してください。",
     "passkeySecondFactorPrompt": "下のボタンをクリックし、ブラウザのセキュリティキーのプロンプトに従ってください。",
     "passkeysTitle": "パスキー",
+    "securityAndPrivacy": "セキュリティとプライバシー",
     "passkeysDescription": "セキュリティキーやデバイスのパスキーで、パスワードなしでサインインできます。登録済みのパスキーはパスワードログインの第二要素としても機能します。パスキーのみのサインインでは、キーが本人確認を代行するため認証コードの入力は省かれます。",
     "passkeysCleanupDescription": "ローカルログインは無効です。保存済みのパスキーは削除できますが、新しく追加することはできません。",
     "passkeyLoadError": "パスキーを読み込めませんでした",
@@ -1261,7 +1270,12 @@
     "suggestionBadge": "要確認",
     "suggestionBadgeTooltip": "これが何かを消し込む可能性があります。キューを開いて回答してください。",
     "clearGroupFilter": "グループフィルターを解除",
-    "attachmentNoPreview": "このファイルはプレビューできません。ダウンロードして開いてください。"
+    "attachmentNoPreview": "このファイルはプレビューできません。ダウンロードして開いてください。",
+    "reimbursementFilter": "精算",
+    "reimbursementLinked": "精算に紐付け済み",
+    "reimbursementAnchor": "精算あり",
+    "reimbursementCounterpart": "精算にあたる",
+    "reimbursementUnlinked": "未紐付け"
   },
   "accounts": {
     "title": "口座",
@@ -1414,6 +1428,21 @@
     "connectorNotConfigured": "このコネクタには設定が必要です。必要な認証情報を設定して有効化してください。",
     "connectorAskAdmin": "このコネクタは未設定です。管理者に設定を依頼してください。",
     "noConnectorsAvailable": "利用できる銀行コネクタはありません",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "ブラジルの銀行",
+        "description": "ブラジルの銀行口座を連携して、残高と取引を最新の状態に保ちます。"
+      },
+      "enable_banking": {
+        "name": "ヨーロッパの銀行",
+        "description": "ヨーロッパの銀行。"
+      },
+      "simplefin": {
+        "name": "米国・カナダの銀行",
+        "description": "アメリカ合衆国とカナダの銀行。"
+      },
+      "unavailable": "現在ご利用いただけません。しばらくしてからもう一度お試しください。"
+    },
     "selectCountry": "国を選択",
     "selectCountryDesc": "銀行のある国を選択してください",
     "selectBank": "銀行を選択",
@@ -1531,7 +1560,9 @@
     "syncAssetsHint": "無効にすると、この接続は口座と取引を同期しますが、プロバイダーの投資保有はそのままにします。",
     "initialSyncSettings": "同期オプション",
     "initialSyncSettingsDesc": "コネクタを開く前にSecuroがインポートする内容を選択してください。",
-    "continueToConnector": "コネクタへ進む"
+    "continueToConnector": "コネクタへ進む",
+    "providerFailed": "銀行プロバイダーがリクエストを完了できませんでした。しばらくしてからもう一度お試しください。",
+    "syncFailed": "同期に失敗しました。しばらくしてからもう一度お試しください。"
   },
   "settings": {
     "rules": "ルール",
@@ -1671,7 +1702,8 @@
     "trackingWallet": "ウォレット",
     "wallet": "ウォレット",
     "selectWallet": "ウォレットを選択",
-    "walletHint": "選択したウォレット内の全資産の合計値でこの目標を追跡します。"
+    "walletHint": "選択したウォレット内の全資産の合計値でこの目標を追跡します。",
+    "saveFailed": "目標を保存できませんでした。もう一度お試しください。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",
@@ -1828,6 +1860,11 @@
     "invalidDescriptionValue": "摘要は必須で、500文字以内にしてください。",
     "setPayee": "取引相手を設定",
     "selectPayee": "取引相手を選択...",
+    "assignedPayeesHiddenHint": "他のルールで既に使用されている取引相手は非表示です。",
+    "allPayeesAssignedHint": "すべての取引相手が他のルールで既に使用されています。",
+    "showingAllPayeesHint": "他のルールで既に使用されている取引相手も表示しています。",
+    "showAllPayees": "すべて表示",
+    "hideAssignedPayees": "割り当て済みを非表示",
     "appendNotes": "タグ/メモを追加",
     "ignoreAction": "取引を無視",
     "ignoreActionHint": "(値は不要)",
@@ -2420,6 +2457,18 @@
     "performanceCustomAssets": "ウォレットまたは資産",
     "performanceSelectAssets": "ウォレットと資産を選択",
     "performanceBenchmarks": "ベンチマーク",
+    "performanceRisk": "リスク",
+    "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskHintLimited": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskSeries": "系列",
+    "performanceRiskObservations": "リターン",
+    "performanceRiskAnnualizedReturn": "年率リターン",
+    "performanceRiskPortfolio": "ポートフォリオ",
+    "performanceRiskVolatility": "ボラティリティ",
+    "performanceRiskMaxDrawdown": "最大ドローダウン",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "検索して別のベンチマークを追加します。",
     "performanceBenchmarkLimit": "一度に最大5つのベンチマークを比較できます。",
     "performanceNoSelection": "パフォーマンスを計算するには、少なくとも1つのウォレットまたは資産を選択してください。",
@@ -2461,8 +2510,8 @@
     "performanceMoneyWeightedHint": "金額加重の総リターン(IRR):保有額に入金を加え出金を差し引いたものが、現在の評価額に育つ単一の利率を、資金が投資されていた期間で複利計算したもの。時間加重リターンと違いタイミングが影響します。上昇前の入金はリターンを押し上げ、下落前の入金は押し下げます。各ベンチマークも同じ日に同じ金額を入出金したものとして同じ方法で計算します。",
     "performanceDashboardHint": "ここでの過去の値はダッシュボードと異なる場合があります。取引を取り込むと、資産ページは連携中の投資の履歴をその取引から再構成し、このタブは所得税控除前の総額で計測します。ダッシュボードは各日に銀行が報告した残高を保持します。",
     "performanceBenchmarkCurrencyHint": "他の通貨建ての指数は、各日の為替レートでポートフォリオの通貨に換算されます。そのため、ご自身の外貨建て資産と同様に、リターンには為替の変動が含まれます。",
-    "performanceTradeImportHint": "連携中の投資の購入・解約履歴を取り込むと、リターンが各取引を正確に反映します。次回の同期から始まり、銀行連携へのリクエストが増えます。",
-    "performanceTradeImportAction": "取引を取り込む",
+    "performanceTradeImportHint": "連携中の各投資の取引履歴（購入・解約、取得原価、平均単価、実現損益）を銀行から取り込みます。リターンは、銀行が報告する保有数量と整合する取引に限りこれを使います。次回の同期から始まり、銀行連携へのリクエストが増えます。",
+    "performanceTradeImportAction": "取引履歴を取り込む",
     "performanceTradeImportEnabled": "取引は次回の同期で取り込まれます。",
     "performanceTradeImportError": "取引の取り込みを有効にできませんでした。",
     "performanceTradeImportIssues": "これらの保有資産の取引をインポートできなかったため、リターンは銀行が報告する評価額から推定しています:",
@@ -2929,6 +2978,7 @@
   },
   "backup": {
     "button": "バックアップ",
+    "exportMyData": "データをエクスポート",
     "downloading": "ダウンロード中...",
     "success": "バックアップをダウンロードしました",
     "error": "バックアップのダウンロードに失敗しました",
@@ -3008,6 +3058,7 @@
     "retentionCount": "保持する最新バックアップ数",
     "nextRun": "次回実行",
     "secretNotice": "バックアップでは、ユーザー認証データ、パスキー、プロバイダーの認証情報、銀行トークンを意図的に除外します。",
+    "readOnlyNotice": "このワークスペースはあなたには読み取り専用です。バックアップのダウンロードはできますが、作成・スケジュール設定・復元はできません。",
     "scheduleLabel": "スケジュール",
     "restoreError": "バックアップを復元できませんでした",
     "scheduleDescription": "1時間ごとにワーカーが有効なスケジュールを確認します。スケジュールされたZIPを永続的に保存するには、デプロイでバックアップの永続ストレージを有効にする必要があります。",
@@ -3051,6 +3102,8 @@
       "senderMissing": "未設定",
       "templatesTitle": "再設定メッセージ",
       "templatesDescription": "相手が読む内容です。変数: {app_name}、{link}、{minutes}。{link} は独立した行に単独で置き、それ以外はリンクにできません。",
+      "firstAccessTitle": "初回アクセスのメール",
+      "firstAccessDescription": "誰かのためにアカウントを開設したときに送られ、最初のパスワードを決めてもらいます。変数: {app_name}、{link}、{lifetime}。{link} は独立した行に単独で置き、それ以外はリンクにできません。",
       "subject": "件名",
       "body": "本文",
       "linkRequired": "本文に {link} が必要です。",
@@ -3157,7 +3210,10 @@
     "skip": "ツアーをスキップ",
     "next": "次へ",
     "back": "戻る",
-    "finish": "始める"
+    "finish": "始める",
+    "firstAccessTitle": "はじめる前に",
+    "firstAccessDesc": "Securo の言語とテーマを選んでください。どちらも後でアカウントメニューから変更できます。",
+    "firstAccessContinue": "続ける"
   },
   "agents": {
     "templates": {
@@ -3225,7 +3281,15 @@
       "empty": "エージェントを選んで、財務データとの会話を始めましょう。",
       "openAgents": "エージェントへ",
       "noConversations": "会話はまだありません。",
-      "backToChat": "チャットに戻る"
+      "backToChat": "チャットに戻る",
+      "knowledge": "ナレッジベース",
+      "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。",
+      "notAvailable": "ここではご利用いただけません。",
+      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。",
+      "float": "フローティングウィンドウで開く",
+      "dock": "サイドに固定",
+      "move": "ウィンドウを移動",
+      "unknownError": "回答中に問題が発生しました。もう一度お試しください。"
     },
     "form": {
       "createTitle": "新規エージェント",
@@ -3305,7 +3369,31 @@
       "loading": "ツールを読み込み中…"
     },
     "chat": {
-      "placeholder": "{{name}}に話しかける..."
+      "placeholder": "{{name}}に話しかける...",
+      "thinking": "考え中…",
+      "activity": {
+        "accounts": "口座を確認しています…",
+        "transactions": "取引を確認しています…",
+        "budgets": "予算を確認しています…",
+        "categories": "カテゴリを確認しています…",
+        "goals": "目標を確認しています…",
+        "payees": "支払先を確認しています…",
+        "rules": "ルールを確認しています…",
+        "recurring": "定期取引を確認しています…",
+        "assets": "資産を確認しています…",
+        "groups": "共有経費を確認しています…",
+        "reports": "計算しています…",
+        "transfers": "振替を探しています…",
+        "search": "検索しています…",
+        "knowledge": "ナレッジベースを検索しています…",
+        "proposal": "提案を準備しています…",
+        "other": "ツールを使用しています…"
+      },
+      "toolCalls": "ツール呼び出し（{{n}}）",
+      "toolArguments": "引数",
+      "toolResult": "結果",
+      "toolEmpty": "（空）",
+      "toolResultCount": "結果: {{n}}"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"
@@ -4341,6 +4429,51 @@
     },
     "unreadPages": "読み取れなかったページ (スキャンで、モデルが画像を読めません): {{pages}}。これらの行はこの確認に含まれていません。"
   },
+  "reimbursements": {
+    "title": "立替精算・返金",
+    "manage": "管理",
+    "addReimbursements": "精算を追加…",
+    "linkAsReimbursement": "精算として紐付け…",
+    "linkAsTitle": "精算として紐付け",
+    "counterpartsDescription": "この取引を払い戻した支払いや返金を紐付けます。レポートと予算には差引額だけが計上されます。",
+    "anchorsDescription": "この取引が何を払い戻すかを選びます。レポートと予算には差引額だけが計上されます。",
+    "linked": "紐付け済み",
+    "paysBack": "払い戻し先",
+    "noLinks": "まだ何も紐付けられていません",
+    "available": "{{amount}} 利用可能",
+    "amountFor": "{{description}} の金額",
+    "remove": "{{description}} を外す",
+    "netPreview": "計上される差引額: {{amount}}",
+    "link": "紐付け",
+    "searchPlaceholder": "すべての取引を検索…",
+    "results": "検索結果",
+    "suggestions": "候補",
+    "noCandidates": "一致する取引はありません",
+    "overAllocated": "紐付け後に銀行がこの金額を減らしました。レポートでは紐付けが比例して縮小されます。",
+    "saved": "精算を保存しました",
+    "badge": "精算",
+    "badgeTooltip": "払い戻し先に全額紐付け済み",
+    "rowNet": "差引 {{amount}}",
+    "rowLeft": "未紐付け {{amount}}",
+    "sectionEmpty": "この取引を払い戻した支払いや返金を紐付けると、差引額だけが計上されます。",
+    "sectionLinked": "精算に紐付け済み",
+    "sectionNet": "レポートでは {{amount}} として計上",
+    "sectionLeft": "未紐付け {{amount}}",
+    "errors": {
+      "transfer": "振替は精算として紐付けできません。",
+      "excluded": "レポートから除外された取引は精算として紐付けできません。",
+      "notLinkable": "この取引は精算として紐付けできません。",
+      "noAmount": "金額のない取引は精算として紐付けできません。",
+      "category": "無視または振替カテゴリーの取引は精算として紐付けできません。",
+      "groupSplit": "複数人で割り勘にした取引は精算として紐付けできません。",
+      "chain": "精算に別の精算を紐付けることはできません。",
+      "direction": "精算は逆方向の取引である必要があります。",
+      "beyondAmount": "精算はその金額を超えて紐付けできません。",
+      "shrink": "金額は、すでに紐付けられている額より小さくできません。",
+      "unlinkFirstDirection": "方向を変更する前に精算の紐付けを解除してください。",
+      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。"
+    }
+  },
   "notifications": {
     "title": "通知",
     "unread": "未読",
@@ -4434,6 +4567,10 @@
       "quota_excess": {
         "label": "アカウントの上限",
         "hint": "アカウントが上限のいずれかを超えています。"
+      },
+      "account_closing": {
+        "label": "アカウントの閉鎖",
+        "hint": "アカウントが閉鎖される日が設定または変更されました。"
       }
     },
     "group": {
@@ -4501,19 +4638,32 @@
       "max_assistant_messages_per_month": "今月のアシスタントへのメッセージ"
     },
     "reached": {
-      "max_personal_workspaces": "このアカウントは個人ワークスペースの上限({{maximum}})に達しました。新しく作成するには、残りが{{maximum}}未満になるまでワークスペースをアーカイブしてください。",
-      "max_business_workspaces": "このアカウントはビジネスワークスペースの上限({{maximum}})に達しました。新しく作成するには、残りが{{maximum}}未満になるまでワークスペースをアーカイブしてください。",
-      "max_bank_connections": "このアカウントは、作成したワークスペース全体で銀行連携の上限({{maximum}})に達しました。追加するには、残りが{{maximum}}未満になるまで連携を削除してください。",
-      "max_members_per_workspace": "このワークスペースはメンバーの上限({{maximum}})に達しました。追加するには、残りが{{maximum}}未満になるまでメンバーを削除してください。",
-      "max_assistant_messages_per_month": "今月のアシスタントへのメッセージ上限 {{maximum}} 件に達しました。翌月の初日に再びリセットされます。"
+      "max_personal_workspaces_one": "このアカウントは個人ワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_personal_workspaces_other": "このアカウントは個人ワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_business_workspaces_one": "このアカウントはビジネスワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_business_workspaces_other": "このアカウントはビジネスワークスペースの上限({{maximum}})に達しました。新しく作成するには、ワークスペースをアーカイブして空きを作ってください。",
+      "max_bank_connections_one": "このアカウントは、作成したワークスペース全体で銀行連携の上限({{maximum}})に達しました。追加するには、連携を削除して空きを作ってください。",
+      "max_bank_connections_other": "このアカウントは、作成したワークスペース全体で銀行連携の上限({{maximum}})に達しました。追加するには、連携を削除して空きを作ってください。",
+      "max_members_per_workspace_one": "このワークスペースはメンバーの上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作ってください。",
+      "max_members_per_workspace_other": "このワークスペースはメンバーの上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作ってください。",
+      "max_assistant_messages_per_month_one": "今月のアシスタントへのメッセージ上限 {{maximum}} 件に達しました。翌月の初日に再びリセットされます。",
+      "max_assistant_messages_per_month_other": "今月のアシスタントへのメッセージ上限 {{maximum}} 件に達しました。翌月の初日に再びリセットされます。"
     },
     "ownerReached": {
-      "max_bank_connections": "このワークスペースの所有者は銀行連携の上限({{maximum}})に達しました。このワークスペースを編集できる人なら誰でも連携を削除できます。所有者の連携が{{maximum}}未満になると、新しい連携を追加できます。",
-      "max_members_per_workspace": "このワークスペースは所有者のメンバー上限({{maximum}})に達しました。追加するには、残りが{{maximum}}未満になるまでメンバーを削除する必要があります。"
+      "max_bank_connections_one": "このワークスペースの所有者は銀行連携の上限({{maximum}})に達しました。このワークスペースを編集できる人なら誰でも連携を削除できます。所有者の連携に空きができると、新しい連携を追加できます。",
+      "max_bank_connections_other": "このワークスペースの所有者は銀行連携の上限({{maximum}})に達しました。このワークスペースを編集できる人なら誰でも連携を削除できます。所有者の連携に空きができると、新しい連携を追加できます。",
+      "max_members_per_workspace_one": "このワークスペースは所有者のメンバー上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作る必要があります。",
+      "max_members_per_workspace_other": "このワークスペースは所有者のメンバー上限({{maximum}})に達しました。追加するには、メンバーを削除して空きを作る必要があります。"
     },
     "none": "{{label}}:このインスタンスでのこのアカウントの上限は0のため、追加できません。",
     "ownerNone": "{{label}}:このインスタンスでのこのワークスペースの所有者の上限は0のため、追加できません。",
     "reachedGeneric": "このアカウントは利用上限のいずれかに達しました。"
+  },
+  "accountClosing": {
+    "title": "このアカウントは {{date}} に閉鎖されます",
+    "detail": "それまではすべて閲覧・エクスポートできますが、変更はできません。",
+    "notice": "このアカウントは {{date}} に閉鎖されます。それまではすべて閲覧・エクスポートできますが、変更はできません。",
+    "error": "このアカウントは閉鎖手続き中のため、閲覧とエクスポートはできますが、変更はできません。"
   },
   "workspaceStatus": {
     "notice": "このワークスペースは停止中です。すべての閲覧とエクスポートはできますが、変更はできません。",
@@ -4537,5 +4687,21 @@
     "range": "{{total}}件中 {{from}}–{{to}}件",
     "updated": "ワークスペースを更新しました",
     "managedBy": "管理者: {{email}}"
+  },
+  "invitation": {
+    "title": "ワークスペースへの招待",
+    "summary": "{{inviter}} さんがあなたを「{{workspace}}」に{{role}}として招待しました。",
+    "summaryNoInviter": "「{{workspace}}」に{{role}}として招待されています。",
+    "sentTo": "{{email}} 宛て。{{date}} まで有効です。",
+    "accept": "招待を承諾",
+    "joined": "{{workspace}} に参加しました",
+    "signInToAccept": "サインインして承諾",
+    "createAccountHint": "{{email}} のアカウントがまだありませんか？パスワードを決めてアカウントを作成し、参加できます。",
+    "createAccount": "アカウントを作成して参加",
+    "otherAccount": "{{current}} でサインインしていますが、この招待は {{email}} 宛てです。そのアドレスでサインインして承諾してください。",
+    "switchAccount": "別のアカウントでサインイン",
+    "gone": "この招待は無効になっています。送信者に新しい招待を依頼してください。",
+    "missing": "このリンクは不完全です。招待のリンクをもう一度開いてください。",
+    "accountExists": "このアドレスのアカウントは既に存在します。サインインして招待を承諾してください。"
   }
 }

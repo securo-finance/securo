@@ -8,6 +8,7 @@ with summaries when results land.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from dataclasses import asdict
 from typing import AsyncIterator
@@ -18,13 +19,20 @@ from starlette.responses import StreamingResponse
 
 from app.agents.runtime.executor import AgentExecutor, ExecutorEvent, uses_instance_connection
 from app.agents.schemas.conversation import SendMessageRequest
-from app.agents.services import agent_service, conversation_service
+from app.agents.services import agent_service, conversation_service, managed_assistant
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import WorkspaceContext, current_writable_workspace
 from app.services import quota_service
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
+
+logger = logging.getLogger(__name__)
+
+# Sent when the stream breaks on an error the executor did not shape. Its own
+# text can carry SQL and its parameters (a failed write mid-stream), so it goes
+# to the server log only (task 645).
+CHAT_FAILED = "Something went wrong while answering. Try again."
 
 
 def _format_event(event: ExecutorEvent) -> bytes:
@@ -55,6 +63,7 @@ async def chat(
     agent = await agent_service.get_agent(session, agent_id, ctx.workspace.id)
     if agent is None:
         raise HTTPException(status_code=404, detail="agent not found")
+    managed_assistant.refuse_other_agents_on_managed_instance(agent)
 
     # Before anything is written and before the stream opens, so a refusal
     # leaves no empty conversation and can still answer 403 (ADR 0053).
@@ -76,25 +85,29 @@ async def chat(
         )
 
     executor = AgentExecutor()
+    # Read before the stream: once a failed write rolls the session back, the
+    # loaded row expires and reading conv.id would raise again in the handler.
+    conv_id = conv.id
 
     async def gen() -> AsyncIterator[bytes]:
         # Send the conversation id immediately so the client can update its URL.
-        yield f"event: conversation\ndata: {json.dumps({'conversation_id': str(conv.id)})}\n\n".encode()
+        yield f"event: conversation\ndata: {json.dumps({'conversation_id': str(conv_id)})}\n\n".encode()
         try:
             async for ev in executor.run(
                 session=session,
                 agent=agent,
                 user_id=ctx.user_id,
                 workspace_id=ctx.workspace.id,
-                conversation_id=conv.id,
+                conversation_id=conv_id,
                 user_message=body.content,
                 channel=body.channel,
                 page_context=body.page_context,
                 instance_llm=instance_llm,
             ):
                 yield _format_event(ev)
-        except Exception as exc:  # noqa: BLE001
-            yield f"event: error\ndata: {json.dumps({'error_code': 'unknown', 'error_message': str(exc)})}\n\n".encode()
+        except Exception:  # noqa: BLE001
+            logger.exception("Chat stream failed in conversation %s", conv_id)
+            yield f"event: error\ndata: {json.dumps({'error_code': 'unknown', 'error_message': CHAT_FAILED})}\n\n".encode()
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={
         "Cache-Control": "no-cache",

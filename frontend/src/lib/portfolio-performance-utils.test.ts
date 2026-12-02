@@ -5,11 +5,13 @@ import {
   isSameSelection,
   moneyWeightedReturn,
   newViewId,
+  percentAxisFractionDigits,
   periodReturn,
   readBenchmarkSelection,
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
   timeAxisTicks,
   timestampToDate,
   withSavedViews,
@@ -164,6 +166,26 @@ describe('periodReturn', () => {
   })
 })
 
+describe('requestedPeriodStart', () => {
+  it('counts months back from the end date, like the server', () => {
+    expect(requestedPeriodStart('3m', '2026-12-01')).toBe('2026-09-01')
+    expect(requestedPeriodStart('1y', '2026-09-29')).toBe('2025-09-29')
+    expect(requestedPeriodStart('3y', '2026-12-01')).toBe('2023-12-01')
+    expect(requestedPeriodStart('6m', '2026-03-15')).toBe('2025-09-15')
+  })
+
+  it('clamps to the last day of a shorter month', () => {
+    expect(requestedPeriodStart('3m', '2026-05-31')).toBe('2026-02-28')
+    expect(requestedPeriodStart('5y', '2029-02-28')).toBe('2024-02-28')
+    expect(requestedPeriodStart('1y', '2025-02-28')).toBe('2024-02-28')
+    expect(requestedPeriodStart('3m', '2024-05-31')).toBe('2024-02-29')
+  })
+
+  it('starts the year to date on January 1', () => {
+    expect(requestedPeriodStart('ytd', '2026-12-01')).toBe('2026-01-01')
+  })
+})
+
 describe('moneyWeightedReturn', () => {
   const day = (offset: number) => new Date(Date.UTC(2025, 0, 1 + offset)).toISOString().slice(0, 10)
   // Money put in (positive) or taken out (negative) per date, as legs.
@@ -261,5 +283,40 @@ describe('performance time axis', () => {
     expect(timeAxisTicks(day('2026-03-01'), day('2026-03-31')).map(timestampToDate)).toEqual([
       '2026-03-01', '2026-03-08', '2026-03-15', '2026-03-22', '2026-03-29',
     ])
+  })
+})
+
+describe('percentAxisFractionDigits', () => {
+  // The chart's own formatter: percent points in, a percent label out.
+  const labels = (values: (number | null)[], ticks: number[], locale = 'en-US') => {
+    const format = new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: percentAxisFractionDigits(values),
+    })
+    return ticks.map((tick) => format.format(tick / 100))
+  }
+
+  it('gives distinct labels to a chart that moves 0.004%', () => {
+    // The TWR and MWR returns the QA seed shows over a year (#689).
+    for (const top of [0.00385, 0.003927]) {
+      const ticks = [0, 0.001, 0.002, 0.003, 0.004]
+      const shown = labels([0, 0.001, top, null], ticks)
+      expect(new Set(shown).size).toBe(ticks.length)
+      expect(shown).toEqual(['0%', '0.001%', '0.002%', '0.003%', '0.004%'])
+    }
+    expect(labels([0, 0.00385], [0, 0.002, 0.004], 'pt-BR')).toEqual(['0%', '0,002%', '0,004%'])
+  })
+
+  it('keeps quarter steps distinct below 1 point', () => {
+    expect(labels([-0.1, 0.9], [-0.25, 0, 0.25, 0.5, 0.75, 1])).toEqual([
+      '-0.25%', '0%', '0.25%', '0.5%', '0.75%', '1%',
+    ])
+  })
+
+  it('keeps two digits on wide charts and when nothing moves', () => {
+    expect(percentAxisFractionDigits([-12, 48.3])).toBe(2)
+    expect(labels([0, 40], [0, 10, 20, 30, 40])).toEqual(['0%', '10%', '20%', '30%', '40%'])
+    expect(percentAxisFractionDigits([0, 0, null])).toBe(2)
+    expect(percentAxisFractionDigits([])).toBe(2)
   })
 })

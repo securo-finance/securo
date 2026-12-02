@@ -193,21 +193,219 @@ describe('PortfolioPerformance', () => {
     })
     const { user, unmount } = renderPerformance({ canManage: true })
 
-    await user.click(await screen.findByRole('button', { name: 'Import trades' }))
+    expect(
+      await screen.findByText(/fills each connected holding's trade history/i),
+    ).toHaveTextContent(/returns use these trades where they add up/i)
+    await user.click(screen.getByRole('button', { name: 'Import trade history' }))
 
     // The request names the workspace it was clicked in.
     expect(assets.enableTradeImport).toHaveBeenCalledTimes(1)
     expect(assets.enableTradeImport).toHaveBeenCalledWith(workspaceId)
     expect(assets.tradeImport).toHaveBeenCalledWith(workspaceId)
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Import trades' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
     })
     unmount()
 
     renderPerformance()
     await screen.findByText('+12.50%')
     expect(assets.tradeImport).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Import trades' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import trade history' })).not.toBeInTheDocument()
+  })
+
+  it('shows risk for the same observed window as the returns', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-07',
+        observations: 60,
+        annualized_return: 0.125,
+        annualized_volatility: 0.081,
+        max_drawdown: -0.032,
+        current_drawdown: -0.011,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.9,
+      },
+      benchmarks: performanceData.benchmarks.map((benchmark) =>
+        benchmark.symbol === '^IXIC'
+          ? {
+              ...benchmark,
+              risk: {
+                start_date: '2026-01-07',
+                observations: 2,
+                annualized_return: 0.0425,
+                annualized_volatility: 0.125,
+                max_drawdown: -0.064,
+                current_drawdown: -0.022,
+                sharpe: null,
+                sortino: null,
+                calmar: null,
+              },
+            }
+          : benchmark,
+      ),
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Jan 7, 2026 to Sep 29, 2026 (60 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      'Portfolio',
+      '60',
+      '+12.50%',
+      '8.10%',
+      '-3.20%',
+      '1.20',
+      '1.80',
+      '3.90',
+    ])
+    expect(
+      within(within(table).getByRole('row', { name: /\^IXIC/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['^IXIC', '2', '+4.25%', '12.50%', '-6.40%', '—', '—', '—'])
+  })
+
+  it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-08-27',
+        observations: 24,
+        annualized_return: 0.08,
+        annualized_volatility: 0.052625,
+        max_drawdown: -0.017073,
+        current_drawdown: -0.013396,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '24', '+8.00%', '5.26%', '-1.71%', '—', '—', '—'])
+  })
+
+  it('only says valuations limit the window when it starts after the requested period', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      period: '3y',
+      start_date: '2023-09-29',
+      risk: {
+        // The full three years up to the end date: nothing cut it short.
+        start_date: '2023-09-29',
+        observations: 36,
+        annualized_return: 0.0712,
+        annualized_volatility: 0.0805,
+        max_drawdown: -0.041,
+        current_drawdown: 0,
+        sharpe: null,
+        sortino: null,
+        calmar: null,
+      },
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(
+      screen.getByText(
+        'Observed from Sep 29, 2023 to Sep 29, 2026 (36 returns). Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/limited by available valuations/)).not.toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /Portfolio/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Portfolio', '36', '+7.12%', '8.05%', '-4.10%', '—', '—', '—'])
+  })
+
+  it('hides retained risk data when the custom selection is empty', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-07',
+        observations: 60,
+        annualized_return: 12.5,
+        annualized_volatility: 0.081,
+        max_drawdown: -0.032,
+        current_drawdown: -0.011,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.9,
+      },
+    })
+    const { user } = renderPerformance()
+    expect(await screen.findByRole('table', { name: 'Risk' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Entire portfolio/ }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Portfolio scope' })).getByRole('button', {
+        name: 'Wallets or assets',
+      }),
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('Select at least one wallet or asset')
+    expect(screen.queryByRole('table', { name: 'Risk' })).not.toBeInTheDocument()
+  })
+
+  it('labels benchmark-only risk with that benchmark observation window', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: null,
+      benchmarks: performanceData.benchmarks.map((benchmark) =>
+        benchmark.symbol === '^IXIC'
+          ? {
+              ...benchmark,
+              risk: {
+                start_date: '2026-08-27',
+                observations: 24,
+                annualized_return: 0.18,
+                annualized_volatility: 0.125,
+                max_drawdown: -0.064,
+                current_drawdown: -0.022,
+                sharpe: null,
+                sortino: null,
+                calmar: null,
+              },
+            }
+          : benchmark,
+      ),
+    })
+    renderPerformance()
+
+    const table = await screen.findByRole('table', { name: 'Risk' })
+    expect(within(table).queryByText('Portfolio')).not.toBeInTheDocument()
+    expect(
+      within(within(table).getByRole('row', { name: /\^IXIC/ }))
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['^IXIC', '24', '+18.00%', '12.50%', '-6.40%', '—', '—', '—'])
+    expect(
+      screen.getByText(
+        'Observed from Aug 27, 2026 to Sep 29, 2026 (24 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('lists holdings whose trades could not be imported and retries their connections', async () => {
@@ -597,6 +795,44 @@ describe('PortfolioPerformance', () => {
     expect(screen.getByRole('button', { name: '1Y' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('keeps the last figure and chart when a background refresh fails', async () => {
+    const { container, queryClient } = renderPerformance()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    vi.mocked(assets.performance).mockRejectedValue({ response: { status: 500 } })
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['asset-performance'] }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load performance')
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(container.querySelector('.recharts-wrapper')).not.toBeNull()
+  })
+
+  it('offers a retry when a refresh fails over a result with no figures', async () => {
+    vi.mocked(assets.performance).mockResolvedValue({ ...performanceData, points: [], portfolio_return: null })
+    const { queryClient } = renderPerformance()
+    expect(await screen.findByText(/not enough portfolio history/i)).toBeInTheDocument()
+    vi.mocked(assets.performance).mockRejectedValue({ response: { status: 500 } })
+
+    await act(() => queryClient.refetchQueries({ queryKey: ['asset-performance'] }))
+
+    expect(await screen.findByText('Could not load performance data.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('keeps the last figure, not a skeleton, while a new period loads', async () => {
+    const { user } = renderPerformance()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    let resolve!: (value: typeof performanceData) => void
+    vi.mocked(assets.performance).mockReturnValue(new Promise((done) => (resolve = done)))
+
+    await user.click(screen.getByRole('button', { name: '3M' }))
+
+    expect(screen.getByText('+12.50%')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading...' })).not.toBeInTheDocument()
+    await act(async () => resolve({ ...performanceData, portfolio_return: 3 }))
+    expect(await screen.findByText('+3.00%')).toBeInTheDocument()
+  })
+
   it.each([
     ['unavailable', 'Error at the data source. Try again.'],
     ['rate_limited', 'The data source is limiting requests. Try again later.'],
@@ -915,6 +1151,7 @@ describe('PortfolioPerformance', () => {
     })
     const { container } = renderPerformance()
     await screen.findByText('+12.50%')
+    expect(screen.queryByRole('heading', { name: 'Risk' })).not.toBeInTheDocument()
     const chart = await waitFor(() => {
       const surface = container.querySelector<SVGElement>('.recharts-surface')
       expect(surface).toBeInTheDocument()

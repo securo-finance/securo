@@ -3089,31 +3089,54 @@ async def test_cash_flow_multiple_recurrings_same_day(
 
 
 @pytest.mark.asyncio
-async def test_cash_flow_yearly_recurring(session: AsyncSession, test_user, test_workspace: User):
+@pytest.mark.parametrize(
+    "frozen_today",
+    [
+        date(2026, 12, 1),   # 1st of a 31-day month: today + 30 days is still this month
+        date(2026, 1, 28),
+        date(2026, 1, 29),
+        date(2026, 1, 30),
+        date(2026, 1, 31),   # next month is February
+        date(2026, 2, 28),
+        date(2028, 2, 29),   # leap day
+        date(2026, 4, 30),
+        date(2026, 12, 31),  # next month is in the next year
+    ],
+)
+async def test_cash_flow_yearly_recurring(
+    session: AsyncSession, test_user, test_workspace: User, frozen_today: date,
+):
     """Yearly recurring (e.g., annual car insurance): expansion in a 12-month
     window should yield exactly one occurrence."""
-    account = await _make_manual_account(session, test_user.id, "CF Yearly")
-    await _add_txn(
-        session, test_user.id, account.id, 5000, "credit",
-        date.today(), source="opening_balance",
-    )
-    today = date.today()
-    # Schedule it 30 days out so it falls inside both 1mo+ and 12mo windows
-    nxt = today + timedelta(days=30)
-    await _make_recurring(
-        session, test_user.id, account.id,
-        amount=1200, txn_type="debit", frequency="yearly",
-        day_of_month=nxt.day, next_occurrence=nxt,
-    )
+    # The forward window runs from today to the last day of the month
+    # ``months`` ahead, so a date in today's own month would come round again
+    # inside a 12-month window. The 15th of next month comes once whatever
+    # day today is.
+    today = frozen_today
+    nxt = _next_first_of_month(today).replace(day=15)
+    with (
+        patch("app.services.report_service.app_today", return_value=today),
+        patch("app.services.dashboard_service.app_today", return_value=today),
+    ):
+        account = await _make_manual_account(session, test_user.id, "CF Yearly")
+        await _add_txn(
+            session, test_user.id, account.id, 5000, "credit",
+            today, source="opening_balance",
+        )
+        await _make_recurring(
+            session, test_user.id, account.id,
+            amount=1200, txn_type="debit", frequency="yearly",
+            day_of_month=nxt.day, start_date=today, next_occurrence=nxt,
+        )
 
-    rep_12 = await get_cash_flow_report(session, test_workspace.id, test_user.id, months=12, interval="daily")
-    proj_exp_12 = next(b for b in rep_12.summary.breakdowns if b.key == "projectedExpenses")
-    assert proj_exp_12.value == 1200.0  # exactly one occurrence in 12 months
+        rep_12 = await get_cash_flow_report(session, test_workspace.id, test_user.id, months=12, interval="daily")
+        proj_exp_12 = next(b for b in rep_12.summary.breakdowns if b.key == "projectedExpenses")
+        assert proj_exp_12.value == 1200.0  # exactly one occurrence in 12 months
 
-    # In a 1-month window: also 1 (since nxt is +30 days)
-    rep_1 = await get_cash_flow_report(session, test_workspace.id, test_user.id, months=2, interval="daily")
-    proj_exp_1 = next(b for b in rep_1.summary.breakdowns if b.key == "projectedExpenses")
-    assert proj_exp_1.value == 1200.0
+        # A 2-month window also catches it once (it falls next month)
+        rep_2 = await get_cash_flow_report(session, test_workspace.id, test_user.id, months=2, interval="daily")
+        proj_exp_2 = next(b for b in rep_2.summary.breakdowns if b.key == "projectedExpenses")
+        assert proj_exp_2.value == 1200.0
 
 
 @pytest.mark.asyncio
