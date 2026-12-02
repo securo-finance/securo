@@ -1,6 +1,7 @@
 import calendar
 import math
 import re
+import unicodedata
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -82,12 +83,20 @@ def normalize_merchant_name(raw_name: Optional[str]) -> str:
 
 def merchant_key(raw_name: Optional[str]) -> str:
     """Key that groups one merchant's charges: the normalized name, lowercased,
-    letters and digits only. Banks print the same merchant with different
-    spacing and punctuation ("EBN*SPOTIFY", "EBN   *SPOTIFY", "Apple.Com/Bill",
-    "Applecombill"), which would otherwise split it into patterns too sparse
-    to detect."""
+    without spacing and punctuation. Banks print the same merchant with
+    different spacing and punctuation ("EBN*SPOTIFY", "EBN   *SPOTIFY",
+    "Apple.Com/Bill", "Applecombill"), which would otherwise split it into
+    patterns too sparse to detect. Emoji and other symbols stay: "Café ☕" and
+    "Café 🍕" are two places someone told apart on purpose."""
     name = normalize_merchant_name(raw_name).lower()
-    return re.sub(r"[\W_]+", "", name) or name
+    key = "".join(char for char in name if char.isalnum() or _is_merchant_symbol(char))
+    return key or name
+
+
+def _is_merchant_symbol(char: str) -> bool:
+    """Emoji and other symbols, with the skin-tone modifiers that make 👍🏽 and
+    👍🏿 two names (Unicode files those as Sk, with the accents a bank may print)."""
+    return unicodedata.category(char) == "So" or "\U0001f3fb" <= char <= "\U0001f3ff"
 
 
 
