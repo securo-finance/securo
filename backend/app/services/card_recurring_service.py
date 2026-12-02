@@ -175,6 +175,20 @@ def _item(
     )
 
 
+async def _amount_billed(
+    session: AsyncSession, tx: Transaction, card_currency: str, currency: str, amount: Decimal
+) -> Optional[Decimal]:
+    """The charge in ``currency``, preferring what the card was billed.
+
+    A foreign purchase (ChatGPT in USD) carries the bank's own amount in the
+    card's currency; when that is the workspace's, it is the real cost, with
+    the bank's rate, and needs no stored FX rate.
+    """
+    if tx.currency != currency and card_currency == currency and tx.amount_account and tx.amount:
+        return abs(amount * Decimal(str(tx.amount_account)) / Decimal(str(tx.amount)))
+    return await amount_in_currency(session, tx, currency, amount)
+
+
 async def detect_card_recurring(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -189,7 +203,7 @@ async def detect_card_recurring(
     # debits), on card accounts only.
     reportable = pnl_transaction_amounts(workspace_id)
     result = await session.execute(
-        select(Transaction, reportable.c.amount)
+        select(Transaction, reportable.c.amount, Account.currency)
         .join(reportable, reportable.c.transaction_id == Transaction.id)
         .join(Account, Account.id == Transaction.account_id)
         .where(
@@ -206,7 +220,7 @@ async def detect_card_recurring(
     installments_left_out = 0
     unconverted: set[str] = set()
     by_brand: dict[str, list[tuple[Transaction, Decimal]]] = defaultdict(list)
-    for tx, reportable_amount in result.all():
+    for tx, reportable_amount, card_currency in result.all():
         description = tx.payee or tx.description or ""
         # The mark can be on the bank's line when the payee was renamed.
         if tx.total_installments or any(
@@ -216,7 +230,9 @@ async def detect_card_recurring(
             continue
         if not description.strip():
             continue
-        amount = await amount_in_currency(session, tx, currency, Decimal(str(reportable_amount)))
+        amount = await _amount_billed(
+            session, tx, card_currency, currency, Decimal(str(reportable_amount))
+        )
         if amount is None:
             unconverted.add(tx.currency)
             continue

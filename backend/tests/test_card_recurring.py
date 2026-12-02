@@ -285,3 +285,25 @@ async def test_the_charge_date_printed_on_the_line_is_not_an_installment(session
     assert [(i.brand, i.kind) for i in result.items] == [
         ("spotify", CardRecurringKindEnum.SUBSCRIPTION)
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_charge_uses_the_amount_the_bank_billed(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    billed = {9: ("19.59", "104.82"), 10: ("19.95", "104.15"), 11: ("17.68", "103.40")}
+    for m, (usd, brl) in billed.items():
+        tx = _tx(user_id, ws, card, "Openai *Chatgpt Subscr", usd, date(2026, m, 14))
+        tx.currency = "USD"
+        tx.amount_account = Decimal(brl)
+        tx.amount_account_source = "bank"
+        session.add(tx)
+    await session.commit()
+
+    # No FX rate is stored: the bank's own BRL amounts are enough.
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 11, 20))
+
+    assert result.unconverted_currencies == []
+    [item] = result.items
+    assert (item.brand, item.kind) == ("openai", CardRecurringKindEnum.SUBSCRIPTION)
+    assert item.monthly_cost == Decimal("103.40")
+    assert item.currency == "BRL"
