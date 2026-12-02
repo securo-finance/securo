@@ -205,9 +205,13 @@ async def test_a_sale_day_that_comes_while_the_provider_answers_is_not_priced(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sale_in_days, expected", [(2, 1), (0, 0), (-3, 0)])
+@pytest.mark.parametrize(
+    "sale_in_days, behind, expected",
+    # behind: how many calendar days the workspace is behind the app's clock.
+    [(2, 0, 1), (0, 0, 0), (-3, 0, 0), (-1, 2, 1)],
+)
 async def test_a_growth_rule_accrues_until_the_sale_day(
-    session: AsyncSession, test_user: User, sale_in_days: int, expected: int,
+    session: AsyncSession, test_user: User, sale_in_days: int, behind: int, expected: int,
 ):
     """The daily growth task grows a holding until its sale day, never on or after it."""
     from contextlib import asynccontextmanager
@@ -217,7 +221,8 @@ async def test_a_growth_rule_accrues_until_the_sale_day(
 
     from app.tasks import asset_tasks
 
-    today = app_today()
+    app_day = app_today()
+    today = app_day - timedelta(days=behind)
     asset = Asset(
         id=uuid.uuid4(),
         user_id=test_user.id,
@@ -228,7 +233,7 @@ async def test_a_growth_rule_accrues_until_the_sale_day(
         growth_type="absolute",
         growth_rate=Decimal("1"),
         growth_frequency="daily",
-        sell_date=today + timedelta(days=sale_in_days),
+        sell_date=app_day + timedelta(days=sale_in_days),
     )
     session.add(asset)
     await session.flush()

@@ -78,10 +78,11 @@ async def _apply_growth_rules_in(session_maker) -> int:
                 Asset.growth_frequency.isnot(None),
                 Asset.is_archived == False,
                 # A sale dated in the future keeps the asset held, and growing,
-                # until that day in its workspace's calendar. A day of slack
-                # covers workspaces behind the application's clock; the exact
-                # check is per workspace below.
-                held_on(app_today() - timedelta(days=1)),
+                # until that day in its workspace's calendar. Two days of slack
+                # cover a workspace up to two calendar days behind the
+                # application's clock (UTC+14 against UTC-11), as the price
+                # sweep allows; the exact check is per workspace below.
+                held_on(app_today() - timedelta(days=2)),
                 in_active_workspace(Asset.workspace_id),
             )
         )
