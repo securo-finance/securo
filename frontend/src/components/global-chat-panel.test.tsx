@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 
 import { GlobalChatPanel } from '@/components/global-chat-panel'
 import { renderWithProviders, t } from '@/test/utils'
@@ -304,6 +304,73 @@ describe('GlobalChatPanel floating window', () => {
     // Shorter than the window: it shrinks to fit between the margins.
     expect(chatWindow().style.height).toBe(`${600 - 32}px`)
     expect(chatWindow().style.top).toBe('16px')
+  })
+
+  it('measures the screen when it becomes wide enough to float, not only on the next resize', async () => {
+    // Mounted on a narrow screen, where the saved floating choice is put aside.
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating' }))
+    const listeners = new Set<() => void>()
+    let wide = false
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return wide
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
+
+    // The screen widens; only the media query reports it, before any resize.
+    act(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
+      wide = true
+      listeners.forEach((fn) => fn())
+    })
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'floating')
+    expect(chatWindow().style.height).toBe(`${600 - 32}px`)
+    expect(chatWindow().style.top).toBe('16px')
+    expect(chatWindow().style.left).toBe(`${1024 - 420 - 16}px`)
+  })
+
+  it('keeps its spot while docked, and floats back to it', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'panel', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
+
+    await user.click(screen.getByRole('button', { name: t('agents.globalChat.float') }))
+    expect(chatWindow().style.left).toBe('200px')
+    expect(chatWindow().style.top).toBe('100px')
+  })
+
+  it.each([
+    ['is cancelled', (el: Element) => fireEvent.pointerCancel(el)],
+    ['loses the pointer capture', (el: Element) => fireEvent.lostPointerCapture(el)],
+  ])('goes back to its spot when a drag %s, and the arrow keys still move it', async (_, interrupt) => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const grip = screen.getByRole('button', { name: t('agents.globalChat.move') })
+
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: grip, coords: { clientX: 210, clientY: 110 } },
+      { target: grip, coords: { clientX: 410, clientY: 310 } },
+    ])
+    expect(chatWindow().style.left).toBe('400px')
+
+    act(() => {
+      interrupt(grip)
+    })
+    expect(chatWindow().style.left).toBe('200px')
+    expect(chatWindow().style.top).toBe('100px')
+
+    grip.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(chatWindow().style.left).toBe('224px')
   })
 
   it('stays a panel on a phone, whatever was chosen on a wider screen', async () => {

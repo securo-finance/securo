@@ -112,6 +112,9 @@ function useChatWindow() {
   useEffect(() => {
     if (!floating) return
     const onResize = () => setViewport(viewportSize())
+    // The screen may have changed while the window was off (docked, or too
+    // narrow to float): measure it now, not only on the next resize.
+    onResize()
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [floating])
@@ -172,6 +175,16 @@ function useChatWindow() {
       grab.current = null
       e.currentTarget.releasePointerCapture?.(e.pointerId)
       if (dragPosition) moveTo(dragPosition)
+      setDragPosition(null)
+    },
+    // A drag the browser takes away (a cancelled touch, capture lost) ends
+    // where it started: nothing is saved, and the saved spot shows again.
+    onPointerCancel() {
+      grab.current = null
+      setDragPosition(null)
+    },
+    onLostPointerCapture() {
+      grab.current = null
       setDragPosition(null)
     },
   }

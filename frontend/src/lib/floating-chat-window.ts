@@ -59,8 +59,11 @@ function isPoint(value: unknown): value is Point {
 export function readChatWindow(): ChatWindowState {
   try {
     const raw = JSON.parse(localStorage.getItem(CHAT_WINDOW_STORAGE_KEY) ?? 'null') as Partial<ChatWindowState> | null
-    if (!raw || raw.mode !== 'floating') return { mode: 'panel' }
-    return isPoint(raw.position) ? { mode: 'floating', position: raw.position } : { mode: 'floating' }
+    if (!raw || typeof raw !== 'object') return { mode: 'panel' }
+    // Mode and spot are read apart: a docked window keeps its spot for the
+    // next time it floats.
+    const mode: ChatWindowMode = raw.mode === 'floating' ? 'floating' : 'panel'
+    return isPoint(raw.position) ? { mode, position: raw.position } : { mode }
   } catch {
     return { mode: 'panel' }
   }
