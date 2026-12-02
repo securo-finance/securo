@@ -4983,15 +4983,23 @@ def _compute_open_cycle_owed(
     payment_credits: Decimal,
     other_credits: list[tuple[Transaction, Decimal]],
     prior_bill_owed: Decimal,
+    *,
+    include_unpaid_prior_bill: bool = False,
 ) -> Decimal:
-    """Derive open-cycle credit-card debt from debits, refunds, and payments.
+    """Derive unpaid credit-card debt from debits, refunds, payments, and prior bill.
 
-    Payments apply oldest-first: only payment amounts beyond ``prior_bill_owed``
-    (early payments / prepayments before the closing date) reduce the current
-    open cycle, while previous-bill payments stay absorbed by the closed bill.
-    Refund credits always reduce the current open cycle directly.
+    Payments apply oldest-first: they settle ``prior_bill_owed`` first, and only
+    payment amounts beyond ``prior_bill_owed`` (early payments / prepayments
+    before the closing date) reduce the current open cycle.
+
+    When ``include_unpaid_prior_bill`` is True (an observable latest closed bill
+    still has an unpaid balance, e.g. between closing and due date), the
+    remaining balance on ``prior_bill_owed`` is included alongside open-cycle
+    activity so real debt is not understated until the bill is paid. When False
+    (fallback paths without an observable closed bill), only open-cycle debt is
+    returned.
     """
-    if debits <= 0:
+    if debits <= 0 and not (include_unpaid_prior_bill and prior_bill_owed > 0):
         return Decimal("0.00")
 
     remaining_other = list(other_credits)
@@ -5014,19 +5022,27 @@ def _compute_open_cycle_owed(
             payment_credits += matched_amt
 
     refund_credits = sum((amt for _tx, amt in remaining_other), Decimal("0"))
-    excess_payment = max(Decimal("0"), payment_credits - prior_bill_owed)
-    owed = max(Decimal("0"), debits - refund_credits - excess_payment)
+    if include_unpaid_prior_bill:
+        owed = max(
+            Decimal("0"),
+            prior_bill_owed + debits - payment_credits - refund_credits,
+        )
+    else:
+        excess_payment = max(Decimal("0"), payment_credits - prior_bill_owed)
+        owed = max(Decimal("0"), debits - refund_credits - excess_payment)
     return owed.quantize(Decimal("0.01"))
 
 
 async def _derive_unpublished_credit_card_balance(
     session: AsyncSession, account: Account
 ) -> Decimal:
-    """Derive open-cycle debt for a Pluggy card whose provider balance is 0.
+    """Derive unpaid card debt for a Pluggy card whose provider balance is 0.
 
-    Returns positive-for-debt (Securo's liability convention), or ``0.00`` when
-    the open cycle has no unpaid debt (no open-cycle debits, bill paid in full
-    before the closing date, or in-cycle refunds cancelling the charges).
+    Combines any unpaid balance remaining on the latest closed bill (after
+    matched payments) with net open-cycle activity. Returns positive-for-debt
+    (Securo's liability convention), or ``0.00`` when nothing is owed (closed
+    bill settled and no open-cycle debt, bill paid in full before the closing
+    date, or in-cycle refunds cancelling the charges).
     """
     await session.flush()
     today = app_today()
@@ -5091,6 +5107,7 @@ async def _derive_unpublished_credit_card_balance(
                 select(Transaction, Category)
                 .outerjoin(Category, Transaction.category_id == Category.id)
                 .where(*base_tx_filters, window_clause)
+                .order_by(Transaction.date.asc(), Transaction.id.asc())
             )
         ).all()
 
@@ -5142,8 +5159,38 @@ async def _derive_unpublished_credit_card_balance(
                 else:
                     other_credits.append((tx, amt))
 
+        # Include what is still owed on the latest closed bill whenever the bill
+        # is not yet past due (closing-to-due window) or our synced transaction
+        # history reaches back to its due date so any payment would be visible.
+        # Dormant cards whose last bill predates the provider's transaction
+        # lookback stay excluded so old settled bills are not resurrected.
+        include_unpaid_prior_bill = False
+        if latest_closed_bill is not None and prior_bill_owed > 0:
+            if latest_closed_bill.due_date >= today or any(
+                tx.date <= latest_closed_bill.due_date for tx, _cat in rows
+            ):
+                include_unpaid_prior_bill = True
+            else:
+                include_unpaid_prior_bill = (
+                    await session.scalar(
+                        select(Transaction.id)
+                        .outerjoin(Category, Transaction.category_id == Category.id)
+                        .where(
+                            *base_tx_filters,
+                            Transaction.date <= latest_closed_bill.due_date,
+                        )
+                        .limit(1)
+                    )
+                    is not None
+                )
+
         return _compute_open_cycle_owed(
-            debits, debit_amounts, payment_credits, other_credits, prior_bill_owed
+            debits,
+            debit_amounts,
+            payment_credits,
+            other_credits,
+            prior_bill_owed,
+            include_unpaid_prior_bill=include_unpaid_prior_bill,
         )
 
     # Fallback when no closed bill carries a closing date: anchor on unbilled

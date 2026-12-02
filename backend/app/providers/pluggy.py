@@ -687,7 +687,7 @@ def _credit_card_balance_confirmed_zero(credit_data: dict) -> bool:
 
     Connectors that omit current card balance (e.g. Santander Open Finance,
     issue #1254) send ``balance: 0`` with null limit fields, so this returns
-    False and lets sync derive the open-cycle debt from bills and transactions.
+    False and lets sync derive the unpaid card debt from bills and transactions.
     """
     if not isinstance(credit_data, dict):
         return False

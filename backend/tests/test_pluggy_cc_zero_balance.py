@@ -9,6 +9,10 @@ plants a synthetic opening credit absorbing the real debt.
 Covers:
 - Santander Open Finance initial import and re-sync (including self-healing a
   previously inflated opening-balance credit).
+- Window between closing date and due date (unpaid closed bill + open-cycle
+  charges, unpaid closed bill with no new spend, partial/full payment of the
+  closed bill before due date, self-healing a previously planted credit, and
+  delayed post-due clearing vs. dormant lookback bills).
 - Maintainer edge case 1: bill paid in full before the closing date (early
   payment via description, transfer category, paired checking transfer, or
   confirmed zero via ``availableCreditLimit >= creditLimit``).
@@ -435,6 +439,615 @@ async def test_santander_resync_heals_previously_inflated_opening_balance(
 
 
 # ---------------------------------------------------------------------------
+# Window between closing date and due date (unpaid / partially paid closed bill)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_closing_to_due_window_includes_unpaid_closed_bill_and_open_cycle_without_opening_credit(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Between closing date and due date, a closed bill of 1000 (charges linked
+    to the bill, unpaid) plus 300 of open-cycle charges must derive 1300 owed
+    with NO synthetic opening credit; once the 1000 payment lands on a later
+    sync, the derived balance drops to 300 with still no opening row."""
+    today = app_today()
+    close_date = today - timedelta(days=3)
+    due_date = today + timedelta(days=4)
+
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    initial_txns = [
+        _tx(
+            "bill-charge-1",
+            "600.00",
+            close_date - timedelta(days=12),
+            status="posted",
+            bill_external_id="bill-oct",
+            description="COMPRA 1",
+        ),
+        _tx(
+            "bill-charge-2",
+            "400.00",
+            close_date - timedelta(days=4),
+            status="posted",
+            bill_external_id="bill-oct",
+            description="COMPRA 2",
+        ),
+        _tx(
+            "open-1",
+            "300.00",
+            today - timedelta(days=1),
+            status="pending",
+            description="SUPERMERCADO",
+        ),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: initial_txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        conn = await handle_oauth_callback(
+            session, test_workspace.id, test_user.id, "item-1", provider_name="pluggy"
+        )
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+
+    assert account.balance == Decimal("1300.00")
+    payload = await get_account_with_balances(session, account.id, test_workspace.id)
+    assert payload is not None
+    assert payload["current_balance"] == pytest.approx(-1300.0)
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-1300.00")
+
+    # Once the closed bill is paid, a subsequent sync drops the balance cleanly
+    # to the 300 open-cycle debt without introducing an opening-balance row.
+    paid_provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={
+            card.external_id: [
+                *initial_txns,
+                _tx(
+                    "bill-payment",
+                    "1000.00",
+                    today,
+                    tx_type="credit",
+                    status="posted",
+                    description="PAGAMENTO DE FATURA",
+                ),
+            ]
+        },
+    )
+    with (
+        patch("app.services.connection_service.get_provider", return_value=paid_provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await session.refresh(account)
+    assert account.balance == Decimal("300.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-300.00")
+
+
+@pytest.mark.asyncio
+async def test_closing_to_due_window_unpaid_bill_with_no_open_spend_keeps_bill_owed(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Right after closing, with 0 new open-cycle purchases, the unpaid closed
+    bill (1000) is still owed and must not collapse to 0 or plant a credit."""
+    today = app_today()
+    close_date = today - timedelta(days=2)
+    due_date = today + timedelta(days=5)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    txns = [
+        _tx(
+            "bill-charge",
+            "1000.00",
+            close_date - timedelta(days=8),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("1000.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-1000.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("link_payment_to_bill", [False, True], ids=["unlinked", "linked"])
+async def test_closing_to_due_window_partially_paid_closed_bill_plus_open_cycle(
+    session: AsyncSession, test_user, test_workspace, link_payment_to_bill
+):
+    """A partial payment (400 of 1000) before the due date leaves 600 unpaid on
+    the closed bill plus 300 in the open cycle = 900 owed, with no opening row."""
+    today = app_today()
+    close_date = today - timedelta(days=3)
+    due_date = today + timedelta(days=4)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    txns = [
+        _tx(
+            "bill-charge",
+            "1000.00",
+            close_date - timedelta(days=7),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx(
+            "partial-pay",
+            "400.00",
+            today - timedelta(days=1),
+            tx_type="credit",
+            status="posted",
+            bill_external_id="bill-oct" if link_payment_to_bill else None,
+            description="PAGAMENTO DE FATURA",
+        ),
+        _tx("open-1", "300.00", today - timedelta(days=1), status="pending"),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("900.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-900.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("link_payment_to_bill", [False, True], ids=["unlinked", "linked"])
+async def test_closing_to_due_window_fully_paid_early_plus_open_cycle(
+    session: AsyncSession, test_user, test_workspace, link_payment_to_bill
+):
+    """Paying the 1000 closed bill in full before the due date leaves only the
+    300 open-cycle charges owed, with no synthetic opening credit."""
+    today = app_today()
+    close_date = today - timedelta(days=3)
+    due_date = today + timedelta(days=4)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    txns = [
+        _tx(
+            "bill-charge",
+            "1000.00",
+            close_date - timedelta(days=7),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx(
+            "early-bill-pay",
+            "1000.00",
+            today - timedelta(days=1),
+            tx_type="credit",
+            status="posted",
+            bill_external_id="bill-oct" if link_payment_to_bill else None,
+            description="PAGAMENTO DE FATURA",
+        ),
+        _tx("open-1", "300.00", today - timedelta(days=1), status="pending"),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("300.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-300.00")
+
+
+@pytest.mark.asyncio
+async def test_closing_to_due_window_closed_bill_and_open_cycle_both_paid_early_stays_zero(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Paying both the 1000 closed bill and the 300 open-cycle charges before
+    the due date brings the derived balance cleanly to 0.00 with no opening row."""
+    today = app_today()
+    close_date = today - timedelta(days=3)
+    due_date = today + timedelta(days=4)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    txns = [
+        _tx(
+            "bill-charge",
+            "1000.00",
+            close_date - timedelta(days=7),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx("open-1", "300.00", today - timedelta(days=2), status="pending"),
+        _tx(
+            "pay-bill",
+            "1000.00",
+            today - timedelta(days=1),
+            tx_type="credit",
+            status="posted",
+            description="PAGAMENTO DE FATURA",
+        ),
+        _tx(
+            "pay-open",
+            "300.00",
+            today,
+            tx_type="credit",
+            status="posted",
+            description="PAGAMENTO ANTECIPADO",
+        ),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("0.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_closing_to_due_window_refund_exceeding_open_cycle_reduces_unpaid_bill(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A 500 merchant refund arriving while the 1000 closed bill is still unpaid
+    and open-cycle purchases total 200 leaves 700 owed with no synthetic debit."""
+    today = app_today()
+    close_date = today - timedelta(days=3)
+    due_date = today + timedelta(days=4)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    txns = [
+        _tx(
+            "bill-charge",
+            "1000.00",
+            close_date - timedelta(days=7),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx("open-1", "200.00", today - timedelta(days=2), status="pending"),
+        _tx(
+            "ref-1",
+            "500.00",
+            today - timedelta(days=1),
+            tx_type="credit",
+            status="posted",
+            description="ESTORNO COMPRA ANTERIOR",
+        ),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("700.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-700.00")
+
+
+@pytest.mark.asyncio
+async def test_closing_to_due_window_resync_heals_previously_planted_opening_credit(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A card previously synced with balance=300 and a bogus 1000 opening credit
+    while its 1000 closed bill was unpaid heals to 1300 owed and deletes the
+    synthetic opening row on the next sync."""
+    today = app_today()
+    close_date = today - timedelta(days=3)
+    due_date = today + timedelta(days=4)
+
+    conn = await _make_pluggy_connection(
+        session, test_user.id, test_workspace.id, last_sync_at=datetime.now(timezone.utc)
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id="santander-cc-1",
+        name="Santander Visa Gold",
+        type="credit_card",
+        balance=Decimal("300.00"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+
+    bill_row = CreditCardBill(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="bill-oct",
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+        currency="BRL",
+        raw_data={"id": "bill-oct", "billClosingDate": close_date.isoformat()},
+    )
+    session.add(bill_row)
+    await session.flush()
+
+    session.add_all([
+        Transaction(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=account.id,
+            description="Saldo inicial",
+            amount=Decimal("1000.00"),
+            currency="BRL",
+            date=close_date - timedelta(days=11),
+            type="credit",
+            source="opening_balance",
+            status="posted",
+        ),
+        Transaction(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=account.id,
+            external_id="bill-charge",
+            description="COMPRA ANTERIOR",
+            amount=Decimal("1000.00"),
+            currency="BRL",
+            date=close_date - timedelta(days=10),
+            type="debit",
+            source="sync",
+            status="posted",
+            bill_id=bill_row.id,
+        ),
+        Transaction(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=account.id,
+            external_id="open-1",
+            description="MERCADO",
+            amount=Decimal("300.00"),
+            currency="BRL",
+            date=today - timedelta(days=1),
+            type="debit",
+            source="sync",
+            status="pending",
+        ),
+    ])
+    await session.commit()
+
+    card = _santander_card()
+    bill = _closed_bill(closing_date=close_date, due_date=due_date, total_amount=Decimal("1000.00"))
+    provider = _mock_provider([card], bills_by_account={card.external_id: [bill]})
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await session.refresh(account)
+    assert account.balance == Decimal("1300.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-1300.00")
+
+
+@pytest.mark.asyncio
+async def test_past_due_unpaid_bill_with_charges_in_history_keeps_unpaid_debt_until_paid(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When the due date passes while a boleto/payment is still clearing, the
+    unpaid closed bill (whose charges are in synced history) remains counted so
+    balance and opening rows do not flicker until the payment lands."""
+    today = app_today()
+    close_date = today - timedelta(days=10)
+    due_date = today - timedelta(days=2)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(
+        external_id="bill-oct",
+        closing_date=close_date,
+        due_date=due_date,
+        total_amount=Decimal("1000.00"),
+    )
+    txns = [
+        _tx(
+            "bill-charge",
+            "1000.00",
+            close_date - timedelta(days=5),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx("open-1", "300.00", today - timedelta(days=1), status="pending"),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("1300.00")
+    assert await _opening_txs(session, account.id) == []
+
+
+@pytest.mark.asyncio
+async def test_dormant_card_with_old_bill_outside_transaction_history_stays_zero(
+    session: AsyncSession, test_user, test_workspace
+):
+    """If the latest closed bill predates the synced transaction lookback window
+    (no transactions on or before its due date), its old balance is not
+    resurrected on a dormant card or added onto a fresh purchase."""
+    today = app_today()
+    old_close = today - timedelta(days=450)
+    old_due = today - timedelta(days=443)
+
+    # 1. Dormant card with no transactions -> stays 0.00 (no synthetic opening debit).
+    conn1 = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card1 = _santander_card(external_id="dormant-cc-1")
+    bill1 = _closed_bill(
+        external_id="bill-old-1",
+        closing_date=old_close,
+        due_date=old_due,
+        total_amount=Decimal("1600.00"),
+    )
+    provider1 = _mock_provider(
+        [card1],
+        bills_by_account={card1.external_id: [bill1]},
+        txns_by_account={card1.external_id: []},
+    )
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider1),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn1.id, test_workspace.id, test_user.id)
+    acc1 = (await session.execute(select(Account).where(Account.connection_id == conn1.id))).scalar_one()
+    assert acc1.balance == Decimal("0.00")
+    assert await _opening_txs(session, acc1.id) == []
+
+    # 2. Same old bill + a brand-new 100 purchase today -> derives 100.00, not 1700.00.
+    conn2 = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card2 = _santander_card(external_id="dormant-cc-2")
+    bill2 = _closed_bill(
+        external_id="bill-old-2",
+        closing_date=old_close,
+        due_date=old_due,
+        total_amount=Decimal("1600.00"),
+    )
+    provider2 = _mock_provider(
+        [card2],
+        bills_by_account={card2.external_id: [bill2]},
+        txns_by_account={
+            card2.external_id: [
+                _tx("fresh-buy", "100.00", today, status="pending", description="CAFE"),
+            ]
+        },
+    )
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider2),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn2.id, test_workspace.id, test_user.id)
+    acc2 = (await session.execute(select(Account).where(Account.connection_id == conn2.id))).scalar_one()
+    assert acc2.balance == Decimal("100.00")
+    assert await _opening_txs(session, acc2.id) == []
+
+
+# ---------------------------------------------------------------------------
 # Maintainer Edge Case 1: Bill paid in full before the closing date
 # ---------------------------------------------------------------------------
 
@@ -641,10 +1254,11 @@ async def test_confirmed_zero_card_with_full_available_limit_never_overrides_zer
 async def test_paired_transfer_for_opaque_partial_prior_bill_payment_reconciles_after_pairing(
     session: AsyncSession, test_user, test_workspace
 ):
-    """A partial payment (1000 of 1600) with an opaque bank description ('TED')
-    is paired with the checking account by detect_transfer_pairs; the
-    post-transfer pass sees transfer_pair_id and treats it as paying the prior
-    bill rather than cancelling the 1200 open-cycle charges."""
+    """A partial payment (1000 of 1600) linked to the closed bill with an opaque
+    bank description ('TED RECEBIDA') is paired with the checking account by
+    detect_transfer_pairs; the post-transfer pass sees transfer_pair_id, deducts
+    the 1000 from the closed bill, and derives 600 remaining + 1200 open = 1800
+    owed with no synthetic opening-balance row."""
     today = app_today()
     close_date = today - timedelta(days=20)
     due_date = today - timedelta(days=13)
@@ -676,11 +1290,20 @@ async def test_paired_transfer_for_opaque_partial_prior_bill_payment_reconciles_
             ],
             card.external_id: [
                 _tx(
+                    "bill-charges",
+                    "1600.00",
+                    close_date - timedelta(days=10),
+                    status="posted",
+                    bill_external_id="bill-oct",
+                    description="COMPRA ANTERIOR",
+                ),
+                _tx(
                     "cc-pay",
                     "1000.00",
                     due_date,
                     tx_type="credit",
                     status="posted",
+                    bill_external_id="bill-oct",
                     description="TED RECEBIDA",
                 ),
                 _tx("open-1", "1200.00", today - timedelta(days=5), description="MERCADO"),
@@ -712,7 +1335,9 @@ async def test_paired_transfer_for_opaque_partial_prior_bill_payment_reconciles_
     ).scalar_one()
 
     assert cc_pay.transfer_pair_id is not None
-    assert cc_account.balance == Decimal("1200.00")
+    assert cc_account.balance == Decimal("1800.00")
+    assert await _opening_txs(session, cc_account.id) == []
+    assert await _signed_ledger_sum(session, cc_account.id) == Decimal("-1800.00")
 
 
 # ---------------------------------------------------------------------------
@@ -758,12 +1383,13 @@ async def test_full_in_cycle_refund_after_prior_bill_payment_stays_zero(
 
 
 @pytest.mark.asyncio
-async def test_full_in_cycle_refund_before_prior_bill_paid_stays_zero(
+async def test_full_in_cycle_refund_before_prior_bill_paid_leaves_only_unpaid_bill(
     session: AsyncSession, test_user, test_workspace
 ):
-    """Even before the previous closed bill (1600) is paid, a merchant refund
-    (500, no special keywords) directly offsets its open-cycle purchase (500)
-    instead of being absorbed into prior_bill_owed."""
+    """Before the previous closed bill (1600, between closing and due date) is
+    paid, a merchant refund (500, no special keywords) offsets its open-cycle
+    purchase (500), leaving only the 1600 unpaid closed bill owed and no
+    synthetic opening-balance row."""
     today = app_today()
     close_date = today - timedelta(days=5)
     due_date = today + timedelta(days=2)
@@ -772,6 +1398,14 @@ async def test_full_in_cycle_refund_before_prior_bill_paid_stays_zero(
     card = _santander_card()
     bill = _closed_bill(closing_date=close_date, due_date=due_date, total_amount=Decimal("1600.00"))
     txns = [
+        _tx(
+            "bill-charges",
+            "1600.00",
+            close_date - timedelta(days=7),
+            status="posted",
+            bill_external_id="bill-oct",
+            description="COMPRA ANTERIOR",
+        ),
         _tx("buy-1", "500.00", today - timedelta(days=3), description="AMAZON.COM.BR"),
         _tx("ref-1", "500.00", today - timedelta(days=1), tx_type="credit", status="posted", description="AMAZON.COM.BR"),
     ]
@@ -791,7 +1425,9 @@ async def test_full_in_cycle_refund_before_prior_bill_paid_stays_zero(
     account = (
         await session.execute(select(Account).where(Account.connection_id == conn.id))
     ).scalar_one()
-    assert account.balance == Decimal("0.00")
+    assert account.balance == Decimal("1600.00")
+    assert await _opening_txs(session, account.id) == []
+    assert await _signed_ledger_sum(session, account.id) == Decimal("-1600.00")
 
 
 @pytest.mark.asyncio
@@ -835,8 +1471,8 @@ async def test_partial_in_cycle_refund_nets_against_open_cycle_debits(
 async def test_refund_exceeding_open_cycle_debits_clamps_to_zero(
     session: AsyncSession, test_user, test_workspace
 ):
-    """A refund larger than open-cycle purchases leaves balance at 0.00 (never
-    negative)."""
+    """After the previous closed bill is paid, a refund larger than open-cycle
+    purchases leaves balance at 0.00 (never negative)."""
     today = app_today()
     close_date = today - timedelta(days=15)
     due_date = today - timedelta(days=8)
@@ -845,6 +1481,8 @@ async def test_refund_exceeding_open_cycle_debits_clamps_to_zero(
     card = _santander_card()
     bill = _closed_bill(closing_date=close_date, due_date=due_date, total_amount=Decimal("1600.00"))
     txns = [
+        _tx("prev-charges", "1600.00", close_date - timedelta(days=10), status="posted", bill_external_id="bill-oct"),
+        _tx("prev-pay", "1600.00", due_date, tx_type="credit", status="posted", description="PAGAMENTO DE FATURA"),
         _tx("buy-1", "200.00", today - timedelta(days=5), description="LOJA A"),
         _tx("ref-1", "500.00", today - timedelta(days=2), tx_type="credit", status="posted", description="ESTORNO COMPRA ANTERIOR"),
     ]
@@ -1100,8 +1738,10 @@ async def test_open_cycle_excludes_closed_bill_rows_future_installments_ignored_
     card = _santander_card()
     bill = _closed_bill(closing_date=close_date, due_date=due_date, total_amount=Decimal("100.00"))
     txns = [
-        # Linked to closed bill on closing date -> excluded.
+        # Linked to closed bill on closing date -> excluded from open-cycle debits.
         _tx("billed-on-close", "100.00", close_date, status="posted", bill_external_id="bill-oct"),
+        # Closed bill paid on due date -> no unpaid carryover from bill-oct.
+        _tx("prev-pay", "100.00", due_date, tx_type="credit", status="posted", description="PAGAMENTO DE FATURA"),
         # Real open-cycle BRL debit -> counted (300.00).
         _tx("open-brl", "300.00", today - timedelta(days=5), status="pending"),
         # Converted foreign charge -> counted via amount_account (250.00, not 50).
