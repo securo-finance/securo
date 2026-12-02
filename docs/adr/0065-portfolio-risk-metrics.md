@@ -41,8 +41,11 @@ derives the annualization frequency from the dates actually present:
   to a yearly rate (the GIPS rule): two returns in a week compounded into
   +109%, and a steep one into a number with dozens of digits. The elapsed days,
   not a periods-per-year rounded from a sparse series, set the exponent, so
-  four valuations over 2.76 years are not read as four years. Calmar divides
-  the annualized return, so it is undefined under a year too.
+  four valuations over 2.76 years are not read as four years. A benchmark
+  counts the days of the shared window, up to its end, not up to its last
+  close: that close is usually a day or more before the end the portfolio
+  reaches, and the index holds its level until then. Calmar divides the
+  annualized return, so it is undefined under a year too.
 - Sharpe, Sortino and Calmar need at least 60 returns. Volatility and drawdown
   remain available on shorter windows because they describe the observations
   themselves rather than extrapolating a short rally into an annual rate.

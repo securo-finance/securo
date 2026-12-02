@@ -19,12 +19,19 @@ def risk_for_cumulative_series(
     series: Sequence[tuple[date, float]],
     *,
     risk_free_rate: float = 0.0,
+    window_end: Optional[date] = None,
 ) -> Optional[RiskMetrics]:
     """Risk statistics for one performance series, or None when it cannot be measured.
 
     A benchmark that failed, or a portfolio with a single observation, yields
     None instead of an error: the Performance tab must keep showing the return
     curve even when a statistic is undefined.
+
+    ``window_end`` is the end of the window the series measures, when it runs
+    past the last observation: a benchmark's last close sits a day or more
+    before the window end the portfolio reaches, and its value holds until
+    then. The annualized return counts the window's own length, so a 1Y view
+    is a year for the benchmark too.
     """
 
     if len(series) < 2:
@@ -33,11 +40,14 @@ def risk_for_cumulative_series(
     # market-priced holding, monthly for a CDB snapshot. Deriving the periods
     # per year from the dates keeps volatility and the ratios comparable
     # instead of assuming 252 and inflating a monthly series ninefold.
-    elapsed_days = (series[-1][0] - series[0][0]).days
-    if elapsed_days <= 0:
+    observed_days = (series[-1][0] - series[0][0]).days
+    if observed_days <= 0:
         return None
     observations = len(series) - 1
-    periods_per_year = max(1, round(observations / (elapsed_days / 365.25)))
+    periods_per_year = max(1, round(observations / (observed_days / 365.25)))
+    elapsed_days = observed_days
+    if window_end is not None:
+        elapsed_days = max(observed_days, (window_end - series[0][0]).days)
     # The performance series carry percentage points (10.0 is 10%), while the
     # risk module works on index levels.
     values = [1.0 + cumulative / 100.0 for _, cumulative in series]

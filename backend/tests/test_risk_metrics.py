@@ -212,6 +212,16 @@ def test_annualized_return_starts_at_two_observed_returns_over_a_year():
     assert metrics.sortino is None
 
 
+def test_one_return_over_more_than_a_year_is_not_annualized():
+    # The year of calendar time alone is not enough: a single return says
+    # nothing about the path, so it stays the period return it is.
+    metrics = compute_risk_metrics([100.0, 110.0], elapsed_days=730.5)
+
+    assert metrics.observations == MIN_ANNUALIZED_RETURN_OBSERVATIONS - 1
+    assert metrics.annualized_return is None
+    assert metrics.calmar is None
+
+
 def test_two_returns_in_a_few_days_are_not_annualized():
     # 100 -> 150 -> 225 over two days used to compound into ~1.9e64.
     metrics = compute_risk_metrics([100.0, 150.0, 225.0], elapsed_days=2)

@@ -80,6 +80,37 @@ def test_a_sparse_irregular_series_is_annualized_by_calendar_time():
     assert metrics.annualized_return == pytest.approx(0.035, abs=5e-4)
 
 
+def test_a_benchmark_ending_a_day_before_the_window_end_counts_the_whole_window():
+    # 1Y view: the window runs a full year to today, while the benchmark's
+    # last close was yesterday, 364 days after the window start.
+    window_start = date(2025, 12, 2)
+    window_end = window_start + timedelta(days=365)
+    closes = [
+        (window_start + timedelta(days=index), index * 8.44 / 364)
+        for index in range(365)
+    ]
+    assert closes[-1][0] == window_end - timedelta(days=1)
+
+    to_last_close = risk_for_cumulative_series(closes)
+    over_window = risk_for_cumulative_series(closes, window_end=window_end)
+
+    assert to_last_close is not None and to_last_close.annualized_return is None
+    assert over_window is not None
+    assert over_window.annualized_return == pytest.approx(1.0844 ** (365.25 / 365) - 1)
+    # Only the annualization uses the window: the observed returns are the same.
+    assert over_window.observations == to_last_close.observations
+    assert over_window.annualized_volatility == pytest.approx(to_last_close.annualized_volatility)
+
+
+def test_a_window_end_before_the_last_observation_does_not_shorten_it():
+    series = _series([0.0, *[10.0 * index / 400 for index in range(1, 401)]])
+
+    metrics = risk_for_cumulative_series(series, window_end=series[100][0])
+
+    assert metrics is not None
+    assert metrics.annualized_return == pytest.approx(1.10 ** (365.25 / 400) - 1)
+
+
 def test_a_single_observation_has_no_risk_metrics():
     assert risk_for_cumulative_series(_series([0.0])) is None
     assert risk_for_cumulative_series([]) is None
