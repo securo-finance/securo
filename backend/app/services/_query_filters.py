@@ -368,10 +368,40 @@ def is_transfer_row():
     """SQL filter for a transaction *list*: the row is a paired transfer, or
     its category or any of its category lines is transfer-like. A list shows
     whole rows, so it cannot join the lines."""
+    shared = []
+    if row_security.enabled():
+        shared.append(shared_row_where(lambda c: or_(c.transfer, c.transfer_amount.is_not(None))))
     return or_(
         is_transfer(Transaction.category_id),
         any_line_in(_transfer_category_ids()),
+        *shared,
     )
+
+
+def shared_classification():
+    """The owner's classification of the rows shared from another workspace,
+    for row security, where their categories and lines are hidden (ADR 0043,
+    issue #2080). See `securo_shared_classification` in `row_security`."""
+    return (
+        func.securo_shared_classification()
+        .table_valued(
+            "transaction_id", "transfer", "ignored", "lines_counting",
+            "transfer_amount", "outside_amount",
+        )
+        .render_derived()
+    )
+
+
+def shared_row_where(pick):
+    """SQL filter: the row is a shared one whose classification meets
+    `pick(columns)`. Read as `id = ANY(ARRAY(...))`, one InitPlan, so the
+    planner keeps the list's own access path."""
+    c = shared_classification().c
+    ids = func.array(
+        select(c.transaction_id).where(pick(c)).scalar_subquery(),
+        type_=ARRAY(Uuid),
+    )
+    return Transaction.id == any_(ids)
 
 
 def counts_as_pnl(category_id):
@@ -405,11 +435,16 @@ def counts_as_pnl(category_id):
     shared_outside = []
     if row_security.enabled():
         by_lines = category_id is not Transaction.category_id
-        ids = func.array(
-            select(func.securo_shared_outside_pnl(by_lines)).scalar_subquery(),
-            type_=ARRAY(Uuid),
-        )
-        shared_outside.append(~(Transaction.id == any_(ids)))
+
+        def out(c):
+            # By the row's own category, as this judges a row; by lines, also
+            # a split row none of whose lines counts, as it judges each part.
+            flags = [c.transfer, c.ignored]
+            if by_lines:
+                flags.append(c.lines_counting.is_(False))
+            return or_(*flags)
+
+        shared_outside.append(~shared_row_where(out))
     return and_(
         Transaction.transfer_pair_id.is_(None),
         Transaction.is_ignored.is_(False),
@@ -571,6 +606,10 @@ def counts_as_user_pnl_row():
     """SQL filter for a transaction *list*: the row counts toward the user's
     P/L, judging a split row by its parts (it counts when any part does).
     A list shows whole rows, so it cannot join the lines."""
+    shared = []
+    if row_security.enabled():
+        # The lines of a row shared from another workspace are hidden.
+        shared.append(shared_row_where(lambda c: c.lines_counting.is_(True)))
     return and_(
         counts_as_user_pnl(Transaction.category_id),
         or_(
@@ -579,6 +618,7 @@ def counts_as_user_pnl_row():
                 TransactionCategoryLine.transaction_id == Transaction.id,
                 TransactionCategoryLine.category_id.not_in(_non_pnl_category_ids()),
             ),
+            *shared,
         ),
     )
 
