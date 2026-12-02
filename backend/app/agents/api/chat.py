@@ -85,17 +85,20 @@ async def chat(
         )
 
     executor = AgentExecutor()
+    # Read before the stream: once a failed write rolls the session back, the
+    # loaded row expires and reading conv.id would raise again in the handler.
+    conv_id = conv.id
 
     async def gen() -> AsyncIterator[bytes]:
         # Send the conversation id immediately so the client can update its URL.
-        yield f"event: conversation\ndata: {json.dumps({'conversation_id': str(conv.id)})}\n\n".encode()
+        yield f"event: conversation\ndata: {json.dumps({'conversation_id': str(conv_id)})}\n\n".encode()
         try:
             async for ev in executor.run(
                 session=session,
                 agent=agent,
                 user_id=ctx.user_id,
                 workspace_id=ctx.workspace.id,
-                conversation_id=conv.id,
+                conversation_id=conv_id,
                 user_message=body.content,
                 channel=body.channel,
                 page_context=body.page_context,
@@ -103,7 +106,7 @@ async def chat(
             ):
                 yield _format_event(ev)
         except Exception:  # noqa: BLE001
-            logger.exception("Chat stream failed in conversation %s", conv.id)
+            logger.exception("Chat stream failed in conversation %s", conv_id)
             yield f"event: error\ndata: {json.dumps({'error_code': 'unknown', 'error_message': CHAT_FAILED})}\n\n".encode()
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={

@@ -50,15 +50,18 @@ async def create_goal(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    # Read before the call: a failed write rolls the session back and expires
+    # the loaded workspace, so reading it in the handler would raise again.
+    workspace_id = ctx.workspace.id
     try:
-        return await goal_service.create_goal(session, ctx.workspace.id, ctx.user_id, data)
+        return await goal_service.create_goal(session, workspace_id, ctx.user_id, data)
     except ValueError as e:
         # The service's own refusals ("Linked account not found").
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception:
         # A database error's text carries the SQL and its parameters: it goes
         # to the log, and the client gets a fixed message (task 645).
-        logger.exception("Creating a goal failed in workspace %s", ctx.workspace.id)
+        logger.exception("Creating a goal failed in workspace %s", workspace_id)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GOAL_SAVE_FAILED)
 
 
