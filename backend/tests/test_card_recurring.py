@@ -18,7 +18,15 @@ def test_brand_key_drops_acquirer_prefixes_domains_and_installments():
     assert brand_key("MP*MELIMAIS") == "melimais"
     assert brand_key("PG *TRADEMAP      08/12") == "trademap"
     assert brand_key("Apple.Com/Bill") == brand_key("Apple.Com/Bill.") == "apple"
-    assert brand_key("Applecombill") == "apple"  # same line with the punctuation gone
+    assert brand_key("Applecombill") == "apple"
+    # A kind of shop is not a shop: the next word tells them apart.
+    assert brand_key("CONVENIENCIA DO LUIZ") != brand_key("CONVENIENCIA MAIOLIN")
+    assert brand_key("CASA DE CARNES DO ALEM") != brand_key("CASA DE CARNES SAO JUD")
+    assert brand_key("MERCADO E ACOUGUE NELO") != brand_key("MERCADO*MERCADOLIVRE")
+    assert brand_key("MERCADO*MERCADOLIVRE") == brand_key("MERCADOLIVRE*AJAMIX") == "mercadolivre"
+    assert (
+        brand_key("TIM*TIM 119960589") == brand_key("TIM*Tim") == "tim"
+    )  # same line with the punctuation gone
 
 
 def test_amount_bands_split_two_plans_and_keep_a_price_increase():

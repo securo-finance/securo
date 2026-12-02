@@ -73,6 +73,23 @@ _NOISE = re.compile(
 )
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _STOP_WORDS = {"de", "da", "do", "dos", "das", "e", "the", "loja", "com", "comercio", "casa"}
+# Kinds of shop, not shops: "CONVENIENCIA DO LUIZ" and "CONVENIENCIA MAIOLIN"
+# are two places, so the next word goes with it.
+_GENERIC_WORDS = {
+    "acougue",
+    "bar",
+    "carnes",
+    "conveniencia",
+    "drogaria",
+    "farmacia",
+    "lanchonete",
+    "mercado",
+    "padaria",
+    "panificadora",
+    "posto",
+    "restaurante",
+    "supermercado",
+}
 
 T = TypeVar("T")
 
@@ -80,11 +97,17 @@ T = TypeVar("T")
 def brand_key(description: str) -> str:
     """The first significant word of a card line, lowercased."""
     text = _ACQUIRER_PREFIX.sub("", description.strip())
+    # A seller code repeated after the "*" adds nothing: MERCADO*MERCADOLIVRE.
+    before, star, after = text.partition("*")
+    if star and before.split() and after.strip().lower().startswith(before.split()[0].lower()):
+        text = after
     text = _CAMEL.sub(" ", text)  # "UberRides" -> "Uber Rides"
     text = _NOISE.sub(" ", text).lower()
     words = [w for w in re.split(r"[\W_]+", text) if w]
     significant = [w for w in words if len(w) >= 3 and w not in _STOP_WORDS]
     if significant:
+        if significant[0] in _GENERIC_WORDS and len(significant) > 1:
+            return f"{significant[0]} {significant[1]}"
         return significant[0]
     return words[0] if words else description.strip().lower()
 
