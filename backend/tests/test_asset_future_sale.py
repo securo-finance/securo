@@ -9,6 +9,7 @@ on the asset is sold everywhere.
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -21,6 +22,7 @@ from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.user import User
 from app.models.workspace import Workspace
+from app.services import asset_service
 from app.services.asset_service import refresh_all_market_prices
 from tests.test_market_price_assets import FakeMarketProvider, _quote
 
@@ -169,3 +171,34 @@ async def test_the_price_sweep_holds_each_sale_to_its_workspace_date(
     await session.refresh(selling)
     assert result["refreshed"] == (1 if priced else 0)
     assert (selling.last_price == Decimal("180.00")) is priced
+
+
+@pytest.mark.asyncio
+async def test_a_sale_day_that_comes_while_the_provider_answers_is_not_priced(
+    session: AsyncSession, test_user: User, test_workspace: Workspace
+):
+    eve = app_today()
+    clock = {"today": eve}
+
+    class MidnightProvider(FakeMarketProvider):
+        async def get_latest_closes(self, symbols):
+            # The workspace passes midnight while the quotes are on their way.
+            clock["today"] = eve + timedelta(days=1)
+            return await super().get_latest_closes(symbols)
+
+    selling = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Selling", type="investment", currency="USD",
+        valuation_method="market_price", ticker="AAPL", units=Decimal("1"),
+        sell_date=eve + timedelta(days=1),
+    )
+    session.add(selling)
+    await session.commit()
+
+    provider = MidnightProvider({"AAPL": _quote("AAPL", 180.0)})
+    with patch.object(asset_service, "today_in", lambda _zone: clock["today"]):
+        await refresh_all_market_prices(session, market_provider=provider)
+
+    await session.refresh(selling)
+    assert provider.batch_calls == 1
+    assert selling.last_price is None

@@ -1978,11 +1978,7 @@ async def refresh_all_market_prices(
     result = await session.execute(select(Asset).where(*conditions))
     assets = list(result.scalars().all())
     todays = await _workspace_todays(session, {asset.workspace_id for asset in assets})
-
-    def still_held(asset: Asset) -> bool:
-        return not is_sold(asset, todays.get(asset.workspace_id))
-
-    assets = [asset for asset in assets if still_held(asset)]
+    assets = [a for a in assets if not is_sold(a, todays.get(a.workspace_id))]
 
     if not assets:
         return {"refreshed": 0, "skipped": 0, "rate_limited": 0}
@@ -2058,7 +2054,15 @@ async def refresh_all_market_prices(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    current_by_id = {asset.id: asset for asset in locked.scalars().all() if still_held(asset)}
+    locked_rows = list(locked.scalars().all())
+    # The provider may have answered after midnight somewhere: a holding
+    # whose sale day came while it waited is sold now and is left alone.
+    todays = await _workspace_todays(session, {asset.workspace_id for asset in locked_rows})
+    current_by_id = {
+        asset.id: asset
+        for asset in locked_rows
+        if not is_sold(asset, todays.get(asset.workspace_id))
+    }
 
     # Split dates are read only now, after the holdings are locked: a split
     # recorded while the provider was answering must be seen by this write,
