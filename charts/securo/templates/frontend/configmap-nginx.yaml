@@ -66,8 +66,12 @@ data:
 
         # Content-hashed JS/CSS chunks never change at a given URL, so they are
         # cached for a year; a missing one is a 404, never the SPA shell.
-        # Mirrors frontend/default.conf.template.
+        # Mirrors frontend/default.conf.template. The PDF.js worker is .mjs, which
+        # mime.types lacks; a types block replaces the inherited map, so the
+        # stock one is included first.
         location /static/ {
+            include /etc/nginx/mime.types;
+            types { text/javascript mjs; }
             add_header Cache-Control "public, max-age=31536000, immutable";
             try_files $uri =404;
         }

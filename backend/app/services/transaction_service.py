@@ -89,6 +89,7 @@ from app.services._query_filters import (
     CATEGORY_LINE,
     any_line_in,
     any_unmapped_pnl_line,
+    category_counts_as_pnl,
     counts_as_pnl,
     counts_as_user_pnl_row,
     is_not_ignored,
@@ -1343,14 +1344,25 @@ async def get_transactions(
                 )
                 matched = {row[0]: row[1] for row in matched_rows.all()}
                 for tx in transactions:
-                    if tx.id not in matched:
-                        continue
-                    part = Decimal(str(matched[tx.id]))
-                    tx.matched_amount = part
-                    if tx.amount_primary is not None and tx.amount:
-                        tx.matched_amount_primary = (
-                            Decimal(str(tx.amount_primary)) * part / abs(Decimal(str(tx.amount)))
-                        ).quantize(Decimal("0.01"))
+                    if tx.id in matched:
+                        _set_matched_part(tx, Decimal(str(matched[tx.id])))
+        elif user_pnl_only:
+            # The dashboard's Income and Expenses drill-downs: their cards
+            # leave out a split row's parts in transfer-like and ignored
+            # categories (`counts_as_pnl`), so the row lists only the rest.
+            for tx in transactions:
+                if not tx.has_category_lines or not tx.category_lines:
+                    continue
+                part = sum(
+                    (
+                        Decimal(str(line.amount))
+                        for line in tx.category_lines
+                        if category_counts_as_pnl(line.category)
+                    ),
+                    Decimal("0"),
+                )
+                if part != abs(Decimal(str(tx.amount))):
+                    _set_matched_part(tx, part)
 
         if include_running_balance and from_date and primary_currency:
             running_account = await _running_balance_account(
@@ -1385,6 +1397,16 @@ async def get_transactions(
                     tx.running_balance, tx.running_balance_primary = balances.get(tx.id, (None, None))
 
     return transactions, total or 0, summary
+
+
+def _set_matched_part(tx: Transaction, part: Decimal) -> None:
+    """Tag a split row with the part of it a filtered list counts, so a
+    drill-down footer computed from the rows matches the total it came from."""
+    tx.matched_amount = part
+    if tx.amount_primary is not None and tx.amount:
+        tx.matched_amount_primary = (
+            Decimal(str(tx.amount_primary)) * part / abs(Decimal(str(tx.amount)))
+        ).quantize(Decimal("0.01"))
 
 
 def _scope_as_union() -> bool:

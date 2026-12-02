@@ -205,6 +205,30 @@ export function periodReturn(startPercent: number, endPercent: number): number |
   return ((1 + endPercent / 100) / startGrowth - 1) * 100
 }
 
+const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> = {
+  '3m': 3,
+  '6m': 6,
+  '1y': 12,
+  '3y': 36,
+  '5y': 60,
+}
+
+/**
+ * First day of the period a performance request asked for, before it is cut
+ * short by the portfolio's own history. Mirrors the server's `period_start`:
+ * months back from the end date, clamped to the last day of a shorter month.
+ */
+export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate: string): string {
+  const [year, month, day] = endDate.split('-').map(Number)
+  if (period === 'ytd') return `${year}-01-01`
+  const monthIndex = year * 12 + month - 1 - PERIOD_MONTHS[period]
+  const startYear = Math.floor(monthIndex / 12)
+  const startMonth = (monthIndex % 12) + 1
+  const lastDay = new Date(Date.UTC(startYear, startMonth, 0)).getUTCDate()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${startYear}-${pad(startMonth)}-${pad(Math.min(day, lastDay))}`
+}
+
 const DAY_MS = 86_400_000
 const MAX_LOG_GROWTH = 45
 const CASH_EPSILON = 1e-9

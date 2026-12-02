@@ -2457,7 +2457,8 @@
     "performanceSelectAssets": "Wallets en activa selecteren",
     "performanceBenchmarks": "Vergelijkingsindices",
     "performanceRisk": "Risico",
-    "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskHintLimited": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
     "performanceRiskSeries": "Reeks",
     "performanceRiskObservations": "Rendementen",
     "performanceRiskAnnualizedReturn": "Geannualiseerd rendement",
@@ -3283,7 +3284,10 @@
       "knowledge": "Kennisbank",
       "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw.",
       "notAvailable": "Dit is hier niet beschikbaar.",
-      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen."
+      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen.",
+      "float": "Openen als zwevend venster",
+      "dock": "Aan de zijkant vastzetten",
+      "move": "Venster verplaatsen"
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -3363,7 +3367,31 @@
       "loading": "Gereedschappen laden…"
     },
     "chat": {
-      "placeholder": "Praat met {{name}}..."
+      "placeholder": "Praat met {{name}}...",
+      "thinking": "Denkt na…",
+      "activity": {
+        "accounts": "Je rekeningen bekijken…",
+        "transactions": "Je transacties doornemen…",
+        "budgets": "Je budgetten bekijken…",
+        "categories": "Je categorieën bekijken…",
+        "goals": "Je doelen bekijken…",
+        "payees": "Je begunstigden bekijken…",
+        "rules": "Je regels bekijken…",
+        "recurring": "Je terugkerende transacties bekijken…",
+        "assets": "Je bezittingen bekijken…",
+        "groups": "Je gedeelde uitgaven bekijken…",
+        "reports": "Aan het rekenen…",
+        "transfers": "Overboekingen zoeken…",
+        "search": "Zoeken…",
+        "knowledge": "De kennisbank doorzoeken…",
+        "proposal": "Een voorstel voorbereiden…",
+        "other": "Een hulpmiddel gebruiken…"
+      },
+      "toolCalls": "Toolaanroepen ({{n}})",
+      "toolArguments": "Argumenten",
+      "toolResult": "Resultaat",
+      "toolEmpty": "(leeg)",
+      "toolResultCount": "Resultaten: {{n}}"
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"
@@ -4607,15 +4635,22 @@
       "max_assistant_messages_per_month": "Berichten aan de assistent deze maand"
     },
     "reached": {
-      "max_personal_workspaces": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
-      "max_business_workspaces": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
-      "max_bank_connections": "Dit account heeft zijn limiet van {{maximum}} bankkoppelingen in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er minder dan {{maximum}} over zijn en voeg dan een nieuwe toe.",
-      "max_members_per_workspace": "Deze werkruimte heeft zijn limiet van {{maximum}} leden bereikt. Verwijder leden tot er minder dan {{maximum}} over zijn en voeg dan een nieuw lid toe.",
-      "max_assistant_messages_per_month": "De limiet van {{maximum}} berichten aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand."
+      "max_personal_workspaces_one": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimte bereikt. Archiveer werkruimtes tot er geen meer over is en maak dan een nieuwe aan.",
+      "max_personal_workspaces_other": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_business_workspaces_one": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimte bereikt. Archiveer werkruimtes tot er geen meer over is en maak dan een nieuwe aan.",
+      "max_business_workspaces_other": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_bank_connections_one": "Dit account heeft zijn limiet van {{maximum}} bankkoppeling in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er geen meer over is en voeg dan een nieuwe toe.",
+      "max_bank_connections_other": "Dit account heeft zijn limiet van {{maximum}} bankkoppelingen in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er minder dan {{maximum}} over zijn en voeg dan een nieuwe toe.",
+      "max_members_per_workspace_one": "Deze werkruimte heeft zijn limiet van {{maximum}} lid bereikt. Verwijder leden tot er geen meer over is en voeg dan een nieuw lid toe.",
+      "max_members_per_workspace_other": "Deze werkruimte heeft zijn limiet van {{maximum}} leden bereikt. Verwijder leden tot er minder dan {{maximum}} over zijn en voeg dan een nieuw lid toe.",
+      "max_assistant_messages_per_month_one": "De limiet van {{maximum}} bericht aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand.",
+      "max_assistant_messages_per_month_other": "De limiet van {{maximum}} berichten aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand."
     },
     "ownerReached": {
-      "max_bank_connections": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppelingen bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er minder dan {{maximum}} heeft.",
-      "max_members_per_workspace": "Deze werkruimte heeft de limiet van {{maximum}} leden van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er minder dan {{maximum}} over zijn."
+      "max_bank_connections_one": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppeling bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er geen meer heeft.",
+      "max_bank_connections_other": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppelingen bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er minder dan {{maximum}} heeft.",
+      "max_members_per_workspace_one": "Deze werkruimte heeft de limiet van {{maximum}} lid van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er geen meer over is.",
+      "max_members_per_workspace_other": "Deze werkruimte heeft de limiet van {{maximum}} leden van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er minder dan {{maximum}} over zijn."
     },
     "none": "{{label}}: de limiet van dit account op deze instantie is 0, dus er kan niets worden toegevoegd.",
     "ownerNone": "{{label}}: de eigenaar van deze werkruimte heeft op deze instantie een limiet van 0, dus er kan niets worden toegevoegd.",

@@ -2489,7 +2489,8 @@
     "performanceMethodTimeWeighted": "时间加权",
     "performanceMethodMoneyWeighted": "资金加权",
     "performanceRisk": "风险",
-    "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskHintLimited": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
     "performanceRiskSeries": "序列",
     "performanceRiskObservations": "收益率",
     "performanceRiskAnnualizedReturn": "年化收益率",
@@ -3281,7 +3282,10 @@
       "knowledge": "知识库",
       "managedUnavailable": "助手暂时不可用，请稍后再试。",
       "notAvailable": "此处不可用。",
-      "toolLimit": "助手在执行过多步骤后停止了。请尝试分成更小的部分提问。"
+      "toolLimit": "助手在执行过多步骤后停止了。请尝试分成更小的部分提问。",
+      "float": "以浮动窗口打开",
+      "dock": "停靠到侧边",
+      "move": "移动窗口"
     },
     "form": {
       "createTitle": "新建智能体",
@@ -3361,7 +3365,31 @@
       "loading": "正在加载工具…"
     },
     "chat": {
-      "placeholder": "与 {{name}} 对话…"
+      "placeholder": "与 {{name}} 对话…",
+      "thinking": "思考中…",
+      "activity": {
+        "accounts": "正在查看您的账户…",
+        "transactions": "正在查看您的交易…",
+        "budgets": "正在查看您的预算…",
+        "categories": "正在查看您的分类…",
+        "goals": "正在查看您的目标…",
+        "payees": "正在查看您的收款方…",
+        "rules": "正在查看您的规则…",
+        "recurring": "正在查看您的定期交易…",
+        "assets": "正在查看您的资产…",
+        "groups": "正在查看共享支出…",
+        "reports": "正在计算…",
+        "transfers": "正在查找转账…",
+        "search": "正在搜索…",
+        "knowledge": "正在搜索知识库…",
+        "proposal": "正在准备建议…",
+        "other": "正在使用工具…"
+      },
+      "toolCalls": "工具调用（{{n}}）",
+      "toolArguments": "参数",
+      "toolResult": "结果",
+      "toolEmpty": "（空）",
+      "toolResultCount": "结果：{{n}}"
     },
     "chart": {
       "noData": "暂无可绘制的数据"
@@ -4605,15 +4633,22 @@
       "max_assistant_messages_per_month": "本月助手消息"
     },
     "reached": {
-      "max_personal_workspaces": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区，直到少于 {{maximum}} 个后再新建。",
-      "max_business_workspaces": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区，直到少于 {{maximum}} 个后再新建。",
-      "max_bank_connections": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接，直到少于 {{maximum}} 个后再添加。",
-      "max_members_per_workspace": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员，直到少于 {{maximum}} 名后再添加。",
-      "max_assistant_messages_per_month": "本月 {{maximum}} 条助手消息的限额已用完。下个月第一天将重新开始计算。"
+      "max_personal_workspaces_one": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_personal_workspaces_other": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_business_workspaces_one": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_business_workspaces_other": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_bank_connections_one": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接以腾出空间，然后再添加。",
+      "max_bank_connections_other": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接以腾出空间，然后再添加。",
+      "max_members_per_workspace_one": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员以腾出空间，然后再添加。",
+      "max_members_per_workspace_other": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员以腾出空间，然后再添加。",
+      "max_assistant_messages_per_month_one": "本月 {{maximum}} 条助手消息的限额已用完。下个月第一天将重新开始计算。",
+      "max_assistant_messages_per_month_other": "本月 {{maximum}} 条助手消息的限额已用完。下个月第一天将重新开始计算。"
     },
     "ownerReached": {
-      "max_bank_connections": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；当所有者的连接少于 {{maximum}} 个时即可添加新连接。",
-      "max_members_per_workspace": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员，直到少于 {{maximum}} 名后才能再添加。"
+      "max_bank_connections_one": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；所有者的连接腾出空间后即可添加新连接。",
+      "max_bank_connections_other": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；所有者的连接腾出空间后即可添加新连接。",
+      "max_members_per_workspace_one": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员腾出空间后才能再添加。",
+      "max_members_per_workspace_other": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员腾出空间后才能再添加。"
     },
     "none": "{{label}}：此账号在本实例上的限额为 0，因此无法添加。",
     "ownerNone": "{{label}}：此工作区的所有者在本实例上的限额为 0，因此无法添加。",

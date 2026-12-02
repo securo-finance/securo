@@ -10,7 +10,7 @@ import type { Agent, AgentMessage } from '@/lib/api'
 import { chatErrorText, streamChat, type AgentStreamEvent } from '@/lib/agents-stream'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Markdown } from '@/components/agents/markdown'
-import { ToolDebugChip } from '@/components/agents/tool-debug-chip'
+import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
 
 interface Props {
@@ -47,6 +47,14 @@ interface DraftMessage {
   tools: { name: string; args: Record<string, unknown>; result?: { ok?: boolean; data?: unknown; text?: string | null } }[]
   error?: string
   pending?: boolean
+  // True while answer text is arriving; false while the model thinks or a
+  // tool runs, which is when the status line shows instead.
+  writing?: boolean
+}
+
+/** A proposal with its result is an action card; anything else is a tool call. */
+function isProposalCall(name: string, data: unknown): boolean {
+  return isProposalToolName(name) && Boolean(data) && isProposalData(data)
 }
 
 export function ChatPanel({ agent, conversationId, onConversationCreated, focusSignal, getPageContext, onConversationMissing, initialMessage, onInitialMessageSent }: Props) {
@@ -167,9 +175,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             return
           }
           if (ev.kind === 'text_delta') {
-            setDraft((d) => (d ? { ...d, text: d.text + ev.text } : d))
+            setDraft((d) => (d ? { ...d, text: d.text + ev.text, writing: true } : d))
           } else if (ev.kind === 'tool_call') {
-            setDraft((d) => (d ? { ...d, tools: [...d.tools, { name: ev.tool_name, args: ev.tool_args }] } : d))
+            setDraft((d) => (d ? { ...d, writing: false, tools: [...d.tools, { name: ev.tool_name, args: ev.tool_args }] } : d))
           } else if (ev.kind === 'tool_result') {
             setDraft((d) => {
               if (!d) return d
@@ -280,40 +288,34 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
         )}
         {draft && (
           <div className="space-y-2">
-            {draft.tools.map((tool, i) => {
-              const isProposal = isProposalToolName(tool.name) && tool.result?.data && isProposalData(tool.result.data)
-              if (isProposal) {
+            {draft.tools.map((tool, i) =>
+              isProposalCall(tool.name, tool.result?.data) ? (
                 // Stable id for the localStorage "applied" marker — the
                 // draft uses an in-flight uuid so we suffix with the index.
-                return (
-                  <ProposalCard
-                    key={i}
-                    toolCallId={`draft-${draft.id}-${i}`}
-                    data={tool.result!.data as Record<string, unknown>}
-                  />
-                )
-              }
-              return (
-                <ToolDebugChip
+                <ProposalCard
                   key={i}
-                  name={tool.name}
-                  args={tool.args}
-                  result={tool.result || null}
-                  pending={!tool.result}
+                  toolCallId={`draft-${draft.id}-${i}`}
+                  data={tool.result!.data as Record<string, unknown>}
                 />
-              )
-            })}
-            {(draft.text || draft.pending) && (
+              ) : null,
+            )}
+            <ToolCallsGroup
+              calls={draft.tools.flatMap((tool, i): ToolCallView[] =>
+                isProposalCall(tool.name, tool.result?.data)
+                  ? []
+                  : [{ key: String(i), name: tool.name, args: tool.args, result: tool.result ?? null }],
+              )}
+            />
+            {draft.text && (
               <div className="rounded-lg px-3 py-2 bg-muted">
                 <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
                   <Sparkles className="h-3 w-3" /> {agent.name}
                 </div>
-                {draft.text ? (
-                  <Markdown>{draft.text + (draft.pending ? ' ▍' : '')}</Markdown>
-                ) : (
-                  <Loader2 className="inline h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                )}
+                <Markdown>{draft.text + (draft.pending && draft.writing ? ' ▍' : '')}</Markdown>
               </div>
+            )}
+            {draft.pending && !draft.writing && !draft.error && (
+              <AgentActivityStatus tool={draft.tools.find((tool) => !tool.result)?.name ?? null} />
             )}
             {draft.error && (
               <div className="rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-sm flex items-center gap-2">
@@ -389,64 +391,87 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
     return map
   }, [history])
 
+  // The backend saves one assistant message per model round, so a reply that
+  // ran tools twice is several messages. They render as one reply, the way
+  // the live draft showed them: one line of tool calls, one answer.
+  const turns = useMemo(() => groupTurns(history), [history])
+
   return (
     <>
-      {history
-        .filter((m) => m.role !== 'tool') // tool messages render under their assistant call
-        .map((m) => {
-          if (m.role === 'user') {
-            return (
-              <div key={m.id} className="flex justify-end">
-                <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
-                  <div className="whitespace-pre-wrap text-sm">{m.content}</div>
+      {turns.map((turn) => {
+        if (turn.kind === 'user') {
+          const m = turn.message
+          return (
+            <div key={m.id} className="flex justify-end">
+              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
+                <div className="whitespace-pre-wrap text-sm">{m.content}</div>
+              </div>
+            </div>
+          )
+        }
+        const calls = turn.messages.flatMap((m) => m.tool_calls ?? [])
+        const text = turn.messages
+          .map((m) => m.content?.trim())
+          .filter(Boolean)
+          .join('\n\n')
+        return (
+          <div key={turn.messages[0].id} className="space-y-2">
+            {calls.map((tc) => {
+              const data = resultsById[tc.id]?.tool_result?.data
+              // The persisted tool_call_id is stable across reloads, so it
+              // keys the "applied" marker in localStorage.
+              return isProposalCall(tc.name, data) ? (
+                <ProposalCard key={tc.id} toolCallId={tc.id} data={data as Record<string, unknown>} />
+              ) : null
+            })}
+            <ToolCallsGroup
+              calls={calls.flatMap((tc): ToolCallView[] => {
+                const tres = resultsById[tc.id]
+                if (isProposalCall(tc.name, tres?.tool_result?.data)) return []
+                return [{
+                  key: tc.id,
+                  name: tc.name,
+                  args: tc.arguments,
+                  result: tres
+                    ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
+                    : null,
+                }]
+              })}
+            />
+            {text && (
+              <div className="rounded-lg px-3 py-2 bg-muted">
+                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
+                  <Sparkles className="h-3 w-3" /> {agent.name}
                 </div>
+                <Markdown>{text}</Markdown>
               </div>
-            )
-          }
-          if (m.role === 'assistant') {
-            return (
-              <div key={m.id} className="space-y-2">
-                {m.tool_calls?.map((tc) => {
-                  const tres = resultsById[tc.id]
-                  const data = tres?.tool_result?.data
-                  if (isProposalToolName(tc.name) && data && isProposalData(data)) {
-                    // Persisted tool_call_id is stable across reloads —
-                    // perfect localStorage key for the "applied" marker.
-                    return <ProposalCard key={tc.id} toolCallId={tc.id} data={data as Record<string, unknown>} />
-                  }
-                  return (
-                    <ToolDebugChip
-                      key={tc.id}
-                      name={tc.name}
-                      args={tc.arguments}
-                      result={
-                        tres
-                          ? {
-                              ok: tres.tool_result?.ok ?? false,
-                              data: tres.tool_result?.data,
-                              text: tres.content,
-                            }
-                          : null
-                      }
-                      pending={!tres}
-                    />
-                  )
-                })}
-                {m.content && (
-                  <div className="rounded-lg px-3 py-2 bg-muted">
-                    <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
-                      <Sparkles className="h-3 w-3" /> {agent.name}
-                    </div>
-                    <Markdown>{m.content}</Markdown>
-                  </div>
-                )}
-              </div>
-            )
-          }
-          return null
-        })}
+            )}
+          </div>
+        )
+      })}
     </>
   )
+}
+
+type Turn =
+  | { kind: 'user'; message: AgentMessage }
+  | { kind: 'assistant'; messages: AgentMessage[] }
+
+/** Messages as the person sees them: each user message, then one reply made
+ *  of every assistant message up to the next user message. Tool messages
+ *  render under the call they answer, so they don't break a reply. */
+function groupTurns(history: AgentMessage[]): Turn[] {
+  const turns: Turn[] = []
+  for (const m of history) {
+    if (m.role === 'user') {
+      turns.push({ kind: 'user', message: m })
+    } else if (m.role === 'assistant') {
+      const last = turns[turns.length - 1]
+      if (last?.kind === 'assistant') last.messages.push(m)
+      else turns.push({ kind: 'assistant', messages: [m] })
+    }
+  }
+  return turns
 }
 
 

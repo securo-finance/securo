@@ -2558,7 +2558,8 @@
     "performanceSelectAssets": "Wybierz portfele i aktywa",
     "performanceBenchmarks": "Indeksy porównawcze",
     "performanceRisk": "Ryzyko",
-    "performanceRiskHint": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Okres ograniczają dostępne wyceny; Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
+    "performanceRiskHint": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
+    "performanceRiskHintLimited": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Okres ograniczają dostępne wyceny; Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
     "performanceRiskSeries": "Szereg",
     "performanceRiskObservations": "Zwroty",
     "performanceRiskAnnualizedReturn": "Roczna stopa zwrotu",
@@ -3478,7 +3479,31 @@
       "loading": "Wczytywanie narzędzi…"
     },
     "chat": {
-      "placeholder": "Napisz do {{name}}..."
+      "placeholder": "Napisz do {{name}}...",
+      "thinking": "Myślę…",
+      "activity": {
+        "accounts": "Sprawdzam Twoje konta…",
+        "transactions": "Przeglądam Twoje transakcje…",
+        "budgets": "Sprawdzam Twoje budżety…",
+        "categories": "Sprawdzam Twoje kategorie…",
+        "goals": "Sprawdzam Twoje cele…",
+        "payees": "Sprawdzam Twoich odbiorców…",
+        "rules": "Sprawdzam Twoje reguły…",
+        "recurring": "Sprawdzam Twoje transakcje cykliczne…",
+        "assets": "Sprawdzam Twoje aktywa…",
+        "groups": "Sprawdzam wspólne wydatki…",
+        "reports": "Liczę…",
+        "transfers": "Szukam przelewów…",
+        "search": "Szukam…",
+        "knowledge": "Przeszukuję bazę wiedzy…",
+        "proposal": "Przygotowuję sugestię…",
+        "other": "Używam narzędzia…"
+      },
+      "toolCalls": "Wywołania narzędzi ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Wynik",
+      "toolEmpty": "(pusto)",
+      "toolResultCount": "Wyniki: {{n}}"
     },
     "chart": {
       "noData": "Brak danych do wykresu"
@@ -3608,7 +3633,10 @@
       "knowledge": "Baza wiedzy",
       "managedUnavailable": "Asystent jest teraz niedostępny. Spróbuj ponownie za chwilę.",
       "notAvailable": "To nie jest tutaj dostępne.",
-      "toolLimit": "Asystent zatrzymał się po zbyt wielu krokach. Spróbuj zapytać w mniejszych częściach."
+      "toolLimit": "Asystent zatrzymał się po zbyt wielu krokach. Spróbuj zapytać w mniejszych częściach.",
+      "float": "Otwórz jako pływające okno",
+      "dock": "Przypnij z boku",
+      "move": "Przesuń okno"
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",
@@ -4767,15 +4795,36 @@
       "max_assistant_messages_per_month": "Wiadomości do asystenta w tym miesiącu"
     },
     "reached": {
-      "max_personal_workspaces": "To konto osiągnęło limit osobistych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
-      "max_business_workspaces": "To konto osiągnęło limit firmowych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
-      "max_bank_connections": "To konto osiągnęło limit połączeń bankowych ({{maximum}}) w utworzonych przez siebie przestrzeniach roboczych. Usuwaj połączenia, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejne.",
-      "max_members_per_workspace": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejnego.",
-      "max_assistant_messages_per_month": "Osiągnięto limit {{maximum}} wiadomości do asystenta w tym miesiącu. Zaczyna się od nowa pierwszego dnia następnego miesiąca."
+      "max_personal_workspaces_one": "To konto osiągnęło limit osobistych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż nie zostanie żadna, a potem utwórz kolejną.",
+      "max_personal_workspaces_other": "To konto osiągnęło limit osobistych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
+      "max_personal_workspaces_few": "To konto osiągnęło limit osobistych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
+      "max_personal_workspaces_many": "To konto osiągnęło limit osobistych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
+      "max_business_workspaces_one": "To konto osiągnęło limit firmowych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż nie zostanie żadna, a potem utwórz kolejną.",
+      "max_business_workspaces_other": "To konto osiągnęło limit firmowych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
+      "max_business_workspaces_few": "To konto osiągnęło limit firmowych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
+      "max_business_workspaces_many": "To konto osiągnęło limit firmowych przestrzeni roboczych ({{maximum}}). Archiwizuj przestrzenie robocze, aż zostanie ich mniej niż {{maximum}}, a potem utwórz kolejną.",
+      "max_bank_connections_one": "To konto osiągnęło limit połączeń bankowych ({{maximum}}) w utworzonych przez siebie przestrzeniach roboczych. Usuwaj połączenia, aż nie zostanie żadne, a potem dodaj kolejne.",
+      "max_bank_connections_other": "To konto osiągnęło limit połączeń bankowych ({{maximum}}) w utworzonych przez siebie przestrzeniach roboczych. Usuwaj połączenia, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejne.",
+      "max_bank_connections_few": "To konto osiągnęło limit połączeń bankowych ({{maximum}}) w utworzonych przez siebie przestrzeniach roboczych. Usuwaj połączenia, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejne.",
+      "max_bank_connections_many": "To konto osiągnęło limit połączeń bankowych ({{maximum}}) w utworzonych przez siebie przestrzeniach roboczych. Usuwaj połączenia, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejne.",
+      "max_members_per_workspace_one": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż nie zostanie żaden, a potem dodaj kolejnego.",
+      "max_members_per_workspace_other": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejnego.",
+      "max_members_per_workspace_few": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejnego.",
+      "max_members_per_workspace_many": "Ta przestrzeń robocza osiągnęła limit członków ({{maximum}}). Usuwaj członków, aż zostanie ich mniej niż {{maximum}}, a potem dodaj kolejnego.",
+      "max_assistant_messages_per_month_one": "Osiągnięto limit {{maximum}} wiadomości do asystenta w tym miesiącu. Zaczyna się od nowa pierwszego dnia następnego miesiąca.",
+      "max_assistant_messages_per_month_other": "Osiągnięto limit {{maximum}} wiadomości do asystenta w tym miesiącu. Zaczyna się od nowa pierwszego dnia następnego miesiąca.",
+      "max_assistant_messages_per_month_few": "Osiągnięto limit {{maximum}} wiadomości do asystenta w tym miesiącu. Zaczyna się od nowa pierwszego dnia następnego miesiąca.",
+      "max_assistant_messages_per_month_many": "Osiągnięto limit {{maximum}} wiadomości do asystenta w tym miesiącu. Zaczyna się od nowa pierwszego dnia następnego miesiąca."
     },
     "ownerReached": {
-      "max_bank_connections": "Właściciel tej przestrzeni roboczej osiągnął limit połączeń bankowych ({{maximum}}). Każdy, kto może edytować tę przestrzeń roboczą, może usuwać jej połączenia; nowe zmieści się, gdy właściciel będzie miał ich mniej niż {{maximum}}.",
-      "max_members_per_workspace": "Ta przestrzeń robocza osiągnęła limit członków jej właściciela ({{maximum}}). Aby dodać kolejnego, trzeba usuwać członków, aż zostanie ich mniej niż {{maximum}}."
+      "max_bank_connections_one": "Właściciel tej przestrzeni roboczej osiągnął limit połączeń bankowych ({{maximum}}). Każdy, kto może edytować tę przestrzeń roboczą, może usuwać jej połączenia; nowe zmieści się, gdy właścicielowi nie zostanie żadne.",
+      "max_bank_connections_other": "Właściciel tej przestrzeni roboczej osiągnął limit połączeń bankowych ({{maximum}}). Każdy, kto może edytować tę przestrzeń roboczą, może usuwać jej połączenia; nowe zmieści się, gdy właściciel będzie miał ich mniej niż {{maximum}}.",
+      "max_bank_connections_few": "Właściciel tej przestrzeni roboczej osiągnął limit połączeń bankowych ({{maximum}}). Każdy, kto może edytować tę przestrzeń roboczą, może usuwać jej połączenia; nowe zmieści się, gdy właściciel będzie miał ich mniej niż {{maximum}}.",
+      "max_bank_connections_many": "Właściciel tej przestrzeni roboczej osiągnął limit połączeń bankowych ({{maximum}}). Każdy, kto może edytować tę przestrzeń roboczą, może usuwać jej połączenia; nowe zmieści się, gdy właściciel będzie miał ich mniej niż {{maximum}}.",
+      "max_members_per_workspace_one": "Ta przestrzeń robocza osiągnęła limit członków jej właściciela ({{maximum}}). Aby dodać kolejnego, trzeba usuwać członków, aż nie zostanie żaden.",
+      "max_members_per_workspace_other": "Ta przestrzeń robocza osiągnęła limit członków jej właściciela ({{maximum}}). Aby dodać kolejnego, trzeba usuwać członków, aż zostanie ich mniej niż {{maximum}}.",
+      "max_members_per_workspace_few": "Ta przestrzeń robocza osiągnęła limit członków jej właściciela ({{maximum}}). Aby dodać kolejnego, trzeba usuwać członków, aż zostanie ich mniej niż {{maximum}}.",
+      "max_members_per_workspace_many": "Ta przestrzeń robocza osiągnęła limit członków jej właściciela ({{maximum}}). Aby dodać kolejnego, trzeba usuwać członków, aż zostanie ich mniej niż {{maximum}}."
     },
     "none": "{{label}}: limit tego konta w tej instancji wynosi 0, więc nie można nic dodać.",
     "ownerNone": "{{label}}: właściciel tej przestrzeni roboczej ma w tej instancji limit 0, więc nie można nic dodać.",
