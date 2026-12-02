@@ -1,6 +1,7 @@
 import calendar
 import math
 import re
+import unicodedata
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -58,6 +59,8 @@ MIN_OCCURRENCES_BY_CADENCE = {
 
 
 DATE_AND_ID_CLEANUP_REGEX = re.compile(r"(\b\d{2}/\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|#\s*\w+|\b\d{4,}\b|\*+)", re.IGNORECASE)
+# Trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
+TRAILING_PLACE_REGEX = re.compile(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$")
 
 
 def normalize_merchant_name(raw_name: Optional[str]) -> str:
@@ -66,21 +69,34 @@ def normalize_merchant_name(raw_name: Optional[str]) -> str:
         return "Unknown"
 
     cleaned = NOISE_PREFIX_REGEX.sub("", raw_name.strip())
-    cleaned = DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)
-    # Remove trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
-    cleaned = re.sub(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$", "", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    # A space, not nothing: "EBN*SPOTIFY" must keep "spotify" as a word for the
+    # whole-word match against a manual rule named "Spotify".
+    spaced = DATE_AND_ID_CLEANUP_REGEX.sub(" ", cleaned).strip()
+    # Decide on the place suffix from the name without those spaces, so the
+    # grouping key stays the same for "ACME*US" and "ACMEUS" (no suffix) and
+    # for "ACME CA*" and "ACME CA" (suffix dropped).
+    if TRAILING_PLACE_REGEX.search(DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)):
+        spaced = TRAILING_PLACE_REGEX.sub("", spaced)
+    cleaned = re.sub(r"\s+", " ", spaced).strip()
     return cleaned if len(cleaned) >= 2 else raw_name.strip()
 
 
 def merchant_key(raw_name: Optional[str]) -> str:
     """Key that groups one merchant's charges: the normalized name, lowercased,
-    letters and digits only. Banks print the same merchant with different
-    spacing and punctuation ("EBN*SPOTIFY", "EBN   *SPOTIFY", "Apple.Com/Bill",
-    "Applecombill"), which would otherwise split it into patterns too sparse
-    to detect."""
+    without spacing and punctuation. Banks print the same merchant with
+    different spacing and punctuation ("EBN*SPOTIFY", "EBN   *SPOTIFY",
+    "Apple.Com/Bill", "Applecombill"), which would otherwise split it into
+    patterns too sparse to detect. Emoji and other symbols stay: "Café ☕" and
+    "Café 🍕" are two places someone told apart on purpose."""
     name = normalize_merchant_name(raw_name).lower()
-    return re.sub(r"[\W_]+", "", name) or name
+    key = "".join(char for char in name if char.isalnum() or _is_merchant_symbol(char))
+    return key or name
+
+
+def _is_merchant_symbol(char: str) -> bool:
+    """Emoji and other symbols, with the skin-tone modifiers that make 👍🏽 and
+    👍🏿 two names (Unicode files those as Sk, with the accents a bank may print)."""
+    return unicodedata.category(char) == "So" or "\U0001f3fb" <= char <= "\U0001f3ff"
 
 
 

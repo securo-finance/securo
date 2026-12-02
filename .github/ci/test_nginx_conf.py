@@ -69,6 +69,8 @@ class NginxConf:
         (html / "sw.js").write_text("// sw")
         (html / "registerSW.js").write_text("// register")
         (html / "static" / "index-a1b2c3d4.js").write_text("console.log(1)")
+        (html / "static" / "index-a1b2c3d4.css").write_text("body{}")
+        (html / "static" / "pdf.worker-e5f6a7b8.mjs").write_text("// worker")
         (cls.tmp / "default.conf").write_text(render(cls.conf))
         for path in (cls.tmp, html, html / "static"):
             path.chmod(0o755)
@@ -111,6 +113,24 @@ class NginxConf:
         self.assertEqual(status, 200)
         self.assertEqual(body, "console.log(1)")
         self.assertEqual(headers["Cache-Control"], IMMUTABLE)
+
+    def test_module_worker_is_served_as_javascript(self):
+        """Chrome refuses a module worker (the PDF.js one) sent as octet-stream."""
+        status, headers, body = get(self.base, "/static/pdf.worker-e5f6a7b8.mjs")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, "// worker")
+        self.assertEqual(headers.get_content_type(), "text/javascript")
+        self.assertEqual(headers["Cache-Control"], IMMUTABLE)
+
+    def test_chunks_keep_their_content_types(self):
+        for path, expected in (
+            ("/static/index-a1b2c3d4.js", "application/javascript"),
+            ("/static/index-a1b2c3d4.css", "text/css"),
+            ("/index.html", "text/html"),
+        ):
+            with self.subTest(path=path):
+                _, headers, _ = get(self.base, path)
+                self.assertEqual(headers.get_content_type(), expected)
 
     def test_missing_chunk_is_a_404_not_the_shell(self):
         status, headers, body = get(self.base, "/static/index-gone1234.js")

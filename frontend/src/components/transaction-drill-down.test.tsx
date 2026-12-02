@@ -199,6 +199,107 @@ describe('TransactionDrillDown', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
   })
 
+  it('lists only the counted part of a split row in the Expenses panel', async () => {
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [
+        {
+          id: 'split', description: 'Split transfer', date: '2026-10-05', type: 'debit', amount: 90,
+          amount_primary: 90, currency: 'USD', status: 'posted', category: null, category_id: null,
+          has_category_lines: true, matched_amount: 30, matched_amount_primary: 30,
+          category_lines: [
+            { category_id: 'transfers', amount: 60, category: { id: 'transfers', name: 'Transfers', icon: null, color: null, treat_as_transfer: true } },
+            { category_id: 'groceries', amount: 30, category: { id: 'groceries', name: 'Groceries', icon: null, color: null } },
+          ],
+          attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me',
+        },
+        {
+          id: 'plain', description: 'Coffee', date: '2026-10-06', type: 'debit', amount: 5,
+          amount_primary: 5, currency: 'USD', status: 'posted', category: null,
+          attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me',
+        },
+      ],
+      total: 2,
+    } as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Expenses', type: 'debit', from: '2026-10-01', to: '2026-10-31', ownShare: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Split transfer')).toBeInTheDocument()
+    expect(screen.getByText('-$30.00')).toBeInTheDocument()
+    // The counted part sits in one category, so the row names it.
+    expect(screen.getByText(/Groceries · part of \$90\.00/)).toBeInTheDocument()
+    expect(screen.queryByText(/Transfers/)).not.toBeInTheDocument()
+    expect(screen.getAllByText('$35.00').length).toBeGreaterThan(0)
+    expect(screen.queryByText('-$90.00')).not.toBeInTheDocument()
+  })
+
+  it('names no category when the counted part of a split row spans several', async () => {
+    const category = (id: string, name: string, extra: Record<string, unknown> = {}) =>
+      ({ id, name, icon: null, color: null, ...extra })
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [
+        {
+          id: 'split', description: 'Split transfer', date: '2026-10-05', type: 'debit', amount: 90,
+          amount_primary: 90, currency: 'USD', status: 'posted', category: null, category_id: null,
+          has_category_lines: true, matched_amount: 50, matched_amount_primary: 50,
+          category_lines: [
+            { category_id: 'transfers', amount: 40, category: category('transfers', 'Transfers', { treat_as_transfer: true }) },
+            { category_id: 'groceries', amount: 30, category: category('groceries', 'Groceries') },
+            { category_id: 'pharmacy', amount: 20, category: category('pharmacy', 'Pharmacy') },
+          ],
+          attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me',
+        },
+      ],
+      total: 1,
+    } as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Expenses', type: 'debit', from: '2026-10-01', to: '2026-10-31', ownShare: true }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Split transfer')).toBeInTheDocument()
+    expect(screen.getByText(/part of \$90\.00/)).toBeInTheDocument()
+    expect(screen.queryByText(/Groceries|Pharmacy|Transfers/)).not.toBeInTheDocument()
+  })
+
+  it('names the category the statement filter matched in a split row', async () => {
+    const category = (id: string, name: string, extra: Record<string, unknown> = {}) =>
+      ({ id, name, icon: null, color: null, ...extra })
+    vi.mocked(transactions.list).mockResolvedValue({
+      items: [
+        {
+          id: 'split', description: 'Split transfer', date: '2026-10-05', type: 'debit', amount: 90,
+          amount_primary: 90, currency: 'USD', status: 'posted', category: null, category_id: null,
+          has_category_lines: true, matched_amount: 60, matched_amount_primary: 60,
+          category_lines: [
+            { category_id: 'transfers', amount: 60, category: category('transfers', 'Transfers', { treat_as_transfer: true }) },
+            { category_id: 'groceries', amount: 30, category: category('groceries', 'Groceries') },
+          ],
+          attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me',
+        },
+      ],
+      total: 1,
+    } as never)
+
+    renderWithProviders(
+      <TransactionDrillDown
+        filter={{ title: 'Transfers · October', category_ids: ['transfers'], from: '2026-10-01', to: '2026-10-31' }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Split transfer')).toBeInTheDocument()
+    expect(screen.getByText(/Transfers · part of \$90\.00/)).toBeInTheDocument()
+    expect(screen.queryByText(/Groceries/)).not.toBeInTheDocument()
+  })
+
   it('totals only the user share of a split expense and asks for posted rows', async () => {
     const tx = (overrides: Record<string, unknown>) => ({
       id: 'tx', description: 'Dinner', date: '2026-09-05', type: 'debit', amount: 100,

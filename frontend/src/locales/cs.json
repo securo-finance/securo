@@ -1646,7 +1646,9 @@
     "syncAssetsHint": "Pokud je vypnuto, propojení synchronizuje účty a transakce, ale investiční pozice od poskytovatele nechá beze změny.",
     "initialSyncSettings": "Možnosti synchronizace",
     "initialSyncSettingsDesc": "Vyberte, co má Securo importovat, než otevřete konektor.",
-    "continueToConnector": "Pokračovat ke konektoru"
+    "continueToConnector": "Pokračovat ke konektoru",
+    "providerFailed": "Bankovní poskytovatel nemohl požadavek dokončit. Zkuste to za chvíli znovu.",
+    "syncFailed": "Synchronizace selhala. Zkuste to za chvíli znovu."
   },
   "settings": {
     "rules": "Pravidla",
@@ -1794,7 +1796,8 @@
     "trackingWallet": "Peněženka",
     "wallet": "Peněženka",
     "selectWallet": "Vybrat peněženku",
-    "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence."
+    "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence.",
+    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -2603,7 +2606,8 @@
     "performanceSelectAssets": "Vyberte peněženky a aktiva",
     "performanceBenchmarks": "Benchmarky",
     "performanceRisk": "Riziko",
-    "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskHintLimited": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
     "performanceRiskSeries": "Řada",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Roční výnos",
@@ -3463,7 +3467,11 @@
       "knowledge": "Znalostní báze",
       "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu.",
       "notAvailable": "Tady to není k dispozici.",
-      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech."
+      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech.",
+      "float": "Otevřít jako plovoucí okno",
+      "dock": "Ukotvit na boku",
+      "move": "Přesunout okno",
+      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3547,7 +3555,31 @@
       "loading": "Načítání nástrojů…"
     },
     "chat": {
-      "placeholder": "Napsat agentovi {{name}}..."
+      "placeholder": "Napsat agentovi {{name}}...",
+      "thinking": "Přemýšlím…",
+      "activity": {
+        "accounts": "Kontroluji vaše účty…",
+        "transactions": "Procházím vaše transakce…",
+        "budgets": "Kontroluji vaše rozpočty…",
+        "categories": "Kontroluji vaše kategorie…",
+        "goals": "Kontroluji vaše cíle…",
+        "payees": "Kontroluji vaše příjemce…",
+        "rules": "Kontroluji vaše pravidla…",
+        "recurring": "Kontroluji vaše opakované transakce…",
+        "assets": "Kontroluji vaše aktiva…",
+        "groups": "Kontroluji sdílené výdaje…",
+        "reports": "Počítám…",
+        "transfers": "Hledám převody…",
+        "search": "Hledám…",
+        "knowledge": "Prohledávám znalostní bázi…",
+        "proposal": "Připravuji návrh…",
+        "other": "Používám nástroj…"
+      },
+      "toolCalls": "Volání nástrojů ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Výsledek",
+      "toolEmpty": "(prázdné)",
+      "toolResultCount": "Výsledky: {{n}}"
     },
     "chart": {
       "noData": "Žádná data pro graf"
@@ -4817,15 +4849,36 @@
       "max_assistant_messages_per_month": "Zprávy asistentovi tento měsíc"
     },
     "reached": {
-      "max_personal_workspaces": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
-      "max_business_workspaces": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
-      "max_bank_connections": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
-      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
-      "max_assistant_messages_per_month": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce."
+      "max_personal_workspaces_one": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud nezůstane žádný, a pak vytvořte další.",
+      "max_personal_workspaces_other": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_personal_workspaces_few": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_personal_workspaces_many": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces_one": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud nezůstane žádný, a pak vytvořte další.",
+      "max_business_workspaces_other": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces_few": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces_many": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_bank_connections_one": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud nezůstane žádné, a pak přidejte další.",
+      "max_bank_connections_other": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_bank_connections_few": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_bank_connections_many": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_members_per_workspace_one": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud nezůstane žádný, a pak přidejte dalšího.",
+      "max_members_per_workspace_other": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_members_per_workspace_few": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_members_per_workspace_many": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_assistant_messages_per_month_one": "Byl dosažen limit {{maximum}} zprávy asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce.",
+      "max_assistant_messages_per_month_other": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce.",
+      "max_assistant_messages_per_month_few": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce.",
+      "max_assistant_messages_per_month_many": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce."
     },
     "ownerReached": {
-      "max_bank_connections": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
-      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}."
+      "max_bank_connections_one": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až vlastníkovi nezůstane žádné.",
+      "max_bank_connections_other": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_bank_connections_few": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_bank_connections_many": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_members_per_workspace_one": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud nezůstane žádný.",
+      "max_members_per_workspace_other": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}.",
+      "max_members_per_workspace_few": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}.",
+      "max_members_per_workspace_many": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}."
     },
     "none": "{{label}}: limit tohoto účtu na této instanci je 0, takže nelze nic přidat.",
     "ownerNone": "{{label}}: vlastník tohoto pracovního prostoru má na této instanci limit 0, takže nelze nic přidat.",

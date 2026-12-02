@@ -23,6 +23,10 @@ x-backend-env: &backend-env
   # plan_cache_mode, which is what an instance behind a connection pooler that
   # refuses the parameter needs (#584).
   DB_FORCE_CUSTOM_PLANS: ${DB_FORCE_CUSTOM_PLANS:-true}
+  # The API turns JIT off on its own connections too, so a database created
+  # before the `db` service started with jit=off does not compile the larger
+  # plans (#663). Same variable as the database's.
+  DB_JIT: ${DB_JIT:-off}
   # Optional. Left empty, Securo generates a unique key on first start and
   # keeps it in the database. Set one (openssl rand -hex 32) to manage it yourself.
   SECRET_KEY: ${SECRET_KEY:-}
@@ -244,7 +248,9 @@ services:
       timeout: 6s
       start_period: 30s
       retries: 12
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    # One process by default. WEB_CONCURRENCY runs more, each with its own
+    # database pool (see .env.example).
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-1}
     # Loopback only by default: the frontend's nginx proxies /api over the
     # Compose network, so nothing outside the host needs this port. Set
     # BACKEND_BIND_ADDRESS=0.0.0.0 to reach it from other machines.

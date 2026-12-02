@@ -90,7 +90,7 @@ jobs:
           # fails if the pyproject bump lands alone. Same pinned uv as ci.yml,
           # the backend image and scripts/lock.sh.
           # renovate: datasource=pypi depName=uv
-          pip install -q uv==0.13.0
+          pip install -q uv==0.13.10
           cd backend
           uv lock
           uv lock --check

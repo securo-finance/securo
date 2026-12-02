@@ -95,6 +95,13 @@ const KNOWN_MESSAGES: Record<string, string> = {
   // The instance has no free database connection right now (issue #600).
   'The instance is at its database connection limit. Try again in a moment.':
     'common.databaseBusy',
+  // Fixed answers to an unexpected error, whose own text stays in the server
+  // log because it can carry SQL and its parameters (task 645).
+  'The goal could not be saved. Try again.': 'goals.saveFailed',
+  'The bank provider could not complete the request. Try again in a moment.':
+    'connections.providerFailed',
+  'The sync failed. Try again in a moment.': 'connections.syncFailed',
+  'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
 }
 
 /**
@@ -159,14 +166,20 @@ export function translateApiDetail(detail: Record<string, unknown>): string | nu
       ? quotaMessageKey(detail.counter, false, Number(detail.maximum))
       : KNOWN_CODES[detail.code]
     : undefined
-  if (key && i18n.isInitialized && i18n.exists(key)) {
-    const values: Record<string, string> = {}
-    for (const [name, value] of Object.entries(detail)) {
-      if (typeof value === 'string' || typeof value === 'number') values[name] = String(value)
-    }
-    if (detail.code === 'quota_exceeded') values.label = i18n.t(`quota.counters.${String(detail.counter)}`)
-    return i18n.t(key, values)
+  if (!key || !i18n.isInitialized) return fallbackMessage(detail)
+  const values: Record<string, string | number> = {}
+  for (const [name, value] of Object.entries(detail)) {
+    if (typeof value === 'string' || typeof value === 'number') values[name] = String(value)
   }
+  if (detail.code === 'quota_exceeded') {
+    values.label = i18n.t(`quota.counters.${String(detail.counter)}`)
+    // The limit's sentences have plural forms: a limit of 1 reads in the singular.
+    values.count = Number(detail.maximum) || 0
+  }
+  return i18n.exists(key, values) ? i18n.t(key, values) : fallbackMessage(detail)
+}
+
+function fallbackMessage(detail: Record<string, unknown>): string | null {
   const message = detail.message
   return typeof message === 'string' && message.trim() ? translateApiMessage(message) : null
 }

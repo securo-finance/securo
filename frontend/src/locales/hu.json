@@ -1560,7 +1560,9 @@
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
     "initialSyncSettings": "Szinkronizálási beállítások",
     "initialSyncSettingsDesc": "Válaszd ki, mit importáljon a Securo, mielőtt megnyitja a csatlakozót.",
-    "continueToConnector": "Tovább a csatlakozóhoz"
+    "continueToConnector": "Tovább a csatlakozóhoz",
+    "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
+    "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },
   "settings": {
     "rules": "Szabályok",
@@ -1700,7 +1702,8 @@
     "trackingWallet": "Tárca",
     "wallet": "Tárca",
     "selectWallet": "Válassz tárcát",
-    "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján."
+    "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján.",
+    "saveFailed": "A célt nem sikerült menteni. Próbálja újra."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
@@ -2453,7 +2456,8 @@
     "performanceSelectAssets": "Válassz tárcákat és eszközöket",
     "performanceBenchmarks": "Benchmarkok",
     "performanceRisk": "Kockázat",
-    "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). A Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskHintLimited": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
     "performanceRiskSeries": "Sorozat",
     "performanceRiskObservations": "Hozamok",
     "performanceRiskAnnualizedReturn": "Évesített hozam",
@@ -3281,7 +3285,11 @@
       "knowledge": "Tudásbázis",
       "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később.",
       "notAvailable": "Ez itt nem érhető el.",
-      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni."
+      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni.",
+      "float": "Megnyitás lebegő ablakként",
+      "dock": "Rögzítés oldalra",
+      "move": "Ablak mozgatása",
+      "unknownError": "Hiba történt a válaszadás közben. Próbáld újra."
     },
     "form": {
       "createTitle": "Új ügynök",
@@ -3361,7 +3369,31 @@
       "loading": "Eszközök betöltése…"
     },
     "chat": {
-      "placeholder": "Írj neki: {{name}}..."
+      "placeholder": "Írj neki: {{name}}...",
+      "thinking": "Gondolkodik…",
+      "activity": {
+        "accounts": "Számlák ellenőrzése…",
+        "transactions": "Tranzakciók átnézése…",
+        "budgets": "Költségvetések ellenőrzése…",
+        "categories": "Kategóriák ellenőrzése…",
+        "goals": "Célok ellenőrzése…",
+        "payees": "Kedvezményezettek ellenőrzése…",
+        "rules": "Szabályok ellenőrzése…",
+        "recurring": "Ismétlődő tranzakciók ellenőrzése…",
+        "assets": "Eszközök ellenőrzése…",
+        "groups": "Közös kiadások ellenőrzése…",
+        "reports": "Számolás…",
+        "transfers": "Átutalások keresése…",
+        "search": "Keresés…",
+        "knowledge": "Keresés a tudásbázisban…",
+        "proposal": "Javaslat előkészítése…",
+        "other": "Eszköz használata…"
+      },
+      "toolCalls": "Eszközhívások ({{n}})",
+      "toolArguments": "Argumentumok",
+      "toolResult": "Eredmény",
+      "toolEmpty": "(üres)",
+      "toolResultCount": "Eredmények: {{n}}"
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"
@@ -4605,15 +4637,22 @@
       "max_assistant_messages_per_month": "Üzenetek az asszisztensnek ebben a hónapban"
     },
     "reached": {
-      "max_personal_workspaces": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
-      "max_business_workspaces": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
-      "max_bank_connections": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
-      "max_members_per_workspace": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
-      "max_assistant_messages_per_month": "Elérte az e havi {{maximum}} asszisztensüzenetes korlátot. A következő hónap első napján újraindul."
+      "max_personal_workspaces_one": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg egy sem marad, majd hozzon létre újat.",
+      "max_personal_workspaces_other": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
+      "max_business_workspaces_one": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg egy sem marad, majd hozzon létre újat.",
+      "max_business_workspaces_other": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
+      "max_bank_connections_one": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg egy sem marad, majd adjon hozzá újat.",
+      "max_bank_connections_other": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
+      "max_members_per_workspace_one": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg egy sem marad, majd adjon hozzá újat.",
+      "max_members_per_workspace_other": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
+      "max_assistant_messages_per_month_one": "Elérte az e havi {{maximum}} asszisztensüzenetes korlátot. A következő hónap első napján újraindul.",
+      "max_assistant_messages_per_month_other": "Elérte az e havi {{maximum}} asszisztensüzenetes korlátot. A következő hónap első napján újraindul."
     },
     "ownerReached": {
-      "max_bank_connections": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak kevesebb van, mint {{maximum}}.",
-      "max_members_per_workspace": "Ez a munkaterület elérte a tulajdonosa tagkorlátját ({{maximum}}). Új tag hozzáadásához tagokat kell eltávolítani, amíg kevesebb nem marad, mint {{maximum}}."
+      "max_bank_connections_one": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak egy sem marad.",
+      "max_bank_connections_other": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak kevesebb van, mint {{maximum}}.",
+      "max_members_per_workspace_one": "Ez a munkaterület elérte a tulajdonosa tagkorlátját ({{maximum}}). Új tag hozzáadásához tagokat kell eltávolítani, amíg egy sem marad.",
+      "max_members_per_workspace_other": "Ez a munkaterület elérte a tulajdonosa tagkorlátját ({{maximum}}). Új tag hozzáadásához tagokat kell eltávolítani, amíg kevesebb nem marad, mint {{maximum}}."
     },
     "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
     "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",

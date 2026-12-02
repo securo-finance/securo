@@ -12,6 +12,7 @@ from sqlalchemy import (
     exists,
     func,
     literal,
+    literal_column,
     or_,
     select,
     tuple_,
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.core import row_security
 from app.core.app_clock import app_today
 from app.core.currency import check_transaction_currency, same_currency
 from app.core.money import (
@@ -84,6 +86,7 @@ from app.services._query_filters import (
     CATEGORY_LINE,
     any_line_in,
     any_unmapped_pnl_line,
+    category_counts_as_pnl,
     counts_as_pnl,
     counts_as_user_pnl_row,
     is_not_ignored,
@@ -95,6 +98,8 @@ from app.services._query_filters import (
     reporting_date_col,
     reporting_date_value,
     resolve_viewer_category_map,
+    shared_classification,
+    shared_row_where,
     with_category_lines,
     member_shares,
 )
@@ -349,6 +354,48 @@ FlagDue = Literal["overdue", "soon"]
 ReimbursementFilter = Literal["linked", "anchor", "counterpart", "unlinked"]
 # "Soon" is today and the week after it.
 FLAG_DUE_SOON_DAYS = 7
+
+
+async def _shared_lines_share(
+    session: AsyncSession, scope_ids, primary, share_fraction, *, transfer: bool
+) -> dict:
+    """{type: amount} of the viewer's part of the category lines of split rows
+    shared from another workspace, with row security on (#2080).
+
+    Such a row arrives without its lines (ADR 0043), so the summary sees one
+    part. Postgres says, without the categories, how much of its lines is out
+    of P/L (`transfer` False: for the rows only partly out, the share that
+    moves from income or expense to excluded) or transfer-like (`transfer`
+    True: what the transfer filter counts of it, all excluded).
+    """
+    shared = shared_classification()
+    c = shared.c
+    if transfer:
+        amount = c.transfer_amount
+        which = (c.transfer.is_(False), Transaction.transfer_pair_id.is_(None))
+    else:
+        amount = c.outside_amount
+        # Only what the summary counted: not a row out for another reason.
+        which = (c.lines_counting.is_(True), counts_as_pnl(Transaction.category_id))
+    rows = await session.execute(
+        select(
+            Transaction.type,
+            func.sum(
+                func.abs(primary * amount * literal_column("1.0"))
+                / func.nullif(func.abs(Transaction.amount), 0)
+                * share_fraction
+            ),
+        )
+        .join(shared, c.transaction_id == Transaction.id)
+        .where(
+            Transaction.id.in_(scope_ids),
+            Transaction.type.in_(("credit", "debit")),
+            amount.is_not(None),
+            *which,
+        )
+        .group_by(Transaction.type)
+    )
+    return {row_type: Decimal(str(total or 0)) for row_type, total in rows}
 
 
 async def get_transactions(
@@ -662,6 +709,9 @@ async def get_transactions(
         # filtered set, so the totals a hidden list shows stay the totals of
         # what it is showing.
         base_query = base_query.where(is_not_ignored())
+        if row_security.enabled():
+            # The category of a row shared from another workspace is hidden.
+            base_query = base_query.where(~shared_row_where(lambda c: c.ignored))
     if flagged_only or flag_due is not None:
         base_query = base_query.where(_flagged_in_workspace(workspace_id, flag_due))
     if unpaid_only:
@@ -924,6 +974,9 @@ async def get_transactions(
             ),
         )
 
+    # The ids of the rows in scope, for the statements that read them back.
+    scope_ids = select(base_query.subquery().c.id) if arms is None else _union_of(arms)
+
     # Get total count
     if arms is None:
         count_query = select(func.count()).select_from(base_query.subquery())
@@ -1042,18 +1095,21 @@ async def get_transactions(
                 pnl_filter.label("counts"),
                 (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
             ).select_from(Transaction)
-        ).where(
-            Transaction.id.in_(
-                select(base_query.subquery().c.id) if arms is None else _union_of(arms)
-            )
-        )
+        ).where(Transaction.id.in_(scope_ids))
         if filter_category_ids:
             all_filter_cat_ids = list(set(filter_category_ids) | foreign_cat_ids)
             parts_query = parts_query.where(line_category_id().in_(all_filter_cat_ids))
         if txn_type == "transfer":
             # The rows qualify by holding a transfer part; their income and
             # expense parts are not what this filter asks about.
-            parts_query = parts_query.where(is_transfer(line_category_id()))
+            # Under row security a shared row's own transfer-like category is
+            # hidden; its transfer-like lines are added below.
+            shared_transfer = (
+                [shared_row_where(lambda c: c.transfer)] if row_security.enabled() else []
+            )
+            parts_query = parts_query.where(
+                or_(is_transfer(line_category_id()), *shared_transfer)
+            )
         parts_subq = parts_query.subquery()
         summary_rows = await session.execute(
             select(
@@ -1077,6 +1133,20 @@ async def get_transactions(
                 income += row_total
             elif row_type == "debit":
                 expense += row_total
+        if row_security.enabled() and not filter_category_ids:
+            # The same rows as the parts above: with the default scope read
+            # as two arms, `base_query` alone has no workspace filter.
+            lines = await _shared_lines_share(
+                session,
+                scope_ids,
+                func.coalesce(viewer.amount(), Transaction.amount),
+                viewer_share_fraction,
+                transfer=txn_type == "transfer",
+            )
+            if txn_type != "transfer":
+                income -= lines.get("credit", Decimal("0"))
+                expense -= lines.get("debit", Decimal("0"))
+            excluded += sum(lines.values(), Decimal("0"))
 
         summary = {
             "income": income,
@@ -1256,14 +1326,25 @@ async def get_transactions(
                 )
                 matched = {row[0]: row[1] for row in matched_rows.all()}
                 for tx in transactions:
-                    if tx.id not in matched:
-                        continue
-                    part = Decimal(str(matched[tx.id]))
-                    tx.matched_amount = part
-                    if tx.amount_primary is not None and tx.amount:
-                        tx.matched_amount_primary = (
-                            Decimal(str(tx.amount_primary)) * part / abs(Decimal(str(tx.amount)))
-                        ).quantize(Decimal("0.01"))
+                    if tx.id in matched:
+                        _set_matched_part(tx, Decimal(str(matched[tx.id])))
+        elif user_pnl_only:
+            # The dashboard's Income and Expenses drill-downs: their cards
+            # leave out a split row's parts in transfer-like and ignored
+            # categories (`counts_as_pnl`), so the row lists only the rest.
+            for tx in transactions:
+                if not tx.has_category_lines or not tx.category_lines:
+                    continue
+                part = sum(
+                    (
+                        Decimal(str(line.amount))
+                        for line in tx.category_lines
+                        if category_counts_as_pnl(line.category)
+                    ),
+                    Decimal("0"),
+                )
+                if part != abs(Decimal(str(tx.amount))):
+                    _set_matched_part(tx, part)
 
         if include_running_balance and from_date and primary_currency:
             running_account = await _running_balance_account(
@@ -1298,6 +1379,16 @@ async def get_transactions(
                     tx.running_balance, tx.running_balance_primary = balances.get(tx.id, (None, None))
 
     return transactions, total or 0, summary
+
+
+def _set_matched_part(tx: Transaction, part: Decimal) -> None:
+    """Tag a split row with the part of it a filtered list counts, so a
+    drill-down footer computed from the rows matches the total it came from."""
+    tx.matched_amount = part
+    if tx.amount_primary is not None and tx.amount:
+        tx.matched_amount_primary = (
+            Decimal(str(tx.amount_primary)) * part / abs(Decimal(str(tx.amount)))
+        ).quantize(Decimal("0.01"))
 
 
 def _scope_as_union() -> bool:

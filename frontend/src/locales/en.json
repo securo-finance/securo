@@ -1560,7 +1560,9 @@
     "syncAssetsHint": "When disabled, this connection syncs accounts and transactions but leaves provider investment holdings untouched.",
     "initialSyncSettings": "Sync options",
     "initialSyncSettingsDesc": "Choose what Securo should import before opening the connector.",
-    "continueToConnector": "Continue to connector"
+    "continueToConnector": "Continue to connector",
+    "providerFailed": "The bank provider could not complete the request. Try again in a moment.",
+    "syncFailed": "The sync failed. Try again in a moment."
   },
   "settings": {
     "rules": "Rules",
@@ -1700,7 +1702,8 @@
     "trackingWallet": "Wallet",
     "wallet": "Wallet",
     "selectWallet": "Select wallet",
-    "walletHint": "Track this goal with the combined value of all assets in the selected wallet."
+    "walletHint": "Track this goal with the combined value of all assets in the selected wallet.",
+    "saveFailed": "The goal could not be saved. Try again."
   },
   "recurring": {
     "makeFromTransaction": "New recurring from this transaction",
@@ -2451,7 +2454,8 @@
     "performanceSelectAssets": "Select wallets and assets",
     "performanceBenchmarks": "Benchmarks",
     "performanceRisk": "Risk",
-    "performanceRiskHint": "Observed from {{start}} to {{end}} ({{observations}} returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.",
+    "performanceRiskHint": "Observed from {{start}} to {{end}} ({{observations}} returns). Sharpe, Sortino and Calmar need at least 60 returns.",
+    "performanceRiskHintLimited": "Observed from {{start}} to {{end}} ({{observations}} returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.",
     "performanceRiskSeries": "Series",
     "performanceRiskObservations": "Returns",
     "performanceRiskAnnualizedReturn": "Annualized return",
@@ -3281,7 +3285,11 @@
       "knowledge": "Knowledge base",
       "managedUnavailable": "The assistant isn't available right now. Try again in a moment.",
       "notAvailable": "This isn't available here.",
-      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts."
+      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts.",
+      "float": "Open as floating window",
+      "dock": "Dock to the side",
+      "move": "Move window",
+      "unknownError": "Something went wrong while answering. Try again."
     },
     "form": {
       "createTitle": "New agent",
@@ -3361,7 +3369,31 @@
       "loading": "Loading tools…"
     },
     "chat": {
-      "placeholder": "Talk to {{name}}..."
+      "placeholder": "Talk to {{name}}...",
+      "thinking": "Thinking…",
+      "activity": {
+        "accounts": "Checking your accounts…",
+        "transactions": "Looking through your transactions…",
+        "budgets": "Checking your budgets…",
+        "categories": "Checking your categories…",
+        "goals": "Checking your goals…",
+        "payees": "Checking your payees…",
+        "rules": "Checking your rules…",
+        "recurring": "Checking your recurring transactions…",
+        "assets": "Checking your assets…",
+        "groups": "Checking your shared expenses…",
+        "reports": "Crunching the numbers…",
+        "transfers": "Looking for transfers…",
+        "search": "Searching…",
+        "knowledge": "Searching the knowledge base…",
+        "proposal": "Preparing a suggestion…",
+        "other": "Using a tool…"
+      },
+      "toolCalls": "Tool calls ({{n}})",
+      "toolArguments": "Arguments",
+      "toolResult": "Result",
+      "toolEmpty": "(empty)",
+      "toolResultCount": "Results: {{n}}"
     },
     "chart": {
       "noData": "No data to chart"
@@ -4605,15 +4637,22 @@
       "max_assistant_messages_per_month": "Assistant messages this month"
     },
     "reached": {
-      "max_personal_workspaces": "This account has reached its limit of {{maximum}} personal workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
-      "max_business_workspaces": "This account has reached its limit of {{maximum}} business workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
-      "max_bank_connections": "This account has reached its limit of {{maximum}} bank connections across the workspaces it created. Remove connections until fewer than {{maximum}} are left, then add another.",
-      "max_members_per_workspace": "This workspace has reached its limit of {{maximum}} members. Remove members until fewer than {{maximum}} are left, then add another.",
-      "max_assistant_messages_per_month": "This month's limit of {{maximum}} assistant messages has been reached. It starts again on the first day of next month."
+      "max_personal_workspaces_one": "This account has reached its limit of {{maximum}} personal workspace. Archive workspaces until none are left, then create another.",
+      "max_personal_workspaces_other": "This account has reached its limit of {{maximum}} personal workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
+      "max_business_workspaces_one": "This account has reached its limit of {{maximum}} business workspace. Archive workspaces until none are left, then create another.",
+      "max_business_workspaces_other": "This account has reached its limit of {{maximum}} business workspaces. Archive workspaces until fewer than {{maximum}} are left, then create another.",
+      "max_bank_connections_one": "This account has reached its limit of {{maximum}} bank connection across the workspaces it created. Remove connections until none are left, then add another.",
+      "max_bank_connections_other": "This account has reached its limit of {{maximum}} bank connections across the workspaces it created. Remove connections until fewer than {{maximum}} are left, then add another.",
+      "max_members_per_workspace_one": "This workspace has reached its limit of {{maximum}} member. Remove members until none are left, then add another.",
+      "max_members_per_workspace_other": "This workspace has reached its limit of {{maximum}} members. Remove members until fewer than {{maximum}} are left, then add another.",
+      "max_assistant_messages_per_month_one": "This month's limit of {{maximum}} assistant message has been reached. It starts again on the first day of next month.",
+      "max_assistant_messages_per_month_other": "This month's limit of {{maximum}} assistant messages has been reached. It starts again on the first day of next month."
     },
     "ownerReached": {
-      "max_bank_connections": "This workspace's owner has reached their limit of {{maximum}} bank connections. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has fewer than {{maximum}}.",
-      "max_members_per_workspace": "This workspace has reached its owner's limit of {{maximum}} members. Members have to be removed until fewer than {{maximum}} are left to add another."
+      "max_bank_connections_one": "This workspace's owner has reached their limit of {{maximum}} bank connection. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has none left.",
+      "max_bank_connections_other": "This workspace's owner has reached their limit of {{maximum}} bank connections. Anyone who can edit this workspace can remove its connections; a new one fits once the owner has fewer than {{maximum}}.",
+      "max_members_per_workspace_one": "This workspace has reached its owner's limit of {{maximum}} member. Members have to be removed until none are left to add another.",
+      "max_members_per_workspace_other": "This workspace has reached its owner's limit of {{maximum}} members. Members have to be removed until fewer than {{maximum}} are left to add another."
     },
     "none": "{{label}}: this account's limit is 0 on this instance, so none can be added.",
     "ownerNone": "{{label}}: this workspace's owner has a limit of 0 on this instance, so none can be added.",

@@ -64,7 +64,14 @@ server {
     # URL would break the app until the cache is cleared. The server block adds
     # no headers of its own, so the add_header below drops nothing; one added
     # at server level later has to be repeated here.
+    #
+    # The PDF.js worker lands here as .mjs, which the image's mime.types does
+    # not list, so nginx sent it as application/octet-stream and Chrome refused
+    # to start it as a module worker. A types block replaces the inherited map
+    # instead of adding to it, so the stock map is included first.
     location /static/ {
+        include /etc/nginx/mime.types;
+        types { text/javascript mjs; }
         add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
