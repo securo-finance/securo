@@ -102,6 +102,10 @@ async def _owned_workspaces(session: AsyncSession, user_id: uuid.UUID) -> list[W
     return list(rows)
 
 
+async def _already_opened(session: AsyncSession, user: User) -> OpenedAccount:
+    return OpenedAccount(user=user, workspaces=await _owned_workspaces(session, user.id), created=False)
+
+
 async def _existing(session: AsyncSession, email: str, reference: str) -> Optional[OpenedAccount]:
     """The account this call already opened, or a refusal when the call names another one."""
     by_reference = await _by_reference(session, reference)
@@ -111,12 +115,14 @@ async def _existing(session: AsyncSession, email: str, reference: str) -> Option
                 "external_reference_taken",
                 "This reference already names an account with another email.",
             )
-        return OpenedAccount(
-            user=by_reference,
-            workspaces=await _owned_workspaces(session, by_reference.id),
-            created=False,
-        )
-    if await account_lookup_service.find_account_by_email(session, email) is not None:
+        return await _already_opened(session, by_reference)
+    by_email = await account_lookup_service.find_account_by_email(session, email)
+    if by_email is not None:
+        # A parallel call with this same reference and address can commit
+        # between the two lookups: the reference missed, the address finds its
+        # account. That is the account this retry asked for, not a taken email.
+        if by_email.external_reference == reference:
+            return await _already_opened(session, by_email)
         raise OpenAccountError("email_taken", "An account with this email already exists.")
     return None
 

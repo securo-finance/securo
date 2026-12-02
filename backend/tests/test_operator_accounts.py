@@ -256,6 +256,45 @@ async def test_losing_the_race_to_another_email_is_refused(
     assert await _accounts(session, "bia@example.com") == []
 
 
+def _commit_between_the_lookups():
+    """The reference lookup misses, as if the winner committed right after it."""
+    real = operator_account_service._by_reference
+    calls = 0
+
+    async def by_reference(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real(*args, **kwargs)
+
+    return patch.object(operator_account_service, "_by_reference", by_reference)
+
+
+@pytest.mark.asyncio
+async def test_a_retry_whose_email_lookup_finds_the_winner_answers_it(
+    managed, operator, client: AsyncClient, session: AsyncSession
+):
+    first = await client.post(URL, json=_body(), headers=operator)
+    assert first.status_code == 201, first.text
+    with _commit_between_the_lookups():
+        again = await client.post(URL, json=_body(email="ANA@example.com"), headers=operator)
+    assert again.status_code == 200, again.text
+    assert again.json()["created"] is False
+    assert again.json()["user_id"] == first.json()["user_id"]
+    assert again.json()["workspaces"] == first.json()["workspaces"]
+    assert len(await _accounts(session, "ana@example.com")) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_email_opened_under_another_reference_is_still_taken(
+    managed, operator, client: AsyncClient, session: AsyncSession
+):
+    assert (await client.post(URL, json=_body(), headers=operator)).status_code == 201
+    with _commit_between_the_lookups():
+        resp = await client.post(URL, json=_body(external_reference="crm-0099"), headers=operator)
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "email_taken"
+
+
 @pytest.mark.asyncio
 async def test_a_taken_email_is_refused_not_merged(
     managed, operator, client: AsyncClient, session: AsyncSession, test_user
