@@ -152,6 +152,9 @@ function useChatWindow() {
   const dragHandlers = {
     onPointerDown(e: PointerEvent<HTMLElement>) {
       if (!floating || e.button !== 0) return
+      // React bubbles events from portals (the agent list) through the
+      // component tree: only a press on the header itself starts a drag.
+      if (!e.currentTarget.contains(e.target as Node)) return
       // The header's own controls keep their clicks; the grip is the one
       // control that drags.
       const target = e.target as HTMLElement

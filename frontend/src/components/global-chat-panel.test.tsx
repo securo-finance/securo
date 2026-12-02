@@ -324,6 +324,27 @@ describe('GlobalChatPanel floating window', () => {
     await user.click(screen.getByRole('button', { name: t('common.close') }))
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
+
+  it('switches agent from the list with the mouse, and pressing an option never drags the window', async () => {
+    const other = { id: 'agent-2', name: 'Analyst' }
+    api.list.mockResolvedValue([agent, other])
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await user.click(await screen.findByRole('combobox', { name: t('agents.globalChat.selectAgent') }))
+    const option = await screen.findByRole('option', { name: 'Analyst' })
+    // The list sits in a portal, but React still bubbles its pointer events
+    // up to the header: press, move and release all on the option.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: option, coords: { clientX: 300, clientY: 300 } },
+      { target: option, coords: { clientX: 500, clientY: 450 } },
+      { keys: '[/MouseLeft]', target: option, coords: { clientX: 500, clientY: 450 } },
+    ])
+
+    expect(chatWindow().style.left).toBe('200px')
+    expect(chatWindow().style.top).toBe('100px')
+    await waitFor(() => expect(stored().agentId).toBe('agent-2'))
+  })
 })
 
 describe('GlobalChatPanel agent activity', () => {
@@ -349,13 +370,15 @@ describe('GlobalChatPanel agent activity', () => {
     await user.type(await screen.findByRole('textbox'), 'How much on food?{Enter}')
     expect(await screen.findByRole('status')).toHaveTextContent(t('agents.chat.thinking'))
 
-    act(() => emit({ kind: 'tool_call', tool_name: 'list_transactions', tool_args: { category: 'Food' } }))
-    expect(screen.getByRole('status')).toHaveTextContent(t('agents.chat.usingTool', { name: 'list_transactions' }))
+    act(() => emit({ kind: 'tool_call', tool_name: 'securo__list_transactions', tool_args: { category: 'Food' } }))
+    // A readable activity, never the tool's wire name.
+    expect(screen.getByRole('status')).toHaveTextContent(t('agents.chat.activity.transactions'))
+    expect(screen.getByRole('status')).not.toHaveTextContent(/securo__|list_transactions/)
     const toolLine = screen.getByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })
     expect(toolLine).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText(/"category"/)).not.toBeInTheDocument()
 
-    act(() => emit({ kind: 'tool_result', tool_name: 'list_transactions', tool_result: { ok: true, data: { items: [1, 2] } } }))
+    act(() => emit({ kind: 'tool_result', tool_name: 'securo__list_transactions', tool_result: { ok: true, data: { items: [1, 2] } } }))
     expect(screen.getByRole('status')).toHaveTextContent(t('agents.chat.thinking'))
 
     act(() => emit({ kind: 'text_delta', text: 'You spent 42 on food.' }))
@@ -391,5 +414,28 @@ describe('GlobalChatPanel agent activity', () => {
     await user.click(screen.getByRole('button', { name: /get_accounts/ }))
     expect(screen.getByText(t('agents.chat.toolResult'))).toBeInTheDocument()
     expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
+  })
+
+  it('keeps a reply that ran tools over several rounds as one line, until the next question', async () => {
+    // The backend saves one assistant message per model round.
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Balance and spending?' },
+      { id: 'm2', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'securo__list_accounts', arguments: {} }] },
+      { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] } },
+      { id: 'm4', role: 'assistant', content: null, tool_calls: [{ id: 'tc2', name: 'securo__list_transactions', arguments: {} }] },
+      { id: 'm5', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc2', ok: true, data: [] } },
+      { id: 'm6', role: 'assistant', content: 'You have 10 and spent 4.' },
+      { id: 'm7', role: 'user', content: 'And goals?' },
+      { id: 'm8', role: 'assistant', content: null, tool_calls: [{ id: 'tc3', name: 'securo__list_goals', arguments: {} }] },
+      { id: 'm9', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc3', ok: true, data: [] } },
+      { id: 'm10', role: 'assistant', content: 'No goals yet.' },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    expect(await screen.findByRole('button', { name: t('agents.chat.toolCalls', { n: 2 }) })).toBeInTheDocument()
+    // The second question starts a reply of its own.
+    expect(screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).toHaveLength(1)
+    expect(screen.getByText('You have 10 and spent 4.')).toBeInTheDocument()
+    expect(screen.getByText('No goals yet.')).toBeInTheDocument()
   })
 })

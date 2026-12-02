@@ -391,60 +391,87 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
     return map
   }, [history])
 
+  // The backend saves one assistant message per model round, so a reply that
+  // ran tools twice is several messages. They render as one reply, the way
+  // the live draft showed them: one line of tool calls, one answer.
+  const turns = useMemo(() => groupTurns(history), [history])
+
   return (
     <>
-      {history
-        .filter((m) => m.role !== 'tool') // tool messages render under their assistant call
-        .map((m) => {
-          if (m.role === 'user') {
-            return (
-              <div key={m.id} className="flex justify-end">
-                <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
-                  <div className="whitespace-pre-wrap text-sm">{m.content}</div>
+      {turns.map((turn) => {
+        if (turn.kind === 'user') {
+          const m = turn.message
+          return (
+            <div key={m.id} className="flex justify-end">
+              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
+                <div className="whitespace-pre-wrap text-sm">{m.content}</div>
+              </div>
+            </div>
+          )
+        }
+        const calls = turn.messages.flatMap((m) => m.tool_calls ?? [])
+        const text = turn.messages
+          .map((m) => m.content?.trim())
+          .filter(Boolean)
+          .join('\n\n')
+        return (
+          <div key={turn.messages[0].id} className="space-y-2">
+            {calls.map((tc) => {
+              const data = resultsById[tc.id]?.tool_result?.data
+              // The persisted tool_call_id is stable across reloads, so it
+              // keys the "applied" marker in localStorage.
+              return isProposalCall(tc.name, data) ? (
+                <ProposalCard key={tc.id} toolCallId={tc.id} data={data as Record<string, unknown>} />
+              ) : null
+            })}
+            <ToolCallsGroup
+              calls={calls.flatMap((tc): ToolCallView[] => {
+                const tres = resultsById[tc.id]
+                if (isProposalCall(tc.name, tres?.tool_result?.data)) return []
+                return [{
+                  key: tc.id,
+                  name: tc.name,
+                  args: tc.arguments,
+                  result: tres
+                    ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
+                    : null,
+                }]
+              })}
+            />
+            {text && (
+              <div className="rounded-lg px-3 py-2 bg-muted">
+                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
+                  <Sparkles className="h-3 w-3" /> {agent.name}
                 </div>
+                <Markdown>{text}</Markdown>
               </div>
-            )
-          }
-          if (m.role === 'assistant') {
-            return (
-              <div key={m.id} className="space-y-2">
-                {m.tool_calls?.map((tc) => {
-                  const data = resultsById[tc.id]?.tool_result?.data
-                  // The persisted tool_call_id is stable across reloads, so it
-                  // keys the "applied" marker in localStorage.
-                  return isProposalCall(tc.name, data) ? (
-                    <ProposalCard key={tc.id} toolCallId={tc.id} data={data as Record<string, unknown>} />
-                  ) : null
-                })}
-                <ToolCallsGroup
-                  calls={(m.tool_calls ?? []).flatMap((tc): ToolCallView[] => {
-                    const tres = resultsById[tc.id]
-                    if (isProposalCall(tc.name, tres?.tool_result?.data)) return []
-                    return [{
-                      key: tc.id,
-                      name: tc.name,
-                      args: tc.arguments,
-                      result: tres
-                        ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
-                        : null,
-                    }]
-                  })}
-                />
-                {m.content && (
-                  <div className="rounded-lg px-3 py-2 bg-muted">
-                    <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
-                      <Sparkles className="h-3 w-3" /> {agent.name}
-                    </div>
-                    <Markdown>{m.content}</Markdown>
-                  </div>
-                )}
-              </div>
-            )
-          }
-          return null
-        })}
+            )}
+          </div>
+        )
+      })}
     </>
   )
+}
+
+type Turn =
+  | { kind: 'user'; message: AgentMessage }
+  | { kind: 'assistant'; messages: AgentMessage[] }
+
+/** Messages as the person sees them: each user message, then one reply made
+ *  of every assistant message up to the next user message. Tool messages
+ *  render under the call they answer, so they don't break a reply. */
+function groupTurns(history: AgentMessage[]): Turn[] {
+  const turns: Turn[] = []
+  for (const m of history) {
+    if (m.role === 'user') {
+      turns.push({ kind: 'user', message: m })
+    } else if (m.role === 'assistant') {
+      const last = turns[turns.length - 1]
+      if (last?.kind === 'assistant') last.messages.push(m)
+      else turns.push({ kind: 'assistant', messages: [m] })
+    }
+  }
+  return turns
 }
 
 

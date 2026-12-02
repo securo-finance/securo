@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, Loader2, Wrench } from 'lucide-react'
 import { ToolDebugChip, type ToolResultView } from '@/components/agents/tool-debug-chip'
+import { toolActivity } from '@/lib/agent-tool-activity'
 
 export interface ToolCallView {
   key: string
@@ -51,7 +52,7 @@ export function AgentActivityStatus({ tool }: { tool: string | null }) {
     <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground px-1">
       <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
       <span className="truncate">
-        {tool ? t('agents.chat.usingTool', { name: tool }) : t('agents.chat.thinking')}
+        {tool ? t(`agents.chat.activity.${toolActivity(tool)}`) : t('agents.chat.thinking')}
       </span>
     </div>
   )
