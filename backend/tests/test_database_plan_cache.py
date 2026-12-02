@@ -31,15 +31,19 @@ def test_jit_off_reaches_the_connection():
 
 def test_jit_is_off_unless_the_instance_asks_for_it(monkeypatch):
     """Off by default, like the bundled database; DB_JIT=on (the value the
-    Compose files pass) keeps the server's own."""
+    Compose files pass) keeps the server's own. A local backend/.env must not
+    decide the default, so no env file is read."""
     from app.core.config import Settings
 
+    def db_jit() -> bool:
+        return Settings(_env_file=None, _secrets_dir=None).db_jit
+
     monkeypatch.delenv("DB_JIT", raising=False)
-    assert Settings().db_jit is False
+    assert db_jit() is False
     monkeypatch.setenv("DB_JIT", "on")
-    assert Settings().db_jit is True
+    assert db_jit() is True
     monkeypatch.setenv("DB_JIT", "off")
-    assert Settings().db_jit is False
+    assert db_jit() is False
 
 
 def test_turned_off_sends_no_server_setting():
