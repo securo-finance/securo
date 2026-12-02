@@ -3282,7 +3282,10 @@
       "knowledge": "Tudásbázis",
       "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később.",
       "notAvailable": "Ez itt nem érhető el.",
-      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni."
+      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni.",
+      "float": "Megnyitás lebegő ablakként",
+      "dock": "Rögzítés oldalra",
+      "move": "Ablak mozgatása"
     },
     "form": {
       "createTitle": "Új ügynök",
@@ -3362,7 +3365,31 @@
       "loading": "Eszközök betöltése…"
     },
     "chat": {
-      "placeholder": "Írj neki: {{name}}..."
+      "placeholder": "Írj neki: {{name}}...",
+      "thinking": "Gondolkodik…",
+      "activity": {
+        "accounts": "Számlák ellenőrzése…",
+        "transactions": "Tranzakciók átnézése…",
+        "budgets": "Költségvetések ellenőrzése…",
+        "categories": "Kategóriák ellenőrzése…",
+        "goals": "Célok ellenőrzése…",
+        "payees": "Kedvezményezettek ellenőrzése…",
+        "rules": "Szabályok ellenőrzése…",
+        "recurring": "Ismétlődő tranzakciók ellenőrzése…",
+        "assets": "Eszközök ellenőrzése…",
+        "groups": "Közös kiadások ellenőrzése…",
+        "reports": "Számolás…",
+        "transfers": "Átutalások keresése…",
+        "search": "Keresés…",
+        "knowledge": "Keresés a tudásbázisban…",
+        "proposal": "Javaslat előkészítése…",
+        "other": "Eszköz használata…"
+      },
+      "toolCalls": "Eszközhívások ({{n}})",
+      "toolArguments": "Argumentumok",
+      "toolResult": "Eredmény",
+      "toolEmpty": "(üres)",
+      "toolResultCount": "Eredmények: {{n}}"
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"

@@ -3464,7 +3464,10 @@
       "knowledge": "Znalostní báze",
       "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu.",
       "notAvailable": "Tady to není k dispozici.",
-      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech."
+      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech.",
+      "float": "Otevřít jako plovoucí okno",
+      "dock": "Ukotvit na boku",
+      "move": "Přesunout okno"
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3548,7 +3551,31 @@
       "loading": "Načítání nástrojů…"
     },
     "chat": {
-      "placeholder": "Napsat agentovi {{name}}..."
+      "placeholder": "Napsat agentovi {{name}}...",
+      "thinking": "Přemýšlím…",
+      "activity": {
+        "accounts": "Kontroluji vaše účty…",
+        "transactions": "Procházím vaše transakce…",
+        "budgets": "Kontroluji vaše rozpočty…",
+        "categories": "Kontroluji vaše kategorie…",
+        "goals": "Kontroluji vaše cíle…",
+        "payees": "Kontroluji vaše příjemce…",
+        "rules": "Kontroluji vaše pravidla…",
+        "recurring": "Kontroluji vaše opakované transakce…",
+        "assets": "Kontroluji vaše aktiva…",
+        "groups": "Kontroluji sdílené výdaje…",
+        "reports": "Počítám…",
+        "transfers": "Hledám převody…",
+        "search": "Hledám…",
+        "knowledge": "Prohledávám znalostní bázi…",
+        "proposal": "Připravuji návrh…",
+        "other": "Používám nástroj…"
+      },
+      "toolCalls": "Volání nástrojů ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Výsledek",
+      "toolEmpty": "(prázdné)",
+      "toolResultCount": "Výsledky: {{n}}"
     },
     "chart": {
       "noData": "Žádná data pro graf"

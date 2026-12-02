@@ -3282,7 +3282,10 @@
       "knowledge": "Knowledge base",
       "managedUnavailable": "The assistant isn't available right now. Try again in a moment.",
       "notAvailable": "This isn't available here.",
-      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts."
+      "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts.",
+      "float": "Open as floating window",
+      "dock": "Dock to the side",
+      "move": "Move window"
     },
     "form": {
       "createTitle": "New agent",
@@ -3362,7 +3365,31 @@
       "loading": "Loading tools…"
     },
     "chat": {
-      "placeholder": "Talk to {{name}}..."
+      "placeholder": "Talk to {{name}}...",
+      "thinking": "Thinking…",
+      "activity": {
+        "accounts": "Checking your accounts…",
+        "transactions": "Looking through your transactions…",
+        "budgets": "Checking your budgets…",
+        "categories": "Checking your categories…",
+        "goals": "Checking your goals…",
+        "payees": "Checking your payees…",
+        "rules": "Checking your rules…",
+        "recurring": "Checking your recurring transactions…",
+        "assets": "Checking your assets…",
+        "groups": "Checking your shared expenses…",
+        "reports": "Crunching the numbers…",
+        "transfers": "Looking for transfers…",
+        "search": "Searching…",
+        "knowledge": "Searching the knowledge base…",
+        "proposal": "Preparing a suggestion…",
+        "other": "Using a tool…"
+      },
+      "toolCalls": "Tool calls ({{n}})",
+      "toolArguments": "Arguments",
+      "toolResult": "Result",
+      "toolEmpty": "(empty)",
+      "toolResultCount": "Results: {{n}}"
     },
     "chart": {
       "noData": "No data to chart"

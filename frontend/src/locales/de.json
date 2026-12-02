@@ -3283,7 +3283,10 @@
       "knowledge": "Wissensdatenbank",
       "managedUnavailable": "Der Assistent ist gerade nicht verfügbar. Versuche es gleich noch einmal.",
       "notAvailable": "Das ist hier nicht verfügbar.",
-      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen."
+      "toolLimit": "Der Assistent hat nach zu vielen Schritten angehalten. Versuche es in kleineren Teilen.",
+      "float": "Als schwebendes Fenster öffnen",
+      "dock": "Seitlich andocken",
+      "move": "Fenster verschieben"
     },
     "form": {
       "createTitle": "Neuer Agent",
@@ -3363,7 +3366,31 @@
       "loading": "Werkzeuge werden geladen…"
     },
     "chat": {
-      "placeholder": "Schreibe mit {{name}}..."
+      "placeholder": "Schreibe mit {{name}}...",
+      "thinking": "Denkt nach…",
+      "activity": {
+        "accounts": "Konten werden geprüft…",
+        "transactions": "Transaktionen werden durchgesehen…",
+        "budgets": "Budgets werden geprüft…",
+        "categories": "Kategorien werden geprüft…",
+        "goals": "Ziele werden geprüft…",
+        "payees": "Zahlungsempfänger werden geprüft…",
+        "rules": "Regeln werden geprüft…",
+        "recurring": "Wiederkehrende Transaktionen werden geprüft…",
+        "assets": "Vermögenswerte werden geprüft…",
+        "groups": "Geteilte Ausgaben werden geprüft…",
+        "reports": "Zahlen werden berechnet…",
+        "transfers": "Überweisungen werden gesucht…",
+        "search": "Suche läuft…",
+        "knowledge": "Wissensdatenbank wird durchsucht…",
+        "proposal": "Vorschlag wird vorbereitet…",
+        "other": "Werkzeug wird verwendet…"
+      },
+      "toolCalls": "Werkzeugaufrufe ({{n}})",
+      "toolArguments": "Argumente",
+      "toolResult": "Ergebnis",
+      "toolEmpty": "(leer)",
+      "toolResultCount": "Ergebnisse: {{n}}"
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"

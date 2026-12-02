@@ -3297,7 +3297,10 @@
       "knowledge": "Base de connaissances",
       "managedUnavailable": "L'assistant n'est pas disponible pour le moment. Réessayez dans un instant.",
       "notAvailable": "Ce n'est pas disponible ici.",
-      "toolLimit": "L'assistant s'est arrêté après trop d'étapes. Essayez de demander en plus petites parties."
+      "toolLimit": "L'assistant s'est arrêté après trop d'étapes. Essayez de demander en plus petites parties.",
+      "float": "Ouvrir en fenêtre flottante",
+      "dock": "Ancrer sur le côté",
+      "move": "Déplacer la fenêtre"
     },
     "form": {
       "createTitle": "Nouvel agent",
@@ -3377,7 +3380,31 @@
       "loading": "Chargement des outils…"
     },
     "chat": {
-      "placeholder": "Discuter avec {{name}}..."
+      "placeholder": "Discuter avec {{name}}...",
+      "thinking": "Réflexion…",
+      "activity": {
+        "accounts": "Consultation de vos comptes…",
+        "transactions": "Examen de vos transactions…",
+        "budgets": "Consultation de vos budgets…",
+        "categories": "Consultation de vos catégories…",
+        "goals": "Consultation de vos objectifs…",
+        "payees": "Consultation de vos bénéficiaires…",
+        "rules": "Consultation de vos règles…",
+        "recurring": "Consultation de vos transactions récurrentes…",
+        "assets": "Consultation de vos actifs…",
+        "groups": "Consultation de vos dépenses partagées…",
+        "reports": "Calcul en cours…",
+        "transfers": "Recherche de virements…",
+        "search": "Recherche…",
+        "knowledge": "Recherche dans la base de connaissances…",
+        "proposal": "Préparation d'une suggestion…",
+        "other": "Utilisation d'un outil…"
+      },
+      "toolCalls": "Appels d'outils ({{n}})",
+      "toolArguments": "Arguments",
+      "toolResult": "Résultat",
+      "toolEmpty": "(vide)",
+      "toolResultCount": "Résultats : {{n}}"
     },
     "chart": {
       "noData": "Aucune donnée à représenter"

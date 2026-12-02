@@ -3284,7 +3284,10 @@
       "knowledge": "Kennisbank",
       "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw.",
       "notAvailable": "Dit is hier niet beschikbaar.",
-      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen."
+      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen.",
+      "float": "Openen als zwevend venster",
+      "dock": "Aan de zijkant vastzetten",
+      "move": "Venster verplaatsen"
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -3364,7 +3367,31 @@
       "loading": "Gereedschappen laden…"
     },
     "chat": {
-      "placeholder": "Praat met {{name}}..."
+      "placeholder": "Praat met {{name}}...",
+      "thinking": "Denkt na…",
+      "activity": {
+        "accounts": "Je rekeningen bekijken…",
+        "transactions": "Je transacties doornemen…",
+        "budgets": "Je budgetten bekijken…",
+        "categories": "Je categorieën bekijken…",
+        "goals": "Je doelen bekijken…",
+        "payees": "Je begunstigden bekijken…",
+        "rules": "Je regels bekijken…",
+        "recurring": "Je terugkerende transacties bekijken…",
+        "assets": "Je bezittingen bekijken…",
+        "groups": "Je gedeelde uitgaven bekijken…",
+        "reports": "Aan het rekenen…",
+        "transfers": "Overboekingen zoeken…",
+        "search": "Zoeken…",
+        "knowledge": "De kennisbank doorzoeken…",
+        "proposal": "Een voorstel voorbereiden…",
+        "other": "Een hulpmiddel gebruiken…"
+      },
+      "toolCalls": "Toolaanroepen ({{n}})",
+      "toolArguments": "Argumenten",
+      "toolResult": "Resultaat",
+      "toolEmpty": "(leeg)",
+      "toolResultCount": "Resultaten: {{n}}"
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"

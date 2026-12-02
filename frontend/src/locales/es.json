@@ -3357,7 +3357,31 @@
       "loading": "Cargando herramientas…"
     },
     "chat": {
-      "placeholder": "Habla con {{name}}..."
+      "placeholder": "Habla con {{name}}...",
+      "thinking": "Pensando…",
+      "activity": {
+        "accounts": "Revisando tus cuentas…",
+        "transactions": "Revisando tus transacciones…",
+        "budgets": "Revisando tus presupuestos…",
+        "categories": "Revisando tus categorías…",
+        "goals": "Revisando tus metas…",
+        "payees": "Revisando tus beneficiarios…",
+        "rules": "Revisando tus reglas…",
+        "recurring": "Revisando tus transacciones recurrentes…",
+        "assets": "Revisando tus activos…",
+        "groups": "Revisando tus gastos compartidos…",
+        "reports": "Haciendo cuentas…",
+        "transfers": "Buscando transferencias…",
+        "search": "Buscando…",
+        "knowledge": "Buscando en la base de conocimiento…",
+        "proposal": "Preparando una sugerencia…",
+        "other": "Usando una herramienta…"
+      },
+      "toolCalls": "Llamadas a herramientas ({{n}})",
+      "toolArguments": "Argumentos",
+      "toolResult": "Resultado",
+      "toolEmpty": "(vacío)",
+      "toolResultCount": "Resultados: {{n}}"
     },
     "chart": {
       "noData": "No hay datos para graficar"
@@ -3484,7 +3508,10 @@
       "knowledge": "Base de conocimiento",
       "managedUnavailable": "El asistente no está disponible ahora. Inténtalo de nuevo en un momento.",
       "notAvailable": "Esto no está disponible aquí.",
-      "toolLimit": "El asistente se detuvo tras demasiados pasos. Intenta pedirlo en partes más pequeñas."
+      "toolLimit": "El asistente se detuvo tras demasiados pasos. Intenta pedirlo en partes más pequeñas.",
+      "float": "Abrir como ventana flotante",
+      "dock": "Anclar al lateral",
+      "move": "Mover ventana"
     },
     "mcpExternal": {
       "title": "Acceso MCP externo",

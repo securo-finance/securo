@@ -3479,7 +3479,31 @@
       "loading": "Wczytywanie narzędzi…"
     },
     "chat": {
-      "placeholder": "Napisz do {{name}}..."
+      "placeholder": "Napisz do {{name}}...",
+      "thinking": "Myślę…",
+      "activity": {
+        "accounts": "Sprawdzam Twoje konta…",
+        "transactions": "Przeglądam Twoje transakcje…",
+        "budgets": "Sprawdzam Twoje budżety…",
+        "categories": "Sprawdzam Twoje kategorie…",
+        "goals": "Sprawdzam Twoje cele…",
+        "payees": "Sprawdzam Twoich odbiorców…",
+        "rules": "Sprawdzam Twoje reguły…",
+        "recurring": "Sprawdzam Twoje transakcje cykliczne…",
+        "assets": "Sprawdzam Twoje aktywa…",
+        "groups": "Sprawdzam wspólne wydatki…",
+        "reports": "Liczę…",
+        "transfers": "Szukam przelewów…",
+        "search": "Szukam…",
+        "knowledge": "Przeszukuję bazę wiedzy…",
+        "proposal": "Przygotowuję sugestię…",
+        "other": "Używam narzędzia…"
+      },
+      "toolCalls": "Wywołania narzędzi ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Wynik",
+      "toolEmpty": "(pusto)",
+      "toolResultCount": "Wyniki: {{n}}"
     },
     "chart": {
       "noData": "Brak danych do wykresu"
@@ -3609,7 +3633,10 @@
       "knowledge": "Baza wiedzy",
       "managedUnavailable": "Asystent jest teraz niedostępny. Spróbuj ponownie za chwilę.",
       "notAvailable": "To nie jest tutaj dostępne.",
-      "toolLimit": "Asystent zatrzymał się po zbyt wielu krokach. Spróbuj zapytać w mniejszych częściach."
+      "toolLimit": "Asystent zatrzymał się po zbyt wielu krokach. Spróbuj zapytać w mniejszych częściach.",
+      "float": "Otwórz jako pływające okno",
+      "dock": "Przypnij z boku",
+      "move": "Przesuń okno"
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",

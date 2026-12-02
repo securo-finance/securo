@@ -3357,7 +3357,31 @@
       "loading": "Caricamento strumenti…"
     },
     "chat": {
-      "placeholder": "Parla con {{name}}..."
+      "placeholder": "Parla con {{name}}...",
+      "thinking": "Sto pensando…",
+      "activity": {
+        "accounts": "Controllo dei tuoi conti…",
+        "transactions": "Esame delle tue transazioni…",
+        "budgets": "Controllo dei tuoi budget…",
+        "categories": "Controllo delle tue categorie…",
+        "goals": "Controllo dei tuoi obiettivi…",
+        "payees": "Controllo dei tuoi beneficiari…",
+        "rules": "Controllo delle tue regole…",
+        "recurring": "Controllo delle tue transazioni ricorrenti…",
+        "assets": "Controllo dei tuoi asset…",
+        "groups": "Controllo delle spese condivise…",
+        "reports": "Calcolo in corso…",
+        "transfers": "Ricerca di trasferimenti…",
+        "search": "Ricerca in corso…",
+        "knowledge": "Ricerca nella base di conoscenza…",
+        "proposal": "Preparazione di un suggerimento…",
+        "other": "Uso di uno strumento…"
+      },
+      "toolCalls": "Chiamate a strumenti ({{n}})",
+      "toolArguments": "Argomenti",
+      "toolResult": "Risultato",
+      "toolEmpty": "(vuoto)",
+      "toolResultCount": "Risultati: {{n}}"
     },
     "chart": {
       "noData": "Nessun dato da rappresentare"
@@ -3484,7 +3508,10 @@
       "knowledge": "Base di conoscenza",
       "managedUnavailable": "L'assistente non è disponibile al momento. Riprova tra poco.",
       "notAvailable": "Questo non è disponibile qui.",
-      "toolLimit": "L'assistente si è fermato dopo troppi passaggi. Prova a chiedere in parti più piccole."
+      "toolLimit": "L'assistente si è fermato dopo troppi passaggi. Prova a chiedere in parti più piccole.",
+      "float": "Apri come finestra mobile",
+      "dock": "Aggancia al lato",
+      "move": "Sposta finestra"
     },
     "mcpExternal": {
       "title": "Accesso MCP esterno",

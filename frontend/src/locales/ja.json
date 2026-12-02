@@ -3282,7 +3282,10 @@
       "knowledge": "ナレッジベース",
       "managedUnavailable": "アシスタントは現在利用できません。しばらくしてからもう一度お試しください。",
       "notAvailable": "ここではご利用いただけません。",
-      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。"
+      "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。",
+      "float": "フローティングウィンドウで開く",
+      "dock": "サイドに固定",
+      "move": "ウィンドウを移動"
     },
     "form": {
       "createTitle": "新規エージェント",
@@ -3362,7 +3365,31 @@
       "loading": "ツールを読み込み中…"
     },
     "chat": {
-      "placeholder": "{{name}}に話しかける..."
+      "placeholder": "{{name}}に話しかける...",
+      "thinking": "考え中…",
+      "activity": {
+        "accounts": "口座を確認しています…",
+        "transactions": "取引を確認しています…",
+        "budgets": "予算を確認しています…",
+        "categories": "カテゴリを確認しています…",
+        "goals": "目標を確認しています…",
+        "payees": "支払先を確認しています…",
+        "rules": "ルールを確認しています…",
+        "recurring": "定期取引を確認しています…",
+        "assets": "資産を確認しています…",
+        "groups": "共有経費を確認しています…",
+        "reports": "計算しています…",
+        "transfers": "振替を探しています…",
+        "search": "検索しています…",
+        "knowledge": "ナレッジベースを検索しています…",
+        "proposal": "提案を準備しています…",
+        "other": "ツールを使用しています…"
+      },
+      "toolCalls": "ツール呼び出し（{{n}}）",
+      "toolArguments": "引数",
+      "toolResult": "結果",
+      "toolEmpty": "（空）",
+      "toolResultCount": "結果: {{n}}"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"

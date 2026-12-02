@@ -3356,7 +3356,31 @@
       "loading": "A carregar ferramentas…"
     },
     "chat": {
-      "placeholder": "Converse com {{name}}..."
+      "placeholder": "Converse com {{name}}...",
+      "thinking": "A pensar…",
+      "activity": {
+        "accounts": "A consultar as suas contas…",
+        "transactions": "A ver as suas transações…",
+        "budgets": "A consultar os seus orçamentos…",
+        "categories": "A consultar as suas categorias…",
+        "goals": "A consultar os seus objetivos…",
+        "payees": "A consultar os seus beneficiários…",
+        "rules": "A consultar as suas regras…",
+        "recurring": "A consultar as suas transações recorrentes…",
+        "assets": "A consultar os seus ativos…",
+        "groups": "A consultar as suas despesas partilhadas…",
+        "reports": "A fazer as contas…",
+        "transfers": "A procurar transferências…",
+        "search": "A pesquisar…",
+        "knowledge": "A pesquisar na base de conhecimento…",
+        "proposal": "A preparar uma sugestão…",
+        "other": "A usar uma ferramenta…"
+      },
+      "toolCalls": "Chamadas de ferramenta ({{n}})",
+      "toolArguments": "Argumentos",
+      "toolResult": "Resultado",
+      "toolEmpty": "(vazio)",
+      "toolResultCount": "Resultados: {{n}}"
     },
     "chart": {
       "noData": "Sem dados para o gráfico"
@@ -3483,7 +3507,10 @@
       "knowledge": "Base de conhecimento",
       "managedUnavailable": "O assistente não está disponível neste momento. Tente novamente daqui a pouco.",
       "notAvailable": "Isto não está disponível aqui.",
-      "toolLimit": "O assistente parou depois de passos a mais. Tente pedir em partes mais pequenas."
+      "toolLimit": "O assistente parou depois de passos a mais. Tente pedir em partes mais pequenas.",
+      "float": "Abrir como janela flutuante",
+      "dock": "Fixar na lateral",
+      "move": "Mover janela"
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",
