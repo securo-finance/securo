@@ -980,9 +980,10 @@ function TransactionForm({
   const [excludeFromReports, setExcludeFromReports] = useState(
     seed?.exclude_from_pnl ?? false,
   )
-  const [hideFromDashboard, setHideFromDashboard] = useState(
-    seed?.hide_from_dashboard ?? false,
-  )
+  // Follows the row until the person clicks it, and is sent only then: a rule
+  // saved from this dialog, or a refetch, may change the flag while it is open.
+  const [hideFromDashboardEdit, setHideFromDashboardEdit] = useState<boolean | null>(null)
+  const hideFromDashboard = hideFromDashboardEdit ?? seed?.hide_from_dashboard ?? false
   const [togglingIgnore, setTogglingIgnore] = useState(false)
   const [isFlagged, setIsFlagged] = useState(seed?.is_flagged ?? false)
   const [togglingFlag, setTogglingFlag] = useState(false)
@@ -1391,7 +1392,10 @@ function TransactionForm({
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
         const pnlExclusionPayload = transaction
-          ? { exclude_from_pnl: excludeFromReports, hide_from_dashboard: hideFromDashboard }
+          ? {
+              exclude_from_pnl: excludeFromReports,
+              ...(hideFromDashboardEdit !== null ? { hide_from_dashboard: hideFromDashboardEdit } : {}),
+            }
           : {}
         const txData = isSynced
           ? {
@@ -2139,7 +2143,7 @@ function TransactionForm({
             type="checkbox"
             className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
             checked={hideFromDashboard}
-            onChange={(event) => setHideFromDashboard(event.target.checked)}
+            onChange={(event) => setHideFromDashboardEdit(event.target.checked)}
           />
           <span>
             <span className="block text-sm font-medium">
