@@ -3752,9 +3752,10 @@ _EB_PLACEHOLDER_IDS = frozenset({"0", "NOTPROVIDED", "N/A", "NONE", "NULL"})
 #: Enable Banking `entry_reference` values to count as re-issues of the same
 #: entry across a revised `booking_date` (#995). Santander PT references are
 #: 24 digits: a 20-character stem (`YYYYMMDDHHMMSS` + 6-digit transaction
-#: block) plus a 4-digit trailing sequence.
+#: block) plus a 4-digit trailing sequence, or `YYYYMMDD-` + 16 digits.
 _EB_MIN_REF_STEM = 20
 _EB_MAX_REF_SEQUENCE = 4
+_EB_SANTANDER_FIXED_REF_RE = re.compile(r"(?:\d{24}|\d{8}-\d{16})", re.ASCII)
 
 
 def _eb_transaction_id(raw: dict) -> Optional[str]:
@@ -3793,13 +3794,15 @@ def _eb_same_ref_stem(left: str, right: str) -> bool:
     stem and differ only in a short trailing numeric sequence (#995).
 
     Santander PT references carry a 20-character stem (`YYYYMMDDHHMMSS` +
-    6-digit block) followed by a 4-digit sequence that rotates on re-fetch.
-    Requiring at least `_EB_MIN_REF_STEM` non-zero stem characters and at most
-    `_EB_MAX_REF_SEQUENCE` differing trailing digits lets revised-
+    6-digit block, optionally hyphenated after `YYYYMMDD`) followed by a
+    4-digit sequence that rotates on re-fetch. Requiring at least
+    `_EB_MIN_REF_STEM` non-zero stem characters and at most
+    `_EB_MAX_REF_SEQUENCE` trailing sequence digits lets revised-
     `booking_date` re-keys tie the two payloads together without collapsing
     distinct next-day purchases that merely share an account prefix or
-    date-based sequence (e.g. `2026-09-21.1` vs `2026-09-21.2`, or Bankinter's
-    zero-padded account counter).
+    date-based sequence (e.g. `2026-09-21.1` vs `2026-09-21.2`, Bankinter's
+    zero-padded account counter, or a long delimited counter like
+    `LONG-ACCOUNT-PREFIX-HERE-10000001`).
     """
     if not left or not right or left == right:
         return False
@@ -3815,9 +3818,24 @@ def _eb_same_ref_stem(left: str, right: str) -> bool:
         and right_tail.isdigit()
     ):
         return False
-    # Walk back across shared digits before the differing tail to see whether a
-    # punctuation separator marks a trailing zero-padded or variable-width
-    # sequence (`<stem>-0001`, `<stem>.9` -> `<stem>.10`).
+    # Supported Santander fixed-width formats (24 digits or `YYYYMMDD-` + 16
+    # digits): both references must share the exact format and everything
+    # before the 4-digit trailing sequence, with a non-zero transaction stem.
+    if _EB_SANTANDER_FIXED_REF_RE.fullmatch(left) and _EB_SANTANDER_FIXED_REF_RE.fullmatch(right):
+        if len(left) != len(right):
+            return False
+        fixed_stem = left[:-_EB_MAX_REF_SEQUENCE]
+        if fixed_stem != right[:-_EB_MAX_REF_SEQUENCE]:
+            return False
+        if "-" in fixed_stem:
+            date_part, rest = fixed_stem.split("-", 1)
+            return len(date_part.lstrip("0")) == 8 and bool(rest.strip("0"))
+        return len(fixed_stem.lstrip("0")) >= _EB_MIN_REF_STEM
+    # Walk back across all shared digits before the differing tail. When a
+    # punctuation separator marks a trailing delimited counter (`<stem>-0001`,
+    # `<stem>-10000001`, `<stem>.9` -> `<stem>.10`), validate the entire
+    # counter width against `_EB_MAX_REF_SEQUENCE` regardless of whether its
+    # shared leading digits are zero or nonzero.
     seq_start = prefix_len
     while (
         seq_start > 0
@@ -3825,11 +3843,7 @@ def _eb_same_ref_stem(left: str, right: str) -> bool:
         and left[seq_start - 1].isdigit()
     ):
         seq_start -= 1
-    if (
-        seq_start > 0
-        and not left[seq_start - 1].isalnum()
-        and not left[seq_start:prefix_len].strip("0")
-    ):
+    if seq_start > 0 and not left[seq_start - 1].isalnum():
         if (
             len(left) - seq_start > _EB_MAX_REF_SEQUENCE
             or len(right) - seq_start > _EB_MAX_REF_SEQUENCE
@@ -3837,10 +3851,9 @@ def _eb_same_ref_stem(left: str, right: str) -> bool:
             return False
         stem = left[: seq_start - 1].lstrip("0")
         return len(stem) >= _EB_MIN_REF_STEM
-    # Undelimited fixed-width reference (e.g. Santander's 20-char stem +
-    # 4-digit sequence): both references must keep the same length, and the
-    # non-zero stem before the trailing sequence slot must reach
-    # `_EB_MIN_REF_STEM`.
+    # Undelimited fixed-width reference: both references must keep the same
+    # length, and the non-zero stem before the trailing sequence slot must
+    # reach `_EB_MIN_REF_STEM`.
     if len(left) != len(right):
         return False
     stem_end = min(prefix_len, len(left) - _EB_MAX_REF_SEQUENCE)
@@ -3931,6 +3944,7 @@ def _eb_better_ref_claimants(
     matched_incoming_ids: set[str],
     held_exact_refs: set[str],
     match_value_date: bool = False,
+    allow_value_date_claimants: bool = False,
 ) -> set[str]:
     """Unclaimed entries in `incoming_batch` that outrank `txn_data` for
     `candidate` — either by carrying `candidate`'s exact `entry_reference`, by
@@ -3972,6 +3986,8 @@ def _eb_better_ref_claimants(
             and other_ref != "0"
             and other_ref in held_exact_refs
         ):
+            continue
+        if _eb_transaction_ids_disagree(cand_raw, other_raw):
             continue
         exact_date_other = (
             other.date in cand_dates
@@ -4015,7 +4031,16 @@ def _eb_better_ref_claimants(
                 ):
                     continue
             elif not exact_date_other:
-                continue
+                if not (
+                    allow_value_date_claimants
+                    and candidate.status == "posted"
+                    and not _eb_same_transaction_id(cand_raw, incoming_raw)
+                    and _eb_same_transaction_id(cand_raw, other_raw)
+                    and within_window
+                    and _eb_has_text(other_raw)
+                    and _eb_same_value_date_revision(cand_raw, other_raw)
+                ):
+                    continue
         if token_overlap(cand_text, other.description) < 0.9:
             continue
         if _eb_counterparties_disagree(cand_raw, other_raw):
@@ -4033,6 +4058,7 @@ def _pick_eb_rewritten_ref_match(
     matched_incoming_ids: set[str],
     held_exact_refs: set[str],
     match_value_date: bool = False,
+    allow_value_date_claimants: bool = False,
 ) -> Optional[Transaction]:
     """Choose the held row to re-key among rewritten-reference candidates.
 
@@ -4071,6 +4097,7 @@ def _pick_eb_rewritten_ref_match(
             matched_incoming_ids=matched_incoming_ids,
             held_exact_refs=held_exact_refs,
             match_value_date=match_value_date,
+            allow_value_date_claimants=allow_value_date_claimants,
         )
         if not better:
             uncontested.append((candidate, candidate_ref))
@@ -4512,22 +4539,8 @@ async def _find_synced_duplicate(
             for candidate in candidates
             if candidate.external_id and candidate.external_id in incoming_external_ids
         }
+        in_window_candidates: list[tuple[Transaction, dict, Optional[date]]] = []
         held_exact_refs: set[str] = set()
-        for candidate in candidates:
-            if candidate.external_id in incoming_external_ids:
-                continue
-            if not isinstance(candidate.raw_data, dict):
-                continue
-            ref = candidate.raw_data.get("entry_reference")
-            if isinstance(ref, str):
-                ref = ref.strip()
-                if ref and ref != "0":
-                    held_exact_refs.add(ref)
-        rekey_matches = []
-        late_ref_matches = []
-        late_ref_value_date_matches = []
-        rewritten_ref_matches: list[tuple[Transaction, str]] = []
-        rewritten_value_date_matches: list[tuple[Transaction, str]] = []
         for candidate in candidates:
             if candidate.external_id in incoming_external_ids:
                 continue
@@ -4538,7 +4551,19 @@ async def _find_synced_duplicate(
                 stored_date is None or abs((stored_date - txn_data.date).days) > 3
             ):
                 continue
-            candidate_ref = candidate.raw_data.get("entry_reference")
+            in_window_candidates.append((candidate, candidate.raw_data, stored_date))
+            ref = candidate.raw_data.get("entry_reference")
+            if isinstance(ref, str):
+                ref = ref.strip()
+                if ref and ref != "0":
+                    held_exact_refs.add(ref)
+        rekey_matches = []
+        late_ref_matches = []
+        late_ref_value_date_matches = []
+        rewritten_ref_matches: list[tuple[Transaction, str]] = []
+        rewritten_value_date_matches: list[tuple[Transaction, str]] = []
+        for candidate, candidate_raw, stored_date in in_window_candidates:
+            candidate_ref = candidate_raw.get("entry_reference")
             if isinstance(candidate_ref, str):
                 candidate_ref = candidate_ref.strip()
             if candidate_ref == entry_ref:
@@ -4560,7 +4585,7 @@ async def _find_synced_duplicate(
                     candidate.date == txn_data.date
                     or stored_date == txn_data.date
                 )
-                and not _eb_booking_date_revised(candidate.raw_data, raw)
+                and not _eb_booking_date_revised(candidate_raw, raw)
             )
             description_matches = (
                 token_overlap(
@@ -4570,22 +4595,25 @@ async def _find_synced_duplicate(
                 >= 0.9
             )
             counterparties_disagree = _eb_counterparties_disagree(
-                candidate.raw_data, raw,
+                candidate_raw, raw,
+            )
+            transaction_ids_disagree = _eb_transaction_ids_disagree(
+                candidate_raw, raw,
             )
             same_value_date_revision = (
                 not same_date
                 and live_external_ids is not None
                 and candidate.status == "posted"
-                and _eb_has_text(candidate.raw_data)
+                and _eb_has_text(candidate_raw)
                 and _eb_has_text(raw)
-                and _eb_same_value_date_revision(candidate.raw_data, raw)
+                and _eb_same_value_date_revision(candidate_raw, raw)
             )
             if candidate_ref in (None, "", "0"):
-                if same_date and (
+                if same_date and not transaction_ids_disagree and (
                     (description_matches and not counterparties_disagree)
                     or (
                         live_external_ids is not None
-                        and _eb_reworded_entry(candidate.raw_data, raw)
+                        and _eb_reworded_entry(candidate_raw, raw)
                         and not _eb_exact_twin_in_batch(
                             candidate,
                             txn_data,
@@ -4597,7 +4625,7 @@ async def _find_synced_duplicate(
                     late_ref_matches.append(candidate)
                 elif (
                     same_value_date_revision
-                    and _eb_value_date_revision_tied(candidate.raw_data, raw)
+                    and _eb_value_date_revision_tied(candidate_raw, raw)
                     and description_matches
                     and not counterparties_disagree
                     and not _eb_exact_twin_in_batch(
@@ -4613,13 +4641,14 @@ async def _find_synced_duplicate(
                 and candidate_ref
                 and description_matches
                 and not counterparties_disagree
+                and not transaction_ids_disagree
             ):
                 if same_date:
                     rewritten_ref_matches.append((candidate, candidate_ref))
                 elif (
                     same_value_date_revision
                     and _eb_value_date_revision_tied(
-                        candidate.raw_data,
+                        candidate_raw,
                         raw,
                         held_ref=candidate_ref,
                         incoming_ref=entry_ref,
@@ -4629,6 +4658,67 @@ async def _find_synced_duplicate(
         if len(rekey_matches) == 1:
             return rekey_matches[0]
         if not rekey_matches:
+            # Prefer a matching non-placeholder `transaction_id` across both
+            # same-date and value-date-revision candidate lists before falling
+            # back to date-based ranking.
+            txid_late_same = [
+                c
+                for c in late_ref_matches
+                if isinstance(c.raw_data, dict)
+                and _eb_same_transaction_id(c.raw_data, raw)
+            ]
+            txid_late_vd = [
+                c
+                for c in late_ref_value_date_matches
+                if isinstance(c.raw_data, dict)
+                and _eb_same_transaction_id(c.raw_data, raw)
+            ]
+            txid_rewritten_same = [
+                pair
+                for pair in rewritten_ref_matches
+                if isinstance(pair[0].raw_data, dict)
+                and _eb_same_transaction_id(pair[0].raw_data, raw)
+            ]
+            txid_rewritten_vd = [
+                pair
+                for pair in rewritten_value_date_matches
+                if isinstance(pair[0].raw_data, dict)
+                and _eb_same_transaction_id(pair[0].raw_data, raw)
+            ]
+            if (
+                txid_late_same
+                or txid_late_vd
+                or txid_rewritten_same
+                or txid_rewritten_vd
+            ):
+                if len(txid_late_same) == 1:
+                    return txid_late_same[0]
+                if not txid_late_same and len(txid_late_vd) == 1:
+                    return txid_late_vd[0]
+                if not txid_late_same and not txid_late_vd:
+                    picked = _pick_eb_rewritten_ref_match(
+                        txid_rewritten_same,
+                        txn_data,
+                        entry_ref,
+                        incoming_batch,
+                        matched_incoming_ids=matched_incoming_ids,
+                        held_exact_refs=held_exact_refs,
+                        allow_value_date_claimants=live_external_ids is not None,
+                    )
+                    if picked is not None:
+                        return picked
+                    picked = _pick_eb_rewritten_ref_match(
+                        txid_rewritten_vd,
+                        txn_data,
+                        entry_ref,
+                        incoming_batch,
+                        matched_incoming_ids=matched_incoming_ids,
+                        held_exact_refs=held_exact_refs,
+                        match_value_date=True,
+                    )
+                    if picked is not None:
+                        return picked
+                return None
             if len(late_ref_matches) == 1:
                 return late_ref_matches[0]
             if not late_ref_matches and len(late_ref_value_date_matches) == 1:
@@ -4641,6 +4731,7 @@ async def _find_synced_duplicate(
                     incoming_batch,
                     matched_incoming_ids=matched_incoming_ids,
                     held_exact_refs=held_exact_refs,
+                    allow_value_date_claimants=live_external_ids is not None,
                 )
                 if picked is not None:
                     return picked
