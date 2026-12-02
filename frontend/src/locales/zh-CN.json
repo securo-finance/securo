@@ -1560,7 +1560,9 @@
     "syncAssetsHint": "关闭后，此连接仅同步账户和交易记录，不会改动服务商的投资持仓。",
     "initialSyncSettings": "同步选项",
     "initialSyncSettingsDesc": "在打开连接器前，选择 Securo 需要导入的数据。",
-    "continueToConnector": "继续前往连接器"
+    "continueToConnector": "继续前往连接器",
+    "providerFailed": "银行服务商无法完成请求，请稍后再试。",
+    "syncFailed": "同步失败，请稍后再试。"
   },
   "settings": {
     "rules": "规则",
@@ -1700,7 +1702,8 @@
     "trackingWallet": "钱包",
     "wallet": "钱包",
     "selectWallet": "选择钱包",
-    "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。"
+    "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。",
+    "saveFailed": "无法保存目标，请重试。"
   },
   "recurring": {
     "makeFromTransaction": "基于此交易新建周期性交易",
@@ -3285,7 +3288,8 @@
       "toolLimit": "助手在执行过多步骤后停止了。请尝试分成更小的部分提问。",
       "float": "以浮动窗口打开",
       "dock": "停靠到侧边",
-      "move": "移动窗口"
+      "move": "移动窗口",
+      "unknownError": "回答时出现问题，请重试。"
     },
     "form": {
       "createTitle": "新建智能体",

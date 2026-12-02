@@ -1560,7 +1560,9 @@
     "syncAssetsHint": "無効にすると、この接続は口座と取引を同期しますが、プロバイダーの投資保有はそのままにします。",
     "initialSyncSettings": "同期オプション",
     "initialSyncSettingsDesc": "コネクタを開く前にSecuroがインポートする内容を選択してください。",
-    "continueToConnector": "コネクタへ進む"
+    "continueToConnector": "コネクタへ進む",
+    "providerFailed": "銀行プロバイダーがリクエストを完了できませんでした。しばらくしてからもう一度お試しください。",
+    "syncFailed": "同期に失敗しました。しばらくしてからもう一度お試しください。"
   },
   "settings": {
     "rules": "ルール",
@@ -1700,7 +1702,8 @@
     "trackingWallet": "ウォレット",
     "wallet": "ウォレット",
     "selectWallet": "ウォレットを選択",
-    "walletHint": "選択したウォレット内の全資産の合計値でこの目標を追跡します。"
+    "walletHint": "選択したウォレット内の全資産の合計値でこの目標を追跡します。",
+    "saveFailed": "目標を保存できませんでした。もう一度お試しください。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",
@@ -3285,7 +3288,8 @@
       "toolLimit": "手順が多すぎたため、アシスタントが停止しました。小さく分けて質問してください。",
       "float": "フローティングウィンドウで開く",
       "dock": "サイドに固定",
-      "move": "ウィンドウを移動"
+      "move": "ウィンドウを移動",
+      "unknownError": "回答中に問題が発生しました。もう一度お試しください。"
     },
     "form": {
       "createTitle": "新規エージェント",

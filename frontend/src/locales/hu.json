@@ -1560,7 +1560,9 @@
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
     "initialSyncSettings": "Szinkronizálási beállítások",
     "initialSyncSettingsDesc": "Válaszd ki, mit importáljon a Securo, mielőtt megnyitja a csatlakozót.",
-    "continueToConnector": "Tovább a csatlakozóhoz"
+    "continueToConnector": "Tovább a csatlakozóhoz",
+    "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
+    "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },
   "settings": {
     "rules": "Szabályok",
@@ -1700,7 +1702,8 @@
     "trackingWallet": "Tárca",
     "wallet": "Tárca",
     "selectWallet": "Válassz tárcát",
-    "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján."
+    "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján.",
+    "saveFailed": "A célt nem sikerült menteni. Próbálja újra."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
@@ -3285,7 +3288,8 @@
       "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni.",
       "float": "Megnyitás lebegő ablakként",
       "dock": "Rögzítés oldalra",
-      "move": "Ablak mozgatása"
+      "move": "Ablak mozgatása",
+      "unknownError": "Hiba történt a válaszadás közben. Próbáld újra."
     },
     "form": {
       "createTitle": "Új ügynök",

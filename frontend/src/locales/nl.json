@@ -1562,7 +1562,9 @@
     "syncAssetsHint": "Indien uitgeschakeld, synchroniseert deze verbinding accounts en transacties, maar laat de investeringen van de provider onaangeroerd.",
     "initialSyncSettings": "Synchronisatie-opties",
     "initialSyncSettingsDesc": "Kies wat Securo moet importeren voordat u de connector opent.",
-    "continueToConnector": "Ga verder naar de connector"
+    "continueToConnector": "Ga verder naar de connector",
+    "providerFailed": "De bankprovider kon het verzoek niet afronden. Probeer het zo opnieuw.",
+    "syncFailed": "De synchronisatie is mislukt. Probeer het zo opnieuw."
   },
   "settings": {
     "rules": "Regels",
@@ -1702,7 +1704,8 @@
     "trackingWallet": "Portemonnee",
     "wallet": "Portemonnee",
     "selectWallet": "Portemonnee selecteren",
-    "walletHint": "Volg dit doel met de gecombineerde waarde van alle activa in de geselecteerde portemonnee."
+    "walletHint": "Volg dit doel met de gecombineerde waarde van alle activa in de geselecteerde portemonnee.",
+    "saveFailed": "Het doel kon niet worden opgeslagen. Probeer het opnieuw."
   },
   "recurring": {
     "makeFromTransaction": "Nieuwe terugkerende transactie van deze transactie",
@@ -3287,7 +3290,8 @@
       "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen.",
       "float": "Openen als zwevend venster",
       "dock": "Aan de zijkant vastzetten",
-      "move": "Venster verplaatsen"
+      "move": "Venster verplaatsen",
+      "unknownError": "Er ging iets mis bij het antwoorden. Probeer het opnieuw."
     },
     "form": {
       "createTitle": "Nieuwe agent",

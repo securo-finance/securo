@@ -1566,7 +1566,9 @@
     "syncAssetsHint": "Lorsqu'il est désactivé, cette connexion synchronise les comptes et transactions mais ne touche pas aux positions d'investissement du fournisseur.",
     "initialSyncSettings": "Options de synchronisation",
     "initialSyncSettingsDesc": "Choisissez ce que Securo doit importer avant d'ouvrir le connecteur.",
-    "continueToConnector": "Continuer vers le connecteur"
+    "continueToConnector": "Continuer vers le connecteur",
+    "providerFailed": "Le fournisseur bancaire n'a pas pu traiter la demande. Réessayez dans un instant.",
+    "syncFailed": "La synchronisation a échoué. Réessayez dans un instant."
   },
   "settings": {
     "rules": "Règles",
@@ -1706,7 +1708,8 @@
     "trackingWallet": "Portefeuille",
     "wallet": "Portefeuille",
     "selectWallet": "Sélectionner un portefeuille",
-    "walletHint": "Suivez cet objectif avec la valeur combinée de tous les actifs du portefeuille sélectionné."
+    "walletHint": "Suivez cet objectif avec la valeur combinée de tous les actifs du portefeuille sélectionné.",
+    "saveFailed": "L'objectif n'a pas pu être enregistré. Réessayez."
   },
   "recurring": {
     "makeFromTransaction": "Nouvelle récurrence à partir de cette transaction",
@@ -3300,7 +3303,8 @@
       "toolLimit": "L'assistant s'est arrêté après trop d'étapes. Essayez de demander en plus petites parties.",
       "float": "Ouvrir en fenêtre flottante",
       "dock": "Ancrer sur le côté",
-      "move": "Déplacer la fenêtre"
+      "move": "Déplacer la fenêtre",
+      "unknownError": "Un problème est survenu pendant la réponse. Réessayez."
     },
     "form": {
       "createTitle": "Nouvel agent",

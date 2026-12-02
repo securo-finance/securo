@@ -1560,7 +1560,9 @@
     "syncAssetsHint": "When disabled, this connection syncs accounts and transactions but leaves provider investment holdings untouched.",
     "initialSyncSettings": "Sync options",
     "initialSyncSettingsDesc": "Choose what Securo should import before opening the connector.",
-    "continueToConnector": "Continue to connector"
+    "continueToConnector": "Continue to connector",
+    "providerFailed": "The bank provider could not complete the request. Try again in a moment.",
+    "syncFailed": "The sync failed. Try again in a moment."
   },
   "settings": {
     "rules": "Rules",
@@ -1700,7 +1702,8 @@
     "trackingWallet": "Wallet",
     "wallet": "Wallet",
     "selectWallet": "Select wallet",
-    "walletHint": "Track this goal with the combined value of all assets in the selected wallet."
+    "walletHint": "Track this goal with the combined value of all assets in the selected wallet.",
+    "saveFailed": "The goal could not be saved. Try again."
   },
   "recurring": {
     "makeFromTransaction": "New recurring from this transaction",
@@ -3285,7 +3288,8 @@
       "toolLimit": "The assistant stopped after too many steps. Try asking in smaller parts.",
       "float": "Open as floating window",
       "dock": "Dock to the side",
-      "move": "Move window"
+      "move": "Move window",
+      "unknownError": "Something went wrong while answering. Try again."
     },
     "form": {
       "createTitle": "New agent",
