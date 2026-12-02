@@ -93,9 +93,13 @@ def _months(rows: list[tuple[Transaction, Decimal]]) -> int:
 
 
 def _sellers(rows: list[tuple[Transaction, Decimal]]) -> set[str]:
-    """What follows the "*" in marketplace lines: MERCADOLIVRE*AJAMIX -> ajamix."""
+    """Who sold, after the "*" of marketplace lines: MERCADOLIVRE*AJAMIX -> ajamix.
+
+    Read through ``brand_key``, so one merchant printed two ways after an
+    acquirer code (EBN*NETFLIX.COM, EBN*NETFLIX ENTRETENIMENTO) is one seller.
+    """
     return {
-        name.split("*", 1)[1].strip().lower()
+        brand_key(name.split("*", 1)[1])
         for tx, _ in rows
         if "*" in (name := tx.payee or tx.description or "")
     }
@@ -188,7 +192,10 @@ async def detect_card_recurring(
     by_brand: dict[str, list[tuple[Transaction, Decimal]]] = defaultdict(list)
     for tx, reportable_amount in result.all():
         description = tx.payee or tx.description or ""
-        if tx.total_installments or _INSTALLMENT_MARK.search(description):
+        # The mark can be on the bank's line when the payee was renamed.
+        if tx.total_installments or any(
+            _INSTALLMENT_MARK.search(text) for text in (description, tx.description or "")
+        ):
             installments_left_out += 1
             continue
         if not description.strip():

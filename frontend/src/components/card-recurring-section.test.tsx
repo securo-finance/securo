@@ -82,4 +82,17 @@ describe('CardRecurringSection', () => {
     expect(screen.queryByText('GYM CLUB')).not.toBeInTheDocument()
     expect(screen.getByText('NETFLIX.COM')).toBeInTheDocument()
   })
+
+  it('hides a row again after the last hidden one was restored', async () => {
+    const { user } = renderWithProviders(<CardRecurringSection />)
+
+    const shop = () => screen.getByText('PET SHOP').closest('li')!
+    await screen.findByText('PET SHOP')
+    await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.hide') }))
+    await user.click(screen.getByRole('button', { name: t('cardRecurring.showHidden', { count: 1 }) }))
+    await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.unhide') }))
+    await user.click(within(shop()).getByRole('button', { name: t('cardRecurring.hide') }))
+
+    expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
+  })
 })

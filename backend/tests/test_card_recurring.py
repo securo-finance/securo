@@ -196,3 +196,33 @@ async def test_stopped_items_come_after_the_active_ones(session):
     result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 11, 20))
 
     assert [(i.brand, i.is_active) for i in result.items] == [("streamy", True), ("gym", False)]
+
+
+@pytest.mark.asyncio
+async def test_one_merchant_printed_two_ways_after_an_acquirer_code_is_one_seller(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        name = "EBN*NETFLIX.COM" if m % 2 else "EBN*NETFLIX ENTRETENIMENTO"
+        session.add(_tx(user_id, ws, card, name, "44.90", date(2026, m, 17)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert [(i.brand, i.kind) for i in result.items] == [
+        ("netflix", CardRecurringKindEnum.SUBSCRIPTION)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_installment_marked_only_on_the_bank_line_is_left_out(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for n in range(1, 7):
+        session.add(
+            _tx(user_id, ws, card, f"STORE {n:02d}/06", "50.00", date(2026, n, 9), payee="Store")
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert result.items == []
+    assert result.installment_rows_left_out == 6
