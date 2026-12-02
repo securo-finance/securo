@@ -37,6 +37,7 @@ from app.services._query_filters import (
 from app.services.category_defaults import (
     DEFAULT_CATEGORIES,
     DEFAULT_GROUPS,
+    default_category_key_for_name,
     default_category_source_keys,
 )
 from app.services.rule_packs import built_in_packs, find_pack_rule
@@ -790,15 +791,38 @@ async def test_merge_existing_duplicate_system_categories_preserves_references_a
         headers=auth_headers,
     )
     assert us_install.status_code == 200, us_install.text
-    food_rows = (
+    all_cats_after_us = (
         await session.execute(
-            select(Category).where(
-                Category.workspace_id == workspace_id,
-                Category.source_key == "food",
+            select(Category).where(Category.workspace_id == workspace_id)
+        )
+    ).scalars().all()
+    food_rows = [
+        c
+        for c in all_cats_after_us
+        if c.source_key == "food" or default_category_key_for_name(c.name) == "food"
+    ]
+    assert [c.id for c in food_rows] == [unkeyed_orig_id]
+
+    us_pack = built_in_packs()["US"]
+    us_food_rule_keys = {
+        r.key
+        for r in us_pack.rules
+        if any(a.op == "set_category" and a.value == "food" for a in r.actions)
+    }
+    assert us_food_rule_keys
+    installed_us_food_rules = (
+        await session.execute(
+            select(Rule).where(
+                Rule.workspace_id == workspace_id,
+                Rule.source == us_pack.source,
+                Rule.source_key.in_(us_food_rule_keys),
             )
         )
     ).scalars().all()
-    assert [c.id for c in food_rows] == [unkeyed_orig_id]
+    assert len(installed_us_food_rules) == len(us_food_rule_keys)
+    for rule in installed_us_food_rules:
+        target_ids = {a["value"] for a in rule.actions if a.get("op") == "set_category"}
+        assert target_ids == {str(unkeyed_orig_id)}
 
     # Merging a default system category into a custom category (even with matching name) does NOT stamp `source_key`.
     assert (
@@ -1062,6 +1086,7 @@ async def test_merge_mismatched_or_unverified_default_never_corrupts_source_key(
     assert len(installed_transfer_rules) == len(transfer_rule_keys)
     for rule in installed_transfer_rules:
         target_ids = {a["value"] for a in rule.actions if a.get("op") == "set_category"}
+        assert target_ids
         assert str(fast_food_id) not in target_ids
         for tid in target_ids:
             target_cat = await session.get(Category, uuid.UUID(tid))
