@@ -1957,6 +1957,7 @@
     "appendNotes": "Append tags/notes",
     "ignoreAction": "Ignore transaction",
     "ignoreActionHint": "(no value needed)",
+    "selectGroup": "Select group...",
     "selectCategory": "Select category...",
     "selectAccount": "Select account...",
     "turnOn": "Turn on",

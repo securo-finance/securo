@@ -1990,6 +1990,7 @@
     "appendNotes": "Додати теги/примітки",
     "ignoreAction": "Ігнорувати транзакцію",
     "ignoreActionHint": "(значення не потрібне)",
+    "selectGroup": "Оберіть групу...",
     "selectCategory": "Оберіть категорію...",
     "selectAccount": "Оберіть рахунок...",
     "turnOn": "Увімкнути",

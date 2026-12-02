@@ -2040,6 +2040,7 @@
     "appendNotes": "Dołącz tagi/notatki",
     "ignoreAction": "Ignoruj transakcję",
     "ignoreActionHint": "(wartość niewymagana)",
+    "selectGroup": "Wybierz grupę...",
     "selectCategory": "Wybierz kategorię...",
     "selectAccount": "Wybierz konto...",
     "turnOn": "Włącz",

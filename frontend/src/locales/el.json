@@ -1956,6 +1956,7 @@
     "appendNotes": "Προσάρτηση ετικετών/σημειώσεων",
     "ignoreAction": "Αγνόηση συναλλαγής",
     "ignoreActionHint": "(δεν απαιτείται τιμή)",
+    "selectGroup": "Επιλογή ομάδας...",
     "selectCategory": "Επιλογή κατηγορίας...",
     "selectAccount": "Επιλογή λογαριασμού...",
     "noConditions": "(χωρίς συνθήκες)",

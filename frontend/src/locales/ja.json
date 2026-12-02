@@ -1956,6 +1956,7 @@
     "appendNotes": "タグ/メモを追加",
     "ignoreAction": "取引を無視",
     "ignoreActionHint": "(値は不要)",
+    "selectGroup": "グループを選択...",
     "selectCategory": "カテゴリを選択...",
     "selectAccount": "口座を選択...",
     "noConditions": "(条件なし)",

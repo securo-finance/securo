@@ -1957,6 +1957,7 @@
     "appendNotes": "Tags/notities toevoegen",
     "ignoreAction": "Transactie negeren",
     "ignoreActionHint": "(geen waarde nodig)",
+    "selectGroup": "Selecteer groep...",
     "selectCategory": "Categorie selecteren...",
     "selectAccount": "Account selecteren...",
     "turnOn": "Aanzetten",

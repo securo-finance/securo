@@ -1956,6 +1956,7 @@
     "appendNotes": "टैग/नोट्स जोड़ें",
     "ignoreAction": "लेन-देन अनदेखा करें",
     "ignoreActionHint": "(किसी मान की ज़रूरत नहीं)",
+    "selectGroup": "समूह चुनें...",
     "selectCategory": "श्रेणी चुनें...",
     "selectAccount": "खाता चुनें...",
     "noConditions": "(कोई शर्त नहीं)",

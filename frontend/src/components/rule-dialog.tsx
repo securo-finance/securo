@@ -8,10 +8,11 @@ import {
   assignedConditionPayeeIds,
   availableConditionPayees,
   isInvalidDescriptionAction,
+  isInvalidGroupShareAction,
   parseRulePriority,
   previewableActions,
 } from '@/lib/rule-form-utils'
-import { rules as rulesApi } from '@/lib/api'
+import { groups as groupsApi, rules as rulesApi } from '@/lib/api'
 import { formatSignedAmount } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -32,6 +33,7 @@ import { flattenConditions, isConditionGroup } from '@/lib/rule-conditions'
 import type {
   Category,
   CategoryGroup,
+  GroupShareAction,
   Payee,
   Rule,
   RuleCondition,
@@ -434,6 +436,115 @@ function RulePreviewPanel({
   )
 }
 
+/** The value of an `add_to_group` action: the choices of the bulk "Add to
+ * group", for every expense the rule matches. */
+function GroupShareFields({
+  value,
+  onChange,
+}: {
+  value: GroupShareAction | null
+  onChange: (value: GroupShareAction) => void
+}) {
+  const { t } = useTranslation()
+  const { data: groups = [] } = useQuery({
+    queryKey: ['groups'],
+    queryFn: () => groupsApi.list(false),
+  })
+  const ownedGroups = groups.filter((g) => g.is_owner && !g.is_archived)
+  const groupId = value?.group_id ?? ''
+  const shareType = value?.share_type ?? 'equal'
+  const members = ownedGroups.find((g) => g.id === groupId)?.members ?? []
+  // No members named means all of them, as in the bulk action. A member
+  // since removed from the group is dropped on the next edit.
+  const named = (value?.member_splits ?? []).filter((s) => members.some((m) => m.id === s.group_member_id))
+  const chosen: GroupShareAction['member_splits'] = named.length
+    ? named
+    : members.map((m) => ({ group_member_id: m.id }))
+  const percentSum = chosen.reduce((sum, s) => sum + (s.share_pct ?? 0), 0)
+
+  const update = (patch: Partial<GroupShareAction>) =>
+    onChange({ group_id: groupId, share_type: shareType, member_splits: chosen, ...patch })
+
+  if (ownedGroups.length === 0) {
+    return (
+      <span className="min-w-0 text-sm text-muted-foreground sm:w-0 sm:flex-1">
+        {t('splitGroups.splitNoGroups')}
+      </span>
+    )
+  }
+  return (
+    <div className="w-full min-w-0 space-y-2 sm:w-0 sm:flex-1">
+      <div className="flex gap-2">
+        <select
+          className={`${SELECT_CLASS} min-w-0 flex-1`}
+          aria-label={t('splitGroups.group')}
+          value={groupId}
+          onChange={(e) => onChange({ group_id: e.target.value, share_type: shareType, member_splits: [] })}
+          required
+        >
+          <option value="">{t('rules.selectGroup')}</option>
+          {ownedGroups.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+        <select
+          className={SELECT_CLASS}
+          aria-label={t('splitGroups.shareType')}
+          value={shareType}
+          onChange={(e) => update({ share_type: e.target.value as GroupShareAction['share_type'] })}
+        >
+          <option value="equal">{t('splitGroups.shareEqual')}</option>
+          <option value="percent">{t('splitGroups.sharePercent')}</option>
+        </select>
+      </div>
+      {members.map((m) => {
+        const split = chosen.find((s) => s.group_member_id === m.id)
+        return (
+          <div key={m.id} className="flex items-center gap-2">
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!split}
+                // At least one member takes part: none named means all of them.
+                disabled={!!split && chosen.length === 1}
+                onChange={(e) => update({
+                  member_splits: e.target.checked
+                    ? [...chosen, { group_member_id: m.id }]
+                    : chosen.filter((s) => s !== split),
+                })}
+                className="h-4 w-4 rounded border-border accent-primary"
+              />
+              <span className="truncate">
+                {m.name}
+                {m.is_self && <span className="ms-1.5 text-xs text-primary">({t('splitGroups.you')})</span>}
+              </span>
+            </label>
+            {shareType === 'percent' && split && (
+              <Input
+                type="number"
+                step="0.01"
+                className="h-8 w-20 text-sm"
+                aria-label={`${m.name} %`}
+                value={split.share_pct ?? ''}
+                onChange={(e) => update({
+                  member_splits: chosen.map((s) => (s === split
+                    ? { ...s, share_pct: e.target.value === '' ? undefined : Number(e.target.value) }
+                    : s)),
+                })}
+              />
+            )}
+          </div>
+        )
+      })}
+      {shareType === 'percent' && (
+        <p className={cn('text-xs', Math.abs(percentSum - 100) < 0.005 ? 'text-emerald-600' : 'text-amber-600')}>
+          {t('splitGroups.percentSum', { total: percentSum.toFixed(2) })}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export interface RuleDialogInitialData {
   name?: string
   conditions?: RuleConditionNode[]
@@ -597,7 +708,7 @@ export function RuleDialog({
     }))
   }
 
-  function updateAction(i: number, field: keyof RuleAction, val: string) {
+  function updateAction(i: number, field: keyof RuleAction, val: RuleAction['value']) {
     setActions(prev => prev.map((a, idx) => {
       if (idx !== i) return a
       const next = { ...a, [field]: val }
@@ -618,6 +729,7 @@ export function RuleDialog({
   // its actions to the whole ledger. The API rejects these too.
   const hasBlankCondition = flattenConditions(conditions).some(c => String(c.value ?? '').trim() === '')
   const hasInvalidDescriptionAction = actions.some(isInvalidDescriptionAction)
+  const hasInvalidGroupShareAction = actions.some(isInvalidGroupShareAction)
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -626,7 +738,7 @@ export function RuleDialog({
     // this the submit would also reach the transaction form wrapping this
     // dialog and trigger an unrelated save of it.
     e.stopPropagation()
-    if (hasBlankCondition || hasInvalidDescriptionAction) return
+    if (hasBlankCondition || hasInvalidDescriptionAction || hasInvalidGroupShareAction) return
     onSave({
       name,
       conditions_op: conditionsOp,
@@ -805,15 +917,21 @@ export function RuleDialog({
                         <option value="set_payee">{t('rules.setPayee')}</option>
                         <option value="append_notes">{t('rules.appendNotes')}</option>
                         <option value="ignore">{t('rules.ignoreAction')}</option>
+                        <option value="add_to_group">{t('transactions.addToGroup')}</option>
                       </select>
                       {action.op === 'ignore' ? (
                         <span className="min-w-0 text-sm italic text-muted-foreground sm:w-0 sm:flex-1">
                           {t('rules.ignoreActionHint')}
                         </span>
+                      ) : action.op === 'add_to_group' ? (
+                        <GroupShareFields
+                          value={typeof action.value === 'object' ? action.value : null}
+                          onChange={(val) => updateAction(i, 'value', val)}
+                        />
                       ) : action.op === 'set_category' ? (
                         <div className="w-full min-w-0 sm:w-0 sm:flex-1">
                           <CategorySelect
-                            value={action.value}
+                            value={String(action.value)}
                             onChange={(val) => updateAction(i, 'value', val)}
                             categories={categories}
                             groups={categoryGroups}
@@ -828,7 +946,7 @@ export function RuleDialog({
                       ) : action.op === 'set_payee' ? (
                         <select
                           className={`${SELECT_CLASS} w-full min-w-0 sm:w-0 sm:flex-1`}
-                          value={action.value}
+                          value={String(action.value)}
                           onChange={(e) => updateAction(i, 'value', e.target.value)}
                           required
                         >
@@ -840,7 +958,7 @@ export function RuleDialog({
                       ) : (
                         <Input
                           className="h-8 w-full min-w-0 text-sm aria-invalid:border-input aria-invalid:ring-0 dark:aria-invalid:ring-0 sm:w-0 sm:flex-1"
-                          value={action.value}
+                          value={String(action.value)}
                           onChange={(e) => updateAction(i, 'value', e.target.value)}
                           placeholder={
                             action.op === 'set_description'
@@ -928,7 +1046,7 @@ export function RuleDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" disabled={loading || hasBlankCondition}>
+            <Button type="submit" disabled={loading || hasBlankCondition || hasInvalidGroupShareAction}>
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>

@@ -1990,6 +1990,7 @@
     "appendNotes": "Добавить теги/примечания",
     "ignoreAction": "Игнорировать транзакцию",
     "ignoreActionHint": "(значение не требуется)",
+    "selectGroup": "Выберите группу...",
     "selectCategory": "Выберите категорию...",
     "selectAccount": "Выберите счёт...",
     "turnOn": "Включить",

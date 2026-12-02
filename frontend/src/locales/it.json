@@ -1963,6 +1963,7 @@
     "appendNotes": "Aggiungi tag/note",
     "ignoreAction": "Ignora transazione",
     "ignoreActionHint": "(nessun valore richiesto)",
+    "selectGroup": "Seleziona gruppo...",
     "selectCategory": "Seleziona categoria...",
     "selectAccount": "Seleziona conto...",
     "turnOn": "Attiva",

@@ -1957,6 +1957,7 @@
     "appendNotes": "Címkék/jegyzetek hozzáfűzése",
     "ignoreAction": "Tranzakció figyelmen kívül hagyása",
     "ignoreActionHint": "(nem kell érték)",
+    "selectGroup": "Válassz csoportot...",
     "selectCategory": "Válassz kategóriát...",
     "selectAccount": "Válassz számlát...",
     "turnOn": "Bekapcsolás",

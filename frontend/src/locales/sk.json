@@ -2061,6 +2061,7 @@
     "appendNotes": "Pripojiť tagy/poznámky",
     "ignoreAction": "Ignorovať transakciu",
     "ignoreActionHint": "(nevyžaduje hodnotu)",
+    "selectGroup": "Vybrať skupinu...",
     "selectCategory": "Vybrať kategóriu...",
     "selectAccount": "Vybrať účet...",
     "turnOn": "Zapnúť",

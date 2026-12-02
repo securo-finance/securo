@@ -1957,6 +1957,7 @@
     "appendNotes": "追加标签/备注",
     "ignoreAction": "忽略交易",
     "ignoreActionHint": "（无需填写值）",
+    "selectGroup": "选择群组...",
     "selectCategory": "选择分类...",
     "selectAccount": "选择账户...",
     "turnOn": "启用",
