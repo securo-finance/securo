@@ -373,6 +373,31 @@ describe('GlobalChatPanel floating window', () => {
     expect(chatWindow().style.left).toBe('224px')
   })
 
+  it('drops a drag the chat closed in the middle of, and reopens at its spot', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user, rerender } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const grip = screen.getByRole('button', { name: t('agents.globalChat.move') })
+
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: grip, coords: { clientX: 210, clientY: 110 } },
+      { target: grip, coords: { clientX: 410, clientY: 310 } },
+    ])
+    expect(chatWindow().style.left).toBe('400px')
+
+    // Closed mid-drag (Esc): the header goes away before the release arrives.
+    rerender(<GlobalChatPanel open={false} onOpenChange={() => {}} />)
+    rerender(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    expect(chatWindow().style.left).toBe('200px')
+    expect(chatWindow().style.top).toBe('100px')
+
+    screen.getByRole('button', { name: t('agents.globalChat.move') }).focus()
+    await user.keyboard('{ArrowRight}')
+    expect(chatWindow().style.left).toBe('224px')
+    expect(chatWindow().style.top).toBe('100px')
+  })
+
   it('stays a panel on a phone, whatever was chosen on a wider screen', async () => {
     setScreen(390, 800, false)
     localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 10, y: 10 } }))

@@ -103,7 +103,7 @@ function viewportSize(): Size {
 }
 
 /** Mode, spot and dragging of the floating window. */
-function useChatWindow() {
+function useChatWindow(open: boolean) {
   const canFloat = useMediaQuery(CAN_FLOAT_QUERY)
   const [state, setState] = useState<ChatWindowState>(() => readChatWindow())
   const floating = canFloat && state.mode === 'floating'
@@ -125,6 +125,15 @@ function useChatWindow() {
   const [dragPosition, setDragPosition] = useState<Point | null>(null)
   const position = dragPosition ?? saved
   const grab = useRef<Point | null>(null)
+
+  // This hook outlives the chat: closing it mid-drag (Esc) takes the header
+  // away before the release arrives, so the drag ends here, unsaved.
+  useEffect(() => {
+    if (open) return
+    grab.current = null
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDragPosition(null)
+  }, [open])
 
   // Updates build on the latest state: key presses can land before a render.
   function save(change: (prev: ChatWindowState) => ChatWindowState) {
@@ -208,7 +217,7 @@ function useChatWindow() {
 export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const chatWindow = useChatWindow()
+  const chatWindow = useChatWindow(open)
   const { floating } = chatWindow
   // On a managed instance the workspace has one assistant, created by the
   // default lookup; there is no list to pick from and no builder (ADR 0064).
