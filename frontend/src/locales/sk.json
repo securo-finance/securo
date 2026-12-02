@@ -4872,7 +4872,7 @@
     "active": "Aktívne",
     "stopped": "Ukončené",
     "charges": "Platby: {{count}}",
-    "hide": "Nie je predplatné: skryť",
+    "hide": "Skryť z tohto zoznamu",
     "unhide": "Znova zobraziť",
     "showHidden": "Zobraziť skryté ({{count}})",
     "hideHidden": "Schovať skryté",

@@ -4677,7 +4677,7 @@
     "active": "Aktiv",
     "stopped": "Beendet",
     "charges": "Belastungen: {{count}}",
-    "hide": "Kein Abo: ausblenden",
+    "hide": "Aus dieser Liste ausblenden",
     "unhide": "Wieder anzeigen",
     "showHidden": "Ausgeblendete anzeigen ({{count}})",
     "hideHidden": "Ausgeblendete verbergen",

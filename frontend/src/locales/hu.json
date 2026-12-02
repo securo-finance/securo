@@ -4676,7 +4676,7 @@
     "active": "Aktív",
     "stopped": "Leállt",
     "charges": "Terhelések: {{count}}",
-    "hide": "Nem előfizetés: elrejtés",
+    "hide": "Elrejtés ebből a listából",
     "unhide": "Megjelenítés újra",
     "showHidden": "Rejtettek mutatása ({{count}})",
     "hideHidden": "Rejtettek elrejtése",

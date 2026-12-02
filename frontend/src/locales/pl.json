@@ -4838,7 +4838,7 @@
     "active": "Aktywna",
     "stopped": "Zakończona",
     "charges": "Obciążenia: {{count}}",
-    "hide": "To nie subskrypcja: ukryj",
+    "hide": "Ukryj na tej liście",
     "unhide": "Pokaż ponownie",
     "showHidden": "Pokaż ukryte ({{count}})",
     "hideHidden": "Schowaj ukryte",

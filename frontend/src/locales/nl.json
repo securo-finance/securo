@@ -4678,7 +4678,7 @@
     "active": "Actief",
     "stopped": "Gestopt",
     "charges": "Afschrijvingen: {{count}}",
-    "hide": "Geen abonnement: verbergen",
+    "hide": "Verbergen in deze lijst",
     "unhide": "Weer tonen",
     "showHidden": "Verborgen tonen ({{count}})",
     "hideHidden": "Verborgen verbergen",

@@ -52,7 +52,7 @@ _ACQUIRER_PREFIX = re.compile(
 )
 _INSTALLMENT_MARK = re.compile(r"\b\d{1,2}/\d{1,2}\b")
 _NOISE = re.compile(
-    r"(\b\d{1,2}/\d{1,2}\b|\b\d{4,}\b|\.com(\.br)?\b|/bill\b|\bltda\b|\bs\.?a\.?(?=\s|$)|\bbr\b|\bbrasil\b)",
+    r"(\b\d{1,2}/\d{1,2}\b|\b\d{4,}\b|\.?com(\.?br)?/?bill\b|\.com(\.br)?\b|/bill\b|\bltda\b|\bs\.?a\.?(?=\s|$)|\bbr\b|\bbrasil\b)",
     re.IGNORECASE,
 )
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")

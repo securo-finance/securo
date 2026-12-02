@@ -4888,7 +4888,7 @@
     "active": "Aktivní",
     "stopped": "Ukončeno",
     "charges": "Platby: {{count}}",
-    "hide": "Není předplatné: skrýt",
+    "hide": "Skrýt z tohoto seznamu",
     "unhide": "Znovu zobrazit",
     "showHidden": "Zobrazit skryté ({{count}})",
     "hideHidden": "Schovat skryté",

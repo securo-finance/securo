@@ -4691,7 +4691,7 @@
     "active": "Actif",
     "stopped": "Arrêté",
     "charges": "Paiements : {{count}}",
-    "hide": "Pas un abonnement : masquer",
+    "hide": "Masquer de cette liste",
     "unhide": "Afficher à nouveau",
     "showHidden": "Afficher les masqués ({{count}})",
     "hideHidden": "Cacher les masqués",

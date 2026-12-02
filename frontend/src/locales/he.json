@@ -4716,7 +4716,7 @@
     "active": "פעיל",
     "stopped": "הופסק",
     "charges": "חיובים: {{count}}",
-    "hide": "לא מינוי: הסתר",
+    "hide": "הסתר מרשימה זו",
     "unhide": "הצג שוב",
     "showHidden": "הצג מוסתרים ({{count}})",
     "hideHidden": "הסתר מוסתרים",

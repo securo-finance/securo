@@ -4676,7 +4676,7 @@
     "active": "进行中",
     "stopped": "已停止",
     "charges": "扣款：{{count}} 次",
-    "hide": "不是订阅：隐藏",
+    "hide": "从此列表中隐藏",
     "unhide": "重新显示",
     "showHidden": "显示已隐藏（{{count}}）",
     "hideHidden": "收起已隐藏",

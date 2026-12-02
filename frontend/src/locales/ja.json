@@ -4676,7 +4676,7 @@
     "active": "有効",
     "stopped": "停止",
     "charges": "請求: {{count}}件",
-    "hide": "サブスクではない: 非表示",
+    "hide": "この一覧から非表示",
     "unhide": "再表示",
     "showHidden": "非表示を表示 ({{count}})",
     "hideHidden": "非表示を隠す",

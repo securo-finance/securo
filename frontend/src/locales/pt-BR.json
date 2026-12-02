@@ -4691,7 +4691,7 @@
     "active": "Ativa",
     "stopped": "Parou",
     "charges": "Cobranças: {{count}}",
-    "hide": "Não é assinatura: ocultar",
+    "hide": "Ocultar desta lista",
     "unhide": "Mostrar de novo",
     "showHidden": "Mostrar ocultos ({{count}})",
     "hideHidden": "Esconder ocultos",

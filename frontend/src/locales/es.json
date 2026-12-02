@@ -4691,7 +4691,7 @@
     "active": "Activa",
     "stopped": "Se detuvo",
     "charges": "Cargos: {{count}}",
-    "hide": "No es una suscripción: ocultar",
+    "hide": "Ocultar de esta lista",
     "unhide": "Mostrar de nuevo",
     "showHidden": "Mostrar ocultos ({{count}})",
     "hideHidden": "Esconder ocultos",

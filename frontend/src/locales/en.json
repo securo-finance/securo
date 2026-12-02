@@ -4676,7 +4676,7 @@
     "active": "Active",
     "stopped": "Stopped",
     "charges": "Charges: {{count}}",
-    "hide": "Not a subscription: hide",
+    "hide": "Hide from this list",
     "unhide": "Show again",
     "showHidden": "Show hidden ({{count}})",
     "hideHidden": "Hide hidden",

@@ -4691,7 +4691,7 @@
     "active": "Attivo",
     "stopped": "Interrotto",
     "charges": "Addebiti: {{count}}",
-    "hide": "Non è un abbonamento: nascondi",
+    "hide": "Nascondi da questo elenco",
     "unhide": "Mostra di nuovo",
     "showHidden": "Mostra nascosti ({{count}})",
     "hideHidden": "Nascondi nascosti",

@@ -18,6 +18,7 @@ def test_brand_key_drops_acquirer_prefixes_domains_and_installments():
     assert brand_key("MP*MELIMAIS") == "melimais"
     assert brand_key("PG *TRADEMAP      08/12") == "trademap"
     assert brand_key("Apple.Com/Bill") == brand_key("Apple.Com/Bill.") == "apple"
+    assert brand_key("Applecombill") == "apple"  # same line with the punctuation gone
 
 
 def test_amount_bands_split_two_plans_and_keep_a_price_increase():
