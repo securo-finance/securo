@@ -321,6 +321,27 @@ describe('AssetImportPanel refused rows', () => {
     }
   })
 
+  it('writes a price and fee with no currency in the workspace number format too', async () => {
+    display.locale = 'pt-BR'
+    try {
+      api.previewImport.mockResolvedValue({
+        ...successPreview,
+        orders: [{ ...order(2, 'BTC', '2026-01-15'), quantity: 1.5, price: 1.234, fee: 1.2, currency: null }],
+      })
+      const rendered = renderWithProviders(<AssetImportPanel />)
+      await uploadFile(rendered)
+
+      await screen.findByText(t('assetImport.confirm', { count: 1 }))
+      const okRow = screen.getByText('BTC').closest('tr') as HTMLTableRowElement
+      const cells = [...okRow.querySelectorAll('td')]
+      expect(cells[0]).toHaveTextContent('1,5 × 1,234 · Fee 1,2')
+      const texts = cells.map((cell) => cell.textContent)
+      expect(texts).toEqual(expect.arrayContaining(['1,5', '1,234', '1,2']))
+    } finally {
+      display.locale = 'en-US'
+    }
+  })
+
   it('keeps a refusal past the first page of the table one click away', async () => {
     // 51 orders fill more than the first page of 50: the refused row at the
     // end of the file would otherwise be counted but never explained.
