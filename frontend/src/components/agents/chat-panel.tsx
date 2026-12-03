@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ShellLogo } from '@/components/shell-logo'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Send, Sparkles, AlertCircle } from 'lucide-react'
+import { Loader2, Send, Sparkles, AlertCircle, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { agents } from '@/lib/api'
 import type { Agent, AgentMessage } from '@/lib/api'
@@ -12,6 +12,15 @@ import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { AttachmentChips } from '@/components/agents/attachment-chips'
+import {
+  CHAT_ATTACHMENT_ACCEPT,
+  addAttachments,
+  encodeAttachments,
+  type AttachmentProblem,
+  type ChatAttachmentFile,
+  type ChatAttachmentMeta,
+} from '@/lib/chat-attachments'
 
 interface Props {
   agent: Agent
@@ -44,6 +53,7 @@ interface DraftMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
+  attachments?: ChatAttachmentMeta[]
   tools: { name: string; args: Record<string, unknown>; result?: { ok?: boolean; data?: unknown; text?: string | null } }[]
   error?: string
   pending?: boolean
@@ -68,6 +78,20 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // Last error from a chat round, kept after streaming ends so the user
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
+  // Files to send with the next message (ADR 0067).
+  const [attachments, setAttachments] = useState<ChatAttachmentFile[]>([])
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const attachProblem = (problem: AttachmentProblem) =>
+    setLastError(t(`agents.attachments.errors.${problem}`))
+  const attach = (files: File[]) => {
+    if (files.length === 0) return
+    const { next, problem } = addAttachments(attachments, files)
+    if (problem) attachProblem(problem)
+    else {
+      setLastError(null)
+      setAttachments(next)
+    }
+  }
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // Whether the user is "pinned" to the bottom of the scroll area. We
@@ -143,8 +167,13 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
 
   const send = async (text?: string) => {
     const trimmed = (text ?? input).trim()
-    if (!trimmed || streaming) return
-    if (text === undefined) setInput('')
+    // Files go with what is typed here, not with a message sent from elsewhere.
+    const files = text === undefined ? attachments : []
+    if ((!trimmed && files.length === 0) || streaming) return
+    if (text === undefined) {
+      setInput('')
+      setAttachments([])
+    }
     setLastError(null)
     setStreaming(true)
     // User just took an action — they want to see the response.
@@ -160,7 +189,10 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     // streaming completes successfully.
     const startedFresh = !conversationId
     const localId = crypto.randomUUID()
-    setPendingUser({ id: 'pending-user-' + localId, role: 'user', text: trimmed, tools: [] })
+    setPendingUser({
+      id: 'pending-user-' + localId, role: 'user', text: trimmed, tools: [],
+      attachments: files.map((a) => ({ name: a.file.name, kind: a.kind, size: a.file.size })),
+    })
     setDraft({ id: 'draft-' + localId, role: 'assistant', text: '', tools: [], pending: true })
     try {
       await streamChat({
@@ -168,6 +200,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
         content: trimmed,
         conversationId,
         pageContext: getPageContext?.() ?? null,
+        attachments: files.length > 0 ? await encodeAttachments(files) : undefined,
         onEvent: (ev: AgentStreamEvent) => {
           if (ev.kind === 'conversation') {
             activeConvId = ev.conversation_id
@@ -281,8 +314,11 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             (m) => m.role === 'user' && (m.content ?? '').trim() === pendingUser.text.trim(),
           ) && (
           <div className="flex justify-end">
-            <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
-              <div className="whitespace-pre-wrap text-sm">{pendingUser.text}</div>
+            <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
+              {pendingUser.attachments && pendingUser.attachments.length > 0 && (
+                <AttachmentChips items={pendingUser.attachments} tone="onPrimary" />
+              )}
+              {pendingUser.text && <div className="whitespace-pre-wrap text-sm">{pendingUser.text}</div>}
             </div>
           </div>
         )}
@@ -339,35 +375,93 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
           </div>
         )}
       </div>
-      <div className="shrink-0 border-t p-3 flex items-end gap-2 bg-background">
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={(e) => {
-            setInput(e.target.value)
-            // Auto-grow: reset then size to content. Capped via maxHeight.
-            const el = e.target
-            el.style.height = 'auto'
-            el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+      {/* Two rows: the message across the whole width, the actions below it,
+          so each new button does not take room from what is being typed. */}
+      <div className="shrink-0 border-t p-3 bg-background">
+        <div
+          className="rounded-xl border bg-card focus-within:border-ring focus-within:ring-[2px] focus-within:ring-ring/30 transition-shadow"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) e.preventDefault()
           }}
-          rows={1}
-          placeholder={t('agents.chat.placeholder', { name: agent.name })}
-          // h-10 matches the default Button height so the input + send
-          // button line up when empty. Auto-grow above lifts it as the
-          // user types more lines.
-          className="flex-1 h-10 max-h-[200px] rounded-md border bg-card px-3 py-2 text-sm resize-none leading-5 overflow-y-auto"
-          onKeyDown={(e) => {
-            // Enter sends; Shift+Enter inserts a newline. IME composition
-            // (e.g. accented chars on Mac, CJK input) must not be hijacked.
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          onDrop={(e) => {
+            if (e.dataTransfer.files.length === 0) return
+            e.preventDefault()
+            attach(Array.from(e.dataTransfer.files))
+          }}
+        >
+          {attachments.length > 0 && (
+            <div className="px-3 pt-2.5">
+              <AttachmentChips
+                items={attachments.map((a) => ({ name: a.file.name, kind: a.kind, size: a.file.size }))}
+                onRemove={(i) => setAttachments(attachments.filter((_, j) => j !== i))}
+              />
+            </div>
+          )}
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value)
+              // Auto-grow: reset then size to content. Capped via maxHeight.
+              const el = e.target
+              el.style.height = 'auto'
+              el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+            }}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files)
+              if (files.length === 0) return
               e.preventDefault()
-              send()
-            }
-          }}
-        />
-        <Button onClick={() => void send()} disabled={streaming || !input.trim()} className="shrink-0">
-          {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        </Button>
+              attach(files)
+            }}
+            rows={2}
+            placeholder={t('agents.chat.placeholder', { name: agent.name })}
+            className="block w-full max-h-[200px] resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm leading-5 outline-none overflow-y-auto"
+            onKeyDown={(e) => {
+              // Enter sends; Shift+Enter inserts a newline. IME composition
+              // (e.g. accented chars on Mac, CJK input) must not be hijacked.
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                send()
+              }
+            }}
+          />
+          <div className="flex items-center gap-1 px-2 pb-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={streaming}
+              aria-label={t('agents.attachments.attach')}
+              title={t('agents.attachments.attach')}
+            >
+              <Paperclip className="h-4 w-4" />
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={CHAT_ATTACHMENT_ACCEPT}
+              multiple
+              hidden
+              data-testid="chat-attachment-input"
+              onChange={(e) => {
+                attach(Array.from(e.target.files ?? []))
+                // Picking the same file again after removing it still fires.
+                e.target.value = ''
+              }}
+            />
+            <div className="flex-1" />
+            <Button
+              size="icon-sm"
+              onClick={() => void send()}
+              disabled={streaming || (!input.trim() && attachments.length === 0)}
+              aria-label={t('agents.chat.send')}
+              title={t('agents.chat.send')}
+            >
+              {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -403,8 +497,11 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
           const m = turn.message
           return (
             <div key={m.id} className="flex justify-end">
-              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
-                <div className="whitespace-pre-wrap text-sm">{m.content}</div>
+              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
+                {m.attachments && m.attachments.length > 0 && (
+                  <AttachmentChips items={m.attachments} tone="onPrimary" />
+                )}
+                {m.content && <div className="whitespace-pre-wrap text-sm">{m.content}</div>}
               </div>
             </div>
           )

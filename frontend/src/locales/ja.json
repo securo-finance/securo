@@ -3393,7 +3393,8 @@
       "toolArguments": "引数",
       "toolResult": "結果",
       "toolEmpty": "（空）",
-      "toolResultCount": "結果: {{n}}"
+      "toolResultCount": "結果: {{n}}",
+      "send": "送信"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"
@@ -3522,6 +3523,19 @@
       "empty": {
         "title": "接続はまだありません",
         "subtitle": "接続を追加して、ローカルのOllama、OpenAI、Anthropic、任意のOpenAI互換エンドポイントをSecuroに指し示してください。"
+      }
+    },
+    "attachments": {
+      "attach": "写真または PDF を添付",
+      "list": "添付ファイル",
+      "remove": "{{name}} を削除",
+      "errors": {
+        "type": "添付できるのは写真（PNG、JPEG、WebP）と PDF だけです。",
+        "count": "一度に添付できるのは 3 ファイルまでです。",
+        "size": "ファイルが大きすぎます。合計 10 MB 未満にしてください。",
+        "encrypted": "この PDF はパスワードで保護されています。",
+        "unreadable": "ファイルを読み取れませんでした。",
+        "vision": "このエージェントのモデルは画像を読めません。エージェント設定で画像を読めるモデルを選ぶか、テキスト入りの PDF を添付してください。"
       }
     }
   },

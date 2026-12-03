@@ -1,0 +1,126 @@
+"""Files attached to a chat message (ADR 0067).
+
+A photo goes to the model as an image. A PDF goes as its text, page by page;
+a scanned one, with no text to read, goes as images of its first pages. The
+agent then reads the file like the person would, and anything it drafts from
+it (a receipt's transaction, say) goes through the `propose_*` tools, which
+the person confirms. Nothing is stored: the files live in memory for the one
+request, and the message keeps only their names, kinds and sizes.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.agents.providers.base import ImagePart
+
+MAX_FILES = 3
+# The proxy in front of the API takes 15 MB per request; base64 makes 10 MB
+# of files about 13.4 MB on the wire.
+MAX_TOTAL_BYTES = 10 * 1024 * 1024
+# Enough for a few pages of statement; past it the model gets the start and a
+# note that the rest was cut.
+MAX_PDF_CHARS = 30_000
+# A scanned PDF is rendered page by page; more would only cost tokens.
+MAX_SCANNED_PAGES = 4
+
+
+class AttachmentRefused(ValueError):
+    """A file refused before anything is sent: the message says why."""
+
+    def __init__(self, message: str, *, too_large: bool = False):
+        super().__init__(message)
+        self.too_large = too_large
+
+
+@dataclass
+class PreparedAttachments:
+    images: list[ImagePart] = field(default_factory=list)
+    # Text appended to the person's message for the model only.
+    text: str = ""
+    # What the message keeps: name, kind ("image" | "pdf") and size.
+    meta: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def empty(self) -> bool:
+        return not self.meta
+
+
+def _decode(data: str) -> bytes:
+    try:
+        return base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise AttachmentRefused("An attached file could not be read.") from exc
+
+
+def prepare(files: list[Any]) -> PreparedAttachments:
+    """Turn the request's files into what the model reads.
+
+    `files` are `ChatAttachment` objects (name, media_type, data).
+    """
+    from app.services.document_reader import (
+        ReaderError,
+        normalize_image,
+        page_has_text,
+        pdf_text_pages,
+        render_pdf_pages,
+        sniff,
+    )
+
+    out = PreparedAttachments()
+    if not files:
+        return out
+    if len(files) > MAX_FILES:
+        raise AttachmentRefused("Attach up to 3 files at a time.")
+
+    decoded = [(f.name.strip()[:200] or "file", _decode(f.data)) for f in files]
+    if sum(len(b) for _, b in decoded) > MAX_TOTAL_BYTES:
+        raise AttachmentRefused("The attached files are too large. Keep them under 10 MB together.", too_large=True)
+
+    blocks: list[str] = []
+    for name, content in decoded:
+        # The bytes decide what a file is, not the name or the type the
+        # browser claimed.
+        kind = sniff(content)
+        if kind is None:
+            raise AttachmentRefused("Only photos (PNG, JPEG, WebP) and PDFs can be attached.")
+        try:
+            if kind == "pdf":
+                pages = pdf_text_pages(content)
+                if any(page_has_text(p) for p in pages):
+                    text = "\n\n".join(f"--- page {i + 1} ---\n{p.strip()}" for i, p in enumerate(pages) if p.strip())
+                    if len(text) > MAX_PDF_CHARS:
+                        text = text[:MAX_PDF_CHARS] + "\n[the rest of the document was cut]"
+                    blocks.append(f'<attached_document name="{name}" pages="{len(pages)}">\n{text}\n</attached_document>')
+                else:
+                    shown = list(range(min(len(pages), MAX_SCANNED_PAGES)))
+                    out.images.extend(render_pdf_pages(content, shown))
+                    note = f" (pages 1 to {len(shown)} of {len(pages)})" if len(pages) > len(shown) else ""
+                    blocks.append(f'<attached_document name="{name}">A scanned PDF, sent as images{note}.</attached_document>')
+            else:
+                out.images.append(normalize_image(content))
+                blocks.append(f'<attached_image name="{name}" />')
+        except ReaderError as exc:
+            raise AttachmentRefused(
+                "A PDF is password protected." if exc.code == "encrypted_pdf" else "An attached file could not be read."
+            ) from exc
+        out.meta.append({"name": name, "kind": "pdf" if kind == "pdf" else "image", "size": len(content)})
+
+    out.text = (
+        "\n\n[The person attached these files. Read them to answer. If one is a "
+        "receipt or an invoice, offer to record it with the propose tools; if it "
+        "is a bank statement with many lines, suggest importing it from the "
+        "Import page instead of proposing each line.]\n" + "\n".join(blocks)
+    )
+    return out
+
+
+def history_note(meta: list[dict[str, Any]] | None) -> str:
+    """How an earlier message's files read in the history the model sees:
+    the files themselves are gone, so the model knows they were there."""
+    if not meta:
+        return ""
+    names = ", ".join(str(m.get("name")) for m in meta)
+    return f"\n\n[Attached earlier, no longer available: {names}]"

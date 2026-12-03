@@ -3563,7 +3563,8 @@
       "toolArguments": "Argumenty",
       "toolResult": "Výsledok",
       "toolEmpty": "(prázdne)",
-      "toolResultCount": "Výsledky: {{n}}"
+      "toolResultCount": "Výsledky: {{n}}",
+      "send": "Odoslať"
     },
     "chart": {
       "noData": "Žiadne dáta na graf"
@@ -3696,6 +3697,19 @@
       "empty": {
         "title": "Zatiaľ žiadne pripojenia",
         "subtitle": "Pridaj pripojenie a nasmeruj Securo na lokálnu Ollamu, OpenAI, Anthropic alebo ľubovoľný OpenAI-compatible endpoint."
+      }
+    },
+    "attachments": {
+      "attach": "Pripojiť fotku alebo PDF",
+      "list": "Pripojené súbory",
+      "remove": "Odstrániť {{name}}",
+      "errors": {
+        "type": "Pripojiť sa dajú len fotky (PNG, JPEG, WebP) a PDF.",
+        "count": "Pripojte naraz najviac 3 súbory.",
+        "size": "Súbory sú príliš veľké. Spolu musia byť pod 10 MB.",
+        "encrypted": "Toto PDF je chránené heslom.",
+        "unreadable": "Jeden zo súborov sa nepodarilo prečítať.",
+        "vision": "Model tohto agenta nečíta obrázky. V nastaveniach agenta vyberte model, ktorý to vie, alebo pripojte PDF s textom."
       }
     }
   },

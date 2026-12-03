@@ -32,6 +32,7 @@ from app.agents.models.agent import Agent
 from app.agents.providers.base import (
     ChatChunk,
     ChatMessage,
+    ImagePart,
     LLMAuthError,
     LLMError,
     LLMNotSupportedError,
@@ -44,6 +45,8 @@ from app.agents.providers.base import (
 from app.agents.providers.registry import build_provider
 from app.agents.services import agent_service, context_service, conversation_service, usage_service
 from app.agents.services import managed_assistant
+from app.agents.services.chat_attachments import PreparedAttachments, history_note
+from app.services.document_ai_capabilities import looks_like_image_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +154,11 @@ async def _provider_and_model_for(session, agent: Agent):
 # own message can name the model or the provider, which a managed instance
 # never shows (ADR 0064); the full error stays in the backend log.
 _MANAGED_UNAVAILABLE = "The assistant is not available right now. Try again in a moment."
+# Sent when a photo or a scanned PDF reached a model that reads no images.
+VISION_REQUIRED = (
+    "This agent's model does not read images. Pick a model that does in the agent's "
+    "settings, or attach a PDF with text."
+)
 
 
 _RUNTIME_GUARDRAIL = (
@@ -382,14 +390,20 @@ class AgentExecutor:
         channel: str = "web",
         page_context: Optional[dict[str, Any]] = None,
         instance_llm: bool = False,
+        attachments: Optional[PreparedAttachments] = None,
     ) -> AsyncIterator[ExecutorEvent]:
         # 1. Persist the user message first so it survives crashes. It counts
         #    toward the monthly assistant limit only once the instance's own
         #    model has answered it (ADR 0053), so it is stored uncounted here.
+        attached = attachments if attachments is not None and not attachments.empty else None
         user_msg = await conversation_service.append_message(
             session, conversation_id=conversation_id, role="user", content=user_message,
+            attachments=attached.meta if attached else None,
         )
-        await conversation_service.update_title_if_empty(session, conversation_id, user_message)
+        await conversation_service.update_title_if_empty(
+            session, conversation_id,
+            user_message.strip() or (", ".join(m["name"] for m in attached.meta) if attached else ""),
+        )
 
         # 2. Build the message list. Order, top to bottom:
         #      1. Runtime guardrail (app-level invariants — always)
@@ -468,6 +482,13 @@ class AgentExecutor:
                 ))
             tool_call_id = (m.tool_result or {}).get("tool_call_id") if m.role == "tool" else None
             content = m.content
+            images: list[ImagePart] = []
+            if m.role == "user" and attached and m.id == user_msg.id:
+                # This message's files: read now, for this request only.
+                content = (content or "") + attached.text
+                images = list(attached.images)
+            elif m.role == "user" and m.attachments:
+                content = (content or "") + history_note(m.attachments)
             if m.role == "tool":
                 # Encode tool result as content for the LLM.
                 tr = m.tool_result or {}
@@ -475,6 +496,7 @@ class AgentExecutor:
             messages.append(ChatMessage(
                 role=cast(Role, m.role),
                 content=content,
+                images=images,
                 tool_calls=tcs,
                 tool_call_id=tool_call_id,
             ))
@@ -567,6 +589,10 @@ class AgentExecutor:
                 # httpx error) in the backend logs for debugging.
                 logger.exception("LLM provider call failed (kind=%s)", type(exc).__name__)
                 code, msg = _classify_error(exc)
+                if attached and attached.images and (
+                    isinstance(exc, LLMNotSupportedError) or looks_like_image_refusal(str(exc))
+                ):
+                    code, msg = "vision_required", VISION_REQUIRED
                 yield ExecutorEvent(
                     type="error", error_code=code,
                     error_message=_MANAGED_UNAVAILABLE if agent.is_managed else msg,

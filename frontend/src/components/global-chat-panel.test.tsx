@@ -531,3 +531,43 @@ describe('GlobalChatPanel agent activity', () => {
     expect(screen.getByText('No goals yet.')).toBeInTheDocument()
   })
 })
+
+describe('GlobalChatPanel attachments', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([])
+    api.streamChat.mockResolvedValue(undefined)
+  })
+
+  it('sends a photo with the message, base64 encoded, and clears it after', async () => {
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    // Once the agent is in, so the composer is the one that stays.
+    await screen.findByPlaceholderText(t('agents.chat.placeholder', { name: 'Helper' }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    const picker = screen.getByTestId('chat-attachment-input')
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'receipt.jpg', { type: 'image/jpeg' })
+    fireEvent.change(picker, { target: { files: [photo] } })
+    expect(await screen.findByText('receipt.jpg')).toBeInTheDocument()
+
+    // A file alone is a message: Send works with nothing typed.
+    await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))
+    await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
+    const sent = api.streamChat.mock.calls[0][0]
+    expect(sent.content).toBe('')
+    expect(sent.attachments).toEqual([{ name: 'receipt.jpg', media_type: 'image/jpeg', data: '/9j/4A==' }])
+    // The composer is empty again.
+    expect(screen.queryByRole('button', { name: t('agents.attachments.remove', { name: 'receipt.jpg' }) })).not.toBeInTheDocument()
+  })
+
+  it('refuses a file of another kind and says why', async () => {
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    const picker = await screen.findByTestId('chat-attachment-input')
+    fireEvent.change(picker, { target: { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] } })
+    expect(await screen.findByText(t('agents.attachments.errors.type'))).toBeInTheDocument()
+    expect(screen.queryByText('notes.txt')).not.toBeInTheDocument()
+  })
+})

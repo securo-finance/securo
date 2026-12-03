@@ -3506,7 +3506,8 @@
       "toolArguments": "Argumenty",
       "toolResult": "Wynik",
       "toolEmpty": "(pusto)",
-      "toolResultCount": "Wyniki: {{n}}"
+      "toolResultCount": "Wyniki: {{n}}",
+      "send": "Wyślij"
     },
     "chart": {
       "noData": "Brak danych do wykresu"
@@ -3662,6 +3663,19 @@
       "clients": {
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
+      }
+    },
+    "attachments": {
+      "attach": "Załącz zdjęcie lub PDF",
+      "list": "Załączone pliki",
+      "remove": "Usuń {{name}}",
+      "errors": {
+        "type": "Można załączać tylko zdjęcia (PNG, JPEG, WebP) i pliki PDF.",
+        "count": "Załącz maksymalnie 3 pliki naraz.",
+        "size": "Pliki są za duże. Łącznie nie mogą przekraczać 10 MB.",
+        "encrypted": "Ten PDF jest chroniony hasłem.",
+        "unreadable": "Nie udało się odczytać jednego z plików.",
+        "vision": "Model tego agenta nie czyta obrazów. Wybierz w ustawieniach agenta model, który to potrafi, lub załącz PDF z tekstem."
       }
     }
   },

@@ -3408,7 +3408,8 @@
       "toolArguments": "Arguments",
       "toolResult": "Résultat",
       "toolEmpty": "(vide)",
-      "toolResultCount": "Résultats : {{n}}"
+      "toolResultCount": "Résultats : {{n}}",
+      "send": "Envoyer"
     },
     "chart": {
       "noData": "Aucune donnée à représenter"
@@ -3537,6 +3538,19 @@
       "empty": {
         "title": "Aucune connexion pour l'instant",
         "subtitle": "Ajoutez une connexion pour pointer Securo vers votre Ollama local, OpenAI, Anthropic, ou tout point de terminaison compatible OpenAI."
+      }
+    },
+    "attachments": {
+      "attach": "Joindre une photo ou un PDF",
+      "list": "Fichiers joints",
+      "remove": "Retirer {{name}}",
+      "errors": {
+        "type": "Seuls les photos (PNG, JPEG, WebP) et les PDF peuvent être joints.",
+        "count": "Joignez jusqu'à 3 fichiers à la fois.",
+        "size": "Les fichiers sont trop volumineux. Restez sous 10 Mo au total.",
+        "encrypted": "Ce PDF est protégé par un mot de passe.",
+        "unreadable": "Un fichier n'a pas pu être lu.",
+        "vision": "Le modèle de cet agent ne lit pas les images. Choisissez-en un qui le fait dans les paramètres de l'agent, ou joignez un PDF avec du texte."
       }
     }
   },

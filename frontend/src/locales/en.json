@@ -3393,7 +3393,8 @@
       "toolArguments": "Arguments",
       "toolResult": "Result",
       "toolEmpty": "(empty)",
-      "toolResultCount": "Results: {{n}}"
+      "toolResultCount": "Results: {{n}}",
+      "send": "Send"
     },
     "chart": {
       "noData": "No data to chart"
@@ -3522,6 +3523,19 @@
       "empty": {
         "title": "No connections yet",
         "subtitle": "Add a connection to point Securo at your local Ollama, OpenAI, Anthropic, or any OpenAI-compatible endpoint."
+      }
+    },
+    "attachments": {
+      "attach": "Attach a photo or PDF",
+      "list": "Attached files",
+      "remove": "Remove {{name}}",
+      "errors": {
+        "type": "Only photos (PNG, JPEG, WebP) and PDFs can be attached.",
+        "count": "Attach up to 3 files at a time.",
+        "size": "The files are too large. Keep them under 10 MB together.",
+        "encrypted": "This PDF is password protected.",
+        "unreadable": "A file could not be read.",
+        "vision": "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text."
       }
     }
   },

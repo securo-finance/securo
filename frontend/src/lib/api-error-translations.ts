@@ -12,6 +12,12 @@ import { quotaMessageKey } from '@/lib/quota'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
+  'Only photos (PNG, JPEG, WebP) and PDFs can be attached.': 'agents.attachments.errors.type',
+  'Attach up to 3 files at a time.': 'agents.attachments.errors.count',
+  'The attached files are too large. Keep them under 10 MB together.': 'agents.attachments.errors.size',
+  'A PDF is password protected.': 'agents.attachments.errors.encrypted',
+  'An attached file could not be read.': 'agents.attachments.errors.unreadable',
+  "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text.": 'agents.attachments.errors.vision',
   'Cannot change amount or date on a synchronized transaction': 'transactions.syncedAmountDateError',
   'A category split needs at least two lines': 'categoryLines.errors.tooFewLines',
   'Each category can appear only once in a split': 'categoryLines.errors.duplicateCategory',

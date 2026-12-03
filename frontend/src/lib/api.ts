@@ -2767,6 +2767,8 @@ export interface AgentMessage {
   tool_calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }> | null
   tool_result: { tool_call_id?: string; name?: string; data?: unknown; ok?: boolean } | null
   citations: unknown[] | null
+  // Names, kinds and sizes of the files sent with a user message.
+  attachments?: Array<{ name: string; kind: 'image' | 'pdf'; size: number }> | null
   input_tokens: number | null
   output_tokens: number | null
   created_at: string

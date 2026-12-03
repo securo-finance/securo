@@ -3393,7 +3393,8 @@
       "toolArguments": "参数",
       "toolResult": "结果",
       "toolEmpty": "（空）",
-      "toolResultCount": "结果：{{n}}"
+      "toolResultCount": "结果：{{n}}",
+      "send": "发送"
     },
     "chart": {
       "noData": "暂无可绘制的数据"
@@ -3522,6 +3523,19 @@
       "empty": {
         "title": "暂无连接",
         "subtitle": "添加一个连接，将 Securo 接入本地 Ollama、OpenAI、Anthropic 或任意兼容 OpenAI 的端点。"
+      }
+    },
+    "attachments": {
+      "attach": "附加照片或 PDF",
+      "list": "已附加的文件",
+      "remove": "移除 {{name}}",
+      "errors": {
+        "type": "只能附加照片（PNG、JPEG、WebP）和 PDF。",
+        "count": "一次最多附加 3 个文件。",
+        "size": "文件太大。总大小请保持在 10 MB 以下。",
+        "encrypted": "此 PDF 受密码保护。",
+        "unreadable": "无法读取其中一个文件。",
+        "vision": "此智能体的模型无法读取图片。请在智能体设置中选择能读取图片的模型，或附加含文字的 PDF。"
       }
     }
   },

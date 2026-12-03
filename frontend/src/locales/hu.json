@@ -3393,7 +3393,8 @@
       "toolArguments": "Argumentumok",
       "toolResult": "Eredmény",
       "toolEmpty": "(üres)",
-      "toolResultCount": "Eredmények: {{n}}"
+      "toolResultCount": "Eredmények: {{n}}",
+      "send": "Küldés"
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"
@@ -3522,6 +3523,19 @@
       "empty": {
         "title": "Még nincs kapcsolat",
         "subtitle": "Adj hozzá egy kapcsolatot, hogy a Securo a helyi Ollamádat, az OpenAI-t, az Anthropicot vagy bármilyen OpenAI-kompatibilis végpontot használhassa."
+      }
+    },
+    "attachments": {
+      "attach": "Fotó vagy PDF csatolása",
+      "list": "Csatolt fájlok",
+      "remove": "{{name}} eltávolítása",
+      "errors": {
+        "type": "Csak fotók (PNG, JPEG, WebP) és PDF-ek csatolhatók.",
+        "count": "Egyszerre legfeljebb 3 fájlt csatolj.",
+        "size": "A fájlok túl nagyok. Összesen maradj 10 MB alatt.",
+        "encrypted": "Ez a PDF jelszóval védett.",
+        "unreadable": "Az egyik fájlt nem sikerült beolvasni.",
+        "vision": "Ennek az ügynöknek a modellje nem olvas képeket. Válassz az ügynök beállításaiban olyat, amelyik igen, vagy csatolj szöveges PDF-et."
       }
     }
   },

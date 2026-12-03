@@ -3394,7 +3394,8 @@
       "toolArguments": "Argumente",
       "toolResult": "Ergebnis",
       "toolEmpty": "(leer)",
-      "toolResultCount": "Ergebnisse: {{n}}"
+      "toolResultCount": "Ergebnisse: {{n}}",
+      "send": "Senden"
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"
@@ -3523,6 +3524,19 @@
       "empty": {
         "title": "Noch keine Verbindungen",
         "subtitle": "Füge eine Verbindung hinzu, um Securo auf dein lokales Ollama, OpenAI, Anthropic oder einen OpenAI-kompatiblen Endpunkt zu verweisen."
+      }
+    },
+    "attachments": {
+      "attach": "Foto oder PDF anhängen",
+      "list": "Angehängte Dateien",
+      "remove": "{{name}} entfernen",
+      "errors": {
+        "type": "Nur Fotos (PNG, JPEG, WebP) und PDFs können angehängt werden.",
+        "count": "Hänge bis zu 3 Dateien auf einmal an.",
+        "size": "Die Dateien sind zu groß. Bleib insgesamt unter 10 MB.",
+        "encrypted": "Dieses PDF ist passwortgeschützt.",
+        "unreadable": "Eine Datei konnte nicht gelesen werden.",
+        "vision": "Das Modell dieses Agenten liest keine Bilder. Wähle in den Agenteneinstellungen eines, das es kann, oder hänge ein PDF mit Text an."
       }
     }
   },

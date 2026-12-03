@@ -3384,7 +3384,8 @@
       "toolArguments": "Argumentos",
       "toolResult": "Resultado",
       "toolEmpty": "(vazio)",
-      "toolResultCount": "Resultados: {{n}}"
+      "toolResultCount": "Resultados: {{n}}",
+      "send": "Enviar"
     },
     "chart": {
       "noData": "Sem dados para o gráfico"
@@ -3537,6 +3538,19 @@
       "clients": {
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
+      }
+    },
+    "attachments": {
+      "attach": "Anexar foto ou PDF",
+      "list": "Arquivos anexados",
+      "remove": "Remover {{name}}",
+      "errors": {
+        "type": "Só é possível anexar fotos (PNG, JPEG, WebP) e PDFs.",
+        "count": "Anexe até 3 arquivos por vez.",
+        "size": "Os arquivos são grandes demais. Mantenha o total abaixo de 10 MB.",
+        "encrypted": "Este PDF está protegido por senha.",
+        "unreadable": "Não foi possível ler um dos arquivos.",
+        "vision": "O modelo deste agente não lê imagens. Escolha um modelo que leia nas configurações do agente ou anexe um PDF com texto."
       }
     }
   },
