@@ -470,6 +470,24 @@ describe('PluginConnections: files and routines', () => {
     expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled()
   })
 
+  it('scrolls when the form is taller than the screen, instead of running past it', async () => {
+    api.plugins.connections.mockResolvedValue([])
+    const { PluginConnectionDialog } = await import('@/components/plugin-connections')
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginConnectionDialog plugin={FILES} onClose={() => {}} onDone={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    const dialog = await screen.findByRole('dialog')
+    // Never taller than the visible viewport (dvh, so a phone's browser bars count), and it scrolls.
+    expect(dialog.className).toContain('max-h-[calc(100dvh-2rem)]')
+    expect(dialog.className).toContain('overflow-y-auto')
+    // The buttons scroll with the form: nothing is pinned, so a short screen still reaches every field.
+    expect(dialog.contains(screen.getByRole('button', { name: t('common.cancel') }))).toBe(true)
+    // A long label or file name wraps instead of widening the dialog past a narrow screen.
+    expect(dialog.className).toContain('grid-cols-[minmax(0,1fr)]')
+  })
+
   it('lists each routine with its schedule and error, and runs one now', async () => {
     const ran: PluginConnection = {
       ...WITH_ROUTINES,
