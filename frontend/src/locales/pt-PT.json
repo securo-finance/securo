@@ -3515,7 +3515,9 @@
       "float": "Abrir como janela flutuante",
       "dock": "Fixar na lateral",
       "move": "Mover janela",
-      "unknownError": "Algo correu mal ao responder. Tente novamente."
+      "unknownError": "Algo correu mal ao responder. Tente novamente.",
+      "resize": "Arraste para redimensionar. Clique duas vezes para repor o tamanho.",
+      "moveHint": "Arraste para mover. As setas movem a janela; Shift com as setas muda o tamanho."
     },
     "mcpExternal": {
       "title": "Acesso MCP externo",

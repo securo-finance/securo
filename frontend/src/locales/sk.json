@@ -3455,7 +3455,9 @@
       "float": "Otvoriť ako plávajúce okno",
       "dock": "Ukotviť na boku",
       "move": "Presunúť okno",
-      "unknownError": "Pri odpovedaní sa niečo pokazilo. Skúste to znova."
+      "unknownError": "Pri odpovedaní sa niečo pokazilo. Skúste to znova.",
+      "resize": "Ťahajte pre zmenu veľkosti. Dvojklikom obnovíte veľkosť.",
+      "moveHint": "Ťahajte pre presun. Šípky okno posúvajú; Shift so šípkami mení veľkosť."
     },
     "form": {
       "createTitle": "Nový agent",

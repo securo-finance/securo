@@ -3289,7 +3289,9 @@
       "float": "以浮动窗口打开",
       "dock": "停靠到侧边",
       "move": "移动窗口",
-      "unknownError": "回答时出现问题，请重试。"
+      "unknownError": "回答时出现问题，请重试。",
+      "resize": "拖动以调整大小。双击恢复大小。",
+      "moveHint": "拖动以移动。方向键移动窗口；Shift 加方向键调整大小。"
     },
     "form": {
       "createTitle": "新建智能体",

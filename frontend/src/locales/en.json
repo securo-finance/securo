@@ -3289,7 +3289,9 @@
       "float": "Open as floating window",
       "dock": "Dock to the side",
       "move": "Move window",
-      "unknownError": "Something went wrong while answering. Try again."
+      "unknownError": "Something went wrong while answering. Try again.",
+      "resize": "Drag to resize. Double-click to restore the size.",
+      "moveHint": "Drag to move. Arrow keys move it; Shift and the arrow keys resize it."
     },
     "form": {
       "createTitle": "New agent",

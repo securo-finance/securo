@@ -3289,7 +3289,9 @@
       "float": "Megnyitás lebegő ablakként",
       "dock": "Rögzítés oldalra",
       "move": "Ablak mozgatása",
-      "unknownError": "Hiba történt a válaszadás közben. Próbáld újra."
+      "unknownError": "Hiba történt a válaszadás közben. Próbáld újra.",
+      "resize": "Húzd az átméretezéshez. Dupla kattintással visszaáll a méret.",
+      "moveHint": "Húzd a mozgatáshoz. A nyilak mozgatják; Shift és a nyilak átméretezik."
     },
     "form": {
       "createTitle": "Új ügynök",

@@ -3291,7 +3291,9 @@
       "float": "Openen als zwevend venster",
       "dock": "Aan de zijkant vastzetten",
       "move": "Venster verplaatsen",
-      "unknownError": "Er ging iets mis bij het antwoorden. Probeer het opnieuw."
+      "unknownError": "Er ging iets mis bij het antwoorden. Probeer het opnieuw.",
+      "resize": "Sleep om het formaat te wijzigen. Dubbelklik om het formaat te herstellen.",
+      "moveHint": "Sleep om te verplaatsen. Pijltjestoetsen verplaatsen; Shift met pijltjes wijzigt het formaat."
     },
     "form": {
       "createTitle": "Nieuwe agent",

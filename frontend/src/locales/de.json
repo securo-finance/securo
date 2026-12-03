@@ -3290,7 +3290,9 @@
       "float": "Als schwebendes Fenster öffnen",
       "dock": "Seitlich andocken",
       "move": "Fenster verschieben",
-      "unknownError": "Beim Antworten ist etwas schiefgelaufen. Versuche es erneut."
+      "unknownError": "Beim Antworten ist etwas schiefgelaufen. Versuche es erneut.",
+      "resize": "Ziehen zum Ändern der Größe. Doppelklick stellt die Größe wieder her.",
+      "moveHint": "Ziehen zum Verschieben. Pfeiltasten verschieben; Umschalt und Pfeiltasten ändern die Größe."
     },
     "form": {
       "createTitle": "Neuer Agent",

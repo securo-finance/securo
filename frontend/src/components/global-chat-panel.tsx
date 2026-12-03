@@ -46,13 +46,17 @@ import { KnowledgeSection } from '@/components/agents/knowledge-section'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import {
+  RESIZE_EDGES,
   clampToViewport,
   defaultWindowPosition,
   floatingWindowSize,
   readChatWindow,
+  resizeWindow,
   writeChatWindow,
   type ChatWindowState,
   type Point,
+  type Rect,
+  type ResizeEdge,
   type Size,
 } from '@/lib/floating-chat-window'
 import { getEffectivePageChatContext } from '@/lib/page-chat-context'
@@ -102,7 +106,7 @@ function viewportSize(): Size {
   return { width: window.innerWidth, height: window.innerHeight }
 }
 
-/** Mode, spot and dragging of the floating window. */
+/** Mode, spot, size, dragging and resizing of the floating window. */
 function useChatWindow(open: boolean) {
   const canFloat = useMediaQuery(CAN_FLOAT_QUERY)
   const [state, setState] = useState<ChatWindowState>(() => readChatWindow())
@@ -119,20 +123,26 @@ function useChatWindow(open: boolean) {
     return () => window.removeEventListener('resize', onResize)
   }, [floating])
 
-  const size = floatingWindowSize(viewport)
+  const savedSize = floatingWindowSize(viewport, state.size)
   // Clamped on every render, so a smaller window never strands it off screen.
-  const saved = clampToViewport(state.position ?? defaultWindowPosition(size, viewport), size, viewport)
+  const saved = clampToViewport(state.position ?? defaultWindowPosition(savedSize, viewport), savedSize, viewport)
   const [dragPosition, setDragPosition] = useState<Point | null>(null)
-  const position = dragPosition ?? saved
+  // The window while an edge or corner is being dragged; saved on release.
+  const [liveRect, setLiveRect] = useState<Rect | null>(null)
+  const size: Size = liveRect ?? savedSize
+  const position: Point = liveRect ?? dragPosition ?? saved
   const grab = useRef<Point | null>(null)
+  const resizing = useRef<{ edge: ResizeEdge; start: Rect; pointer: Point } | null>(null)
 
   // This hook outlives the chat: closing it mid-drag (Esc) takes the header
   // away before the release arrives, so the drag ends here, unsaved.
   useEffect(() => {
     if (open) return
     grab.current = null
+    resizing.current = null
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDragPosition(null)
+    setLiveRect(null)
   }, [open])
 
   // Updates build on the latest state: key presses can land before a render.
@@ -198,7 +208,60 @@ function useChatWindow(open: boolean) {
     },
   }
 
-  /** Arrow keys on the grip move the window, for whoever can't drag. */
+  function saveRect(rect: Rect) {
+    save((prev) => ({
+      ...prev,
+      size: { width: rect.width, height: rect.height },
+      position: { x: rect.x, y: rect.y },
+    }))
+  }
+
+  /** Back to the preferred size, kept where it is as far as the screen allows. */
+  function resetSize() {
+    save((prev) => {
+      const next = floatingWindowSize(viewport)
+      const from = prev.position ?? defaultWindowPosition(next, viewport)
+      return { ...prev, size: undefined, position: clampToViewport(from, next, viewport) }
+    })
+  }
+
+  /** Pointer handlers for one edge or corner of the window's frame. */
+  function resizeHandlers(edge: ResizeEdge) {
+    return {
+      onPointerDown(e: PointerEvent<HTMLElement>) {
+        if (!floating || e.button !== 0) return
+        resizing.current = { edge, start: { ...position, ...size }, pointer: { x: e.clientX, y: e.clientY } }
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        e.preventDefault()
+        e.stopPropagation()
+      },
+      onPointerMove(e: PointerEvent<HTMLElement>) {
+        const r = resizing.current
+        if (!r) return
+        setLiveRect(resizeWindow(r.start, r.edge, e.clientX - r.pointer.x, e.clientY - r.pointer.y, viewport))
+      },
+      onPointerUp(e: PointerEvent<HTMLElement>) {
+        if (!resizing.current) return
+        resizing.current = null
+        e.currentTarget.releasePointerCapture?.(e.pointerId)
+        if (liveRect) saveRect(liveRect)
+        setLiveRect(null)
+      },
+      // As with a drag: a resize the browser takes away is not saved.
+      onPointerCancel() {
+        resizing.current = null
+        setLiveRect(null)
+      },
+      onLostPointerCapture() {
+        resizing.current = null
+        setLiveRect(null)
+      },
+      onDoubleClick: resetSize,
+    }
+  }
+
+  /** Arrow keys on the grip move the window; with Shift they resize it from
+   *  its bottom-right corner, for whoever can't drag. */
   function onGripKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
     const step = {
       ArrowLeft: { x: -KEYBOARD_STEP, y: 0 },
@@ -208,10 +271,22 @@ function useChatWindow(open: boolean) {
     }[e.key]
     if (!step) return
     e.preventDefault()
-    moveBy(step.x, step.y)
+    if (e.shiftKey) saveRect(resizeWindow({ ...position, ...size }, 'se', step.x, step.y, viewport))
+    else moveBy(step.x, step.y)
   }
 
-  return { canFloat, floating, size, position, dragging: dragPosition !== null, setMode, dragHandlers, onGripKeyDown }
+  return {
+    canFloat,
+    floating,
+    size,
+    position,
+    dragging: dragPosition !== null,
+    resizing: liveRect !== null,
+    setMode,
+    dragHandlers,
+    resizeHandlers,
+    onGripKeyDown,
+  }
 }
 
 export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent }: Props) {
@@ -346,10 +421,13 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
             'data-[state=open]:animate-in data-[state=closed]:animate-out duration-200',
             floating
               ? cn(
-                  'rounded-xl border shadow-2xl overflow-hidden',
+                  // `duration-200` is for the open/close animation; with no
+                  // transition property set it would also ease every move and
+                  // resize, and the window would trail the pointer.
+                  'rounded-xl border shadow-2xl overflow-hidden transition-none',
                   'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
                   'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
-                  chatWindow.dragging && 'select-none',
+                  (chatWindow.dragging || chatWindow.resizing) && 'select-none',
                 )
               : cn(
                   'end-0 top-0 h-full w-full sm:w-[440px] md:w-[560px] border-s shadow-xl',
@@ -369,7 +447,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
               floating && (chatWindow.dragging ? 'cursor-grabbing' : 'cursor-grab'),
             )}
           >
-            <div className="flex items-center gap-1 min-w-0 flex-1">
+            <div className="@container flex items-center gap-1 min-w-0 flex-1">
               {floating && (
                 <Button
                   size="sm"
@@ -378,7 +456,8 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   className="-ms-1 px-1 cursor-grab text-muted-foreground"
                   onKeyDown={chatWindow.onGripKeyDown}
                   aria-label={t('agents.globalChat.move')}
-                  title={t('agents.globalChat.move')}
+                  aria-description={t('agents.globalChat.moveHint')}
+                  title={t('agents.globalChat.moveHint')}
                 >
                   <GripVertical className="h-4 w-4" />
                 </Button>
@@ -409,7 +488,9 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     aria-label={t('agents.globalChat.selectAgent', 'Select agent')}
                     className={cn(
                       'h-8 gap-1.5 border-0 bg-transparent shadow-none focus-visible:ring-0',
-                      'px-2 -ms-1 hover:bg-muted text-sm font-medium',
+                      // Shrinks with a narrow window: the name truncates
+                      // instead of running under the header's buttons.
+                      'min-w-0 max-w-full px-2 -ms-1 hover:bg-muted text-sm font-medium',
                       'data-[size=default]:h-8',
                     )}
                   >
@@ -422,15 +503,18 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   <SelectContent align="start" className="max-h-[60vh]">
                     {agentsList.map((a) => (
                       <SelectItem key={a.id} value={a.id}>
-                        <span className="inline-flex items-center gap-2">
+                        <span className="inline-flex min-w-0 items-center gap-2">
                           <span
                             className="inline-block h-2 w-2 rounded-full shrink-0"
                             style={{ backgroundColor: a.color }}
                             aria-hidden
                           />
-                          <span>{a.name}</span>
+                          <span className="min-w-[3rem] truncate">{a.name}</span>
                           {a.is_default && (
-                            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+                            // In a narrow window (the header's left side is
+                            // the container) the badge goes before the name
+                            // does; the agent list, outside it, always shows it.
+                            <span className="shrink-0 @max-[13rem]:hidden text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
                               {t('agents.defaultBadge', 'Default')}
                             </span>
                           )}
@@ -611,6 +695,13 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
             )}
           </div>
         </DialogPrimitive.Content>
+        {floating && open && (
+          <ResizeFrame
+            rect={{ ...chatWindow.position, ...chatWindow.size }}
+            handlers={chatWindow.resizeHandlers}
+            label={t('agents.globalChat.resize')}
+          />
+        )}
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
@@ -686,5 +777,57 @@ function ConversationRow({
         </span>
       </div>
     </button>
+  )
+}
+
+// Cursor and box of each handle in the frame around the window. Edges sit in
+// the ring just outside it, so they never cover the chat's scrollbar; corners
+// reach a little in, where a corner is expected to be.
+const RESIZE_HANDLE: Record<ResizeEdge, string> = {
+  n: 'top-0 left-4 right-4 h-2 cursor-ns-resize',
+  s: 'bottom-0 left-4 right-4 h-2 cursor-ns-resize',
+  e: 'right-0 top-4 bottom-4 w-2 cursor-ew-resize',
+  w: 'left-0 top-4 bottom-4 w-2 cursor-ew-resize',
+  nw: 'top-0 left-0 size-4 cursor-nwse-resize',
+  se: 'bottom-0 right-0 size-4 cursor-nwse-resize',
+  ne: 'top-0 right-0 size-4 cursor-nesw-resize',
+  sw: 'bottom-0 left-0 size-4 cursor-nesw-resize',
+}
+
+/** Size of the ring the handles live in, outside the window's border. */
+const FRAME_OUTSET = 6
+
+/**
+ * Invisible handles on every edge and corner of the floating window: drag to
+ * resize, double-click to go back to the preferred size. The frame itself lets
+ * clicks through; only the handles take them.
+ */
+function ResizeFrame({ rect, handlers, label }: {
+  rect: Rect
+  handlers: (edge: ResizeEdge) => Record<string, unknown>
+  label: string
+}) {
+  return (
+    <div
+      aria-hidden
+      data-testid="chat-resize-frame"
+      className="fixed z-50 pointer-events-none"
+      style={{
+        left: rect.x - FRAME_OUTSET,
+        top: rect.y - FRAME_OUTSET,
+        width: rect.width + 2 * FRAME_OUTSET,
+        height: rect.height + 2 * FRAME_OUTSET,
+      }}
+    >
+      {RESIZE_EDGES.map((edge) => (
+        <div
+          key={edge}
+          data-resize-edge={edge}
+          title={label}
+          className={cn('absolute pointer-events-auto touch-none', RESIZE_HANDLE[edge])}
+          {...handlers(edge)}
+        />
+      ))}
+    </div>
   )
 }
