@@ -3327,14 +3327,14 @@
       "saveFailed": "Échec de l'enregistrement",
       "created": "Agent créé",
       "updated": "Agent mis à jour",
-      "connection": "Connexion",
-      "connectionRequired": "Choisissez une connexion — les agents en ont besoin pour communiquer avec un LLM.",
-      "connectionPlaceholder": "Choisir une connexion",
-      "needConnectionTitle": "Ajoutez d'abord une connexion LLM",
-      "needConnectionHint": "Un agent a besoin d'une connexion (OpenAI, Anthropic, Ollama, …) pour communiquer avec un modèle. Configurez-en une, puis revenez ici.",
-      "goToConnections": "Aller aux connexions",
+      "connection": "Fournisseur d'IA",
+      "connectionRequired": "Choisissez un fournisseur d'IA : les agents en ont besoin pour parler à un modèle.",
+      "connectionPlaceholder": "Choisir un fournisseur d'IA",
+      "needConnectionTitle": "Ajoutez d'abord un fournisseur d'IA",
+      "needConnectionHint": "Un agent a besoin d'un fournisseur d'IA (OpenAI, Anthropic, Ollama, …) pour parler à un modèle. Configurez-en un, puis revenez ici.",
+      "goToConnections": "Aller aux fournisseurs d'IA",
       "manageConnections": "gérer",
-      "willUseConnectionDefault": "Utilisera la valeur par défaut de la connexion : {{model}}",
+      "willUseConnectionDefault": "Utilisera le modèle par défaut du fournisseur : {{model}}",
       "autoContext": "Injecter automatiquement le contexte des comptes",
       "autoContextHint": "Ajoute en préambule un petit résumé avec votre nom, votre devise, la date du jour et la liste des comptes au début de chaque conversation. Évite à l'agent d'avoir à le demander. Désactivez pour les agents purement basés sur une base de connaissances.",
       "isDefault": "Agent par défaut",
@@ -3498,12 +3498,12 @@
       }
     },
     "connections": {
-      "title": "Connexions LLM",
-      "subtitle": "Ajoutez les fournisseurs de LLM que vous souhaitez utiliser — Ollama local, OpenAI, Anthropic, ou tout point de terminaison compatible OpenAI. Choisissez-en un par agent.",
-      "manage": "Gérer les connexions",
-      "add": "Ajouter une connexion",
-      "createTitle": "Nouvelle connexion",
-      "editTitle": "Modifier la connexion",
+      "title": "Fournisseurs d'IA",
+      "subtitle": "Les services d'IA que Securo peut utiliser : Ollama en local, OpenAI, Anthropic ou tout serveur compatible OpenAI. Ajoutez chacun une fois ; les agents, la lecture de documents et la saisie vocale y choisissent leur modèle.",
+      "manage": "Gérer les fournisseurs d'IA",
+      "add": "Ajouter un fournisseur",
+      "createTitle": "Nouveau fournisseur d'IA",
+      "editTitle": "Modifier le fournisseur d'IA",
       "name": "Nom",
       "namePlaceholder": "Mon Ollama (local)",
       "kind": "Type de fournisseur",
@@ -3527,16 +3527,23 @@
       "save": "Enregistrer",
       "saving": "Enregistrement…",
       "create": "Créer",
-      "created": "Connexion créée",
-      "updated": "Connexion mise à jour",
-      "deleted": "Connexion supprimée",
+      "created": "Fournisseur ajouté",
+      "updated": "Fournisseur mis à jour",
+      "deleted": "Fournisseur supprimé",
       "saveFailed": "Échec de l'enregistrement",
       "nameRequired": "Le nom est requis",
-      "deleteConfirm": "Supprimer la connexion « {{name}} » ? Les agents qui l'utilisent basculeront sur la valeur par défaut de l'instance.",
+      "deleteConfirm": "Supprimer le fournisseur « {{name}} » ? Les agents qui l'utilisent reviendront au défaut de l'instance.",
       "optional": "optionnel",
       "empty": {
-        "title": "Aucune connexion pour l'instant",
-        "subtitle": "Ajoutez une connexion pour pointer Securo vers votre Ollama local, OpenAI, Anthropic, ou tout point de terminaison compatible OpenAI."
+        "title": "Aucun fournisseur d'IA",
+        "subtitle": "Ajoutez un fournisseur pour relier Securo à votre Ollama local, OpenAI, Anthropic ou tout serveur compatible OpenAI."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Documents",
+        "voice": "Voix",
+        "inUse": "Utilisé dans cet espace de travail",
+        "agentsUsing": "Agents utilisant ce fournisseur : {{count}}"
       }
     },
     "voice": {
@@ -3558,18 +3565,24 @@
       },
       "settings": {
         "title": "Saisie vocale",
-        "description": "Parlez à l'assistant au lieu de taper. Une de vos connexions LLM transforme l'enregistrement en texte, placé dans la zone de message pour que vous le vérifiiez avant l'envoi.",
-        "connection": "Connexion LLM",
+        "description": "Parlez à l'assistant au lieu de taper. Un de vos fournisseurs d'IA transforme l'enregistrement en texte, placé dans la zone de message pour que vous le vérifiiez avant l'envoi.",
+        "connection": "Fournisseur d'IA",
         "off": "Désactivée",
         "model": "Modèle de transcription",
         "modelHint": "whisper-1 chez OpenAI. Sur votre propre serveur, le nom du modèle, par exemple Systran/faster-whisper-small.",
-        "noConnections": "La saisie vocale nécessite une connexion OpenAI ou compatible OpenAI. Ajoutez-en une dans Agents.",
-        "manageConnections": "Gérer les connexions",
+        "noConnections": "La saisie vocale nécessite un fournisseur OpenAI ou compatible OpenAI. Ajoutez-en un dans Agents → Fournisseurs d'IA.",
+        "manageConnections": "Gérer les fournisseurs d'IA",
         "current": "Transcription avec {{connection}} · {{model}}",
-        "privacy": "Les enregistrements vont au serveur de cette connexion et ne sont jamais conservés. Avec un serveur sur votre propre réseau, ils n'en sortent pas.",
+        "privacy": "Les enregistrements vont au serveur de ce fournisseur et ne sont jamais conservés. Avec un serveur sur votre propre réseau, ils n'en sortent pas.",
         "saved": "Paramètres de saisie vocale enregistrés",
         "saveError": "Impossible d'enregistrer les paramètres",
-        "cannotTranscribe": "Cette connexion ne transcrit pas l'audio. Choisissez-en une OpenAI ou compatible OpenAI."
+        "cannotTranscribe": "Ce fournisseur ne transcrit pas l'audio. Choisissez-en un OpenAI ou compatible OpenAI."
+      },
+      "providers": {
+        "use": "Utiliser pour la saisie vocale",
+        "stop": "Arrêter la saisie vocale",
+        "turnedOn": "{{name}} transcrit désormais la saisie vocale dans cet espace de travail",
+        "turnedOff": "Saisie vocale désactivée"
       }
     }
   },
@@ -4399,7 +4412,7 @@
     "suggestedAccount": "Le compte a été choisi d'après le dernier relevé ayant cette mise en page.",
     "textOnlyModel": "{{model}} ne lit que le texte : les PDF avec du texte fonctionnent, mais les photos et les PDF numérisés nécessitent un modèle qui lit les images.",
     "errors": {
-      "not_configured": "La lecture de documents n'est pas configurée dans cet espace de travail. Choisissez une connexion LLM dans ses paramètres, ou dans Agents → Connexions.",
+      "not_configured": "La lecture de documents n'est pas configurée dans cet espace de travail. Choisissez un fournisseur d'IA dans les paramètres de l'espace de travail ou dans Agents → Fournisseurs d'IA.",
       "vision_required": "Ce document est une photo ou une numérisation, et le modèle ne lit pas les images. Choisissez-en un qui le fait (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude) dans les paramètres de l'espace de travail.",
       "unsupported_file": "Seuls les fichiers PDF, PNG, JPEG et WebP peuvent être lus.",
       "file_too_large": "Le fichier est trop volumineux.",
@@ -4436,7 +4449,7 @@
     },
     "settings": {
       "title": "Lecture des documents",
-      "description": "La connexion LLM qui lit les relevés, reçus et pièces jointes de cet espace de travail, choisie parmi vos connexions dans Agents.",
+      "description": "Le fournisseur d'IA qui lit les relevés, reçus et pièces jointes de cet espace de travail, choisi parmi vos fournisseurs dans Agents.",
       "current": "Lecture avec {{connection}} · {{model}}",
       "vision_yes": "Lit les images : les photos et les PDF numérisés fonctionnent.",
       "vision_no": "Lit uniquement le texte : les photos et les PDF numérisés nécessitent un modèle qui lit les images.",
@@ -4450,16 +4463,16 @@
       "visionYes": "Oui",
       "visionNo": "Non, texte uniquement",
       "visionHint": "La détection interroge Ollama, ou reconnaît le nom du modèle. Définissez-le manuellement si elle se trompe pour un modèle.",
-      "privacy": "Les documents sont envoyés au fournisseur de cette connexion. Avec Ollama sur votre propre serveur, ils ne le quittent jamais.",
+      "privacy": "Les documents sont envoyés à ce fournisseur. Avec Ollama sur votre propre serveur, ils n'en sortent pas.",
       "reset": "Utiliser les valeurs par défaut de l'instance",
       "saved": "Paramètres de lecture des documents enregistrés",
       "saveError": "Les paramètres n'ont pas pu être enregistrés",
       "resetDone": "Valeurs par défaut de l'instance rétablies",
-      "connection": "Connexion LLM",
+      "connection": "Fournisseur d'IA",
       "off": "Désactivé",
-      "modelPlaceholder": "Le modèle de la connexion ({{model}})",
-      "manageConnections": "Gérer les connexions",
-      "noConnections": "Vous n'avez encore aucune connexion LLM. Ajoutez-en une dans Agents pour lire des documents."
+      "modelPlaceholder": "Modèle par défaut du fournisseur ({{model}})",
+      "manageConnections": "Gérer les fournisseurs d'IA",
+      "noConnections": "Vous n'avez pas encore de fournisseur d'IA. Ajoutez-en un dans Agents pour lire des documents."
     },
     "fill": {
       "read": "Remplir à partir de ce fichier",

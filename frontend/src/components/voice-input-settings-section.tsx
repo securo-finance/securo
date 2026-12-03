@@ -9,12 +9,10 @@ import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { providerCapabilities } from '@/lib/provider-capabilities'
 
 const SELECT_CLASS = 'w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus-visible:ring-[2px] focus-visible:ring-ring/30'
 
-// Providers with an OpenAI-shaped /audio/transcriptions endpoint. Ollama and
-// Anthropic have none, so their connections are not offered.
-const TRANSCRIBING_KINDS = new Set(['openai', 'openai_compatible'])
 
 type Settings = { connection_id: string | null; model: string | null }
 type Form = { connection_id: string; model: string }
@@ -36,7 +34,7 @@ export function VoiceInputSettingsSection() {
   })
   const { data: status } = useQuery({ queryKey: ['voice-input', 'status'], queryFn: () => agents.voiceInput.status() })
   const { data: allConnections = [] } = useQuery({ queryKey: ['agent-connections'], queryFn: () => agents.connections.list() })
-  const connections = allConnections.filter((c) => TRANSCRIBING_KINDS.has(c.kind))
+  const connections = allConnections.filter((c) => providerCapabilities(c.kind).includes('voice'))
   const [form, setForm] = useState<Form>(formFrom(undefined))
   const [loadedFrom, setLoadedFrom] = useState<Settings | undefined>(undefined)
   if (settings && settings !== loadedFrom) {

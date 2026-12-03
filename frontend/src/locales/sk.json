@@ -3478,14 +3478,14 @@
       "saveFailed": "Uloženie zlyhalo",
       "created": "Agent vytvorený",
       "updated": "Agent aktualizovaný",
-      "connection": "Pripojenie",
-      "connectionRequired": "Vyber pripojenie — agenti ho potrebujú na komunikáciu s LLM.",
-      "connectionPlaceholder": "Vyber pripojenie",
-      "needConnectionTitle": "Najprv pridaj LLM pripojenie",
-      "needConnectionHint": "Agent potrebuje pripojenie (OpenAI, Anthropic, Ollama, …), aby mohol komunikovať s modelom. Nastav ho a potom sa sem vráť.",
-      "goToConnections": "Prejsť na pripojenia",
+      "connection": "Poskytovateľ AI",
+      "connectionRequired": "Vyberte poskytovateľa AI: agenti ho potrebujú, aby mohli hovoriť s modelom.",
+      "connectionPlaceholder": "Vyberte poskytovateľa AI",
+      "needConnectionTitle": "Najprv pridajte poskytovateľa AI",
+      "needConnectionHint": "Agent potrebuje poskytovateľa AI (OpenAI, Anthropic, Ollama, …), aby mohol hovoriť s modelom. Nastavte ho a vráťte sa sem.",
+      "goToConnections": "Prejsť na poskytovateľov AI",
       "manageConnections": "spravovať",
-      "willUseConnectionDefault": "Použije sa predvolený model pripojenia: {{model}}",
+      "willUseConnectionDefault": "Použije predvolený model poskytovateľa: {{model}}",
       "autoContext": "Automaticky vložiť kontext účtov",
       "autoContextHint": "Na začiatok každej konverzácie pridá krátky úvod s tvojím menom, menou, dnešným dátumom a zoznamom účtov. Agent sa tak nemusí pýtať. Vypni pre agentov postavených čisto na znalostnej báze.",
       "isDefault": "Predvolený agent",
@@ -3657,12 +3657,12 @@
       }
     },
     "connections": {
-      "title": "LLM pripojenia",
-      "subtitle": "Pridaj poskytovateľov LLM, ktorých chceš používať — lokálnu Ollamu, OpenAI, Anthropic alebo ľubovoľný OpenAI-compatible endpoint. Pre každého agenta vyber jedného.",
-      "manage": "Spravovať pripojenia",
-      "add": "Pridať pripojenie",
-      "createTitle": "Nové pripojenie",
-      "editTitle": "Upraviť pripojenie",
+      "title": "Poskytovatelia AI",
+      "subtitle": "Služby AI, ktoré môže Securo používať: lokálna Ollama, OpenAI, Anthropic alebo akýkoľvek server kompatibilný s OpenAI. Pridajte každého raz; agenti, čítanie dokumentov a hlasový vstup si z neho vyberajú model.",
+      "manage": "Spravovať poskytovateľov AI",
+      "add": "Pridať poskytovateľa",
+      "createTitle": "Nový poskytovateľ AI",
+      "editTitle": "Upraviť poskytovateľa AI",
       "name": "Názov",
       "namePlaceholder": "Moja Ollama (lokálna)",
       "kind": "Typ poskytovateľa",
@@ -3686,16 +3686,23 @@
       "save": "Uložiť",
       "saving": "Ukladá sa…",
       "create": "Vytvoriť",
-      "created": "Pripojenie vytvorené",
-      "updated": "Pripojenie aktualizované",
-      "deleted": "Pripojenie odstránené",
+      "created": "Poskytovateľ pridaný",
+      "updated": "Poskytovateľ aktualizovaný",
+      "deleted": "Poskytovateľ odstránený",
       "saveFailed": "Uloženie zlyhalo",
       "nameRequired": "Názov je povinný",
-      "deleteConfirm": "Vymazať pripojenie „{{name}}“? Agenti, ktorí ho používajú, prejdú na predvolené inštancie.",
+      "deleteConfirm": "Odstrániť poskytovateľa \"{{name}}\"? Agenti, ktorí ho používajú, sa vrátia k predvolenému nastaveniu inštancie.",
       "optional": "voliteľné",
       "empty": {
-        "title": "Zatiaľ žiadne pripojenia",
-        "subtitle": "Pridaj pripojenie a nasmeruj Securo na lokálnu Ollamu, OpenAI, Anthropic alebo ľubovoľný OpenAI-compatible endpoint."
+        "title": "Zatiaľ žiadni poskytovatelia AI",
+        "subtitle": "Pridajte poskytovateľa a prepojte Securo s lokálnou Ollamou, OpenAI, Anthropic alebo serverom kompatibilným s OpenAI."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Dokumenty",
+        "voice": "Hlas",
+        "inUse": "Používa sa v tomto pracovnom priestore",
+        "agentsUsing": "Agenti používajúci tohto poskytovateľa: {{count}}"
       }
     },
     "voice": {
@@ -3717,18 +3724,24 @@
       },
       "settings": {
         "title": "Hlasový vstup",
-        "description": "Hovorte s asistentom namiesto písania. Jedno z vašich LLM pripojení prevedie nahrávku na text, ktorý sa objaví v poli správy, aby ste ho pred odoslaním skontrolovali.",
-        "connection": "LLM pripojenie",
+        "description": "Hovorte s asistentom namiesto písania. Jeden z vašich poskytovateľov AI prevedie nahrávku na text, ktorý sa objaví v poli správy, aby ste ho pred odoslaním skontrolovali.",
+        "connection": "Poskytovateľ AI",
         "off": "Vypnuté",
         "model": "Model prepisu",
         "modelHint": "whisper-1 v OpenAI. Na vlastnom serveri názov modelu, napríklad Systran/faster-whisper-small.",
-        "noConnections": "Hlasový vstup potrebuje pripojenie OpenAI alebo kompatibilné s OpenAI. Pridajte ho v sekcii Agenti.",
-        "manageConnections": "Spravovať pripojenia",
+        "noConnections": "Hlasový vstup potrebuje poskytovateľa OpenAI alebo kompatibilného s OpenAI. Pridajte ho v Agenti → Poskytovatelia AI.",
+        "manageConnections": "Spravovať poskytovateľov AI",
         "current": "Prepis cez {{connection}} · {{model}}",
-        "privacy": "Nahrávky idú na server tohto pripojenia a nikdy sa neukladajú. So serverom vo vlastnej sieti ju neopustia.",
+        "privacy": "Nahrávky idú na server tohto poskytovateľa a nikdy sa neukladajú. So serverom vo vlastnej sieti ju neopustia.",
         "saved": "Nastavenia hlasového vstupu uložené",
         "saveError": "Nastavenia sa nepodarilo uložiť",
-        "cannotTranscribe": "Toto pripojenie nevie prepisovať zvuk. Vyberte OpenAI alebo kompatibilné s OpenAI."
+        "cannotTranscribe": "Tento poskytovateľ nevie prepisovať zvuk. Vyberte OpenAI alebo kompatibilného s OpenAI."
+      },
+      "providers": {
+        "use": "Použiť pre hlasový vstup",
+        "stop": "Vypnúť hlasový vstup",
+        "turnedOn": "{{name}} teraz prepisuje hlasový vstup v tomto pracovnom priestore",
+        "turnedOff": "Hlasový vstup vypnutý"
       }
     }
   },
@@ -4578,7 +4591,7 @@
     "suggestedAccount": "Účet bol vybraný podľa posledného výpisu s rovnakým rozložením.",
     "textOnlyModel": "{{model}} číta iba text: PDF s textom fungujú, ale fotografie a naskenované PDF vyžadujú model, ktorý číta obrázky.",
     "errors": {
-      "not_configured": "Čítanie dokumentov nie je v tomto pracovnom priestore nastavené. Vyberte pripojenie LLM v jeho nastaveniach, alebo v Agenti → Pripojenia.",
+      "not_configured": "Čítanie dokumentov nie je v tomto pracovnom priestore nastavené. Vyberte poskytovateľa AI v nastaveniach pracovného priestoru alebo v Agenti → Poskytovatelia AI.",
       "vision_required": "Tento dokument je fotografia alebo sken a model nečíta obrázky. V nastaveniach pracovného priestoru vyberte model, ktorý ich číta (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude).",
       "unsupported_file": "Prečítať sa dajú iba súbory PDF, PNG, JPEG a WebP.",
       "file_too_large": "Súbor je príliš veľký.",
@@ -4617,7 +4630,7 @@
     },
     "settings": {
       "title": "Čítanie dokumentov",
-      "description": "Pripojenie LLM, ktoré číta výpisy, bločky a prílohy v tomto pracovnom priestore, vybrané z vašich pripojení v Agentoch.",
+      "description": "Poskytovateľ AI, ktorý číta výpisy, bločky a prílohy v tomto pracovnom priestore, vybraný z vašich poskytovateľov v sekcii Agenti.",
       "current": "Číta pomocou {{connection}} · {{model}}",
       "vision_yes": "Číta obrázky: fotografie a naskenované PDF fungujú.",
       "vision_no": "Číta iba text: fotografie a naskenované PDF vyžadujú model, ktorý číta obrázky.",
@@ -4631,16 +4644,16 @@
       "visionYes": "Áno",
       "visionNo": "Nie, iba text",
       "visionHint": "Zisťovanie sa pýta Ollama alebo rozpozná názov modelu. Ak sa pri niektorom modeli mýli, nastavte to ručne.",
-      "privacy": "Dokumenty sa odosielajú poskytovateľovi tohto pripojenia. S Ollamou na vlastnom serveri ho nikdy neopustia.",
+      "privacy": "Dokumenty sa posielajú tomuto poskytovateľovi. S Ollamou na vlastnom serveri ho neopustia.",
       "reset": "Použiť predvolené hodnoty inštancie",
       "saved": "Nastavenia čítania dokumentov boli uložené",
       "saveError": "Nastavenia sa nepodarilo uložiť",
       "resetDone": "Obnovené predvolené hodnoty inštancie",
-      "connection": "Pripojenie LLM",
+      "connection": "Poskytovateľ AI",
       "off": "Vypnuté",
-      "modelPlaceholder": "Model pripojenia ({{model}})",
-      "manageConnections": "Spravovať pripojenia",
-      "noConnections": "Zatiaľ nemáte žiadne pripojenie LLM. Pridajte ho v Agentoch, aby ste mohli čítať dokumenty."
+      "modelPlaceholder": "Predvolený model poskytovateľa ({{model}})",
+      "manageConnections": "Spravovať poskytovateľov AI",
+      "noConnections": "Zatiaľ nemáte poskytovateľa AI. Pridajte ho v sekcii Agenti, aby ste mohli čítať dokumenty."
     },
     "fill": {
       "read": "Vyplniť z tohto súboru",

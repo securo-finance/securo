@@ -31,10 +31,10 @@ describe('VoiceInputSettingsSection', () => {
     ])
   })
 
-  it('offers only connections that can transcribe and saves the pick', async () => {
+  it('offers only providers that can transcribe and saves the pick', async () => {
     renderWithProviders(<VoiceInputSettingsSection />)
 
-    const select = await screen.findByLabelText('LLM connection')
+    const select = await screen.findByLabelText('AI provider')
     await waitFor(() => expect(screen.getByRole('option', { name: 'Home whisper (openai_compatible)' })).toBeInTheDocument())
     expect(screen.getByRole('option', { name: 'OpenAI (openai)' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /Home Ollama/ })).not.toBeInTheDocument()
@@ -49,11 +49,11 @@ describe('VoiceInputSettingsSection', () => {
     )
   })
 
-  it('points to the connections page when none can transcribe', async () => {
+  it('points to the providers page when none can transcribe', async () => {
     list.mockResolvedValue([conn('c1', 'Home Ollama', 'ollama')])
     renderWithProviders(<VoiceInputSettingsSection />)
 
-    expect(await screen.findByText(/needs an OpenAI or OpenAI-compatible connection/)).toBeInTheDocument()
+    expect(await screen.findByText(/needs an OpenAI or OpenAI-compatible provider/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 

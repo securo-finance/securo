@@ -3313,14 +3313,14 @@
       "saveFailed": "Speichern fehlgeschlagen",
       "created": "Agent erstellt",
       "updated": "Agent aktualisiert",
-      "connection": "Verbindung",
-      "connectionRequired": "Wähle eine Verbindung — Agenten benötigen eine, um mit einem LLM zu sprechen.",
-      "connectionPlaceholder": "Verbindung auswählen",
-      "needConnectionTitle": "Füge zuerst eine LLM-Verbindung hinzu",
-      "needConnectionHint": "Ein Agent benötigt eine Verbindung (OpenAI, Anthropic, Ollama, …), um mit einem LLM zu kommunizieren. Richte eine ein und kehre dann hierher zurück.",
-      "goToConnections": "Gehe zu Verbindungen",
+      "connection": "KI-Anbieter",
+      "connectionRequired": "Wähle einen KI-Anbieter: Agenten brauchen einen, um mit einem Modell zu sprechen.",
+      "connectionPlaceholder": "KI-Anbieter wählen",
+      "needConnectionTitle": "Füge zuerst einen KI-Anbieter hinzu",
+      "needConnectionHint": "Ein Agent braucht einen KI-Anbieter (OpenAI, Anthropic, Ollama, …), um mit einem Modell zu sprechen. Richte einen ein und komm dann hierher zurück.",
+      "goToConnections": "Zu den KI-Anbietern",
       "manageConnections": "verwalten",
-      "willUseConnectionDefault": "Verwendet den Standard der Verbindung: {{model}}",
+      "willUseConnectionDefault": "Nutzt das Standardmodell des Anbieters: {{model}}",
       "autoContext": "Kontokontext automatisch einfügen",
       "autoContextHint": "Fügt zu Beginn jeder Konversation eine kurze Zusammenfassung mit deinem Namen, deiner Währung, dem aktuellen Datum und der Kontoliste hinzu. Erspart dem Agenten das Nachfragen. Deaktivieren für reine Wissensdatenbank-Agenten.",
       "isDefault": "Standard-Agent",
@@ -3484,12 +3484,12 @@
       }
     },
     "connections": {
-      "title": "LLM-Verbindungen",
-      "subtitle": "Füge die LLM-Anbieter hinzu, die du nutzen möchtest — lokales Ollama, OpenAI, Anthropic oder einen beliebigen OpenAI-kompatiblen Endpunkt. Wähle einen pro Agent.",
-      "manage": "Verbindungen verwalten",
-      "add": "Verbindung hinzufügen",
-      "createTitle": "Neue Verbindung",
-      "editTitle": "Verbindung bearbeiten",
+      "title": "KI-Anbieter",
+      "subtitle": "Die KI-Dienste, die Securo nutzen kann: lokales Ollama, OpenAI, Anthropic oder jeder OpenAI-kompatible Server. Füge jeden einmal hinzu; Agenten, Dokumentenlesen und Spracheingabe wählen daraus ihr Modell.",
+      "manage": "KI-Anbieter verwalten",
+      "add": "Anbieter hinzufügen",
+      "createTitle": "Neuer KI-Anbieter",
+      "editTitle": "KI-Anbieter bearbeiten",
       "name": "Name",
       "namePlaceholder": "Mein Ollama (lokal)",
       "kind": "Anbietertyp",
@@ -3513,16 +3513,23 @@
       "save": "Speichern",
       "saving": "Wird gespeichert…",
       "create": "Erstellen",
-      "created": "Verbindung erstellt",
-      "updated": "Verbindung aktualisiert",
-      "deleted": "Verbindung entfernt",
+      "created": "Anbieter hinzugefügt",
+      "updated": "Anbieter aktualisiert",
+      "deleted": "Anbieter entfernt",
       "saveFailed": "Speichern fehlgeschlagen",
       "nameRequired": "Name ist erforderlich",
-      "deleteConfirm": "Möchtest du die Verbindung \"{{name}}\" löschen? Agenten, die darauf verweisen, fallen auf den Instanz-Standard zurück.",
+      "deleteConfirm": "Anbieter \"{{name}}\" löschen? Agenten, die ihn nutzen, fallen auf den Instanz-Standard zurück.",
       "optional": "optional",
       "empty": {
-        "title": "Noch keine Verbindungen",
-        "subtitle": "Füge eine Verbindung hinzu, um Securo auf dein lokales Ollama, OpenAI, Anthropic oder einen OpenAI-kompatiblen Endpunkt zu verweisen."
+        "title": "Noch keine KI-Anbieter",
+        "subtitle": "Füge einen Anbieter hinzu, um Securo mit deinem lokalen Ollama, OpenAI, Anthropic oder einem OpenAI-kompatiblen Server zu verbinden."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Dokumente",
+        "voice": "Sprache",
+        "inUse": "In diesem Arbeitsbereich in Gebrauch",
+        "agentsUsing": "Agenten mit diesem Anbieter: {{count}}"
       }
     },
     "voice": {
@@ -3544,18 +3551,24 @@
       },
       "settings": {
         "title": "Spracheingabe",
-        "description": "Sprich mit dem Assistenten, statt zu tippen. Eine deiner LLM-Verbindungen wandelt die Aufnahme in Text um, der im Nachrichtenfeld landet, damit du ihn vor dem Senden prüfen kannst.",
-        "connection": "LLM-Verbindung",
+        "description": "Sprich mit dem Assistenten, statt zu tippen. Einer deiner KI-Anbieter wandelt die Aufnahme in Text um, der im Nachrichtenfeld landet, damit du ihn vor dem Senden prüfen kannst.",
+        "connection": "KI-Anbieter",
         "off": "Aus",
         "model": "Transkriptionsmodell",
         "modelHint": "whisper-1 bei OpenAI. Auf deinem eigenen Server der Modellname, zum Beispiel Systran/faster-whisper-small.",
-        "noConnections": "Spracheingabe braucht eine OpenAI- oder OpenAI-kompatible Verbindung. Füge eine unter Agenten hinzu.",
-        "manageConnections": "Verbindungen verwalten",
+        "noConnections": "Spracheingabe braucht einen OpenAI- oder OpenAI-kompatiblen Anbieter. Füge einen unter Agenten → KI-Anbieter hinzu.",
+        "manageConnections": "KI-Anbieter verwalten",
         "current": "Transkription mit {{connection}} · {{model}}",
-        "privacy": "Aufnahmen gehen an den Server dieser Verbindung und werden nie gespeichert. Mit einem Server im eigenen Netz verlassen sie es nicht.",
+        "privacy": "Aufnahmen gehen an den Server dieses Anbieters und werden nie gespeichert. Mit einem Server im eigenen Netz verlassen sie es nicht.",
         "saved": "Einstellungen der Spracheingabe gespeichert",
         "saveError": "Die Einstellungen konnten nicht gespeichert werden",
-        "cannotTranscribe": "Diese Verbindung kann kein Audio transkribieren. Wähle eine OpenAI- oder OpenAI-kompatible."
+        "cannotTranscribe": "Dieser Anbieter kann kein Audio transkribieren. Wähle einen OpenAI- oder OpenAI-kompatiblen."
+      },
+      "providers": {
+        "use": "Für Spracheingabe nutzen",
+        "stop": "Spracheingabe beenden",
+        "turnedOn": "{{name}} transkribiert jetzt die Spracheingabe in diesem Arbeitsbereich",
+        "turnedOff": "Spracheingabe ausgeschaltet"
       }
     }
   },
@@ -4385,7 +4398,7 @@
     "suggestedAccount": "Das Konto wurde anhand des letzten Auszugs mit diesem Layout gewählt.",
     "textOnlyModel": "{{model}} liest nur Text: PDFs mit Text funktionieren, aber Fotos und gescannte PDFs brauchen ein Modell, das Bilder liest.",
     "errors": {
-      "not_configured": "Dokumente lesen ist in diesem Workspace nicht eingerichtet. Wähle eine LLM-Verbindung in den Workspace-Einstellungen oder unter Agenten → Verbindungen.",
+      "not_configured": "Das Dokumentenlesen ist in diesem Arbeitsbereich nicht eingerichtet. Wähle einen KI-Anbieter in den Einstellungen des Arbeitsbereichs oder unter Agenten → KI-Anbieter.",
       "vision_required": "Dieses Dokument ist ein Foto oder ein Scan, und das Modell liest keine Bilder. Wähle in den Workspace-Einstellungen eines, das es kann (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude).",
       "unsupported_file": "Nur PDF-, PNG-, JPEG- und WebP-Dateien können gelesen werden.",
       "file_too_large": "Die Datei ist zu groß.",
@@ -4422,7 +4435,7 @@
     },
     "settings": {
       "title": "Dokumente lesen",
-      "description": "Die LLM-Verbindung, die Kontoauszüge, Belege und Anhänge in diesem Workspace liest, ausgewählt aus deinen Verbindungen unter Agenten.",
+      "description": "Der KI-Anbieter, der Kontoauszüge, Belege und Anhänge in diesem Arbeitsbereich liest, gewählt aus deinen Anbietern unter Agenten.",
       "current": "Liest mit {{connection}} · {{model}}",
       "vision_yes": "Liest Bilder: Fotos und gescannte PDFs funktionieren.",
       "vision_no": "Liest nur Text: Fotos und gescannte PDFs brauchen ein Modell, das Bilder liest.",
@@ -4436,16 +4449,16 @@
       "visionYes": "Ja",
       "visionNo": "Nein, nur Text",
       "visionHint": "Die Erkennung fragt Ollama oder erkennt den Modellnamen. Lege es von Hand fest, wenn sie ein Modell falsch einschätzt.",
-      "privacy": "Dokumente werden an den Anbieter dieser Verbindung gesendet. Mit Ollama auf deinem eigenen Server verlassen sie ihn nie.",
+      "privacy": "Dokumente werden an diesen Anbieter gesendet. Mit Ollama auf deinem eigenen Server verlassen sie ihn nicht.",
       "reset": "Standards der Instanz verwenden",
       "saved": "Einstellungen zum Lesen von Dokumenten gespeichert",
       "saveError": "Die Einstellungen konnten nicht gespeichert werden",
       "resetDone": "Standards der Instanz wiederhergestellt",
-      "connection": "LLM-Verbindung",
+      "connection": "KI-Anbieter",
       "off": "Aus",
-      "modelPlaceholder": "Modell der Verbindung ({{model}})",
-      "manageConnections": "Verbindungen verwalten",
-      "noConnections": "Du hast noch keine LLM-Verbindung. Füge unter Agenten eine hinzu, um Dokumente zu lesen."
+      "modelPlaceholder": "Standardmodell des Anbieters ({{model}})",
+      "manageConnections": "KI-Anbieter verwalten",
+      "noConnections": "Du hast noch keinen KI-Anbieter. Füge einen unter Agenten hinzu, um Dokumente zu lesen."
     },
     "fill": {
       "read": "Aus dieser Datei ausfüllen",

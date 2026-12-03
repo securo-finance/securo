@@ -3312,14 +3312,14 @@
       "saveFailed": "保存に失敗しました",
       "created": "エージェントを作成しました",
       "updated": "エージェントを更新しました",
-      "connection": "接続",
-      "connectionRequired": "接続を選択してください — エージェントがLLMと対話するには接続が必要です。",
-      "connectionPlaceholder": "接続を選択",
-      "needConnectionTitle": "先にLLM接続を追加してください",
-      "needConnectionHint": "エージェントにはモデルと対話するための接続(OpenAI、Anthropic、Ollamaなど)が必要です。設定してから戻ってきてください。",
-      "goToConnections": "接続へ移動",
+      "connection": "AI プロバイダー",
+      "connectionRequired": "AI プロバイダーを選んでください。エージェントがモデルと話すには必要です。",
+      "connectionPlaceholder": "AI プロバイダーを選択",
+      "needConnectionTitle": "先に AI プロバイダーを追加してください",
+      "needConnectionHint": "エージェントがモデルと話すには AI プロバイダー（OpenAI、Anthropic、Ollama など）が必要です。設定してからここに戻ってください。",
+      "goToConnections": "AI プロバイダーへ",
       "manageConnections": "管理",
-      "willUseConnectionDefault": "接続の既定値を使用します: {{model}}",
+      "willUseConnectionDefault": "プロバイダーのデフォルトを使用：{{model}}",
       "autoContext": "口座の文脈を自動挿入",
       "autoContextHint": "すべての会話の先頭に、名前、通貨、今日の日付、口座一覧を含む小さな概要を付け加えます。エージェントが聞き返す手間を省きます。純粋なナレッジベース用エージェントではオフにしてください。",
       "isDefault": "既定エージェント",
@@ -3483,12 +3483,12 @@
       }
     },
     "connections": {
-      "title": "LLM接続",
-      "subtitle": "使用したいLLMプロバイダーを追加します — ローカルのOllama、OpenAI、Anthropic、または任意のOpenAI互換エンドポイント。エージェントごとに1つ選べます。",
-      "manage": "接続を管理",
-      "add": "接続を追加",
-      "createTitle": "新規接続",
-      "editTitle": "接続を編集",
+      "title": "AI プロバイダー",
+      "subtitle": "Securo が使える AI サービス：ローカルの Ollama、OpenAI、Anthropic、または OpenAI 互換サーバー。各サービスは一度だけ追加すれば、エージェント、書類の読み取り、音声入力がそれぞれモデルを選びます。",
+      "manage": "AI プロバイダーを管理",
+      "add": "プロバイダーを追加",
+      "createTitle": "新しい AI プロバイダー",
+      "editTitle": "AI プロバイダーを編集",
       "name": "名前",
       "namePlaceholder": "私のOllama(ローカル)",
       "kind": "プロバイダー種別",
@@ -3512,16 +3512,23 @@
       "save": "保存",
       "saving": "保存中…",
       "create": "作成",
-      "created": "接続を作成しました",
-      "updated": "接続を更新しました",
-      "deleted": "接続を削除しました",
+      "created": "プロバイダーを追加しました",
+      "updated": "プロバイダーを更新しました",
+      "deleted": "プロバイダーを削除しました",
       "saveFailed": "保存に失敗しました",
       "nameRequired": "名前は必須です",
-      "deleteConfirm": "接続「{{name}}」を削除しますか?それを参照するエージェントはインスタンスの既定にフォールバックします。",
+      "deleteConfirm": "プロバイダー「{{name}}」を削除しますか？使用中のエージェントはインスタンスのデフォルトに戻ります。",
       "optional": "任意",
       "empty": {
-        "title": "接続はまだありません",
-        "subtitle": "接続を追加して、ローカルのOllama、OpenAI、Anthropic、任意のOpenAI互換エンドポイントをSecuroに指し示してください。"
+        "title": "AI プロバイダーはまだありません",
+        "subtitle": "プロバイダーを追加して、Securo をローカルの Ollama、OpenAI、Anthropic、または OpenAI 互換サーバーにつなぎます。"
+      },
+      "capabilities": {
+        "chat": "チャット",
+        "documents": "書類",
+        "voice": "音声",
+        "inUse": "このワークスペースで使用中",
+        "agentsUsing": "このプロバイダーを使うエージェント：{{count}}"
       }
     },
     "voice": {
@@ -3543,18 +3550,24 @@
       },
       "settings": {
         "title": "音声入力",
-        "description": "入力する代わりにアシスタントに話しかけます。LLM 接続のひとつが録音をテキストに変換し、送信前に確認できるようメッセージ欄に入れます。",
-        "connection": "LLM 接続",
+        "description": "入力する代わりにアシスタントに話しかけます。AI プロバイダーのひとつが録音をテキストに変換し、送信前に確認できるようメッセージ欄に入れます。",
+        "connection": "AI プロバイダー",
         "off": "オフ",
         "model": "文字起こしモデル",
         "modelHint": "OpenAI では whisper-1。自分のサーバーではモデル名（例：Systran/faster-whisper-small）。",
-        "noConnections": "音声入力には OpenAI または OpenAI 互換の接続が必要です。エージェントで追加してください。",
-        "manageConnections": "接続を管理",
+        "noConnections": "音声入力には OpenAI または OpenAI 互換のプロバイダーが必要です。エージェント → AI プロバイダーで追加してください。",
+        "manageConnections": "AI プロバイダーを管理",
         "current": "{{connection}} · {{model}} で文字起こし中",
-        "privacy": "録音はこの接続のサーバーに送られ、保存されることはありません。自分のネットワーク内のサーバーなら外に出ません。",
+        "privacy": "録音はこのプロバイダーのサーバーに送られ、保存されることはありません。自分のネットワーク内のサーバーなら外に出ません。",
         "saved": "音声入力の設定を保存しました",
         "saveError": "設定を保存できませんでした",
-        "cannotTranscribe": "この接続は音声を文字起こしできません。OpenAI または OpenAI 互換の接続を選んでください。"
+        "cannotTranscribe": "このプロバイダーは音声を文字起こしできません。OpenAI または OpenAI 互換のものを選んでください。"
+      },
+      "providers": {
+        "use": "音声入力に使う",
+        "stop": "音声入力を停止",
+        "turnedOn": "{{name}} がこのワークスペースの音声入力を文字起こしします",
+        "turnedOff": "音声入力をオフにしました"
       }
     }
   },
@@ -4384,7 +4397,7 @@
     "suggestedAccount": "このレイアウトの前回の明細書から口座を選択しました。",
     "textOnlyModel": "{{model}} はテキストのみ読み取れます: テキスト付きの PDF は使えますが、写真やスキャンした PDF には画像を読み取れるモデルが必要です。",
     "errors": {
-      "not_configured": "このワークスペースではドキュメントの読み取りが設定されていません。ワークスペース設定か、エージェント → 接続で LLM 接続を選んでください。",
+      "not_configured": "このワークスペースでは書類の読み取りが設定されていません。ワークスペース設定、またはエージェント → AI プロバイダーで AI プロバイダーを選んでください。",
       "vision_required": "このドキュメントは写真またはスキャンですが、モデルは画像を読み取れません。ワークスペース設定で画像を読み取れるモデル（qwen2.5vl、llama3.2-vision、gpt-4o-mini、Claude）を選択してください。",
       "unsupported_file": "読み取れるのは PDF、PNG、JPEG、WebP ファイルのみです。",
       "file_too_large": "ファイルが大きすぎます。",
@@ -4421,7 +4434,7 @@
     },
     "settings": {
       "title": "ドキュメントの読み取り",
-      "description": "このワークスペースで明細書、レシート、添付ファイルを読み取る LLM 接続です。エージェントの接続から選びます。",
+      "description": "このワークスペースで明細、レシート、添付ファイルを読む AI プロバイダー。エージェントにあるプロバイダーから選びます。",
       "current": "{{connection}} で読み取り中 · {{model}}",
       "vision_yes": "画像を読み取れます: 写真やスキャンした PDF も使えます。",
       "vision_no": "テキストのみ読み取れます: 写真やスキャンした PDF には画像を読み取れるモデルが必要です。",
@@ -4435,16 +4448,16 @@
       "visionYes": "はい",
       "visionNo": "いいえ、テキストのみ",
       "visionHint": "検出は Ollama への問い合わせ、またはモデル名から行います。誤って判定された場合は手動で設定してください。",
-      "privacy": "ドキュメントはこの接続のプロバイダーに送信されます。自分のサーバーの Ollama なら、外に出ることはありません。",
+      "privacy": "書類はこのプロバイダーに送られます。自分のサーバーの Ollama なら外に出ません。",
       "reset": "インスタンスのデフォルトを使う",
       "saved": "ドキュメント読み取りの設定を保存しました",
       "saveError": "設定を保存できませんでした",
       "resetDone": "インスタンスのデフォルトに戻しました",
-      "connection": "LLM 接続",
+      "connection": "AI プロバイダー",
       "off": "オフ",
-      "modelPlaceholder": "接続のモデル ({{model}})",
-      "manageConnections": "接続を管理",
-      "noConnections": "LLM 接続がまだありません。ドキュメントを読み取るには、エージェントで追加してください。"
+      "modelPlaceholder": "プロバイダーのデフォルトモデル（{{model}}）",
+      "manageConnections": "AI プロバイダーを管理",
+      "noConnections": "AI プロバイダーがまだありません。書類を読むにはエージェントで追加してください。"
     },
     "fill": {
       "read": "このファイルから入力",

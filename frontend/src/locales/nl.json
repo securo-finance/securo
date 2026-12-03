@@ -3314,14 +3314,14 @@
       "saveFailed": "Opslaan mislukt",
       "created": "Agent gemaakt",
       "updated": "Agent bijgewerkt",
-      "connection": "Verbinding",
-      "connectionRequired": "Kies een verbinding: agents hebben er een nodig om met een LLM te praten.",
-      "connectionPlaceholder": "Kies een verbinding",
-      "needConnectionTitle": "Voeg eerst een LLM-verbinding toe",
-      "needConnectionHint": "Een agent heeft een verbinding nodig (OpenAI, Anthropic, Ollama, …) om met een model te kunnen praten. Stel er een in en kom dan hier terug.",
-      "goToConnections": "Ga naar verbindingen",
+      "connection": "AI-provider",
+      "connectionRequired": "Kies een AI-provider: agents hebben er een nodig om met een model te praten.",
+      "connectionPlaceholder": "Kies een AI-provider",
+      "needConnectionTitle": "Voeg eerst een AI-provider toe",
+      "needConnectionHint": "Een agent heeft een AI-provider (OpenAI, Anthropic, Ollama, …) nodig om met een model te praten. Stel er een in en kom dan hier terug.",
+      "goToConnections": "Naar AI-providers",
       "manageConnections": "beheren",
-      "willUseConnectionDefault": "Zal de standaardinstelling van de verbinding gebruiken: {{model}}",
+      "willUseConnectionDefault": "Gebruikt het standaardmodel van de provider: {{model}}",
       "autoContext": "Accountcontext automatisch injecteren",
       "autoContextHint": "Plaats aan het begin van elk gesprek een kleine inleiding met uw naam, valuta, de datum van vandaag en uw accountlijst. Voorkomt dat de agent het hoeft te vragen. Schakel uit voor pure kennisbankagents.",
       "isDefault": "Standaardagent",
@@ -3485,12 +3485,12 @@
       }
     },
     "connections": {
-      "title": "LLM-verbindingen",
-      "subtitle": "Voeg de LLM-providers toe die u wilt gebruiken: lokaal Ollama, OpenAI, Anthropic of een ander OpenAI-compatibel endpoint. Kies er één per agent.",
-      "manage": "Beheer verbindingen",
-      "add": "Verbinding toevoegen",
-      "createTitle": "Nieuwe verbinding",
-      "editTitle": "Verbinding bewerken",
+      "title": "AI-providers",
+      "subtitle": "De AI-diensten die Securo kan gebruiken: lokale Ollama, OpenAI, Anthropic of elke OpenAI-compatibele server. Voeg elk één keer toe; agents, documenten lezen en spraakinvoer kiezen er hun model uit.",
+      "manage": "AI-providers beheren",
+      "add": "Provider toevoegen",
+      "createTitle": "Nieuwe AI-provider",
+      "editTitle": "AI-provider bewerken",
       "name": "Naam",
       "namePlaceholder": "Mijn Ollama (lokaal)",
       "kind": "Type aanbieder",
@@ -3514,16 +3514,23 @@
       "save": "Opslaan",
       "saving": "Opslaan…",
       "create": "Creëer",
-      "created": "Verbinding gemaakt",
-      "updated": "Verbinding bijgewerkt",
-      "deleted": "Verbinding verwijderd",
+      "created": "Provider toegevoegd",
+      "updated": "Provider bijgewerkt",
+      "deleted": "Provider verwijderd",
       "saveFailed": "Opslaan mislukt",
       "nameRequired": "Naam is vereist",
-      "deleteConfirm": "Verbinding \"{{name}}\" verwijderen? Agents die ernaar wijzen, vallen terug naar de standaardinstelling van de instantie.",
+      "deleteConfirm": "Provider \"{{name}}\" verwijderen? Agents die hem gebruiken vallen terug op de standaard van de instantie.",
       "optional": "optioneel",
       "empty": {
-        "title": "Nog geen verbindingen",
-        "subtitle": "Voeg een verbinding toe om Securo te richten op uw lokale Ollama, OpenAI, Anthropic of een ander OpenAI-compatibel endpoint."
+        "title": "Nog geen AI-providers",
+        "subtitle": "Voeg een provider toe om Securo te koppelen aan je lokale Ollama, OpenAI, Anthropic of een OpenAI-compatibele server."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Documenten",
+        "voice": "Spraak",
+        "inUse": "In gebruik in deze werkruimte",
+        "agentsUsing": "Agents die deze provider gebruiken: {{count}}"
       }
     },
     "voice": {
@@ -3545,18 +3552,24 @@
       },
       "settings": {
         "title": "Spraakinvoer",
-        "description": "Praat met de assistent in plaats van te typen. Een van je LLM-verbindingen zet de opname om in tekst, die in het berichtvak komt zodat je hem kunt nakijken voor het versturen.",
-        "connection": "LLM-verbinding",
+        "description": "Praat met de assistent in plaats van te typen. Een van je AI-providers zet de opname om in tekst, die in het berichtvak komt zodat je hem kunt nakijken voor het versturen.",
+        "connection": "AI-provider",
         "off": "Uit",
         "model": "Transcriptiemodel",
         "modelHint": "whisper-1 bij OpenAI. Op je eigen server de modelnaam, bijvoorbeeld Systran/faster-whisper-small.",
-        "noConnections": "Spraakinvoer heeft een OpenAI- of OpenAI-compatibele verbinding nodig. Voeg er een toe onder Agents.",
-        "manageConnections": "Verbindingen beheren",
+        "noConnections": "Spraakinvoer heeft een OpenAI- of OpenAI-compatibele provider nodig. Voeg er een toe onder Agents → AI-providers.",
+        "manageConnections": "AI-providers beheren",
         "current": "Uitschrijven met {{connection}} · {{model}}",
-        "privacy": "Opnames gaan naar de server van deze verbinding en worden nooit bewaard. Met een server op je eigen netwerk verlaten ze dat niet.",
+        "privacy": "Opnames gaan naar de server van deze provider en worden nooit bewaard. Met een server op je eigen netwerk verlaten ze dat niet.",
         "saved": "Instellingen voor spraakinvoer opgeslagen",
         "saveError": "De instellingen konden niet worden opgeslagen",
-        "cannotTranscribe": "Deze verbinding kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele."
+        "cannotTranscribe": "Deze provider kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele."
+      },
+      "providers": {
+        "use": "Gebruiken voor spraakinvoer",
+        "stop": "Spraakinvoer stoppen",
+        "turnedOn": "{{name}} schrijft nu spraakinvoer uit in deze werkruimte",
+        "turnedOff": "Spraakinvoer uitgeschakeld"
       }
     }
   },
@@ -4386,7 +4399,7 @@
     "suggestedAccount": "De rekening is gekozen op basis van het laatste afschrift met deze opmaak.",
     "textOnlyModel": "{{model}} leest alleen tekst: PDF's met tekst werken, maar foto's en gescande PDF's hebben een model nodig dat afbeeldingen leest.",
     "errors": {
-      "not_configured": "Documenten lezen is niet ingesteld in deze workspace. Kies een LLM-verbinding in de workspace-instellingen, of onder Agents → Verbindingen.",
+      "not_configured": "Documenten lezen is niet ingesteld in deze werkruimte. Kies een AI-provider in de instellingen van de werkruimte of onder Agents → AI-providers.",
       "vision_required": "Dit document is een foto of een scan, en het model leest geen afbeeldingen. Kies er een die dat wel doet (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude) in de werkruimte-instellingen.",
       "unsupported_file": "Alleen PDF-, PNG-, JPEG- en WebP-bestanden kunnen worden gelezen.",
       "file_too_large": "Het bestand is te groot.",
@@ -4423,7 +4436,7 @@
     },
     "settings": {
       "title": "Documenten lezen",
-      "description": "De LLM-verbinding die afschriften, bonnen en bijlagen in deze workspace leest, gekozen uit je verbindingen onder Agents.",
+      "description": "De AI-provider die afschriften, bonnetjes en bijlagen in deze werkruimte leest, gekozen uit je providers onder Agents.",
       "current": "Leest met {{connection}} · {{model}}",
       "vision_yes": "Leest afbeeldingen: foto's en gescande PDF's werken.",
       "vision_no": "Leest alleen tekst: foto's en gescande PDF's hebben een model nodig dat afbeeldingen leest.",
@@ -4437,16 +4450,16 @@
       "visionYes": "Ja",
       "visionNo": "Nee, alleen tekst",
       "visionHint": "Detectie vraagt het aan Ollama, of herkent de naam van het model. Stel het handmatig in als een model verkeerd wordt herkend.",
-      "privacy": "Documenten worden naar de provider van deze verbinding gestuurd. Met Ollama op je eigen server verlaten ze die nooit.",
+      "privacy": "Documenten worden naar deze provider gestuurd. Met Ollama op je eigen server verlaten ze die niet.",
       "reset": "Standaarden van de instantie gebruiken",
       "saved": "Instellingen voor documenten lezen opgeslagen",
       "saveError": "De instellingen konden niet worden opgeslagen",
       "resetDone": "Terug naar de standaarden van de instantie",
-      "connection": "LLM-verbinding",
+      "connection": "AI-provider",
       "off": "Uit",
-      "modelPlaceholder": "Model van de verbinding ({{model}})",
-      "manageConnections": "Verbindingen beheren",
-      "noConnections": "Je hebt nog geen LLM-verbinding. Voeg er een toe onder Agents om documenten te lezen."
+      "modelPlaceholder": "Standaardmodel van de provider ({{model}})",
+      "manageConnections": "AI-providers beheren",
+      "noConnections": "Je hebt nog geen AI-provider. Voeg er een toe onder Agents om documenten te lezen."
     },
     "fill": {
       "read": "Invullen vanuit dit bestand",

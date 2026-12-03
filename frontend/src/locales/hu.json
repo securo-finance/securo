@@ -3312,14 +3312,14 @@
       "saveFailed": "A mentés nem sikerült",
       "created": "Ügynök létrehozva",
       "updated": "Ügynök frissítve",
-      "connection": "Kapcsolat",
-      "connectionRequired": "Válassz kapcsolatot — az ügynököknek szükségük van rá, hogy egy LLM-mel kommunikáljanak.",
-      "connectionPlaceholder": "Válassz kapcsolatot",
-      "needConnectionTitle": "Először adj hozzá egy LLM-kapcsolatot",
-      "needConnectionHint": "Az ügynöknek kapcsolatra (OpenAI, Anthropic, Ollama, …) van szüksége, hogy egy modellel kommunikáljon. Állíts be egyet, majd gyere vissza ide.",
-      "goToConnections": "Ugrás a kapcsolatokhoz",
+      "connection": "MI-szolgáltató",
+      "connectionRequired": "Válassz MI-szolgáltatót: az ügynököknek kell egy, hogy egy modellel beszéljenek.",
+      "connectionPlaceholder": "Válassz MI-szolgáltatót",
+      "needConnectionTitle": "Először adj hozzá egy MI-szolgáltatót",
+      "needConnectionHint": "Egy ügynöknek MI-szolgáltató kell (OpenAI, Anthropic, Ollama, …), hogy egy modellel beszéljen. Állíts be egyet, aztán gyere vissza ide.",
+      "goToConnections": "Ugrás az MI-szolgáltatókhoz",
       "manageConnections": "kezelés",
-      "willUseConnectionDefault": "A kapcsolat alapértelmezését használja: {{model}}",
+      "willUseConnectionDefault": "A szolgáltató alapértelmezett modelljét használja: {{model}}",
       "autoContext": "Számlakörnyezet automatikus beillesztése",
       "autoContextHint": "Minden beszélgetés elején egy rövid bevezetőt ad hozzá a neveddel, a pénznemeddel, a mai dátummal és a számláid listájával. Így az ügynöknek nem kell rákérdeznie. Tisztán tudásbázis-alapú ügynököknél kapcsold ki.",
       "isDefault": "Alapértelmezett ügynök",
@@ -3483,12 +3483,12 @@
       }
     },
     "connections": {
-      "title": "LLM-kapcsolatok",
-      "subtitle": "Add hozzá a használni kívánt LLM-szolgáltatókat — helyi Ollama, OpenAI, Anthropic vagy bármilyen OpenAI-kompatibilis végpont. Ügynökönként egyet választhatsz.",
-      "manage": "Kapcsolatok kezelése",
-      "add": "Kapcsolat hozzáadása",
-      "createTitle": "Új kapcsolat",
-      "editTitle": "Kapcsolat szerkesztése",
+      "title": "MI-szolgáltatók",
+      "subtitle": "Az MI-szolgáltatások, amelyeket a Securo használhat: helyi Ollama, OpenAI, Anthropic vagy bármely OpenAI-kompatibilis szerver. Mindegyiket egyszer add hozzá; az ügynökök, a dokumentumolvasás és a hangbevitel ebből választ modellt.",
+      "manage": "MI-szolgáltatók kezelése",
+      "add": "Szolgáltató hozzáadása",
+      "createTitle": "Új MI-szolgáltató",
+      "editTitle": "MI-szolgáltató szerkesztése",
       "name": "Név",
       "namePlaceholder": "Saját Ollama (helyi)",
       "kind": "Szolgáltató típusa",
@@ -3512,16 +3512,23 @@
       "save": "Mentés",
       "saving": "Mentés…",
       "create": "Létrehozás",
-      "created": "Kapcsolat létrehozva",
-      "updated": "Kapcsolat frissítve",
-      "deleted": "Kapcsolat eltávolítva",
+      "created": "Szolgáltató hozzáadva",
+      "updated": "Szolgáltató frissítve",
+      "deleted": "Szolgáltató eltávolítva",
       "saveFailed": "A mentés nem sikerült",
       "nameRequired": "A név megadása kötelező",
-      "deleteConfirm": "Törlöd ezt a kapcsolatot: „{{name}}”? Az ezt használó ügynökök a példány alapértelmezésére váltanak.",
+      "deleteConfirm": "Törlöd a(z) \"{{name}}\" szolgáltatót? Az azt használó ügynökök a példány alapértelmezésére váltanak.",
       "optional": "nem kötelező",
       "empty": {
-        "title": "Még nincs kapcsolat",
-        "subtitle": "Adj hozzá egy kapcsolatot, hogy a Securo a helyi Ollamádat, az OpenAI-t, az Anthropicot vagy bármilyen OpenAI-kompatibilis végpontot használhassa."
+        "title": "Még nincs MI-szolgáltató",
+        "subtitle": "Adj hozzá egy szolgáltatót, hogy a Securo a helyi Ollamádhoz, az OpenAI-hoz, az Anthropichoz vagy egy OpenAI-kompatibilis szerverhez kapcsolódjon."
+      },
+      "capabilities": {
+        "chat": "Csevegés",
+        "documents": "Dokumentumok",
+        "voice": "Hang",
+        "inUse": "Használatban ebben a munkaterületben",
+        "agentsUsing": "Ezt a szolgáltatót használó ügynökök: {{count}}"
       }
     },
     "voice": {
@@ -3543,18 +3550,24 @@
       },
       "settings": {
         "title": "Hangbevitel",
-        "description": "Beszélj az asszisztenshez gépelés helyett. Az egyik LLM-kapcsolatod szöveggé alakítja a felvételt, amely az üzenetmezőbe kerül, hogy küldés előtt ellenőrizd.",
-        "connection": "LLM-kapcsolat",
+        "description": "Beszélj az asszisztenshez gépelés helyett. Az egyik MI-szolgáltatód szöveggé alakítja a felvételt, amely az üzenetmezőbe kerül, hogy küldés előtt ellenőrizd.",
+        "connection": "MI-szolgáltató",
         "off": "Ki",
         "model": "Átírási modell",
         "modelHint": "whisper-1 az OpenAI-nál. Saját szerveren a modell neve, például Systran/faster-whisper-small.",
-        "noConnections": "A hangbevitelhez OpenAI vagy OpenAI-kompatibilis kapcsolat kell. Adj hozzá egyet az Ügynököknél.",
-        "manageConnections": "Kapcsolatok kezelése",
+        "noConnections": "A hangbevitelhez OpenAI vagy OpenAI-kompatibilis szolgáltató kell. Adj hozzá egyet: Ügynökök → MI-szolgáltatók.",
+        "manageConnections": "MI-szolgáltatók kezelése",
         "current": "Átírás ezzel: {{connection}} · {{model}}",
-        "privacy": "A felvételek ennek a kapcsolatnak a szerverére mennek, és soha nem tárolódnak. Saját hálózaton futó szerverrel nem hagyják el azt.",
+        "privacy": "A felvételek ennek a szolgáltatónak a szerverére mennek, és soha nem tárolódnak. Saját hálózaton futó szerverrel nem hagyják el azt.",
         "saved": "A hangbevitel beállításai mentve",
         "saveError": "A beállításokat nem sikerült menteni",
-        "cannotTranscribe": "Ez a kapcsolat nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis kapcsolatot."
+        "cannotTranscribe": "Ez a szolgáltató nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis szolgáltatót."
+      },
+      "providers": {
+        "use": "Használat hangbevitelhez",
+        "stop": "Hangbevitel leállítása",
+        "turnedOn": "{{name}} mostantól átírja a hangbevitelt ebben a munkaterületben",
+        "turnedOff": "Hangbevitel kikapcsolva"
       }
     }
   },
@@ -4384,7 +4397,7 @@
     "suggestedAccount": "A számla az ugyanilyen elrendezésű legutóbbi kivonat alapján lett kiválasztva.",
     "textOnlyModel": "A(z) {{model}} csak szöveget olvas: a szöveges PDF-ek működnek, de a fotókhoz és a szkennelt PDF-ekhez képeket olvasó modell kell.",
     "errors": {
-      "not_configured": "A dokumentumok olvasása nincs beállítva ebben a munkaterületben. Válassz LLM-kapcsolatot a munkaterület beállításaiban, vagy az Ügynökök → Kapcsolatok alatt.",
+      "not_configured": "A dokumentumolvasás nincs beállítva ebben a munkaterületben. Válassz MI-szolgáltatót a munkaterület beállításaiban, vagy itt: Ügynökök → MI-szolgáltatók.",
       "vision_required": "Ez a dokumentum fotó vagy szkennelt kép, a modell pedig nem olvas képeket. Válasszon olyat, amely igen (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude), a munkaterület beállításaiban.",
       "unsupported_file": "Csak PDF, PNG, JPEG és WebP fájlok olvashatók.",
       "file_too_large": "A fájl túl nagy.",
@@ -4421,7 +4434,7 @@
     },
     "settings": {
       "title": "Dokumentumok olvasása",
-      "description": "Az LLM-kapcsolat, amely ebben a munkaterületben olvassa a kivonatokat, nyugtákat és mellékleteket, az Ügynökök alatti kapcsolataid közül választva.",
+      "description": "Az MI-szolgáltató, amely ebben a munkaterületben a kivonatokat, nyugtákat és mellékleteket olvassa, az Ügynököknél lévő szolgáltatóid közül választva.",
       "current": "Olvasás: {{connection}} · {{model}}",
       "vision_yes": "Képeket is olvas: a fotók és a szkennelt PDF-ek működnek.",
       "vision_no": "Csak szöveget olvas: a fotókhoz és a szkennelt PDF-ekhez képeket olvasó modell kell.",
@@ -4435,16 +4448,16 @@
       "visionYes": "Igen",
       "visionNo": "Nem, csak szöveget",
       "visionHint": "A felismerés az Ollamától kérdez, vagy a modell nevéből ismeri fel. Állítsa be kézzel, ha egy modellnél téved.",
-      "privacy": "A dokumentumok ennek a kapcsolatnak a szolgáltatójához kerülnek. Saját szerveren futó Ollamával sosem hagyják el azt.",
+      "privacy": "A dokumentumok ehhez a szolgáltatóhoz kerülnek. Saját szerveren futó Ollamával nem hagyják el azt.",
       "reset": "Példány alapértelmezéseinek használata",
       "saved": "A dokumentumolvasási beállítások mentve",
       "saveError": "A beállításokat nem sikerült menteni",
       "resetDone": "Visszaállítva a példány alapértelmezéseire",
-      "connection": "LLM-kapcsolat",
+      "connection": "MI-szolgáltató",
       "off": "Ki",
-      "modelPlaceholder": "A kapcsolat modellje ({{model}})",
-      "manageConnections": "Kapcsolatok kezelése",
-      "noConnections": "Még nincs LLM-kapcsolatod. Adj hozzá egyet az Ügynökök alatt a dokumentumok olvasásához."
+      "modelPlaceholder": "A szolgáltató alapértelmezett modellje ({{model}})",
+      "manageConnections": "MI-szolgáltatók kezelése",
+      "noConnections": "Még nincs MI-szolgáltatód. Adj hozzá egyet az Ügynököknél a dokumentumok olvasásához."
     },
     "fill": {
       "read": "Kitöltés ebből a fájlból",
