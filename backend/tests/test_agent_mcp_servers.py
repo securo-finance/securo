@@ -559,8 +559,8 @@ async def test_consent_names_the_servers_an_update_drops(session, catalog, test_
     catalog.publish(V2, lambda m: m["contributes"]["mcp_servers"].pop())
     plan = await plugin_service.plan(session, test_workspace.id, PLUGIN, "update", lang="en")
     assert plan.code is not None
-    assert [m["key"] for m in plan.code.removed_mcp_servers] == ["extra"]
-    assert [m["key"] for m in plan.code.mcp_servers] == ["firecrawl"]
+    assert [m["key"] for m in plan.code.removed_mcp_servers or []] == ["extra"]
+    assert [m["key"] for m in plan.code.mcp_servers or []] == ["firecrawl"]
 
 
 async def test_consent_for_a_code_plugin_becoming_mcp_only_shows_the_new_servers(session, test_workspace, test_user):
@@ -578,5 +578,5 @@ async def test_consent_for_a_code_plugin_becoming_mcp_only_shows_the_new_servers
     consent = await plugin_service._consent(session, test_workspace.id, PLUGIN, parse_manifest(MANIFEST))
     assert consent is not None and consent.drops_code
     assert consent.runs_code is False
-    assert [m["host"] for m in consent.mcp_servers] == ["mcp.firecrawl.dev"]
+    assert [m["host"] for m in consent.mcp_servers or []] == ["mcp.firecrawl.dev"]
     assert consent.new_hosts == ["mcp.firecrawl.dev"]
