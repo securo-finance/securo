@@ -369,7 +369,12 @@ async def _consent(
             {"key": i.key, "name": i.name, "auth": i.auth, "provides": i.provides}
             for i in shown.contributes.integrations
         ],
-        mcp_servers=[{"key": m.key, "name": m.name, "host": m.host} for m in shown.contributes.mcp_servers],
+        # What the plugin will bring: the incoming version's servers on an
+        # install or update, the installed ones on a removal.
+        mcp_servers=[
+            {"key": m.key, "name": m.name, "host": m.host}
+            for m in (manifest or shown).contributes.mcp_servers
+        ],
         runs_code=shown.has_code,
         removed_mcp_servers=removed_servers,
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],

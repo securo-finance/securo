@@ -593,3 +593,21 @@ async def test_consent_names_the_servers_when_an_update_keeps_only_data(session,
     plan = await plugin_service.plan(session, test_workspace.id, PLUGIN, "update", lang="en")
     assert plan.code is not None and plan.code.mcp_servers == []
     assert [m["key"] for m in plan.code.removed_mcp_servers or []] == ["firecrawl"]
+
+
+async def test_consent_for_code_and_servers_becoming_data_only_lists_servers_only_as_removed(session, test_workspace, test_user):
+    from app.models.workspace_plugin import WorkspacePlugin
+
+    both = copy.deepcopy(MANIFEST)
+    both["runtime"] = {"entrypoint": "fc:plugin"}
+    both["contributes"]["integrations"] = [{"key": "keys", "name": "Keys", "fields": [], "sync_minutes": 60}]
+    session.add(WorkspacePlugin(workspace_id=test_workspace.id, plugin_id=PLUGIN, name={"en": "Firecrawl"},
+                                version="1.0.0", commit=V1, manifest=parse_manifest(both).model_dump(mode="json")))
+    await session.commit()
+    data_only = copy.deepcopy(MANIFEST)
+    data_only["contributes"] = {"categories": [{"key": "web", "name": "Web"}]}
+    data_only["network"] = []
+    consent = await plugin_service._consent(session, test_workspace.id, PLUGIN, parse_manifest(data_only))
+    assert consent is not None and consent.drops_code
+    assert consent.mcp_servers == []
+    assert [m["key"] for m in consent.removed_mcp_servers or []] == ["firecrawl"]

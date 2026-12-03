@@ -232,9 +232,6 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
       </span>
     </div>
   )
-  // An update that drops its code but brings MCP servers still asks for
-  // consent to those: what goes, then what the new version reaches.
-  if (action === 'remove' || (code.drops_code && !(code.mcp_servers?.length ?? 0))) return takenAway
   const removedServers = (code.removed_mcp_servers?.length ?? 0) > 0 && (
     <section className="space-y-1.5" data-testid="plugin-removed-mcp-servers">
       <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -252,6 +249,16 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
       <p className="text-xs text-muted-foreground">{t('plugins.code.mcpServersRemovedHint')}</p>
     </section>
   )
+  // Removing, or an update that drops its code and brings no MCP servers:
+  // what goes, servers included.
+  if (action === 'remove' || (code.drops_code && !(code.mcp_servers?.length ?? 0))) {
+    return (
+      <div className="space-y-3 text-sm">
+        {takenAway}
+        {removedServers}
+      </div>
+    )
+  }
   // An update that only takes MCP servers away: nothing new to agree to.
   if (code.runs_code === false && !(code.mcp_servers?.length ?? 0)) return <div className="space-y-3 text-sm">{removedServers}</div>
 
