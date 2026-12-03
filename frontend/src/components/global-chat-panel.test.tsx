@@ -539,5 +539,12 @@ describe('GlobalChatPanel agent activity', () => {
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     const order: Node[] = [first, calls[0], second, calls[1], answer, calls[2], goals]
     order.slice(1).forEach((node, i) => expect(follows(order[i], node)).toBe(true))
+    // And each group holds its own round's call, not another round's.
+    for (const [i, name] of ['securo__list_transactions', 'securo__aggregate', 'securo__list_goals'].entries()) {
+      fireEvent.click(calls[i])
+      const group = calls[i].parentElement as HTMLElement
+      expect(group).toHaveTextContent(name)
+      fireEvent.click(calls[i])
+    }
   })
 })
