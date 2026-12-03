@@ -3486,6 +3486,180 @@ async def test_sync_connection_enable_banking_reissued_reference_single_better_c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "stem_row_is_older",
+    [True, False],
+    ids=["stem-row-older", "stem-row-newer"],
+)
+async def test_sync_connection_enable_banking_reserves_stem_row_for_stronger_claimant_before_tie_break(
+    session: AsyncSession, test_user, test_workspace, stem_row_is_older,
+):
+    """When the first incoming entry ties on two held rows and a later entry
+    outranks it on both while sharing a reference stem with only one of them,
+    the stem-matched row is reserved for the later claimant so the tie-break
+    assigns the other eligible row instead of swapping both rows' notes and
+    categories."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    cat_a = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Morning", icon="tag", color="#000000", is_system=False,
+    )
+    cat_b = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Afternoon", icon="tag", color="#111111", is_system=False,
+    )
+    session.add_all([cat_a, cat_b])
+
+    first_a = _eb_txn(_santander_payload("202609211000001111110001"))
+    first_b = _eb_txn(_santander_payload("202609211005002222220001"))
+    held_a = _bankinter_row(test_user.id, test_workspace.id, account, first_a)
+    held_a.category_id = cat_a.id
+    held_a.notes = "purchase A"
+    held_b = _bankinter_row(test_user.id, test_workspace.id, account, first_b)
+    held_b.category_id = cat_b.id
+    held_b.notes = "purchase B"
+    earlier = datetime(2026, 9, 21, 10, 0, tzinfo=timezone.utc)
+    later = datetime(2026, 9, 21, 10, 5, tzinfo=timezone.utc)
+    held_a.created_at = earlier if stem_row_is_older else later
+    held_b.created_at = later if stem_row_is_older else earlier
+    session.add_all([held_a, held_b])
+    await session.commit()
+    id_a, id_b = held_a.id, held_b.id
+
+    # `first_entry` ties on both held rows (9-char prefix "202609211", no stem);
+    # `stem_entry` outranks it on both (23-char stem match on A, 10-char prefix
+    # "2026092110" on B).
+    first_entry = _eb_txn(_santander_payload("202609211500003333330001"))
+    stem_entry = _eb_txn(_santander_payload("202609211000001111110002"))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [first_entry, stem_entry])
+
+    rows_by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(rows_by_id) == {id_a, id_b}
+    assert rows_by_id[id_a].external_id == stem_entry.external_id
+    assert rows_by_id[id_a].category_id == cat_a.id
+    assert rows_by_id[id_a].notes == "purchase A"
+    assert rows_by_id[id_b].external_id == first_entry.external_id
+    assert rows_by_id[id_b].category_id == cat_b.id
+    assert rows_by_id[id_b].notes == "purchase B"
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_reserves_multiple_stronger_claimants_distinct_stem_rows(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When three equal rows are held and two later entries each outrank the
+    first entry on all three while sharing stems with the first two rows, both
+    stem-matched rows are reserved so the first entry lands on the third row."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    first_a = _eb_txn(_santander_payload("202609211000001111110001"))
+    first_b = _eb_txn(_santander_payload("202609211005002222220001"))
+    first_c = _eb_txn(_santander_payload("202609211009003333330001"))
+    held_a = _bankinter_row(test_user.id, test_workspace.id, account, first_a)
+    held_a.notes = "row A"
+    held_a.created_at = datetime(2026, 9, 21, 10, 0, tzinfo=timezone.utc)
+    held_b = _bankinter_row(test_user.id, test_workspace.id, account, first_b)
+    held_b.notes = "row B"
+    held_b.created_at = datetime(2026, 9, 21, 10, 5, tzinfo=timezone.utc)
+    held_c = _bankinter_row(test_user.id, test_workspace.id, account, first_c)
+    held_c.notes = "row C"
+    held_c.created_at = datetime(2026, 9, 21, 10, 9, tzinfo=timezone.utc)
+    session.add_all([held_a, held_b, held_c])
+    await session.commit()
+    id_a, id_b, id_c = held_a.id, held_b.id, held_c.id
+
+    entry_c = _eb_txn(_santander_payload("202609211500004444440001"))
+    entry_a = _eb_txn(_santander_payload("202609211000001111110002"))
+    entry_b = _eb_txn(_santander_payload("202609211005002222220002"))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [entry_c, entry_a, entry_b],
+    )
+
+    rows_by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(rows_by_id) == {id_a, id_b, id_c}
+    assert (rows_by_id[id_a].external_id, rows_by_id[id_a].notes) == (
+        entry_a.external_id, "row A",
+    )
+    assert (rows_by_id[id_b].external_id, rows_by_id[id_b].notes) == (
+        entry_b.external_id, "row B",
+    )
+    assert (rows_by_id[id_c].external_id, rows_by_id[id_c].notes) == (
+        entry_c.external_id, "row C",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("held_stem_booking", "exact_remittance"),
+    [
+        ("2026-09-21", "COMPRA  4658 7737589 LISBOA"),
+        ("2026-09-22", "COMPRA  4658 7737589"),
+    ],
+    ids=["exact-date-stem-yields", "value-date-stem-yields"],
+)
+async def test_sync_connection_enable_banking_late_ref_falls_back_after_stem_match_yields(
+    session: AsyncSession, test_user, test_workspace, held_stem_booking, exact_remittance,
+):
+    """When a late-reference entry matches its own reference-less held row and
+    also shares a reference stem with another held row reserved for a later
+    exact-reference entry, both stem picks yield and Path 4 still falls back to
+    the valid late-reference match instead of inserting a duplicate."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    cat_late = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Late Ref", icon="tag", color="#000000", is_system=False,
+    )
+    cat_exact = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Exact Ref", icon="tag", color="#111111", is_system=False,
+    )
+    session.add_all([cat_late, cat_exact])
+
+    first_late = _eb_txn(_santander_payload(
+        None, booking_date="2026-09-21", value_date="2026-09-21",
+    ))
+    first_stem = _eb_txn(_santander_payload(
+        "202609211500002222220001",
+        booking_date=held_stem_booking,
+        value_date="2026-09-21",
+    ))
+    held_late = _bankinter_row(test_user.id, test_workspace.id, account, first_late)
+    held_late.category_id = cat_late.id
+    held_late.notes = "late ref row"
+    held_stem = _bankinter_row(test_user.id, test_workspace.id, account, first_stem)
+    held_stem.category_id = cat_exact.id
+    held_stem.notes = "exact ref row"
+    session.add_all([held_late, held_stem])
+    await session.commit()
+    id_late, id_stem = held_late.id, held_stem.id
+
+    late_entry = _eb_txn(_santander_payload(
+        "202609211500002222220002",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+    ))
+    exact_entry = _eb_txn(_santander_payload(
+        "202609211500002222220001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance=exact_remittance,
+    ))
+    assert exact_entry.external_id != first_stem.external_id
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [late_entry, exact_entry])
+
+    rows_by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(rows_by_id) == {id_late, id_stem}
+    assert rows_by_id[id_late].external_id == late_entry.external_id
+    assert rows_by_id[id_late].category_id == cat_late.id
+    assert rows_by_id[id_late].notes == "late ref row"
+    assert rows_by_id[id_stem].external_id == exact_entry.external_id
+    assert rows_by_id[id_stem].category_id == cat_exact.id
+    assert rows_by_id[id_stem].notes == "exact ref row"
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_enable_banking_referenceless_same_day_repeat_stays_two_rows(
     session: AsyncSession, test_user, test_workspace,
 ):

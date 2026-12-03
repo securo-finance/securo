@@ -3904,13 +3904,14 @@ def _eb_better_ref_claimants(
     held_exact_refs: Mapping[str, Sequence[tuple[date, Optional[date]]]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
-) -> set[str]:
+) -> dict[str, tuple[bool, bool, bool, int]]:
     """Unclaimed entries in `incoming_batch` that outrank `txn_data` for
     `candidate` — either by carrying `candidate`'s exact `entry_reference`, by
     matching `candidate`'s own date when `txn_data` only matched by
     `value_date`, by sharing `candidate`'s reference stem (`_eb_same_ref_stem`)
     when `txn_data` does not, or by sharing a strictly longer `entry_reference`
-    prefix."""
+    prefix — mapped to each claimant's own preference rank
+    `(exact_ref, same_stem, exact_date, common_prefix_len)`."""
     cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
     current_same_stem = _eb_same_ref_stem(candidate_ref, entry_ref)
     current_rank = (
@@ -3920,7 +3921,7 @@ def _eb_better_ref_claimants(
     stored_date = entry_date(cand_raw)
     cand_dates = {candidate.date} if stored_date is None else {candidate.date, stored_date}
     cand_text = candidate.original_description or candidate.description
-    claimants: set[str] = set()
+    claimants: dict[str, tuple[bool, bool, bool, int]] = {}
     for other in incoming_batch:
         if (
             other.external_id == txn_data.external_id
@@ -3935,9 +3936,16 @@ def _eb_better_ref_claimants(
         other_ref = other_raw.get("entry_reference")
         other_ref = other_ref.strip() if isinstance(other_ref, str) else ""
         within_window = _eb_within_rekey_window(candidate.date, stored_date, other.date)
+        exact_date_other = (
+            other.date in cand_dates
+            and not _eb_booking_date_revised(cand_raw, other_raw)
+        )
         if other_ref == candidate_ref:
             if within_window:
-                claimants.add(other.external_id)
+                rank = (True, False, exact_date_other, len(candidate_ref))
+                prev = claimants.get(other.external_id)
+                if prev is None or rank > prev:
+                    claimants[other.external_id] = rank
             continue
         if (
             other_ref
@@ -3948,24 +3956,20 @@ def _eb_better_ref_claimants(
             )
         ):
             continue
-        exact_date_other = (
-            other.date in cand_dates
-            and not _eb_booking_date_revised(cand_raw, other_raw)
-        )
         if match_value_date and exact_date_other:
             # An unclaimed exact-date twin outranks a value-date revision match
             # only when it also shares `candidate`'s reference stem (rather
             # than an unrelated same-day sibling with a different stem).
             if not (other_ref and _eb_same_ref_stem(candidate_ref, other_ref)):
                 continue
+            other_same_stem = True
+            other_prefix_len = _common_prefix_len(candidate_ref, other_ref)
         else:
             if not other_ref or other_ref == "0":
                 continue
             other_same_stem = _eb_same_ref_stem(candidate_ref, other_ref)
-            other_rank = (
-                other_same_stem,
-                _common_prefix_len(candidate_ref, other_ref),
-            )
+            other_prefix_len = _common_prefix_len(candidate_ref, other_ref)
+            other_rank = (other_same_stem, other_prefix_len)
             if other_rank <= current_rank:
                 continue
             if match_value_date:
@@ -3996,7 +4000,10 @@ def _eb_better_ref_claimants(
             continue
         if _eb_counterparties_disagree(cand_raw, other_raw):
             continue
-        claimants.add(other.external_id)
+        rank = (False, other_same_stem, exact_date_other, other_prefix_len)
+        prev = claimants.get(other.external_id)
+        if prev is None or rank > prev:
+            claimants[other.external_id] = rank
     return claimants
 
 
@@ -4016,11 +4023,13 @@ def _pick_eb_rewritten_ref_match(
     Prefers candidates sharing the reference stem (`_eb_same_ref_stem`), then
     those with the longest shared `entry_reference` prefix (keeping oldest-
     first order on ties). When another unclaimed entry in the same fetch
-    outranks `txn_data` for a candidate — for example, a brand-new purchase
-    arriving ahead of an existing purchase whose trailing sequence was
-    re-issued, or an exact-date copy arriving after a value-date revision
-    (#995) — prefer uncontested candidates first, and yield when enough
-    strictly better claimants exist to cover every candidate.
+    outranks `txn_data` for one or more candidates — for example, a brand-new
+    purchase arriving ahead of an existing purchase whose trailing sequence
+    was re-issued, or an exact-date copy arriving after a value-date revision
+    (#995) — reserve each stronger claimant's best eligible candidate first
+    (by claimant preference rank, then batch order, then oldest-first) before
+    picking `txn_data`'s best remaining eligible candidate (preferring
+    uncontested candidates on ties), or yield when every candidate is reserved.
     """
     if not matches:
         return None
@@ -4034,9 +4043,14 @@ def _pick_eb_rewritten_ref_match(
 
     if not incoming_batch:
         return max(matches, key=_rank)[0]
-    uncontested: list[tuple[Transaction, str]] = []
-    all_better_claimants: set[str] = set()
-    for candidate, candidate_ref in matches:
+
+    batch_pos: dict[str, int] = {}
+    for pos, other in enumerate(incoming_batch):
+        batch_pos.setdefault(other.external_id, pos)
+
+    uncontested_indices: set[int] = set()
+    claim_edges: list[tuple[tuple[bool, bool, bool, int], int, int, str]] = []
+    for cand_idx, (candidate, candidate_ref) in enumerate(matches):
         better = _eb_better_ref_claimants(
             candidate,
             candidate_ref,
@@ -4049,13 +4063,33 @@ def _pick_eb_rewritten_ref_match(
             allow_value_date_claimants=allow_value_date_claimants,
         )
         if not better:
-            uncontested.append((candidate, candidate_ref))
+            uncontested_indices.add(cand_idx)
         else:
-            all_better_claimants |= better
-    if uncontested:
-        return max(uncontested, key=_rank)[0]
-    if len(all_better_claimants) < len(matches):
-        return max(matches, key=_rank)[0]
+            for claimant_id, claimant_rank in better.items():
+                claim_edges.append(
+                    (claimant_rank, -batch_pos[claimant_id], -cand_idx, claimant_id)
+                )
+
+    claim_edges.sort(reverse=True)
+    reserved_indices: set[int] = set()
+    assigned_claimants: set[str] = set()
+    for _, _, neg_cand_idx, claimant_id in claim_edges:
+        cand_idx = -neg_cand_idx
+        if claimant_id in assigned_claimants or cand_idx in reserved_indices:
+            continue
+        assigned_claimants.add(claimant_id)
+        reserved_indices.add(cand_idx)
+
+    remaining = [
+        (cand_idx, pair)
+        for cand_idx, pair in enumerate(matches)
+        if cand_idx not in reserved_indices
+    ]
+    if remaining:
+        return max(
+            remaining,
+            key=lambda item: (_rank(item[1]), item[0] in uncontested_indices),
+        )[1][0]
     return None
 
 
@@ -4596,7 +4630,7 @@ async def _find_synced_duplicate(
                 for pair in rewritten_ref_matches
                 if _eb_same_ref_stem(pair[1], entry_ref)
             ]
-            if stem_exact_matches or rewritten_value_date_matches:
+            if stem_exact_matches:
                 picked = _pick_eb_rewritten_ref_match(
                     stem_exact_matches,
                     txn_data,
@@ -4608,6 +4642,7 @@ async def _find_synced_duplicate(
                 )
                 if picked is not None:
                     return picked
+            if rewritten_value_date_matches:
                 picked = _pick_eb_rewritten_ref_match(
                     rewritten_value_date_matches,
                     txn_data,
@@ -4620,9 +4655,12 @@ async def _find_synced_duplicate(
                 )
                 if picked is not None:
                     return picked
-            elif len(late_ref_matches) == 1:
+            if len(late_ref_matches) == 1:
                 return late_ref_matches[0]
-            elif not late_ref_matches:
+            if (
+                not late_ref_matches
+                and len(rewritten_ref_matches) > len(stem_exact_matches)
+            ):
                 picked = _pick_eb_rewritten_ref_match(
                     rewritten_ref_matches,
                     txn_data,
