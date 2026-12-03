@@ -190,17 +190,23 @@ async def start_run(
     # refused, so two sends at once cannot start two runs. A marker left by
     # a run that ended or lost its process does not hold the conversation.
     conv_key = _conv(str(conversation_id))
-    if not await r.set(conv_key, run_id, nx=True, ex=RUN_TTL_SECONDS):
-        holder = await r.get(conv_key)
-        if holder and holder != run_id and await active_run(conversation_id):
-            await r.delete(_key(run_id))
-            raise RunAlreadyGoing(holder)
-        await r.set(conv_key, run_id, ex=RUN_TTL_SECONDS)
+    try:
+        await _claim(r, conv_key, conversation_id, run_id)
+    except BaseException:
+        await r.delete(_key(run_id))
+        raise
     mine = _mine(str(user_id), str(workspace_id))
-    await r.sadd(mine, run_id)
-    await r.expire(mine, RUN_TTL_SECONDS)
-    await publish(run_id, {"type": "conversation", "conversation_id": str(conversation_id)})
-    await publish(run_id, {"type": "run", "run_id": run_id})
+    try:
+        await r.sadd(mine, run_id)
+        await r.expire(mine, RUN_TTL_SECONDS)
+        await publish(run_id, {"type": "conversation", "conversation_id": str(conversation_id)})
+        await publish(run_id, {"type": "run", "run_id": run_id})
+    except BaseException:
+        # Setup failed after the claim: give the conversation back, or later
+        # sends would be refused until this run looked stale.
+        await _release(r, conv_key, run_id)
+        await r.delete(_key(run_id))
+        raise
 
     task = asyncio.create_task(_execute(run_id, conversation_id, execute, mine))
     _tasks.add(task)
@@ -211,6 +217,46 @@ async def start_run(
 # A run that could not beat for this long stops itself, before others read
 # it as gone (STALE_AFTER_SECONDS) and a second run may start beside it.
 LOST_AFTER_SECONDS = STALE_AFTER_SECONDS - 3 * HEARTBEAT_SECONDS
+
+
+# Replace the conversation's marker only if it still holds the stale run we
+# checked: two sends that both found it stale cannot both take it over.
+_SWAP = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+  return 1
+end
+return 0
+"""
+# Delete the marker only if it is still this run's.
+_RELEASE = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+CLAIM_ATTEMPTS = 5
+
+
+async def _claim(r: Any, conv_key: str, conversation_id: uuid.UUID, run_id: str) -> None:
+    """Make `run_id` the conversation's one run, or raise RunAlreadyGoing."""
+    for _ in range(CLAIM_ATTEMPTS):
+        if await r.set(conv_key, run_id, nx=True, ex=RUN_TTL_SECONDS):
+            return
+        holder = await r.get(conv_key)
+        if holder is None:
+            continue  # freed meanwhile: try the plain claim again
+        if await active_run(conversation_id):
+            raise RunAlreadyGoing(holder)
+        if await r.eval(_SWAP, 1, conv_key, holder, run_id, RUN_TTL_SECONDS):
+            return
+        # Someone else took the stale marker first: look again.
+    holder = await r.get(conv_key)
+    raise RunAlreadyGoing(holder or "")
+
+
+async def _release(r: Any, conv_key: str, run_id: str) -> None:
+    await r.eval(_RELEASE, 1, conv_key, run_id)
 
 
 async def _heartbeat(run_id: str, worker: asyncio.Task, lost: dict[str, bool]) -> None:
@@ -308,8 +354,7 @@ async def _finish(run_id: str, conversation_id: uuid.UUID, status: str, mine: Op
     await _set_status(run_id, status)
     r = await _redis()
     # Only clear the conversation's marker if it still points at this run.
-    if await r.get(_conv(str(conversation_id))) == run_id:
-        await r.delete(_conv(str(conversation_id)))
+    await _release(r, _conv(str(conversation_id)), run_id)
     if mine:
         await r.srem(mine, run_id)
 

@@ -466,3 +466,48 @@ async def test_a_run_that_cannot_beat_stops_before_it_looks_gone(monkeypatch, _m
     _mock_redis.hset.side_effect = no_beats
     run_id = await _start(_events("working", forever=True))
     await _until(lambda: _is(run_id, "interrupted"))
+
+
+async def test_two_sends_over_a_stale_marker_start_one_run(_mock_redis, monkeypatch):
+    """A marker left by a run that lost its process: two sends both find it
+    stale, and only one may take it over."""
+    conv = uuid.uuid4()
+    await _mock_redis.set(runs._conv(str(conv)), "dead-run")
+    real_active = runs.active_run
+
+    async def slow_active(conversation_id):
+        # Both sends have looked and found the marker stale before either
+        # acts on it: the window where an unconditional overwrite let both in.
+        found = await real_active(conversation_id)
+        await asyncio.sleep(0.01)
+        return found
+
+    monkeypatch.setattr(runs, "active_run", slow_active)
+    gate = asyncio.Event()
+    results = await asyncio.gather(
+        _start(_events("a", gate=gate), conversation_id=conv),
+        _start(_events("b", gate=gate), conversation_id=conv),
+        return_exceptions=True,
+    )
+    started = [x for x in results if isinstance(x, str)]
+    assert len(started) == 1, results
+    going = await runs.active_run(conv)
+    assert going is not None and going["run_id"] == started[0]
+    gate.set()
+    await _until(lambda: _done(started[0]))
+
+
+async def test_a_setup_failure_after_the_claim_gives_the_conversation_back(_mock_redis, monkeypatch):
+    conv = uuid.uuid4()
+    real = _mock_redis.sadd.side_effect
+
+    async def broken(*a, **k):
+        raise ConnectionError("redis went away")
+
+    _mock_redis.sadd.side_effect = broken
+    with pytest.raises(ConnectionError):
+        await _start(_events("a"), conversation_id=conv)
+    _mock_redis.sadd.side_effect = real
+    assert await _mock_redis.get(runs._conv(str(conv))) is None
+    run_id = await _start(_events("b"), conversation_id=conv)
+    await _until(lambda: _done(run_id))

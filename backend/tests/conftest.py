@@ -704,6 +704,18 @@ class _InMemoryRedis:
             n += int(any(found))
         return n
 
+    async def eval(self, script, numkeys, *args):
+        # The two compare-and-set scripts of app.agents.runtime.runs, done
+        # in one step as Redis runs a script.
+        key, expected = args[0], args[1]
+        if self.kv.get(key) != str(expected):
+            return 0
+        if "'SET'" in script:
+            self.kv[key] = str(args[2])
+        else:
+            self.kv.pop(key)
+        return 1
+
     async def hset(self, key, field=None, value=None, mapping=None):
         h = self.hashes.setdefault(key, {})
         if mapping:
@@ -783,6 +795,7 @@ def _mock_redis():
     mock.delete = AsyncMock(side_effect=store.delete)
     mock.expire = AsyncMock(return_value=True)
     mock.hset = AsyncMock(side_effect=store.hset)
+    mock.eval = AsyncMock(side_effect=store.eval)
     mock.hgetall = AsyncMock(side_effect=store.hgetall)
     mock.xadd = AsyncMock(side_effect=store.xadd)
     mock.xread = AsyncMock(side_effect=store.xread)
