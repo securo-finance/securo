@@ -3769,6 +3769,19 @@
         "vision": "Model tohto agenta nečíta obrázky. V nastaveniach agenta vyberte model, ktorý to vie, alebo pripojte PDF s textom."
       },
       "preview": "Náhľad {{name}}"
+    },
+    "working": {
+      "title": "Práve pracuje ({{count}})",
+      "buttonBusy": "Pracuje: {{count}}",
+      "writing": "Píše odpoveď",
+      "thinking": "Premýšľa",
+      "tool": "Používa {{tool}}",
+      "untitled": "Bez názvu",
+      "hint": "Pokračuje aj so zatvoreným chatom. Kliknite na otvorenie."
+    },
+    "unread": {
+      "title": "Nové odpovede ({{count}})",
+      "count": "Neprečítané odpovede: {{count}}"
     }
   },
   "reconciliation": {

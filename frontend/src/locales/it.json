@@ -3610,6 +3610,19 @@
         "dialogDescription": "Quale modello di trascrizione deve usare? Il modello predefinito del provider è di chat, quindi indica quello da voce a testo.",
         "confirm": "Usa per l'input vocale"
       }
+    },
+    "working": {
+      "title": "Al lavoro ora ({{count}})",
+      "buttonBusy": "Al lavoro: {{count}}",
+      "writing": "Sta scrivendo la risposta",
+      "thinking": "Sta pensando",
+      "tool": "Usa {{tool}}",
+      "untitled": "Senza titolo",
+      "hint": "Continua anche con la chat chiusa. Clicca per aprirla."
+    },
+    "unread": {
+      "title": "Nuove risposte ({{count}})",
+      "count": "Risposte non lette: {{count}}"
     }
   },
   "reconciliation": {

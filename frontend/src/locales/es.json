@@ -3610,6 +3610,19 @@
         "dialogDescription": "¿Qué modelo de transcripción debe usar? El modelo predeterminado del proveedor es de chat, así que indica el de voz a texto.",
         "confirm": "Usar para entrada por voz"
       }
+    },
+    "working": {
+      "title": "Trabajando ahora ({{count}})",
+      "buttonBusy": "Trabajando: {{count}}",
+      "writing": "Escribiendo la respuesta",
+      "thinking": "Pensando",
+      "tool": "Usando {{tool}}",
+      "untitled": "Sin título",
+      "hint": "Sigue con el chat cerrado. Haz clic para abrirlo."
+    },
+    "unread": {
+      "title": "Respuestas nuevas ({{count}})",
+      "count": "Respuestas sin leer: {{count}}"
     }
   },
   "reconciliation": {

@@ -3610,6 +3610,19 @@
         "vision": "Le modèle de cet agent ne lit pas les images. Choisissez-en un qui le fait dans les paramètres de l'agent, ou joignez un PDF avec du texte."
       },
       "preview": "Aperçu de {{name}}"
+    },
+    "working": {
+      "title": "Au travail ({{count}})",
+      "buttonBusy": "Au travail : {{count}}",
+      "writing": "Rédige la réponse",
+      "thinking": "Réfléchit",
+      "tool": "Utilise {{tool}}",
+      "untitled": "Sans titre",
+      "hint": "Continue même chat fermé. Cliquez pour l'ouvrir."
+    },
+    "unread": {
+      "title": "Nouvelles réponses ({{count}})",
+      "count": "Réponses non lues : {{count}}"
     }
   },
   "reconciliation": {

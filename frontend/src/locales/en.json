@@ -3595,6 +3595,19 @@
         "vision": "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text."
       },
       "preview": "Preview {{name}}"
+    },
+    "working": {
+      "title": "Working now ({{count}})",
+      "buttonBusy": "At work: {{count}}",
+      "writing": "Writing the answer",
+      "thinking": "Thinking",
+      "tool": "Using {{tool}}",
+      "untitled": "Untitled",
+      "hint": "Keeps going with the chat closed. Click to open it."
+    },
+    "unread": {
+      "title": "New answers ({{count}})",
+      "count": "Unread answers: {{count}}"
     }
   },
   "reconciliation": {

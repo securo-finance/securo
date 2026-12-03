@@ -10,6 +10,8 @@ Redis keys, all expiring after RUN_TTL_SECONDS:
 - ``agentrun:{id}:events``   stream of the run's events, in order
 - ``agentrun:{id}:cancel``   set when someone asked the run to stop
 - ``agentconv:{id}:run``     the conversation's run while one is going
+- ``agentuser:{user}:{workspace}:runs``  the person's runs going in a workspace,
+  so the app can show that the agent is at work and on what
 """
 from __future__ import annotations
 
@@ -57,6 +59,10 @@ def _cancel(run_id: str) -> str:
 
 def _conv(conversation_id: str) -> str:
     return f"agentconv:{conversation_id}:run"
+
+
+def _mine(user_id: str, workspace_id: str) -> str:
+    return f"agentuser:{user_id}:{workspace_id}:runs"
 
 
 async def _redis():
@@ -122,6 +128,21 @@ async def active_run(conversation_id: uuid.UUID) -> Optional[dict[str, str]]:
     return {"run_id": run_id, **info}
 
 
+async def runs_of(user_id: uuid.UUID, workspace_id: uuid.UUID) -> list[dict[str, str]]:
+    """The person's runs going in this workspace, oldest first. Runs that
+    ended or lost their process are dropped from the set as they are seen."""
+    r = await _redis()
+    mine = _mine(str(user_id), str(workspace_id))
+    going: list[dict[str, str]] = []
+    for run_id in await r.smembers(mine):
+        info = await run_info(run_id)
+        if not info or info.get("status") not in ACTIVE:
+            await r.srem(mine, run_id)
+            continue
+        going.append({"run_id": run_id, **info})
+    return sorted(going, key=lambda i: float(i.get("started") or 0))
+
+
 async def request_cancel(run_id: str) -> None:
     r = await _redis()
     await r.set(_cancel(run_id), "1", ex=RUN_TTL_SECONDS)
@@ -139,6 +160,8 @@ async def start_run(
     user_id: uuid.UUID,
     trigger: str,
     execute: Callable[[], AsyncIterator[ExecutorEvent]],
+    agent_id: Optional[uuid.UUID] = None,
+    label: str = "",
 ) -> str:
     """Register a run and start it in the background; returns its id.
 
@@ -159,13 +182,20 @@ async def start_run(
         "status": "running",
         "started": now,
         "heartbeat": now,
+        "agent_id": str(agent_id or ""),
+        # What it was asked, short: shown while it works.
+        "label": label[:140],
+        "activity": "thinking",
     })
     await r.expire(_key(run_id), RUN_TTL_SECONDS)
+    mine = _mine(str(user_id), str(workspace_id))
+    await r.sadd(mine, run_id)
+    await r.expire(mine, RUN_TTL_SECONDS)
     await r.set(_conv(str(conversation_id)), run_id, ex=RUN_TTL_SECONDS)
     await publish(run_id, {"type": "conversation", "conversation_id": str(conversation_id)})
     await publish(run_id, {"type": "run", "run_id": run_id})
 
-    task = asyncio.create_task(_execute(run_id, conversation_id, execute))
+    task = asyncio.create_task(_execute(run_id, conversation_id, execute, mine))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return run_id
@@ -182,16 +212,37 @@ async def _heartbeat(run_id: str, worker: asyncio.Task) -> None:
         await asyncio.sleep(HEARTBEAT_SECONDS)
 
 
+def activity_of(event: ExecutorEvent) -> Optional[str]:
+    """What the run is doing after this event, for the "at work" indicator."""
+    if event.type == "text_delta":
+        return "writing"
+    if event.type == "tool_call" and event.tool_name:
+        return f"tool:{event.tool_name}"
+    if event.type == "tool_result":
+        return "thinking"
+    return None
+
+
 async def _execute(
-    run_id: str, conversation_id: uuid.UUID, execute: Callable[[], AsyncIterator[ExecutorEvent]],
+    run_id: str,
+    conversation_id: uuid.UUID,
+    execute: Callable[[], AsyncIterator[ExecutorEvent]],
+    mine: Optional[str] = None,
 ) -> None:
     status = "done"
 
     async def pump() -> None:
         ended = False
+        doing = "thinking"
+        r = await _redis()
         async for event in execute():
             await publish(run_id, event_payload(event))
             ended = ended or event.type == "done"
+            now_doing = activity_of(event)
+            # Written only when it changes: a long answer is many deltas.
+            if now_doing and now_doing != doing:
+                doing = now_doing
+                await r.hset(_key(run_id), "activity", doing)
         # Followers stop at `done`: a run always ends with one.
         if not ended:
             await publish(run_id, {"type": "done", "finish_reason": "stop"})
@@ -216,6 +267,8 @@ async def _execute(
         # Only clear the conversation's marker if it still points at this run.
         if await r.get(_conv(str(conversation_id))) == run_id:
             await r.delete(_conv(str(conversation_id)))
+        if mine:
+            await r.srem(mine, run_id)
 
 
 async def follow(run_id: str, after: Optional[str] = None) -> AsyncIterator[tuple[str, dict[str, Any]]]:

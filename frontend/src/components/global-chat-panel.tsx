@@ -69,6 +69,9 @@ interface Props {
   /** A message to send to the active agent as soon as the panel is ready. */
   initialMessage?: string | null
   onInitialMessageSent?: () => void
+  /** Open on this conversation (a run picked from the agent button). The
+   *  nonce makes picking the same one again count. */
+  focus?: { agentId: string | null; conversationId: string; nonce: number } | null
 }
 
 const STORAGE_KEY = 'securo.global-chat'
@@ -289,7 +292,7 @@ function useChatWindow(open: boolean) {
   }
 }
 
-export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent }: Props) {
+export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const chatWindow = useChatWindow(open)
@@ -355,6 +358,23 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
       writeState(next)
       return next
     })
+  }
+
+  // A run picked from the agent button: its agent and its conversation.
+  const [focusSource, setFocusSource] = useState<number | null>(null)
+  if (focus && focus.nonce !== focusSource) {
+    setFocusSource(focus.nonce)
+    const agentId = focus.agentId || persisted.agentId || activeAgent?.id
+    if (agentId) {
+      const next = {
+        ...persisted,
+        agentId,
+        conversationByAgent: { ...(persisted.conversationByAgent || {}), [agentId]: focus.conversationId },
+      }
+      writeState(next)
+      setPersisted(next)
+      setView('chat')
+    }
   }
 
   function selectAgent(id: string) {

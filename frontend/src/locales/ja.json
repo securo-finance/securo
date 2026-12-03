@@ -3595,6 +3595,19 @@
         "vision": "このエージェントのモデルは画像を読めません。エージェント設定で画像を読めるモデルを選ぶか、テキスト入りの PDF を添付してください。"
       },
       "preview": "{{name}} をプレビュー"
+    },
+    "working": {
+      "title": "作業中 ({{count}})",
+      "buttonBusy": "作業中: {{count}}",
+      "writing": "回答を書いています",
+      "thinking": "考えています",
+      "tool": "{{tool}} を使用中",
+      "untitled": "無題",
+      "hint": "チャットを閉じても続きます。クリックで開きます。"
+    },
+    "unread": {
+      "title": "新しい回答 ({{count}})",
+      "count": "未読の回答: {{count}}"
     }
   },
   "reconciliation": {

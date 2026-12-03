@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   activeRun: vi.fn(),
   cancelRun: vi.fn(),
   followRun: vi.fn(),
+  markRead: vi.fn(),
 }))
 
 const flags = vi.hoisted(() => ({ managedInstance: false }))
@@ -34,6 +35,7 @@ vi.mock('@/lib/api', () => ({
       list: api.conversations,
       messages: api.messages,
       generateTitle: vi.fn().mockResolvedValue({}),
+      markRead: api.markRead,
     },
   },
 }))
@@ -49,6 +51,7 @@ beforeEach(() => {
   api.activeRun.mockResolvedValue({ run_id: null, status: null })
   api.cancelRun.mockResolvedValue(undefined)
   api.followRun.mockResolvedValue(undefined)
+  api.markRead.mockResolvedValue(undefined)
 })
 
 const STORAGE_KEY = 'securo.global-chat'
@@ -775,6 +778,18 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
 
     await waitFor(() => expect(api.followRun).toHaveBeenCalledTimes(2), { timeout: 4000 })
     expect(api.followRun.mock.calls[1][0]).toMatchObject({ runId: 'run-3', after: '7-0' })
+  })
+
+  it('marks the conversation read once its answer is on screen', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: 'Weekend spending?' },
+      { id: 'a1', role: 'assistant', content: 'Mostly food.' },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(await screen.findByText('Mostly food.')).toBeInTheDocument()
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('conv-1'))
+    expect(api.markRead).toHaveBeenCalledTimes(1)
   })
 
   it('stops listening when the panel closes, without stopping the agent', async () => {

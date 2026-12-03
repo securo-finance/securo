@@ -48,6 +48,25 @@ async def conversation_run(
     return {"run_id": going["run_id"], "status": going.get("status")}
 
 
+@router.get("/runs/active")
+async def my_active_runs(ctx: WorkspaceContext = Depends(current_workspace)):
+    """What the agents are doing for this person in this workspace right now:
+    the app shows it on the agent button while anything runs."""
+    return {
+        "items": [
+            {
+                "run_id": item["run_id"],
+                "conversation_id": item.get("conversation_id"),
+                "agent_id": item.get("agent_id") or None,
+                "label": item.get("label") or "",
+                "activity": item.get("activity") or "thinking",
+                "started_at": float(item.get("started") or 0),
+            }
+            for item in await runs.runs_of(ctx.user_id, ctx.workspace.id)
+        ],
+    }
+
+
 @router.get("/runs/{run_id}/events")
 async def follow_run(
     run_id: uuid.UUID,

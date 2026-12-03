@@ -684,6 +684,7 @@ class _InMemoryRedis:
         self.kv: dict[str, str] = {}
         self.hashes: dict[str, dict[str, str]] = {}
         self.streams: dict[str, list[tuple[str, dict[str, str]]]] = {}
+        self.sets: dict[str, set[str]] = {}
         self._seq = 0
 
     async def get(self, key):
@@ -709,6 +710,21 @@ class _InMemoryRedis:
 
     async def hgetall(self, key):
         return dict(self.hashes.get(key, {}))
+
+    async def sadd(self, key, *members):
+        bucket = self.sets.setdefault(key, set())
+        before = len(bucket)
+        bucket.update(str(m) for m in members)
+        return len(bucket) - before
+
+    async def srem(self, key, *members):
+        bucket = self.sets.get(key, set())
+        n = sum(1 for m in members if str(m) in bucket)
+        bucket.difference_update(str(m) for m in members)
+        return n
+
+    async def smembers(self, key):
+        return set(self.sets.get(key, set()))
 
     async def xadd(self, key, fields, **_):
         self._seq += 1
@@ -766,6 +782,9 @@ def _mock_redis():
     mock.hgetall = AsyncMock(side_effect=store.hgetall)
     mock.xadd = AsyncMock(side_effect=store.xadd)
     mock.xread = AsyncMock(side_effect=store.xread)
+    mock.sadd = AsyncMock(side_effect=store.sadd)
+    mock.srem = AsyncMock(side_effect=store.srem)
+    mock.smembers = AsyncMock(side_effect=store.smembers)
 
     async def _fake_get_redis():
         return mock

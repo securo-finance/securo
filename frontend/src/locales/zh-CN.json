@@ -3595,6 +3595,19 @@
         "vision": "此智能体的模型无法读取图片。请在智能体设置中选择能读取图片的模型，或附加含文字的 PDF。"
       },
       "preview": "预览 {{name}}"
+    },
+    "working": {
+      "title": "正在工作 ({{count}})",
+      "buttonBusy": "工作中：{{count}}",
+      "writing": "正在撰写回答",
+      "thinking": "正在思考",
+      "tool": "正在使用 {{tool}}",
+      "untitled": "无标题",
+      "hint": "关闭聊天也会继续。点击打开。"
+    },
+    "unread": {
+      "title": "新回答 ({{count}})",
+      "count": "未读回答：{{count}}"
     }
   },
   "reconciliation": {

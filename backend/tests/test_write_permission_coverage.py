@@ -37,6 +37,9 @@ WRITE_GATES = {"current_writable_workspace"}
 ALLOWLIST: dict[tuple[str, str], str] = {
     # Not workspace-scoped: the actor is the user, on their own account.
     ("PATCH", "/api/users/me"): "the requester's own user record",
+    # Marks that the requester saw a conversation (a read receipt, ADR 0068):
+    # it changes nothing of the workspace, and only the owner's counts.
+    ("POST", "/api/agents/conversations/{conversation_id}/read"): "the requester's own read receipt",
     # An address an administrator asked for, applied or declined by the person
     # whose account it is. Account-level like the one above, never a workspace.
     ("POST", "/api/users/me/email-change"): "the requester's own account address",

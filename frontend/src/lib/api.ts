@@ -2759,6 +2759,25 @@ export interface AgentConversation {
   updated_at: string
 }
 
+/** A conversation with an answer the person has not seen yet. */
+export interface AgentUnreadAnswer {
+  conversation_id: string
+  agent_id: string
+  title: string | null
+  answered_at: string
+}
+
+/** A run going right now, as the agent button shows it. */
+export interface AgentRunNow {
+  run_id: string
+  conversation_id: string | null
+  agent_id: string | null
+  label: string
+  // thinking | writing | tool:<name>
+  activity: string
+  started_at: number
+}
+
 export interface AgentMessage {
   id: string
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -2836,6 +2855,11 @@ export const agents = {
     },
     cancel: async (runId: string): Promise<void> => {
       await api.post(`/agents/runs/${runId}/cancel`)
+    },
+    // What the agents are doing for this person right now (the agent button).
+    mine: async (): Promise<AgentRunNow[]> => {
+      const { data } = await api.get('/agents/runs/active')
+      return data.items
     },
   },
   // A recorded clip in, its text out. Nothing is stored.
@@ -2915,6 +2939,14 @@ export const agents = {
     },
   },
   conversations: {
+    // Answers the person has not seen yet, for the agent button's count.
+    unread: async (): Promise<{ count: number; items: AgentUnreadAnswer[] }> => {
+      const { data } = await api.get('/agents/conversations/unread')
+      return data
+    },
+    markRead: async (id: string): Promise<void> => {
+      await api.post(`/agents/conversations/${id}/read`)
+    },
     list: async (agentId?: string, limit = 50): Promise<AgentConversation[]> => {
       const { data } = await api.get('/agents/conversations', { params: { agent_id: agentId, limit } })
       return data

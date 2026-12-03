@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import func, select
@@ -148,3 +149,37 @@ async def update_title(
     await session.commit()
     await session.refresh(conv)
     return conv
+
+
+async def unread_conversations(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID,
+) -> list[tuple[Conversation, datetime]]:
+    """The person's conversations with an answer they have not seen: an
+    assistant message with text, written after they last read it. Newest
+    answer first."""
+    from sqlalchemy import and_, or_
+
+    last_answer = func.max(Message.created_at).label("last_answer")
+    q = (
+        select(Conversation, last_answer)
+        .join(Message, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.workspace_id == workspace_id,
+            Conversation.user_id == user_id,
+            Message.role == "assistant",
+            Message.content.is_not(None),
+            Message.content != "",
+            or_(
+                Conversation.last_read_at.is_(None),
+                and_(Conversation.last_read_at.is_not(None), Message.created_at > Conversation.last_read_at),
+            ),
+        )
+        .group_by(Conversation.id)
+        .order_by(last_answer.desc())
+    )
+    return [(conv, at) for conv, at in (await session.execute(q)).all()]
+
+
+async def mark_read(session: AsyncSession, conversation: Conversation) -> None:
+    conversation.last_read_at = datetime.now(timezone.utc)
+    await session.commit()

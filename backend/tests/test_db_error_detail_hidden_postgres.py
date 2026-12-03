@@ -44,6 +44,8 @@ async def client(postgres_sessions, monkeypatch):
             yield session
 
     monkeypatch.setitem(app.dependency_overrides, get_async_session, pg_session)
+    # An agent run opens a session of its own (ADR 0068): on this schema too.
+    monkeypatch.setattr("app.agents.runtime.runs._session_factory", postgres_sessions)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
 

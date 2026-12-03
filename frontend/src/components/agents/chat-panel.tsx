@@ -9,6 +9,7 @@ import { agents } from '@/lib/api'
 import type { Agent, AgentMessage } from '@/lib/api'
 import { chatErrorText, followRun, streamChat, type AgentStreamEvent } from '@/lib/agents-stream'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
+import { ACTIVE_RUNS_KEY, UNREAD_ANSWERS_KEY } from '@/hooks/use-active-runs'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
@@ -358,6 +359,8 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     if (ev.kind === 'run') {
       turn.runId = ev.run_id
       setRunId(ev.run_id)
+      // The agent button shows it at work right away.
+      void qc.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY })
     } else if (ev.kind === 'text_delta') {
       setDraft((d) => (d ? { ...d, rounds: appendText(d.rounds, ev.text, draftId), writing: true } : d))
     } else if (ev.kind === 'tool_call') {
@@ -454,6 +457,27 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, agent.id])
+
+  // What the person sees is read (ADR 0068): once a conversation's answer is
+  // on screen, finished, in a visible tab, its answers stop counting as
+  // unread on the agent button. Marked once per latest message.
+  const lastSeen = useRef<string | null>(null)
+  useEffect(() => {
+    if (!conversationId || streaming || !history?.length) return
+    const latest = history[history.length - 1]?.id
+    if (!latest || latest === lastSeen.current) return
+    const mark = () => {
+      if (document.visibilityState !== 'visible') return
+      lastSeen.current = latest
+      agents.conversations
+        .markRead(conversationId)
+        .then(() => qc.invalidateQueries({ queryKey: UNREAD_ANSWERS_KEY }))
+        .catch(() => {})
+    }
+    mark()
+    document.addEventListener('visibilitychange', mark)
+    return () => document.removeEventListener('visibilitychange', mark)
+  }, [conversationId, streaming, history, qc])
 
   // Closing the panel stops listening, not the agent (ADR 0068).
   useEffect(() => () => abortRef.current?.abort(), [])

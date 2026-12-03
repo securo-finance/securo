@@ -3597,6 +3597,19 @@
         "vision": "Het model van deze agent leest geen afbeeldingen. Kies er een die dat wel doet in de instellingen van de agent, of voeg een pdf met tekst toe."
       },
       "preview": "Voorbeeld van {{name}}"
+    },
+    "working": {
+      "title": "Nu aan het werk ({{count}})",
+      "buttonBusy": "Aan het werk: {{count}}",
+      "writing": "Schrijft het antwoord",
+      "thinking": "Denkt na",
+      "tool": "Gebruikt {{tool}}",
+      "untitled": "Zonder titel",
+      "hint": "Gaat door met de chat dicht. Klik om te openen."
+    },
+    "unread": {
+      "title": "Nieuwe antwoorden ({{count}})",
+      "count": "Ongelezen antwoorden: {{count}}"
     }
   },
   "reconciliation": {

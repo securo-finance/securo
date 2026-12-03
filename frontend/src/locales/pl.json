@@ -3735,6 +3735,19 @@
         "dialogDescription": "Jakiego modelu transkrypcji ma używać? Domyślny model dostawcy to model czatu, więc podaj model mowy na tekst.",
         "confirm": "Użyj do wprowadzania głosowego"
       }
+    },
+    "working": {
+      "title": "Pracuje teraz ({{count}})",
+      "buttonBusy": "Pracuje: {{count}}",
+      "writing": "Pisze odpowiedź",
+      "thinking": "Myśli",
+      "tool": "Używa: {{tool}}",
+      "untitled": "Bez tytułu",
+      "hint": "Działa dalej przy zamkniętym czacie. Kliknij, aby otworzyć."
+    },
+    "unread": {
+      "title": "Nowe odpowiedzi ({{count}})",
+      "count": "Nieprzeczytane odpowiedzi: {{count}}"
     }
   },
   "reconciliation": {

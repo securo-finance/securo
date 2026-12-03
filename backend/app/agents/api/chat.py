@@ -100,6 +100,8 @@ async def chat(
             workspace_id=ctx.workspace.id,
             user_id=ctx.user_id,
             trigger="chat",
+            agent_id=agent_id,
+            label=body.content.strip() or ", ".join(m["name"] for m in attachments.meta),
             execute=runs.chat_executor(
                 agent_id=agent_id,
                 workspace_id=ctx.workspace.id,

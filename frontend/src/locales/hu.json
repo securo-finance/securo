@@ -3595,6 +3595,19 @@
         "vision": "Ennek az ügynöknek a modellje nem olvas képeket. Válassz az ügynök beállításaiban olyat, amelyik igen, vagy csatolj szöveges PDF-et."
       },
       "preview": "{{name}} előnézete"
+    },
+    "working": {
+      "title": "Most dolgozik ({{count}})",
+      "buttonBusy": "Dolgozik: {{count}}",
+      "writing": "Írja a választ",
+      "thinking": "Gondolkodik",
+      "tool": "Használja: {{tool}}",
+      "untitled": "Cím nélkül",
+      "hint": "Zárt csevegéssel is folytatja. Kattints a megnyitáshoz."
+    },
+    "unread": {
+      "title": "Új válaszok ({{count}})",
+      "count": "Olvasatlan válaszok: {{count}}"
     }
   },
   "reconciliation": {

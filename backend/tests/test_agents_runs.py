@@ -250,3 +250,96 @@ async def test_a_failed_read_is_retried_not_dropped(monkeypatch, _mock_redis):
 
 async def _no_sleep(_seconds):
     return None
+
+
+async def test_what_a_run_is_doing_is_listed_for_its_person_only(client, auth_headers, test_user, test_workspace):
+    gate = asyncio.Event()
+
+    async def execute():
+        yield ExecutorEvent(type="tool_call", tool_name="securo__list_transactions", tool_args={})
+        await gate.wait()
+        yield ExecutorEvent(type="text_delta", text="Here")
+        yield ExecutorEvent(type="done", finish_reason="stop")
+
+    run_id = await runs.start_run(
+        conversation_id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id,
+        trigger="chat", execute=execute, label="Weekend spending?",
+    )
+    # Someone else's run in the same workspace is not listed.
+    await _start(_events("theirs", gate=asyncio.Event()), workspace_id=test_workspace.id)
+
+    async def doing(what):
+        items = (await client.get("/api/agents/runs/active", headers=auth_headers)).json()["items"]
+        return len(items) == 1 and items[0]["activity"] == what
+
+    await _until(lambda: doing("tool:securo__list_transactions"))
+    items = (await client.get("/api/agents/runs/active", headers=auth_headers)).json()["items"]
+    assert items[0]["run_id"] == run_id and items[0]["label"] == "Weekend spending?"
+
+    gate.set()
+    await _until(lambda: _done(run_id))
+    assert (await client.get("/api/agents/runs/active", headers=auth_headers)).json()["items"] == []
+
+
+async def test_activity_follows_the_events():
+    assert runs.activity_of(ExecutorEvent(type="text_delta", text="x")) == "writing"
+    assert runs.activity_of(ExecutorEvent(type="tool_call", tool_name="t", tool_args={})) == "tool:t"
+    assert runs.activity_of(ExecutorEvent(type="tool_result", tool_name="t")) == "thinking"
+    assert runs.activity_of(ExecutorEvent(type="done")) is None
+
+
+# --- unread answers ----------------------------------------------------------
+
+
+async def _conversation_with_answer(session, test_workspace, test_user, test_agent, *, read_before=True):
+    from datetime import datetime, timedelta, timezone
+
+    from app.agents.services import conversation_service
+
+    conv = await conversation_service.create_conversation(
+        session, workspace_id=test_workspace.id, user_id=test_user.id, agent_id=test_agent.id, channel="web",
+    )
+    if read_before:
+        conv.last_read_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        await session.commit()
+    await conversation_service.append_message(session, conversation_id=conv.id, role="user", content="Weekend?")
+    await conversation_service.append_message(session, conversation_id=conv.id, role="assistant", content="Mostly food.")
+    return conv
+
+
+async def test_an_answer_not_seen_yet_is_unread_until_the_chat_shows_it(
+    client, auth_headers, session, test_workspace, test_user, test_agent,
+):
+    conv = await _conversation_with_answer(session, test_workspace, test_user, test_agent)
+    unread = (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()
+    assert unread["count"] == 1
+    assert unread["items"][0]["conversation_id"] == str(conv.id)
+
+    r = await client.post(f"/api/agents/conversations/{conv.id}/read", headers=auth_headers)
+    assert r.status_code == 204
+    assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 0
+
+
+async def test_an_answer_still_being_written_is_working_not_unread(
+    client, auth_headers, session, test_workspace, test_user, test_agent,
+):
+    conv = await _conversation_with_answer(session, test_workspace, test_user, test_agent)
+    gate = asyncio.Event()
+    run_id = await runs.start_run(
+        conversation_id=conv.id, workspace_id=test_workspace.id, user_id=test_user.id,
+        trigger="chat", execute=_events("more", gate=gate),
+    )
+    assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 0
+    gate.set()
+    await _until(lambda: _done(run_id))
+    assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 1
+
+
+async def test_only_the_owner_reading_counts(
+    client, auth_headers, viewer_auth_headers, session, test_workspace, test_user, test_agent,
+):
+    conv = await _conversation_with_answer(session, test_workspace, test_user, test_agent)
+    # Another member opening it marks nothing, and has nothing unread of it.
+    assert (await client.post(f"/api/agents/conversations/{conv.id}/read", headers=viewer_auth_headers)).status_code == 204
+    assert (await client.get("/api/agents/conversations/unread", headers=viewer_auth_headers)).json()["count"] == 0
+    assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 1

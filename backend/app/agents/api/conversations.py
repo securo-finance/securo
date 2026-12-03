@@ -46,6 +46,47 @@ async def list_conversations(
     )
 
 
+@router.get("/conversations/unread")
+async def unread_conversations(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The person's conversations with an answer they have not seen yet
+    (ADR 0068), for the agent button's count. A conversation whose answer is
+    still being written counts as working, not unread."""
+    from app.agents.runtime import runs
+
+    working = {item.get("conversation_id") for item in await runs.runs_of(ctx.user_id, ctx.workspace.id)}
+    items = [
+        {
+            "conversation_id": str(conv.id),
+            "agent_id": str(conv.agent_id),
+            "title": conv.title,
+            "answered_at": answered_at,
+        }
+        for conv, answered_at in await conversation_service.unread_conversations(
+            session, ctx.workspace.id, ctx.user_id,
+        )
+        if str(conv.id) not in working
+    ]
+    return {"count": len(items), "items": items}
+
+
+@router.post("/conversations/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_conversation_read(
+    conversation_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The chat showed this conversation to the person: its answers so far
+    are read. Only its owner's reading counts."""
+    conv = await conversation_service.get_conversation(session, conversation_id, ctx.workspace.id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    if conv.user_id == ctx.user_id:
+        await conversation_service.mark_read(session, conv)
+
+
 @router.get("/conversations/{conversation_id}", response_model=ConversationRead)
 async def get_conversation(
     conversation_id: uuid.UUID,

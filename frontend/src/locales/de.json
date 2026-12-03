@@ -3596,6 +3596,19 @@
         "vision": "Das Modell dieses Agenten liest keine Bilder. Wähle in den Agenteneinstellungen eines, das es kann, oder hänge ein PDF mit Text an."
       },
       "preview": "Vorschau von {{name}}"
+    },
+    "working": {
+      "title": "Arbeitet gerade ({{count}})",
+      "buttonBusy": "Arbeitet: {{count}}",
+      "writing": "Schreibt die Antwort",
+      "thinking": "Denkt nach",
+      "tool": "Nutzt {{tool}}",
+      "untitled": "Ohne Titel",
+      "hint": "Läuft auch bei geschlossenem Chat weiter. Klicken zum Öffnen."
+    },
+    "unread": {
+      "title": "Neue Antworten ({{count}})",
+      "count": "Ungelesene Antworten: {{count}}"
     }
   },
   "reconciliation": {
