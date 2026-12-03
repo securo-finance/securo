@@ -450,3 +450,35 @@ async def test_update_custom_benchmark_locks_parent_row_and_replaces_components(
     # deletes all existing components in SQL rather than relying on stale ORM state.
     assert getattr(executed[0], "_for_update_arg", None) is not None
     assert "DELETE FROM custom_benchmark_components" in str(executed[1])
+
+
+@pytest.mark.asyncio
+async def test_create_custom_benchmark_locks_workspace_row_before_cap_check(
+    session: AsyncSession, test_workspace
+):
+    executed: list[object] = []
+    original_execute = session.execute
+
+    async def spy_execute(statement, *args, **kwargs):
+        executed.append(statement)
+        return await original_execute(statement, *args, **kwargs)
+
+    session.execute = spy_execute  # type: ignore[method-assign]
+    try:
+        created = await create_custom_benchmark(
+            session,
+            test_workspace.id,
+            CustomBenchmarkCreate(
+                name="Locked Create",
+                components=[
+                    _component(symbol="SPY", name="S&P 500", weight="70.00"),
+                    _component(symbol="AGG", name="US Aggregate", weight="30.00"),
+                ],
+            ),
+        )
+    finally:
+        session.execute = original_execute  # type: ignore[method-assign]
+
+    assert created.name == "Locked Create"
+    assert getattr(executed[0], "_for_update_arg", None) is not None
+    assert "FROM workspaces" in str(executed[0])

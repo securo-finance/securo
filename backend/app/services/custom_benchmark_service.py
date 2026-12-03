@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
+from app.models.workspace import Workspace
 from app.schemas.asset import (
     CustomBenchmarkComponentInput,
     CustomBenchmarkCreate,
@@ -102,7 +103,14 @@ async def create_custom_benchmark(
     workspace_id: uuid.UUID,
     payload: CustomBenchmarkCreate,
 ) -> CustomBenchmark:
-    """Create a custom benchmark if the workspace is below the 20-benchmark cap."""
+    """Create a custom benchmark if the workspace is below the 20-benchmark cap.
+
+    Locks the workspace row first so concurrent creates serialize around the
+    cap check under PostgreSQL's default READ COMMITTED isolation.
+    """
+    await session.execute(
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+    )
     existing_count = await session.scalar(
         select(func.count(CustomBenchmark.id)).where(CustomBenchmark.workspace_id == workspace_id)
     )
