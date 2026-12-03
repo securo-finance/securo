@@ -48,12 +48,17 @@ export function equalSplitWeights(count: number): number[] {
 
 export function formatBenchmarkComposition(
   components: Pick<CustomBenchmarkComponent, 'symbol' | 'weight'>[],
+  locale?: string,
 ): string {
+  const formatter = new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+  })
   return components
     .map((component) => {
       const numeric = Number(component.weight)
-      const label = Number.isFinite(numeric) ? Number(numeric.toFixed(2)).toString() : '0'
-      return `${label}% ${component.symbol}`
+      const label = formatter.format(Number.isFinite(numeric) ? numeric / 100 : 0)
+      return `${label} ${component.symbol}`
     })
     .join(' · ')
 }

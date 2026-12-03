@@ -114,24 +114,43 @@ describe('custom benchmark weight helpers', () => {
 
   it('formats component composition cleanly without unnecessary trailing zeros', () => {
     expect(
-      formatBenchmarkComposition([
-        { symbol: 'IWDA.AS', weight: 80 },
-        { symbol: 'AGGH.AS', weight: 20 },
-      ]),
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 80 },
+          { symbol: 'AGGH.AS', weight: 20 },
+        ],
+        'en-US',
+      ),
     ).toBe('80% IWDA.AS · 20% AGGH.AS')
     expect(
-      formatBenchmarkComposition([
-        { symbol: 'IWDA.AS', weight: 33.34 },
-        { symbol: 'AGGH.AS', weight: 33.33 },
-        { symbol: 'EIMI.AS', weight: 33.33 },
-      ]),
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 33.34 },
+          { symbol: 'AGGH.AS', weight: 33.33 },
+          { symbol: 'EIMI.AS', weight: 33.33 },
+        ],
+        'en-US',
+      ),
     ).toBe('33.34% IWDA.AS · 33.33% AGGH.AS · 33.33% EIMI.AS')
     expect(
-      formatBenchmarkComposition([
-        { symbol: 'IWDA.AS', weight: 60.5 },
-        { symbol: 'AGGH.AS', weight: 39.5 },
-      ]),
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 60.5 },
+          { symbol: 'AGGH.AS', weight: 39.5 },
+        ],
+        'en-US',
+      ),
     ).toBe('60.5% IWDA.AS · 39.5% AGGH.AS')
+    expect(
+      formatBenchmarkComposition(
+        [
+          { symbol: 'IWDA.AS', weight: 33.34 },
+          { symbol: 'AGGH.AS', weight: 33.33 },
+          { symbol: 'EIMI.AS', weight: 33.33 },
+        ],
+        'pt-BR',
+      ),
+    ).toBe('33,34% IWDA.AS · 33,33% AGGH.AS · 33,33% EIMI.AS')
   })
 })
 

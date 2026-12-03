@@ -1158,7 +1158,7 @@ export function PortfolioPerformance({
                       {customBenchmarksList.map((cb) => {
                         const isSelected = selectedKeys.has(`custom:${cb.id}`)
                         const atLimit = selected.length >= MAX_PERFORMANCE_BENCHMARKS
-                        const composition = formatBenchmarkComposition(cb.components)
+                        const composition = formatBenchmarkComposition(cb.components, locale)
                         return (
                           <div
                             key={cb.id}
@@ -1579,7 +1579,7 @@ export function PortfolioPerformance({
                           ? customBenchmarksById.get(benchmark.symbol)
                           : undefined
                       const customComposition = customBenchmark
-                        ? formatBenchmarkComposition(customBenchmark.components)
+                        ? formatBenchmarkComposition(customBenchmark.components, locale)
                         : null
                       return (
                         <div
