@@ -10,13 +10,13 @@ rows) preserves identity across renames.
 Idempotent: skips rows that already carry a `source` or `source_key`, skips
 non-system rows, and claims at most one row per `(workspace_id, key)` (visible
 rows first, lowest id first) so pre-existing duplicates are never double-stamped.
-Rows already renamed to a non-default name prior to revision 149 carry no
-immutable identifier at revision 148 (name, icon, color and group are all
+Rows already renamed to a non-default name prior to revision 152 carry no
+immutable identifier at revision 151 (name, icon, color and group are all
 user-editable) and are deliberately left with `source_key IS NULL` rather than
 guessed ambiguously.
 
-Revision ID: 149
-Revises: 148
+Revision ID: 152
+Revises: 151
 """
 
 from collections.abc import Callable
@@ -31,8 +31,8 @@ from app.services.category_defaults import (
     default_group_key_for_name,
 )
 
-revision = "149"
-down_revision = "148"
+revision = "152"
+down_revision = "151"
 branch_labels = None
 depends_on = None
 

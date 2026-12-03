@@ -744,7 +744,7 @@ async def delete_category(
             )
             if other_holder is None:
                 # Merging a verified duplicate of the same default (e.g. an
-                # unkeyed localized copy left unstamped by migration 149)
+                # unkeyed localized copy left unstamped by migration 152)
                 # preserves the canonical key on the surviving row (#466).
                 destination.source_key = category.source_key
     else:
