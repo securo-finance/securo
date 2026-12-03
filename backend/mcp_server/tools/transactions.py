@@ -101,6 +101,7 @@ def _normalize_tx_type(tx_type: str | None) -> str | None:
                 "description": "debit (or expense) = money out, credit (or income) = money in.",
             },
             "status": {"type": "string", "enum": ["posted", "pending", "all"], "description": "Filter by posting status: posted = settled, pending = not yet settled, all (or omitted) = both."},
+            "exclude_ignored": {"type": "boolean", "default": False, "description": "Exclude rows marked ignored, including ignored categories."},
             "uncategorized": {"type": "boolean", "default": False, "description": "Only transactions without a category"},
             "exclude_transfers": {"type": "boolean", "default": False, "description": "Exclude transfers between user's own accounts"},
             "include_opening_balance": {"type": "boolean", "default": False, "description": "Include synthetic opening_balance rows in items and `total`. Excluded by default."},
@@ -147,6 +148,7 @@ async def list_transactions(
     max_amount: float | None = None,
     tx_type: str | None = None,
     status: str | None = None,
+    exclude_ignored: bool | None = False,
     uncategorized: bool = False,
     exclude_transfers: bool = False,
     include_opening_balance: bool | None = False,
@@ -170,6 +172,7 @@ async def list_transactions(
     include_opening_balance = parse_bool(
         include_opening_balance, field="include_opening_balance", default=False
     )
+    exclude_ignored = parse_bool(exclude_ignored, field="exclude_ignored", default=False)
     ws_id = await resolve_workspace_id(session, ctx)
     txs, total, _ = await transaction_service.get_transactions(
         session,
@@ -188,6 +191,7 @@ async def list_transactions(
         max_amount=float(max_amount) if max_amount is not None else None,
         txn_type=tx_type,
         status=status,
+        exclude_ignored=exclude_ignored,
         uncategorized=uncategorized,
         exclude_transfers=exclude_transfers,
         include_opening_balance=include_opening_balance,
@@ -258,6 +262,15 @@ async def list_transactions(
         {
             "id": str(t.id),
             "date": t.date.isoformat() if t.date else None,
+            "effective_bill_date": t.effective_bill_date.isoformat() if t.effective_bill_date else None,
+            "bill_id": str(t.bill_id) if t.bill_id else None,
+            "installment_number": t.installment_number,
+            "total_installments": t.total_installments,
+            "installment_purchase_date": t.installment_purchase_date.isoformat() if t.installment_purchase_date else None,
+            "installment_series_id": str(t.installment_series_id) if t.installment_series_id else None,
+            "is_paid": t.is_paid,
+            "is_ignored": bool(t.is_ignored or (t.category and t.category.is_ignored)),
+            "source": t.source,
             "effective_date": t.effective_date.isoformat() if getattr(t, "effective_date", None) else None,
             "reporting_date": reporting_date_value(t, accounting_mode or "cash").isoformat(),
             "reporting_date_override": (

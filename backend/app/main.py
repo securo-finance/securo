@@ -47,25 +47,29 @@ from app.api.mortgage_payments import router as mortgage_payments_router
 from app.api.products import router as products_router
 from app.api.public_invoices import router as public_invoices_router
 from app.api.operator import router as operator_router
+from app.api.quotas import router as quotas_router
 from app.api.notifications import router as notifications_router
 from app.api.payees import router as payees_router
+from app.api.reimbursements import router as reimbursements_router
 from app.api.settings import router as settings_router
 from app.api.timezones import router as timezones_router
 from app.api.transactions import router as transactions_router
 from app.api.two_factor import router as two_factor_router
 from app.api.user_lookup import router as user_lookup_router
 from app.api.workspaces import router as workspaces_router
+from app.api.invitations import router as invitations_router
 from app.api.access_log import router as access_log_router
 from app.api.account_email import router as account_email_router
 from app.api.users_me import router as users_me_router
-from app.api.access_tokens import router as access_tokens_router
+from app.api.access_tokens import router as access_tokens_router, token_info_router
 from app.api.plugins import router as plugins_router
 from app.api.ui_layouts import router as ui_layouts_router
 from app.api.admin import router as admin_router, check_registration_enabled
-from app.core.auth import fastapi_users
+from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users
 from app.core.auth_policy import require_local_auth_enabled
 from app.core.config import get_settings
 from app.core.rate_limit import login_rate_limit, register_rate_limit, password_reset_rate_limit
+from app.core import redis as redis_client
 from app.core.redis import close_redis
 from app.schemas.user import UserCreate, UserRead, UserUpdate
 
@@ -116,6 +120,113 @@ async def _load_stored_secret_key() -> None:
         await asyncio.sleep(5)
 
 
+async def _check_plugin_runner() -> None:
+    """Probe the configured plugin runner at startup and warn if it can't be reached."""
+    try:
+        from app.plugins import runner
+
+        if not await runner.reachable(force=True):
+            logger.warning(
+                "Startup: plugin runner is configured (%s) but could not be reached. "
+                "Plugins with code will be unavailable until the plugins service is running.",
+                get_settings().plugins_runner_url,
+            )
+    except Exception:
+        logger.exception("Startup: plugin runner reachability check failed")
+
+
+STARTUP_SYNC_CLAIM_KEY = "startup:sync_all_connections"
+STARTUP_SYNC_CLAIM_SECONDS = 600
+
+
+def _process_start_ticks(pid: int) -> str | None:
+    """When the process started, in clock ticks since boot (Linux), or None."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            stat = f.read()
+    except OSError:
+        return None
+    # The command name sits in parentheses and may hold spaces; the start
+    # time is field 22, the 20th after the closing parenthesis.
+    fields = stat.rsplit(")", 1)[-1].split()
+    return fields[19] if len(fields) > 19 else None
+
+
+def _startup_generation() -> str | None:
+    """One id per start of the API, shared by the processes of that start.
+
+    The processes of `uvicorn --workers N` are children of one supervisor, so
+    they share its pid and start time; a restart brings a new supervisor and
+    a new id. A single process (no supervisor) names itself. None when it
+    can't be told, and then each process dispatches as before.
+    """
+    import multiprocessing
+
+    parent = multiprocessing.parent_process()
+    pid = parent.pid if parent is not None and parent.pid else os.getpid()
+    if pid is None:
+        return None
+    started = _process_start_ticks(pid)
+    if started is None:
+        return None
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            boot = f.read().strip()
+    except OSError:
+        boot = "noboot"
+    return f"{boot}:{pid}:{started}"
+
+
+async def _claim_startup_sync() -> str | None:
+    """The claimed key for the one API process that dispatches the startup sync.
+
+    With WEB_CONCURRENCY above 1 every process runs the lifespan. Two
+    sync runs started together can both pick the same stale connection and
+    call the bank twice, so the first process of a start to set the key
+    dispatches and its siblings skip (None). The key is scoped to that start,
+    so a restart within the expiry still sweeps. "" means dispatch without a
+    claim: Redis can't be reached, or the start can't be told apart.
+    """
+    generation = _startup_generation()
+    if generation is None:
+        return ""
+    key = f"{STARTUP_SYNC_CLAIM_KEY}:{generation}"
+    try:
+        client = await redis_client.get_redis()
+        claimed = await client.set(key, "1", nx=True, ex=STARTUP_SYNC_CLAIM_SECONDS)
+    except Exception:
+        logger.warning("Startup: could not claim the sync dispatch; dispatching anyway")
+        return ""
+    return key if claimed else None
+
+
+async def _release_startup_sync(key: str) -> None:
+    """Give the claim back after a failed dispatch, so a sibling still starting can send it."""
+    if not key:
+        return
+    try:
+        client = await redis_client.get_redis()
+        await client.delete(key)
+    except Exception:
+        logger.warning("Startup: could not release the sync dispatch claim")
+
+
+async def _dispatch_startup_sync() -> None:
+    """Dispatch a sync of every stale bank connection, once per startup."""
+    key = await _claim_startup_sync()
+    if key is None:
+        logger.info("Startup: another API process already dispatched sync_all_connections")
+        return
+    try:
+        from app.worker import celery_app  # noqa: F811
+
+        celery_app.send_task("app.tasks.sync_tasks.sync_all_connections")
+        logger.info("Startup: dispatched sync_all_connections task to Celery")
+    except Exception:
+        logger.exception("Startup: failed to dispatch sync task")
+        await _release_startup_sync(key)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Agents on means the API mints MCP tokens and the MCP server accepts
@@ -138,19 +249,22 @@ async def lifespan(app: FastAPI):
     # the event loop, and keep trying while the database comes up.
     app.state.stored_key_task = asyncio.create_task(_load_stored_secret_key())
 
-    # Startup: dispatch sync for all stale bank connections
-    try:
-        from app.worker import celery_app  # noqa: F811
-
-        celery_app.send_task("app.tasks.sync_tasks.sync_all_connections")
-        logger.info("Startup: dispatched sync_all_connections task to Celery")
-    except Exception:
-        logger.exception("Startup: failed to dispatch sync task")
+    await _dispatch_startup_sync()
     # Background pre-warm of the Tesouro cache (non-blocking; gated to BRL
     # instances inside the helper). Kept on app.state so it isn't GC'd.
     app.state.tesouro_warm_task = asyncio.create_task(_warm_tesouro_cache())
+
+    from app.core.feature_flags import feature_flag
+    from app.plugins import runner
+
+    if feature_flag("PLUGINS_ENABLED") and runner.configured():
+        app.state.plugin_runner_check_task = asyncio.create_task(_check_plugin_runner())
     yield
     # Shutdown
+    task = getattr(app.state, "plugin_runner_check_task", None)
+    if task is not None and not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     await close_redis()
 
 
@@ -167,6 +281,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # A frontend on another origin reads the session handed back after a
+    # password change (ADR 0063).
+    expose_headers=[SESSION_TOKEN_HEADER],
 )
 
 
@@ -251,6 +368,7 @@ app.include_router(category_groups_router)
 app.include_router(rules_router)
 app.include_router(reconciliation_router)
 app.include_router(transactions_router)
+app.include_router(reimbursements_router)
 app.include_router(mortgage_payments_router)
 app.include_router(import_router)
 app.include_router(import_logs_router)
@@ -283,10 +401,13 @@ app.include_router(invoice_attachments_router)
 app.include_router(invoice_schedules_router)
 app.include_router(public_invoices_router)
 app.include_router(operator_router)
+app.include_router(quotas_router)
 app.include_router(products_router)
 app.include_router(settings_router)
 app.include_router(workspaces_router)
+app.include_router(invitations_router)
 app.include_router(access_tokens_router)
+app.include_router(token_info_router)
 app.include_router(plugins_router)
 app.include_router(ui_layouts_router)
 app.include_router(admin_router)
@@ -304,8 +425,10 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         from app.agents.api.connections import router as agents_connections_router
         from app.agents.api.conversations import router as agents_conversations_router
         from app.agents.api.chat import router as agents_chat_router
+        from app.agents.api.runs import router as agents_runs_router
         from app.agents.api.knowledge import router as agents_knowledge_router
         from app.agents.api.mcp_tokens import router as agents_mcp_tokens_router
+        from app.agents.api.transcription import router as agents_transcription_router
         # Document reading is part of the agents module (ADR 0037): with
         # agents off, none of its code is even imported.
         from app.api.document_extractions import router as document_ai_router
@@ -316,7 +439,9 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         app.include_router(agents_info_router)
         app.include_router(agents_connections_router)
         app.include_router(agents_conversations_router)
+        app.include_router(agents_runs_router)
         app.include_router(agents_mcp_tokens_router)
+        app.include_router(agents_transcription_router)
         app.include_router(agents_router)
         app.include_router(agents_chat_router)
         app.include_router(agents_knowledge_router)

@@ -16,6 +16,7 @@ from typing import Optional
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.feature_flags import feature_flag
 from app.models.document_extraction import WorkspaceDocumentAiSettings
 from app.models.workspace import WorkspaceMember
@@ -25,8 +26,13 @@ VISION_SETTINGS = ("auto", "true", "false")
 
 
 def document_ai_available() -> bool:
-    """Whether the agents module, and with it document reading, is on."""
-    return feature_flag("AGENTS_ENABLED")
+    """Whether the agents module, and with it document reading, is on.
+
+    A managed instance offers no LLM connections of one's own (ADR 0064), so
+    there is nothing to pick here: document reading stays off there until it
+    gets a decision of its own.
+    """
+    return feature_flag("AGENTS_ENABLED") and not get_settings().managed_instance
 
 
 @dataclass

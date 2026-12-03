@@ -52,6 +52,7 @@ from app.models.invoice import (
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.invoice_schedule import InvoiceSchedule, InvoiceScheduleTerm
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.product import Product, ProductPrice
 from app.models.reconciliation import (
@@ -170,6 +171,7 @@ RESTORE_ORDER: list[str] = [
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
+    "reimbursement_allocations",
     "transaction_splits",
     "group_settlements",
     "transaction_attachments",
@@ -225,6 +227,9 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     ),
     "mortgage_payment_allocations": EntitySpec(
         "mortgage_payment_allocations", MortgagePaymentAllocation
+    ),
+    "reimbursement_allocations": EntitySpec(
+        "reimbursement_allocations", ReimbursementAllocation
     ),
     "transaction_splits": EntitySpec("transaction_splits", TransactionSplit),
     "group_settlements": EntitySpec("group_settlements", GroupSettlement),
@@ -333,6 +338,7 @@ DATA_NAMES = [
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
+    "reimbursement_allocations",
     "transaction_splits",
     "group_settlements",
     "transaction_attachments",
@@ -361,8 +367,10 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "bank_connections": "provider secrets and bank sessions",
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
+    "workspace_voice_input_settings": "which agents LLM connection transcribes voice input; connections are not backed up either",
     "plugin_connections": "plugin secrets",
     "workspace_members": "membership is managed per instance",
+    "workspace_invitations": "membership is managed per instance; links expire within days",
     "workspace_plugins": "install state tied to the plugin runtime",
     "ui_layouts": "per-user screen layout",
     "notifications": "derived from the workspace's state; recreated by the next evaluation",
@@ -1431,6 +1439,9 @@ def _prepare_model_data(
         # The archive decides whether status was already read by then, so take it
         # from the row once more, after every column has been visited.
         data["status"] = _deserialize_column(columns["status"], row["status"])
+    if model is AssetTransaction:
+        # Pre-migration backups contain the same six-decimal ledger as the DB.
+        data.setdefault("legacy_quantity_precision", True)
     if model is Transaction and "amount_account" not in row:
         # A backup from before ADR 0027 has no account-currency amount; it is
         # filled the way migration 124 fills it. Same-currency rows never read
@@ -1669,6 +1680,7 @@ async def _clear_workspace_entities(
         "transaction_attachments",
         "group_settlements",
         "transaction_splits",
+        "reimbursement_allocations",
         "mortgage_payment_allocations",
         "transaction_category_lines",
         "transactions",

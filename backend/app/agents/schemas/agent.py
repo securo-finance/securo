@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class AgentCreate(BaseModel):
@@ -78,6 +78,7 @@ class AgentRead(BaseModel):
     auto_context: bool = True
     is_archived: bool
     is_default: bool = False
+    is_managed: bool = False
     # Convenience counts populated by list_agents so the agents list
     # page can display them without N+1 round-trips. Defaults to 0 so
     # single-agent endpoints (which don't compute these) still validate.
@@ -85,3 +86,18 @@ class AgentRead(BaseModel):
     knowledge_count: int = 0
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def _hide_what_the_operator_sets(self) -> "AgentRead":
+        """A managed instance's assistant runs on the operator's settings
+        (ADR 0064): its answer names no provider, model, connection or
+        prompt, and shows the temperature it runs at, not the row's."""
+        if self.is_managed:
+            from app.agents.services.managed_assistant import managed_temperature
+
+            self.connection_id = None
+            self.provider = None
+            self.model = None
+            self.system_prompt = ""
+            self.temperature = managed_temperature()
+        return self

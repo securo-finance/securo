@@ -141,7 +141,7 @@ def test_build_market_value_series_split_keeps_value_with_unadjusted_prices():
         (date(2026, 10, 28), Decimal("5050"), Decimal("5.05")),
     ]
     txs: list[TxRecord] = [(date(2026, 1, 5), "buy", Decimal("10"), Decimal("480"))]
-    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100)]
+    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100, False)]
     out = dict(build_market_value_series(rows, txs, splits))
     assert out[date(2026, 10, 26)] == 5000.0                  # 10 × 500
     assert out[date(2026, 10, 27)] == 5000.0                  # 1,000 × 5: no drop at the split
@@ -156,7 +156,7 @@ def test_build_market_value_series_split_converts_the_carried_price():
         (date(2026, 10, 28), Decimal("5100"), Decimal("5.1")),
     ]
     txs: list[TxRecord] = [(date(2026, 1, 5), "buy", Decimal("10"), Decimal("480"))]
-    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100)]
+    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100, False)]
     out = dict(build_market_value_series(rows, txs, splits))
     assert out[date(2026, 10, 27)] == 5000.0                  # 1,000 × (500 ÷ 100), not 1,000 × 500
     assert out[date(2026, 10, 28)] == pytest.approx(5100.0)
@@ -167,7 +167,7 @@ def test_build_market_value_series_split_before_any_market_price():
     points before it are valued at trade prices, which a split has to convert too."""
     rows: list[ValueRecord] = [(date(2026, 10, 29), Decimal("5000"), Decimal("5"))]
     txs: list[TxRecord] = [(date(2026, 6, 15), "buy", Decimal("10"), Decimal("480"))]
-    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100)]
+    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100, False)]
     out = dict(build_market_value_series(rows, txs, splits))
     assert out[date(2026, 6, 15)] == 4800.0                   # 10 × 480
     assert out[date(2026, 10, 27)] == pytest.approx(4800.0)   # 1,000 × 4.80, not 1,000 × 480
@@ -180,7 +180,7 @@ def test_build_market_value_series_split_lands_before_the_trades_of_its_day():
         (date(2026, 1, 5), "buy", Decimal("10"), Decimal("480")),
         (date(2026, 10, 27), "buy", Decimal("5"), Decimal("5")),   # bought at the new price
     ]
-    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100)]
+    splits: list[SplitRecord] = [(date(2026, 10, 27), 1, 100, False)]
     out = dict(build_market_value_series(rows, txs, splits))
     # (10 × 100) + 5: the units bought that day are not multiplied.
     assert out[date(2026, 10, 27)] == 5025.0
@@ -189,7 +189,7 @@ def test_build_market_value_series_split_lands_before_the_trades_of_its_day():
 def test_build_market_value_series_split_without_trades_keeps_amounts():
     """A split alone means nothing: with no ledger the stored amounts stand."""
     rows: list[ValueRecord] = [(date(2026, 1, 1), Decimal("500"), Decimal("5"))]
-    out = build_market_value_series(rows, [], [(date(2026, 1, 2), 1, 100)])
+    out = build_market_value_series(rows, [], [(date(2026, 1, 2), 1, 100, False)])
     assert out == [(date(2026, 1, 1), 500.0)]
 
 

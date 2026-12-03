@@ -13,7 +13,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, Optional
 
 from sqlalchemy import case, func, or_, select
@@ -365,8 +365,17 @@ class CodeReportFailed(Exception):
     """The plugin's report raised, timed out, or returned something that isn't a view."""
 
 
+_CENT = Decimal("0.01")
+
+
 def _money(value: Any) -> str | None:
     return None if value is None else str(value)
+
+
+def _money_cents(value: Decimal | float | None) -> str | None:
+    if value is None:
+        return None
+    return str(Decimal(str(value)).quantize(_CENT, rounding=ROUND_HALF_UP))
 
 
 async def _transactions_input(
@@ -528,6 +537,47 @@ async def _categories_input(session: AsyncSession, workspace_id: uuid.UUID) -> l
     ]
 
 
+async def _goals_input(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """The workspace's goals, with tracked balances resolved and amounts in the viewer's currency."""
+    from app.services.goal_service import get_goals
+
+    goals = await get_goals(session, workspace_id, user_id)
+    return [
+        {
+            "id": str(g.id),
+            "name": g.name,
+            "target_amount": _money_cents(g.target_amount),
+            "current_amount": _money_cents(g.current_amount),
+            "currency": g.currency,
+            "target_amount_primary": _money_cents(
+                g.target_amount_primary if g.target_amount_primary is not None else g.target_amount
+            ),
+            "current_amount_primary": _money_cents(
+                g.current_amount_primary if g.current_amount_primary is not None else g.current_amount
+            ),
+            "target_date": g.target_date.isoformat() if g.target_date else None,
+            "tracking_type": g.tracking_type,
+            "account_id": str(g.account_id) if g.account_id else None,
+            "account_name": g.account_name,
+            "asset_id": str(g.asset_id) if g.asset_id else None,
+            "asset_name": g.asset_name,
+            "asset_group_id": str(g.asset_group_id) if g.asset_group_id else None,
+            "asset_group_name": g.asset_group_name,
+            "status": g.status,
+            "icon": g.icon,
+            "color": g.color,
+            "position": g.position,
+            "percentage": g.percentage,
+            "monthly_contribution": _money_cents(g.monthly_contribution),
+            "on_track": g.on_track,
+            "created_at": g.created_at.isoformat() if g.created_at else None,
+        }
+        for g in goals
+    ]
+
+
 async def run_code_report(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -566,6 +616,8 @@ async def run_code_report(
         data["accounts"] = await _accounts_input(session, workspace_id, account_ids)
     if "categories" in report.inputs:
         data["categories"] = await _categories_input(session, workspace_id)
+    if "goals" in report.inputs:
+        data["goals"] = await _goals_input(session, workspace_id, user_id)
     params = {
         report.METHOD: report.key,
         "start_date": start.isoformat(),

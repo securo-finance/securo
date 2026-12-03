@@ -28,6 +28,12 @@
       "allowedVersions": "<7.1.0"
     },
     {
+      "description": "typescript-eslint 8.73 declares an optional peer `@typescript/native` limited to TypeScript 7.1 nightlies and betas. frontend/package.json already aliases `@typescript/native` to typescript 7.0.2, so npm nests a 7.1 nightly under each @typescript-eslint package and the lock goes out of sync for `npm ci`. Held at 8.72.2 with an exact pin in frontend/package.json until a release accepts 7.0.x or we move to 7.1.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript-eslint", "@typescript-eslint/*"],
+      "allowedVersions": "<8.73.0"
+    },
+    {
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "GitHub Actions (non-major)"
@@ -43,6 +49,12 @@
       "groupName": "backend (non-major)"
     },
     {
+      "description": "backend/Dockerfile copies uv from ghcr.io/astral-sh/uv, but the tag is tracked from PyPI by the custom manager below: the docker datasource has no release timestamps for ghcr.io, so the 7-day cooldown could not apply to it, and the PyPI release is the same uv as every other pin. The dockerfile manager would bump it a second time, so it leaves this image alone.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/astral-sh/uv"],
+      "enabled": false
+    },
+    {
       "description": "Postgres majors need a deliberate data migration for self-hosters — never auto-PR them",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["pgvector/pgvector"],
@@ -53,7 +65,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "uv pinned in the Dockerfile, CI, the release workflow and scripts/lock.sh (marked with a `# renovate:` comment)",
+      "description": "uv pinned in the Dockerfile (the uv image tag), CI, the release workflow and scripts/lock.sh (marked with a `# renovate:` comment)",
       "fileMatch": [
         "^backend/Dockerfile$",
         "^backend/scripts/lock\\.sh$",
@@ -61,7 +73,7 @@
         "^\\.github/workflows/prepare-release\\.yml$"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[^\\n]*?(?:==|@)(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[^\\n]*?(?:==|@|:)(?<currentValue>\\d+\\.\\d+\\.\\d+)",
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[^\\n]*?version:\\s*\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
       ]
     }

@@ -19,8 +19,7 @@
     "members": "Membres",
     "addMember": "Ajouter un membre",
     "addMemberTitle": "Ajouter un membre",
-    "addMemberDescription": "Invitez un utilisateur existant par e-mail, ou créez un nouveau compte en fournissant un mot de passe.",
-    "addMemberDescriptionExistingOnly": "Invitez un utilisateur existant par e-mail.",
+    "addMemberDescription": "L'invitation est réservée à cette adresse. La personne rejoint l'espace une fois l'invitation acceptée.",
     "role": "Rôle",
     "roleOwner": "Propriétaire",
     "roleEditor": "Éditeur",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Peut lire et modifier toutes les données financières",
     "roleViewerHint": "Accès en lecture seule",
     "roleManagerHint": "Administrateur externe disposant de droits équivalents à ceux du propriétaire",
-    "passwordForNewUsers": "Mot de passe (uniquement pour les nouveaux utilisateurs)",
-    "passwordHint": "Si l'e-mail n'est pas encore enregistré, ce mot de passe crée le compte. Il pourra être modifié après connexion.",
     "you": "vous",
     "remove": "Retirer le membre",
     "removeConfirmTitle": "Retirer le membre",
@@ -42,7 +39,6 @@
     "youManageThis": "Vous gérez cet espace de travail",
     "saveSuccess": "Espace de travail mis à jour",
     "saveError": "Impossible de mettre à jour l'espace de travail",
-    "addSuccess": "Membre ajouté",
     "removeSuccess": "Membre retiré",
     "roleUpdated": "Rôle mis à jour",
     "switcherTitle": "Changer d'espace de travail",
@@ -61,7 +57,17 @@
     "archiveHint": "L'espace de travail est masqué de la liste et du sélecteur. Les données sont conservées.",
     "archiveSuccess": "Espace de travail archivé",
     "archiveConfirmTitle": "Archiver l'espace de travail ?",
-    "archiveConfirmDescription": "L'espace de travail « {{name}} » sera retiré de votre liste. Les données sont conservées et un administrateur pourra le restaurer ultérieurement."
+    "archiveConfirmDescription": "L'espace de travail « {{name}} » sera retiré de votre liste. Les données sont conservées et un administrateur pourra le restaurer ultérieurement.",
+    "sendInvitation": "Envoyer l'invitation",
+    "invitationSent": "Invitation envoyée à {{email}}",
+    "invitationLinkHint": "Ce serveur ne peut pas envoyer d'e-mails. Envoyez ce lien à {{email}} vous-même : il fonctionne une fois et expire dans 7 jours.",
+    "invitationLink": "Lien d'invitation",
+    "copyInvitationLink": "Copier le lien",
+    "invitationLinkCopied": "Lien copié",
+    "pendingInvitations": "Invitations en attente",
+    "invitationExpires": "Expire le {{date}}",
+    "revokeInvitation": "Révoquer l'invitation",
+    "invitationRevoked": "Invitation révoquée"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "IA",
     "agents": "Agents",
     "aiAgents": "Agents IA",
+    "assistant": "Assistant",
     "documentation": "Documentation",
+    "mySubscription": "Mon abonnement",
     "collapseSidebar": "Réduire la barre latérale",
     "expandSidebar": "Développer la barre latérale"
   },
@@ -802,6 +810,7 @@
     "passkeySecondFactorDescription": "Utilisez votre clé de sécurité ou la clé d'accès de votre appareil pour approuver cette connexion.",
     "passkeySecondFactorPrompt": "Cliquez sur le bouton ci-dessous et suivez l'invite de clé de sécurité de votre navigateur.",
     "passkeysTitle": "Clés d'accès",
+    "securityAndPrivacy": "Sécurité et confidentialité",
     "passkeysDescription": "Utilisez des clés de sécurité ou les clés d'accès de vos appareils pour vous connecter sans saisir votre mot de passe. Les clés d'accès enregistrées protègent également la connexion par mot de passe comme second facteur ; la connexion par clé d'accès seule ignore l'étape du code d'authentification, car la clé vérifie déjà la possession.",
     "passkeysCleanupDescription": "La connexion locale est désactivée. Vous pouvez supprimer les clés d’accès enregistrées, mais pas en ajouter.",
     "passkeyLoadError": "Impossible de charger les clés d'accès",
@@ -899,6 +908,7 @@
     "uncategorizedTotal": "{{amount}} au total",
     "categorizeNow": "Catégoriser maintenant",
     "drillDownQuickCategorize": "Choisir une catégorie",
+    "quickCategorized": "Catégorie enregistrée. L'appliquer aux transactions similaires avec une règle ?",
     "drillDownOpenTransaction": "Ouvrir la transaction",
     "allCategorized": "Tout est à jour !",
     "allCategorizedDesc": "Toutes les transactions sont catégorisées",
@@ -1265,7 +1275,12 @@
     "suggestionBadge": "Question",
     "suggestionBadgeTooltip": "Un paiement peut solder cette facture. Ouvrez la file pour répondre.",
     "clearGroupFilter": "Effacer le filtre de groupe",
-    "attachmentNoPreview": "Pas d'aperçu pour ce fichier. Téléchargez-le pour l'ouvrir."
+    "attachmentNoPreview": "Pas d'aperçu pour ce fichier. Téléchargez-le pour l'ouvrir.",
+    "reimbursementFilter": "Remboursements",
+    "reimbursementLinked": "Liées à des remboursements",
+    "reimbursementAnchor": "A des remboursements",
+    "reimbursementCounterpart": "Est un remboursement",
+    "reimbursementUnlinked": "Non liées"
   },
   "accounts": {
     "title": "Comptes",
@@ -1420,6 +1435,21 @@
     "connectorNotConfigured": "Ce connecteur nécessite une configuration. Configurez les identifiants requis pour l'activer.",
     "connectorAskAdmin": "Ce connecteur n’est pas configuré. Demandez à un administrateur de le configurer.",
     "noConnectorsAvailable": "Aucun connecteur bancaire disponible",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Banques brésiliennes",
+        "description": "Connectez vos comptes dans des banques au Brésil et gardez soldes et transactions à jour."
+      },
+      "enable_banking": {
+        "name": "Banques européennes",
+        "description": "Banques en Europe."
+      },
+      "simplefin": {
+        "name": "Banques des États-Unis et du Canada",
+        "description": "Banques aux États-Unis et au Canada."
+      },
+      "unavailable": "Indisponible pour le moment. Réessayez plus tard."
+    },
     "selectCountry": "Sélectionner un pays",
     "selectCountryDesc": "Choisissez le pays où se trouve votre banque",
     "selectBank": "Sélectionner une banque",
@@ -1537,7 +1567,9 @@
     "syncAssetsHint": "Lorsqu'il est désactivé, cette connexion synchronise les comptes et transactions mais ne touche pas aux positions d'investissement du fournisseur.",
     "initialSyncSettings": "Options de synchronisation",
     "initialSyncSettingsDesc": "Choisissez ce que Securo doit importer avant d'ouvrir le connecteur.",
-    "continueToConnector": "Continuer vers le connecteur"
+    "continueToConnector": "Continuer vers le connecteur",
+    "providerFailed": "Le fournisseur bancaire n'a pas pu traiter la demande. Réessayez dans un instant.",
+    "syncFailed": "La synchronisation a échoué. Réessayez dans un instant."
   },
   "settings": {
     "rules": "Règles",
@@ -1677,7 +1709,8 @@
     "trackingWallet": "Portefeuille",
     "wallet": "Portefeuille",
     "selectWallet": "Sélectionner un portefeuille",
-    "walletHint": "Suivez cet objectif avec la valeur combinée de tous les actifs du portefeuille sélectionné."
+    "walletHint": "Suivez cet objectif avec la valeur combinée de tous les actifs du portefeuille sélectionné.",
+    "saveFailed": "L'objectif n'a pas pu être enregistré. Réessayez."
   },
   "recurring": {
     "makeFromTransaction": "Nouvelle récurrence à partir de cette transaction",
@@ -1835,6 +1868,11 @@
     "invalidDescriptionValue": "La description est obligatoire et doit contenir au maximum 500 caractères.",
     "setPayee": "Définir le bénéficiaire",
     "selectPayee": "Sélectionner un bénéficiaire...",
+    "assignedPayeesHiddenHint": "Les bénéficiaires déjà utilisés dans d'autres règles sont masqués.",
+    "allPayeesAssignedHint": "Tous les bénéficiaires sont déjà utilisés dans d'autres règles.",
+    "showingAllPayeesHint": "Affichage des bénéficiaires déjà utilisés dans d'autres règles.",
+    "showAllPayees": "Tout afficher",
+    "hideAssignedPayees": "Masquer ceux déjà utilisés",
     "appendNotes": "Ajouter des étiquettes/notes",
     "ignoreAction": "Ignorer la transaction",
     "ignoreActionHint": "(aucune valeur requise)",
@@ -2405,6 +2443,8 @@
     "chartDrawMode": "Tracé du graphique",
     "chartStacked": "Empilé",
     "chartLines": "Lignes",
+    "chartPeriod": "Période du graphique",
+    "rangeAll": "Tout",
     "chartInvested": "Investi net",
     "chartInvestedHint": "Argent net investi : achats et frais moins le produit des ventes, au taux de change de chaque jour",
     "portfolioValue": "Valeur du portefeuille",
@@ -2423,6 +2463,18 @@
     "performanceCustomAssets": "Portefeuilles ou actifs",
     "performanceSelectAssets": "Sélectionner des portefeuilles et actifs",
     "performanceBenchmarks": "Indices de référence",
+    "performanceRisk": "Risque",
+    "performanceRiskHint": "Observé du {{start}} au {{end}} ({{observations}} rendements). Sharpe, Sortino et Calmar exigent au moins 60 rendements.",
+    "performanceRiskHintLimited": "Observé du {{start}} au {{end}} ({{observations}} rendements). La période est limitée par les valorisations disponibles ; Sharpe, Sortino et Calmar exigent au moins 60 rendements.",
+    "performanceRiskSeries": "Série",
+    "performanceRiskObservations": "Rendements",
+    "performanceRiskAnnualizedReturn": "Rendement annualisé",
+    "performanceRiskPortfolio": "Portefeuille",
+    "performanceRiskVolatility": "Volatilité",
+    "performanceRiskMaxDrawdown": "Baisse maximale",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "Recherchez pour ajouter une autre référence.",
     "performanceBenchmarkLimit": "Vous pouvez comparer jusqu’à cinq références à la fois.",
     "performanceNoSelection": "Sélectionnez au moins un portefeuille ou actif pour calculer la performance.",
@@ -2458,8 +2510,26 @@
     "performanceRangeStartMarked": "Début de période marqué au {{date}}. Allez à la date de fin et appuyez sur Entrée ou Espace.",
     "performanceBenchmarkFrom": "depuis le {{date}}",
     "performanceCashFlowHint": "Rendement brut pondéré dans le temps : la variation de chaque période, hors apports et retraits, capitalisée. Les apports et retraits ne comptent jamais comme un gain ou une perte.",
+    "performanceMethod": "Méthode de calcul",
+    "performanceMethodTimeWeighted": "Pondéré dans le temps",
+    "performanceMethodMoneyWeighted": "Pondéré par les capitaux",
+    "performanceMoneyWeightedHint": "Rendement brut pondéré par les capitaux (TRI) : le taux unique auquel ce que vous déteniez, plus vos apports et moins vos retraits, atteint la valeur actuelle des placements, capitalisé sur la durée où votre argent était investi. Contrairement au rendement pondéré dans le temps, le moment compte : un apport avant une hausse l'augmente, un apport avant une baisse le réduit. Chaque indice est mesuré de la même façon, comme si les mêmes montants y étaient entrés ou en étaient sortis les mêmes jours.",
     "performanceDashboardHint": "Les valeurs passées affichées ici peuvent différer du tableau de bord. Une fois les opérations importées, la page Actifs reconstitue à partir d'elles l'historique d'un placement connecté, et cet onglet mesure des valeurs brutes, avant impôt sur le revenu. Le tableau de bord conserve les soldes déclarés par votre banque à chaque date.",
     "performanceBenchmarkCurrencyHint": "Les indices cotés dans une autre devise sont convertis dans la devise de votre portefeuille au taux de change de chaque jour : leur performance inclut donc l'évolution de la devise, comme pour vos propres placements à l'étranger.",
+    "performanceTradeImportHint": "Remplit l'historique des opérations de chaque placement connecté (achats et rachats, avec prix de revient, prix moyen et plus-values réalisées) depuis votre banque. La performance utilise ces opérations lorsqu'elles concordent avec le nombre de parts indiqué par la banque. L'import commence à la prochaine synchronisation et ajoute des requêtes à vos connexions bancaires.",
+    "performanceTradeImportAction": "Importer l'historique des opérations",
+    "performanceTradeImportEnabled": "Les opérations seront importées à la prochaine synchronisation.",
+    "performanceTradeImportError": "Impossible d'activer l'import des opérations.",
+    "performanceTradeImportIssues": "Les opérations de ces placements n'ont pas pu être importées, leur rendement est donc estimé d'après les valeurs communiquées par la banque :",
+    "performanceTradeImportIncomplete": "Historique incomplet",
+    "performanceTradeImportNoHistory": "Aucun historique fourni par la banque",
+    "performanceTradeImportRetry": "Réessayer",
+    "total": "Total",
+    "confirmRegenerateTitle": "Régénérer les valeurs ?",
+    "confirmRegenerate": "Les paramètres de croissance ont changé. Toutes les valeurs générées automatiquement seront supprimées et recalculées. Les valeurs manuelles seront conservées.",
+    "regenerate": "Régénérer",
+    "linkedLoans": "Prêts liés",
+    "propertyEquity": "Valeur {{value}} · Dette {{debt}} · Valeur nette {{equity}}",
     "performanceCustomBenchmarkHint": "Les indices personnalisés combinent de 2 à 6 composants avec un rééquilibrage quotidien vers leurs pondérations cibles, après conversion de chaque composant dans la devise de votre portefeuille.",
     "customBenchmarksTitle": "Indices personnalisés",
     "customBenchmarkCreate": "Créer un indice personnalisé",
@@ -2486,21 +2556,7 @@
     "customBenchmarkUpdated": "Indice personnalisé « {{name}} » mis à jour",
     "customBenchmarkDeleted": "Indice personnalisé « {{name}} » supprimé",
     "customBenchmarkSaveError": "Impossible d’enregistrer l’indice personnalisé.",
-    "customBenchmarkDeleteError": "Impossible de supprimer l’indice personnalisé.",
-    "performanceTradeImportHint": "Importez l'historique des achats et des rachats de vos placements connectés pour que la performance suive chaque opération exactement. L'import commence à la prochaine synchronisation et ajoute des requêtes à vos connexions bancaires.",
-    "performanceTradeImportAction": "Importer les opérations",
-    "performanceTradeImportEnabled": "Les opérations seront importées à la prochaine synchronisation.",
-    "performanceTradeImportError": "Impossible d'activer l'import des opérations.",
-    "performanceTradeImportIssues": "Les opérations de ces placements n'ont pas pu être importées, leur rendement est donc estimé d'après les valeurs communiquées par la banque :",
-    "performanceTradeImportIncomplete": "Historique incomplet",
-    "performanceTradeImportNoHistory": "Aucun historique fourni par la banque",
-    "performanceTradeImportRetry": "Réessayer",
-    "total": "Total",
-    "confirmRegenerateTitle": "Régénérer les valeurs ?",
-    "confirmRegenerate": "Les paramètres de croissance ont changé. Toutes les valeurs générées automatiquement seront supprimées et recalculées. Les valeurs manuelles seront conservées.",
-    "regenerate": "Régénérer",
-    "linkedLoans": "Prêts liés",
-    "propertyEquity": "Valeur {{value}} · Dette {{debt}} · Valeur nette {{equity}}"
+    "customBenchmarkDeleteError": "Impossible de supprimer l’indice personnalisé."
   },
   "reports": {
     "section": "Analyses",
@@ -2959,6 +3015,7 @@
   },
   "backup": {
     "button": "Sauvegarde",
+    "exportMyData": "Exporter mes données",
     "downloading": "Téléchargement...",
     "success": "Sauvegarde téléchargée avec succès",
     "error": "Échec du téléchargement de la sauvegarde",
@@ -2981,6 +3038,7 @@
     "downloadNow": "Download ZIP",
     "download": "Download",
     "secretNotice": "Backups intentionally exclude user auth data, passkeys, provider credentials, and bank tokens.",
+    "readOnlyNotice": "Cet espace de travail est en lecture seule pour vous : vous pouvez télécharger les sauvegardes, mais pas en créer, en planifier ni en restaurer.",
     "scheduleTitle": "Schedule and retention",
     "scheduleDescription": "Des processus vérifient chaque heure les planifications activées. Votre déploiement doit activer le stockage persistant des sauvegardes afin que les ZIP planifiés soient conservés durablement.",
     "scheduleLabel": "Schedule",
@@ -3087,6 +3145,8 @@
       "senderMissing": "Non défini",
       "templatesTitle": "Message de récupération",
       "templatesDescription": "Ce que la personne lit. Variables : {app_name}, {link} et {minutes} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
+      "firstAccessTitle": "E-mail de premier accès",
+      "firstAccessDescription": "Envoyé quand un compte est ouvert pour quelqu'un, pour qu'il choisisse son premier mot de passe. Variables : {app_name}, {link} et {lifetime} ; {link} doit être seul sur sa propre ligne, et rien d'autre ne peut être un lien.",
       "subject": "Objet",
       "body": "Corps",
       "linkRequired": "Le corps doit contenir {link}.",
@@ -3193,7 +3253,10 @@
     "skip": "Passer la visite",
     "next": "Suivant",
     "back": "Retour",
-    "finish": "Commencer"
+    "finish": "Commencer",
+    "firstAccessTitle": "Avant de commencer",
+    "firstAccessDesc": "Choisissez la langue et le thème de Securo. Vous pourrez modifier les deux plus tard depuis le menu du compte.",
+    "firstAccessContinue": "Continuer"
   },
   "agents": {
     "templates": {
@@ -3261,7 +3324,17 @@
       "empty": "Choisissez un agent et commencez une conversation avec vos données financières.",
       "openAgents": "Aller aux agents",
       "noConversations": "Aucune conversation pour l'instant.",
-      "backToChat": "Retour au chat"
+      "backToChat": "Retour au chat",
+      "knowledge": "Base de connaissances",
+      "managedUnavailable": "L'assistant n'est pas disponible pour le moment. Réessayez dans un instant.",
+      "notAvailable": "Ce n'est pas disponible ici.",
+      "toolLimit": "L'assistant s'est arrêté après trop d'étapes. Essayez de demander en plus petites parties.",
+      "float": "Ouvrir en fenêtre flottante",
+      "dock": "Ancrer sur le côté",
+      "move": "Déplacer la fenêtre",
+      "unknownError": "Un problème est survenu pendant la réponse. Réessayez.",
+      "resize": "Faites glisser pour redimensionner. Double-cliquez pour rétablir la taille.",
+      "moveHint": "Faites glisser pour déplacer. Les flèches la déplacent ; Maj et les flèches la redimensionnent."
     },
     "form": {
       "createTitle": "Nouvel agent",
@@ -3284,14 +3357,14 @@
       "saveFailed": "Échec de l'enregistrement",
       "created": "Agent créé",
       "updated": "Agent mis à jour",
-      "connection": "Connexion",
-      "connectionRequired": "Choisissez une connexion — les agents en ont besoin pour communiquer avec un LLM.",
-      "connectionPlaceholder": "Choisir une connexion",
-      "needConnectionTitle": "Ajoutez d'abord une connexion LLM",
-      "needConnectionHint": "Un agent a besoin d'une connexion (OpenAI, Anthropic, Ollama, …) pour communiquer avec un modèle. Configurez-en une, puis revenez ici.",
-      "goToConnections": "Aller aux connexions",
+      "connection": "Fournisseur d'IA",
+      "connectionRequired": "Choisissez un fournisseur d'IA : les agents en ont besoin pour parler à un modèle.",
+      "connectionPlaceholder": "Choisir un fournisseur d'IA",
+      "needConnectionTitle": "Ajoutez d'abord un fournisseur d'IA",
+      "needConnectionHint": "Un agent a besoin d'un fournisseur d'IA (OpenAI, Anthropic, Ollama, …) pour parler à un modèle. Configurez-en un, puis revenez ici.",
+      "goToConnections": "Aller aux fournisseurs d'IA",
       "manageConnections": "gérer",
-      "willUseConnectionDefault": "Utilisera la valeur par défaut de la connexion : {{model}}",
+      "willUseConnectionDefault": "Utilisera le modèle par défaut du fournisseur : {{model}}",
       "autoContext": "Injecter automatiquement le contexte des comptes",
       "autoContextHint": "Ajoute en préambule un petit résumé avec votre nom, votre devise, la date du jour et la liste des comptes au début de chaque conversation. Évite à l'agent d'avoir à le demander. Désactivez pour les agents purement basés sur une base de connaissances.",
       "isDefault": "Agent par défaut",
@@ -3341,7 +3414,38 @@
       "loading": "Chargement des outils…"
     },
     "chat": {
-      "placeholder": "Discuter avec {{name}}..."
+      "placeholder": "Discuter avec {{name}}...",
+      "thinking": "Réflexion…",
+      "activity": {
+        "accounts": "Consultation de vos comptes…",
+        "transactions": "Examen de vos transactions…",
+        "budgets": "Consultation de vos budgets…",
+        "categories": "Consultation de vos catégories…",
+        "goals": "Consultation de vos objectifs…",
+        "payees": "Consultation de vos bénéficiaires…",
+        "rules": "Consultation de vos règles…",
+        "recurring": "Consultation de vos transactions récurrentes…",
+        "assets": "Consultation de vos actifs…",
+        "groups": "Consultation de vos dépenses partagées…",
+        "reports": "Calcul en cours…",
+        "transfers": "Recherche de virements…",
+        "search": "Recherche…",
+        "knowledge": "Recherche dans la base de connaissances…",
+        "proposal": "Préparation d'une suggestion…",
+        "other": "Utilisation d'un outil…"
+      },
+      "toolCalls": "Appels d'outils ({{n}})",
+      "toolArguments": "Arguments",
+      "toolResult": "Résultat",
+      "toolEmpty": "(vide)",
+      "toolResultCount": "Résultats : {{n}}",
+      "send": "Envoyer",
+      "stop": "Arrêter",
+      "stopped": "Arrêté.",
+      "interrupted": "La réponse a été interrompue au redémarrage du serveur. Reposez la question pour continuer.",
+      "stillAnswering": "L'agent répond encore dans cette conversation. Attendez ou arrêtez d'abord la réponse.",
+      "connectionLost": "Connexion à la réponse perdue. Elle continue : rouvrez le chat pour la suivre.",
+      "stopFailed": "Impossible d'arrêter la réponse. Réessayez."
     },
     "chart": {
       "noData": "Aucune donnée à représenter"
@@ -3431,12 +3535,12 @@
       }
     },
     "connections": {
-      "title": "Connexions LLM",
-      "subtitle": "Ajoutez les fournisseurs de LLM que vous souhaitez utiliser — Ollama local, OpenAI, Anthropic, ou tout point de terminaison compatible OpenAI. Choisissez-en un par agent.",
-      "manage": "Gérer les connexions",
-      "add": "Ajouter une connexion",
-      "createTitle": "Nouvelle connexion",
-      "editTitle": "Modifier la connexion",
+      "title": "Fournisseurs d'IA",
+      "subtitle": "Les services d'IA que Securo peut utiliser : Ollama en local, OpenAI, Anthropic ou tout serveur compatible OpenAI. Ajoutez chacun une fois ; les agents, la lecture de documents et la saisie vocale y choisissent leur modèle.",
+      "manage": "Gérer les fournisseurs d'IA",
+      "add": "Ajouter un fournisseur",
+      "createTitle": "Nouveau fournisseur d'IA",
+      "editTitle": "Modifier le fournisseur d'IA",
       "name": "Nom",
       "namePlaceholder": "Mon Ollama (local)",
       "kind": "Type de fournisseur",
@@ -3460,17 +3564,95 @@
       "save": "Enregistrer",
       "saving": "Enregistrement…",
       "create": "Créer",
-      "created": "Connexion créée",
-      "updated": "Connexion mise à jour",
-      "deleted": "Connexion supprimée",
+      "created": "Fournisseur ajouté",
+      "updated": "Fournisseur mis à jour",
+      "deleted": "Fournisseur supprimé",
       "saveFailed": "Échec de l'enregistrement",
       "nameRequired": "Le nom est requis",
-      "deleteConfirm": "Supprimer la connexion « {{name}} » ? Les agents qui l'utilisent basculeront sur la valeur par défaut de l'instance.",
+      "deleteConfirm": "Supprimer le fournisseur « {{name}} » ? Les agents qui l'utilisent reviendront au défaut de l'instance.",
       "optional": "optionnel",
       "empty": {
-        "title": "Aucune connexion pour l'instant",
-        "subtitle": "Ajoutez une connexion pour pointer Securo vers votre Ollama local, OpenAI, Anthropic, ou tout point de terminaison compatible OpenAI."
+        "title": "Aucun fournisseur d'IA",
+        "subtitle": "Ajoutez un fournisseur pour relier Securo à votre Ollama local, OpenAI, Anthropic ou tout serveur compatible OpenAI."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Documents",
+        "voice": "Voix",
+        "inUse": "Utilisé dans cet espace de travail",
+        "agentsUsing": "Agents utilisant ce fournisseur : {{count}}"
       }
+    },
+    "voice": {
+      "start": "Dicter votre message",
+      "stop": "Arrêter et transcrire",
+      "cancel": "Supprimer l'enregistrement",
+      "listening": "À l'écoute…",
+      "transcribing": "Transcription…",
+      "errors": {
+        "denied": "L'accès au micro est bloqué. Autorisez-le dans les paramètres du site de votre navigateur.",
+        "noDevice": "Aucun micro n'a été trouvé.",
+        "unsupported": "Ce navigateur ne peut pas enregistrer d'audio.",
+        "empty": "Aucune parole n'a été captée. Réessayez.",
+        "failed": "Impossible de transcrire l'enregistrement. Réessayez.",
+        "tooLong": "L'enregistrement est trop long. Restez sous deux minutes.",
+        "format": "Ce format audio n'est pas pris en charge.",
+        "service": "Le service de transcription n'est pas disponible pour le moment.",
+        "off": "La saisie vocale n'est pas activée dans cet espace de travail."
+      },
+      "settings": {
+        "title": "Saisie vocale",
+        "description": "Parlez à l'assistant au lieu de taper. Un de vos fournisseurs d'IA transforme l'enregistrement en texte, placé dans la zone de message pour que vous le vérifiiez avant l'envoi.",
+        "connection": "Fournisseur d'IA",
+        "off": "Désactivée",
+        "model": "Modèle de transcription",
+        "modelHint": "whisper-1 chez OpenAI. Sur votre propre serveur, le nom du modèle, par exemple Systran/faster-whisper-small.",
+        "noConnections": "La saisie vocale nécessite un fournisseur OpenAI ou compatible OpenAI. Ajoutez-en un dans Agents → Fournisseurs d'IA.",
+        "manageConnections": "Gérer les fournisseurs d'IA",
+        "current": "Transcription avec {{connection}} · {{model}}",
+        "privacy": "Securo ne conserve jamais les enregistrements. Ils vont au serveur de ce fournisseur, qui les garde ou non selon sa propre politique ; avec un serveur sur votre propre réseau, ils n'en sortent pas.",
+        "saved": "Paramètres de saisie vocale enregistrés",
+        "saveError": "Impossible d'enregistrer les paramètres",
+        "cannotTranscribe": "Ce fournisseur ne transcrit pas l'audio. Choisissez-en un OpenAI ou compatible OpenAI.",
+        "loadError": "Les paramètres de saisie vocale n'ont pas pu être lus.",
+        "providersLoadError": "Vos fournisseurs d'IA n'ont pas pu être lus."
+      },
+      "providers": {
+        "use": "Utiliser pour la saisie vocale",
+        "stop": "Arrêter la saisie vocale",
+        "turnedOn": "{{name}} transcrit désormais la saisie vocale dans cet espace de travail",
+        "turnedOff": "Saisie vocale désactivée",
+        "dialogTitle": "Utiliser {{name}} pour la saisie vocale",
+        "dialogDescription": "Quel modèle de transcription utiliser ? Le modèle par défaut du fournisseur est un modèle de chat : indiquez celui de reconnaissance vocale.",
+        "confirm": "Utiliser pour la saisie vocale"
+      }
+    },
+    "attachments": {
+      "attach": "Joindre une photo ou un PDF",
+      "list": "Fichiers joints",
+      "remove": "Retirer {{name}}",
+      "errors": {
+        "type": "Seuls les photos (PNG, JPEG, WebP) et les PDF peuvent être joints.",
+        "count": "Joignez jusqu'à 3 fichiers à la fois.",
+        "size": "Les fichiers sont trop volumineux. Restez sous 10 Mo au total.",
+        "encrypted": "Ce PDF est protégé par un mot de passe.",
+        "unreadable": "Un fichier n'a pas pu être lu.",
+        "vision": "Le modèle de cet agent ne lit pas les images. Choisissez-en un qui le fait dans les paramètres de l'agent, ou joignez un PDF avec du texte."
+      },
+      "preview": "Aperçu de {{name}}"
+    },
+    "working": {
+      "title": "Au travail ({{count}})",
+      "buttonBusy": "Au travail : {{count}}",
+      "writing": "Rédige la réponse",
+      "thinking": "Réfléchit",
+      "tool": "Utilise {{tool}}",
+      "untitled": "Sans titre",
+      "hint": "Continue même chat fermé. Cliquez pour l'ouvrir."
+    },
+    "unread": {
+      "title": "Nouvelles réponses ({{count}})",
+      "count": "Réponses non lues : {{count}}"
     }
   },
   "reconciliation": {
@@ -3843,6 +4025,7 @@
     "planIntro": "Voici ce qui change dans cet espace de travail :",
     "planFailed": "Impossible de charger ce que cela changerait.",
     "planChanged": "Quelque chose a changé depuis cet aperçu. Vérifiez-le à nouveau.",
+    "runnerUnavailable": "Le moteur d'exécution des plugins est inaccessible. Vérifiez que le service des plugins est en cours d'exécution et réessayez.",
     "privacy": "Ce plugin ajoute uniquement des données à cet espace de travail. Rien n'est envoyé ailleurs.",
     "history": "Les transactions gardent les catégories qu'elles ont déjà.",
     "confirm": {
@@ -4298,7 +4481,7 @@
     "suggestedAccount": "Le compte a été choisi d'après le dernier relevé ayant cette mise en page.",
     "textOnlyModel": "{{model}} ne lit que le texte : les PDF avec du texte fonctionnent, mais les photos et les PDF numérisés nécessitent un modèle qui lit les images.",
     "errors": {
-      "not_configured": "La lecture de documents n'est pas configurée dans cet espace de travail. Choisissez une connexion LLM dans ses paramètres, ou dans Agents → Connexions.",
+      "not_configured": "La lecture de documents n'est pas configurée dans cet espace de travail. Choisissez un fournisseur d'IA dans les paramètres de l'espace de travail ou dans Agents → Fournisseurs d'IA.",
       "vision_required": "Ce document est une photo ou une numérisation, et le modèle ne lit pas les images. Choisissez-en un qui le fait (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude) dans les paramètres de l'espace de travail.",
       "unsupported_file": "Seuls les fichiers PDF, PNG, JPEG et WebP peuvent être lus.",
       "file_too_large": "Le fichier est trop volumineux.",
@@ -4335,7 +4518,7 @@
     },
     "settings": {
       "title": "Lecture des documents",
-      "description": "La connexion LLM qui lit les relevés, reçus et pièces jointes de cet espace de travail, choisie parmi vos connexions dans Agents.",
+      "description": "Le fournisseur d'IA qui lit les relevés, reçus et pièces jointes de cet espace de travail, choisi parmi vos fournisseurs dans Agents.",
       "current": "Lecture avec {{connection}} · {{model}}",
       "vision_yes": "Lit les images : les photos et les PDF numérisés fonctionnent.",
       "vision_no": "Lit uniquement le texte : les photos et les PDF numérisés nécessitent un modèle qui lit les images.",
@@ -4349,16 +4532,16 @@
       "visionYes": "Oui",
       "visionNo": "Non, texte uniquement",
       "visionHint": "La détection interroge Ollama, ou reconnaît le nom du modèle. Définissez-le manuellement si elle se trompe pour un modèle.",
-      "privacy": "Les documents sont envoyés au fournisseur de cette connexion. Avec Ollama sur votre propre serveur, ils ne le quittent jamais.",
+      "privacy": "Les documents sont envoyés à ce fournisseur. Avec Ollama sur votre propre serveur, ils n'en sortent pas.",
       "reset": "Utiliser les valeurs par défaut de l'instance",
       "saved": "Paramètres de lecture des documents enregistrés",
       "saveError": "Les paramètres n'ont pas pu être enregistrés",
       "resetDone": "Valeurs par défaut de l'instance rétablies",
-      "connection": "Connexion LLM",
+      "connection": "Fournisseur d'IA",
       "off": "Désactivé",
-      "modelPlaceholder": "Le modèle de la connexion ({{model}})",
-      "manageConnections": "Gérer les connexions",
-      "noConnections": "Vous n'avez encore aucune connexion LLM. Ajoutez-en une dans Agents pour lire des documents."
+      "modelPlaceholder": "Modèle par défaut du fournisseur ({{model}})",
+      "manageConnections": "Gérer les fournisseurs d'IA",
+      "noConnections": "Vous n'avez pas encore de fournisseur d'IA. Ajoutez-en un dans Agents pour lire des documents."
     },
     "fill": {
       "read": "Remplir à partir de ce fichier",
@@ -4374,6 +4557,51 @@
       "turnedOff": "Lecture de documents désactivée"
     },
     "unreadPages": "Pages non lues (numérisées, et le modèle ne lit pas les images) : {{pages}}. Leurs lignes manquent dans cette vérification."
+  },
+  "reimbursements": {
+    "title": "Remboursements et retours",
+    "manage": "Gérer",
+    "addReimbursements": "Ajouter des remboursements…",
+    "linkAsReimbursement": "Lier comme remboursement de…",
+    "linkAsTitle": "Lier comme remboursement",
+    "counterpartsDescription": "Liez les paiements qui ont remboursé cette transaction, ou un retour. Seul le montant net compte dans les rapports et les budgets.",
+    "anchorsDescription": "Choisissez ce que cette transaction rembourse. Seul le montant net compte dans les rapports et les budgets.",
+    "linked": "Liés",
+    "paysBack": "Rembourse",
+    "noLinks": "Rien de lié pour l'instant",
+    "available": "{{amount}} disponible",
+    "amountFor": "Montant pour {{description}}",
+    "remove": "Retirer {{description}}",
+    "netPreview": "Net comptabilisé : {{amount}}",
+    "link": "Lier",
+    "searchPlaceholder": "Rechercher dans toutes les transactions…",
+    "results": "Résultats",
+    "suggestions": "Suggestions",
+    "noCandidates": "Aucune transaction correspondante",
+    "overAllocated": "La banque a réduit ce montant après la liaison ; les rapports réduisent ses liens en proportion.",
+    "saved": "Remboursements enregistrés",
+    "badge": "Remboursement",
+    "badgeTooltip": "Entièrement lié à ce qu'il rembourse",
+    "rowNet": "Net {{amount}}",
+    "rowLeft": "{{amount}} non lié",
+    "sectionEmpty": "Liez les paiements qui ont remboursé cette transaction, ou un retour, pour ne compter que le net.",
+    "sectionLinked": "Lié à des remboursements",
+    "sectionNet": "Compte pour {{amount}} dans les rapports",
+    "sectionLeft": "{{amount}} pas encore lié",
+    "errors": {
+      "transfer": "Un virement ne peut pas être lié comme remboursement.",
+      "excluded": "Une transaction exclue des rapports ne peut pas être liée comme remboursement.",
+      "notLinkable": "Cette transaction ne peut pas être liée comme remboursement.",
+      "noAmount": "Une transaction sans montant ne peut pas être liée comme remboursement.",
+      "category": "Une transaction dans une catégorie ignorée ou de virement ne peut pas être liée comme remboursement.",
+      "groupSplit": "Une transaction partagée entre personnes ne peut pas être liée comme remboursement.",
+      "chain": "Un remboursement ne peut pas avoir ses propres remboursements.",
+      "direction": "Un remboursement doit aller dans le sens opposé.",
+      "beyondAmount": "Un remboursement ne peut pas être lié pour plus que son montant.",
+      "shrink": "Le montant ne peut pas être inférieur à ce qui en est déjà lié.",
+      "unlinkFirstDirection": "Déliez les remboursements avant de changer le sens.",
+      "unlinkFirstGroupSplit": "Déliez les remboursements avant de partager entre personnes."
+    }
   },
   "notifications": {
     "title": "Notifications",
@@ -4464,6 +4692,14 @@
       "backup_failed": {
         "label": "Sauvegardes",
         "hint": "Une sauvegarde planifiée a échoué."
+      },
+      "quota_excess": {
+        "label": "Limites du compte",
+        "hint": "Votre compte dépasse l'une de ses limites."
+      },
+      "account_closing": {
+        "label": "Fermeture du compte",
+        "hint": "Le jour de fermeture de votre compte a été fixé ou modifié."
       }
     },
     "group": {
@@ -4480,6 +4716,9 @@
     "empty": "Aucune action administrative enregistrée.",
     "actionUpdate": "Compte modifié",
     "actionDelete": "Compte supprimé",
+    "actionWorkspaceStatus": "Statut de l'espace de travail modifié",
+    "targetWorkspace": "Espace de travail {{name}}",
+    "statusChange": "Statut {{from}} → {{to}}",
     "actionOther": "Compte modifié",
     "by": "Par {{email}}",
     "target": "Compte {{email}}",
@@ -4501,5 +4740,104 @@
     "failed": "Impossible d'enregistrer votre décision",
     "replaced": "L'administrateur a envoyé une nouvelle demande. Vérifiez la nouvelle adresse avant d'accepter",
     "withdrawn": "La demande a été retirée. Votre compte conserve son adresse actuelle"
+  },
+  "quota": {
+    "aboveTitle": "Votre compte dépasse ses limites",
+    "aboveTitleFrom": "Votre compte dépasse ses limites. Cela prend effet le {{date}}",
+    "syncPaused": "La synchronisation bancaire est en pause jusqu'à ce que vous soyez dans la limite.",
+    "hint": "Rien n'est supprimé à votre place. Dès que vous êtes dans les limites, tout fonctionne comme avant.",
+    "counter": {
+      "max_bank_connections": "Connexions bancaires : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_personal_workspaces": "Espaces personnels : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_business_workspaces": "Espaces professionnels : {{current}} sur {{maximum}}, retirez-en {{excess}}",
+      "max_members_per_workspace": "Membres dans un espace : {{current}} sur {{maximum}}, retirez-en {{excess}}"
+    },
+    "title": "Limites d'utilisation",
+    "menu": "Limites d'utilisation",
+    "description": "Ce que ce compte peut créer sur cette instance. Les compteurs sans limite ne sont pas affichés.",
+    "loadError": "Impossible de charger les limites d'utilisation",
+    "usage": "{{current}} sur {{maximum}}",
+    "membersHint": "Dans votre espace de travail le plus rempli, sans vous compter",
+    "learnMore": "En savoir plus",
+    "counters": {
+      "max_personal_workspaces": "Espaces de travail personnels",
+      "max_business_workspaces": "Espaces de travail professionnels",
+      "max_bank_connections": "Connexions bancaires",
+      "max_members_per_workspace": "Membres par espace de travail",
+      "max_assistant_messages_per_month": "Messages à l'assistant ce mois-ci"
+    },
+    "reached": {
+      "max_personal_workspaces_one": "Ce compte a atteint sa limite de {{maximum}} espace de travail personnel. Archivez des espaces de travail jusqu'à ce qu'il n'en reste aucun, puis créez-en un autre.",
+      "max_personal_workspaces_other": "Ce compte a atteint sa limite de {{maximum}} espaces de travail personnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_personal_workspaces_many": "Ce compte a atteint sa limite de {{maximum}} espaces de travail personnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_business_workspaces_one": "Ce compte a atteint sa limite de {{maximum}} espace de travail professionnel. Archivez des espaces de travail jusqu'à ce qu'il n'en reste aucun, puis créez-en un autre.",
+      "max_business_workspaces_other": "Ce compte a atteint sa limite de {{maximum}} espaces de travail professionnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_business_workspaces_many": "Ce compte a atteint sa limite de {{maximum}} espaces de travail professionnels. Archivez des espaces de travail jusqu'à ce qu'il en reste moins de {{maximum}}, puis créez-en un autre.",
+      "max_bank_connections_one": "Ce compte a atteint sa limite de {{maximum}} connexion bancaire dans les espaces de travail qu'il a créés. Supprimez des connexions jusqu'à ce qu'il n'en reste aucune, puis ajoutez-en une autre.",
+      "max_bank_connections_other": "Ce compte a atteint sa limite de {{maximum}} connexions bancaires dans les espaces de travail qu'il a créés. Supprimez des connexions jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en une autre.",
+      "max_bank_connections_many": "Ce compte a atteint sa limite de {{maximum}} connexions bancaires dans les espaces de travail qu'il a créés. Supprimez des connexions jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en une autre.",
+      "max_members_per_workspace_one": "Cet espace de travail a atteint sa limite de {{maximum}} membre. Retirez des membres jusqu'à ce qu'il n'en reste aucun, puis ajoutez-en un autre.",
+      "max_members_per_workspace_other": "Cet espace de travail a atteint sa limite de {{maximum}} membres. Retirez des membres jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en un autre.",
+      "max_members_per_workspace_many": "Cet espace de travail a atteint sa limite de {{maximum}} membres. Retirez des membres jusqu'à ce qu'il en reste moins de {{maximum}}, puis ajoutez-en un autre.",
+      "max_assistant_messages_per_month_one": "La limite de {{maximum}} message à l'assistant pour ce mois est atteinte. Elle repart le premier jour du mois prochain.",
+      "max_assistant_messages_per_month_other": "La limite de {{maximum}} messages à l'assistant pour ce mois est atteinte. Elle repart le premier jour du mois prochain.",
+      "max_assistant_messages_per_month_many": "La limite de {{maximum}} messages à l'assistant pour ce mois est atteinte. Elle repart le premier jour du mois prochain."
+    },
+    "ownerReached": {
+      "max_bank_connections_one": "Le propriétaire de cet espace de travail a atteint sa limite de {{maximum}} connexion bancaire. Toute personne pouvant modifier cet espace de travail peut supprimer ses connexions ; une nouvelle trouve sa place quand le propriétaire n'en a plus aucune.",
+      "max_bank_connections_other": "Le propriétaire de cet espace de travail a atteint sa limite de {{maximum}} connexions bancaires. Toute personne pouvant modifier cet espace de travail peut supprimer ses connexions ; une nouvelle trouve sa place quand le propriétaire en a moins de {{maximum}}.",
+      "max_bank_connections_many": "Le propriétaire de cet espace de travail a atteint sa limite de {{maximum}} connexions bancaires. Toute personne pouvant modifier cet espace de travail peut supprimer ses connexions ; une nouvelle trouve sa place quand le propriétaire en a moins de {{maximum}}.",
+      "max_members_per_workspace_one": "Cet espace de travail a atteint la limite de {{maximum}} membre de son propriétaire. Pour en ajouter un autre, il faut retirer des membres jusqu'à ce qu'il n'en reste aucun.",
+      "max_members_per_workspace_other": "Cet espace de travail a atteint la limite de {{maximum}} membres de son propriétaire. Pour en ajouter un autre, il faut retirer des membres jusqu'à ce qu'il en reste moins de {{maximum}}.",
+      "max_members_per_workspace_many": "Cet espace de travail a atteint la limite de {{maximum}} membres de son propriétaire. Pour en ajouter un autre, il faut retirer des membres jusqu'à ce qu'il en reste moins de {{maximum}}."
+    },
+    "none": "{{label}} : la limite de ce compte sur cette instance est de 0, aucun ajout n'est donc possible.",
+    "ownerNone": "{{label}} : le propriétaire de cet espace de travail a une limite de 0 sur cette instance, aucun ajout n'est donc possible.",
+    "reachedGeneric": "Ce compte a atteint l'une de ses limites d'utilisation."
+  },
+  "accountClosing": {
+    "title": "Votre compte sera fermé le {{date}}",
+    "detail": "D'ici là, vous pouvez tout consulter et exporter, mais rien ne peut être modifié.",
+    "notice": "Votre compte sera fermé le {{date}}. D'ici là, vous pouvez tout consulter et exporter, mais rien ne peut être modifié.",
+    "error": "Ce compte est en cours de fermeture : il peut être consulté et exporté, mais pas modifié."
+  },
+  "workspaceStatus": {
+    "notice": "Cet espace de travail est suspendu. Vous pouvez tout lire et exporter, mais rien ne peut être modifié.",
+    "error": "Cet espace de travail est suspendu : il peut être lu et exporté, mais pas modifié.",
+    "title": "Espaces de travail",
+    "description": "Un espace suspendu peut être lu et exporté, mais pas modifié, et ses connexions bancaires ne se synchronisent plus.",
+    "search": "Rechercher par nom ou e-mail du propriétaire...",
+    "empty": "Aucun espace de travail trouvé",
+    "active": "Actif",
+    "suspended": "Suspendu",
+    "suspend": "Suspendre",
+    "reactivate": "Réactiver",
+    "suspendNamed": "Suspendre {{name}}",
+    "reactivateNamed": "Réactiver {{name}}",
+    "confirmTitle": "Suspendre {{name}} ?",
+    "confirmDescription": "Ses membres peuvent toujours lire et exporter, mais ne peuvent rien modifier avant sa réactivation. Les tâches planifiées s'arrêtent aussi.",
+    "reasonLabel": "Motif de ce changement",
+    "reasonPlaceholder": "Pourquoi cet espace de travail est modifié",
+    "reactivateTitle": "Réactiver {{name}} ?",
+    "reactivateDescription": "Ses membres peuvent de nouveau modifier les choses, et les tâches planifiées reprennent là où elles s'étaient arrêtées.",
+    "range": "{{from}}–{{to}} sur {{total}}",
+    "updated": "Espace de travail mis à jour",
+    "managedBy": "géré par {{email}}"
+  },
+  "invitation": {
+    "title": "Invitation à un espace de travail",
+    "summary": "{{inviter}} vous invite à rejoindre « {{workspace}} » en tant que {{role}}.",
+    "summaryNoInviter": "Vous êtes invité à rejoindre « {{workspace}} » en tant que {{role}}.",
+    "sentTo": "Envoyée à {{email}}. Valable jusqu'au {{date}}.",
+    "accept": "Accepter l'invitation",
+    "joined": "Vous avez rejoint {{workspace}}",
+    "signInToAccept": "Se connecter pour accepter",
+    "createAccountHint": "Pas encore de compte pour {{email}} ? Choisissez un mot de passe pour le créer et rejoindre l'espace.",
+    "createAccount": "Créer le compte et rejoindre",
+    "otherAccount": "Vous êtes connecté en tant que {{current}}, mais cette invitation a été envoyée à {{email}}. Connectez-vous avec cette adresse pour l'accepter.",
+    "switchAccount": "Se connecter avec un autre compte",
+    "gone": "Cette invitation n'est plus valable. Demandez-en une nouvelle à la personne qui l'a envoyée.",
+    "missing": "Ce lien est incomplet. Rouvrez le lien de l'invitation.",
+    "accountExists": "Un compte utilise déjà cette adresse. Connectez-vous pour accepter l'invitation."
   }
 }

@@ -19,8 +19,7 @@
     "members": "成员",
     "addMember": "添加成员",
     "addMemberTitle": "添加成员",
-    "addMemberDescription": "通过邮箱邀请现有用户，或设置密码直接创建新账号。",
-    "addMemberDescriptionExistingOnly": "通过邮箱邀请现有用户。",
+    "addMemberDescription": "此邀请仅限该地址使用。对方接受后即可加入。",
     "role": "角色",
     "roleOwner": "所有者",
     "roleEditor": "编辑者",
@@ -30,8 +29,6 @@
     "roleEditorHint": "可查看并编辑所有财务数据",
     "roleViewerHint": "仅限只读访问",
     "roleManagerHint": "拥有等效所有者权限的外部管理员",
-    "passwordForNewUsers": "密码（仅限新用户）",
-    "passwordHint": "若该邮箱尚未注册，将使用此密码创建账号。对方登录后可自行修改密码。",
     "you": "你",
     "remove": "移除成员",
     "removeConfirmTitle": "移除成员",
@@ -42,7 +39,6 @@
     "youManageThis": "你管理此工作区",
     "saveSuccess": "工作区已更新",
     "saveError": "无法更新工作区",
-    "addSuccess": "已添加成员",
     "removeSuccess": "已移除成员",
     "roleUpdated": "角色已更新",
     "switcherTitle": "切换工作区",
@@ -61,7 +57,17 @@
     "archiveHint": "该工作区将从列表和切换器中隐藏，但数据会被保留。",
     "archiveSuccess": "工作区已归档",
     "archiveConfirmTitle": "归档工作区？",
-    "archiveConfirmDescription": "工作区“{{name}}”将从你的列表中移除。数据会完整保留，管理员之后可以恢复。"
+    "archiveConfirmDescription": "工作区“{{name}}”将从你的列表中移除。数据会完整保留，管理员之后可以恢复。",
+    "sendInvitation": "发送邀请",
+    "invitationSent": "已向 {{email}} 发送邀请",
+    "invitationLinkHint": "此服务器无法发送邮件。请自行将此链接发给 {{email}}：链接只能使用一次，7 天后过期。",
+    "invitationLink": "邀请链接",
+    "copyInvitationLink": "复制链接",
+    "invitationLinkCopied": "链接已复制",
+    "pendingInvitations": "待处理的邀请",
+    "invitationExpires": "{{date}} 过期",
+    "revokeInvitation": "撤销邀请",
+    "invitationRevoked": "邀请已撤销"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "智能体",
     "aiAgents": "AI 智能体",
+    "assistant": "助手",
     "documentation": "文档",
+    "mySubscription": "我的订阅",
     "collapseSidebar": "收起侧边栏",
     "expandSidebar": "展开侧边栏"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "使用你的安全密钥或设备通行密钥确认此次登录。",
     "passkeySecondFactorPrompt": "点击下方按钮，并按浏览器的安全密钥提示完成操作。",
     "passkeysTitle": "通行密钥",
+    "securityAndPrivacy": "安全与隐私",
     "passkeysDescription": "使用安全密钥或设备通行密钥无需密码即可登录。已注册的通行密钥也可在密码登录时作为第二重验证；仅使用通行密钥登录时会自动跳过验证器验证码步骤，因为密钥本身已验证你的设备持有权。",
     "passkeysCleanupDescription": "本地登录已禁用。你可以移除已保存的通行密钥，但无法添加新的密钥。",
     "passkeyLoadError": "无法加载通行密钥",
@@ -898,6 +907,7 @@
     "uncategorizedTotal": "共计 {{amount}}",
     "categorizeNow": "立即分类",
     "drillDownQuickCategorize": "选择分类",
+    "quickCategorized": "类别已保存。是否通过规则应用到类似的交易？",
     "drillDownOpenTransaction": "打开交易",
     "allCategorized": "全部处理完毕！",
     "allCategorizedDesc": "所有交易均已完成分类",
@@ -1261,7 +1271,12 @@
     "suggestionBadge": "待确认",
     "suggestionBadgeTooltip": "可能有一笔付款用于结算此项，打开待处理队列进行确认。",
     "clearGroupFilter": "清除群组筛选",
-    "attachmentNoPreview": "此文件不支持预览，请下载后打开。"
+    "attachmentNoPreview": "此文件不支持预览，请下载后打开。",
+    "reimbursementFilter": "报销",
+    "reimbursementLinked": "已关联报销",
+    "reimbursementAnchor": "有报销",
+    "reimbursementCounterpart": "是报销",
+    "reimbursementUnlinked": "未关联"
   },
   "accounts": {
     "title": "账户",
@@ -1414,6 +1429,21 @@
     "connectorNotConfigured": "此连接器尚未配置，请先设置所需凭据以启用。",
     "connectorAskAdmin": "此连接器尚未设置，请联系管理员进行配置。",
     "noConnectorsAvailable": "暂无可用的银行连接器",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "巴西银行",
+        "description": "连接您在巴西银行的账户，让余额和交易保持最新。"
+      },
+      "enable_banking": {
+        "name": "欧洲银行",
+        "description": "欧洲的银行。"
+      },
+      "simplefin": {
+        "name": "美国和加拿大银行",
+        "description": "美国和加拿大的银行。"
+      },
+      "unavailable": "暂时不可用，请稍后再试。"
+    },
     "selectCountry": "选择国家或地区",
     "selectCountryDesc": "选择您的银行所在的国家或地区",
     "selectBank": "选择银行",
@@ -1531,7 +1561,9 @@
     "syncAssetsHint": "关闭后，此连接仅同步账户和交易记录，不会改动服务商的投资持仓。",
     "initialSyncSettings": "同步选项",
     "initialSyncSettingsDesc": "在打开连接器前，选择 Securo 需要导入的数据。",
-    "continueToConnector": "继续前往连接器"
+    "continueToConnector": "继续前往连接器",
+    "providerFailed": "银行服务商无法完成请求，请稍后再试。",
+    "syncFailed": "同步失败，请稍后再试。"
   },
   "settings": {
     "rules": "规则",
@@ -1671,7 +1703,8 @@
     "trackingWallet": "钱包",
     "wallet": "钱包",
     "selectWallet": "选择钱包",
-    "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。"
+    "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。",
+    "saveFailed": "无法保存目标，请重试。"
   },
   "recurring": {
     "makeFromTransaction": "基于此交易新建周期性交易",
@@ -1829,6 +1862,11 @@
     "invalidDescriptionValue": "描述不能为空，且不能超过 500 个字符。",
     "setPayee": "设置交易对象",
     "selectPayee": "选择交易对象...",
+    "assignedPayeesHiddenHint": "已在其他规则中使用的交易对象已隐藏。",
+    "allPayeesAssignedHint": "所有交易对象均已在其他规则中使用。",
+    "showingAllPayeesHint": "正在显示已在其他规则中使用的交易对象。",
+    "showAllPayees": "显示全部",
+    "hideAssignedPayees": "隐藏已分配",
     "appendNotes": "追加标签/备注",
     "ignoreAction": "忽略交易",
     "ignoreActionHint": "（无需填写值）",
@@ -2396,6 +2434,8 @@
     "chartDrawMode": "图表样式",
     "chartStacked": "堆叠",
     "chartLines": "折线",
+    "chartPeriod": "图表时间范围",
+    "rangeAll": "全部",
     "chartInvested": "净投入",
     "chartInvestedHint": "净投入资金：买入与手续费减去卖出所得，按当日汇率折算",
     "portfolioValue": "投资组合价值",
@@ -2449,8 +2489,38 @@
     "performanceRangeStartMarked": "已将 {{date}} 标记为时段起点。请移动至结束日期并按 Enter 或空格键。",
     "performanceBenchmarkFrom": "自 {{date}} 起",
     "performanceCashFlowHint": "时间加权税前收益率：将每个周期剔除资金转入和转出后的变动复利累计。资金转入与转出不会计入盈亏。",
+    "performanceMethod": "收益计算方法",
+    "performanceMethodTimeWeighted": "时间加权",
+    "performanceMethodMoneyWeighted": "资金加权",
+    "performanceRisk": "风险",
+    "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskHintLimited": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskSeries": "序列",
+    "performanceRiskObservations": "收益率",
+    "performanceRiskAnnualizedReturn": "年化收益率",
+    "performanceRiskPortfolio": "投资组合",
+    "performanceRiskVolatility": "波动率",
+    "performanceRiskMaxDrawdown": "最大回撤",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
+    "performanceMoneyWeightedHint": "资金加权税前收益率（IRR）：使期初持有的价值，加上转入资金、减去转出资金，增长为当前持仓价值的单一收益率，按资金实际投资的时间复利计算。与时间加权收益率不同，时机会影响结果：在上涨前投入资金会提高收益率，在下跌前投入则会降低收益率。每个基准都按同样方式衡量，就像相同金额在相同日期转入或转出该基准一样。",
     "performanceDashboardHint": "此处的历史数值可能与仪表盘有所不同。导入交易记录后，资产页面会根据交易重建已连接持仓的历史走势，且本标签页衡量的是扣除所得税前的毛值；而仪表盘保留的是银行在各日期上报的余额。",
     "performanceBenchmarkCurrencyHint": "以其他币种计价的指数会按每日汇率换算为您的投资组合币种，因此其收益包含汇率波动，与您自己的外币持仓一致。",
+    "performanceTradeImportHint": "从你的银行补全每项已连接投资的交易历史（申购与赎回，含成本、均价和已实现收益）。收益会在这些交易与银行报告的持有份额相符时使用它们。将在下次同步时生效，并会增加对银行连接的请求次数。",
+    "performanceTradeImportAction": "导入交易历史",
+    "performanceTradeImportEnabled": "将在下次同步时导入交易记录。",
+    "performanceTradeImportError": "无法开启交易导入。",
+    "performanceTradeImportIssues": "以下持仓的交易未能导入，其收益将根据银行上报的估值估算：",
+    "performanceTradeImportIncomplete": "历史记录不完整",
+    "performanceTradeImportNoHistory": "银行未提供历史记录",
+    "performanceTradeImportRetry": "重试",
+    "total": "总计",
+    "confirmRegenerateTitle": "重新生成估值？",
+    "confirmRegenerate": "增长参数已更改。所有自动生成的估值将被删除并重新计算，手动输入的估值将予以保留。",
+    "regenerate": "重新生成",
+    "linkedLoans": "关联贷款",
+    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}",
     "performanceCustomBenchmarkHint": "自定义基准将每个成分换算为您投资组合的币种后，按目标权重每日再平衡，组合 2 至 6 个成分。",
     "customBenchmarksTitle": "自定义基准",
     "customBenchmarkCreate": "创建自定义基准",
@@ -2477,21 +2547,7 @@
     "customBenchmarkUpdated": "已更新自定义基准“{{name}}”",
     "customBenchmarkDeleted": "已删除自定义基准“{{name}}”",
     "customBenchmarkSaveError": "无法保存自定义基准。",
-    "customBenchmarkDeleteError": "无法删除自定义基准。",
-    "performanceTradeImportHint": "导入已连接投资的申购与赎回历史，使收益精准对应每笔交易。将在下次同步时生效，并会增加对银行连接的请求次数。",
-    "performanceTradeImportAction": "导入交易",
-    "performanceTradeImportEnabled": "将在下次同步时导入交易记录。",
-    "performanceTradeImportError": "无法开启交易导入。",
-    "performanceTradeImportIssues": "以下持仓的交易未能导入，其收益将根据银行上报的估值估算：",
-    "performanceTradeImportIncomplete": "历史记录不完整",
-    "performanceTradeImportNoHistory": "银行未提供历史记录",
-    "performanceTradeImportRetry": "重试",
-    "total": "总计",
-    "confirmRegenerateTitle": "重新生成估值？",
-    "confirmRegenerate": "增长参数已更改。所有自动生成的估值将被删除并重新计算，手动输入的估值将予以保留。",
-    "regenerate": "重新生成",
-    "linkedLoans": "关联贷款",
-    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}"
+    "customBenchmarkDeleteError": "无法删除自定义基准。"
   },
   "reports": {
     "section": "统计分析",
@@ -2950,6 +3006,7 @@
   },
   "backup": {
     "button": "下载备份",
+    "exportMyData": "导出我的数据",
     "downloading": "正在下载…",
     "success": "备份已下载",
     "error": "无法下载备份",
@@ -3029,6 +3086,7 @@
     "retentionCount": "保留最近份数",
     "nextRun": "下次运行",
     "secretNotice": "为保障安全，备份不会包含用户认证数据、通行密钥、服务商凭据及银行令牌。",
+    "readOnlyNotice": "此工作区对你为只读：你可以下载备份，但不能创建、计划或恢复备份。",
     "scheduleLabel": "定时计划",
     "restoreError": "无法恢复备份",
     "scheduleDescription": "后台任务会每小时检查已启用的定时计划。必须为部署启用持久化备份存储，定时生成的 ZIP 备份才能持久保存。",
@@ -3072,6 +3130,8 @@
       "senderMissing": "未设置",
       "templatesTitle": "密码重置邮件模板",
       "templatesDescription": "收件人看到的邮件内容。可用占位符：{app_name}、{link} 和 {minutes}；{link} 必须独占一行，且正文中不得包含其他链接。",
+      "firstAccessTitle": "首次访问邮件",
+      "firstAccessDescription": "为某人开设账户时发送，让对方设置第一个密码。可用占位符：{app_name}、{link} 和 {lifetime}；{link} 必须独占一行，且正文中不得包含其他链接。",
       "subject": "主题",
       "body": "正文",
       "linkRequired": "正文必须包含 {link}。",
@@ -3178,7 +3238,10 @@
     "skip": "跳过引导",
     "next": "下一步",
     "back": "上一步",
-    "finish": "开始使用"
+    "finish": "开始使用",
+    "firstAccessTitle": "开始之前",
+    "firstAccessDesc": "选择 Securo 的语言和主题。之后可以在账户菜单中更改。",
+    "firstAccessContinue": "继续"
   },
   "agents": {
     "templates": {
@@ -3246,7 +3309,17 @@
       "empty": "选择一个智能体，开始围绕你的财务数据进行对话。",
       "openAgents": "前往智能体",
       "noConversations": "暂无对话记录。",
-      "backToChat": "返回对话"
+      "backToChat": "返回对话",
+      "knowledge": "知识库",
+      "managedUnavailable": "助手暂时不可用，请稍后再试。",
+      "notAvailable": "此处不可用。",
+      "toolLimit": "助手在执行过多步骤后停止了。请尝试分成更小的部分提问。",
+      "float": "以浮动窗口打开",
+      "dock": "停靠到侧边",
+      "move": "移动窗口",
+      "unknownError": "回答时出现问题，请重试。",
+      "resize": "拖动以调整大小。双击恢复大小。",
+      "moveHint": "拖动以移动。方向键移动窗口；Shift 加方向键调整大小。"
     },
     "form": {
       "createTitle": "新建智能体",
@@ -3269,14 +3342,14 @@
       "saveFailed": "保存失败",
       "created": "智能体已创建",
       "updated": "智能体已更新",
-      "connection": "模型连接",
-      "connectionRequired": "请选择一个连接——智能体需要通过连接来调用大语言模型。",
-      "connectionPlaceholder": "选择连接",
-      "needConnectionTitle": "请先添加 LLM 连接",
-      "needConnectionHint": "智能体需要配置连接（OpenAI、Anthropic、Ollama 等）才能调用模型。请先完成配置再返回此处。",
-      "goToConnections": "前往连接管理",
+      "connection": "AI 提供方",
+      "connectionRequired": "请选择 AI 提供方：智能体需要它来与模型对话。",
+      "connectionPlaceholder": "选择 AI 提供方",
+      "needConnectionTitle": "请先添加 AI 提供方",
+      "needConnectionHint": "智能体需要 AI 提供方（OpenAI、Anthropic、Ollama 等）来与模型对话。请先设置一个，再回到这里。",
+      "goToConnections": "前往 AI 提供方",
       "manageConnections": "管理",
-      "willUseConnectionDefault": "将使用该连接的默认模型：{{model}}",
+      "willUseConnectionDefault": "将使用提供方的默认模型：{{model}}",
       "autoContext": "自动注入账户上下文",
       "autoContextHint": "在每次对话开始时附带简短说明，包含你的姓名、币种、当天日期及账户列表，省去智能体反复询问。纯知识库类智能体可关闭此项。",
       "isDefault": "设为默认智能体",
@@ -3326,7 +3399,38 @@
       "loading": "正在加载工具…"
     },
     "chat": {
-      "placeholder": "与 {{name}} 对话…"
+      "placeholder": "与 {{name}} 对话…",
+      "thinking": "思考中…",
+      "activity": {
+        "accounts": "正在查看您的账户…",
+        "transactions": "正在查看您的交易…",
+        "budgets": "正在查看您的预算…",
+        "categories": "正在查看您的分类…",
+        "goals": "正在查看您的目标…",
+        "payees": "正在查看您的收款方…",
+        "rules": "正在查看您的规则…",
+        "recurring": "正在查看您的定期交易…",
+        "assets": "正在查看您的资产…",
+        "groups": "正在查看共享支出…",
+        "reports": "正在计算…",
+        "transfers": "正在查找转账…",
+        "search": "正在搜索…",
+        "knowledge": "正在搜索知识库…",
+        "proposal": "正在准备建议…",
+        "other": "正在使用工具…"
+      },
+      "toolCalls": "工具调用（{{n}}）",
+      "toolArguments": "参数",
+      "toolResult": "结果",
+      "toolEmpty": "（空）",
+      "toolResultCount": "结果：{{n}}",
+      "send": "发送",
+      "stop": "停止",
+      "stopped": "已停止。",
+      "interrupted": "服务器重启时回答被中断。请再次提问以继续。",
+      "stillAnswering": "智能体仍在此对话中回答。请等待，或先停止回答。",
+      "connectionLost": "与回答的连接已断开。回答仍在继续：重新打开聊天即可查看。",
+      "stopFailed": "无法停止回答，请重试。"
     },
     "chart": {
       "noData": "暂无可绘制的数据"
@@ -3416,12 +3520,12 @@
       }
     },
     "connections": {
-      "title": "LLM 连接",
-      "subtitle": "添加你想使用的模型服务商——本地 Ollama、OpenAI、Anthropic 或任意兼容 OpenAI 的端点，再为每个智能体单独选用。",
-      "manage": "管理连接",
-      "add": "添加连接",
-      "createTitle": "新建连接",
-      "editTitle": "编辑连接",
+      "title": "AI 提供方",
+      "subtitle": "Securo 可以使用的 AI 服务：本地 Ollama、OpenAI、Anthropic 或任何兼容 OpenAI 的服务器。每个只需添加一次；智能体、文档读取和语音输入各自从中选择模型。",
+      "manage": "管理 AI 提供方",
+      "add": "添加提供方",
+      "createTitle": "新建 AI 提供方",
+      "editTitle": "编辑 AI 提供方",
       "name": "名称",
       "namePlaceholder": "我的本地 Ollama",
       "kind": "服务商类型",
@@ -3445,17 +3549,95 @@
       "save": "保存",
       "saving": "保存中…",
       "create": "创建",
-      "created": "连接已创建",
-      "updated": "连接已更新",
-      "deleted": "连接已移除",
+      "created": "已添加提供方",
+      "updated": "已更新提供方",
+      "deleted": "已移除提供方",
       "saveFailed": "保存失败",
       "nameRequired": "请填写名称",
-      "deleteConfirm": "确定要删除连接“{{name}}”吗？使用该连接的智能体将回退至实例默认设置。",
+      "deleteConfirm": "删除提供方“{{name}}”？使用它的智能体将回退到实例默认值。",
       "optional": "可选",
       "empty": {
-        "title": "暂无连接",
-        "subtitle": "添加一个连接，将 Securo 接入本地 Ollama、OpenAI、Anthropic 或任意兼容 OpenAI 的端点。"
+        "title": "还没有 AI 提供方",
+        "subtitle": "添加提供方，让 Securo 连接到你的本地 Ollama、OpenAI、Anthropic 或任何兼容 OpenAI 的服务器。"
+      },
+      "capabilities": {
+        "chat": "聊天",
+        "documents": "文档",
+        "voice": "语音",
+        "inUse": "在此工作区使用中",
+        "agentsUsing": "使用此提供方的智能体：{{count}}"
       }
+    },
+    "voice": {
+      "start": "语音输入消息",
+      "stop": "停止并转写",
+      "cancel": "放弃录音",
+      "listening": "正在聆听…",
+      "transcribing": "正在转写…",
+      "errors": {
+        "denied": "麦克风访问已被阻止。请在浏览器的网站设置中允许。",
+        "noDevice": "未找到麦克风。",
+        "unsupported": "此浏览器无法录制音频。",
+        "empty": "未检测到语音，请重试。",
+        "failed": "无法转写录音，请重试。",
+        "tooLong": "录音太长，请控制在两分钟以内。",
+        "format": "不支持此音频格式。",
+        "service": "转写服务暂时不可用。",
+        "off": "此工作区未启用语音输入。"
+      },
+      "settings": {
+        "title": "语音输入",
+        "description": "用说话代替打字与助手交流。你的一个 AI 提供方会把录音转为文字，放进消息框，供你发送前检查。",
+        "connection": "AI 提供方",
+        "off": "关闭",
+        "model": "转写模型",
+        "modelHint": "OpenAI 上为 whisper-1。在你自己的服务器上填写模型名，例如 Systran/faster-whisper-small。",
+        "noConnections": "语音输入需要 OpenAI 或兼容 OpenAI 的提供方。请在 智能体 → AI 提供方 中添加。",
+        "manageConnections": "管理 AI 提供方",
+        "current": "正在使用 {{connection}} · {{model}} 转写",
+        "privacy": "Securo 从不保存录音。录音会发送到此提供方的服务器，是否保留取决于其自身政策；若服务器在你自己的网络中，录音不会离开该网络。",
+        "saved": "语音输入设置已保存",
+        "saveError": "无法保存设置",
+        "cannotTranscribe": "此提供方无法转写音频。请选择 OpenAI 或兼容 OpenAI 的提供方。",
+        "loadError": "无法读取语音输入设置。",
+        "providersLoadError": "无法读取你的 AI 提供方。"
+      },
+      "providers": {
+        "use": "用于语音输入",
+        "stop": "停止语音输入",
+        "turnedOn": "{{name}} 现在转写此工作区的语音输入",
+        "turnedOff": "语音输入已关闭",
+        "dialogTitle": "将 {{name}} 用于语音输入",
+        "dialogDescription": "要使用哪个转写模型？提供方的默认模型是聊天模型，请填写语音转文字模型。",
+        "confirm": "用于语音输入"
+      }
+    },
+    "attachments": {
+      "attach": "附加照片或 PDF",
+      "list": "已附加的文件",
+      "remove": "移除 {{name}}",
+      "errors": {
+        "type": "只能附加照片（PNG、JPEG、WebP）和 PDF。",
+        "count": "一次最多附加 3 个文件。",
+        "size": "文件太大。总大小请保持在 10 MB 以下。",
+        "encrypted": "此 PDF 受密码保护。",
+        "unreadable": "无法读取其中一个文件。",
+        "vision": "此智能体的模型无法读取图片。请在智能体设置中选择能读取图片的模型，或附加含文字的 PDF。"
+      },
+      "preview": "预览 {{name}}"
+    },
+    "working": {
+      "title": "正在工作 ({{count}})",
+      "buttonBusy": "工作中：{{count}}",
+      "writing": "正在撰写回答",
+      "thinking": "正在思考",
+      "tool": "正在使用 {{tool}}",
+      "untitled": "无标题",
+      "hint": "关闭聊天也会继续。点击打开。"
+    },
+    "unread": {
+      "title": "新回答 ({{count}})",
+      "count": "未读回答：{{count}}"
     }
   },
   "reconciliation": {
@@ -3828,6 +4010,7 @@
     "planIntro": "此工作区将发生以下更改：",
     "planFailed": "无法加载此次更改的预览内容。",
     "planChanged": "预览生成后内容已发生变化，请重新确认。",
+    "runnerUnavailable": "无法连接到插件运行器。请确认插件服务正在运行后重试。",
     "privacy": "此插件仅向当前工作区添加数据，不会向外发送任何信息。",
     "history": "已有交易记录将保留原有分类。",
     "confirm": {
@@ -4283,7 +4466,7 @@
     "suggestedAccount": "已根据上次相同版式对账单自动选定对应账户。",
     "textOnlyModel": "{{model}} 仅支持文本识别：包含文字的 PDF 可以正常读取，但照片和扫描版 PDF 需要支持图像识别的模型。",
     "errors": {
-      "not_configured": "当前工作区尚未配置文档识别。请在工作区设置中，或前往“智能体 → 连接”选择一个 LLM 连接。",
+      "not_configured": "此工作区未设置文档读取。请在工作区设置或 智能体 → AI 提供方 中选择 AI 提供方。",
       "vision_required": "此文档为照片或扫描件，当前模型不支持图像识别。请在工作区设置中更换支持视觉的模型（如 qwen2.5vl、llama3.2-vision、gpt-4o-mini、Claude）。",
       "unsupported_file": "仅支持识别 PDF、PNG、JPEG 和 WebP 文件。",
       "file_too_large": "文件过大。",
@@ -4320,7 +4503,7 @@
     },
     "settings": {
       "title": "文档识别",
-      "description": "用于识别当前工作区内的对账单、收据和附件的 LLM 连接，可从“智能体”中配置的连接里选用。",
+      "description": "在此工作区读取对账单、收据和附件的 AI 提供方，从智能体中的提供方中选择。",
       "current": "当前使用 {{connection}} · {{model}}",
       "vision_yes": "支持图像识别：可处理照片和扫描版 PDF。",
       "vision_no": "仅支持文本识别：处理照片和扫描版 PDF 需要支持图像识别的模型。",
@@ -4334,16 +4517,16 @@
       "visionYes": "支持",
       "visionNo": "不支持（仅文本）",
       "visionHint": "自动检测会查询 Ollama 或根据模型名称判断；如果判断有误，可手动指定。",
-      "privacy": "文档会发送至该连接对应的服务商。若使用自托管的 Ollama，数据不会离开你的服务器。",
+      "privacy": "文档会发送给此提供方。若 Ollama 在你自己的服务器上，文档不会离开它。",
       "reset": "恢复实例默认",
       "saved": "文档识别设置已保存",
       "saveError": "无法保存设置",
       "resetDone": "已恢复为实例默认设置",
-      "connection": "LLM 连接",
+      "connection": "AI 提供方",
       "off": "关闭",
-      "modelPlaceholder": "使用连接的默认模型（{{model}}）",
-      "manageConnections": "管理连接",
-      "noConnections": "你还没有配置任何 LLM 连接。请先在“智能体”中添加连接以启用文档识别。"
+      "modelPlaceholder": "提供方的默认模型（{{model}}）",
+      "manageConnections": "管理 AI 提供方",
+      "noConnections": "你还没有 AI 提供方。请在智能体中添加一个以读取文档。"
     },
     "fill": {
       "read": "从此文件自动填充",
@@ -4359,6 +4542,51 @@
       "turnedOff": "已关闭文档识别"
     },
     "unreadPages": "未识别页面（扫描件，且当前模型不支持图像识别）：{{pages}}。这些页面的交易记录未包含在本次核对中。"
+  },
+  "reimbursements": {
+    "title": "报销与退款",
+    "manage": "管理",
+    "addReimbursements": "添加报销…",
+    "linkAsReimbursement": "关联为以下交易的报销…",
+    "linkAsTitle": "关联为报销",
+    "counterpartsDescription": "关联偿还此笔交易的付款或退款。报表和预算只计入净额。",
+    "anchorsDescription": "选择此笔交易偿还的内容。报表和预算只计入净额。",
+    "linked": "已关联",
+    "paysBack": "偿还",
+    "noLinks": "尚未关联任何交易",
+    "available": "可用 {{amount}}",
+    "amountFor": "{{description}} 的金额",
+    "remove": "移除 {{description}}",
+    "netPreview": "计入净额：{{amount}}",
+    "link": "关联",
+    "searchPlaceholder": "搜索所有交易…",
+    "results": "结果",
+    "suggestions": "建议",
+    "noCandidates": "没有匹配的交易",
+    "overAllocated": "银行在关联后调低了此金额；报表会按比例缩减其关联金额以使其相符。",
+    "saved": "报销已保存",
+    "badge": "报销",
+    "badgeTooltip": "已全额关联到其偿还的交易",
+    "rowNet": "净额 {{amount}}",
+    "rowLeft": "{{amount}} 未关联",
+    "sectionEmpty": "关联偿还此笔交易的付款或退款，使其只计入净额。",
+    "sectionLinked": "已关联报销",
+    "sectionNet": "在报表中计为 {{amount}}",
+    "sectionLeft": "{{amount}} 尚未关联",
+    "errors": {
+      "transfer": "转账不能关联为报销。",
+      "excluded": "不计入报表的交易不能关联为报销。",
+      "notLinkable": "此交易不能关联为报销。",
+      "noAmount": "没有金额的交易不能关联为报销。",
+      "category": "属于忽略或转账分类的交易不能关联为报销。",
+      "groupSplit": "已在多人之间分摊的交易不能关联为报销。",
+      "chain": "报销本身不能再有报销。",
+      "direction": "报销的方向必须与原交易相反。",
+      "beyondAmount": "报销的关联金额不能超过其自身金额。",
+      "shrink": "金额不能小于已从中关联出去的金额。",
+      "unlinkFirstDirection": "请先取消关联报销，再更改方向。",
+      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。"
+    }
   },
   "notifications": {
     "title": "通知",
@@ -4449,6 +4677,14 @@
       "backup_failed": {
         "label": "备份",
         "hint": "定时备份失败时通知。"
+      },
+      "quota_excess": {
+        "label": "账号限额",
+        "hint": "你的账号已超出某项限额。"
+      },
+      "account_closing": {
+        "label": "账户关闭",
+        "hint": "您的账户关闭日期已设定或更改。"
       }
     },
     "group": {
@@ -4465,6 +4701,9 @@
     "empty": "暂无管理操作记录。",
     "actionUpdate": "账号已更新",
     "actionDelete": "账号已删除",
+    "actionWorkspaceStatus": "工作区状态已变更",
+    "targetWorkspace": "工作区 {{name}}",
+    "statusChange": "状态 {{from}} → {{to}}",
     "actionOther": "账号已变更",
     "by": "操作人：{{email}}",
     "target": "目标账号：{{email}}",
@@ -4486,5 +4725,97 @@
     "failed": "无法保存你的选择",
     "replaced": "管理员发送了新的更改请求，请先核对新邮箱地址再确认接受",
     "withdrawn": "该请求已被撤回，你的账号将继续使用当前邮箱地址"
+  },
+  "quota": {
+    "aboveTitle": "你的账号已超出限额",
+    "aboveTitleFrom": "你的账号已超出限额。自 {{date}} 起生效",
+    "syncPaused": "银行同步已暂停，直到你回到限额以内。",
+    "hint": "系统不会替你删除任何内容。回到限额以内后，一切将恢复如常。",
+    "counter": {
+      "max_bank_connections": "银行连接：{{current}} / {{maximum}}，需移除 {{excess}} 个",
+      "max_personal_workspaces": "个人工作区：{{current}} / {{maximum}}，需移除 {{excess}} 个",
+      "max_business_workspaces": "企业工作区：{{current}} / {{maximum}}，需移除 {{excess}} 个",
+      "max_members_per_workspace": "单个工作区成员：{{current}} / {{maximum}}，需移除 {{excess}} 位"
+    },
+    "title": "使用限额",
+    "menu": "使用限额",
+    "description": "此账号在本实例上可以创建的内容。没有限额的计数项不会列出。",
+    "loadError": "无法加载使用限额",
+    "usage": "{{current}} / {{maximum}}",
+    "membersHint": "按你成员最多的工作区计算，不包括你自己",
+    "learnMore": "了解更多",
+    "counters": {
+      "max_personal_workspaces": "个人工作区",
+      "max_business_workspaces": "商业工作区",
+      "max_bank_connections": "银行连接",
+      "max_members_per_workspace": "每个工作区的成员",
+      "max_assistant_messages_per_month": "本月助手消息"
+    },
+    "reached": {
+      "max_personal_workspaces_one": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_personal_workspaces_other": "此账号已达到 {{maximum}} 个个人工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_business_workspaces_one": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_business_workspaces_other": "此账号已达到 {{maximum}} 个商业工作区的限额。请归档工作区以腾出空间，然后再新建。",
+      "max_bank_connections_one": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接以腾出空间，然后再添加。",
+      "max_bank_connections_other": "此账号在其创建的所有工作区中已达到 {{maximum}} 个银行连接的限额。请移除连接以腾出空间，然后再添加。",
+      "max_members_per_workspace_one": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员以腾出空间，然后再添加。",
+      "max_members_per_workspace_other": "此工作区已达到 {{maximum}} 名成员的限额。请移除成员以腾出空间，然后再添加。",
+      "max_assistant_messages_per_month_one": "本月 {{maximum}} 条助手消息的限额已用完。下个月第一天将重新开始计算。",
+      "max_assistant_messages_per_month_other": "本月 {{maximum}} 条助手消息的限额已用完。下个月第一天将重新开始计算。"
+    },
+    "ownerReached": {
+      "max_bank_connections_one": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；所有者的连接腾出空间后即可添加新连接。",
+      "max_bank_connections_other": "此工作区的所有者已达到 {{maximum}} 个银行连接的限额。任何可以编辑此工作区的人都可以移除其连接；所有者的连接腾出空间后即可添加新连接。",
+      "max_members_per_workspace_one": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员腾出空间后才能再添加。",
+      "max_members_per_workspace_other": "此工作区已达到其所有者 {{maximum}} 名成员的限额。需要移除成员腾出空间后才能再添加。"
+    },
+    "none": "{{label}}：此账号在本实例上的限额为 0，因此无法添加。",
+    "ownerNone": "{{label}}：此工作区的所有者在本实例上的限额为 0，因此无法添加。",
+    "reachedGeneric": "此账号已达到其某项使用限额。"
+  },
+  "accountClosing": {
+    "title": "您的账户将于 {{date}} 关闭",
+    "detail": "在此之前，您可以查看和导出所有内容，但无法进行任何更改。",
+    "notice": "您的账户将于 {{date}} 关闭。在此之前，您可以查看和导出所有内容，但无法进行任何更改。",
+    "error": "此账户正在关闭，可以查看和导出，但无法更改。"
+  },
+  "workspaceStatus": {
+    "notice": "此工作区已被暂停。你可以查看和导出其中的所有内容，但无法进行任何更改。",
+    "error": "此工作区已被暂停，只能查看和导出，无法更改。",
+    "title": "工作区",
+    "description": "已暂停的工作区可以查看和导出，但无法更改，其银行连接也会停止同步。",
+    "search": "按名称或所有者邮箱搜索...",
+    "empty": "未找到工作区",
+    "active": "正常",
+    "suspended": "已暂停",
+    "suspend": "暂停",
+    "reactivate": "重新启用",
+    "suspendNamed": "暂停 {{name}}",
+    "reactivateNamed": "重新启用 {{name}}",
+    "confirmTitle": "暂停 {{name}}？",
+    "confirmDescription": "成员仍可查看和导出，但在重新启用之前无法进行任何更改。计划任务也会停止。",
+    "reasonLabel": "变更原因",
+    "reasonPlaceholder": "说明为何更改此工作区",
+    "reactivateTitle": "重新启用 {{name}}？",
+    "reactivateDescription": "成员将可以重新进行更改，计划任务会从停止处继续。",
+    "range": "第 {{from}}–{{to}} 条，共 {{total}} 条",
+    "updated": "工作区已更新",
+    "managedBy": "由 {{email}} 管理"
+  },
+  "invitation": {
+    "title": "工作区邀请",
+    "summary": "{{inviter}} 邀请你以{{role}}身份加入“{{workspace}}”。",
+    "summaryNoInviter": "你被邀请以{{role}}身份加入“{{workspace}}”。",
+    "sentTo": "发送至 {{email}}。有效期至 {{date}}。",
+    "accept": "接受邀请",
+    "joined": "你已加入 {{workspace}}",
+    "signInToAccept": "登录以接受",
+    "createAccountHint": "还没有 {{email}} 的账户？设置密码即可创建账户并加入。",
+    "createAccount": "创建账户并加入",
+    "otherAccount": "你当前以 {{current}} 登录，但此邀请发送给了 {{email}}。请用该地址登录后接受。",
+    "switchAccount": "使用其他账户登录",
+    "gone": "此邀请已失效。请向发送者索取新的邀请。",
+    "missing": "此链接不完整。请重新打开邀请中的链接。",
+    "accountExists": "该地址已有账户。请登录后接受邀请。"
   }
 }

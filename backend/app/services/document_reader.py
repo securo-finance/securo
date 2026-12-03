@@ -7,11 +7,13 @@ scans, and every photo, goes to the model as images.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -80,6 +82,47 @@ def pdf_text_pages(content: bytes) -> list[str]:
         raise ReaderError("unreadable_file", f"The PDF could not be opened: {exc}") from exc
 
 
+def _draws_image(resources, seen: set[int]) -> bool:
+    """Whether these resources draw an image, directly or inside a Form
+    XObject (which a scanner may wrap the page image in). `seen` guards
+    against forms that refer to each other."""
+    if resources is None:
+        return False
+    xobjects = resources.get_object().get("/XObject")
+    if xobjects is None:
+        return False
+    for ref in xobjects.get_object().values():
+        obj = ref.get_object()
+        key = id(obj)
+        if key in seen:
+            continue
+        seen.add(key)
+        subtype = obj.get("/Subtype")
+        if subtype == "/Image":
+            return True
+        if subtype == "/Form" and _draws_image(obj.get("/Resources"), seen):
+            return True
+    return False
+
+
+def pdf_pages_with_images(content: bytes) -> set[int]:
+    """Indexes of the pages that draw an image (a scan, a photo), whatever
+    text they also carry, such as a scanner's selectable header."""
+    from pypdf import PdfReader
+
+    found: set[int] = set()
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        for i, page in enumerate(reader.pages):
+            if _draws_image(page.get("/Resources"), set()):
+                found.add(i)
+    except Exception:  # noqa: BLE001 -- unreadable structure: no page is taken for a scan
+        return set()
+    return found
+
+
 def page_has_text(page: str) -> bool:
     """A page whose own text can be read; otherwise it is a scan."""
     return len(re.sub(r"\s+", "", page or "")) >= MIN_TEXT_PER_PAGE and bool(re.search(r"\d", page or ""))
@@ -94,7 +137,19 @@ def _jpeg_part(image) -> ImagePart:
     return ImagePart(media_type="image/jpeg", data=base64.b64encode(buf.getvalue()).decode("ascii"))
 
 
+# PDFium is not thread-safe, not even across different documents: two calls
+# at once can crash the process. Rendering now also runs in worker threads
+# (the agent chat prepares attachments off the event loop), so every call
+# into it goes through this one lock.
+_PDFIUM_LOCK = threading.Lock()
+
+
 def render_pdf_pages(content: bytes, indexes: list[int]) -> list[ImagePart]:
+    with _PDFIUM_LOCK:
+        return _render_pdf_pages(content, indexes)
+
+
+def _render_pdf_pages(content: bytes, indexes: list[int]) -> list[ImagePart]:
     import pypdfium2 as pdfium
 
     try:
@@ -524,7 +579,9 @@ async def read_document(
                 # Scans the model cannot take stay listed, so the review says so.
                 unread_pages.extend(i + 1 for i in indexes)
             else:
-                images = render_pdf_pages(content, indexes)
+                # Off the event loop: the PDFium lock may be held by another
+                # render, and waiting for it must not stall other requests.
+                images = await asyncio.to_thread(render_pdf_pages, content, indexes)
                 for offset in range(0, len(images), IMAGES_PER_CALL):
                     numbers = indexes[offset : offset + IMAGES_PER_CALL]
                     batch = images[offset : offset + IMAGES_PER_CALL]

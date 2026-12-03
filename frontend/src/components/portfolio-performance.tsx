@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Activity,
@@ -51,11 +51,14 @@ import {
   formatBenchmarkComposition,
   isSameSelection,
   isShortSpan,
+  moneyWeightedReturn,
   newViewId,
+  percentAxisFractionDigits,
   periodReturn,
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
   timeAxisTicks,
   timestampToDate,
   withSavedViews,
@@ -72,6 +75,8 @@ import type {
   AssetGroup,
   BenchmarkMatch,
   CustomBenchmark,
+  MoneyFlow,
+  PerformanceMethod,
   PortfolioPerformancePeriod,
 } from '@/types'
 
@@ -84,6 +89,7 @@ const PERIOD_LABEL_KEYS: Record<PortfolioPerformancePeriod, string> = {
   '3y': 'reports.range3y',
   '5y': 'reports.range5y',
 }
+const METHODS: PerformanceMethod[] = ['twr', 'mwr']
 const BENCHMARK_COLORS = ['#6366F1', '#F59E0B', '#06B6D4', '#8B5CF6', '#F43F5E']
 const BENCHMARK_DASHES = ['6 3', '2 3', '8 3 2 3', '10 4', '4 4']
 
@@ -228,6 +234,7 @@ export function PortfolioPerformance({
   // Reopen on whatever was selected last time in this workspace.
   const [lastSelection] = useState(() => readLastSelection(workspaceId))
   const [period, setPeriod] = useState<PortfolioPerformancePeriod>(lastSelection?.period ?? '1y')
+  const [method, setMethod] = useState<PerformanceMethod>(lastSelection?.method ?? 'twr')
   const [scope, setScope] = useState<'all' | 'custom'>(lastSelection?.scope ?? 'all')
   const [scopeOpen, setScopeOpen] = useState(false)
   const [storedWalletIds, setSelectedWalletIds] = useState<string[]>(
@@ -277,8 +284,9 @@ export function PortfolioPerformance({
       walletIds: selectedWalletIds,
       assetIds: selectedAssetIds,
       period,
+      method,
     })
-  }, [workspaceId, scope, selectedWalletIds, selectedAssetIds, period])
+  }, [workspaceId, scope, selectedWalletIds, selectedAssetIds, period, method])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 400)
@@ -327,6 +335,7 @@ export function PortfolioPerformance({
       workspaceId,
       selected.map(benchmarkKey),
       period,
+      method,
       sortedGroupIds,
       requestWalletIds,
       requestAssetIds,
@@ -341,8 +350,12 @@ export function PortfolioPerformance({
         requestWalletIds,
         requestAssetIds,
         workspaceId,
+        method,
       ),
     enabled: !emptyCollection && !emptyCustomScope && !waitingForInputs,
+    // A toggle keeps the last figures on screen until the new ones arrive.
+    // The panel is keyed by workspace, so these are never another one's.
+    placeholderData: keepPreviousData,
     // A failed benchmark source is transient: retry it on the next visit
     // instead of serving the cached error for the usual five minutes.
     staleTime: (query) =>
@@ -443,10 +456,22 @@ export function PortfolioPerformance({
       }),
     [locale],
   )
-  // Axis ticks keep only the decimals they need, so a chart that moves less
-  // than 1% still gets distinct labels (0.25%, 0.5%…).
-  const axisFormatter = useMemo(
-    () => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }),
+  // Volatility is never negative, so it carries no sign.
+  const volatilityFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }),
+    [locale],
+  )
+  const ratioFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
     [locale],
   )
   const formatExcess = (value: number | null | undefined) =>
@@ -461,6 +486,12 @@ export function PortfolioPerformance({
     })
   const formatReturn = (value: number | null | undefined) =>
     value == null ? '—' : mask(percentFormatter.format(value / 100))
+  const formatRiskPercent = (value: number | null | undefined) =>
+    value == null ? '—' : mask(percentFormatter.format(value))
+  const formatVolatility = (value: number | null | undefined) =>
+    value == null ? '—' : mask(volatilityFormatter.format(value))
+  const formatRiskRatio = (value: number | null | undefined) =>
+    value == null ? '—' : ratioFormatter.format(value)
 
   const chooseBenchmark = (benchmark: BenchmarkMatch) => {
     if (selectedKeys.has(benchmarkKey(benchmark))) return
@@ -629,6 +660,21 @@ export function PortfolioPerformance({
     no_data: t('assets.performanceSourceNoData'),
     no_fx_rate: t('assets.performanceSourceNoFxRate'),
   }
+  const riskRows = [
+    ...(data?.risk
+      ? [{ key: 'portfolio', name: t('assets.performanceRiskPortfolio'), risk: data.risk }]
+      : []),
+    ...(data?.benchmarks ?? []).flatMap((item) =>
+      item.risk ? [{ key: item.key, name: item.symbol, risk: item.risk }] : [],
+    ),
+  ]
+  const riskWindow = riskRows[0]?.risk
+  // The window is cut short when the first valuation comes after the start
+  // of the period that was asked for.
+  const riskWindowLimited =
+    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+  const hasCurrentPerformanceSelection =
+    !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
     () =>
       (data?.points ?? []).map((point) => {
@@ -645,7 +691,19 @@ export function PortfolioPerformance({
       }),
     [data?.points, selected],
   )
-
+  // Axis ticks keep only the decimals they need, as many as the chart's span
+  // asks for, so a chart that moves 0.004% still gets distinct labels (#689).
+  const axisFormatter = useMemo(() => {
+    const plotted = chartData.flatMap((row) =>
+      Object.entries(row)
+        .filter(([key]) => key === 'portfolio' || key.startsWith('benchmark_'))
+        .map(([, value]) => (typeof value === 'number' ? value : null)),
+    )
+    return new Intl.NumberFormat(locale, {
+      style: 'percent',
+      maximumFractionDigits: percentAxisFractionDigits(plotted),
+    })
+  }, [locale, chartData])
   // Drag across the chart to measure the return between two dates. The
   // selection belongs to the data it was made on, so a refetch drops it.
   const [range, setRange] = useState<{
@@ -692,17 +750,34 @@ export function PortfolioPerformance({
     const startIndex = indexByDate.get(range.start)
     const endIndex = indexByDate.get(range.end)
     if (startIndex === undefined || endIndex === undefined || startIndex === endIndex) return null
-    const from = chartData[Math.min(startIndex, endIndex)]
-    const to = chartData[Math.max(startIndex, endIndex)]
+    const first = Math.min(startIndex, endIndex)
+    const last = Math.max(startIndex, endIndex)
+    const from = chartData[first]
+    const to = chartData[last]
     const between = (key: string) =>
       from[key] == null || to[key] == null ? null : periodReturn(Number(from[key]), Number(to[key]))
+    // A money-weighted range depends on the money moved inside it, so it is
+    // solved again rather than derived from the cumulative line.
+    const series = data?.method === 'mwr' ? data.money_weighted : null
+    const dates = chartData.map((row) => String(row.date))
+    const solved = (values?: number[], flows?: MoneyFlow[]) =>
+      values && flows ? moneyWeightedReturn(dates, values, flows, first, last) : null
     return {
       startDate: String(from.date),
       endDate: String(to.date),
-      portfolio: between('portfolio'),
-      benchmarks: selected.map((_, index) => between(`benchmark_${index}`)),
+      portfolio: series ? solved(series.values, series.flows) : between('portfolio'),
+      benchmarks: selected.map((benchmark, index) => {
+        const key = `benchmark_${index}`
+        // As under time-weighted, a range reaching outside a benchmark's
+        // own data has no return for it.
+        if (!series || from[key] == null || to[key] == null) return between(key)
+        return solved(
+          series.benchmark_values[benchmarkKey(benchmark)],
+          series.benchmark_flows[benchmarkKey(benchmark)],
+        )
+      }),
     }
-  }, [range, chartData, indexByDate, selected])
+  }, [range, chartData, indexByDate, selected, data])
   // Within about six months, month labels alone repeat; show the day too.
   const firstTime = chartData.length ? Number(chartData[0].time) : 0
   const lastTime = chartData.length ? Number(chartData[chartData.length - 1].time) : 0
@@ -960,6 +1035,35 @@ export function PortfolioPerformance({
               </div>
             </PopoverContent>
           </Popover>
+        </div>
+
+        <div className="min-w-0">
+          <p id={`${chartId}-method`} className="mb-1.5 text-xs font-medium text-muted-foreground">
+            {t('assets.performanceMethod')}
+          </p>
+          <div
+            role="group"
+            aria-labelledby={`${chartId}-method`}
+            className="grid h-10 grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+          >
+            {METHODS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={method === item}
+                onClick={() => setMethod(item)}
+                className={`rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  method === item
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'
+                }`}
+              >
+                {item === 'twr'
+                  ? t('assets.performanceMethodTimeWeighted')
+                  : t('assets.performanceMethodMoneyWeighted')}
+              </button>
+            ))}
+          </div>
         </div>
 
         {benchmarksEnabled && (
@@ -1285,7 +1389,7 @@ export function PortfolioPerformance({
             </div>
             <Skeleton className="h-72 rounded-xl sm:h-80" />
           </div>
-        ) : performance.isError ? (
+        ) : performance.isError && !hasData ? (
           <PerformanceEmptyState
             message={apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}
             error
@@ -1298,6 +1402,22 @@ export function PortfolioPerformance({
           <PerformanceEmptyState message={t('assets.performanceNoData')} />
         ) : (
           <>
+            {performance.isError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-rose-600 dark:text-rose-400"
+              >
+                <span>{apiErrorDetail(performance.error) ?? t('assets.performanceLoadError')}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={performance.isFetching}
+                  onClick={() => performance.refetch()}
+                >
+                  {t('common.retry')}
+                </Button>
+              </div>
+            )}
             <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
@@ -1673,6 +1793,71 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
+      {hasCurrentPerformanceSelection && data?.method === 'twr' && riskRows.length > 0 && (
+        <div className="border-t border-border px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('assets.performanceRisk')}
+            </h3>
+            <span className="text-xs text-muted-foreground">
+              {t(riskWindowLimited ? 'assets.performanceRiskHintLimited' : 'assets.performanceRiskHint', {
+                start: formatDate(riskWindow.start_date),
+                end: formatDate(data.end_date),
+                observations: riskWindow.observations,
+              })}
+            </span>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table
+              aria-label={t('assets.performanceRisk')}
+              className="w-full min-w-[36rem] text-sm"
+            >
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSeries')}</th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskObservations')}
+                  </th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskAnnualizedReturn')}
+                  </th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskVolatility')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskMaxDrawdown')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSharpe')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSortino')}</th>
+                  <th className="py-1 font-medium">{t('assets.performanceRiskCalmar')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {riskRows.map((row) => (
+                  <tr key={row.key} className="border-t border-border/60">
+                    <td className="py-1.5 pr-3 font-medium">{row.name}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{row.risk.observations}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.annualized_return)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatVolatility(row.risk.annualized_volatility)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.max_drawdown)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskRatio(row.risk.sharpe)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskRatio(row.risk.sortino)}
+                    </td>
+                    <td className="py-1.5 tabular-nums">
+                      {formatRiskRatio(row.risk.calmar)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {canManage && tradeImport.data?.available && !tradeImport.data.enabled && (
         <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
           <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">
@@ -1748,7 +1933,9 @@ export function PortfolioPerformance({
           />
         </summary>
         <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
-          {t('assets.performanceCashFlowHint')}
+          {method === 'mwr'
+            ? t('assets.performanceMoneyWeightedHint')
+            : t('assets.performanceCashFlowHint')}
         </p>
         <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
           {t('assets.performanceDashboardHint')}

@@ -19,8 +19,7 @@
     "members": "Tagok",
     "addMember": "Tag hozzáadása",
     "addMemberTitle": "Tag hozzáadása",
-    "addMemberDescription": "Hívj meg egy meglévő felhasználót e-mail-cím alapján, vagy hozz létre új fiókot egy jelszó megadásával.",
-    "addMemberDescriptionExistingOnly": "Hívj meg egy meglévő felhasználót e-mail-cím alapján.",
+    "addMemberDescription": "A meghívó csak erre a címre szól. A személy akkor csatlakozik, amikor elfogadja.",
     "role": "Szerepkör",
     "roleOwner": "Tulajdonos",
     "roleEditor": "Szerkesztő",
@@ -30,8 +29,6 @@
     "roleEditorHint": "Minden pénzügyi adatot olvashat és írhat",
     "roleViewerHint": "Csak olvasási hozzáférés",
     "roleManagerHint": "Külső adminisztrátor, gyakorlatilag tulajdonosi jogokkal",
-    "passwordForNewUsers": "Jelszó (csak új felhasználóknak)",
-    "passwordHint": "Ha az e-mail-cím még nincs regisztrálva, ezzel a jelszóval jön létre a fiók. Bejelentkezés után módosítható.",
     "you": "te",
     "remove": "Tag eltávolítása",
     "removeConfirmTitle": "Tag eltávolítása",
@@ -42,7 +39,6 @@
     "youManageThis": "Ezt a munkaterületet te kezeled",
     "saveSuccess": "Munkaterület frissítve",
     "saveError": "Nem sikerült frissíteni a munkaterületet",
-    "addSuccess": "Tag hozzáadva",
     "removeSuccess": "Tag eltávolítva",
     "roleUpdated": "Szerepkör frissítve",
     "switcherTitle": "Munkaterület váltása",
@@ -61,7 +57,17 @@
     "archiveHint": "A munkaterület eltűnik a listából és a váltóból. Az adatok megmaradnak.",
     "archiveSuccess": "Munkaterület archiválva",
     "archiveConfirmTitle": "Archiválod a munkaterületet?",
-    "archiveConfirmDescription": "Ez a munkaterület kikerül a listádból: „{{name}}”. Az adatok megmaradnak, és egy adminisztrátor később visszaállíthatja."
+    "archiveConfirmDescription": "Ez a munkaterület kikerül a listádból: „{{name}}”. Az adatok megmaradnak, és egy adminisztrátor később visszaállíthatja.",
+    "sendInvitation": "Meghívó küldése",
+    "invitationSent": "Meghívó elküldve ide: {{email}}",
+    "invitationLinkHint": "Ez a szerver nem tud e-mailt küldeni. Küldd el ezt a linket te magad ide: {{email}}. Egyszer használható, és 7 nap múlva lejár.",
+    "invitationLink": "Meghívó link",
+    "copyInvitationLink": "Link másolása",
+    "invitationLinkCopied": "Link másolva",
+    "pendingInvitations": "Függő meghívók",
+    "invitationExpires": "Lejár: {{date}}",
+    "revokeInvitation": "Meghívó visszavonása",
+    "invitationRevoked": "Meghívó visszavonva"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Ügynökök",
     "aiAgents": "AI-ügynökök",
+    "assistant": "Asszisztens",
     "documentation": "Dokumentáció",
+    "mySubscription": "Előfizetésem",
     "collapseSidebar": "Oldalsáv összecsukása",
     "expandSidebar": "Oldalsáv kinyitása"
   },
@@ -800,6 +808,7 @@
     "passkeySecondFactorDescription": "Hagyd jóvá ezt a bejelentkezést a biztonsági kulcsoddal vagy az eszközöd jelkulcsával.",
     "passkeySecondFactorPrompt": "Kattints az alábbi gombra, és kövesd a böngésződ biztonsági kulcsra vonatkozó utasításait.",
     "passkeysTitle": "Jelkulcsok",
+    "securityAndPrivacy": "Biztonság és adatvédelem",
     "passkeysDescription": "Biztonsági kulccsal vagy az eszközöd jelkulcsával jelszó nélkül is bejelentkezhetsz. A regisztrált jelkulcsok második faktorként a jelszavas bejelentkezést is védik; a csak jelkulccsal történő bejelentkezésnél nincs szükség hitelesítő kódra, mert a kulcs már igazolja a birtoklást.",
     "passkeysCleanupDescription": "A helyi bejelentkezés ki van kapcsolva. A mentett jelkulcsokat eltávolíthatod, de újakat nem adhatsz hozzá.",
     "passkeyLoadError": "Nem sikerült betölteni a jelkulcsokat",
@@ -898,6 +907,7 @@
     "uncategorizedTotal": "Összesen {{amount}}",
     "categorizeNow": "Kategorizálás most",
     "drillDownQuickCategorize": "Kategória választása",
+    "quickCategorized": "Kategória mentve. Alkalmazod szabállyal a hasonló tranzakciókra?",
     "drillDownOpenTransaction": "Tranzakció megnyitása",
     "allCategorized": "Minden rendben!",
     "allCategorizedDesc": "Minden tranzakció kategorizálva van",
@@ -1261,7 +1271,12 @@
     "suggestionBadge": "Kérdés",
     "suggestionBadgeTooltip": "Lehet, hogy egy befizetés kiegyenlíti ezt. Nyisd meg a sort a válaszhoz.",
     "clearGroupFilter": "Csoportszűrő törlése",
-    "attachmentNoPreview": "Ehhez a fájlhoz nincs előnézet. Töltsd le a megnyitáshoz."
+    "attachmentNoPreview": "Ehhez a fájlhoz nincs előnézet. Töltsd le a megnyitáshoz.",
+    "reimbursementFilter": "Visszatérítések",
+    "reimbursementLinked": "Visszatérítésekhez kapcsolva",
+    "reimbursementAnchor": "Vannak visszatérítései",
+    "reimbursementCounterpart": "Visszatérítés",
+    "reimbursementUnlinked": "Nincs kapcsolva"
   },
   "accounts": {
     "title": "Számlák",
@@ -1414,6 +1429,21 @@
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
     "noConnectorsAvailable": "Nincs elérhető bankcsatlakozó",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Brazil bankok",
+        "description": "Kapcsolja össze brazíliai bankszámláit, és tartsa naprakészen az egyenlegeket és tranzakciókat."
+      },
+      "enable_banking": {
+        "name": "Európai bankok",
+        "description": "Bankok Európában."
+      },
+      "simplefin": {
+        "name": "Egyesült államokbeli és kanadai bankok",
+        "description": "Bankok az Egyesült Államokban és Kanadában."
+      },
+      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+    },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
     "selectBank": "Bank kiválasztása",
@@ -1531,7 +1561,9 @@
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
     "initialSyncSettings": "Szinkronizálási beállítások",
     "initialSyncSettingsDesc": "Válaszd ki, mit importáljon a Securo, mielőtt megnyitja a csatlakozót.",
-    "continueToConnector": "Tovább a csatlakozóhoz"
+    "continueToConnector": "Tovább a csatlakozóhoz",
+    "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
+    "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },
   "settings": {
     "rules": "Szabályok",
@@ -1671,7 +1703,8 @@
     "trackingWallet": "Tárca",
     "wallet": "Tárca",
     "selectWallet": "Válassz tárcát",
-    "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján."
+    "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján.",
+    "saveFailed": "A célt nem sikerült menteni. Próbálja újra."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
@@ -1829,6 +1862,11 @@
     "invalidDescriptionValue": "A leírás kötelező, és legfeljebb 500 karakter lehet.",
     "setPayee": "Partner beállítása",
     "selectPayee": "Válassz partnert...",
+    "assignedPayeesHiddenHint": "A más szabályokban már használt partnerek rejtve vannak.",
+    "allPayeesAssignedHint": "Minden partner szerepel már más szabályokban.",
+    "showingAllPayeesHint": "A más szabályokban már használt partnerek is megjelennek.",
+    "showAllPayees": "Összes megjelenítése",
+    "hideAssignedPayees": "Hozzárendeltek elrejtése",
     "appendNotes": "Címkék/jegyzetek hozzáfűzése",
     "ignoreAction": "Tranzakció figyelmen kívül hagyása",
     "ignoreActionHint": "(nem kell érték)",
@@ -2398,6 +2436,8 @@
     "chartDrawMode": "Diagram megjelenítése",
     "chartStacked": "Halmozott",
     "chartLines": "Vonalak",
+    "chartPeriod": "Grafikon időszaka",
+    "rangeAll": "Összes",
     "chartInvested": "Nettó befektetve",
     "chartInvestedHint": "Nettó befektetett pénz: vásárlások és díjak mínusz az eladásokból befolyt összeg, az adott napi árfolyamon",
     "portfolioValue": "Portfólió értéke",
@@ -2416,6 +2456,18 @@
     "performanceCustomAssets": "Tárcák vagy eszközök",
     "performanceSelectAssets": "Válassz tárcákat és eszközöket",
     "performanceBenchmarks": "Benchmarkok",
+    "performanceRisk": "Kockázat",
+    "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). A Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskHintLimited": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskSeries": "Sorozat",
+    "performanceRiskObservations": "Hozamok",
+    "performanceRiskAnnualizedReturn": "Évesített hozam",
+    "performanceRiskPortfolio": "Portfólió",
+    "performanceRiskVolatility": "Volatilitás",
+    "performanceRiskMaxDrawdown": "Maximális visszaesés",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "Keress, hogy újabb benchmarkot adj hozzá.",
     "performanceBenchmarkLimit": "Egyszerre legfeljebb öt benchmark hasonlítható össze.",
     "performanceNoSelection": "A teljesítmény kiszámításához válassz legalább egy tárcát vagy eszközt.",
@@ -2451,8 +2503,24 @@
     "performanceRangeStartMarked": "Az időszak eleje megjelölve: {{date}}. Lépj a záró dátumra, és nyomj Entert vagy szóközt.",
     "performanceBenchmarkFrom": "{{date}} óta",
     "performanceCashFlowHint": "Időarányos bruttó hozam: minden időszak változása a befizetések és kivonások nélkül, egymásra halmozva. A befizetések és kivonások soha nem számítanak nyereségnek vagy veszteségnek.",
+    "performanceMethod": "Számítási módszer",
+    "performanceMethodTimeWeighted": "Időarányos",
+    "performanceMethodMoneyWeighted": "Pénzarányos",
+    "performanceMoneyWeightedHint": "Pénzarányos bruttó hozam (IRR): az az egyetlen ráta, amellyel a meglévő állomány a befizetésekkel együtt és a kivonások nélkül a befektetések mostani értékére nő, a befektetett idő alatt kamatos kamattal. Az időarányos hozammal szemben számít az időzítés: egy emelkedés előtti befizetés növeli, egy esés előtti csökkenti. Minden összehasonlító indexet ugyanígy mérünk, mintha ugyanazok az összegek ugyanazokon a napokon kerültek volna bele vagy ki belőle.",
     "performanceDashboardHint": "A múltbeli értékek itt eltérhetnek az Áttekintés oldaltól. Az ügyletek importálása után az Eszközök oldal azokból építi újra egy csatolt befektetés előzményeit, ez a lap pedig bruttó, jövedelemadó előtti értékeket mér. Az Áttekintés megtartja a bank által az egyes napokon jelentett egyenlegeket.",
     "performanceBenchmarkCurrencyHint": "A más pénznemben jegyzett indexeket a portfóliód pénznemére váltjuk át az adott napi árfolyamon, így a hozamuk tartalmazza a deviza mozgását, ugyanúgy, mint a saját külföldi befektetéseidnél.",
+    "performanceTradeImportHint": "Feltölti minden csatolt befektetés ügyletelőzményeit (vételek és visszaváltások, bekerülési értékkel, átlagárral és realizált nyereséggel) a bankodtól. A hozam ott használja ezeket az ügyleteket, ahol egyeznek a bank által jelentett darabszámmal. Az importálás a következő szinkronizáláskor indul, és további kéréseket küld a banki kapcsolataidnak.",
+    "performanceTradeImportAction": "Ügyletelőzmények importálása",
+    "performanceTradeImportEnabled": "Az ügyleteket a következő szinkronizáláskor importáljuk.",
+    "performanceTradeImportError": "Nem sikerült bekapcsolni az ügyletek importálását.",
+    "performanceTradeImportIssues": "Ezeknek a befektetéseknek a tranzakcióit nem sikerült importálni, ezért a hozamukat a bank által jelentett értékekből becsüljük:",
+    "performanceTradeImportIncomplete": "Hiányos előzmények",
+    "performanceTradeImportNoHistory": "Nincsenek előzmények a banktól",
+    "performanceTradeImportRetry": "Újrapróbálás",
+    "total": "Összesen",
+    "confirmRegenerateTitle": "Újragenerálod az értékeket?",
+    "confirmRegenerate": "A növekedési paraméterek megváltoztak. Az összes automatikusan generált érték törlődik és újraszámolódik. A kézi értékek megmaradnak.",
+    "regenerate": "Újragenerálás",
     "performanceCustomBenchmarkHint": "Az egyéni benchmarkok 2–6 összetevőt kombinálnak napi újrasúlyozással a célsúlyokra, miután minden összetevőt átváltanak a portfóliód pénznemére.",
     "customBenchmarksTitle": "Egyéni benchmarkok",
     "customBenchmarkCreate": "Egyéni benchmark létrehozása",
@@ -2479,19 +2547,7 @@
     "customBenchmarkUpdated": "„{{name}}” egyéni benchmark frissítve",
     "customBenchmarkDeleted": "„{{name}}” egyéni benchmark törölve",
     "customBenchmarkSaveError": "Nem sikerült menteni az egyéni benchmarkot.",
-    "customBenchmarkDeleteError": "Nem sikerült törölni az egyéni benchmarkot.",
-    "performanceTradeImportHint": "Importáld a csatolt befektetéseid vételi és visszaváltási előzményeit, hogy a hozam pontosan kövesse az egyes ügyleteket. Az importálás a következő szinkronizáláskor indul, és további kéréseket küld a banki kapcsolataidnak.",
-    "performanceTradeImportAction": "Ügyletek importálása",
-    "performanceTradeImportEnabled": "Az ügyleteket a következő szinkronizáláskor importáljuk.",
-    "performanceTradeImportError": "Nem sikerült bekapcsolni az ügyletek importálását.",
-    "performanceTradeImportIssues": "Ezeknek a befektetéseknek a tranzakcióit nem sikerült importálni, ezért a hozamukat a bank által jelentett értékekből becsüljük:",
-    "performanceTradeImportIncomplete": "Hiányos előzmények",
-    "performanceTradeImportNoHistory": "Nincsenek előzmények a banktól",
-    "performanceTradeImportRetry": "Újrapróbálás",
-    "total": "Összesen",
-    "confirmRegenerateTitle": "Újragenerálod az értékeket?",
-    "confirmRegenerate": "A növekedési paraméterek megváltoztak. Az összes automatikusan generált érték törlődik és újraszámolódik. A kézi értékek megmaradnak.",
-    "regenerate": "Újragenerálás"
+    "customBenchmarkDeleteError": "Nem sikerült törölni az egyéni benchmarkot."
   },
   "reports": {
     "section": "Elemzések",
@@ -2950,6 +3006,7 @@
   },
   "backup": {
     "button": "Biztonsági mentés",
+    "exportMyData": "Adataim exportálása",
     "downloading": "Letöltés...",
     "success": "A biztonsági mentés sikeresen letöltve",
     "error": "Nem sikerült letölteni a biztonsági mentést",
@@ -3029,6 +3086,7 @@
     "retentionCount": "Legutóbbi mentések száma",
     "nextRun": "Következő futtatás",
     "secretNotice": "A biztonsági mentések szándékosan nem tartalmaznak felhasználói hitelesítési adatokat, jelkulcsokat, szolgáltatói hozzáférési adatokat és banki tokeneket.",
+    "readOnlyNotice": "Ez a munkaterület számodra csak olvasható: a biztonsági mentéseket letöltheted, de nem hozhatsz létre, nem ütemezhetsz és nem állíthatsz vissza.",
     "scheduleLabel": "Ütemezés",
     "restoreError": "Nem sikerült visszaállítani a biztonsági mentést",
     "scheduleDescription": "Az óránként futó háttérfolyamatok ellenőrzik az engedélyezett ütemezéseket. Ahhoz, hogy az ütemezett ZIP-fájlok tartósan megmaradjanak, a telepítésben engedélyezni kell a biztonsági mentések állandó tárolását.",
@@ -3072,6 +3130,8 @@
       "senderMissing": "Nincs beállítva",
       "templatesTitle": "Visszaállító üzenet",
       "templatesDescription": "Amit a személy olvas. Változók: {app_name}, {link} és {minutes}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
+      "firstAccessTitle": "Első hozzáférés e-mail",
+      "firstAccessDescription": "Akkor megy ki, amikor valakinek fiókot nyitnak, hogy kiválassza az első jelszavát. Változók: {app_name}, {link} és {lifetime}; a {link} elemnek egyedül kell állnia egy saját sorban, és semmi más nem lehet hivatkozás.",
       "subject": "Tárgy",
       "body": "Törzs",
       "linkRequired": "A törzsnek tartalmaznia kell a {link} elemet.",
@@ -3178,7 +3238,10 @@
     "skip": "Bemutató kihagyása",
     "next": "Tovább",
     "back": "Vissza",
-    "finish": "Kezdjük"
+    "finish": "Kezdjük",
+    "firstAccessTitle": "Mielőtt elkezded",
+    "firstAccessDesc": "Válaszd ki a Securo nyelvét és témáját. Mindkettőt később módosíthatod a fiókmenüben.",
+    "firstAccessContinue": "Tovább"
   },
   "agents": {
     "templates": {
@@ -3246,7 +3309,17 @@
       "empty": "Válassz egy ügynököt, és kezdj beszélgetést a pénzügyi adataidról.",
       "openAgents": "Ugrás az ügynökökhöz",
       "noConversations": "Még nincs beszélgetés.",
-      "backToChat": "Vissza a csevegéshez"
+      "backToChat": "Vissza a csevegéshez",
+      "knowledge": "Tudásbázis",
+      "managedUnavailable": "Az asszisztens most nem érhető el. Próbáld újra egy kicsit később.",
+      "notAvailable": "Ez itt nem érhető el.",
+      "toolLimit": "Az asszisztens túl sok lépés után leállt. Próbáld kisebb részekben kérdezni.",
+      "float": "Megnyitás lebegő ablakként",
+      "dock": "Rögzítés oldalra",
+      "move": "Ablak mozgatása",
+      "unknownError": "Hiba történt a válaszadás közben. Próbáld újra.",
+      "resize": "Húzd az átméretezéshez. Dupla kattintással visszaáll a méret.",
+      "moveHint": "Húzd a mozgatáshoz. A nyilak mozgatják; Shift és a nyilak átméretezik."
     },
     "form": {
       "createTitle": "Új ügynök",
@@ -3269,14 +3342,14 @@
       "saveFailed": "A mentés nem sikerült",
       "created": "Ügynök létrehozva",
       "updated": "Ügynök frissítve",
-      "connection": "Kapcsolat",
-      "connectionRequired": "Válassz kapcsolatot — az ügynököknek szükségük van rá, hogy egy LLM-mel kommunikáljanak.",
-      "connectionPlaceholder": "Válassz kapcsolatot",
-      "needConnectionTitle": "Először adj hozzá egy LLM-kapcsolatot",
-      "needConnectionHint": "Az ügynöknek kapcsolatra (OpenAI, Anthropic, Ollama, …) van szüksége, hogy egy modellel kommunikáljon. Állíts be egyet, majd gyere vissza ide.",
-      "goToConnections": "Ugrás a kapcsolatokhoz",
+      "connection": "MI-szolgáltató",
+      "connectionRequired": "Válassz MI-szolgáltatót: az ügynököknek kell egy, hogy egy modellel beszéljenek.",
+      "connectionPlaceholder": "Válassz MI-szolgáltatót",
+      "needConnectionTitle": "Először adj hozzá egy MI-szolgáltatót",
+      "needConnectionHint": "Egy ügynöknek MI-szolgáltató kell (OpenAI, Anthropic, Ollama, …), hogy egy modellel beszéljen. Állíts be egyet, aztán gyere vissza ide.",
+      "goToConnections": "Ugrás az MI-szolgáltatókhoz",
       "manageConnections": "kezelés",
-      "willUseConnectionDefault": "A kapcsolat alapértelmezését használja: {{model}}",
+      "willUseConnectionDefault": "A szolgáltató alapértelmezett modelljét használja: {{model}}",
       "autoContext": "Számlakörnyezet automatikus beillesztése",
       "autoContextHint": "Minden beszélgetés elején egy rövid bevezetőt ad hozzá a neveddel, a pénznemeddel, a mai dátummal és a számláid listájával. Így az ügynöknek nem kell rákérdeznie. Tisztán tudásbázis-alapú ügynököknél kapcsold ki.",
       "isDefault": "Alapértelmezett ügynök",
@@ -3326,7 +3399,38 @@
       "loading": "Eszközök betöltése…"
     },
     "chat": {
-      "placeholder": "Írj neki: {{name}}..."
+      "placeholder": "Írj neki: {{name}}...",
+      "thinking": "Gondolkodik…",
+      "activity": {
+        "accounts": "Számlák ellenőrzése…",
+        "transactions": "Tranzakciók átnézése…",
+        "budgets": "Költségvetések ellenőrzése…",
+        "categories": "Kategóriák ellenőrzése…",
+        "goals": "Célok ellenőrzése…",
+        "payees": "Kedvezményezettek ellenőrzése…",
+        "rules": "Szabályok ellenőrzése…",
+        "recurring": "Ismétlődő tranzakciók ellenőrzése…",
+        "assets": "Eszközök ellenőrzése…",
+        "groups": "Közös kiadások ellenőrzése…",
+        "reports": "Számolás…",
+        "transfers": "Átutalások keresése…",
+        "search": "Keresés…",
+        "knowledge": "Keresés a tudásbázisban…",
+        "proposal": "Javaslat előkészítése…",
+        "other": "Eszköz használata…"
+      },
+      "toolCalls": "Eszközhívások ({{n}})",
+      "toolArguments": "Argumentumok",
+      "toolResult": "Eredmény",
+      "toolEmpty": "(üres)",
+      "toolResultCount": "Eredmények: {{n}}",
+      "send": "Küldés",
+      "stop": "Leállítás",
+      "stopped": "Leállítva.",
+      "interrupted": "A válasz megszakadt, amikor a szerver újraindult. Kérdezz újra a folytatáshoz.",
+      "stillAnswering": "Az ügynök még válaszol ebben a beszélgetésben. Várj, vagy előbb állítsd le a választ.",
+      "connectionLost": "Megszakadt a kapcsolat a válasszal. Folytatódik: nyisd meg újra a csevegést a követéshez.",
+      "stopFailed": "A választ nem sikerült leállítani. Próbáld újra."
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"
@@ -3416,12 +3520,12 @@
       }
     },
     "connections": {
-      "title": "LLM-kapcsolatok",
-      "subtitle": "Add hozzá a használni kívánt LLM-szolgáltatókat — helyi Ollama, OpenAI, Anthropic vagy bármilyen OpenAI-kompatibilis végpont. Ügynökönként egyet választhatsz.",
-      "manage": "Kapcsolatok kezelése",
-      "add": "Kapcsolat hozzáadása",
-      "createTitle": "Új kapcsolat",
-      "editTitle": "Kapcsolat szerkesztése",
+      "title": "MI-szolgáltatók",
+      "subtitle": "Az MI-szolgáltatások, amelyeket a Securo használhat: helyi Ollama, OpenAI, Anthropic vagy bármely OpenAI-kompatibilis szerver. Mindegyiket egyszer add hozzá; az ügynökök, a dokumentumolvasás és a hangbevitel ebből választ modellt.",
+      "manage": "MI-szolgáltatók kezelése",
+      "add": "Szolgáltató hozzáadása",
+      "createTitle": "Új MI-szolgáltató",
+      "editTitle": "MI-szolgáltató szerkesztése",
       "name": "Név",
       "namePlaceholder": "Saját Ollama (helyi)",
       "kind": "Szolgáltató típusa",
@@ -3445,17 +3549,95 @@
       "save": "Mentés",
       "saving": "Mentés…",
       "create": "Létrehozás",
-      "created": "Kapcsolat létrehozva",
-      "updated": "Kapcsolat frissítve",
-      "deleted": "Kapcsolat eltávolítva",
+      "created": "Szolgáltató hozzáadva",
+      "updated": "Szolgáltató frissítve",
+      "deleted": "Szolgáltató eltávolítva",
       "saveFailed": "A mentés nem sikerült",
       "nameRequired": "A név megadása kötelező",
-      "deleteConfirm": "Törlöd ezt a kapcsolatot: „{{name}}”? Az ezt használó ügynökök a példány alapértelmezésére váltanak.",
+      "deleteConfirm": "Törlöd a(z) \"{{name}}\" szolgáltatót? Az azt használó ügynökök a példány alapértelmezésére váltanak.",
       "optional": "nem kötelező",
       "empty": {
-        "title": "Még nincs kapcsolat",
-        "subtitle": "Adj hozzá egy kapcsolatot, hogy a Securo a helyi Ollamádat, az OpenAI-t, az Anthropicot vagy bármilyen OpenAI-kompatibilis végpontot használhassa."
+        "title": "Még nincs MI-szolgáltató",
+        "subtitle": "Adj hozzá egy szolgáltatót, hogy a Securo a helyi Ollamádhoz, az OpenAI-hoz, az Anthropichoz vagy egy OpenAI-kompatibilis szerverhez kapcsolódjon."
+      },
+      "capabilities": {
+        "chat": "Csevegés",
+        "documents": "Dokumentumok",
+        "voice": "Hang",
+        "inUse": "Használatban ebben a munkaterületben",
+        "agentsUsing": "Ezt a szolgáltatót használó ügynökök: {{count}}"
       }
+    },
+    "voice": {
+      "start": "Üzenet bediktálása",
+      "stop": "Leállítás és átírás",
+      "cancel": "Felvétel elvetése",
+      "listening": "Figyelek…",
+      "transcribing": "Átírás…",
+      "errors": {
+        "denied": "A mikrofon hozzáférése le van tiltva. Engedélyezd a böngésző webhelybeállításaiban.",
+        "noDevice": "Nem található mikrofon.",
+        "unsupported": "Ez a böngésző nem tud hangot rögzíteni.",
+        "empty": "Nem sikerült beszédet érzékelni. Próbáld újra.",
+        "failed": "A felvételt nem sikerült átírni. Próbáld újra.",
+        "tooLong": "A felvétel túl hosszú. Maradj két perc alatt.",
+        "format": "Ez a hangformátum nem támogatott.",
+        "service": "Az átírási szolgáltatás most nem érhető el.",
+        "off": "A hangbevitel nincs bekapcsolva ebben a munkaterületben."
+      },
+      "settings": {
+        "title": "Hangbevitel",
+        "description": "Beszélj az asszisztenshez gépelés helyett. Az egyik MI-szolgáltatód szöveggé alakítja a felvételt, amely az üzenetmezőbe kerül, hogy küldés előtt ellenőrizd.",
+        "connection": "MI-szolgáltató",
+        "off": "Ki",
+        "model": "Átírási modell",
+        "modelHint": "whisper-1 az OpenAI-nál. Saját szerveren a modell neve, például Systran/faster-whisper-small.",
+        "noConnections": "A hangbevitelhez OpenAI vagy OpenAI-kompatibilis szolgáltató kell. Adj hozzá egyet: Ügynökök → MI-szolgáltatók.",
+        "manageConnections": "MI-szolgáltatók kezelése",
+        "current": "Átírás ezzel: {{connection}} · {{model}}",
+        "privacy": "A Securo soha nem tárolja a felvételeket. Ennek a szolgáltatónak a szerverére mennek, amely saját szabályai szerint megőrzi őket vagy sem; saját hálózaton futó szerverrel nem hagyják el azt.",
+        "saved": "A hangbevitel beállításai mentve",
+        "saveError": "A beállításokat nem sikerült menteni",
+        "cannotTranscribe": "Ez a szolgáltató nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis szolgáltatót.",
+        "loadError": "A hangbevitel beállításait nem sikerült beolvasni.",
+        "providersLoadError": "Az MI-szolgáltatóidat nem sikerült beolvasni."
+      },
+      "providers": {
+        "use": "Használat hangbevitelhez",
+        "stop": "Hangbevitel leállítása",
+        "turnedOn": "{{name}} mostantól átírja a hangbevitelt ebben a munkaterületben",
+        "turnedOff": "Hangbevitel kikapcsolva",
+        "dialogTitle": "{{name}} használata hangbevitelhez",
+        "dialogDescription": "Melyik átírási modellt használja? A szolgáltató alapértelmezett modellje csevegőmodell, ezért add meg a beszédből szöveget készítőt.",
+        "confirm": "Használat hangbevitelhez"
+      }
+    },
+    "attachments": {
+      "attach": "Fotó vagy PDF csatolása",
+      "list": "Csatolt fájlok",
+      "remove": "{{name}} eltávolítása",
+      "errors": {
+        "type": "Csak fotók (PNG, JPEG, WebP) és PDF-ek csatolhatók.",
+        "count": "Egyszerre legfeljebb 3 fájlt csatolj.",
+        "size": "A fájlok túl nagyok. Összesen maradj 10 MB alatt.",
+        "encrypted": "Ez a PDF jelszóval védett.",
+        "unreadable": "Az egyik fájlt nem sikerült beolvasni.",
+        "vision": "Ennek az ügynöknek a modellje nem olvas képeket. Válassz az ügynök beállításaiban olyat, amelyik igen, vagy csatolj szöveges PDF-et."
+      },
+      "preview": "{{name}} előnézete"
+    },
+    "working": {
+      "title": "Most dolgozik ({{count}})",
+      "buttonBusy": "Dolgozik: {{count}}",
+      "writing": "Írja a választ",
+      "thinking": "Gondolkodik",
+      "tool": "Használja: {{tool}}",
+      "untitled": "Cím nélkül",
+      "hint": "Zárt csevegéssel is folytatja. Kattints a megnyitáshoz."
+    },
+    "unread": {
+      "title": "Új válaszok ({{count}})",
+      "count": "Olvasatlan válaszok: {{count}}"
     }
   },
   "reconciliation": {
@@ -3828,6 +4010,7 @@
     "planIntro": "Ez változik ebben a munkaterületben:",
     "planFailed": "Nem sikerült betölteni, mi változna.",
     "planChanged": "Az előnézet óta valami megváltozott. Nézd át újra.",
+    "runnerUnavailable": "A bővítményfuttató nem érhető el. Győződj meg róla, hogy a bővítmények szolgáltatás fut, majd próbáld újra.",
     "privacy": "Ez a bővítmény csak adatokat ad ehhez a munkaterülethez. Semmi sem kerül elküldésre.",
     "history": "A tranzakciók megtartják a jelenlegi kategóriáikat.",
     "confirm": {
@@ -4283,7 +4466,7 @@
     "suggestedAccount": "A számla az ugyanilyen elrendezésű legutóbbi kivonat alapján lett kiválasztva.",
     "textOnlyModel": "A(z) {{model}} csak szöveget olvas: a szöveges PDF-ek működnek, de a fotókhoz és a szkennelt PDF-ekhez képeket olvasó modell kell.",
     "errors": {
-      "not_configured": "A dokumentumok olvasása nincs beállítva ebben a munkaterületben. Válassz LLM-kapcsolatot a munkaterület beállításaiban, vagy az Ügynökök → Kapcsolatok alatt.",
+      "not_configured": "A dokumentumolvasás nincs beállítva ebben a munkaterületben. Válassz MI-szolgáltatót a munkaterület beállításaiban, vagy itt: Ügynökök → MI-szolgáltatók.",
       "vision_required": "Ez a dokumentum fotó vagy szkennelt kép, a modell pedig nem olvas képeket. Válasszon olyat, amely igen (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude), a munkaterület beállításaiban.",
       "unsupported_file": "Csak PDF, PNG, JPEG és WebP fájlok olvashatók.",
       "file_too_large": "A fájl túl nagy.",
@@ -4320,7 +4503,7 @@
     },
     "settings": {
       "title": "Dokumentumok olvasása",
-      "description": "Az LLM-kapcsolat, amely ebben a munkaterületben olvassa a kivonatokat, nyugtákat és mellékleteket, az Ügynökök alatti kapcsolataid közül választva.",
+      "description": "Az MI-szolgáltató, amely ebben a munkaterületben a kivonatokat, nyugtákat és mellékleteket olvassa, az Ügynököknél lévő szolgáltatóid közül választva.",
       "current": "Olvasás: {{connection}} · {{model}}",
       "vision_yes": "Képeket is olvas: a fotók és a szkennelt PDF-ek működnek.",
       "vision_no": "Csak szöveget olvas: a fotókhoz és a szkennelt PDF-ekhez képeket olvasó modell kell.",
@@ -4334,16 +4517,16 @@
       "visionYes": "Igen",
       "visionNo": "Nem, csak szöveget",
       "visionHint": "A felismerés az Ollamától kérdez, vagy a modell nevéből ismeri fel. Állítsa be kézzel, ha egy modellnél téved.",
-      "privacy": "A dokumentumok ennek a kapcsolatnak a szolgáltatójához kerülnek. Saját szerveren futó Ollamával sosem hagyják el azt.",
+      "privacy": "A dokumentumok ehhez a szolgáltatóhoz kerülnek. Saját szerveren futó Ollamával nem hagyják el azt.",
       "reset": "Példány alapértelmezéseinek használata",
       "saved": "A dokumentumolvasási beállítások mentve",
       "saveError": "A beállításokat nem sikerült menteni",
       "resetDone": "Visszaállítva a példány alapértelmezéseire",
-      "connection": "LLM-kapcsolat",
+      "connection": "MI-szolgáltató",
       "off": "Ki",
-      "modelPlaceholder": "A kapcsolat modellje ({{model}})",
-      "manageConnections": "Kapcsolatok kezelése",
-      "noConnections": "Még nincs LLM-kapcsolatod. Adj hozzá egyet az Ügynökök alatt a dokumentumok olvasásához."
+      "modelPlaceholder": "A szolgáltató alapértelmezett modellje ({{model}})",
+      "manageConnections": "MI-szolgáltatók kezelése",
+      "noConnections": "Még nincs MI-szolgáltatód. Adj hozzá egyet az Ügynököknél a dokumentumok olvasásához."
     },
     "fill": {
       "read": "Kitöltés ebből a fájlból",
@@ -4359,6 +4542,51 @@
       "turnedOff": "Dokumentumok olvasása kikapcsolva"
     },
     "unreadPages": "Be nem olvasott oldalak (szkennelt, és a modell nem olvas képeket): {{pages}}. A soraik hiányoznak ebből az áttekintésből."
+  },
+  "reimbursements": {
+    "title": "Visszatérítések és visszáruk",
+    "manage": "Kezelés",
+    "addReimbursements": "Visszatérítések hozzáadása…",
+    "linkAsReimbursement": "Összekapcsolás visszatérítésként ehhez…",
+    "linkAsTitle": "Összekapcsolás visszatérítésként",
+    "counterpartsDescription": "Kapcsold össze a kifizetéseket, amelyekkel ezt visszafizették, vagy egy visszárut. A jelentésekben és költségkeretekben csak a nettó összeg számít.",
+    "anchorsDescription": "Válaszd ki, mit fizet vissza ez a tranzakció. A jelentésekben és költségkeretekben csak a nettó összeg számít.",
+    "linked": "Összekapcsolva",
+    "paysBack": "Visszafizeti",
+    "noLinks": "Még nincs semmi összekapcsolva",
+    "available": "{{amount}} elérhető",
+    "amountFor": "Összeg ehhez: {{description}}",
+    "remove": "{{description}} eltávolítása",
+    "netPreview": "Számított nettó: {{amount}}",
+    "link": "Összekapcsolás",
+    "searchPlaceholder": "Keresés az összes tranzakcióban…",
+    "results": "Találatok",
+    "suggestions": "Javaslatok",
+    "noCandidates": "Nincs egyező tranzakció",
+    "overAllocated": "A bank az összekapcsolás után csökkentette ezt az összeget; a jelentések arányosan csökkentik a kapcsolatait.",
+    "saved": "Visszatérítések mentve",
+    "badge": "Visszatérítés",
+    "badgeTooltip": "Teljesen összekapcsolva azzal, amit visszafizet",
+    "rowNet": "Nettó {{amount}}",
+    "rowLeft": "{{amount}} nincs összekapcsolva",
+    "sectionEmpty": "Kapcsold össze a kifizetéseket, amelyekkel ezt visszafizették, vagy egy visszárut, hogy csak a nettó számítson.",
+    "sectionLinked": "Visszatérítésekkel összekapcsolva",
+    "sectionNet": "A jelentésekben {{amount}} összeggel számít",
+    "sectionLeft": "{{amount}} még nincs összekapcsolva",
+    "errors": {
+      "transfer": "Átvezetés nem kapcsolható össze visszatérítésként.",
+      "excluded": "A jelentésekből kihagyott tranzakció nem kapcsolható össze visszatérítésként.",
+      "notLinkable": "Ez a tranzakció nem kapcsolható össze visszatérítésként.",
+      "noAmount": "Összeg nélküli tranzakció nem kapcsolható össze visszatérítésként.",
+      "category": "Figyelmen kívül hagyott vagy átvezetési kategóriájú tranzakció nem kapcsolható össze visszatérítésként.",
+      "groupSplit": "Személyek között megosztott tranzakció nem kapcsolható össze visszatérítésként.",
+      "chain": "Egy visszatérítésnek nem lehetnek saját visszatérítései.",
+      "direction": "A visszatérítésnek ellenkező irányba kell mennie.",
+      "beyondAmount": "Egy visszatérítés nem kapcsolható össze az összegénél többre.",
+      "shrink": "Az összeg nem lehet kevesebb annál, amennyi már összekapcsolva van belőle.",
+      "unlinkFirstDirection": "Az irány módosítása előtt bontsd a visszatérítések kapcsolatát.",
+      "unlinkFirstGroupSplit": "A személyek közötti megosztás előtt bontsd a visszatérítések kapcsolatát."
+    }
   },
   "notifications": {
     "title": "Értesítések",
@@ -4449,6 +4677,14 @@
       "backup_failed": {
         "label": "Biztonsági mentések",
         "hint": "Egy ütemezett biztonsági mentés sikertelen."
+      },
+      "quota_excess": {
+        "label": "Fiókkorlátok",
+        "hint": "A fiókod túllépi az egyik korlátját."
+      },
+      "account_closing": {
+        "label": "Fiók megszüntetése",
+        "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       }
     },
     "group": {
@@ -4465,6 +4701,9 @@
     "empty": "Nincs rögzített adminisztratív művelet.",
     "actionUpdate": "Fiók módosítva",
     "actionDelete": "Fiók törölve",
+    "actionWorkspaceStatus": "A munkaterület állapota módosult",
+    "targetWorkspace": "Munkaterület: {{name}}",
+    "statusChange": "Állapot: {{from}} → {{to}}",
     "actionOther": "Fiók módosítva",
     "by": "Végrehajtó: {{email}}",
     "target": "Fiók: {{email}}",
@@ -4486,5 +4725,97 @@
     "failed": "A döntését nem sikerült rögzíteni",
     "replaced": "Az adminisztrátor új kérést küldött. Elfogadás előtt ellenőrizze az új címet",
     "withdrawn": "A kérést visszavonták. A fiókja megtartja a jelenlegi címét"
+  },
+  "quota": {
+    "aboveTitle": "A fiókod túllépi a korlátait",
+    "aboveTitleFrom": "A fiókod túllépi a korlátait. Ez {{date}} naptól lép életbe",
+    "syncPaused": "A banki szinkronizálás szünetel, amíg a korláton belülre nem kerülsz.",
+    "hint": "Semmit sem törlünk helyetted. Amint a korlátokon belül vagy, minden úgy működik, mint korábban.",
+    "counter": {
+      "max_bank_connections": "Banki kapcsolatok: {{current}} / {{maximum}}, távolíts el {{excess}} darabot",
+      "max_personal_workspaces": "Személyes munkaterületek: {{current}} / {{maximum}}, távolíts el {{excess}} darabot",
+      "max_business_workspaces": "Üzleti munkaterületek: {{current}} / {{maximum}}, távolíts el {{excess}} darabot",
+      "max_members_per_workspace": "Tagok egy munkaterületen: {{current}} / {{maximum}}, távolíts el {{excess}} főt"
+    },
+    "title": "Használati korlátok",
+    "menu": "Használati korlátok",
+    "description": "Mit hozhat létre ez a fiók ezen a példányon. A korlát nélküli számlálók nem jelennek meg.",
+    "loadError": "Nem sikerült betölteni a használati korlátokat",
+    "usage": "{{current}} / {{maximum}}",
+    "membersHint": "A legtelítettebb munkaterületén, önt nem számítva",
+    "learnMore": "További információ",
+    "counters": {
+      "max_personal_workspaces": "Személyes munkaterületek",
+      "max_business_workspaces": "Üzleti munkaterületek",
+      "max_bank_connections": "Banki kapcsolatok",
+      "max_members_per_workspace": "Tagok munkaterületenként",
+      "max_assistant_messages_per_month": "Üzenetek az asszisztensnek ebben a hónapban"
+    },
+    "reached": {
+      "max_personal_workspaces_one": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg egy sem marad, majd hozzon létre újat.",
+      "max_personal_workspaces_other": "Ez a fiók elérte a személyes munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
+      "max_business_workspaces_one": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg egy sem marad, majd hozzon létre újat.",
+      "max_business_workspaces_other": "Ez a fiók elérte az üzleti munkaterületek korlátját ({{maximum}}). Archiváljon munkaterületeket, amíg kevesebb nem marad, mint {{maximum}}, majd hozzon létre újat.",
+      "max_bank_connections_one": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg egy sem marad, majd adjon hozzá újat.",
+      "max_bank_connections_other": "Ez a fiók elérte a banki kapcsolatok korlátját ({{maximum}}) az általa létrehozott munkaterületeken. Távolítson el kapcsolatokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
+      "max_members_per_workspace_one": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg egy sem marad, majd adjon hozzá újat.",
+      "max_members_per_workspace_other": "Ez a munkaterület elérte a tagok korlátját ({{maximum}}). Távolítson el tagokat, amíg kevesebb nem marad, mint {{maximum}}, majd adjon hozzá újat.",
+      "max_assistant_messages_per_month_one": "Elérte az e havi {{maximum}} asszisztensüzenetes korlátot. A következő hónap első napján újraindul.",
+      "max_assistant_messages_per_month_other": "Elérte az e havi {{maximum}} asszisztensüzenetes korlátot. A következő hónap első napján újraindul."
+    },
+    "ownerReached": {
+      "max_bank_connections_one": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak egy sem marad.",
+      "max_bank_connections_other": "A munkaterület tulajdonosa elérte a banki kapcsolatok korlátját ({{maximum}}). Bárki, aki szerkesztheti ezt a munkaterületet, eltávolíthatja a kapcsolatait; új akkor fér el, ha a tulajdonosnak kevesebb van, mint {{maximum}}.",
+      "max_members_per_workspace_one": "Ez a munkaterület elérte a tulajdonosa tagkorlátját ({{maximum}}). Új tag hozzáadásához tagokat kell eltávolítani, amíg egy sem marad.",
+      "max_members_per_workspace_other": "Ez a munkaterület elérte a tulajdonosa tagkorlátját ({{maximum}}). Új tag hozzáadásához tagokat kell eltávolítani, amíg kevesebb nem marad, mint {{maximum}}."
+    },
+    "none": "{{label}}: ennek a fióknak a korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
+    "ownerNone": "{{label}}: a munkaterület tulajdonosának korlátja ezen a példányon 0, ezért semmi sem adható hozzá.",
+    "reachedGeneric": "Ez a fiók elérte az egyik használati korlátját."
+  },
+  "accountClosing": {
+    "title": "A fiókja {{date}} napon megszűnik",
+    "detail": "Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "notice": "A fiókja {{date}} napon megszűnik. Addig mindent megtekinthet és exportálhat, de semmi sem módosítható.",
+    "error": "Ez a fiók megszűnés alatt áll, ezért megtekinthető és exportálható, de nem módosítható."
+  },
+  "workspaceStatus": {
+    "notice": "Ez a munkaterület fel van függesztve. Mindent olvashat és exportálhat, de semmi sem módosítható.",
+    "error": "Ez a munkaterület fel van függesztve: olvasható és exportálható, de nem módosítható.",
+    "title": "Munkaterületek",
+    "description": "A felfüggesztett munkaterület olvasható és exportálható, de nem módosítható, és a bankkapcsolatai nem szinkronizálódnak.",
+    "search": "Keresés név vagy a tulajdonos e-mail-címe alapján...",
+    "empty": "Nem található munkaterület",
+    "active": "Aktív",
+    "suspended": "Felfüggesztve",
+    "suspend": "Felfüggesztés",
+    "reactivate": "Újraaktiválás",
+    "suspendNamed": "{{name}} felfüggesztése",
+    "reactivateNamed": "{{name}} újraaktiválása",
+    "confirmTitle": "Felfüggeszti ezt: {{name}}?",
+    "confirmDescription": "A tagok továbbra is olvashatnak és exportálhatnak, de az újraaktiválásig semmit sem módosíthatnak. Az ütemezett feladatok is leállnak.",
+    "reasonLabel": "A módosítás oka",
+    "reasonPlaceholder": "Miért módosul ez a munkaterület",
+    "reactivateTitle": "Újraaktiválja ezt: {{name}}?",
+    "reactivateDescription": "A tagok ismét módosíthatnak dolgokat, és az ütemezett feladatok onnan folytatódnak, ahol megálltak.",
+    "range": "{{from}}–{{to}} / {{total}}",
+    "updated": "Munkaterület frissítve",
+    "managedBy": "kezeli: {{email}}"
+  },
+  "invitation": {
+    "title": "Meghívó munkaterületre",
+    "summary": "{{inviter}} meghívott a(z) \"{{workspace}}\" munkaterületre {{role}} szerepkörrel.",
+    "summaryNoInviter": "Meghívást kaptál a(z) \"{{workspace}}\" munkaterületre {{role}} szerepkörrel.",
+    "sentTo": "Elküldve ide: {{email}}. Érvényes eddig: {{date}}.",
+    "accept": "Meghívó elfogadása",
+    "joined": "Csatlakoztál: {{workspace}}",
+    "signInToAccept": "Jelentkezz be az elfogadáshoz",
+    "createAccountHint": "Még nincs fiókod ehhez: {{email}}? Válassz jelszót a létrehozásához és a csatlakozáshoz.",
+    "createAccount": "Fiók létrehozása és csatlakozás",
+    "otherAccount": "{{current}} fiókkal vagy bejelentkezve, de ezt a meghívót ide küldték: {{email}}. Jelentkezz be ezzel a címmel az elfogadáshoz.",
+    "switchAccount": "Bejelentkezés másik fiókkal",
+    "gone": "Ez a meghívó már nem érvényes. Kérj újat attól, aki küldte.",
+    "missing": "Ez a link hiányos. Nyisd meg újra a meghívóban lévő linket.",
+    "accountExists": "Ehhez a címhez már tartozik fiók. Jelentkezz be a meghívó elfogadásához."
   }
 }

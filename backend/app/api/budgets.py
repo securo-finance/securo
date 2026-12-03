@@ -5,6 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -24,7 +26,10 @@ from app.schemas.budget import (
 )
 from app.services import budget_service
 
-router = APIRouter(prefix="/api/budgets", tags=["budgets"])
+router = APIRouter(
+    prefix="/api/budgets", tags=["budgets"],
+    dependencies=[Depends(require_module(ModuleId.BUDGETS))],
+)
 
 
 @router.get("", response_model=list[BudgetRead])

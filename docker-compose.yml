@@ -19,6 +19,10 @@ x-backend-env: &backend-env
   # plan_cache_mode, which is what an instance behind a connection pooler that
   # refuses the parameter needs (#584).
   DB_FORCE_CUSTOM_PLANS: ${DB_FORCE_CUSTOM_PLANS:-true}
+  # The API turns JIT off on its own connections too, so a database created
+  # before the `db` service started with jit=off does not compile the larger
+  # plans (#663). Same variable as the database's.
+  DB_JIT: ${DB_JIT:-off}
   # Optional. Left empty, Securo generates a unique key on first start and
   # keeps it in the database. Set one (openssl rand -hex 32) to manage it yourself.
   SECRET_KEY: ${SECRET_KEY:-}
@@ -61,6 +65,12 @@ x-backend-env: &backend-env
   REGISTRATION_ENABLED:
   # No default, same reason: unset keeps the app default (off).
   MANAGED_INSTANCE:
+  ACCOUNT_MANAGEMENT_URL:
+  MANAGED_ASSISTANT_PROVIDER:
+  MANAGED_ASSISTANT_MODEL:
+  MANAGED_ASSISTANT_TEMPERATURE:
+  MANAGED_ASSISTANT_PROMPT:
+  MANAGED_ASSISTANT_PROMPT_FILE:
   REDIS_URL: redis://redis:6379/0
   BANK_SYNC_MIN_INTERVAL_HOURS: ${BANK_SYNC_MIN_INTERVAL_HOURS:-4}
   OPENEXCHANGERATES_APP_ID: ${OPENEXCHANGERATES_APP_ID:-}
@@ -139,9 +149,15 @@ x-backend-env: &backend-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   EMAIL_FROM: ${EMAIL_FROM:-}
   PASSWORD_RESET_TOKEN_MINUTES: ${PASSWORD_RESET_TOKEN_MINUTES:-60}
+  FIRST_ACCESS_TOKEN_MINUTES: ${FIRST_ACCESS_TOKEN_MINUTES:-4320}
 
 x-backend-base: &backend-base
   build: ./backend
+  # Alembic and the app find alembic.ini and their modules relative to /app.
+  # The image sets WORKDIR /app, but some podman-compose setups start the
+  # container in / instead, and migrate then fails with "No 'script_location'
+  # key found in configuration". Stating it here keeps every runtime on /app.
+  working_dir: /app
   environment: *backend-env
   # Lets a connection point at a model server running on the host (LM Studio,
   # Ollama, llama.cpp) as http://host.docker.internal:<port>. Docker Desktop
@@ -233,6 +249,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
+    # npm runs from /app; same reason as the backend's working_dir.
+    working_dir: /app
     ports:
       - "${FRONTEND_PORT:-3000}:5173"
     environment:
@@ -284,6 +302,7 @@ services:
   # goes out only through plugins-egress, to the hosts it declared.
   plugins-runner:
     build: ./backend
+    working_dir: /app
     profiles: [plugins]
     command: uvicorn --factory plugin_runner.main:create_app --host 0.0.0.0 --port 8090
     environment:
@@ -315,6 +334,7 @@ services:
   # through untouched (client certificates keep working).
   plugins-egress:
     build: ./backend
+    working_dir: /app
     profiles: [plugins]
     command: python -m plugin_runner.egress
     environment:
