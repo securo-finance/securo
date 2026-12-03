@@ -72,19 +72,28 @@ async def unread_conversations(
     return {"count": len(items), "items": items}
 
 
+class MarkReadRequest(BaseModel):
+    # The last message the chat showed.
+    through: Optional[uuid.UUID] = None
+
+
 @router.post("/conversations/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
 async def mark_conversation_read(
     conversation_id: uuid.UUID,
+    body: Optional[MarkReadRequest] = None,
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """The chat showed this conversation to the person: its answers so far
-    are read. Only its owner's reading counts."""
+    """The chat showed this conversation to the person, up to the message
+    `through`: those answers are read. Only its owner's reading counts."""
     conv = await conversation_service.get_conversation(session, conversation_id, ctx.workspace.id)
     if conv is None:
         raise HTTPException(status_code=404, detail="conversation not found")
     if conv.user_id == ctx.user_id:
-        await conversation_service.mark_read(session, conv)
+        through = body.through if body else None
+        if not await conversation_service.mark_read(session, conv, through):
+            raise HTTPException(status_code=404, detail="message not found")
+
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationRead)

@@ -291,17 +291,12 @@ async def test_activity_follows_the_events():
 # --- unread answers ----------------------------------------------------------
 
 
-async def _conversation_with_answer(session, test_workspace, test_user, test_agent, *, read_before=True):
-    from datetime import datetime, timedelta, timezone
-
+async def _conversation_with_answer(session, test_workspace, test_user, test_agent):
     from app.agents.services import conversation_service
 
     conv = await conversation_service.create_conversation(
         session, workspace_id=test_workspace.id, user_id=test_user.id, agent_id=test_agent.id, channel="web",
     )
-    if read_before:
-        conv.last_read_at = datetime.now(timezone.utc) - timedelta(hours=1)
-        await session.commit()
     await conversation_service.append_message(session, conversation_id=conv.id, role="user", content="Weekend?")
     await conversation_service.append_message(session, conversation_id=conv.id, role="assistant", content="Mostly food.")
     return conv
@@ -318,6 +313,26 @@ async def test_an_answer_not_seen_yet_is_unread_until_the_chat_shows_it(
     r = await client.post(f"/api/agents/conversations/{conv.id}/read", headers=auth_headers)
     assert r.status_code == 204
     assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 0
+
+
+async def test_reading_counts_only_up_to_the_answer_shown(
+    client, auth_headers, session, test_workspace, test_user, test_agent,
+):
+    from app.agents.services import conversation_service
+
+    conv = await _conversation_with_answer(session, test_workspace, test_user, test_agent)
+    shown = (await conversation_service.list_messages(session, conv.id))[-1]
+    # Another browser finishes a second answer before this one's receipt lands.
+    await conversation_service.append_message(session, conversation_id=conv.id, role="user", content="And food?")
+    await conversation_service.append_message(session, conversation_id=conv.id, role="assistant", content="Mostly lunch.")
+
+    r = await client.post(f"/api/agents/conversations/{conv.id}/read", json={"through": str(shown.id)}, headers=auth_headers)
+    assert r.status_code == 204
+    assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 1
+
+    # A message of another conversation is refused.
+    r = await client.post(f"/api/agents/conversations/{conv.id}/read", json={"through": str(uuid.uuid4())}, headers=auth_headers)
+    assert r.status_code == 404
 
 
 async def test_an_answer_still_being_written_is_working_not_unread(

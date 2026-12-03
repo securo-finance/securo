@@ -2944,8 +2944,9 @@ export const agents = {
       const { data } = await api.get('/agents/conversations/unread')
       return data
     },
-    markRead: async (id: string): Promise<void> => {
-      await api.post(`/agents/conversations/${id}/read`)
+    /** Read up to `through`, the last message the chat showed. */
+    markRead: async (id: string, through: string): Promise<void> => {
+      await api.post(`/agents/conversations/${id}/read`, { through })
     },
     list: async (agentId?: string, limit = 50): Promise<AgentConversation[]> => {
       const { data } = await api.get('/agents/conversations', { params: { agent_id: agentId, limit } })

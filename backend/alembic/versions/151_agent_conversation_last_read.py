@@ -1,5 +1,5 @@
-"""when the person last saw a conversation, to count the agent's answers they
-have not read yet (ADR 0068)
+"""the last message the person saw in a conversation, to count the agent's
+answers they have not read yet (ADR 0068)
 
 Revision ID: 151
 Revises: 150
@@ -18,11 +18,14 @@ depends_on = None
 def upgrade() -> None:
     op.add_column(
         "agent_conversations",
-        sa.Column("last_read_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=True),
+        sa.Column("last_read_ordinal", sa.Integer(), server_default="0", nullable=False),
     )
     # Everything before this release counts as read: no flood of old answers.
-    op.execute("UPDATE agent_conversations SET last_read_at = now()")
+    op.execute(
+        "UPDATE agent_conversations c SET last_read_ordinal = COALESCE("
+        "(SELECT MAX(m.ordinal) FROM agent_messages m WHERE m.conversation_id = c.id), 0)"
+    )
 
 
 def downgrade() -> None:
-    op.drop_column("agent_conversations", "last_read_at")
+    op.drop_column("agent_conversations", "last_read_ordinal")

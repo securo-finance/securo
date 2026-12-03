@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 
 import { GlobalChatPanel } from '@/components/global-chat-panel'
+import { useUnreadAnswers } from '@/hooks/use-active-runs'
 import { renderWithProviders, t } from '@/test/utils'
+
+/** What the agent button reads: the unread answers, as the app counts them. */
+function UnreadCount() {
+  return <output data-testid="unread">{useUnreadAnswers(true).length}</output>
+}
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -16,6 +22,7 @@ const api = vi.hoisted(() => ({
   cancelRun: vi.fn(),
   followRun: vi.fn(),
   markRead: vi.fn(),
+  unread: vi.fn(),
 }))
 
 const flags = vi.hoisted(() => ({ managedInstance: false }))
@@ -36,6 +43,7 @@ vi.mock('@/lib/api', () => ({
       messages: api.messages,
       generateTitle: vi.fn().mockResolvedValue({}),
       markRead: api.markRead,
+      unread: api.unread,
     },
   },
 }))
@@ -52,6 +60,7 @@ beforeEach(() => {
   api.cancelRun.mockResolvedValue(undefined)
   api.followRun.mockResolvedValue(undefined)
   api.markRead.mockResolvedValue(undefined)
+  api.unread.mockResolvedValue({ count: 0, items: [] })
 })
 
 const STORAGE_KEY = 'securo.global-chat'
@@ -835,15 +844,31 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     expect(screen.getByRole('button', { name: t('agents.chat.send') })).toBeInTheDocument()
   })
 
-  it('marks the conversation read once its answer is on screen', async () => {
+  it('reads the answer on screen, up to that message, and the unread count clears', async () => {
     api.activeRun.mockResolvedValue({ run_id: null, status: null })
     api.messages.mockResolvedValue([
       { id: 'u1', role: 'user', content: 'Weekend spending?' },
       { id: 'a1', role: 'assistant', content: 'Mostly food.' },
     ])
-    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    // The server's view: unread until the receipt for a1 arrives.
+    let read = false
+    api.unread.mockImplementation(async () =>
+      read
+        ? { count: 0, items: [] }
+        : { count: 1, items: [{ conversation_id: 'conv-1', agent_id: 'agent-1', title: 'x', answered_at: new Date().toISOString() }] },
+    )
+    api.markRead.mockImplementation(async () => {
+      read = true
+    })
+    renderWithProviders(
+      <>
+        <UnreadCount />
+        <GlobalChatPanel open onOpenChange={() => {}} />
+      </>,
+    )
     expect(await screen.findByText('Mostly food.')).toBeInTheDocument()
-    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('conv-1'))
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('conv-1', 'a1'))
+    await waitFor(() => expect(screen.getByTestId('unread')).toHaveTextContent('0'))
     expect(api.markRead).toHaveBeenCalledTimes(1)
   })
 

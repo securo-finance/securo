@@ -519,7 +519,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       if (document.visibilityState !== 'visible') return
       lastSeen.current = latest
       agents.conversations
-        .markRead(conversationId)
+        .markRead(conversationId, latest)
         .then(() => qc.invalidateQueries({ queryKey: UNREAD_ANSWERS_KEY }))
         .catch(() => {})
     }

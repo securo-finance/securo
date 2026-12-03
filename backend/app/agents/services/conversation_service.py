@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Optional
 
 from sqlalchemy import func, select
@@ -157,8 +157,6 @@ async def unread_conversations(
     """The person's conversations with an answer they have not seen: an
     assistant message with text, written after they last read it. Newest
     answer first."""
-    from sqlalchemy import and_, or_
-
     last_answer = func.max(Message.created_at).label("last_answer")
     q = (
         select(Conversation, last_answer)
@@ -169,10 +167,7 @@ async def unread_conversations(
             Message.role == "assistant",
             Message.content.is_not(None),
             Message.content != "",
-            or_(
-                Conversation.last_read_at.is_(None),
-                and_(Conversation.last_read_at.is_not(None), Message.created_at > Conversation.last_read_at),
-            ),
+            Message.ordinal > Conversation.last_read_ordinal,
         )
         .group_by(Conversation.id)
         .order_by(last_answer.desc())
@@ -180,6 +175,20 @@ async def unread_conversations(
     return [(conv, at) for conv, at in (await session.execute(q)).all()]
 
 
-async def mark_read(session: AsyncSession, conversation: Conversation) -> None:
-    conversation.last_read_at = datetime.now(timezone.utc)
-    await session.commit()
+async def mark_read(
+    session: AsyncSession, conversation: Conversation, through: Optional[uuid.UUID] = None
+) -> bool:
+    """Mark the conversation read up to the message `through` (the last one
+    the chat showed), so an answer finished since, elsewhere, stays unread.
+    Without it, everything so far is read. Never moves the mark back.
+    False when `through` is not a message of this conversation."""
+    where = [Message.conversation_id == conversation.id]
+    if through is not None:
+        where.append(Message.id == through)
+    mark = (await session.execute(select(func.max(Message.ordinal)).where(*where))).scalar_one_or_none()
+    if mark is None:
+        return through is None
+    if mark > (conversation.last_read_ordinal or 0):
+        conversation.last_read_ordinal = mark
+        await session.commit()
+    return True
