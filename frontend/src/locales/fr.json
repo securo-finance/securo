@@ -3304,7 +3304,9 @@
       "float": "Ouvrir en fenêtre flottante",
       "dock": "Ancrer sur le côté",
       "move": "Déplacer la fenêtre",
-      "unknownError": "Un problème est survenu pendant la réponse. Réessayez."
+      "unknownError": "Un problème est survenu pendant la réponse. Réessayez.",
+      "resize": "Faites glisser pour redimensionner. Double-cliquez pour rétablir la taille.",
+      "moveHint": "Faites glisser pour déplacer. Les flèches la déplacent ; Maj et les flèches la redimensionnent."
     },
     "form": {
       "createTitle": "Nouvel agent",

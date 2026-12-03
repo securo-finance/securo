@@ -3640,7 +3640,9 @@
       "float": "Otwórz jako pływające okno",
       "dock": "Przypnij z boku",
       "move": "Przesuń okno",
-      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie."
+      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie.",
+      "resize": "Przeciągnij, aby zmienić rozmiar. Kliknij dwukrotnie, aby przywrócić rozmiar.",
+      "moveHint": "Przeciągnij, aby przesunąć. Strzałki przesuwają okno; Shift ze strzałkami zmienia rozmiar."
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",
