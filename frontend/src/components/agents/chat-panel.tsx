@@ -434,9 +434,13 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     qc.invalidateQueries({ queryKey: ['agent-conversations'] })
     // A turn may have spent one of the month's assistant messages.
     qc.invalidateQueries({ queryKey: MY_QUOTAS_KEY })
-    setPendingUser(null)
-    setDraft(null)
-    if (turn.error) setLastError(turn.error)
+    // A new question sent while the history was coming back owns the
+    // pending bubble and draft now: leave them, and this turn's error, alone.
+    if (turnRef.current === null) {
+      setPendingUser(null)
+      setDraft(null)
+      if (turn.error) setLastError(turn.error)
+    }
     // After the very first round of a brand-new conversation, ask the
     // backend to summarize the exchange into a short title via the
     // LLM. Fire-and-forget: the conversations list will refetch when

@@ -699,7 +699,9 @@ class _InMemoryRedis:
     async def delete(self, *keys):
         n = 0
         for key in keys:
-            n += int(self.kv.pop(key, None) is not None)
+            # Like Redis, DEL removes a key of any type.
+            found = [store.pop(key, None) is not None for store in (self.kv, self.hashes, self.streams, self.sets)]
+            n += int(any(found))
         return n
 
     async def hset(self, key, field=None, value=None, mapping=None):

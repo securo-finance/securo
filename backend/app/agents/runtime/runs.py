@@ -170,15 +170,6 @@ async def start_run(
     """
     r = await _redis()
     run_id = str(uuid.uuid4())
-    # Claim the conversation in one step (SET NX): two sends at once cannot
-    # both pass a check and start two runs. A marker left by a run that
-    # ended or lost its process does not hold the conversation.
-    conv_key = _conv(str(conversation_id))
-    if not await r.set(conv_key, run_id, nx=True, ex=RUN_TTL_SECONDS):
-        holder = await r.get(conv_key)
-        if holder and await active_run(conversation_id):
-            raise RunAlreadyGoing(holder)
-        await r.set(conv_key, run_id, ex=RUN_TTL_SECONDS)
     now = str(time.time())
     await r.hset(_key(run_id), mapping={
         "conversation_id": str(conversation_id),
@@ -194,6 +185,17 @@ async def start_run(
         "activity": "thinking",
     })
     await r.expire(_key(run_id), RUN_TTL_SECONDS)
+    # Claim the conversation in one step (SET NX), with the run's record
+    # already written: a rival send that lands now finds a live run and is
+    # refused, so two sends at once cannot start two runs. A marker left by
+    # a run that ended or lost its process does not hold the conversation.
+    conv_key = _conv(str(conversation_id))
+    if not await r.set(conv_key, run_id, nx=True, ex=RUN_TTL_SECONDS):
+        holder = await r.get(conv_key)
+        if holder and holder != run_id and await active_run(conversation_id):
+            await r.delete(_key(run_id))
+            raise RunAlreadyGoing(holder)
+        await r.set(conv_key, run_id, ex=RUN_TTL_SECONDS)
     mine = _mine(str(user_id), str(workspace_id))
     await r.sadd(mine, run_id)
     await r.expire(mine, RUN_TTL_SECONDS)
@@ -206,19 +208,31 @@ async def start_run(
     return run_id
 
 
-async def _heartbeat(run_id: str, worker: asyncio.Task) -> None:
+# A run that could not beat for this long stops itself, before others read
+# it as gone (STALE_AFTER_SECONDS) and a second run may start beside it.
+LOST_AFTER_SECONDS = STALE_AFTER_SECONDS - 3 * HEARTBEAT_SECONDS
+
+
+async def _heartbeat(run_id: str, worker: asyncio.Task, lost: dict[str, bool]) -> None:
     """Keeps the run marked alive, and stops it when someone asked to. A
     Redis hiccup skips a beat instead of ending the watch, so Stop still
-    reaches the run once Redis answers again."""
+    reaches the run once Redis answers again; a run that cannot beat long
+    enough to look gone stops (`lost`), so it never runs beside another."""
+    last_ok = time.monotonic()
     while not worker.done():
         try:
             r = await _redis()
             await r.hset(_key(run_id), "heartbeat", str(time.time()))
+            last_ok = time.monotonic()
             if await r.get(_cancel(run_id)):
                 worker.cancel()
                 return
         except Exception:  # noqa: BLE001 -- keep watching whatever Redis said
             logger.warning("heartbeat of run %s failed; retrying", run_id)
+            if time.monotonic() - last_ok > LOST_AFTER_SECONDS:
+                lost["yes"] = True
+                worker.cancel()
+                return
         await asyncio.sleep(HEARTBEAT_SECONDS)
 
 
@@ -231,6 +245,14 @@ def activity_of(event: ExecutorEvent) -> Optional[str]:
     if event.type == "tool_result":
         return "thinking"
     return None
+
+
+async def _quietly(op: Any) -> None:
+    """A best-effort Redis write: Redis may be the thing that failed."""
+    try:
+        await op
+    except Exception:  # noqa: BLE001
+        logger.warning("could not record the end of a run")
 
 
 async def _execute(
@@ -258,13 +280,20 @@ async def _execute(
             await publish(run_id, {"type": "done", "finish_reason": "stop"})
 
     worker = asyncio.create_task(pump())
-    beat = asyncio.create_task(_heartbeat(run_id, worker))
+    lost: dict[str, bool] = {}
+    beat = asyncio.create_task(_heartbeat(run_id, worker, lost))
     try:
         await worker
     except asyncio.CancelledError:
-        status = "cancelled"
-        await publish(run_id, {"type": "error", "error_code": "cancelled", "error_message": RUN_CANCELLED})
-        await publish(run_id, {"type": "done", "finish_reason": "cancelled"})
+        if lost:
+            # Lost touch with Redis: followers read it as interrupted.
+            status = "interrupted"
+            await _quietly(publish(run_id, {"type": "error", "error_code": "interrupted", "error_message": RUN_INTERRUPTED}))
+            await _quietly(publish(run_id, {"type": "done", "finish_reason": "error"}))
+        else:
+            status = "cancelled"
+            await publish(run_id, {"type": "error", "error_code": "cancelled", "error_message": RUN_CANCELLED})
+            await publish(run_id, {"type": "done", "finish_reason": "cancelled"})
     except Exception:  # noqa: BLE001 -- the run must end visibly whatever broke
         status = "failed"
         logger.exception("agent run %s failed in conversation %s", run_id, conversation_id)
@@ -272,13 +301,17 @@ async def _execute(
         await publish(run_id, {"type": "done", "finish_reason": "error"})
     finally:
         beat.cancel()
-        await _set_status(run_id, status)
-        r = await _redis()
-        # Only clear the conversation's marker if it still points at this run.
-        if await r.get(_conv(str(conversation_id))) == run_id:
-            await r.delete(_conv(str(conversation_id)))
-        if mine:
-            await r.srem(mine, run_id)
+        await _quietly(_finish(run_id, conversation_id, status, mine))
+
+
+async def _finish(run_id: str, conversation_id: uuid.UUID, status: str, mine: Optional[str]) -> None:
+    await _set_status(run_id, status)
+    r = await _redis()
+    # Only clear the conversation's marker if it still points at this run.
+    if await r.get(_conv(str(conversation_id))) == run_id:
+        await r.delete(_conv(str(conversation_id)))
+    if mine:
+        await r.srem(mine, run_id)
 
 
 async def follow(run_id: str, after: Optional[str] = None) -> AsyncIterator[tuple[str, dict[str, Any]]]:

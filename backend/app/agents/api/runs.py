@@ -67,6 +67,9 @@ async def my_active_runs(ctx: WorkspaceContext = Depends(current_workspace)):
     }
 
 
+_MAX_STREAM_PART = 2**64 - 1
+
+
 @router.get("/runs/{run_id}/events")
 async def follow_run(
     run_id: uuid.UUID,
@@ -75,6 +78,9 @@ async def follow_run(
     after: Optional[str] = Query(None, max_length=40, pattern=r"^\d+(-\d+)?$"),
     ctx: WorkspaceContext = Depends(current_workspace),
 ):
+    # Each part must also fit Redis's 64-bit stream id.
+    if after and any(int(part) > _MAX_STREAM_PART for part in after.split("-")):
+        raise HTTPException(status_code=422, detail="invalid event cursor")
     await _run_in_workspace(run_id, ctx)
 
     async def gen() -> AsyncIterator[bytes]:

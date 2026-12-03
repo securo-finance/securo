@@ -844,6 +844,38 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     expect(screen.getByRole('button', { name: t('agents.chat.send') })).toBeInTheDocument()
   })
 
+  it('keeps the next answer on screen when the last one finishes slowly', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([])
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'text_delta', text: 'First answer' }, '2-0')
+      onEvent({ kind: 'done', finish_reason: 'stop' }, '3-0')
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    // The history after the first answer takes its time.
+    let release: () => void = () => {}
+    api.messages.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve([])
+    }))
+    await user.type(await screen.findByRole('textbox'), 'One{Enter}')
+    await waitFor(() => expect(release).not.toBe(undefined))
+
+    // A second question goes out meanwhile, and its answer is arriving.
+    api.streamChat.mockImplementationOnce(({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'run', run_id: 'run-2' }, '2-0')
+      onEvent({ kind: 'text_delta', text: 'Second answer' }, '3-0')
+      return new Promise<void>(() => {})
+    })
+    await user.type(screen.getByRole('textbox'), 'Two{Enter}')
+    expect(await screen.findByText(/Second answer/)).toBeInTheDocument()
+
+    await act(async () => release())
+    expect(screen.getByText(/Second answer/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('agents.chat.stop') })).toBeInTheDocument()
+  })
+
   it('reads the answer on screen, up to that message, and the unread count clears', async () => {
     api.activeRun.mockResolvedValue({ run_id: null, status: null })
     api.messages.mockResolvedValue([

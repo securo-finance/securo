@@ -384,6 +384,9 @@ async def test_a_malformed_cursor_is_refused_up_front(client, auth_headers, test
     run_id = await _start(_events("x"), workspace_id=test_workspace.id)
     r = await client.get(f"/api/agents/runs/{run_id}/events?after=garbage", headers=auth_headers)
     assert r.status_code == 422
+    too_big = 2**64
+    r = await client.get(f"/api/agents/runs/{run_id}/events?after={too_big}-0", headers=auth_headers)
+    assert r.status_code == 422
 
 
 async def test_stop_still_works_after_a_redis_hiccup_in_the_heartbeat(monkeypatch, _mock_redis):
@@ -426,3 +429,33 @@ async def test_the_run_session_carries_the_requests_row_security_scope(monkeypat
     events = [e async for e in execute()]
     assert bound == [(ws, user)]
     assert events[0].error_code == "not_found"
+
+
+async def test_a_send_racing_the_claim_finds_the_live_run_and_is_refused(_mock_redis):
+    """The record exists before the claim, so a rival that overwrote nothing
+    still sees a live run and is refused, and leaves no record behind."""
+    conv = uuid.uuid4()
+    gate = asyncio.Event()
+    first = await _start(_events("a", gate=gate), conversation_id=conv)
+    with pytest.raises(runs.RunAlreadyGoing):
+        await _start(_events("b"), conversation_id=conv)
+    store = _mock_redis.hgetall.side_effect.__self__
+    records = [k for k in store.hashes if k.startswith("agentrun:")]
+    assert records == [f"agentrun:{first}"]
+    gate.set()
+    await _until(lambda: _done(first))
+
+
+async def test_a_run_that_cannot_beat_stops_before_it_looks_gone(monkeypatch, _mock_redis):
+    monkeypatch.setattr(runs, "HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(runs, "LOST_AFTER_SECONDS", 0.05)
+    real = _mock_redis.hset.side_effect
+
+    async def no_beats(key, field=None, value=None, mapping=None):
+        if field == "heartbeat":
+            raise ConnectionError("redis went away")
+        return await real(key, field, value, mapping)
+
+    _mock_redis.hset.side_effect = no_beats
+    run_id = await _start(_events("working", forever=True))
+    await _until(lambda: _is(run_id, "interrupted"))
