@@ -15,7 +15,7 @@ to remember the state is really two states.
 import secrets
 import uuid
 from datetime import date as _date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, Optional
 
 from sqlalchemy import Select, func, select
@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_timezone, app_today
+from app.core.currency import same_currency
 from app.fiscal.registry import TaxIdKind, normalise_and_validate
 from app.models.invoice import (
     DEDUCTION_KINDS,
@@ -1325,6 +1326,149 @@ async def unallocate(session: AsyncSession, invoice: Invoice, allocation_id: uui
     await session.delete(allocation)
     await session.flush()
     await session.refresh(invoice, ["allocations", "deductions"])
+
+
+async def reconcile_transaction_allocations(
+    session: AsyncSession,
+    tx: Transaction,
+    *,
+    old_currency: Optional[str] = None,
+) -> None:
+    """Keep `InvoiceAllocation` rows linked to `tx` within `abs(tx.amount)`
+    and matching `tx.currency` when settlement changes amount or currency.
+
+    Allocations for invoices whose currency no longer matches `tx.currency` are
+    removed (mirroring `allocate()`'s same-currency rule). Remaining
+    allocations are scaled down proportionally in whole cents if their sum
+    exceeds `abs(tx.amount)`, deleting any row that drops to zero so the
+    `amount > 0` check constraint always holds.
+    """
+    allocations = list(
+        (
+            await session.execute(
+                select(InvoiceAllocation)
+                .where(InvoiceAllocation.transaction_id == tx.id)
+                .order_by(InvoiceAllocation.allocated_at, InvoiceAllocation.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not allocations:
+        return
+
+    invoice_ids = {a.invoice_id for a in allocations}
+    currency_by_invoice = {
+        row.id: row.currency
+        for row in (
+            await session.execute(
+                select(Invoice.id, Invoice.currency).where(Invoice.id.in_(invoice_ids))
+            )
+        ).all()
+    }
+
+    changed = False
+    remaining: list[InvoiceAllocation] = []
+    currency_changed = bool(
+        old_currency is not None and not same_currency(tx.currency, old_currency)
+    )
+    for allocation in allocations:
+        inv_currency = currency_by_invoice.get(allocation.invoice_id)
+        if inv_currency is None or (
+            tx.currency and not same_currency(tx.currency, inv_currency)
+        ) or (currency_changed and not tx.currency):
+            await session.delete(allocation)
+            changed = True
+        else:
+            remaining.append(allocation)
+
+    cap = abs(Decimal(str(tx.amount or 0))).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if cap <= ZERO:
+        for allocation in remaining:
+            await session.delete(allocation)
+            changed = True
+    elif remaining:
+        weights = [Decimal(str(a.amount)).copy_abs() for a in remaining]
+        if sum(weights, ZERO) > cap:
+            from app.services import category_line_service
+
+            scaled = category_line_service._distribute(cap, weights, allow_zero=True)
+            for allocation, amount in zip(remaining, scaled):
+                if amount <= ZERO:
+                    await session.delete(allocation)
+                else:
+                    allocation.amount = amount
+            changed = True
+
+    if changed:
+        await session.flush()
+
+
+async def transfer_allocations(
+    session: AsyncSession,
+    source: Transaction,
+    target: Transaction,
+) -> None:
+    """Move eligible `InvoiceAllocation` rows from `source` to `target` when a
+    late-linked pending hold reconciles into an already-posted row.
+
+    Drops duplicate `(invoice_id, transaction_id)` rows and currency-mismatched
+    allocations so retiring or hiding `source` never double-counts or misstates
+    `allocated_total(invoice)`, then caps all allocations on `target` to
+    `abs(target.amount)`.
+    """
+    if source.id == target.id:
+        return
+    locked_allocs = list(
+        (
+            await session.execute(
+                select(InvoiceAllocation)
+                .where(InvoiceAllocation.transaction_id.in_(sorted((source.id, target.id))))
+                .order_by(
+                    InvoiceAllocation.transaction_id,
+                    InvoiceAllocation.allocated_at,
+                    InvoiceAllocation.id,
+                )
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    source_allocs = [a for a in locked_allocs if a.transaction_id == source.id]
+    if not source_allocs:
+        return
+    existing_inv_ids = {
+        a.invoice_id for a in locked_allocs if a.transaction_id == target.id
+    }
+    currency_by_invoice = {
+        row.id: row.currency
+        for row in (
+            await session.execute(
+                select(Invoice.id, Invoice.currency).where(
+                    Invoice.id.in_({a.invoice_id for a in source_allocs})
+                )
+            )
+        ).all()
+    }
+
+    for allocation in source_allocs:
+        inv_currency = currency_by_invoice.get(allocation.invoice_id)
+        if (
+            allocation.invoice_id in existing_inv_ids
+            or inv_currency is None
+            or (target.currency and not same_currency(target.currency, inv_currency))
+        ):
+            await session.delete(allocation)
+            continue
+        allocation.transaction_id = target.id
+        existing_inv_ids.add(allocation.invoice_id)
+
+    await session.flush()
+    await reconcile_transaction_allocations(session, target)
 
 
 # ---------------------------------------------------------------------------

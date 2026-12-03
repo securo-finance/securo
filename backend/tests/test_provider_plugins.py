@@ -5313,6 +5313,14 @@ async def test_reconcile_existing_posted_with_named_hold_locks_both_rows_for_upd
     second["accounts"][0]["incremental"] = True
     await _pipeline(session, bank_connection, second, test_user)
 
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    before_by_ext = {
+        r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    hold_id = before_by_ext["lock-hold-1"].id
+    posted_id = before_by_ext["lock-posted-1"].id
+
     third = payload_data(
         transactions=[
             {
@@ -5330,14 +5338,13 @@ async def test_reconcile_existing_posted_with_named_hold_locks_both_rows_for_upd
     third["accounts"][0]["incremental"] = True
     third["accounts"][0]["removed_transaction_ids"] = ["lock-hold-1"]
 
-    compiled_sql: list[str] = []
+    compiled_queries: list[tuple[str, dict[str, Any]]] = []
     real_execute = session.execute
 
     async def capture_execute(statement, *args, **kwargs):
         if hasattr(statement, "compile"):
-            compiled_sql.append(
-                str(statement.compile(dialect=postgresql.dialect())).strip()
-            )
+            compiled = statement.compile(dialect=postgresql.dialect())
+            compiled_queries.append((str(compiled).strip(), dict(compiled.params)))
         return await real_execute(statement, *args, **kwargs)
 
     with patch.object(session, "execute", side_effect=capture_execute):
@@ -5346,7 +5353,7 @@ async def test_reconcile_existing_posted_with_named_hold_locks_both_rows_for_upd
     lock_idx = next(
         (
             idx
-            for idx, sql in enumerate(compiled_sql)
+            for idx, (sql, _params) in enumerate(compiled_queries)
             if "FROM transactions" in sql
             and "ORDER BY transactions.id" in sql
             and sql.endswith("FOR UPDATE")
@@ -5356,16 +5363,23 @@ async def test_reconcile_existing_posted_with_named_hold_locks_both_rows_for_upd
     links_idx = next(
         (
             idx
-            for idx, sql in enumerate(compiled_sql)
+            for idx, (sql, _params) in enumerate(compiled_queries)
             if "FROM transaction_attachments" in sql
         ),
         None,
     )
-    assert lock_idx is not None, compiled_sql
+    assert lock_idx is not None, compiled_queries
     assert links_idx is not None and lock_idx < links_idx
 
-    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
-    remaining = {r.external_id for r in await _rows(session, Transaction, account_id=account.id)}
+    bound_ids: list[uuid.UUID] = []
+    for val in compiled_queries[lock_idx][1].values():
+        items = val if isinstance(val, (list, tuple, set)) else (val,)
+        for item in items:
+            if isinstance(item, uuid.UUID):
+                bound_ids.append(item)
+    assert bound_ids == sorted((hold_id, posted_id)), compiled_queries[lock_idx]
+
+    remaining = {r.external_id for r in await _rows(session, Transaction, account_id=account_id)}
     assert remaining == {"lock-posted-1"}
 
 
@@ -5471,3 +5485,607 @@ async def test_same_id_settlement_respects_user_cleared_payee_when_first_provide
     assert after.payee == "Corner Bistro"
     assert after.payee_id is None
     assert after.category_id == cat_food_id
+
+
+@pytest.mark.asyncio
+async def test_invoice_allocations_capped_and_reconciled_on_hold_merge_and_settlement(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Moved and settled `InvoiceAllocation` rows must stay within `abs(tx.amount)`
+    and match `tx.currency`, keeping `allocated_total(invoice)` and `derive_state`
+    accurate when a hold settles lower or in another currency."""
+    from datetime import timedelta
+
+    from app.core.app_clock import app_today
+    from app.models.invoice import Invoice, InvoiceAllocation
+    from app.services import invoice_service
+
+    ws_id = bank_connection.workspace_id
+    today = app_today()
+    due = today + timedelta(days=30)
+
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "inv-merge-hold",
+                "description": "Client Payment Merge",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "inv-settle-hold",
+                "description": "Client Payment Settle",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "inv-fx-hold",
+                "description": "Client Payment FX",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    merge_hold_id = by_ext["inv-merge-hold"].id
+    settle_hold_id = by_ext["inv-settle-hold"].id
+    fx_hold_id = by_ext["inv-fx-hold"].id
+
+    inv_merge = Invoice(
+        workspace_id=ws_id,
+        user_id=test_user.id,
+        status="open",
+        direction="receivable",
+        origin="local",
+        number=101,
+        series="A",
+        issue_date=today,
+        due_date=due,
+        currency="USD",
+        subtotal=Decimal("100.00"),
+        total=Decimal("100.00"),
+    )
+    inv_settle = Invoice(
+        workspace_id=ws_id,
+        user_id=test_user.id,
+        status="open",
+        direction="receivable",
+        origin="local",
+        number=102,
+        series="A",
+        issue_date=today,
+        due_date=due,
+        currency="USD",
+        subtotal=Decimal("100.00"),
+        total=Decimal("100.00"),
+    )
+    inv_fx = Invoice(
+        workspace_id=ws_id,
+        user_id=test_user.id,
+        status="open",
+        direction="receivable",
+        origin="local",
+        number=103,
+        series="A",
+        issue_date=today,
+        due_date=due,
+        currency="USD",
+        subtotal=Decimal("100.00"),
+        total=Decimal("100.00"),
+    )
+    session.add_all([inv_merge, inv_settle, inv_fx])
+    await session.flush()
+    inv_merge_id, inv_settle_id, inv_fx_id = inv_merge.id, inv_settle.id, inv_fx.id
+
+    await invoice_service.allocate(session, inv_merge, merge_hold_id, Decimal("100.00"))
+    await invoice_service.allocate(session, inv_settle, settle_hold_id, Decimal("100.00"))
+    await invoice_service.allocate(session, inv_fx, fx_hold_id, Decimal("100.00"))
+    await session.commit()
+
+    # Sync 2: settle `inv-settle-hold` in place at $60; land unlinked $60 USD
+    # posted twin for `inv-merge-hold` and $100 EUR posted twin for `inv-fx-hold`.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "inv-settle-posted",
+                "replaces_external_id": "inv-settle-hold",
+                "description": "Client Payment Settle",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "inv-merge-posted",
+                "description": "Client Payment Merge",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "inv-fx-posted",
+                "description": "Client Payment FX",
+                "amount": "100.00",
+                "currency": "EUR",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    second["accounts"][0]["removed_transaction_ids"] = ["inv-settle-hold"]
+    await _pipeline(session, bank_connection, second, test_user)
+
+    # Mark both posted twins with user notes so Sync 3 takes the dual-edited
+    # merge path (`_merge_named_hold_into_posted` -> `_transfer_hold_links`).
+    mid = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    merge_posted_id = mid["inv-merge-posted"].id
+    fx_posted_id = mid["inv-fx-posted"].id
+    mid["inv-merge-posted"].notes = "Posted note merge"
+    mid["inv-fx-posted"].notes = "Posted note fx"
+    await session.commit()
+
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "inv-merge-posted",
+                "replaces_external_id": "inv-merge-hold",
+                "description": "Client Payment Merge",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "inv-fx-posted",
+                "replaces_external_id": "inv-fx-hold",
+                "description": "Client Payment FX",
+                "amount": "100.00",
+                "currency": "EUR",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["inv-merge-hold", "inv-fx-hold"]
+    await _pipeline(session, bank_connection, third, test_user)
+
+    after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert "inv-merge-hold" not in after
+    assert "inv-settle-hold" not in after
+    assert "inv-fx-hold" not in after
+
+    # Merge path: $100 hold allocation moved to $60 posted twin and capped to $60.00.
+    merge_allocs = await _rows(session, InvoiceAllocation, transaction_id=merge_posted_id)
+    assert [(a.invoice_id, a.amount) for a in merge_allocs] == [(inv_merge_id, Decimal("60.00"))]
+    inv_merge_reloaded = await session.get(Invoice, inv_merge_id)
+    assert inv_merge_reloaded is not None
+    await session.refresh(inv_merge_reloaded, ["allocations", "deductions", "installments"])
+    assert invoice_service.allocated_total(inv_merge_reloaded) == Decimal("60.00")
+    assert invoice_service.balance(inv_merge_reloaded) == Decimal("40.00")
+    assert invoice_service.derive_state(inv_merge_reloaded, today=today) == "partial"
+
+    # In-place settlement path: $100 -> $60 caps allocation to $60.00.
+    settle_allocs = await _rows(session, InvoiceAllocation, transaction_id=settle_hold_id)
+    assert [(a.invoice_id, a.amount) for a in settle_allocs] == [(inv_settle_id, Decimal("60.00"))]
+    inv_settle_reloaded = await session.get(Invoice, inv_settle_id)
+    assert inv_settle_reloaded is not None
+    await session.refresh(inv_settle_reloaded, ["allocations", "deductions", "installments"])
+    assert invoice_service.allocated_total(inv_settle_reloaded) == Decimal("60.00")
+    assert invoice_service.derive_state(inv_settle_reloaded, today=today) == "partial"
+
+    # Currency-mismatch merge path: USD invoice allocation dropped cleanly.
+    assert await _rows(session, InvoiceAllocation, transaction_id=fx_posted_id) == []
+    inv_fx_reloaded = await session.get(Invoice, inv_fx_id)
+    assert inv_fx_reloaded is not None
+    await session.refresh(inv_fx_reloaded, ["allocations", "deductions", "installments"])
+    assert invoice_service.allocated_total(inv_fx_reloaded) == Decimal("0.00")
+    assert invoice_service.derive_state(inv_fx_reloaded, today=today) == "open"
+
+
+@pytest.mark.asyncio
+async def test_merge_named_hold_preserves_user_edited_type_across_different_amount(
+    session: AsyncSession, bank_connection, test_user
+):
+    """When a user flips a pending hold's `type` (`debit` -> `credit`), merging
+    that hold into an untouched-direction posted twin with a different settled
+    amount preserves the user-edited `type`, unlinks any now-same-direction
+    transfer pair on the posted twin, and respects an explicit user edit on the
+    posted twin's own `type`."""
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    ws_id = bank_connection.workspace_id
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "type-merge-hold",
+                "description": "Type Flip Cafe",
+                "amount": "20.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            },
+            {
+                "external_id": "type-guard-hold",
+                "description": "Type Guard Shop",
+                "amount": "30.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            },
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    merge_hold_id = by_ext["type-merge-hold"].id
+    guard_hold_id = by_ext["type-guard-hold"].id
+
+    # User flips both holds from debit -> credit.
+    await transaction_service.update_transaction(
+        session, merge_hold_id, ws_id, test_user.id, TransactionUpdate(type="credit")
+    )
+    await transaction_service.update_transaction(
+        session, guard_hold_id, ws_id, test_user.id, TransactionUpdate(type="credit")
+    )
+
+    # Sync 2: unlinked posted twins land with different settled amounts.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "type-merge-posted",
+                "description": "Type Flip Cafe",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "type-guard-posted",
+                "description": "Type Guard Shop",
+                "amount": "35.00",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, second, test_user)
+
+    mid = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    merge_posted = mid["type-merge-posted"]
+    guard_posted = mid["type-guard-posted"]
+    merge_posted_id, guard_posted_id = merge_posted.id, guard_posted.id
+
+    # Protect `type-merge-posted` with a note + transfer pair to a credit leg
+    # (without editing its type); explicitly edit `type-guard-posted`'s type to
+    # `debit` (flipping away from provider's `credit`).
+    pair_id = uuid.uuid4()
+    other_acct = Account(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        name="Other Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("0.00"),
+    )
+    session.add(other_acct)
+    await session.flush()
+    partner_tx = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=other_acct.id,
+        description="Transfer Partner",
+        amount=Decimal("24.00"),
+        currency="USD",
+        date=date(2026, 11, 16),
+        type="credit",
+        status="posted",
+        source="manual",
+        transfer_pair_id=pair_id,
+    )
+    session.add(partner_tx)
+    merge_posted.transfer_pair_id = pair_id
+    await session.flush()
+    partner_tx_id = partner_tx.id
+    await session.commit()
+
+    await transaction_service.update_transaction(
+        session, merge_posted_id, ws_id, test_user.id, TransactionUpdate(notes="Posted note")
+    )
+    await transaction_service.update_transaction(
+        session, guard_posted_id, ws_id, test_user.id, TransactionUpdate(type="debit")
+    )
+
+    # Sync 3: late-link both holds onto their posted twins.
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "type-merge-posted",
+                "replaces_external_id": "type-merge-hold",
+                "description": "Type Flip Cafe",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "type-guard-posted",
+                "replaces_external_id": "type-guard-hold",
+                "description": "Type Guard Shop",
+                "amount": "35.00",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["type-merge-hold", "type-guard-hold"]
+    await _pipeline(session, bank_connection, third, test_user)
+
+    after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert "type-merge-hold" not in after
+    assert "type-guard-hold" not in after
+    assert after["type-merge-posted"].amount == Decimal("24.00")
+    assert after["type-merge-posted"].notes == "Posted note"
+    assert after["type-merge-posted"].type == "credit"
+    assert after["type-merge-posted"].transfer_pair_id is None
+    partner_after = await session.get(Transaction, partner_tx_id)
+    assert partner_after is not None and partner_after.transfer_pair_id is None
+    # User explicitly edited `type-guard-posted` to `debit`; hold's edit must not overwrite it.
+    assert after["type-guard-posted"].type == "debit"
+
+    # Sync 4: subsequent provider update with `debit` still preserves user's `credit`.
+    fourth = payload_data(
+        transactions=[
+            {
+                "external_id": "type-merge-posted",
+                "description": "Type Flip Cafe",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    fourth["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, fourth, test_user)
+    final = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert final["type-merge-posted"].type == "credit"
+
+
+@pytest.mark.asyncio
+async def test_merge_hold_drops_invalid_same_direction_reimbursement_before_capping_existing(
+    session: AsyncSession, bank_connection, test_user
+):
+    """When a merged hold carries a reimbursement allocation that would be
+    same-direction on the posted row, that invalid allocation must be removed
+    BEFORE counterpart capping so existing valid allocations on the posted row
+    keep their full amount (not scaled down and then left permanently short)."""
+    from app.models.reimbursement_allocation import ReimbursementAllocation
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    ws_id = bank_connection.workspace_id
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "reimb-dir-hold",
+                "description": "Flipped Refund Hold",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            }
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    (hold_tx,) = await _rows(session, Transaction, account_id=account_id)
+    hold_id = hold_tx.id
+    hold_tx.notes = "Hold note"
+
+    anchor_for_hold = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Credit Anchor For Hold",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 13),
+        type="credit",
+        status="posted",
+        source="manual",
+    )
+    anchor_for_posted = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Debit Anchor For Posted",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 13),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    session.add_all([anchor_for_hold, anchor_for_posted])
+    await session.flush()
+    anchor_for_hold_id = anchor_for_hold.id
+    anchor_for_posted_id = anchor_for_posted.id
+
+    await reimbursement_service.replace_allocations(
+        session,
+        anchor_for_hold,
+        [ReimbursementAllocationInput(counterpart_id=hold_id, amount=Decimal("60.00"))],
+    )
+    await session.commit()
+
+    # Sync 2: unlinked posted $60 credit twin lands, and user links it to
+    # `anchor_for_posted` (debit) for the full $60.00.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "reimb-dir-posted",
+                "description": "Flipped Refund Posted",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, second, test_user)
+    mid = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    posted_id = mid["reimb-dir-posted"].id
+    anchor_for_posted_reloaded = await session.get(Transaction, anchor_for_posted_id)
+    assert anchor_for_posted_reloaded is not None
+    await reimbursement_service.replace_allocations(
+        session,
+        anchor_for_posted_reloaded,
+        [ReimbursementAllocationInput(counterpart_id=posted_id, amount=Decimal("60.00"))],
+    )
+    await session.commit()
+
+    # Sync 3: late-link `reimb-dir-posted` to `reimb-dir-hold`.
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "reimb-dir-posted",
+                "replaces_external_id": "reimb-dir-hold",
+                "description": "Flipped Refund Posted",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["reimb-dir-hold"]
+    await _pipeline(session, bank_connection, third, test_user)
+
+    after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert "reimb-dir-hold" not in after
+    assert "reimb-dir-posted" in after
+    posted_allocs = await _rows(session, ReimbursementAllocation, counterpart_id=posted_id)
+    assert [(a.anchor_id, a.amount) for a in posted_allocs] == [
+        (anchor_for_posted_id, Decimal("60.00"))
+    ]
+    assert await _rows(session, ReimbursementAllocation, anchor_id=anchor_for_hold_id) == []
+
+    # Direct standalone `transfer_allocations` (default `defer_cap=False`)
+    # enforces the exact same ordering: drop invalid same-direction links first.
+    direct_src = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Direct Src Debit",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 17),
+        type="debit",
+        status="pending",
+        source="sync",
+    )
+    direct_dst = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Direct Dst Credit",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 17),
+        type="credit",
+        status="posted",
+        source="sync",
+    )
+    direct_anchor_valid = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Direct Valid Debit Anchor",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 17),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    direct_anchor_invalid = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Direct Invalid Credit Anchor",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 17),
+        type="credit",
+        status="posted",
+        source="manual",
+    )
+    session.add_all([direct_src, direct_dst, direct_anchor_valid, direct_anchor_invalid])
+    await session.flush()
+    direct_dst_id = direct_dst.id
+    direct_anchor_valid_id = direct_anchor_valid.id
+    direct_anchor_invalid_id = direct_anchor_invalid.id
+
+    await reimbursement_service.replace_allocations(
+        session,
+        direct_anchor_valid,
+        [ReimbursementAllocationInput(counterpart_id=direct_dst.id, amount=Decimal("60.00"))],
+    )
+    await reimbursement_service.replace_allocations(
+        session,
+        direct_anchor_invalid,
+        [ReimbursementAllocationInput(counterpart_id=direct_src.id, amount=Decimal("60.00"))],
+    )
+    await reimbursement_service.transfer_allocations(session, direct_src, direct_dst)
+    direct_allocs = await _rows(session, ReimbursementAllocation, counterpart_id=direct_dst_id)
+    assert [(a.anchor_id, a.amount) for a in direct_allocs] == [
+        (direct_anchor_valid_id, Decimal("60.00"))
+    ]
+    assert (
+        await _rows(session, ReimbursementAllocation, anchor_id=direct_anchor_invalid_id) == []
+    )

@@ -80,6 +80,7 @@ from app.services import admin_service
 from app.services import quota_service
 from app.services import (
     category_line_service,
+    invoice_service,
     notification_service,
     reconciliation_service,
     recurring_match_service,
@@ -2546,6 +2547,7 @@ async def _run_first_import(
     """
     new_tx_ids: list[uuid.UUID] = []
     type_flipped_tx_ids: list[uuid.UUID] = []
+    reimbursement_cap_tx_ids: list[uuid.UUID] = []
     known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
     incremental = getattr(provider, "incremental_account_ids", None)
     incremental_ext_ids = incremental if isinstance(incremental, set) else set()
@@ -2595,6 +2597,7 @@ async def _run_first_import(
                 known_linked_card_numbers=known_linked_card_numbers,
                 claimed_replaced_ids=claimed_replaced_ids,
                 type_flipped_tx_ids=type_flipped_tx_ids,
+                reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
             )
             if replaced is not None:
                 continue
@@ -2757,6 +2760,9 @@ async def _run_first_import(
     await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
     await reimbursement_service.unlink_same_direction_allocations(
         session, type_flipped_tx_ids
+    )
+    await reimbursement_service.cap_counterpart_allocations_for_ids(
+        session, reimbursement_cap_tx_ids
     )
 
     await _set_aside_card_mirrors(
@@ -4267,14 +4273,33 @@ def _differs_from_sync(raw: dict, key: str, value: Optional[uuid.UUID]) -> bool:
 _DB_IN_BATCH_SIZE = 500
 
 
+def _synced_type_edited(
+    tx: Transaction,
+    raw: dict,
+    *,
+    provider: Any = None,
+    payee_source: str = "auto",
+) -> bool:
+    """Whether a synced row's stored ``type`` differs from what its provider last sent."""
+    sent = raw.get(SYNCED_TEXT)
+    if isinstance(sent, dict):
+        sent_type = sent.get("type")
+        if isinstance(sent_type, str) and sent_type:
+            return tx.type != sent_type
+    if isinstance(provider, BankProvider):
+        previous = provider.parse_raw_transaction(raw, payee_source)
+        if previous is not None:
+            return tx.type != previous.type
+    return False
+
+
 def _synced_amount_or_type_edited(tx: Transaction, raw: dict) -> bool:
     """Whether a plugin row's stored amount or type differs from what the plugin last sent."""
+    if _synced_type_edited(tx, raw):
+        return True
     sent = raw.get(SYNCED_TEXT)
     if not isinstance(sent, dict):
         return False
-    sent_type = sent.get("type")
-    if isinstance(sent_type, str) and sent_type and tx.type != sent_type:
-        return True
     sent_amount = sent.get("amount")
     if sent_amount is not None:
         try:
@@ -4477,6 +4502,29 @@ async def _unlink_same_direction_settled_transfers(
                 leg.transfer_pair_id = None
 
 
+async def _validate_or_collapse_category_lines(
+    session: AsyncSession, tx: Transaction
+) -> None:
+    """Validate ``tx``'s category lines after a type flip or copy; on rule
+    violation (e.g. a transfer-category line on a credit-card credit), collapse
+    the split to its largest part's category."""
+    if not tx.has_category_lines:
+        return
+    await session.flush()
+    try:
+        await category_line_service.validate_existing_lines(session, tx)
+    except ValueError:
+        await session.refresh(tx, ["category_lines"])
+        if tx.category_lines:
+            largest = max(
+                tx.category_lines, key=lambda line: (line.amount, -line.position)
+            )
+            tx.category_id = largest.category_id
+        tx.category_lines.clear()
+        tx.has_category_lines = False
+        await session.flush()
+
+
 async def _reconcile_settled_links(
     session: AsyncSession,
     tx: Transaction,
@@ -4484,38 +4532,38 @@ async def _reconcile_settled_links(
     old_amount: Decimal,
     old_type: str,
     old_currency: Optional[str] = None,
+    reimbursement_cap_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> None:
     """Maintain per-transaction linked-record invariants when a replaced pending
     row changes amount, currency, or type. Transfer-pair and reimbursement
-    direction checks run after the sync account loop so two legs flipping in the
-    same sync stay linked."""
-    amount_changed = column_amount(Decimal(str(tx.amount))) != column_amount(
-        Decimal(str(old_amount))
-    )
+    direction checks (and deferred counterpart capping) run after the sync
+    account loop so two legs flipping in the same sync stay linked and invalid
+    same-direction allocations are removed before capping."""
+    new_amount = column_amount(Decimal(str(tx.amount)))
+    amount_changed = new_amount != column_amount(Decimal(str(old_amount)))
     currency_changed = bool(
         old_currency is not None and not same_currency(tx.currency, old_currency)
     )
     if amount_changed:
         await _rescale_group_splits(session, tx, old_amount)
     if amount_changed or currency_changed:
-        await reimbursement_service.cap_counterpart_allocations(
+        await invoice_service.reconcile_transaction_allocations(
             session, tx, old_currency=old_currency
         )
-    if tx.type != old_type and tx.has_category_lines:
-        try:
-            await category_line_service.validate_existing_lines(session, tx)
-        except ValueError:
-            # Card credit cannot carry a transfer-category line; undo the split
-            # and keep the largest part's category (same fallback as rescale_lines).
-            await session.refresh(tx, ["category_lines"])
-            if tx.category_lines:
-                largest = max(
-                    tx.category_lines, key=lambda line: (line.amount, -line.position)
+        if currency_changed or new_amount <= Decimal("0"):
+            await reimbursement_service.cap_counterpart_allocations(
+                session, tx, old_currency=old_currency
+            )
+        elif reimbursement_cap_tx_ids is not None:
+            reimbursement_cap_tx_ids.append(tx.id)
+        else:
+            if tx.type != old_type:
+                await reimbursement_service.unlink_same_direction_allocations(
+                    session, [tx.id]
                 )
-                tx.category_id = largest.category_id
-            tx.category_lines.clear()
-            tx.has_category_lines = False
-            await session.flush()
+            await reimbursement_service.cap_counterpart_allocations(session, tx)
+    if tx.type != old_type and tx.has_category_lines:
+        await _validate_or_collapse_category_lines(session, tx)
 
 
 def _payee_explicitly_cleared(tx: Transaction) -> bool:
@@ -4543,6 +4591,7 @@ async def _settle_replaced_pending(
     known_linked_card_numbers: dict[uuid.UUID, set[str]],
     claimed_replaced_ids: Optional[set[str]] = None,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+    reimbursement_cap_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> Optional[Transaction]:
     """Upgrade the exact pending transaction named by ``txn_data.replaces_external_id``.
 
@@ -4704,6 +4753,7 @@ async def _settle_replaced_pending(
         old_amount=amount_before,
         old_type=type_before,
         old_currency=currency_before,
+        reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
     )
     if pending_tx.type != type_before:
         if type_flipped_tx_ids is not None:
@@ -4767,6 +4817,7 @@ async def _refresh_existing_synced_transaction(
     user_currency: str,
     bills_by_external_id: dict,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+    reimbursement_cap_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> None:
     """Update a row already matched by ``(account_id, external_id)``."""
     settling = existing_tx.status == "pending" and txn_data.status == "posted"
@@ -4800,6 +4851,7 @@ async def _refresh_existing_synced_transaction(
             old_amount=amount_before,
             old_type=type_before,
             old_currency=currency_before,
+            reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
         )
         if existing_tx.type != type_before:
             if type_flipped_tx_ids is not None:
@@ -4842,6 +4894,8 @@ async def _transfer_hold_links(
     existing_tx: Transaction,
     *,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+    reimbursement_cap_tx_ids: Optional[list[uuid.UUID]] = None,
+    existing_type_changed: bool = False,
 ) -> None:
     """Move FK-linked records from a superseded pending hold onto its
     already-posted row while maintaining per-table uniqueness and invariants."""
@@ -4859,33 +4913,7 @@ async def _transfer_hold_links(
             .execution_options(synchronize_session=False)
         )
 
-    hold_inv_allocs = list(
-        (
-            await session.execute(
-                select(InvoiceAllocation).where(
-                    InvoiceAllocation.transaction_id == pending_tx.id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if hold_inv_allocs:
-        existing_inv_ids = set(
-            (
-                await session.execute(
-                    select(InvoiceAllocation.invoice_id).where(
-                        InvoiceAllocation.transaction_id == existing_tx.id
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for inv_alloc in hold_inv_allocs:
-            if inv_alloc.invoice_id not in existing_inv_ids:
-                inv_alloc.transaction_id = existing_tx.id
-                existing_inv_ids.add(inv_alloc.invoice_id)
+    await invoice_service.transfer_allocations(session, pending_tx, existing_tx)
 
     hold_mort_pmts = list(
         (
@@ -4970,8 +4998,15 @@ async def _transfer_hold_links(
             await session.flush()
             await _rescale_group_splits(session, existing_tx, pending_tx.amount)
 
-    await reimbursement_service.transfer_allocations(session, pending_tx, existing_tx)
-    if existing_tx.type != pending_tx.type:
+    moved_counterpart = await reimbursement_service.transfer_allocations(
+        session,
+        pending_tx,
+        existing_tx,
+        defer_cap=(reimbursement_cap_tx_ids is not None),
+    )
+    if moved_counterpart and reimbursement_cap_tx_ids is not None:
+        reimbursement_cap_tx_ids.append(existing_tx.id)
+    if existing_tx.type != pending_tx.type or existing_type_changed:
         if type_flipped_tx_ids is not None:
             type_flipped_tx_ids.append(existing_tx.id)
         else:
@@ -5006,6 +5041,12 @@ async def _transfer_hold_links(
             else:
                 await _unlink_same_direction_settled_transfers(session, [existing_tx.id])
 
+    if existing_type_changed and existing_tx.transfer_pair_id is not None:
+        if type_flipped_tx_ids is not None:
+            type_flipped_tx_ids.append(existing_tx.id)
+        else:
+            await _unlink_same_direction_settled_transfers(session, [existing_tx.id])
+
     await session.flush()
 
 
@@ -5015,7 +5056,11 @@ async def _merge_named_hold_into_posted(
     pending_tx: Transaction,
     existing_tx: Transaction,
     *,
+    provider: Any = None,
+    payee_source: str = "auto",
+    existing_type_edited: bool = False,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+    reimbursement_cap_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> None:
     """Preserve a pending hold's user edits and linked records on its already-
     posted counterpart, then delete (or hide on irreconcilable link conflict)
@@ -5032,6 +5077,27 @@ async def _merge_named_hold_into_posted(
     h_payee_changed = _differs_from_sync(h_raw, SYNC_PAYEE_KEY, pending_tx.payee_id)
     h_notes_changed = _notes_differ_from_sync(h_raw, pending_tx.notes)
 
+    # Preserve a user-edited direction on the hold even when the settled amount
+    # or currency differs, unless the user explicitly chose the posted row's
+    # direction. Apply before category-line validation and link transfer so
+    # both see the final direction on `existing_tx`.
+    existing_type_before = existing_tx.type
+    h_type_edited = _synced_type_edited(
+        pending_tx, h_raw, provider=provider, payee_source=payee_source
+    ) or (SYNCED_TEXT not in h_raw and bool(h_raw.get(ADOPTED_MANUAL_KEY)))
+    p_type_edited = (
+        existing_type_edited
+        or bool(p_raw.get(ADOPTED_MANUAL_KEY))
+        or _synced_type_edited(
+            existing_tx, p_raw, provider=provider, payee_source=payee_source
+        )
+    )
+    if h_type_edited and not p_type_edited and existing_tx.type != pending_tx.type:
+        existing_tx.type = pending_tx.type
+        if existing_tx.has_category_lines:
+            await _validate_or_collapse_category_lines(session, existing_tx)
+    existing_type_changed = existing_tx.type != existing_type_before
+
     if pending_tx.has_category_lines:
         if not existing_tx.has_category_lines and (
             existing_tx.category_id is None or not p_explicit_user_edit
@@ -5044,20 +5110,7 @@ async def _merge_named_hold_into_posted(
                         existing_tx, pending_tx.category_lines
                     )
                     if existing_tx.has_category_lines:
-                        await session.flush()
-                        try:
-                            await category_line_service.validate_existing_lines(
-                                session, existing_tx
-                            )
-                        except ValueError:
-                            largest = max(
-                                existing_tx.category_lines,
-                                key=lambda line: (line.amount, -line.position),
-                            )
-                            existing_tx.category_id = largest.category_id
-                            existing_tx.category_lines.clear()
-                            existing_tx.has_category_lines = False
-                            await session.flush()
+                        await _validate_or_collapse_category_lines(session, existing_tx)
                 elif existing_tx.category_id is None:
                     largest = max(
                         pending_tx.category_lines,
@@ -5149,6 +5202,8 @@ async def _merge_named_hold_into_posted(
         pending_tx,
         existing_tx,
         type_flipped_tx_ids=type_flipped_tx_ids,
+        reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
+        existing_type_changed=existing_type_changed,
     )
 
     remaining_links = await _rows_with_links(session, [pending_tx.id])
@@ -5182,6 +5237,7 @@ async def _reconcile_existing_posted_with_named_hold(
     promoted_txn_external_ids: dict[uuid.UUID, set[str]],
     new_tx_ids: list[uuid.UUID],
     type_flipped_tx_ids: list[uuid.UUID],
+    reimbursement_cap_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> bool:
     """Reconcile a two-row state where a posted entry previously landed without
     ``replaces_external_id`` alongside its pending hold, and a later delta sends
@@ -5304,6 +5360,7 @@ async def _reconcile_existing_posted_with_named_hold(
             known_linked_card_numbers=known_linked_card_numbers,
             claimed_replaced_ids=claimed_replaced_ids,
             type_flipped_tx_ids=type_flipped_tx_ids,
+            reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
         )
         if replaced_tx is not None and not replaced_tx.is_ignored and replaced_tx.external_id:
             promoted_txn_external_ids.setdefault(account.id, set()).add(
@@ -5315,6 +5372,20 @@ async def _reconcile_existing_posted_with_named_hold(
     if pending_tx.is_ignored:
         # Hold is already inactive; keep updating the active posted row.
         return False
+
+    # Capture whether the user had already edited `existing_tx.type` BEFORE
+    # `_refresh_existing_synced_transaction` advances `SYNCED_TEXT`.
+    existing_raw_before = (
+        existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
+    )
+    existing_type_edited = bool(
+        existing_raw_before.get(ADOPTED_MANUAL_KEY)
+    ) or _synced_type_edited(
+        existing_tx,
+        existing_raw_before,
+        provider=provider,
+        payee_source=payee_source,
+    )
 
     # Both rows are active and hold state: refresh the posted row, fold the
     # hold's edits and links into it, and retire the hold so one active row remains.
@@ -5330,13 +5401,18 @@ async def _reconcile_existing_posted_with_named_hold(
         user_currency=user_currency,
         bills_by_external_id=bills_by_external_id,
         type_flipped_tx_ids=type_flipped_tx_ids,
+        reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
     )
     await _merge_named_hold_into_posted(
         session,
         account,
         pending_tx,
         existing_tx,
+        provider=provider,
+        payee_source=payee_source,
+        existing_type_edited=existing_type_edited,
         type_flipped_tx_ids=type_flipped_tx_ids,
+        reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
     )
     if existing_tx.external_id:
         promoted_txn_external_ids.setdefault(account.id, set()).add(
@@ -6400,6 +6476,7 @@ async def _sync_connection(
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
         type_flipped_tx_ids: list[uuid.UUID] = []
+        reimbursement_cap_tx_ids: list[uuid.UUID] = []
         protected_removed_tx_ids: set[uuid.UUID] = set()
         # Accounts whose balance and whole transaction feed this run read.
         # One skipped, throttled or cut short may be missing rows (a card
@@ -6814,6 +6891,7 @@ async def _sync_connection(
                             promoted_txn_external_ids=promoted_txn_external_ids,
                             new_tx_ids=new_tx_ids,
                             type_flipped_tx_ids=type_flipped_tx_ids,
+                            reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
                         ):
                             continue
                     # User-flagged rows are frozen: skip status/bill drift so
@@ -6832,6 +6910,7 @@ async def _sync_connection(
                         user_currency=user_currency,
                         bills_by_external_id=bills_by_external_id,
                         type_flipped_tx_ids=type_flipped_tx_ids,
+                        reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
                     )
                     continue
 
@@ -6853,6 +6932,7 @@ async def _sync_connection(
                     known_linked_card_numbers=known_linked_card_numbers,
                     claimed_replaced_ids=claimed_replaced_ids,
                     type_flipped_tx_ids=type_flipped_tx_ids,
+                    reimbursement_cap_tx_ids=reimbursement_cap_tx_ids,
                 )
                 if replaced_tx is not None:
                     if not replaced_tx.is_ignored and replaced_tx.external_id:
@@ -7276,6 +7356,9 @@ async def _sync_connection(
         await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
         await reimbursement_service.unlink_same_direction_allocations(
             session, type_flipped_tx_ids
+        )
+        await reimbursement_service.cap_counterpart_allocations_for_ids(
+            session, reimbursement_cap_tx_ids
         )
 
         # Every run, new rows or not: a purchase an earlier run could not

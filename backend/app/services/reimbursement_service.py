@@ -334,20 +334,52 @@ async def unlink_same_direction_allocations(
         await session.flush()
 
 
+async def cap_counterpart_allocations_for_ids(
+    session: AsyncSession,
+    tx_ids: Iterable[uuid.UUID],
+) -> None:
+    """Re-cap counterpart allocations for a batch of transactions once all
+    same-direction settlement links have been removed."""
+    ids = list(dict.fromkeys(tx_ids))
+    if not ids:
+        return
+    rows = list(
+        (
+            await session.execute(
+                select(Transaction)
+                .where(Transaction.id.in_(ids))
+                .order_by(Transaction.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for tx in rows:
+        await cap_counterpart_allocations(session, tx)
+
+
 async def transfer_allocations(
     session: AsyncSession,
     source: Transaction,
     target: Transaction,
-) -> None:
+    *,
+    defer_cap: bool = False,
+) -> bool:
     """Move eligible reimbursement allocations from ``source`` to ``target``
     when a late-linked pending hold reconciles into an already-posted row.
 
     Keeps every ADR 0033 invariant intact (no self-link, no duplicate pair, no
-    chaining, and ``target`` must be linkable) and caps counterpart allocations
-    against ``target``'s settled amount.
+    chaining, opposite directions, and ``target`` must be linkable) and caps
+    counterpart allocations against ``target``'s settled amount.
+
+    When ``defer_cap`` is True (during a multi-row sync loop where another leg
+    may still flip direction later in the same batch), capping is deferred to
+    the caller so post-loop ``unlink_same_direction_allocations`` runs strictly
+    before ``cap_counterpart_allocations_for_ids``. Returns True when at least
+    one counterpart allocation moved onto ``target``.
     """
     if source.id == target.id:
-        return
+        return False
     source_allocs = list(
         (
             await session.execute(
@@ -366,9 +398,9 @@ async def transfer_allocations(
         .all()
     )
     if not source_allocs:
-        return
+        return False
     if await link_block_reason(session, target) is not None:
-        return
+        return False
     target_allocs = list(
         (
             await session.execute(
@@ -386,6 +418,40 @@ async def transfer_allocations(
         .scalars()
         .all()
     )
+    other_type_by_id: dict[uuid.UUID, str] = {}
+    if not defer_cap:
+        other_ids = {
+            a.counterpart_id if a.anchor_id == source.id else a.anchor_id
+            for a in source_allocs
+        } | {
+            a.counterpart_id if a.anchor_id == target.id else a.anchor_id
+            for a in target_allocs
+        }
+        if other_ids:
+            other_type_by_id = {
+                row.id: row.type
+                for row in (
+                    await session.execute(
+                        select(Transaction.id, Transaction.type).where(
+                            Transaction.id.in_(other_ids)
+                        )
+                    )
+                ).all()
+            }
+        valid_target_allocs: list[ReimbursementAllocation] = []
+        for allocation in target_allocs:
+            other_id = (
+                allocation.counterpart_id
+                if allocation.anchor_id == target.id
+                else allocation.anchor_id
+            )
+            other_type = other_type_by_id.get(other_id)
+            if other_type is None or other_type == target.type:
+                await session.delete(allocation)
+            else:
+                valid_target_allocs.append(allocation)
+        target_allocs = valid_target_allocs
+
     target_is_anchor = any(a.anchor_id == target.id for a in target_allocs)
     target_is_counterpart = any(a.counterpart_id == target.id for a in target_allocs)
     existing_pairs = {(a.anchor_id, a.counterpart_id) for a in target_allocs}
@@ -393,6 +459,16 @@ async def transfer_allocations(
 
     moved_counterpart = False
     for allocation in source_allocs:
+        if not defer_cap:
+            other_id = (
+                allocation.counterpart_id
+                if allocation.anchor_id == source.id
+                else allocation.anchor_id
+            )
+            other_type = other_type_by_id.get(other_id)
+            if other_type is None or other_type == target.type:
+                await session.delete(allocation)
+                continue
         if allocation.anchor_id == source.id:
             if (
                 target_is_counterpart
@@ -421,8 +497,9 @@ async def transfer_allocations(
             moved_counterpart = True
 
     await session.flush()
-    if moved_counterpart:
+    if moved_counterpart and not defer_cap:
         await cap_counterpart_allocations(session, target)
+    return moved_counterpart
 
 
 async def check_edit(
