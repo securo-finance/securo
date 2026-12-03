@@ -3368,7 +3368,8 @@
       "proposeBadge": "propose",
       "enabledCount": "{{enabled}} of {{total}} enabled",
       "enableAll": "Enable all",
-      "loading": "Loading tools…"
+      "loading": "Loading tools…",
+      "unreachable": "These servers didn't answer, so their tools are missing below: {{servers}}"
     },
     "chat": {
       "placeholder": "Talk to {{name}}...",
@@ -3610,6 +3611,54 @@
     "unread": {
       "title": "New answers ({{count}})",
       "count": "Unread answers: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP servers",
+      "subtitle": "Tools your agents can use beyond Securo's own. Add a server by hand, or install a plugin that brings one; then pick, in each agent, which of its tools it may call.",
+      "browsePlugins": "Browse plugins",
+      "add": "Add server",
+      "manage": "Manage MCP servers",
+      "builtinHint": "Your accounts, transactions, budgets and the rest of this workspace.",
+      "check": "Check",
+      "setUp": "Set up",
+      "edit": "Edit",
+      "remove": "Remove",
+      "enabled": "{{name}} on or off",
+      "removed": "Server removed",
+      "removeTitle": "Remove {{name}}?",
+      "removeHint": "The agents stop using its tools. You can add it again later.",
+      "saveFailed": "Couldn't save the server",
+      "checkFailed": "Couldn't check the server",
+      "saved": "Saved",
+      "noTools": "It answered, with no tools.",
+      "source": {
+        "builtin": "Built in",
+        "instance": "Set by this instance",
+        "manual": "Added by hand",
+        "plugin": "From a plugin"
+      },
+      "status": {
+        "off": "Off",
+        "needsSetup": "Needs setup",
+        "tools": "Tools: {{count}}",
+        "unchecked": "Not checked yet"
+      },
+      "editTitle": "Edit MCP server",
+      "addTitle": "Add an MCP server",
+      "addHint": "An MCP server reachable over HTTP. It gets what the agents send it, and only the header you set here.",
+      "fields": {
+        "label": "Name",
+        "url": "Address",
+        "header": "Header",
+        "headerValue": "Header value"
+      },
+      "keepUrl": "Leave blank to keep the current address.",
+      "kept": "Filled in, kept as is",
+      "headerHint": "For a key the server asks for, such as Authorization: Bearer <key>. Kept encrypted, never shown again.",
+      "save": "Save",
+      "setUpTitle": "Set up {{name}}",
+      "setUpHint": "What you fill in is kept encrypted and sent only to {{host}}.",
+      "optional": "optional"
     }
   },
   "reconciliation": {
@@ -4158,7 +4207,10 @@
         "bills": "card bills",
         "holdings": "investments",
         "trades": "buys and sells"
-      }
+      },
+      "mcpOnly": "This plugin runs no code. It adds MCP servers your agents can call: they receive what an agent sends them, and only on the hosts below.",
+      "mcpServers": "MCP servers for the agents",
+      "mcpServersHint": "Each agent uses their tools only once you switch them on in its Tools tab."
     },
     "connections": {
       "title": "Connections",

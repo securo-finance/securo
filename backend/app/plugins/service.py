@@ -98,6 +98,10 @@ class CodeConsent:
     """An update to a version without code: its connections go, as on removal."""
     unlinks: int = 0
     """Bank connections this change ends: their accounts stay, as manual ones."""
+    mcp_servers: list[dict[str, Any]] | None = None
+    """MCP servers the agents would call, and on which host (ADR 0069)."""
+    runs_code: bool = True
+    """False for a plugin that only describes MCP servers: nothing of it runs."""
 
 
 @dataclass(frozen=True)
@@ -315,7 +319,7 @@ async def _consent(
     drops_code = bool(current and current.has_code and manifest is not None and not manifest.has_code)
     # Removing, or updating to a version without code, shows what is taken away.
     shown = current if drops_code else (manifest or current)
-    if shown is None or not shown.has_code:
+    if shown is None or not shown.reaches_out:
         return None
     count = await session.scalar(
         select(func.count()).select_from(PluginConnection).where(
@@ -343,6 +347,8 @@ async def _consent(
             {"key": i.key, "name": i.name, "auth": i.auth, "provides": i.provides}
             for i in shown.contributes.integrations
         ],
+        mcp_servers=[{"key": m.key, "name": m.name, "host": m.host} for m in shown.contributes.mcp_servers],
+        runs_code=shown.has_code,
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         connections=int(count or 0),
@@ -370,8 +376,10 @@ async def apply(
     previous = (await installed_plugins(session, workspace_id)).get(plugin_id)
     previous_commit = previous.commit if previous is not None else None
     current = _installed_manifest(previous)
-    has_code = bool((manifest and manifest.has_code) or (current and current.has_code))
-    if has_code and not is_owner:
+    # Code runs on the server, and an MCP server gets what the agents send it:
+    # only the owner lets either in (or out).
+    reaches_out = bool((manifest and manifest.reaches_out) or (current and current.reaches_out))
+    if reaches_out and not is_owner:
         raise PluginForbidden
     # The code goes on the runner before anything changes here, so check the
     # confirmation first: a stale preview mustn't install anything.
@@ -426,6 +434,12 @@ async def apply(
             record.manifest = manifest.model_dump(mode="json")
             if action == "update" and manifest.has_code:
                 await connections.follow_manifest(session, workspace_id, manifest, lang=lang)
+        # The MCP servers it brings follow it in, along and out (ADR 0069).
+        from app.agents.services import mcp_server_service
+
+        await mcp_server_service.follow_plugin(
+            session, workspace_id, plugin_id, manifest, user_id=user_id, lang=lang
+        )
         await session.commit()
     except BaseException:
         if installed_now and target_commit is not None:

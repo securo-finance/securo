@@ -503,6 +503,10 @@ class AgentExecutor:
 
         # 3. Discover tools from MCP and filter by per-agent whitelist.
         try:
+            # The workspace's own servers, by hand or from plugins (ADR 0069).
+            add_workspace = getattr(self.mcp, "add_workspace_servers", None)
+            if add_workspace is not None:
+                await add_workspace(session, workspace_id)
             handles = await self.mcp.discover(
                 user_id=user_id,
                 workspace_id=workspace_id,

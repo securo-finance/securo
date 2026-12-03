@@ -3383,7 +3383,8 @@
       "proposeBadge": "proposer",
       "enabledCount": "{{enabled}} sur {{total}} activés",
       "enableAll": "Tout activer",
-      "loading": "Chargement des outils…"
+      "loading": "Chargement des outils…",
+      "unreachable": "Ces serveurs n'ont pas répondu, leurs outils manquent donc ci-dessous : {{servers}}"
     },
     "chat": {
       "placeholder": "Discuter avec {{name}}...",
@@ -3625,6 +3626,54 @@
     "unread": {
       "title": "Nouvelles réponses ({{count}})",
       "count": "Réponses non lues : {{count}}"
+    },
+    "mcpServers": {
+      "title": "Serveurs MCP",
+      "subtitle": "Des outils que vos agents peuvent utiliser en plus de ceux de Securo. Ajoutez un serveur à la main ou installez un plugin qui en apporte un ; puis choisissez, pour chaque agent, les outils qu'il peut appeler.",
+      "browsePlugins": "Parcourir les plugins",
+      "add": "Ajouter un serveur",
+      "manage": "Gérer les serveurs MCP",
+      "builtinHint": "Vos comptes, transactions, budgets et le reste de ce workspace.",
+      "check": "Vérifier",
+      "setUp": "Configurer",
+      "edit": "Modifier",
+      "remove": "Retirer",
+      "enabled": "Activer ou désactiver {{name}}",
+      "removed": "Serveur retiré",
+      "removeTitle": "Retirer {{name}} ?",
+      "removeHint": "Les agents n'utilisent plus ses outils. Vous pourrez l'ajouter de nouveau plus tard.",
+      "saveFailed": "Impossible d'enregistrer le serveur",
+      "checkFailed": "Impossible de vérifier le serveur",
+      "saved": "Enregistré",
+      "noTools": "Il a répondu, sans aucun outil.",
+      "source": {
+        "builtin": "Intégré",
+        "instance": "Défini par cette instance",
+        "manual": "Ajouté à la main",
+        "plugin": "D'un plugin"
+      },
+      "status": {
+        "off": "Désactivé",
+        "needsSetup": "À configurer",
+        "tools": "Outils : {{count}}",
+        "unchecked": "Pas encore vérifié"
+      },
+      "editTitle": "Modifier le serveur MCP",
+      "addTitle": "Ajouter un serveur MCP",
+      "addHint": "Un serveur MCP joignable en HTTP. Il reçoit ce que les agents envoient, et seulement l'en-tête défini ici.",
+      "fields": {
+        "label": "Nom",
+        "url": "Adresse",
+        "header": "En-tête",
+        "headerValue": "Valeur de l'en-tête"
+      },
+      "keepUrl": "Laissez vide pour garder l'adresse actuelle.",
+      "kept": "Rempli, conservé tel quel",
+      "headerHint": "Pour une clé demandée par le serveur, comme Authorization: Bearer <clé>. Conservée chiffrée, jamais réaffichée.",
+      "save": "Enregistrer",
+      "setUpTitle": "Configurer {{name}}",
+      "setUpHint": "Ce que vous remplissez est chiffré et envoyé uniquement à {{host}}.",
+      "optional": "facultatif"
     }
   },
   "reconciliation": {
@@ -4173,7 +4222,10 @@
         "bills": "relevés de carte",
         "holdings": "placements",
         "trades": "achats et ventes"
-      }
+      },
+      "mcpOnly": "Ce plugin n'exécute aucun code. Il ajoute des serveurs MCP que vos agents peuvent appeler : ils reçoivent ce qu'un agent leur envoie, et seulement sur les hôtes ci-dessous.",
+      "mcpServers": "Serveurs MCP pour les agents",
+      "mcpServersHint": "Chaque agent n'utilise leurs outils qu'une fois activés dans son onglet Tools."
     },
     "connections": {
       "title": "Connexions",

@@ -183,13 +183,28 @@ class MCPClient:
     happens once, not on every call.
     """
 
-    def __init__(self, *, name: str, url: str):
+    def __init__(self, *, name: str, url: str, headers: Optional[dict[str, str]] = None):
         self.name = name
         self.url = url
+        # A workspace's own server (ADR 0069): these headers, and never a
+        # Securo token. None for the built-in and instance servers.
+        self.headers = headers
         self._next_id = 0
         # None until the first exchange settles which protocol era the
         # server speaks; then "modern" or "legacy".
         self._era: Optional[str] = None
+
+    @property
+    def safe_url(self) -> str:
+        """The address as logs may show it: a workspace server's path or
+        query can hold a key (some services take it there), so only its
+        scheme and host."""
+        if self.headers is None:
+            return self.url
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(self.url)
+        return f"{parts.scheme}://{parts.hostname or ''}/…"
 
     def _id(self) -> int:
         self._next_id += 1
@@ -221,7 +236,7 @@ class MCPClient:
         }
         payload = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": body_params}
         headers = {
-            "Authorization": f"Bearer {token}",
+            **self._auth(token),
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": MODERN_PROTOCOL_VERSION,
@@ -242,12 +257,19 @@ class MCPClient:
 
     async def _send_legacy(self, method: str, params: dict[str, Any], *, token: str) -> Any:
         payload = {"jsonrpc": "2.0", "id": self._id(), "method": method, "params": params}
-        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        headers = {**self._auth(token), "Content-Type": "application/json"}
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
             resp = await client.post(self.url, json=payload, headers=headers)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                # Not raise_for_status: its message carries the address, key and all.
+                raise RuntimeError(f"MCP {self.name} HTTP {resp.status_code}")
             data = resp.json()
         return self._unwrap(data, modern=False)
+
+    def _auth(self, token: str) -> dict[str, str]:
+        if self.headers is not None:
+            return dict(self.headers)
+        return {"Authorization": f"Bearer {token}"}
 
     def _unwrap(self, data: Any, *, modern: bool) -> Any:
         if not isinstance(data, dict):
@@ -303,6 +325,22 @@ class MCPClient:
         return {"ok": not bool((result or {}).get("isError")), "data": result, "text": ""}
 
 
+def describe_error(client: MCPClient, exc: BaseException) -> str:
+    """What went wrong, safe to log or show: for a workspace server, never
+    the address (it can hold a key), only what kind of failure it was."""
+    if getattr(client, "headers", None) is None:
+        return str(exc)
+    if isinstance(exc, httpx.TimeoutException):
+        return "timed out"
+    if isinstance(exc, httpx.ConnectError):
+        return "could not connect"
+    if isinstance(exc, RuntimeError) and str(exc).startswith(f"MCP {client.name} "):
+        # Ours, built without the address. An error the server sent may
+        # quote anything, so only its first line, capped.
+        return str(exc).splitlines()[0][:200]
+    return type(exc).__name__
+
+
 def _join_text(content: Any) -> str:
     if not isinstance(content, list):
         return ""
@@ -331,6 +369,27 @@ class MCPRegistry:
     def server_names(self) -> list[str]:
         return list(self._servers.keys())
 
+    def add_server(self, client: MCPClient) -> None:
+        """A workspace's own server. Never under a name already taken: the
+        built-in and instance servers keep theirs."""
+        self._servers.setdefault(client.name, client)
+
+    async def add_workspace_servers(self, session: Any, workspace_id: Optional[uuid.UUID]) -> None:
+        """The MCP servers this workspace added, by hand or through a plugin."""
+        # A registry used again, for another workspace, never keeps the last
+        # one's servers.
+        for name in getattr(self, "_workspace_names", ()):
+            self._servers.pop(name, None)
+        self._workspace_names: set[str] = set()
+        if workspace_id is None:
+            return
+        from app.agents.services import mcp_server_service
+
+        for client in await mcp_server_service.clients_for(session, workspace_id):
+            if client.name not in self._servers:
+                self.add_server(client)
+                self._workspace_names.add(client.name)
+
     @staticmethod
     def _token_for(server_name: str, **claims: Any) -> str:
         """Mint a token only `server_name` accepts.
@@ -342,6 +401,10 @@ class MCPRegistry:
         if server_name == BUILTIN_SERVER_NAME:
             return mint_token(**claims)
         return mint_token(audience=extra_server_audience(server_name), **claims)
+
+    def _token(self, client: MCPClient, **claims: Any) -> str:
+        # A workspace's server sends its own headers: no Securo token is minted for it.
+        return "" if getattr(client, "headers", None) is not None else self._token_for(client.name, **claims)
 
     async def discover(
         self,
@@ -361,7 +424,7 @@ class MCPRegistry:
         unreachable: list[str] = []
         for server_name, client in self._servers.items():
             try:
-                tools = await client.list_tools(token=self._token_for(server_name, **claims))
+                tools = await client.list_tools(token=self._token(client, **claims))
             except Exception as exc:
                 unreachable.append(server_name)
                 # A server that can't be reached costs the agent every tool it
@@ -372,8 +435,8 @@ class MCPRegistry:
                     "MCP server %r unreachable at %s (%s). Its tools are "
                     "unavailable for this conversation.",
                     client.name,
-                    client.url,
-                    exc,
+                    getattr(client, "safe_url", client.url),
+                    describe_error(client, exc),
                 )
                 continue
             out.extend(tools)
@@ -432,22 +495,22 @@ class MCPRegistry:
             client = self._servers.get(server)
             if client is not None:
                 return await client.call_tool(
-                    name=tool_name, arguments=arguments, token=self._token_for(server, **claims)
+                    name=tool_name, arguments=arguments, token=self._token(client, **claims)
                 )
 
         # Fallback: many LLMs drop the namespace prefix and emit just the
         # bare tool name. Resolve by scanning every registered server.
         bare = wire_name.split("__", 1)[-1]
         for server_name, client in self._servers.items():
-            token = self._token_for(server_name, **claims)
+            token = self._token(client, **claims)
             try:
                 handles = await client.list_tools(token=token)
             except Exception as exc:
                 logger.warning(
                     "MCP server %r unreachable at %s (%s) while resolving tool %r.",
                     server_name,
-                    client.url,
-                    exc,
+                    getattr(client, "safe_url", client.url),
+                    describe_error(client, exc),
                     wire_name,
                 )
                 continue

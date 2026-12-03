@@ -2721,6 +2721,37 @@ export interface Agent {
 
 export type LlmConnectionKind = 'ollama' | 'openai' | 'anthropic' | 'openai_compatible'
 
+/** An MCP server the workspace's agents can reach (ADR 0069). */
+export interface McpServer {
+  id: string | null
+  name: string
+  label: string
+  /** builtin: Securo's own; instance: set by whoever runs this Securo; manual or plugin: this workspace's. */
+  source: 'builtin' | 'instance' | 'manual' | 'plugin'
+  /** Scheme and host only. */
+  address: string
+  enabled: boolean
+  ready: boolean
+  plugin_id: string | null
+  description: string | null
+  header_name: string | null
+  has_secret: boolean
+  fields: { key: string; label: string; secret: boolean; required: boolean; value: string | null; filled: boolean }[]
+  tool_count: number | null
+  last_error: string | null
+  checked_at: string | null
+}
+
+export interface McpServerChanges {
+  label?: string
+  enabled?: boolean
+  url?: string
+  header_name?: string | null
+  header_value?: string
+  clear_header?: boolean
+  values?: Record<string, string>
+}
+
 export interface LlmConnection {
   id: string
   name: string
@@ -2877,6 +2908,27 @@ export const agents = {
       return data
     },
   },
+  mcpServers: {
+    list: async (): Promise<McpServer[]> => {
+      const { data } = await api.get('/agents/mcp-servers')
+      return data
+    },
+    create: async (payload: { label: string; url: string; header_name?: string; header_value?: string }): Promise<McpServer> => {
+      const { data } = await api.post('/agents/mcp-servers', payload)
+      return data
+    },
+    update: async (id: string, changes: McpServerChanges): Promise<McpServer> => {
+      const { data } = await api.patch(`/agents/mcp-servers/${id}`, changes)
+      return data
+    },
+    remove: async (id: string): Promise<void> => {
+      await api.delete(`/agents/mcp-servers/${id}`)
+    },
+    check: async (id: string): Promise<{ server: McpServer; tools: { name: string; description: string }[] }> => {
+      const { data } = await api.post(`/agents/mcp-servers/${id}/check`)
+      return data
+    },
+  },
   list: async (includeArchived = false): Promise<Agent[]> => {
     const { data } = await api.get('/agents', { params: { include_archived: includeArchived } })
     return data
@@ -2909,7 +2961,7 @@ export const agents = {
   remove: async (id: string): Promise<void> => {
     await api.delete(`/agents/${id}`)
   },
-  tools: async (id: string): Promise<{ servers: { name: string }[]; tools: AgentToolHandle[] }> => {
+  tools: async (id: string): Promise<{ servers: { name: string }[]; tools: AgentToolHandle[]; unreachable?: string[] }> => {
     const { data } = await api.get(`/agents/${id}/tools`)
     return data
   },

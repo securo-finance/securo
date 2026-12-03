@@ -3554,7 +3554,8 @@
       "proposeBadge": "navrhuje",
       "enabledCount": "Zapnuto {{enabled}} z {{total}}",
       "enableAll": "Zapnout vše",
-      "loading": "Načítání nástrojů…"
+      "loading": "Načítání nástrojů…",
+      "unreachable": "Tyto servery neodpověděly, proto jejich nástroje níže chybí: {{servers}}"
     },
     "chat": {
       "placeholder": "Napsat agentovi {{name}}...",
@@ -3800,6 +3801,54 @@
     "unread": {
       "title": "Nové odpovědi ({{count}})",
       "count": "Nepřečtené odpovědi: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Servery MCP",
+      "subtitle": "Nástroje, které vaši agenti mohou používat kromě nástrojů Securo. Přidejte server ručně nebo nainstalujte plugin, který ho přinese; pak u každého agenta vyberte, které nástroje smí volat.",
+      "browsePlugins": "Procházet pluginy",
+      "add": "Přidat server",
+      "manage": "Spravovat servery MCP",
+      "builtinHint": "Vaše účty, transakce, rozpočty a zbytek tohoto workspace.",
+      "check": "Zkontrolovat",
+      "setUp": "Nastavit",
+      "edit": "Upravit",
+      "remove": "Odebrat",
+      "enabled": "Zapnout nebo vypnout {{name}}",
+      "removed": "Server odebrán",
+      "removeTitle": "Odebrat {{name}}?",
+      "removeHint": "Agenti přestanou používat jeho nástroje. Později ho můžete přidat znovu.",
+      "saveFailed": "Server se nepodařilo uložit",
+      "checkFailed": "Server se nepodařilo zkontrolovat",
+      "saved": "Uloženo",
+      "noTools": "Odpověděl, bez nástrojů.",
+      "source": {
+        "builtin": "Vestavěný",
+        "instance": "Nastavený touto instancí",
+        "manual": "Přidaný ručně",
+        "plugin": "Z pluginu"
+      },
+      "status": {
+        "off": "Vypnuto",
+        "needsSetup": "Vyžaduje nastavení",
+        "tools": "Nástroje: {{count}}",
+        "unchecked": "Zatím nezkontrolováno"
+      },
+      "editTitle": "Upravit server MCP",
+      "addTitle": "Přidat server MCP",
+      "addHint": "Server MCP dostupný přes HTTP. Dostává to, co agenti posílají, a jen hlavičku nastavenou zde.",
+      "fields": {
+        "label": "Název",
+        "url": "Adresa",
+        "header": "Hlavička",
+        "headerValue": "Hodnota hlavičky"
+      },
+      "keepUrl": "Nechte prázdné, chcete-li zachovat současnou adresu.",
+      "kept": "Vyplněno, ponecháno",
+      "headerHint": "Pro klíč, který server vyžaduje, např. Authorization: Bearer <klíč>. Uložen šifrovaně, už nikdy nezobrazen.",
+      "save": "Uložit",
+      "setUpTitle": "Nastavit {{name}}",
+      "setUpHint": "Co vyplníte, je uloženo šifrovaně a posíláno jen na {{host}}.",
+      "optional": "volitelné"
     }
   },
   "reconciliation": {
@@ -4366,7 +4415,10 @@
         "bills": "vyúčtování karet",
         "holdings": "investice",
         "trades": "nákupy a prodeje"
-      }
+      },
+      "mcpOnly": "Tento plugin nespouští žádný kód. Přidává servery MCP, které mohou volat vaši agenti: dostávají, co agent pošle, a jen na hostitelích níže.",
+      "mcpServers": "Servery MCP pro agenty",
+      "mcpServersHint": "Každý agent jejich nástroje používá, až je zapnete na kartě Tools."
     },
     "connections": {
       "title": "Připojení",

@@ -111,6 +111,9 @@ STEPS: list[Step] = [
          files=lambda w: {"file": ("receipt.png", PNG_BYTES, "image/png")}),
     Step("agents_connection_id", "POST", "/api/agents/connections",
          lambda w: {"name": "Local LLM", "kind": "ollama", "base_url": "http://ollama:11434"}),
+    # An MCP server added by hand (ADR 0069), on an address that never resolves.
+    Step("server_id", "POST", "/api/agents/mcp-servers",
+         lambda w: {"label": "Contract tools", "url": "https://tools.invalid/mcp"}),
     # A loan with contract terms, so the loan schedule route has a happy path.
     Step("loan_account_id", "POST", "/api/accounts",
          lambda w: {"name": "Car loan", "type": "loan", "balance": 1200, "currency": "USD",

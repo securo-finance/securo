@@ -1005,6 +1005,10 @@ export interface PluginCodeConsent {
   drops_code?: boolean
   /** Bank connections the change ends: their accounts stay, as manual ones. */
   unlinks?: number
+  /** MCP servers the agents would call, and on which host (ADR 0069). */
+  mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
+  /** False when the plugin only describes MCP servers: nothing of it runs. */
+  runs_code?: boolean
 }
 
 export interface PluginCatalogEntry {

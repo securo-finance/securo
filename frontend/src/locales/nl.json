@@ -3370,7 +3370,8 @@
       "proposeBadge": "voorstellen",
       "enabledCount": "{{enabled}} van {{total}} ingeschakeld",
       "enableAll": "Alles inschakelen",
-      "loading": "Gereedschappen laden…"
+      "loading": "Gereedschappen laden…",
+      "unreachable": "Deze servers antwoordden niet, dus hun tools ontbreken hieronder: {{servers}}"
     },
     "chat": {
       "placeholder": "Praat met {{name}}...",
@@ -3612,6 +3613,54 @@
     "unread": {
       "title": "Nieuwe antwoorden ({{count}})",
       "count": "Ongelezen antwoorden: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP-servers",
+      "subtitle": "Tools die je agents naast die van Securo kunnen gebruiken. Voeg een server handmatig toe of installeer een plugin die er een meebrengt; kies daarna per agent welke tools hij mag gebruiken.",
+      "browsePlugins": "Plugins bekijken",
+      "add": "Server toevoegen",
+      "manage": "MCP-servers beheren",
+      "builtinHint": "Je rekeningen, transacties, budgetten en de rest van deze workspace.",
+      "check": "Controleren",
+      "setUp": "Instellen",
+      "edit": "Bewerken",
+      "remove": "Verwijderen",
+      "enabled": "{{name}} aan of uit",
+      "removed": "Server verwijderd",
+      "removeTitle": "{{name}} verwijderen?",
+      "removeHint": "De agents gebruiken zijn tools niet meer. Je kunt hem later opnieuw toevoegen.",
+      "saveFailed": "Kon de server niet opslaan",
+      "checkFailed": "Kon de server niet controleren",
+      "saved": "Opgeslagen",
+      "noTools": "Hij antwoordde, zonder tools.",
+      "source": {
+        "builtin": "Ingebouwd",
+        "instance": "Ingesteld door deze installatie",
+        "manual": "Handmatig toegevoegd",
+        "plugin": "Uit een plugin"
+      },
+      "status": {
+        "off": "Uit",
+        "needsSetup": "Instellen nodig",
+        "tools": "Tools: {{count}}",
+        "unchecked": "Nog niet gecontroleerd"
+      },
+      "editTitle": "MCP-server bewerken",
+      "addTitle": "Een MCP-server toevoegen",
+      "addHint": "Een MCP-server die via HTTP bereikbaar is. Hij krijgt wat de agents sturen, en alleen de header die je hier instelt.",
+      "fields": {
+        "label": "Naam",
+        "url": "Adres",
+        "header": "Header",
+        "headerValue": "Headerwaarde"
+      },
+      "keepUrl": "Laat leeg om het huidige adres te houden.",
+      "kept": "Ingevuld, blijft zo",
+      "headerHint": "Voor een sleutel die de server vraagt, zoals Authorization: Bearer <sleutel>. Versleuteld bewaard en nooit meer getoond.",
+      "save": "Opslaan",
+      "setUpTitle": "{{name}} instellen",
+      "setUpHint": "Wat je invult wordt versleuteld bewaard en alleen naar {{host}} gestuurd.",
+      "optional": "optioneel"
     }
   },
   "reconciliation": {
@@ -4160,7 +4209,10 @@
         "bills": "kaartafrekeningen",
         "holdings": "beleggingen",
         "trades": "aan- en verkopen"
-      }
+      },
+      "mcpOnly": "Deze plugin voert geen code uit. Hij voegt MCP-servers toe die je agents kunnen aanroepen: ze krijgen wat een agent stuurt, en alleen op de hosts hieronder.",
+      "mcpServers": "MCP-servers voor de agents",
+      "mcpServersHint": "Elke agent gebruikt hun tools pas als je ze aanzet in zijn tabblad Tools."
     },
     "connections": {
       "title": "Koppelingen",

@@ -3368,7 +3368,8 @@
       "proposeBadge": "javaslat",
       "enabledCount": "{{enabled}} / {{total}} bekapcsolva",
       "enableAll": "Összes bekapcsolása",
-      "loading": "Eszközök betöltése…"
+      "loading": "Eszközök betöltése…",
+      "unreachable": "Ezek a szerverek nem válaszoltak, ezért az eszközeik hiányoznak lent: {{servers}}"
     },
     "chat": {
       "placeholder": "Írj neki: {{name}}...",
@@ -3610,6 +3611,54 @@
     "unread": {
       "title": "Új válaszok ({{count}})",
       "count": "Olvasatlan válaszok: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP-szerverek",
+      "subtitle": "Eszközök, amelyeket az ügynökeid a Securo sajátjain túl használhatnak. Adj hozzá szervert kézzel, vagy telepíts egy bővítményt, amely hoz egyet; aztán ügynökönként válaszd ki, mely eszközeit hívhatja.",
+      "browsePlugins": "Bővítmények",
+      "add": "Szerver hozzáadása",
+      "manage": "MCP-szerverek kezelése",
+      "builtinHint": "A számláid, tranzakcióid, költségkereteid és a munkaterület többi része.",
+      "check": "Ellenőrzés",
+      "setUp": "Beállítás",
+      "edit": "Szerkesztés",
+      "remove": "Eltávolítás",
+      "enabled": "{{name}} be- vagy kikapcsolása",
+      "removed": "Szerver eltávolítva",
+      "removeTitle": "Eltávolítod: {{name}}?",
+      "removeHint": "Az ügynökök nem használják tovább az eszközeit. Később újra hozzáadhatod.",
+      "saveFailed": "Nem sikerült menteni a szervert",
+      "checkFailed": "Nem sikerült ellenőrizni a szervert",
+      "saved": "Mentve",
+      "noTools": "Válaszolt, eszközök nélkül.",
+      "source": {
+        "builtin": "Beépített",
+        "instance": "Ez a példány állította be",
+        "manual": "Kézzel hozzáadva",
+        "plugin": "Bővítményből"
+      },
+      "status": {
+        "off": "Kikapcsolva",
+        "needsSetup": "Beállítás szükséges",
+        "tools": "Eszközök: {{count}}",
+        "unchecked": "Még nincs ellenőrizve"
+      },
+      "editTitle": "MCP-szerver szerkesztése",
+      "addTitle": "MCP-szerver hozzáadása",
+      "addHint": "HTTP-n elérhető MCP-szerver. Megkapja, amit az ügynökök küldenek, és csak az itt megadott fejlécet.",
+      "fields": {
+        "label": "Név",
+        "url": "Cím",
+        "header": "Fejléc",
+        "headerValue": "Fejléc értéke"
+      },
+      "keepUrl": "Hagyd üresen a jelenlegi cím megtartásához.",
+      "kept": "Kitöltve, változatlan",
+      "headerHint": "A szerver által kért kulcshoz, pl. Authorization: Bearer <kulcs>. Titkosítva tároljuk, soha többé nem jelenik meg.",
+      "save": "Mentés",
+      "setUpTitle": "{{name}} beállítása",
+      "setUpHint": "Amit kitöltesz, titkosítva tároljuk, és csak ide küldjük: {{host}}.",
+      "optional": "nem kötelező"
     }
   },
   "reconciliation": {
@@ -4158,7 +4207,10 @@
         "bills": "kártyaszámlák",
         "holdings": "befektetések",
         "trades": "vételek és eladások"
-      }
+      },
+      "mcpOnly": "Ez a bővítmény nem futtat kódot. MCP-szervereket ad hozzá, amelyeket az ügynökeid hívhatnak: azt kapják, amit egy ügynök küld, és csak az alábbi címeken.",
+      "mcpServers": "MCP-szerverek az ügynököknek",
+      "mcpServersHint": "Az ügynökök csak akkor használják az eszközeiket, ha bekapcsolod őket a Tools lapon."
     },
     "connections": {
       "title": "Kapcsolatok",

@@ -244,6 +244,10 @@ class PluginCodeConsentRead(BaseModel):
     connections: int = Field(description="Connections in this workspace; removed along with the plugin.")
     drops_code: bool = Field(default=False, description="An update to a version without code: connections go too.")
     unlinks: int = Field(default=0, description="Bank connections the change ends; their accounts stay, as manual ones.")
+    mcp_servers: list[dict[str, Any]] | None = Field(
+        default=None, description="MCP servers the agents would call, and on which host (ADR 0069)."
+    )
+    runs_code: bool = Field(default=True, description="False when the plugin only describes MCP servers.")
 
 
 class PluginConnectionRead(BaseModel):

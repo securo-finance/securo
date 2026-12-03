@@ -90,6 +90,7 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
         "name": "Second LLM", "kind": "ollama", "base_url": "http://ollama:11434",
     },
     ("PUT", "/api/agents/{agent_id}/tools"): lambda w: [],
+    ("POST", "/api/agents/mcp-servers"): lambda w: {"label": "Second tools", "url": "https://other.invalid/mcp"},
     # The content is optional once a file is attached, so the generated body
     # (required fields only) is empty, which is refused.
     ("POST", "/api/agents/{agent_id}/chat"): lambda w: {"content": PLACEHOLDER_CHAT},

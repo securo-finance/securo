@@ -3357,7 +3357,8 @@
       "proposeBadge": "proponi",
       "enabledCount": "{{enabled}} di {{total}} attivati",
       "enableAll": "Attiva tutti",
-      "loading": "Caricamento strumenti…"
+      "loading": "Caricamento strumenti…",
+      "unreachable": "Questi server non hanno risposto, quindi i loro strumenti mancano qui sotto: {{servers}}"
     },
     "chat": {
       "placeholder": "Parla con {{name}}...",
@@ -3625,6 +3626,54 @@
     "unread": {
       "title": "Nuove risposte ({{count}})",
       "count": "Risposte non lette: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Server MCP",
+      "subtitle": "Strumenti che i tuoi agenti possono usare oltre a quelli di Securo. Aggiungi un server a mano o installa un plugin che ne porti uno; poi scegli, per ogni agente, quali strumenti può usare.",
+      "browsePlugins": "Sfoglia i plugin",
+      "add": "Aggiungi server",
+      "manage": "Gestisci i server MCP",
+      "builtinHint": "I tuoi conti, transazioni, budget e il resto di questo workspace.",
+      "check": "Verifica",
+      "setUp": "Configura",
+      "edit": "Modifica",
+      "remove": "Rimuovi",
+      "enabled": "Attiva o disattiva {{name}}",
+      "removed": "Server rimosso",
+      "removeTitle": "Rimuovere {{name}}?",
+      "removeHint": "Gli agenti smettono di usare i suoi strumenti. Puoi aggiungerlo di nuovo in seguito.",
+      "saveFailed": "Impossibile salvare il server",
+      "checkFailed": "Impossibile verificare il server",
+      "saved": "Salvato",
+      "noTools": "Ha risposto, senza strumenti.",
+      "source": {
+        "builtin": "Integrato",
+        "instance": "Impostato da questa istanza",
+        "manual": "Aggiunto a mano",
+        "plugin": "Da un plugin"
+      },
+      "status": {
+        "off": "Disattivato",
+        "needsSetup": "Da configurare",
+        "tools": "Strumenti: {{count}}",
+        "unchecked": "Non ancora verificato"
+      },
+      "editTitle": "Modifica server MCP",
+      "addTitle": "Aggiungi un server MCP",
+      "addHint": "Un server MCP raggiungibile via HTTP. Riceve ciò che gli agenti inviano, e solo l'header che imposti qui.",
+      "fields": {
+        "label": "Nome",
+        "url": "Indirizzo",
+        "header": "Header",
+        "headerValue": "Valore dell'header"
+      },
+      "keepUrl": "Lascia vuoto per mantenere l'indirizzo attuale.",
+      "kept": "Compilato, resta com'è",
+      "headerHint": "Per una chiave richiesta dal server, come Authorization: Bearer <chiave>. Conservato cifrato, mai più mostrato.",
+      "save": "Salva",
+      "setUpTitle": "Configura {{name}}",
+      "setUpHint": "Ciò che compili resta cifrato ed è inviato solo a {{host}}.",
+      "optional": "facoltativo"
     }
   },
   "reconciliation": {
@@ -4173,7 +4222,10 @@
         "bills": "estratti conto della carta",
         "holdings": "investimenti",
         "trades": "acquisti e vendite"
-      }
+      },
+      "mcpOnly": "Questo plugin non esegue codice. Aggiunge server MCP che i tuoi agenti possono chiamare: ricevono ciò che un agente invia, e solo sugli host qui sotto.",
+      "mcpServers": "Server MCP per gli agenti",
+      "mcpServersHint": "Ogni agente usa i loro strumenti solo dopo che li attivi nella sua scheda Tools."
     },
     "connections": {
       "title": "Connessioni",

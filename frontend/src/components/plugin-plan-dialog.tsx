@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Globe, KeyRound, Landmark, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { Globe, KeyRound, Landmark, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -239,8 +239,26 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
     <div className="space-y-3 text-sm">
       <div className="flex items-start gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200">
         <ShieldAlert size={14} className="mt-0.5 shrink-0" />
-        <span>{t('plugins.code.runsCode')}</span>
+        <span>{code.runs_code === false ? t('plugins.code.mcpOnly') : t('plugins.code.runsCode')}</span>
       </div>
+
+      {(code.mcp_servers?.length ?? 0) > 0 && (
+        <section className="space-y-1.5" data-testid="plugin-mcp-servers">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <Server size={12} />
+            {t('plugins.code.mcpServers')}
+          </h3>
+          <ul className="space-y-1.5">
+            {code.mcp_servers?.map((server) => (
+              <li key={server.key}>
+                <p className="text-xs font-medium">{localized(server.name, lang)}</p>
+                <p className="font-mono text-xs text-muted-foreground">{server.host}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">{t('plugins.code.mcpServersHint')}</p>
+        </section>
+      )}
 
       {(code.unlinks ?? 0) > 0 && (
         <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
