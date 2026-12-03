@@ -648,14 +648,17 @@ def _blended_benchmark_returns(
     start_date: date,
     end_date: date,
     rebalance_dates: set[date],
+    valuation_dates: Optional[set[date]] = None,
 ) -> list[tuple[date, float]]:
     """Daily-rebalanced constant-weight blended cumulative return series.
 
     Each component is ``(pairs_in_primary_currency, weight_fraction)`` with
     weights summing to 1.0. Rebalances only on ``{start_date, end_date}`` plus
     ``rebalance_dates`` within the window (each component's own native close
-    dates), using the latest converted price on or before each date so other
-    benchmarks or portfolio dates cannot inject intermediate FX rebalancing.
+    dates), so other benchmarks or portfolio dates cannot inject intermediate
+    FX rebalancing. On any additional ``valuation_dates`` between rebalance
+    dates, the blend is marked to market against the last rebalance without
+    resetting weights, preserving exact rebalance-date returns.
     If any component lacks a positive baseline on or before ``start_date``,
     returns ``[]``.
     """
@@ -668,13 +671,17 @@ def _blended_benchmark_returns(
             return []
         baselines.append(baseline)
 
-    dates = sorted(
-        {start_date, end_date}
-        | {d for d in rebalance_dates if start_date <= d <= end_date}
-    )
+    rebalance_set = {start_date, end_date} | {
+        d for d in rebalance_dates if start_date <= d <= end_date
+    }
+    extra_valuation = {
+        d for d in (valuation_dates or set()) if start_date <= d <= end_date
+    }
+    dates = sorted(rebalance_set | extra_valuation)
     first_date = dates[0]
     indexes: list[int] = []
-    prev_prices: list[float] = []
+    rebalance_prices: list[float] = []
+    current_prices: list[float] = []
     for (pairs, _), baseline in zip(component_series, baselines, strict=True):
         index = 0
         price = baseline[1]
@@ -682,7 +689,8 @@ def _blended_benchmark_returns(
             price = pairs[index][1]
             index += 1
         indexes.append(index)
-        prev_prices.append(price)
+        rebalance_prices.append(price)
+        current_prices.append(price)
 
     growth = 1.0
     output: list[tuple[date, float]] = [(first_date, 0.0)]
@@ -690,20 +698,23 @@ def _blended_benchmark_returns(
         blended_return = 0.0
         for i, (pairs, weight) in enumerate(component_series):
             index = indexes[i]
-            price = prev_prices[i]
+            price = current_prices[i]
             while index < len(pairs) and pairs[index][0] <= point_date:
                 price = pairs[index][1]
                 index += 1
             indexes[i] = index
-            prev_price = prev_prices[i]
-            if prev_price > 0:
-                component_return = -1.0 if price <= 0 else (price / prev_price) - 1.0
+            current_prices[i] = price
+            base_price = rebalance_prices[i]
+            if base_price > 0:
+                component_return = -1.0 if price <= 0 else (price / base_price) - 1.0
             else:
                 component_return = 0.0
             blended_return += weight * component_return
-            prev_prices[i] = price
-        growth = max(growth * (1.0 + blended_return), 0.0)
-        output.append((point_date, (growth - 1.0) * 100.0))
+        valued_growth = max(growth * (1.0 + blended_return), 0.0)
+        output.append((point_date, (valued_growth - 1.0) * 100.0))
+        if point_date in rebalance_set:
+            growth = valued_growth
+            rebalance_prices = list(current_prices)
     return output
 
 
@@ -1410,6 +1421,7 @@ async def get_portfolio_performance_multi(
                 benchmark_start,
                 last_date,
                 rebalance_dates,
+                valuation_dates=comparison_dates,
             )
             if returns:
                 benchmark_returns[key] = returns

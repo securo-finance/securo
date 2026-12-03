@@ -2270,5 +2270,7 @@ async def test_custom_benchmark_fx_return_is_invariant_to_weekend_comparison_ben
     assert with_btc_metric.excess_return == alone_metric.excess_return
     custom_key = f"custom:{cb.id}"
     sat_point = next(p for p in with_btc.points if p.date == saturday)
-    assert sat_point.benchmarks[custom_key] == pytest.approx(0.0)
+    # Saturday is marked to market at its FX rate (+5% USD/EUR * 50% = +2.5%)
+    # without rebalancing, so Monday still lands on the exact +5.0% return.
+    assert sat_point.benchmarks[custom_key] == pytest.approx(2.5)
     assert with_btc.points[-1].benchmarks[custom_key] == pytest.approx(5.0)
