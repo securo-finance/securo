@@ -908,6 +908,7 @@
     "uncategorizedTotal": "{{amount}} au total",
     "categorizeNow": "Catégoriser maintenant",
     "drillDownQuickCategorize": "Choisir une catégorie",
+    "quickCategorized": "Catégorie enregistrée. L'appliquer aux transactions similaires avec une règle ?",
     "drillDownOpenTransaction": "Ouvrir la transaction",
     "allCategorized": "Tout est à jour !",
     "allCategorizedDesc": "Toutes les transactions sont catégorisées",

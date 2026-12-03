@@ -905,6 +905,7 @@
     "uncategorizedTotal": "{{amount}} insgesamt",
     "categorizeNow": "Jetzt kategorisieren",
     "drillDownQuickCategorize": "Kategorie wählen",
+    "quickCategorized": "Kategorie gespeichert. Mit einer Regel auf ähnliche Buchungen anwenden?",
     "drillDownOpenTransaction": "Buchung öffnen",
     "allCategorized": "Alles erledigt!",
     "allCategorizedDesc": "Alle Transaktionen sind kategorisiert",

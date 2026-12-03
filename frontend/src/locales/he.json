@@ -920,6 +920,7 @@
     "uncategorizedTotal": "{{amount}} בסך הכול",
     "categorizeNow": "סיווג עכשיו",
     "drillDownQuickCategorize": "בחירת קטגוריה",
+    "quickCategorized": "הקטגוריה נשמרה. להחיל אותה על עסקאות דומות באמצעות כלל?",
     "drillDownOpenTransaction": "פתיחת התנועה",
     "allCategorized": "הכול מעודכן!",
     "allCategorizedDesc": "כל התנועות מסווגות",

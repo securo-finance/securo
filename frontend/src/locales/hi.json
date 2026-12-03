@@ -905,6 +905,7 @@
     "uncategorizedTotal": "कुल {{amount}}",
     "categorizeNow": "अभी वर्गीकृत करें",
     "drillDownQuickCategorize": "श्रेणी चुनें",
+    "quickCategorized": "श्रेणी सहेजी गई। क्या इसे एक नियम से मिलते-जुलते लेन-देन पर लागू करें?",
     "drillDownOpenTransaction": "लेन-देन खोलें",
     "allCategorized": "सब हो गया!",
     "allCategorizedDesc": "सभी लेन-देन वर्गीकृत हैं",

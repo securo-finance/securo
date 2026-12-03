@@ -915,6 +915,7 @@
     "uncategorizedTotal": "На суму {{amount}}",
     "categorizeNow": "Категоризувати зараз",
     "drillDownQuickCategorize": "Вибрати категорію",
+    "quickCategorized": "Категорію збережено. Застосувати її до схожих транзакцій за допомогою правила?",
     "drillDownOpenTransaction": "Відкрити операцію",
     "allCategorized": "Усе гаразд!",
     "allCategorizedDesc": "Усі транзакції категоризовано",

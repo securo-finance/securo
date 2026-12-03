@@ -937,6 +937,7 @@
     "uncategorizedTotal": "{{amount}} celkem",
     "categorizeNow": "Kategorizovat teď",
     "drillDownQuickCategorize": "Vybrat kategorii",
+    "quickCategorized": "Kategorie uložena. Použít ji pravidlem na podobné transakce?",
     "drillDownOpenTransaction": "Otevřít transakci",
     "allCategorized": "Vše hotovo!",
     "allCategorizedDesc": "Všechny transakce mají kategorii",
