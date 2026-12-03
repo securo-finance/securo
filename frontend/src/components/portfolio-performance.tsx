@@ -1781,7 +1781,11 @@ export function PortfolioPerformance({
               exchange: null,
             }
             if (isNew) {
-              chooseBenchmark(match)
+              if (selected.length < MAX_PERFORMANCE_BENCHMARKS) {
+                chooseBenchmark(match)
+              } else {
+                toast.info(t('assets.performanceBenchmarkLimit'))
+              }
             } else if (selectedKeys.has(benchmarkKey(match))) {
               const next = selected.map((item) =>
                 benchmarkKey(item) === benchmarkKey(match) ? match : item,

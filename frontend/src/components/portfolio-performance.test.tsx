@@ -29,6 +29,7 @@ vi.mock('@/contexts/auth-context', () => ({
 
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
+  info: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
 }))
@@ -1351,6 +1352,63 @@ describe('PortfolioPerformance', () => {
 
     await user.click(within(alert).getByRole('button', { name: 'Retry' }))
     expect(await within(popover).findByText('Recovered Blend')).toBeInTheDocument()
+  })
+
+  it('saves a new custom benchmark without silently dropping it when all five comparison slots are full', async () => {
+    const fiveSelected: BenchmarkMatch[] = [
+      { provider: 'yahoo', symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP' },
+      { provider: 'yahoo', symbol: '^IXIC', name: 'Nasdaq', exchange: 'NIM' },
+      { provider: 'yahoo', symbol: '^BVSP', name: 'Ibovespa', exchange: 'SAO' },
+      { provider: 'yahoo', symbol: 'BTC-USD', name: 'Bitcoin', exchange: 'CCC' },
+      { provider: 'b3', symbol: 'B3:DI', name: 'Índice DI B3', exchange: 'B3' },
+    ]
+    writeBenchmarkSelections(workspaceId, fiveSelected)
+
+    const customId = '66666666-6666-6666-6666-666666666666'
+    const createdBenchmark: CustomBenchmark = {
+      id: customId,
+      name: 'Overflow Blend',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS', weight: 50 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS', weight: 50 },
+      ],
+    }
+    vi.mocked(assets.benchmarkSearch)
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'iShares Core MSCI World', exchange: 'AMS' },
+      ])
+      .mockResolvedValueOnce([
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'iShares Core Global Aggregate Bond', exchange: 'AMS' },
+      ])
+    vi.mocked(assets.createCustomBenchmark).mockResolvedValue(createdBenchmark)
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([createdBenchmark])
+
+    const { user } = renderPerformance({ canWrite: true })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare\s*5$/ }))
+    const popover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    await user.click(within(popover).getByRole('button', { name: 'Create custom benchmark' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create custom benchmark' })
+    await user.type(within(dialog).getByLabelText('Benchmark name'), 'Overflow Blend')
+
+    const searchInput = within(dialog).getByLabelText('Add component')
+    await user.type(searchInput, 'IWDA')
+    await user.click(await within(dialog).findByRole('button', { name: /iShares Core MSCI World/ }))
+    await user.type(searchInput, 'AGGH')
+    await user.click(
+      await within(dialog).findByRole('button', { name: /iShares Core Global Aggregate Bond/ }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Split equally' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(assets.createCustomBenchmark).toHaveBeenCalledTimes(1))
+    expect(toastMock.info).toHaveBeenCalledWith(i18n.t('assets.performanceBenchmarkLimit'))
+    // Existing five selections stay intact and the newly created benchmark is not appended/sliced.
+    expect(readBenchmarkSelections(workspaceId)).toEqual(fiveSelected)
   })
 })
 
