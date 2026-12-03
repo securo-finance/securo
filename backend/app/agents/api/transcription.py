@@ -107,7 +107,8 @@ async def transcribe_clip(
     cap = transcription.max_bytes()
     buf = bytearray()
     async for chunk in request.stream():
-        buf.extend(chunk)
+        # Only what still fits under cap + 1: a large chunk is not kept whole.
+        buf.extend(chunk[: cap + 1 - len(buf)])
         if len(buf) > cap:
             break
     payload = bytes(buf)

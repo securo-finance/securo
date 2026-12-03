@@ -3594,7 +3594,8 @@
         "saved": "Impostazioni dell'input vocale salvate",
         "saveError": "Impossibile salvare le impostazioni",
         "cannotTranscribe": "Questo provider non trascrive audio. Scegline uno OpenAI o compatibile con OpenAI.",
-        "loadError": "Impossibile leggere le impostazioni dell'input vocale."
+        "loadError": "Impossibile leggere le impostazioni dell'input vocale.",
+        "providersLoadError": "Impossibile leggere i tuoi provider IA."
       },
       "providers": {
         "use": "Usa per l'input vocale",

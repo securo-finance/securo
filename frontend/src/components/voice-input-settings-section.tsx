@@ -38,7 +38,12 @@ export function VoiceInputSettingsSection() {
     queryFn: () => agents.voiceInput.getSettings(),
   })
   const { data: status } = useQuery({ queryKey: ['voice-input', 'status'], queryFn: () => agents.voiceInput.status() })
-  const { data: allConnections = [] } = useQuery({ queryKey: ['agent-connections'], queryFn: () => agents.connections.list() })
+  const {
+    data: allConnections = [],
+    isSuccess: connectionsLoaded,
+    isError: connectionsFailed,
+    refetch: retryConnections,
+  } = useQuery({ queryKey: ['agent-connections'], queryFn: () => agents.connections.list() })
   const connections = allConnections.filter((c) => providerCapabilities(c.kind).includes('voice'))
   const [form, setForm] = useState<Form>(formFrom(undefined))
   const [loadedFrom, setLoadedFrom] = useState<Settings | undefined>(undefined)
@@ -89,7 +94,16 @@ export function VoiceInputSettingsSection() {
         </div>
       )}
 
-      {connections.length === 0 ? (
+      {connectionsFailed && !connectionsLoaded ? (
+        // A list that failed to load is not an empty list: say so, not
+        // "add a provider", and offer to read it again.
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>{t('agents.voice.settings.providersLoadError')}</span>
+          <Button size="sm" variant="outline" onClick={() => void retryConnections()}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : !connectionsLoaded ? null : connections.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t('agents.voice.settings.noConnections')}{' '}
           <Link to="/agents/connections" className="text-primary hover:underline">{t('agents.voice.settings.manageConnections')}</Link>

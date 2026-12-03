@@ -3565,7 +3565,8 @@
         "saved": "A hangbevitel beállításai mentve",
         "saveError": "A beállításokat nem sikerült menteni",
         "cannotTranscribe": "Ez a szolgáltató nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis szolgáltatót.",
-        "loadError": "A hangbevitel beállításait nem sikerült beolvasni."
+        "loadError": "A hangbevitel beállításait nem sikerült beolvasni.",
+        "providersLoadError": "Az MI-szolgáltatóidat nem sikerült beolvasni."
       },
       "providers": {
         "use": "Használat hangbevitelhez",

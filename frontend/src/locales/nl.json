@@ -3567,7 +3567,8 @@
         "saved": "Instellingen voor spraakinvoer opgeslagen",
         "saveError": "De instellingen konden niet worden opgeslagen",
         "cannotTranscribe": "Deze provider kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele.",
-        "loadError": "De instellingen voor spraakinvoer konden niet worden gelezen."
+        "loadError": "De instellingen voor spraakinvoer konden niet worden gelezen.",
+        "providersLoadError": "Je AI-providers konden niet worden gelezen."
       },
       "providers": {
         "use": "Gebruiken voor spraakinvoer",

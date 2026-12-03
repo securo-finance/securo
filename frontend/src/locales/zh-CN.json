@@ -3565,7 +3565,8 @@
         "saved": "语音输入设置已保存",
         "saveError": "无法保存设置",
         "cannotTranscribe": "此提供方无法转写音频。请选择 OpenAI 或兼容 OpenAI 的提供方。",
-        "loadError": "无法读取语音输入设置。"
+        "loadError": "无法读取语音输入设置。",
+        "providersLoadError": "无法读取你的 AI 提供方。"
       },
       "providers": {
         "use": "用于语音输入",

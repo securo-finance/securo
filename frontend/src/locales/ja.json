@@ -3565,7 +3565,8 @@
         "saved": "音声入力の設定を保存しました",
         "saveError": "設定を保存できませんでした",
         "cannotTranscribe": "このプロバイダーは音声を文字起こしできません。OpenAI または OpenAI 互換のものを選んでください。",
-        "loadError": "音声入力の設定を読み込めませんでした。"
+        "loadError": "音声入力の設定を読み込めませんでした。",
+        "providersLoadError": "AI プロバイダーを読み込めませんでした。"
       },
       "providers": {
         "use": "音声入力に使う",

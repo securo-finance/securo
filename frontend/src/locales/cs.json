@@ -3755,7 +3755,8 @@
         "saved": "Nastavení hlasového vstupu uloženo",
         "saveError": "Nastavení se nepodařilo uložit",
         "cannotTranscribe": "Tento poskytovatel neumí přepisovat zvuk. Vyberte OpenAI nebo kompatibilního s OpenAI.",
-        "loadError": "Nastavení hlasového vstupu se nepodařilo načíst."
+        "loadError": "Nastavení hlasového vstupu se nepodařilo načíst.",
+        "providersLoadError": "Vaše poskytovatele AI se nepodařilo načíst."
       },
       "providers": {
         "use": "Použít pro hlasový vstup",

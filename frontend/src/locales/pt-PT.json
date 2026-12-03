@@ -3593,7 +3593,8 @@
         "saved": "Definições de entrada por voz guardadas",
         "saveError": "Não foi possível guardar as definições",
         "cannotTranscribe": "Este fornecedor não transcreve áudio. Escolha um OpenAI ou compatível com OpenAI.",
-        "loadError": "Não foi possível ler as definições de entrada por voz."
+        "loadError": "Não foi possível ler as definições de entrada por voz.",
+        "providersLoadError": "Não foi possível ler os seus fornecedores de IA."
       },
       "providers": {
         "use": "Usar para entrada por voz",

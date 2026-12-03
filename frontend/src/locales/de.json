@@ -3566,7 +3566,8 @@
         "saved": "Einstellungen der Spracheingabe gespeichert",
         "saveError": "Die Einstellungen konnten nicht gespeichert werden",
         "cannotTranscribe": "Dieser Anbieter kann kein Audio transkribieren. Wähle einen OpenAI- oder OpenAI-kompatiblen.",
-        "loadError": "Die Einstellungen der Spracheingabe konnten nicht gelesen werden."
+        "loadError": "Die Einstellungen der Spracheingabe konnten nicht gelesen werden.",
+        "providersLoadError": "Deine KI-Anbieter konnten nicht gelesen werden."
       },
       "providers": {
         "use": "Für Spracheingabe nutzen",

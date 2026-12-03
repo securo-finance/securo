@@ -3594,7 +3594,8 @@
         "saved": "Configurações de entrada por voz salvas",
         "saveError": "Não foi possível salvar as configurações",
         "cannotTranscribe": "Este provedor não transcreve áudio. Escolha um OpenAI ou compatível com OpenAI.",
-        "loadError": "Não foi possível ler as configurações de entrada por voz."
+        "loadError": "Não foi possível ler as configurações de entrada por voz.",
+        "providersLoadError": "Não foi possível ler seus provedores de IA."
       },
       "providers": {
         "use": "Usar para entrada por voz",

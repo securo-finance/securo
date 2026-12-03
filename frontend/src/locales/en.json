@@ -3565,7 +3565,8 @@
         "saved": "Voice input settings saved",
         "saveError": "The settings could not be saved",
         "cannotTranscribe": "This provider cannot transcribe audio. Pick an OpenAI or OpenAI-compatible one.",
-        "loadError": "The voice input settings could not be read."
+        "loadError": "The voice input settings could not be read.",
+        "providersLoadError": "Your AI providers could not be read."
       },
       "providers": {
         "use": "Use for voice input",

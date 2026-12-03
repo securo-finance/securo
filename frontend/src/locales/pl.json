@@ -3719,7 +3719,8 @@
         "saved": "Ustawienia wprowadzania głosowego zapisane",
         "saveError": "Nie udało się zapisać ustawień",
         "cannotTranscribe": "Ten dostawca nie transkrybuje dźwięku. Wybierz OpenAI lub zgodnego z OpenAI.",
-        "loadError": "Nie udało się odczytać ustawień wprowadzania głosowego."
+        "loadError": "Nie udało się odczytać ustawień wprowadzania głosowego.",
+        "providersLoadError": "Nie udało się odczytać Twoich dostawców AI."
       },
       "providers": {
         "use": "Użyj do wprowadzania głosowego",

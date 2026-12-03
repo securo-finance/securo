@@ -3580,7 +3580,8 @@
         "saved": "Paramètres de saisie vocale enregistrés",
         "saveError": "Impossible d'enregistrer les paramètres",
         "cannotTranscribe": "Ce fournisseur ne transcrit pas l'audio. Choisissez-en un OpenAI ou compatible OpenAI.",
-        "loadError": "Les paramètres de saisie vocale n'ont pas pu être lus."
+        "loadError": "Les paramètres de saisie vocale n'ont pas pu être lus.",
+        "providersLoadError": "Vos fournisseurs d'IA n'ont pas pu être lus."
       },
       "providers": {
         "use": "Utiliser pour la saisie vocale",

@@ -40,6 +40,19 @@ describe('VoiceInputSettingsSection', () => {
     expect(screen.queryByRole('option', { name: /Home Ollama/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /Claude/ })).not.toBeInTheDocument()
 
+    // What the server holds once saved: the section reads it back.
+    let saved = { connection_id: null as string | null, model: null as string | null }
+    updateSettings.mockImplementation(async (payload) => {
+      saved = payload
+      return payload
+    })
+    getSettings.mockImplementation(async () => saved)
+    status.mockImplementation(async () =>
+      saved.connection_id
+        ? { enabled: true, connection_name: 'Home whisper', model: saved.model }
+        : { enabled: false, connection_name: null, model: null },
+    )
+
     fireEvent.change(select, { target: { value: 'c2' } })
     fireEvent.change(screen.getByLabelText('Transcription model'), { target: { value: ' Systran/faster-whisper-small ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -47,6 +60,15 @@ describe('VoiceInputSettingsSection', () => {
     await waitFor(() =>
       expect(updateSettings).toHaveBeenCalledWith({ connection_id: 'c2', model: 'Systran/faster-whisper-small' }),
     )
+    // The section shows what is now in use, read back after the save.
+    expect(await screen.findByText('Transcribing with Home whisper · Systran/faster-whisper-small')).toBeInTheDocument()
+  })
+
+  it('says when the providers cannot be read, instead of asking to add one', async () => {
+    list.mockRejectedValue(new Error('500'))
+    renderWithProviders(<VoiceInputSettingsSection />)
+    expect(await screen.findByText('Your AI providers could not be read.', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.queryByText(/needs an OpenAI or OpenAI-compatible provider/)).not.toBeInTheDocument()
   })
 
   it('needs a model spelled out for a self-hosted provider', async () => {
