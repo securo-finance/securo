@@ -3558,10 +3558,11 @@
         "noConnections": "Voice input needs an OpenAI or OpenAI-compatible provider. Add one under Agents → AI providers.",
         "manageConnections": "Manage AI providers",
         "current": "Transcribing with {{connection}} · {{model}}",
-        "privacy": "Recordings go to this provider's server and are never stored. With a server on your own network, they never leave it.",
+        "privacy": "Securo never stores recordings. They go to this provider's server, which keeps them or not under its own policy; with a server on your own network, they never leave it.",
         "saved": "Voice input settings saved",
         "saveError": "The settings could not be saved",
-        "cannotTranscribe": "This provider cannot transcribe audio. Pick an OpenAI or OpenAI-compatible one."
+        "cannotTranscribe": "This provider cannot transcribe audio. Pick an OpenAI or OpenAI-compatible one.",
+        "loadError": "The voice input settings could not be read."
       },
       "providers": {
         "use": "Use for voice input",

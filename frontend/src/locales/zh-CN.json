@@ -3558,10 +3558,11 @@
         "noConnections": "语音输入需要 OpenAI 或兼容 OpenAI 的提供方。请在 智能体 → AI 提供方 中添加。",
         "manageConnections": "管理 AI 提供方",
         "current": "正在使用 {{connection}} · {{model}} 转写",
-        "privacy": "录音会发送到此提供方的服务器，且从不保存。若服务器在你自己的网络中，录音不会离开该网络。",
+        "privacy": "Securo 从不保存录音。录音会发送到此提供方的服务器，是否保留取决于其自身政策；若服务器在你自己的网络中，录音不会离开该网络。",
         "saved": "语音输入设置已保存",
         "saveError": "无法保存设置",
-        "cannotTranscribe": "此提供方无法转写音频。请选择 OpenAI 或兼容 OpenAI 的提供方。"
+        "cannotTranscribe": "此提供方无法转写音频。请选择 OpenAI 或兼容 OpenAI 的提供方。",
+        "loadError": "无法读取语音输入设置。"
       },
       "providers": {
         "use": "用于语音输入",

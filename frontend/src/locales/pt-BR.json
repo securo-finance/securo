@@ -3573,10 +3573,11 @@
         "noConnections": "A entrada por voz precisa de um provedor OpenAI ou compatível com OpenAI. Adicione um em Agentes → Provedores de IA.",
         "manageConnections": "Gerenciar provedores de IA",
         "current": "Transcrevendo com {{connection}} · {{model}}",
-        "privacy": "As gravações vão para o servidor deste provedor e nunca são guardadas. Com um servidor na sua própria rede, elas não saem dela.",
+        "privacy": "O Securo nunca guarda as gravações. Elas vão para o servidor deste provedor, que as guarda ou não conforme a própria política; com um servidor na sua própria rede, elas não saem dela.",
         "saved": "Configurações de entrada por voz salvas",
         "saveError": "Não foi possível salvar as configurações",
-        "cannotTranscribe": "Este provedor não transcreve áudio. Escolha um OpenAI ou compatível com OpenAI."
+        "cannotTranscribe": "Este provedor não transcreve áudio. Escolha um OpenAI ou compatível com OpenAI.",
+        "loadError": "Não foi possível ler as configurações de entrada por voz."
       },
       "providers": {
         "use": "Usar para entrada por voz",

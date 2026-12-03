@@ -2826,11 +2826,12 @@ export const agents = {
     },
   },
   // A recorded clip in, its text out. Nothing is stored.
+  // The clip goes as the raw body, typed by Content-Type, so the server reads
+  // it into memory only (a multipart upload can spill to a temporary file).
   transcribe: async (audio: Blob): Promise<{ text: string }> => {
-    const formData = new FormData()
-    const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm'
-    formData.append('file', audio, `voice.${ext}`)
-    const { data } = await api.post('/agents/transcriptions', formData)
+    const { data } = await api.post('/agents/transcriptions', audio, {
+      headers: { 'Content-Type': audio.type || 'audio/webm' },
+    })
     return data
   },
   mcpTokens: {

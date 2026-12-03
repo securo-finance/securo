@@ -281,7 +281,8 @@ export default function AgentConnectionsPage() {
 
       <VoiceProviderDialog
         provider={voicePick}
-        currentModel={voiceSettings?.model ?? null}
+        // Only the provider that owns the saved model starts from it.
+        currentModel={voicePick && voicePick.id === voiceConnectionId ? (voiceSettings?.model ?? null) : null}
         pending={voiceMut.isPending}
         onConfirm={(model) => voicePick && voiceMut.mutate({ connection: voicePick, model })}
         onClose={() => setVoicePick(null)}

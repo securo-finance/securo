@@ -79,6 +79,10 @@ class ConnectionCannotTranscribe(ValueError):
     """The picked connection's provider has no transcription endpoint."""
 
 
+class ModelRequired(ValueError):
+    """An OpenAI-compatible server needs its transcription model named."""
+
+
 @dataclass
 class ResolvedTranscriber:
     base_url: str
@@ -191,6 +195,10 @@ async def save_workspace_settings(
             raise LookupError("Connection not found")
         if conn.kind not in TRANSCRIBING_KINDS:
             raise ConnectionCannotTranscribe("This connection cannot transcribe audio")
+        # `whisper-1` is a safe default on OpenAI only; a self-hosted server
+        # names its models its own way.
+        if conn.kind == "openai_compatible" and not (model or "").strip():
+            raise ModelRequired("Name the transcription model this provider serves")
     row = await get_workspace_settings(session, workspace_id)
     if row is None:
         row = WorkspaceVoiceInputSettings(workspace_id=workspace_id)
@@ -242,21 +250,23 @@ async def transcribe(
         async with _http_client(httpx.Timeout(TIMEOUT_SECONDS, connect=10.0)) as client:
             resp = await client.post(url, headers=headers, data=data, files=files)
     except httpx.HTTPError as exc:
-        logger.warning("transcription request failed: %s", exc)
+        # The exception's type only: its text can carry the request.
+        logger.warning("transcription request failed: %s", type(exc).__name__)
         raise TranscriptionFailed("The transcription service could not be reached.") from exc
 
     if resp.status_code >= 400:
-        logger.warning("transcription server answered %s: %s", resp.status_code, resp.text[:500])
+        # Status only: a provider's error body can echo the key or account details.
+        logger.warning("transcription server answered %s", resp.status_code)
         raise TranscriptionFailed("The transcription service refused the recording.")
 
     try:
         body = resp.json()
     except ValueError as exc:
-        logger.warning("transcription server answered non-JSON: %s", resp.text[:500])
+        logger.warning("transcription server answered %s with a body that is not JSON", resp.status_code)
         raise TranscriptionFailed("The transcription service returned an invalid answer.") from exc
 
     text = body.get("text") if isinstance(body, dict) else None
     if not isinstance(text, str):
-        logger.warning("transcription answer has no text field: %s", str(body)[:500])
+        logger.warning("transcription server answered %s with no text field", resp.status_code)
         raise TranscriptionFailed("The transcription service returned an invalid answer.")
     return text.strip()

@@ -82,7 +82,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // Last error from a chat round, kept after streaming ends so the user
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
-  const [voiceState, setVoiceState] = useState<VoiceRecorderState>('idle')
+  const [recorderState, setVoiceState] = useState<VoiceRecorderState>('idle')
   // The microphone shows only when the workspace has a connection picked for
   // voice input (workspace settings) and the browser can record.
   const { data: voiceStatus } = useQuery({
@@ -91,6 +91,10 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     staleTime: 1000 * 60,
   })
   const voiceInput = !!voiceStatus?.enabled && isVoiceRecordingSupported()
+  // Turned off mid-recording (the owner changed the setting), the recorder
+  // goes away without reporting back: its last state must not keep Send
+  // blocked, so it only counts while the microphone is there.
+  const voiceState: VoiceRecorderState = voiceInput ? recorderState : 'idle'
   // The recording controls are wider than the microphone, so the box narrows
   // while recording and text already typed can wrap: size it again.
   useEffect(() => {

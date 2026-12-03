@@ -2,7 +2,6 @@
 service behind it (ADR 0066)."""
 from __future__ import annotations
 
-import io
 
 import httpx
 import pytest
@@ -58,7 +57,13 @@ def server(monkeypatch):
 
 
 def _clip(content: bytes = b"\x1aE\xdf\xa3voice", mime: str = "audio/webm;codecs=opus"):
-    return {"file": ("voice.webm", io.BytesIO(content), mime)}
+    """The clip goes as the raw body, typed by Content-Type."""
+    return {"content": content, "headers": {"content-type": mime}}
+
+
+async def _send(client, headers, **clip):
+    c = _clip(**clip)
+    return await client.post(URL, content=c["content"], headers={**headers, **c["headers"]})
 
 
 # --- the setting -----------------------------------------------------------
@@ -70,7 +75,7 @@ async def test_off_until_a_connection_is_picked(client, auth_headers, server):
     assert (await client.get(STATUS, headers=auth_headers)).json() == {
         "enabled": False, "connection_name": None, "model": None,
     }
-    r = await client.post(URL, files=_clip(), headers=auth_headers)
+    r = await _send(client, auth_headers)
     assert r.status_code == 404
     assert r.json()["detail"] == "Voice input is not enabled in this workspace"
     assert seen == []
@@ -89,13 +94,24 @@ async def test_owner_picks_one_of_their_own_connections(client, auth_headers, se
     refused = await client.put(SETTINGS, headers=auth_headers, json={"connection_id": str(theirs.id)})
     assert refused.status_code == 404
 
-    picked = await client.put(SETTINGS, headers=auth_headers, json={"connection_id": str(mine.id)})
+    # A self-hosted server names its models its own way: no guessing whisper-1.
+    blank = await client.put(SETTINGS, headers=auth_headers, json={"connection_id": str(mine.id), "model": "  "})
+    assert blank.status_code == 400
+    assert blank.json()["detail"] == "Name the transcription model this provider serves"
+
+    picked = await client.put(
+        SETTINGS, headers=auth_headers, json={"connection_id": str(mine.id), "model": "Systran/faster-whisper-small"},
+    )
     assert picked.status_code == 200
-    assert picked.json() == {"connection_id": str(mine.id), "model": None}
-    # The connection's default model is a chat model, so an empty model means whisper-1.
     assert (await client.get(STATUS, headers=auth_headers)).json() == {
-        "enabled": True, "connection_name": "Home whisper", "model": "whisper-1",
+        "enabled": True, "connection_name": "Home whisper", "model": "Systran/faster-whisper-small",
     }
+
+    # On OpenAI itself an empty model means whisper-1 (the connection's
+    # default model is a chat model).
+    openai = await make_connection(session, test_user, kind="openai", base_url=None, name="OpenAI")
+    await client.put(SETTINGS, headers=auth_headers, json={"connection_id": str(openai.id)})
+    assert (await client.get(STATUS, headers=auth_headers)).json()["model"] == "whisper-1"
 
     await client.put(SETTINGS, headers=auth_headers, json={"connection_id": str(mine.id), "model": "whisper-large-v3"})
     assert (await client.get(SETTINGS, headers=auth_headers)).json()["model"] == "whisper-large-v3"
@@ -144,7 +160,7 @@ async def test_off_on_a_managed_instance(client, auth_headers, voice_on, monkeyp
 @pytest.mark.asyncio
 async def test_transcribes_with_the_workspace_connection(client, auth_headers, voice_on, server):
     seen, _ = server
-    r = await client.post(URL, files=_clip(), headers=auth_headers)
+    r = await _send(client, auth_headers)
     assert r.status_code == 200, r.text
     assert r.json() == {"text": "quanto gastei no mercado?"}
 
@@ -168,7 +184,7 @@ async def test_openai_connection_defaults_to_the_openai_url(
         session, test_workspace.id, test_user.id, connection_id=conn.id, model=None,
     )
     seen, _ = server
-    r = await client.post(URL, files=_clip(), headers=auth_headers)
+    r = await _send(client, auth_headers)
     assert r.status_code == 200
     assert str(seen[0].url) == "https://api.openai.com/v1/audio/transcriptions"
     assert 'name="model"\r\n\r\nwhisper-1' in seen[0].content.decode("latin-1")
@@ -178,10 +194,10 @@ async def test_openai_connection_defaults_to_the_openai_url(
 async def test_no_key_sends_no_authorization(client, auth_headers, session, test_user, test_workspace, server):
     conn = await make_connection(session, test_user, api_key="")
     await transcription.save_workspace_settings(
-        session, test_workspace.id, test_user.id, connection_id=conn.id, model=None,
+        session, test_workspace.id, test_user.id, connection_id=conn.id, model="whisper-small",
     )
     seen, _ = server
-    r = await client.post(URL, files=_clip(), headers=auth_headers)
+    r = await _send(client, auth_headers)
     assert r.status_code == 200
     assert "authorization" not in seen[0].headers
 
@@ -189,7 +205,7 @@ async def test_no_key_sends_no_authorization(client, auth_headers, session, test
 @pytest.mark.asyncio
 async def test_refuses_unsupported_type(client, auth_headers, voice_on, server):
     seen, _ = server
-    r = await client.post(URL, files=_clip(mime="text/plain"), headers=auth_headers)
+    r = await _send(client, auth_headers, mime="text/plain")
     assert r.status_code == 422
     assert r.json()["detail"] == "This audio format is not supported."
     assert seen == []
@@ -198,11 +214,11 @@ async def test_refuses_unsupported_type(client, auth_headers, voice_on, server):
 @pytest.mark.asyncio
 async def test_refuses_empty_and_oversized(client, auth_headers, voice_on, server):
     seen, _ = server
-    r = await client.post(URL, files=_clip(content=b""), headers=auth_headers)
+    r = await _send(client, auth_headers, content=b"")
     assert r.status_code == 422
     assert r.json()["detail"] == "The recording is empty."
 
-    r = await client.post(URL, files=_clip(content=b"x" * (transcription.max_bytes() + 1)), headers=auth_headers)
+    r = await _send(client, auth_headers, content=b"x" * (transcription.max_bytes() + 1))
     assert r.status_code == 413
     assert r.json()["detail"] == "The recording is too long."
     assert seen == []
@@ -218,12 +234,15 @@ async def test_refuses_empty_and_oversized(client, auth_headers, voice_on, serve
     ],
     ids=["refused", "not-json", "no-text"],
 )
-async def test_server_failure_is_502_without_upstream_text(client, auth_headers, voice_on, server, respond):
+async def test_server_failure_is_502_without_upstream_text(client, auth_headers, voice_on, server, respond, caplog):
     _, state = server
     state["respond"] = respond
-    r = await client.post(URL, files=_clip(), headers=auth_headers)
+    with caplog.at_level("WARNING"):
+        r = await _send(client, auth_headers)
     assert r.status_code == 502
     assert "sk-test" not in r.text and "org-123" not in r.text
+    # Not in the log either: only the status goes there.
+    assert "sk-test" not in caplog.text and "org-123" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -234,7 +253,7 @@ async def test_unreachable_server_is_502(client, auth_headers, voice_on, server)
         raise httpx.ConnectError("connection refused", request=req)
 
     state["respond"] = boom
-    r = await client.post(URL, files=_clip(), headers=auth_headers)
+    r = await _send(client, auth_headers)
     assert r.status_code == 502
     assert r.json()["detail"] == "The transcription service could not be reached."
 
@@ -242,14 +261,15 @@ async def test_unreachable_server_is_502(client, auth_headers, voice_on, server)
 @pytest.mark.asyncio
 async def test_viewer_cannot_transcribe(client, viewer_auth_headers, voice_on, server):
     seen, _ = server
-    r = await client.post(URL, files=_clip(), headers=viewer_auth_headers)
+    r = await _send(client, viewer_auth_headers)
     assert r.status_code == 403
     assert seen == []
 
 
 @pytest.mark.asyncio
 async def test_requires_auth(client, voice_on, server):
-    assert (await client.post(URL, files=_clip())).status_code == 401
+    c = _clip()
+    assert (await client.post(URL, content=c["content"], headers=c["headers"])).status_code == 401
 
 
 @pytest.mark.parametrize(

@@ -3748,10 +3748,11 @@
         "noConnections": "Hlasový vstup potřebuje poskytovatele OpenAI nebo kompatibilního s OpenAI. Přidejte ho v Agenti → Poskytovatelé AI.",
         "manageConnections": "Spravovat poskytovatele AI",
         "current": "Přepis přes {{connection}} · {{model}}",
-        "privacy": "Nahrávky jdou na server tohoto poskytovatele a nikdy se neukládají. Se serverem ve vlastní síti ji neopustí.",
+        "privacy": "Securo nahrávky nikdy neukládá. Jdou na server tohoto poskytovatele, který je podle svých pravidel uchová, nebo ne; se serverem ve vlastní síti ji neopustí.",
         "saved": "Nastavení hlasového vstupu uloženo",
         "saveError": "Nastavení se nepodařilo uložit",
-        "cannotTranscribe": "Tento poskytovatel neumí přepisovat zvuk. Vyberte OpenAI nebo kompatibilního s OpenAI."
+        "cannotTranscribe": "Tento poskytovatel neumí přepisovat zvuk. Vyberte OpenAI nebo kompatibilního s OpenAI.",
+        "loadError": "Nastavení hlasového vstupu se nepodařilo načíst."
       },
       "providers": {
         "use": "Použít pro hlasový vstup",

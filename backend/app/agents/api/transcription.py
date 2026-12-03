@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,24 +87,32 @@ async def update_voice_input_settings(
         )
     except LookupError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found") from None
-    except transcription.ConnectionCannotTranscribe as exc:
+    except (transcription.ConnectionCannotTranscribe, transcription.ModelRequired) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
     return VoiceInputSettingsRead(connection_id=row.connection_id, model=row.model)
 
 
 @router.post("/transcriptions", dependencies=[Depends(agents_transcription_rate_limit)])
 async def transcribe_clip(
-    file: UploadFile = File(...),
+    request: Request,
     # The transcript only ever feeds the chat, which is write-gated (see
     # chat.py), so the same gate applies: a viewer has nowhere to send it.
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    # Read one byte past the cap so an oversized clip is refused without
-    # reading the rest of it.
-    payload = await file.read(transcription.max_bytes() + 1)
+    # The clip is the raw request body, typed by Content-Type. It is read from
+    # the stream into memory and nowhere else (a multipart upload would roll
+    # over to a temporary file on disk past a size), stopping one byte past
+    # the cap so an oversized clip is refused without reading the rest.
+    cap = transcription.max_bytes()
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf.extend(chunk)
+        if len(buf) > cap:
+            break
+    payload = bytes(buf)
     try:
-        text = await transcription.transcribe(session, ctx.workspace.id, payload, file.content_type)
+        text = await transcription.transcribe(session, ctx.workspace.id, payload, request.headers.get("content-type"))
     except transcription.TranscriptionNotConfigured as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=VOICE_INPUT_OFF) from exc
     except transcription.UnsupportedAudio as exc:

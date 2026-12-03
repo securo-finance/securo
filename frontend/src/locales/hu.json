@@ -3558,10 +3558,11 @@
         "noConnections": "A hangbevitelhez OpenAI vagy OpenAI-kompatibilis szolgáltató kell. Adj hozzá egyet: Ügynökök → MI-szolgáltatók.",
         "manageConnections": "MI-szolgáltatók kezelése",
         "current": "Átírás ezzel: {{connection}} · {{model}}",
-        "privacy": "A felvételek ennek a szolgáltatónak a szerverére mennek, és soha nem tárolódnak. Saját hálózaton futó szerverrel nem hagyják el azt.",
+        "privacy": "A Securo soha nem tárolja a felvételeket. Ennek a szolgáltatónak a szerverére mennek, amely saját szabályai szerint megőrzi őket vagy sem; saját hálózaton futó szerverrel nem hagyják el azt.",
         "saved": "A hangbevitel beállításai mentve",
         "saveError": "A beállításokat nem sikerült menteni",
-        "cannotTranscribe": "Ez a szolgáltató nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis szolgáltatót."
+        "cannotTranscribe": "Ez a szolgáltató nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis szolgáltatót.",
+        "loadError": "A hangbevitel beállításait nem sikerült beolvasni."
       },
       "providers": {
         "use": "Használat hangbevitelhez",

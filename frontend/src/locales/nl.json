@@ -3560,10 +3560,11 @@
         "noConnections": "Spraakinvoer heeft een OpenAI- of OpenAI-compatibele provider nodig. Voeg er een toe onder Agents → AI-providers.",
         "manageConnections": "AI-providers beheren",
         "current": "Uitschrijven met {{connection}} · {{model}}",
-        "privacy": "Opnames gaan naar de server van deze provider en worden nooit bewaard. Met een server op je eigen netwerk verlaten ze dat niet.",
+        "privacy": "Securo bewaart opnames nooit. Ze gaan naar de server van deze provider, die ze volgens zijn eigen beleid wel of niet bewaart; met een server op je eigen netwerk verlaten ze dat niet.",
         "saved": "Instellingen voor spraakinvoer opgeslagen",
         "saveError": "De instellingen konden niet worden opgeslagen",
-        "cannotTranscribe": "Deze provider kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele."
+        "cannotTranscribe": "Deze provider kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele.",
+        "loadError": "De instellingen voor spraakinvoer konden niet worden gelezen."
       },
       "providers": {
         "use": "Gebruiken voor spraakinvoer",

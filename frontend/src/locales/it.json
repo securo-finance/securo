@@ -3573,10 +3573,11 @@
         "noConnections": "L'input vocale richiede un provider OpenAI o compatibile con OpenAI. Aggiungine uno in Agenti → Provider IA.",
         "manageConnections": "Gestisci provider IA",
         "current": "Trascrizione con {{connection}} · {{model}}",
-        "privacy": "Le registrazioni vanno al server di questo provider e non vengono mai salvate. Con un server nella tua rete, non ne escono.",
+        "privacy": "Securo non conserva mai le registrazioni. Vanno al server di questo provider, che le conserva o meno secondo la propria policy; con un server nella tua rete, non ne escono.",
         "saved": "Impostazioni dell'input vocale salvate",
         "saveError": "Impossibile salvare le impostazioni",
-        "cannotTranscribe": "Questo provider non trascrive audio. Scegline uno OpenAI o compatibile con OpenAI."
+        "cannotTranscribe": "Questo provider non trascrive audio. Scegline uno OpenAI o compatibile con OpenAI.",
+        "loadError": "Impossibile leggere le impostazioni dell'input vocale."
       },
       "providers": {
         "use": "Usa per l'input vocale",

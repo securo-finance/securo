@@ -3559,10 +3559,11 @@
         "noConnections": "Spracheingabe braucht einen OpenAI- oder OpenAI-kompatiblen Anbieter. Füge einen unter Agenten → KI-Anbieter hinzu.",
         "manageConnections": "KI-Anbieter verwalten",
         "current": "Transkription mit {{connection}} · {{model}}",
-        "privacy": "Aufnahmen gehen an den Server dieses Anbieters und werden nie gespeichert. Mit einem Server im eigenen Netz verlassen sie es nicht.",
+        "privacy": "Securo speichert Aufnahmen nie. Sie gehen an den Server dieses Anbieters, der sie nach eigener Richtlinie behält oder nicht; mit einem Server im eigenen Netz verlassen sie es nicht.",
         "saved": "Einstellungen der Spracheingabe gespeichert",
         "saveError": "Die Einstellungen konnten nicht gespeichert werden",
-        "cannotTranscribe": "Dieser Anbieter kann kein Audio transkribieren. Wähle einen OpenAI- oder OpenAI-kompatiblen."
+        "cannotTranscribe": "Dieser Anbieter kann kein Audio transkribieren. Wähle einen OpenAI- oder OpenAI-kompatiblen.",
+        "loadError": "Die Einstellungen der Spracheingabe konnten nicht gelesen werden."
       },
       "providers": {
         "use": "Für Spracheingabe nutzen",

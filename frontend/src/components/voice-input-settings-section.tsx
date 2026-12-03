@@ -28,7 +28,12 @@ function formFrom(settings: Settings | undefined): Form {
 export function VoiceInputSettingsSection() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { data: settings, isSuccess: settingsLoaded } = useQuery({
+  const {
+    data: settings,
+    isSuccess: settingsLoaded,
+    isError: settingsFailed,
+    refetch: retrySettings,
+  } = useQuery({
     queryKey: ['voice-input', 'settings'],
     queryFn: () => agents.voiceInput.getSettings(),
   })
@@ -67,6 +72,17 @@ export function VoiceInputSettingsSection() {
       </div>
       <p className="text-sm text-muted-foreground">{t('agents.voice.settings.description')}</p>
 
+      {settingsFailed && (
+        // Not an "Off": the saved choice could not be read, and saving the
+        // blank form would turn voice input off.
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <span>{t('agents.voice.settings.loadError')}</span>
+          <Button size="sm" variant="outline" onClick={() => void retrySettings()}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
+
       {status?.enabled && (
         <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
           {t('agents.voice.settings.current', { connection: status.connection_name ?? '', model: status.model ?? '' })}
@@ -86,7 +102,9 @@ export function VoiceInputSettingsSection() {
               id="voice-input-connection"
               className={SELECT_CLASS}
               value={form.connection_id}
-              onChange={(e) => setForm({ ...form, connection_id: e.target.value })}
+              // A model named for one provider may not exist on another: a new
+              // provider starts from an empty model, which the owner names.
+              onChange={(e) => setForm({ connection_id: e.target.value, model: e.target.value === settings?.connection_id ? (settings?.model ?? '') : '' })}
             >
               <option value="">{t('agents.voice.settings.off')}</option>
               {connections.map((c) => (

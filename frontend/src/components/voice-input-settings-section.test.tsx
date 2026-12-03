@@ -62,6 +62,32 @@ describe('VoiceInputSettingsSection', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
+  it('starts a newly picked provider from an empty model', async () => {
+    getSettings.mockResolvedValue({ connection_id: 'c4', model: 'whisper-1' })
+    renderWithProviders(<VoiceInputSettingsSection />)
+    const select = await screen.findByLabelText('AI provider')
+    await waitFor(() => expect(screen.getByLabelText('Transcription model')).toHaveValue('whisper-1'))
+
+    // whisper-1 belongs to OpenAI; the self-hosted server needs its own name.
+    fireEvent.change(select, { target: { value: 'c2' } })
+    expect(screen.getByLabelText('Transcription model')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    // Back to the saved provider, back to its saved model.
+    fireEvent.change(select, { target: { value: 'c4' } })
+    expect(screen.getByLabelText('Transcription model')).toHaveValue('whisper-1')
+  })
+
+  it('says when the saved choice cannot be read, instead of showing Off', async () => {
+    getSettings.mockRejectedValue(new Error('500'))
+    renderWithProviders(<VoiceInputSettingsSection />)
+    expect(await screen.findByText('The voice input settings could not be read.', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    getSettings.mockResolvedValue({ connection_id: null, model: null })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+  })
+
   it('points to the providers page when none can transcribe', async () => {
     list.mockResolvedValue([conn('c1', 'Home Ollama', 'ollama')])
     renderWithProviders(<VoiceInputSettingsSection />)
