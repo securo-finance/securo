@@ -199,7 +199,15 @@ export function PortfolioPerformance({
   )
 
   useEffect(() => {
-    if (!benchmarksEnabled || !customBenchmarks.data || customBenchmarks.isFetching) return
+    if (
+      !benchmarksEnabled ||
+      !customBenchmarks.data ||
+      !customBenchmarks.isFetchedAfterMount ||
+      customBenchmarks.isFetching ||
+      customBenchmarks.error
+    ) {
+      return
+    }
     let changed = false
     const next: BenchmarkMatch[] = []
     for (const item of storedBenchmarks) {
@@ -226,7 +234,9 @@ export function PortfolioPerformance({
   }, [
     benchmarksEnabled,
     customBenchmarks.data,
+    customBenchmarks.isFetchedAfterMount,
     customBenchmarks.isFetching,
+    customBenchmarks.error,
     customBenchmarksById,
     storedBenchmarks,
     workspaceId,

@@ -126,9 +126,10 @@ function renderPerformance(
     onRetryInventory?: () => void
     canWrite?: boolean
     canManage?: boolean
+    queryClient?: ReturnType<typeof createTestQueryClient>
   } = {},
 ) {
-  const queryClient = createTestQueryClient()
+  const queryClient = options.queryClient ?? createTestQueryClient()
   queryClient.setQueryDefaults(['asset-performance'], { retryDelay: 0 })
   const shownHoldings = options.holdings ?? holdings
   const shownWallets = options.wallets ?? wallets
@@ -1764,6 +1765,35 @@ describe('PortfolioPerformance', () => {
     expect(toastMock.info).toHaveBeenCalledWith(i18n.t('assets.performanceBenchmarkLimit'))
     // Existing five selections stay intact and the newly created benchmark is not appended/sliced.
     expect(readBenchmarkSelections(workspaceId)).toEqual(fiveSelected)
+  })
+
+  it('does not prune a saved custom benchmark from a cached list or after a failed refetch', async () => {
+    const otherTabSelection: BenchmarkMatch = {
+      provider: 'custom',
+      symbol: '77777777-7777-7777-7777-777777777777',
+      name: 'Other Tab Blend',
+      exchange: null,
+    }
+    writeBenchmarkSelections(workspaceId, [otherTabSelection])
+
+    const queryClient = createTestQueryClient()
+    // Simulate a fresh cached empty list from an earlier visit before another tab created the benchmark.
+    queryClient.setQueryData(['custom-benchmarks', workspaceId], [])
+    vi.mocked(assets.listCustomBenchmarks).mockRejectedValueOnce(new Error('network error'))
+
+    renderPerformance({ queryClient })
+    await screen.findByText('+12.50%')
+
+    // Cached list without a fetch in this visit must not prune the saved selection.
+    expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
+    expect(readBenchmarkSelections(workspaceId)).toEqual([otherTabSelection])
+
+    // A failed refetch leaves the stale [] in data and sets isFetching back to false; still must not prune.
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['custom-benchmarks', workspaceId] })
+    })
+    await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(1))
+    expect(readBenchmarkSelections(workspaceId)).toEqual([otherTabSelection])
   })
 })
 
