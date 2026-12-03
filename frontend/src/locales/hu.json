@@ -3539,7 +3539,22 @@
         "tooLong": "A felvétel túl hosszú. Maradj két perc alatt.",
         "format": "Ez a hangformátum nem támogatott.",
         "service": "Az átírási szolgáltatás most nem érhető el.",
-        "off": "A hangbevitel nincs bekapcsolva ezen a szerveren."
+        "off": "A hangbevitel nincs bekapcsolva ebben a munkaterületben."
+      },
+      "settings": {
+        "title": "Hangbevitel",
+        "description": "Beszélj az asszisztenshez gépelés helyett. Az egyik LLM-kapcsolatod szöveggé alakítja a felvételt, amely az üzenetmezőbe kerül, hogy küldés előtt ellenőrizd.",
+        "connection": "LLM-kapcsolat",
+        "off": "Ki",
+        "model": "Átírási modell",
+        "modelHint": "whisper-1 az OpenAI-nál. Saját szerveren a modell neve, például Systran/faster-whisper-small.",
+        "noConnections": "A hangbevitelhez OpenAI vagy OpenAI-kompatibilis kapcsolat kell. Adj hozzá egyet az Ügynököknél.",
+        "manageConnections": "Kapcsolatok kezelése",
+        "current": "Átírás ezzel: {{connection}} · {{model}}",
+        "privacy": "A felvételek ennek a kapcsolatnak a szerverére mennek, és soha nem tárolódnak. Saját hálózaton futó szerverrel nem hagyják el azt.",
+        "saved": "A hangbevitel beállításai mentve",
+        "saveError": "A beállításokat nem sikerült menteni",
+        "cannotTranscribe": "Ez a kapcsolat nem tud hangot átírni. Válassz OpenAI vagy OpenAI-kompatibilis kapcsolatot."
       }
     }
   },

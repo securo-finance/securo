@@ -3554,7 +3554,22 @@
         "tooLong": "La grabación es demasiado larga. Habla menos de dos minutos.",
         "format": "Este formato de audio no es compatible.",
         "service": "El servicio de transcripción no está disponible ahora.",
-        "off": "La entrada por voz no está activada en este servidor."
+        "off": "La entrada por voz no está activada en este espacio de trabajo."
+      },
+      "settings": {
+        "title": "Entrada por voz",
+        "description": "Habla con el asistente en lugar de escribir. Una de tus conexiones de LLM convierte la grabación en texto, que aparece en el cuadro de mensaje para que lo revises antes de enviar.",
+        "connection": "Conexión de LLM",
+        "off": "Desactivada",
+        "model": "Modelo de transcripción",
+        "modelHint": "whisper-1 en OpenAI. En tu propio servidor, el nombre del modelo, por ejemplo Systran/faster-whisper-small.",
+        "noConnections": "La entrada por voz necesita una conexión OpenAI o compatible con OpenAI. Añade una en Agentes.",
+        "manageConnections": "Gestionar conexiones",
+        "current": "Transcribiendo con {{connection}} · {{model}}",
+        "privacy": "Las grabaciones van al servidor de esta conexión y nunca se guardan. Con un servidor en tu propia red, no salen de ella.",
+        "saved": "Ajustes de entrada por voz guardados",
+        "saveError": "No se pudieron guardar los ajustes",
+        "cannotTranscribe": "Esta conexión no transcribe audio. Elige una OpenAI o compatible con OpenAI."
       }
     }
   },

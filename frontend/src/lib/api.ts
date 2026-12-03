@@ -2556,7 +2556,7 @@ export const search = {
 
 // App-level feature flags (whether optional modules like agents are mounted)
 export interface AppInfo {
-  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; managed?: boolean }
+  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; voice_input?: boolean; managed?: boolean }
   /** The operator's page for the account holder's subscription; only a hosted instance sends one. */
   account_management_url?: string | null
 }
@@ -2807,10 +2807,25 @@ export const agents = {
       extra_mcp_servers_configured: boolean
       mcp_external_ttl_days: number
       external_mcp_url: string
-      voice_input?: boolean
     }
   },
-  // Voice input: a recorded clip in, its text out. Nothing is stored.
+  // Voice input (ADR 0066): transcribed by the LLM connection the workspace
+  // owner picked in the workspace settings.
+  voiceInput: {
+    status: async (): Promise<{ enabled: boolean; connection_name: string | null; model: string | null }> => {
+      const { data } = await api.get('/agents/voice-input/status')
+      return data
+    },
+    getSettings: async (): Promise<{ connection_id: string | null; model: string | null }> => {
+      const { data } = await api.get('/agents/voice-input/settings')
+      return data
+    },
+    updateSettings: async (payload: { connection_id: string | null; model: string | null }) => {
+      const { data } = await api.put('/agents/voice-input/settings', payload)
+      return data as { connection_id: string | null; model: string | null }
+    },
+  },
+  // A recorded clip in, its text out. Nothing is stored.
   transcribe: async (audio: Blob, language?: string): Promise<{ text: string }> => {
     const formData = new FormData()
     const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm'

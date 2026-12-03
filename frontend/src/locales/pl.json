@@ -3679,7 +3679,22 @@
         "tooLong": "Nagranie jest za długie. Zmieść się w dwóch minutach.",
         "format": "Ten format audio nie jest obsługiwany.",
         "service": "Usługa transkrypcji jest teraz niedostępna.",
-        "off": "Wprowadzanie głosowe nie jest włączone na tym serwerze."
+        "off": "Wprowadzanie głosowe nie jest włączone w tym obszarze roboczym."
+      },
+      "settings": {
+        "title": "Wprowadzanie głosowe",
+        "description": "Mów do asystenta zamiast pisać. Jedno z Twoich połączeń LLM zamienia nagranie na tekst, który trafia do pola wiadomości, abyś mógł go sprawdzić przed wysłaniem.",
+        "connection": "Połączenie LLM",
+        "off": "Wyłączone",
+        "model": "Model transkrypcji",
+        "modelHint": "whisper-1 w OpenAI. Na własnym serwerze nazwa modelu, na przykład Systran/faster-whisper-small.",
+        "noConnections": "Wprowadzanie głosowe wymaga połączenia OpenAI lub zgodnego z OpenAI. Dodaj je w sekcji Agenci.",
+        "manageConnections": "Zarządzaj połączeniami",
+        "current": "Transkrypcja przez {{connection}} · {{model}}",
+        "privacy": "Nagrania trafiają na serwer tego połączenia i nigdy nie są zapisywane. Z serwerem we własnej sieci nie opuszczają jej.",
+        "saved": "Ustawienia wprowadzania głosowego zapisane",
+        "saveError": "Nie udało się zapisać ustawień",
+        "cannotTranscribe": "To połączenie nie transkrybuje dźwięku. Wybierz OpenAI lub zgodne z OpenAI."
       }
     }
   },

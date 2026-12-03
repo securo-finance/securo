@@ -32,6 +32,10 @@ async def get_app_info():
             # workspace turns it on by picking one of its LLM connections.
             # Off on a managed instance, which offers no connections (ADR 0064).
             "document_ai": document_ai_available(),
+            # Voice input in the chat (ADR 0066) has the same availability:
+            # it transcribes with a workspace's own LLM connection, picked in
+            # the workspace settings.
+            "voice_input": document_ai_available(),
             # A hosted instance (ADR 0045): the shell hides what only a
             # self-hoster acts on, such as update checks and server docs.
             "managed": get_settings().managed_instance,

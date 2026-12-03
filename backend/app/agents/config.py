@@ -81,24 +81,6 @@ class AgentSettings(BaseSettings):
     knowledge_storage_path: str = "/app/data/agent_knowledge"
     knowledge_max_file_size_mb: int = 25
 
-    # Voice input in the chat: the browser records a clip and the backend
-    # turns it into text through an OpenAI-shaped /audio/transcriptions
-    # endpoint. Off by default (no microphone button, no route doing work).
-    #
-    #   ""                  off
-    #   "openai_compatible" any server speaking that API: a self-hosted one
-    #                       (speaches, LocalAI, whisper.cpp's server) keeps
-    #                       the audio on your own machines; OpenAI or Groq
-    #                       send it to that provider.
-    transcription_provider: str = ""
-    transcription_base_url: str = "https://api.openai.com/v1"
-    transcription_api_key: str = ""
-    transcription_model: str = "whisper-1"
-    # A short spoken message is well under 1 MB; the cap keeps a stuck
-    # recorder from uploading minutes of audio.
-    transcription_max_file_size_mb: int = 10
-    transcription_timeout_seconds: float = 60.0
-
     # Same env_file pair as the main Settings: the CWD-relative ".env" for
     # backward compatibility plus the anchored backend/.env, so the API and the
     # Celery worker/beat read the same file whatever directory they start from.

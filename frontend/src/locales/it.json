@@ -3554,7 +3554,22 @@
         "tooLong": "La registrazione è troppo lunga. Resta sotto i due minuti.",
         "format": "Questo formato audio non è supportato.",
         "service": "Il servizio di trascrizione non è disponibile al momento.",
-        "off": "L'input vocale non è attivo su questo server."
+        "off": "L'input vocale non è attivo in questo spazio di lavoro."
+      },
+      "settings": {
+        "title": "Input vocale",
+        "description": "Parla con l'assistente invece di scrivere. Una delle tue connessioni LLM trasforma la registrazione in testo, che compare nella casella del messaggio da controllare prima dell'invio.",
+        "connection": "Connessione LLM",
+        "off": "Disattivato",
+        "model": "Modello di trascrizione",
+        "modelHint": "whisper-1 su OpenAI. Sul tuo server, il nome del modello, ad esempio Systran/faster-whisper-small.",
+        "noConnections": "L'input vocale richiede una connessione OpenAI o compatibile con OpenAI. Aggiungine una in Agenti.",
+        "manageConnections": "Gestisci connessioni",
+        "current": "Trascrizione con {{connection}} · {{model}}",
+        "privacy": "Le registrazioni vanno al server di questa connessione e non vengono mai salvate. Con un server nella tua rete, non ne escono.",
+        "saved": "Impostazioni dell'input vocale salvate",
+        "saveError": "Impossibile salvare le impostazioni",
+        "cannotTranscribe": "Questa connessione non trascrive audio. Scegline una OpenAI o compatibile con OpenAI."
       }
     }
   },

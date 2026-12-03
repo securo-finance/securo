@@ -3713,7 +3713,22 @@
         "tooLong": "Nahrávka je príliš dlhá. Zmestite sa do dvoch minút.",
         "format": "Tento formát zvuku nie je podporovaný.",
         "service": "Služba prepisu teraz nie je dostupná.",
-        "off": "Hlasový vstup nie je na tomto serveri zapnutý."
+        "off": "Hlasový vstup nie je v tomto pracovnom priestore zapnutý."
+      },
+      "settings": {
+        "title": "Hlasový vstup",
+        "description": "Hovorte s asistentom namiesto písania. Jedno z vašich LLM pripojení prevedie nahrávku na text, ktorý sa objaví v poli správy, aby ste ho pred odoslaním skontrolovali.",
+        "connection": "LLM pripojenie",
+        "off": "Vypnuté",
+        "model": "Model prepisu",
+        "modelHint": "whisper-1 v OpenAI. Na vlastnom serveri názov modelu, napríklad Systran/faster-whisper-small.",
+        "noConnections": "Hlasový vstup potrebuje pripojenie OpenAI alebo kompatibilné s OpenAI. Pridajte ho v sekcii Agenti.",
+        "manageConnections": "Spravovať pripojenia",
+        "current": "Prepis cez {{connection}} · {{model}}",
+        "privacy": "Nahrávky idú na server tohto pripojenia a nikdy sa neukladajú. So serverom vo vlastnej sieti ju neopustia.",
+        "saved": "Nastavenia hlasového vstupu uložené",
+        "saveError": "Nastavenia sa nepodarilo uložiť",
+        "cannotTranscribe": "Toto pripojenie nevie prepisovať zvuk. Vyberte OpenAI alebo kompatibilné s OpenAI."
       }
     }
   },

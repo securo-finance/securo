@@ -3539,7 +3539,22 @@
         "tooLong": "The recording is too long. Keep it under two minutes.",
         "format": "This audio format is not supported.",
         "service": "The transcription service is not available right now.",
-        "off": "Voice input is not enabled on this server."
+        "off": "Voice input is not enabled in this workspace."
+      },
+      "settings": {
+        "title": "Voice input",
+        "description": "Speak to the assistant instead of typing. One of your LLM connections turns the recording into text, which lands in the message box for you to check before sending.",
+        "connection": "LLM connection",
+        "off": "Off",
+        "model": "Transcription model",
+        "modelHint": "whisper-1 on OpenAI. On your own server, its model name, for example Systran/faster-whisper-small.",
+        "noConnections": "Voice input needs an OpenAI or OpenAI-compatible connection. Add one under Agents.",
+        "manageConnections": "Manage connections",
+        "current": "Transcribing with {{connection}} · {{model}}",
+        "privacy": "Recordings go to this connection's server and are never stored. With a server on your own network, they never leave it.",
+        "saved": "Voice input settings saved",
+        "saveError": "The settings could not be saved",
+        "cannotTranscribe": "This connection cannot transcribe audio. Pick an OpenAI or OpenAI-compatible one."
       }
     }
   },

@@ -3539,7 +3539,22 @@
         "tooLong": "录音太长，请控制在两分钟以内。",
         "format": "不支持此音频格式。",
         "service": "转写服务暂时不可用。",
-        "off": "此服务器未启用语音输入。"
+        "off": "此工作区未启用语音输入。"
+      },
+      "settings": {
+        "title": "语音输入",
+        "description": "用说话代替打字与助手交流。你的一个 LLM 连接会把录音转为文字，放进消息框，供你发送前检查。",
+        "connection": "LLM 连接",
+        "off": "关闭",
+        "model": "转写模型",
+        "modelHint": "OpenAI 上为 whisper-1。在你自己的服务器上填写模型名，例如 Systran/faster-whisper-small。",
+        "noConnections": "语音输入需要 OpenAI 或兼容 OpenAI 的连接。请在智能体中添加。",
+        "manageConnections": "管理连接",
+        "current": "正在使用 {{connection}} · {{model}} 转写",
+        "privacy": "录音会发送到此连接的服务器，且从不保存。若服务器在你自己的网络中，录音不会离开该网络。",
+        "saved": "语音输入设置已保存",
+        "saveError": "无法保存设置",
+        "cannotTranscribe": "此连接无法转写音频。请选择 OpenAI 或兼容 OpenAI 的连接。"
       }
     }
   },

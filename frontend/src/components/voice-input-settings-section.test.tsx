@@ -1,0 +1,65 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { renderWithProviders } from '@/test/utils'
+
+const { getSettings, updateSettings, status, list } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  updateSettings: vi.fn(),
+  status: vi.fn(),
+  list: vi.fn(),
+}))
+vi.mock('@/lib/api', () => ({
+  agents: { voiceInput: { getSettings, updateSettings, status }, connections: { list } },
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+import { VoiceInputSettingsSection } from './voice-input-settings-section'
+
+const conn = (id: string, name: string, kind: string) => ({ id, name, kind, default_model: null })
+
+describe('VoiceInputSettingsSection', () => {
+  beforeEach(() => {
+    getSettings.mockReset().mockResolvedValue({ connection_id: null, model: null })
+    updateSettings.mockReset().mockResolvedValue({ connection_id: 'c2', model: 'Systran/faster-whisper-small' })
+    status.mockReset().mockResolvedValue({ enabled: false, connection_name: null, model: null })
+    list.mockReset().mockResolvedValue([
+      conn('c1', 'Home Ollama', 'ollama'),
+      conn('c2', 'Home whisper', 'openai_compatible'),
+      conn('c3', 'Claude', 'anthropic'),
+      conn('c4', 'OpenAI', 'openai'),
+    ])
+  })
+
+  it('offers only connections that can transcribe and saves the pick', async () => {
+    renderWithProviders(<VoiceInputSettingsSection />)
+
+    const select = await screen.findByLabelText('LLM connection')
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Home whisper (openai_compatible)' })).toBeInTheDocument())
+    expect(screen.getByRole('option', { name: 'OpenAI (openai)' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Home Ollama/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Claude/ })).not.toBeInTheDocument()
+
+    fireEvent.change(select, { target: { value: 'c2' } })
+    fireEvent.change(screen.getByLabelText('Transcription model'), { target: { value: ' Systran/faster-whisper-small ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith({ connection_id: 'c2', model: 'Systran/faster-whisper-small' }),
+    )
+  })
+
+  it('points to the connections page when none can transcribe', async () => {
+    list.mockResolvedValue([conn('c1', 'Home Ollama', 'ollama')])
+    renderWithProviders(<VoiceInputSettingsSection />)
+
+    expect(await screen.findByText(/needs an OpenAI or OpenAI-compatible connection/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  })
+
+  it('shows what is in use', async () => {
+    status.mockResolvedValue({ enabled: true, connection_name: 'Home whisper', model: 'whisper-1' })
+    renderWithProviders(<VoiceInputSettingsSection />)
+    expect(await screen.findByText('Transcribing with Home whisper · whisper-1')).toBeInTheDocument()
+  })
+})

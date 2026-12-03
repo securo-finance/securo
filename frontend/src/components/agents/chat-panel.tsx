@@ -83,10 +83,14 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
   const [voiceState, setVoiceState] = useState<VoiceRecorderState>('idle')
-  // The microphone shows only when the instance has a transcription server
-  // configured and the browser can record.
-  const { data: agentsInfo } = useQuery({ queryKey: ['agents-info'], queryFn: () => agents.info(), staleTime: 1000 * 60 * 5 })
-  const voiceInput = !!agentsInfo?.voice_input && isVoiceRecordingSupported()
+  // The microphone shows only when the workspace has a connection picked for
+  // voice input (workspace settings) and the browser can record.
+  const { data: voiceStatus } = useQuery({
+    queryKey: ['voice-input', 'status'],
+    queryFn: () => agents.voiceInput.status(),
+    staleTime: 1000 * 60,
+  })
+  const voiceInput = !!voiceStatus?.enabled && isVoiceRecordingSupported()
   // The recording controls are wider than the microphone, so the box narrows
   // while recording and text already typed can wrap: size it again.
   useEffect(() => {

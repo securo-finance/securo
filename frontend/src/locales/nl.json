@@ -3541,7 +3541,22 @@
         "tooLong": "De opname is te lang. Blijf onder de twee minuten.",
         "format": "Dit audioformaat wordt niet ondersteund.",
         "service": "De transcriptiedienst is nu niet beschikbaar.",
-        "off": "Spraakinvoer is niet ingeschakeld op deze server."
+        "off": "Spraakinvoer is niet ingeschakeld in deze werkruimte."
+      },
+      "settings": {
+        "title": "Spraakinvoer",
+        "description": "Praat met de assistent in plaats van te typen. Een van je LLM-verbindingen zet de opname om in tekst, die in het berichtvak komt zodat je hem kunt nakijken voor het versturen.",
+        "connection": "LLM-verbinding",
+        "off": "Uit",
+        "model": "Transcriptiemodel",
+        "modelHint": "whisper-1 bij OpenAI. Op je eigen server de modelnaam, bijvoorbeeld Systran/faster-whisper-small.",
+        "noConnections": "Spraakinvoer heeft een OpenAI- of OpenAI-compatibele verbinding nodig. Voeg er een toe onder Agents.",
+        "manageConnections": "Verbindingen beheren",
+        "current": "Uitschrijven met {{connection}} · {{model}}",
+        "privacy": "Opnames gaan naar de server van deze verbinding en worden nooit bewaard. Met een server op je eigen netwerk verlaten ze dat niet.",
+        "saved": "Instellingen voor spraakinvoer opgeslagen",
+        "saveError": "De instellingen konden niet worden opgeslagen",
+        "cannotTranscribe": "Deze verbinding kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele."
       }
     }
   },

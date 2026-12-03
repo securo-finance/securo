@@ -3539,7 +3539,22 @@
         "tooLong": "録音が長すぎます。2分以内にしてください。",
         "format": "この音声形式には対応していません。",
         "service": "文字起こしサービスは現在利用できません。",
-        "off": "このサーバーでは音声入力が有効になっていません。"
+        "off": "このワークスペースでは音声入力が有効になっていません。"
+      },
+      "settings": {
+        "title": "音声入力",
+        "description": "入力する代わりにアシスタントに話しかけます。LLM 接続のひとつが録音をテキストに変換し、送信前に確認できるようメッセージ欄に入れます。",
+        "connection": "LLM 接続",
+        "off": "オフ",
+        "model": "文字起こしモデル",
+        "modelHint": "OpenAI では whisper-1。自分のサーバーではモデル名（例：Systran/faster-whisper-small）。",
+        "noConnections": "音声入力には OpenAI または OpenAI 互換の接続が必要です。エージェントで追加してください。",
+        "manageConnections": "接続を管理",
+        "current": "{{connection}} · {{model}} で文字起こし中",
+        "privacy": "録音はこの接続のサーバーに送られ、保存されることはありません。自分のネットワーク内のサーバーなら外に出ません。",
+        "saved": "音声入力の設定を保存しました",
+        "saveError": "設定を保存できませんでした",
+        "cannotTranscribe": "この接続は音声を文字起こしできません。OpenAI または OpenAI 互換の接続を選んでください。"
       }
     }
   },

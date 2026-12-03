@@ -3540,7 +3540,22 @@
         "tooLong": "Die Aufnahme ist zu lang. Bleib unter zwei Minuten.",
         "format": "Dieses Audioformat wird nicht unterstützt.",
         "service": "Der Transkriptionsdienst ist gerade nicht verfügbar.",
-        "off": "Spracheingabe ist auf diesem Server nicht aktiviert."
+        "off": "Spracheingabe ist in diesem Arbeitsbereich nicht aktiviert."
+      },
+      "settings": {
+        "title": "Spracheingabe",
+        "description": "Sprich mit dem Assistenten, statt zu tippen. Eine deiner LLM-Verbindungen wandelt die Aufnahme in Text um, der im Nachrichtenfeld landet, damit du ihn vor dem Senden prüfen kannst.",
+        "connection": "LLM-Verbindung",
+        "off": "Aus",
+        "model": "Transkriptionsmodell",
+        "modelHint": "whisper-1 bei OpenAI. Auf deinem eigenen Server der Modellname, zum Beispiel Systran/faster-whisper-small.",
+        "noConnections": "Spracheingabe braucht eine OpenAI- oder OpenAI-kompatible Verbindung. Füge eine unter Agenten hinzu.",
+        "manageConnections": "Verbindungen verwalten",
+        "current": "Transkription mit {{connection}} · {{model}}",
+        "privacy": "Aufnahmen gehen an den Server dieser Verbindung und werden nie gespeichert. Mit einem Server im eigenen Netz verlassen sie es nicht.",
+        "saved": "Einstellungen der Spracheingabe gespeichert",
+        "saveError": "Die Einstellungen konnten nicht gespeichert werden",
+        "cannotTranscribe": "Diese Verbindung kann kein Audio transkribieren. Wähle eine OpenAI- oder OpenAI-kompatible."
       }
     }
   },
