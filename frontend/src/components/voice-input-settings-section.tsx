@@ -54,6 +54,11 @@ export function VoiceInputSettingsSection() {
     onError: (err) => toast.error(extractApiError(err, t('agents.voice.settings.saveError'))),
   })
 
+  // `whisper-1` is only a safe guess on OpenAI itself: a self-hosted server
+  // names its models its own way, so it needs one spelled out.
+  const selected = connections.find((c) => c.id === form.connection_id)
+  const needsModel = selected?.kind === 'openai_compatible' && !form.model.trim()
+
   return (
     <section className="space-y-4 rounded-xl border bg-card p-6" data-testid="voice-input-settings">
       <div className="flex items-center gap-2">
@@ -98,7 +103,8 @@ export function VoiceInputSettingsSection() {
               id="voice-input-model"
               value={form.model}
               disabled={!form.connection_id}
-              placeholder="whisper-1"
+              placeholder={selected?.kind === 'openai_compatible' ? 'Systran/faster-whisper-small' : 'whisper-1'}
+              aria-invalid={needsModel || undefined}
               maxLength={120}
               onChange={(e) => setForm({ ...form, model: e.target.value })}
             />
@@ -111,7 +117,7 @@ export function VoiceInputSettingsSection() {
       {connections.length > 0 && (
         <div className="flex justify-end">
           {/* Until the saved choice is read, the form holds blanks: saving them would turn voice input off. */}
-          <Button size="sm" disabled={save.isPending || !settingsLoaded} onClick={() => save.mutate()}>
+          <Button size="sm" disabled={save.isPending || !settingsLoaded || needsModel} onClick={() => save.mutate()}>
             {t('common.save')}
           </Button>
         </div>

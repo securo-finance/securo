@@ -3707,7 +3707,10 @@
         "use": "Użyj do wprowadzania głosowego",
         "stop": "Wyłącz wprowadzanie głosowe",
         "turnedOn": "{{name}} transkrybuje teraz wprowadzanie głosowe w tym obszarze roboczym",
-        "turnedOff": "Wprowadzanie głosowe wyłączone"
+        "turnedOff": "Wprowadzanie głosowe wyłączone",
+        "dialogTitle": "Użyj {{name}} do wprowadzania głosowego",
+        "dialogDescription": "Jakiego modelu transkrypcji ma używać? Domyślny model dostawcy to model czatu, więc podaj model mowy na tekst.",
+        "confirm": "Użyj do wprowadzania głosowego"
       }
     }
   },

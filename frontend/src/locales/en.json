@@ -3567,7 +3567,10 @@
         "use": "Use for voice input",
         "stop": "Stop voice input",
         "turnedOn": "{{name}} now transcribes voice input in this workspace",
-        "turnedOff": "Voice input turned off"
+        "turnedOff": "Voice input turned off",
+        "dialogTitle": "Use {{name}} for voice input",
+        "dialogDescription": "Which transcription model should it use? The provider's default model is a chat model, so name the speech-to-text one.",
+        "confirm": "Use for voice input"
       }
     }
   },

@@ -49,6 +49,19 @@ describe('VoiceInputSettingsSection', () => {
     )
   })
 
+  it('needs a model spelled out for a self-hosted provider', async () => {
+    renderWithProviders(<VoiceInputSettingsSection />)
+    const select = await screen.findByLabelText('AI provider')
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Home whisper (openai_compatible)' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+
+    fireEvent.change(select, { target: { value: 'c2' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    fireEvent.change(select, { target: { value: 'c4' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
   it('points to the providers page when none can transcribe', async () => {
     list.mockResolvedValue([conn('c1', 'Home Ollama', 'ollama')])
     renderWithProviders(<VoiceInputSettingsSection />)

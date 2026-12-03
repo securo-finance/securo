@@ -3582,7 +3582,10 @@
         "use": "Usa per l'input vocale",
         "stop": "Disattiva input vocale",
         "turnedOn": "{{name}} ora trascrive l'input vocale in questo spazio di lavoro",
-        "turnedOff": "Input vocale disattivato"
+        "turnedOff": "Input vocale disattivato",
+        "dialogTitle": "Usa {{name}} per l'input vocale",
+        "dialogDescription": "Quale modello di trascrizione deve usare? Il modello predefinito del provider è di chat, quindi indica quello da voce a testo.",
+        "confirm": "Usa per l'input vocale"
       }
     }
   },

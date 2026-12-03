@@ -3567,7 +3567,10 @@
         "use": "用于语音输入",
         "stop": "停止语音输入",
         "turnedOn": "{{name}} 现在转写此工作区的语音输入",
-        "turnedOff": "语音输入已关闭"
+        "turnedOff": "语音输入已关闭",
+        "dialogTitle": "将 {{name}} 用于语音输入",
+        "dialogDescription": "要使用哪个转写模型？提供方的默认模型是聊天模型，请填写语音转文字模型。",
+        "confirm": "用于语音输入"
       }
     }
   },

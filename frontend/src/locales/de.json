@@ -3568,7 +3568,10 @@
         "use": "Für Spracheingabe nutzen",
         "stop": "Spracheingabe beenden",
         "turnedOn": "{{name}} transkribiert jetzt die Spracheingabe in diesem Arbeitsbereich",
-        "turnedOff": "Spracheingabe ausgeschaltet"
+        "turnedOff": "Spracheingabe ausgeschaltet",
+        "dialogTitle": "{{name}} für Spracheingabe nutzen",
+        "dialogDescription": "Welches Transkriptionsmodell soll genutzt werden? Das Standardmodell des Anbieters ist ein Chatmodell, gib also das Sprache-zu-Text-Modell an.",
+        "confirm": "Für Spracheingabe nutzen"
       }
     }
   },

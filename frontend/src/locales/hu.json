@@ -3567,7 +3567,10 @@
         "use": "Használat hangbevitelhez",
         "stop": "Hangbevitel leállítása",
         "turnedOn": "{{name}} mostantól átírja a hangbevitelt ebben a munkaterületben",
-        "turnedOff": "Hangbevitel kikapcsolva"
+        "turnedOff": "Hangbevitel kikapcsolva",
+        "dialogTitle": "{{name}} használata hangbevitelhez",
+        "dialogDescription": "Melyik átírási modellt használja? A szolgáltató alapértelmezett modellje csevegőmodell, ezért add meg a beszédből szöveget készítőt.",
+        "confirm": "Használat hangbevitelhez"
       }
     }
   },

@@ -3582,7 +3582,10 @@
         "use": "Usar para entrada por voz",
         "stop": "Parar entrada por voz",
         "turnedOn": "{{name}} agora transcreve a entrada por voz neste workspace",
-        "turnedOff": "Entrada por voz desligada"
+        "turnedOff": "Entrada por voz desligada",
+        "dialogTitle": "Usar {{name}} para entrada por voz",
+        "dialogDescription": "Qual modelo de transcrição ele deve usar? O modelo padrão do provedor é de chat, então informe o de fala para texto.",
+        "confirm": "Usar para entrada por voz"
       }
     }
   },

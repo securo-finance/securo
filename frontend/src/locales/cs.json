@@ -3757,7 +3757,10 @@
         "use": "Použít pro hlasový vstup",
         "stop": "Vypnout hlasový vstup",
         "turnedOn": "{{name}} nyní přepisuje hlasový vstup v tomto pracovním prostoru",
-        "turnedOff": "Hlasový vstup vypnut"
+        "turnedOff": "Hlasový vstup vypnut",
+        "dialogTitle": "Použít {{name}} pro hlasový vstup",
+        "dialogDescription": "Jaký model přepisu má použít? Výchozí model poskytovatele je chatovací, uveďte tedy model převodu řeči na text.",
+        "confirm": "Použít pro hlasový vstup"
       }
     }
   },

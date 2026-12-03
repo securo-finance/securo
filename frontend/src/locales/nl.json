@@ -3569,7 +3569,10 @@
         "use": "Gebruiken voor spraakinvoer",
         "stop": "Spraakinvoer stoppen",
         "turnedOn": "{{name}} schrijft nu spraakinvoer uit in deze werkruimte",
-        "turnedOff": "Spraakinvoer uitgeschakeld"
+        "turnedOff": "Spraakinvoer uitgeschakeld",
+        "dialogTitle": "{{name}} gebruiken voor spraakinvoer",
+        "dialogDescription": "Welk transcriptiemodel moet het gebruiken? Het standaardmodel van de provider is een chatmodel, dus geef het spraak-naar-tekstmodel op.",
+        "confirm": "Gebruiken voor spraakinvoer"
       }
     }
   },

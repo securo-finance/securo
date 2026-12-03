@@ -3582,7 +3582,10 @@
         "use": "Utiliser pour la saisie vocale",
         "stop": "Arrêter la saisie vocale",
         "turnedOn": "{{name}} transcrit désormais la saisie vocale dans cet espace de travail",
-        "turnedOff": "Saisie vocale désactivée"
+        "turnedOff": "Saisie vocale désactivée",
+        "dialogTitle": "Utiliser {{name}} pour la saisie vocale",
+        "dialogDescription": "Quel modèle de transcription utiliser ? Le modèle par défaut du fournisseur est un modèle de chat : indiquez celui de reconnaissance vocale.",
+        "confirm": "Utiliser pour la saisie vocale"
       }
     }
   },
