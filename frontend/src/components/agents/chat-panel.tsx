@@ -12,6 +12,7 @@ import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { appendText, appendTool, coalesceRounds, settleTool, type Round } from '@/lib/agent-rounds'
 
 interface Props {
   agent: Agent
@@ -40,11 +41,14 @@ function isNotFound(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 404
 }
 
-interface DraftMessage {
+interface PendingUserMessage {
   id: string
-  role: 'user' | 'assistant'
   text: string
-  tools: { name: string; args: Record<string, unknown>; result?: { ok?: boolean; data?: unknown; text?: string | null } }[]
+}
+
+interface DraftReply {
+  id: string
+  rounds: Round[]
   error?: string
   pending?: boolean
   // True while answer text is arriving; false while the model thinks or a
@@ -63,8 +67,8 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   const { message: quotaMessage } = useQuotaNotice()
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [draft, setDraft] = useState<DraftMessage | null>(null) // assistant turn currently being streamed
-  const [pendingUser, setPendingUser] = useState<DraftMessage | null>(null) // user msg shown immediately
+  const [draft, setDraft] = useState<DraftReply | null>(null) // assistant turn currently being streamed
+  const [pendingUser, setPendingUser] = useState<PendingUserMessage | null>(null) // user msg shown immediately
   // Last error from a chat round, kept after streaming ends so the user
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
@@ -160,8 +164,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     // streaming completes successfully.
     const startedFresh = !conversationId
     const localId = crypto.randomUUID()
-    setPendingUser({ id: 'pending-user-' + localId, role: 'user', text: trimmed, tools: [] })
-    setDraft({ id: 'draft-' + localId, role: 'assistant', text: '', tools: [], pending: true })
+    setPendingUser({ id: 'pending-user-' + localId, text: trimmed })
+    const draftId = 'draft-' + localId
+    setDraft({ id: draftId, rounds: [], pending: true })
     try {
       await streamChat({
         agentId: agent.id,
@@ -175,18 +180,11 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             return
           }
           if (ev.kind === 'text_delta') {
-            setDraft((d) => (d ? { ...d, text: d.text + ev.text, writing: true } : d))
+            setDraft((d) => (d ? { ...d, rounds: appendText(d.rounds, ev.text, draftId), writing: true } : d))
           } else if (ev.kind === 'tool_call') {
-            setDraft((d) => (d ? { ...d, writing: false, tools: [...d.tools, { name: ev.tool_name, args: ev.tool_args }] } : d))
+            setDraft((d) => (d ? { ...d, writing: false, rounds: appendTool(d.rounds, ev.tool_name, ev.tool_args, draftId) } : d))
           } else if (ev.kind === 'tool_result') {
-            setDraft((d) => {
-              if (!d) return d
-              const idx = d.tools.findIndex((t) => t.name === ev.tool_name && !t.result)
-              if (idx === -1) return d
-              const copy = [...d.tools]
-              copy[idx] = { ...copy[idx], result: ev.tool_result }
-              return { ...d, tools: copy }
-            })
+            setDraft((d) => (d ? { ...d, rounds: settleTool(d.rounds, ev.tool_name, ev.tool_result) } : d))
           } else if (ev.kind === 'error') {
             errorThisTurn = ev.quota
               ? quotaMessage(ev.quota)
@@ -288,34 +286,18 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
         )}
         {draft && (
           <div className="space-y-2">
-            {draft.tools.map((tool, i) =>
-              isProposalCall(tool.name, tool.result?.data) ? (
-                // Stable id for the localStorage "applied" marker — the
-                // draft uses an in-flight uuid so we suffix with the index.
-                <ProposalCard
-                  key={i}
-                  toolCallId={`draft-${draft.id}-${i}`}
-                  data={tool.result!.data as Record<string, unknown>}
-                />
-              ) : null,
-            )}
-            <ToolCallsGroup
-              calls={draft.tools.flatMap((tool, i): ToolCallView[] =>
-                isProposalCall(tool.name, tool.result?.data)
-                  ? []
-                  : [{ key: String(i), name: tool.name, args: tool.args, result: tool.result ?? null }],
-              )}
+            <AssistantRounds
+              agent={agent}
+              rounds={draft.rounds}
+              cursor={!!draft.pending && !!draft.writing}
+              // The draft has no persisted ids yet: an in-flight key keeps the
+              // localStorage "applied" marker apart per call.
+              proposalId={(tool) => `draft-${tool.key}`}
             />
-            {draft.text && (
-              <div className="rounded-lg px-3 py-2 bg-muted">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
-                  <Sparkles className="h-3 w-3" /> {agent.name}
-                </div>
-                <Markdown>{draft.text + (draft.pending && draft.writing ? ' ▍' : '')}</Markdown>
-              </div>
-            )}
             {draft.pending && !draft.writing && !draft.error && (
-              <AgentActivityStatus tool={draft.tools.find((tool) => !tool.result)?.name ?? null} />
+              <AgentActivityStatus
+                tool={draft.rounds.flatMap((r) => r.tools).find((tool) => !tool.result)?.name ?? null}
+              />
             )}
             {draft.error && (
               <div className="rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-sm flex items-center gap-2">
@@ -392,8 +374,8 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
   }, [history])
 
   // The backend saves one assistant message per model round, so a reply that
-  // ran tools twice is several messages. They render as one reply, the way
-  // the live draft showed them: one line of tool calls, one answer.
+  // ran tools twice is several messages. Each renders as its own round, the
+  // way the live draft showed them: a message, its tools, the next message.
   const turns = useMemo(() => groupTurns(history), [history])
 
   return (
@@ -409,43 +391,69 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
             </div>
           )
         }
-        const calls = turn.messages.flatMap((m) => m.tool_calls ?? [])
-        const text = turn.messages
-          .map((m) => m.content?.trim())
-          .filter(Boolean)
-          .join('\n\n')
+        // Each persisted assistant message is one round: its text, then the
+        // tools it called with their results.
+        const rounds: Round[] = turn.messages.map((m) => ({
+          key: m.id,
+          text: m.content?.trim() ?? '',
+          tools: (m.tool_calls ?? []).map((tc) => {
+            const tres = resultsById[tc.id]
+            return {
+              key: tc.id,
+              name: tc.name,
+              args: tc.arguments,
+              result: tres
+                ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
+                : null,
+            }
+          }),
+        }))
         return (
           <div key={turn.messages[0].id} className="space-y-2">
-            {calls.map((tc) => {
-              const data = resultsById[tc.id]?.tool_result?.data
-              // The persisted tool_call_id is stable across reloads, so it
-              // keys the "applied" marker in localStorage.
-              return isProposalCall(tc.name, data) ? (
-                <ProposalCard key={tc.id} toolCallId={tc.id} data={data as Record<string, unknown>} />
-              ) : null
-            })}
-            <ToolCallsGroup
-              calls={calls.flatMap((tc): ToolCallView[] => {
-                const tres = resultsById[tc.id]
-                if (isProposalCall(tc.name, tres?.tool_result?.data)) return []
-                return [{
-                  key: tc.id,
-                  name: tc.name,
-                  args: tc.arguments,
-                  result: tres
-                    ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
-                    : null,
-                }]
-              })}
-            />
-            {text && (
+            {/* The persisted tool_call_id is stable across reloads, so it
+                keys the "applied" marker in localStorage. */}
+            <AssistantRounds agent={agent} rounds={rounds} proposalId={(tool) => tool.key} />
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+/** A reply, round by round: each round's text as its own message, then the
+ *  tools that round called (proposals as action cards, the rest as one line). */
+function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
+  agent: Agent
+  rounds: Round[]
+  cursor?: boolean
+  proposalId: (tool: Round['tools'][number]) => string
+}) {
+  return (
+    <>
+      {coalesceRounds(rounds).map((round, r, shown) => {
+        const isLast = r === shown.length - 1
+        return (
+          <div key={round.key} className="space-y-2">
+            {round.text && (
               <div className="rounded-lg px-3 py-2 bg-muted">
                 <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
                   <Sparkles className="h-3 w-3" /> {agent.name}
                 </div>
-                <Markdown>{text}</Markdown>
+                <Markdown>{round.text + (cursor && isLast ? ' ▍' : '')}</Markdown>
               </div>
             )}
+            {round.tools.map((tool) =>
+              isProposalCall(tool.name, tool.result?.data) ? (
+                <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
+              ) : null,
+            )}
+            <ToolCallsGroup
+              calls={round.tools.flatMap((tool): ToolCallView[] =>
+                isProposalCall(tool.name, tool.result?.data)
+                  ? []
+                  : [{ key: tool.key, name: tool.name, args: tool.args, result: tool.result }],
+              )}
+            />
           </div>
         )
       })}
