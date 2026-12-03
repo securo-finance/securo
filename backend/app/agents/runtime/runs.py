@@ -236,11 +236,16 @@ LOST_AFTER_SECONDS = STALE_AFTER_SECONDS - 3 * HEARTBEAT_SECONDS
 # Replace the conversation's marker only if it still holds the stale run we
 # checked: two sends that both found it stale cannot both take it over.
 _SWAP = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
-  return 1
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+  return 0
 end
-return 0
+local status = redis.call('HGET', KEYS[2], 'status')
+local beat = tonumber(redis.call('HGET', KEYS[2], 'heartbeat') or '0')
+if status == 'running' and tonumber(ARGV[4]) - beat <= tonumber(ARGV[5]) then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return 1
 """
 # Delete the marker only if it is still this run's.
 _RELEASE = """
@@ -262,7 +267,11 @@ async def _claim(r: Any, conv_key: str, conversation_id: uuid.UUID, run_id: str)
             continue  # freed meanwhile: try the plain claim again
         if await active_run(conversation_id):
             raise RunAlreadyGoing(holder)
-        if await r.eval(_SWAP, 1, conv_key, holder, run_id, RUN_TTL_SECONDS):
+        # The holder's death is checked again inside the swap: one that came
+        # back to life (a fresh heartbeat) since we looked keeps its claim.
+        if await r.eval(
+            _SWAP, 2, conv_key, _key(holder), holder, run_id, RUN_TTL_SECONDS, time.time(), STALE_AFTER_SECONDS
+        ):
             return
         # Someone else took the stale marker first: look again.
     holder = await r.get(conv_key)

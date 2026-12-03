@@ -707,13 +707,17 @@ class _InMemoryRedis:
     async def eval(self, script, numkeys, *args):
         # The two compare-and-set scripts of app.agents.runtime.runs, done
         # in one step as Redis runs a script.
-        key, expected = args[0], args[1]
-        if self.kv.get(key) != str(expected):
+        keys, argv = args[:numkeys], args[numkeys:]
+        if self.kv.get(keys[0]) != str(argv[0]):
             return 0
-        if "'SET'" in script:
-            self.kv[key] = str(args[2])
-        else:
-            self.kv.pop(key)
+        if "'SET'" not in script:
+            self.kv.pop(keys[0])
+            return 1
+        holder = self.hashes.get(keys[1], {})
+        now, stale_after = float(argv[3]), float(argv[4])
+        if holder.get("status") == "running" and now - float(holder.get("heartbeat") or 0) <= stale_after:
+            return 0  # the holder is alive after all
+        self.kv[keys[0]] = str(argv[1])
         return 1
 
     async def hset(self, key, field=None, value=None, mapping=None):

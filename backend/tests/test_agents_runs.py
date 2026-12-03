@@ -602,3 +602,28 @@ async def test_a_setup_that_stalls_past_the_window_gives_up(_mock_redis, monkeyp
         await _start(_events("a"), conversation_id=conv)
     _mock_redis.sadd.side_effect = real
     assert await _mock_redis.get(runs._conv(str(conv))) is None
+
+
+async def test_a_holder_that_comes_back_to_life_keeps_its_claim(_mock_redis, monkeypatch):
+    """A send reads the holder as stale; before it swaps, the holder beats
+    again. The swap sees the fresh heartbeat and leaves the claim alone."""
+    conv = uuid.uuid4()
+    gate = asyncio.Event()
+    holder = await _start(_events("a", gate=gate), conversation_id=conv)
+    store = _mock_redis.hgetall.side_effect.__self__
+    store.hashes[f"agentrun:{holder}"]["heartbeat"] = "0"  # looks gone
+
+    real_active = runs.active_run
+
+    async def revives(conversation_id):
+        found = await real_active(conversation_id)
+        # It was read as stale; now it beats again, before the swap.
+        store.hashes[f"agentrun:{holder}"]["heartbeat"] = str(time.time())
+        return found
+
+    monkeypatch.setattr(runs, "active_run", revives)
+    with pytest.raises(runs.RunAlreadyGoing):
+        await _start(_events("b"), conversation_id=conv)
+    assert await _mock_redis.get(runs._conv(str(conv))) == holder
+    gate.set()
+    await _until(lambda: _done(holder))
