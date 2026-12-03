@@ -2826,11 +2826,10 @@ export const agents = {
     },
   },
   // A recorded clip in, its text out. Nothing is stored.
-  transcribe: async (audio: Blob, language?: string): Promise<{ text: string }> => {
+  transcribe: async (audio: Blob): Promise<{ text: string }> => {
     const formData = new FormData()
     const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm'
     formData.append('file', audio, `voice.${ext}`)
-    if (language) formData.append('language', language)
     const { data } = await api.post('/agents/transcriptions', formData)
     return data
   },

@@ -59,9 +59,9 @@ describe('VoiceInputButton', () => {
     })
     await waitFor(() => expect(onText).toHaveBeenCalledWith('how much did I spend on groceries?'))
 
-    const [clip, language] = transcribe.mock.calls[0]
-    expect((clip as Blob).type).toBe('audio/webm;codecs=opus')
-    expect(language).toBe('en')
+    // Only the clip: the interface language is no hint of the spoken one.
+    expect(transcribe.mock.calls[0]).toHaveLength(1)
+    expect((transcribe.mock.calls[0][0] as Blob).type).toBe('audio/webm;codecs=opus')
     expect(stopTrack).toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
     expect(await screen.findByRole('button', { name: 'Speak your message' })).toBeEnabled()

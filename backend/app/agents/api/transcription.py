@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,7 +95,6 @@ async def update_voice_input_settings(
 @router.post("/transcriptions", dependencies=[Depends(agents_transcription_rate_limit)])
 async def transcribe_clip(
     file: UploadFile = File(...),
-    language: Optional[str] = Form(None),
     # The transcript only ever feeds the chat, which is write-gated (see
     # chat.py), so the same gate applies: a viewer has nowhere to send it.
     ctx: WorkspaceContext = Depends(current_writable_workspace),
@@ -105,9 +104,7 @@ async def transcribe_clip(
     # reading the rest of it.
     payload = await file.read(transcription.max_bytes() + 1)
     try:
-        text = await transcription.transcribe(
-            session, ctx.workspace.id, payload, file.content_type, language=language
-        )
+        text = await transcription.transcribe(session, ctx.workspace.id, payload, file.content_type)
     except transcription.TranscriptionNotConfigured as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=VOICE_INPUT_OFF) from exc
     except transcription.UnsupportedAudio as exc:

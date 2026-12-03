@@ -15,7 +15,6 @@ your own network keeps the audio there.
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from dataclasses import dataclass
 from typing import Optional
@@ -58,9 +57,6 @@ _EXTENSIONS: dict[str, str] = {
     "audio/wave": "wav",
     "audio/flac": "flac",
 }
-
-# ISO 639-1 (or -3) with an optional region, as i18next names languages.
-_LANGUAGE = re.compile(r"^([a-z]{2,3})(?:[-_][A-Za-z0-9]{2,8})?$")
 
 
 class TranscriptionNotConfigured(Exception):
@@ -112,15 +108,6 @@ def max_bytes() -> int:
 def base_mime(content_type: Optional[str]) -> str:
     """`audio/webm;codecs=opus` -> `audio/webm`."""
     return (content_type or "").split(";", 1)[0].strip().lower()
-
-
-def language_hint(value: Optional[str]) -> Optional[str]:
-    """`pt-BR` -> `pt`. Anything unrecognized is dropped, letting the server
-    detect the language itself rather than failing the request."""
-    if not value:
-        return None
-    m = _LANGUAGE.match(value.strip())
-    return m.group(1).lower() if m else None
 
 
 def validate_audio(payload: bytes, content_type: Optional[str]) -> str:
@@ -233,8 +220,6 @@ async def transcribe(
     workspace_id: uuid.UUID,
     payload: bytes,
     content_type: Optional[str],
-    *,
-    language: Optional[str] = None,
 ) -> str:
     target = await resolve(session, workspace_id)
     if target is None:
@@ -247,10 +232,10 @@ async def transcribe(
     if target.api_key:
         headers["Authorization"] = f"Bearer {target.api_key}"
 
+    # No `language`: the server detects it. The person's interface language is
+    # no hint of the one they speak, and Whisper told the wrong one translates
+    # into it instead of transcribing.
     data = {"model": target.model, "response_format": "json"}
-    hint = language_hint(language)
-    if hint:
-        data["language"] = hint
     files = {"file": (f"voice.{ext}", payload, base_mime(content_type))}
 
     try:

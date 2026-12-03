@@ -30,7 +30,7 @@ function formatElapsed(seconds: number): string {
  * so the person can read and edit it before sending.
  */
 export function VoiceInputButton({ onText, onError, onStateChange, disabled }: Props) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
 
   const errorText = (error: VoiceRecorderError, cause?: unknown): string => {
     switch (error) {
@@ -48,7 +48,9 @@ export function VoiceInputButton({ onText, onError, onStateChange, disabled }: P
   }
 
   const { state, elapsed, start, stop, cancel } = useVoiceRecorder({
-    transcribe: async (clip) => (await agents.transcribe(clip, i18n.language)).text,
+    // No language hint: the interface language says nothing about the one
+    // spoken, and Whisper given the wrong one translates instead of transcribing.
+    transcribe: async (clip) => (await agents.transcribe(clip)).text,
     onText,
     onError: (error, cause) => onError(errorText(error, cause)),
   })

@@ -144,7 +144,7 @@ async def test_off_on_a_managed_instance(client, auth_headers, voice_on, monkeyp
 @pytest.mark.asyncio
 async def test_transcribes_with_the_workspace_connection(client, auth_headers, voice_on, server):
     seen, _ = server
-    r = await client.post(URL, files=_clip(), data={"language": "pt-BR"}, headers=auth_headers)
+    r = await client.post(URL, files=_clip(), headers=auth_headers)
     assert r.status_code == 200, r.text
     assert r.json() == {"text": "quanto gastei no mercado?"}
 
@@ -154,7 +154,8 @@ async def test_transcribes_with_the_workspace_connection(client, auth_headers, v
     assert req.headers["authorization"] == "Bearer sk-test"
     body = req.content.decode("latin-1")
     assert 'name="model"\r\n\r\nSystran/faster-whisper-small' in body
-    assert 'name="language"\r\n\r\npt' in body
+    # The server detects the language: a wrong hint makes Whisper translate.
+    assert 'name="language"' not in body
     assert 'filename="voice.webm"' in body
 
 
@@ -183,7 +184,6 @@ async def test_no_key_sends_no_authorization(client, auth_headers, session, test
     r = await client.post(URL, files=_clip(), headers=auth_headers)
     assert r.status_code == 200
     assert "authorization" not in seen[0].headers
-    assert 'name="language"' not in seen[0].content.decode("latin-1")
 
 
 @pytest.mark.asyncio
@@ -250,14 +250,6 @@ async def test_viewer_cannot_transcribe(client, viewer_auth_headers, voice_on, s
 @pytest.mark.asyncio
 async def test_requires_auth(client, voice_on, server):
     assert (await client.post(URL, files=_clip())).status_code == 401
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [("pt-BR", "pt"), ("en", "en"), ("zh_Hans", "zh"), ("", None), (None, None), ("not a language", None)],
-)
-def test_language_hint(value, expected):
-    assert transcription.language_hint(value) == expected
 
 
 @pytest.mark.parametrize(
