@@ -4220,7 +4220,8 @@
       },
       "removeMcp": "Semmi sem fut belőle a szervereden: az ügynökök egyszerűen nem hívják tovább a szervereit.",
       "mcpServersRemoved": "Eltűnő MCP-szerverek",
-      "mcpServersRemovedHint": "A kitöltött értékeik is törlődnek."
+      "mcpServersRemovedHint": "A kitöltött értékeik is törlődnek.",
+      "introMcpGone": "Az új verzió már nem hozza ezeket az MCP-szervereket:"
     },
     "connections": {
       "title": "Kapcsolatok",

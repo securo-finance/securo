@@ -4428,7 +4428,8 @@
       },
       "removeMcp": "Nic z něj neběží na vašem serveru: agenti jen přestanou volat jeho servery.",
       "mcpServersRemoved": "Servery MCP, které zmizí",
-      "mcpServersRemovedHint": "Vyplněné hodnoty se smažou s nimi."
+      "mcpServersRemovedHint": "Vyplněné hodnoty se smažou s nimi.",
+      "introMcpGone": "Nová verze už tyto servery MCP nepřináší:"
     },
     "connections": {
       "title": "Připojení",

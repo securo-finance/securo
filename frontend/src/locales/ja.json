@@ -4220,7 +4220,8 @@
       },
       "removeMcp": "サーバー上では何も実行されません。エージェントがそのサーバーを呼ばなくなるだけです。",
       "mcpServersRemoved": "削除される MCP サーバー",
-      "mcpServersRemovedHint": "入力した値も一緒に削除されます。"
+      "mcpServersRemovedHint": "入力した値も一緒に削除されます。",
+      "introMcpGone": "新しいバージョンには、次の MCP サーバーが含まれなくなります:"
     },
     "connections": {
       "title": "接続",

@@ -4378,7 +4378,8 @@
       },
       "removeMcp": "Nic z niej nie działa na Twoim serwerze: agenci po prostu przestają wywoływać jej serwery.",
       "mcpServersRemoved": "Serwery MCP, które znikną",
-      "mcpServersRemovedHint": "Wpisane w nich wartości zostaną usunięte."
+      "mcpServersRemovedHint": "Wpisane w nich wartości zostaną usunięte.",
+      "introMcpGone": "Nowa wersja nie dostarcza już tych serwerów MCP:"
     },
     "connections": {
       "title": "Połączenia",

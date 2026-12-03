@@ -196,6 +196,25 @@ describe('PluginPlanDialog with code', () => {
     expect(screen.getByTestId('plugin-removed-mcp-servers')).toHaveTextContent('Old search')
   })
 
+  it('on an update that only takes MCP servers away, names them', async () => {
+    api.plugins.plan.mockResolvedValue({
+      ...PLAN,
+      action: 'update',
+      code: {
+        ...PLAN.code!, integrations: [], api_scopes: [], network: [], new_hosts: [], connections: 0,
+        runs_code: false, mcp_servers: [],
+        removed_mcp_servers: [{ key: 'firecrawl', name: { en: 'Firecrawl' }, host: 'mcp.firecrawl.dev' }],
+      },
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/firecrawl', name: 'Firecrawl', action: 'update' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByTestId('plugin-removed-mcp-servers')).toHaveTextContent('Firecrawl')
+    expect(screen.queryByText(t('plugins.code.mcpOnly'))).not.toBeInTheDocument()
+  })
+
   it('lists the records an integration syncs as a connected bank', async () => {
     const integrations = [
       { key: 'keys', name: { en: 'Ledger' }, auth: 'credentials' as const, provides: ['accounts', 'holdings'] as const },

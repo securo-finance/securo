@@ -580,3 +580,16 @@ async def test_consent_for_a_code_plugin_becoming_mcp_only_shows_the_new_servers
     assert consent.runs_code is False
     assert [m["host"] for m in consent.mcp_servers or []] == ["mcp.firecrawl.dev"]
     assert consent.new_hosts == ["mcp.firecrawl.dev"]
+
+
+async def test_consent_names_the_servers_when_an_update_keeps_only_data(session, catalog, test_workspace, test_user):
+    await _apply(session, test_workspace.id, test_user.id)
+
+    def data_only(m):
+        m["contributes"] = {"categories": [{"key": "web", "name": "Web"}]}
+        m["network"] = []
+
+    catalog.publish(V2, data_only)
+    plan = await plugin_service.plan(session, test_workspace.id, PLUGIN, "update", lang="en")
+    assert plan.code is not None and plan.code.mcp_servers == []
+    assert [m["key"] for m in plan.code.removed_mcp_servers or []] == ["firecrawl"]

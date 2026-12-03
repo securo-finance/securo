@@ -328,8 +328,21 @@ async def _consent(
     # is then what the owner agrees to.
     still_reaches = bool(manifest is not None and manifest.reaches_out)
     shown = current if drops_code and not still_reaches else (manifest or current)
+    # An update that drops MCP servers: named, as their filled-in values go with them.
+    kept_keys = {m.key for m in manifest.contributes.mcp_servers} if manifest is not None else set()
+    removed_servers = [
+        {"key": m.key, "name": m.name, "host": m.host}
+        for m in (current.contributes.mcp_servers if current is not None and manifest is not None else [])
+        if m.key not in kept_keys
+    ]
     if shown is None or not shown.reaches_out:
-        return None
+        if not removed_servers:
+            return None
+        # The new version reaches out no more, but takes servers away: say so.
+        return CodeConsent(
+            network=[], api_scopes=[], integrations=[], new_hosts=[], new_scopes=[], connections=0,
+            mcp_servers=[], runs_code=False, removed_mcp_servers=removed_servers,
+        )
     count = await session.scalar(
         select(func.count()).select_from(PluginConnection).where(
             PluginConnection.workspace_id == workspace_id,
@@ -358,12 +371,7 @@ async def _consent(
         ],
         mcp_servers=[{"key": m.key, "name": m.name, "host": m.host} for m in shown.contributes.mcp_servers],
         runs_code=shown.has_code,
-        # An update that drops servers: named, as their filled-in values go with them.
-        removed_mcp_servers=[
-            {"key": m.key, "name": m.name, "host": m.host}
-            for m in (current.contributes.mcp_servers if current and manifest else [])
-            if m.key not in {n.key for n in manifest.contributes.mcp_servers}
-        ] if manifest is not None else [],
+        removed_mcp_servers=removed_servers,
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         connections=int(count or 0),

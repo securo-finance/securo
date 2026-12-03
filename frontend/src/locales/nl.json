@@ -4222,7 +4222,8 @@
       },
       "removeMcp": "Niets ervan draait op je server: de agents roepen zijn servers gewoon niet meer aan.",
       "mcpServersRemoved": "MCP-servers die verdwijnen",
-      "mcpServersRemovedHint": "De ingevulde waarden worden mee verwijderd."
+      "mcpServersRemovedHint": "De ingevulde waarden worden mee verwijderd.",
+      "introMcpGone": "De nieuwe versie brengt deze MCP-servers niet meer mee:"
     },
     "connections": {
       "title": "Koppelingen",

@@ -4221,7 +4221,8 @@
       },
       "removeMcp": "Nichts davon läuft auf deinem Server: Die Agenten rufen seine Server einfach nicht mehr auf.",
       "mcpServersRemoved": "MCP-Server, die wegfallen",
-      "mcpServersRemovedHint": "Die ausgefüllten Werte werden mit ihnen gelöscht."
+      "mcpServersRemovedHint": "Die ausgefüllten Werte werden mit ihnen gelöscht.",
+      "introMcpGone": "Die neue Version bringt diese MCP-Server nicht mehr mit:"
     },
     "connections": {
       "title": "Verbindungen",

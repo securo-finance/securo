@@ -4235,7 +4235,8 @@
       },
       "removeMcp": "Nulla gira sul tuo server: gli agenti smettono solo di chiamare i suoi server.",
       "mcpServersRemoved": "Server MCP che vengono rimossi",
-      "mcpServersRemovedHint": "I valori compilati vengono eliminati insieme a loro."
+      "mcpServersRemovedHint": "I valori compilati vengono eliminati insieme a loro.",
+      "introMcpGone": "La nuova versione non porta più questi server MCP:"
     },
     "connections": {
       "title": "Connessioni",

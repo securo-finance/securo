@@ -123,7 +123,13 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
                 : changes
                   ? t('plugins.planIntro')
                   : shown.code
-                    ? t(shown.code.runs_code === false ? `plugins.code.introMcp.${target.action}` : `plugins.code.intro.${target.action}`)
+                    ? t(
+                        shown.code.runs_code !== false
+                          ? `plugins.code.intro.${target.action}`
+                          : (shown.code.mcp_servers?.length ?? 0) > 0 || target.action === 'remove'
+                            ? `plugins.code.introMcp.${target.action}`
+                            : 'plugins.code.introMcpGone',
+                      )
                     : t(`plugins.planRecordOnly.${target.action}`, { version: shown.version ?? '' })}
           </DialogDescription>
         </DialogHeader>
@@ -229,6 +235,25 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
   // An update that drops its code but brings MCP servers still asks for
   // consent to those: what goes, then what the new version reaches.
   if (action === 'remove' || (code.drops_code && !(code.mcp_servers?.length ?? 0))) return takenAway
+  const removedServers = (code.removed_mcp_servers?.length ?? 0) > 0 && (
+    <section className="space-y-1.5" data-testid="plugin-removed-mcp-servers">
+      <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <Server size={12} />
+        {t('plugins.code.mcpServersRemoved')}
+      </h3>
+      <ul className="space-y-1.5">
+        {code.removed_mcp_servers?.map((server) => (
+          <li key={server.key}>
+            <p className="text-xs font-medium line-through decoration-muted-foreground/60">{localized(server.name, lang)}</p>
+            <p className="font-mono text-xs text-muted-foreground">{server.host}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{t('plugins.code.mcpServersRemovedHint')}</p>
+    </section>
+  )
+  // An update that only takes MCP servers away: nothing new to agree to.
+  if (code.runs_code === false && !(code.mcp_servers?.length ?? 0)) return <div className="space-y-3 text-sm">{removedServers}</div>
 
   const providers = code.integrations.filter((integration) => integration.provides?.length)
   const isNew = (value: string, list: string[]) =>
@@ -247,23 +272,7 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
 
       {code.drops_code && takenAway}
 
-      {(code.removed_mcp_servers?.length ?? 0) > 0 && (
-        <section className="space-y-1.5" data-testid="plugin-removed-mcp-servers">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <Server size={12} />
-            {t('plugins.code.mcpServersRemoved')}
-          </h3>
-          <ul className="space-y-1.5">
-            {code.removed_mcp_servers?.map((server) => (
-              <li key={server.key}>
-                <p className="text-xs font-medium line-through decoration-muted-foreground/60">{localized(server.name, lang)}</p>
-                <p className="font-mono text-xs text-muted-foreground">{server.host}</p>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">{t('plugins.code.mcpServersRemovedHint')}</p>
-        </section>
-      )}
+      {removedServers}
 
       {(code.mcp_servers?.length ?? 0) > 0 && (
         <section className="space-y-1.5" data-testid="plugin-mcp-servers">

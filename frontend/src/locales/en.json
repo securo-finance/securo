@@ -4220,7 +4220,8 @@
       },
       "removeMcp": "Nothing of it runs on your server: the agents just stop calling its servers.",
       "mcpServersRemoved": "MCP servers that go away",
-      "mcpServersRemovedHint": "Their filled-in values are deleted with them."
+      "mcpServersRemovedHint": "Their filled-in values are deleted with them.",
+      "introMcpGone": "The new version no longer brings these MCP servers:"
     },
     "connections": {
       "title": "Connections",

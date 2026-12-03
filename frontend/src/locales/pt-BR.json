@@ -4235,7 +4235,8 @@
       },
       "removeMcp": "Nada dele roda no seu servidor: os agentes só deixam de chamar os servidores dele.",
       "mcpServersRemoved": "Servidores MCP que saem",
-      "mcpServersRemovedHint": "Os valores preenchidos neles são apagados junto."
+      "mcpServersRemovedHint": "Os valores preenchidos neles são apagados junto.",
+      "introMcpGone": "A nova versão não traz mais estes servidores MCP:"
     },
     "connections": {
       "title": "Conexões",

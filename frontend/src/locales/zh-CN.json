@@ -4220,7 +4220,8 @@
       },
       "removeMcp": "它不会在你的服务器上运行任何内容：智能体只是不再调用它的服务器。",
       "mcpServersRemoved": "将移除的 MCP 服务器",
-      "mcpServersRemovedHint": "其中填写的值会一并删除。"
+      "mcpServersRemovedHint": "其中填写的值会一并删除。",
+      "introMcpGone": "新版本不再包含以下 MCP 服务器："
     },
     "connections": {
       "title": "连接",

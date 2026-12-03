@@ -4235,7 +4235,8 @@
       },
       "removeMcp": "Rien ne tourne sur votre serveur : les agents cessent simplement d'appeler ses serveurs.",
       "mcpServersRemoved": "Serveurs MCP qui disparaissent",
-      "mcpServersRemovedHint": "Les valeurs remplies sont supprimées avec eux."
+      "mcpServersRemovedHint": "Les valeurs remplies sont supprimées avec eux.",
+      "introMcpGone": "La nouvelle version n'apporte plus ces serveurs MCP :"
     },
     "connections": {
       "title": "Connexions",

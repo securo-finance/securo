@@ -4258,7 +4258,8 @@
       },
       "removeMcp": "שום דבר ממנו לא רץ על השרת שלכם: הסוכנים פשוט מפסיקים לקרוא לשרתים שלו.",
       "mcpServersRemoved": "שרתי MCP שיוסרו",
-      "mcpServersRemovedHint": "הערכים שמולאו בהם יימחקו יחד איתם."
+      "mcpServersRemovedHint": "הערכים שמולאו בהם יימחקו יחד איתם.",
+      "introMcpGone": "הגרסה החדשה כבר לא מביאה את שרתי ה-MCP האלה:"
     },
     "connections": {
       "title": "חיבורים",
