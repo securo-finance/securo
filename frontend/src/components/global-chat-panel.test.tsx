@@ -373,6 +373,87 @@ describe('GlobalChatPanel floating window', () => {
     expect(chatWindow().style.left).toBe('224px')
   })
 
+  it('resizes from any edge or corner and keeps the size for next time', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user, unmount } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const handle = (edge: string) => document.querySelector(`[data-resize-edge="${edge}"]`) as HTMLElement
+
+    // The bottom-right corner grows the window, the top-left corner stays.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: handle('se'), coords: { clientX: 620, clientY: 740 } },
+      { target: handle('se'), coords: { clientX: 720, clientY: 790 } },
+      { keys: '[/MouseLeft]', target: handle('se'), coords: { clientX: 720, clientY: 790 } },
+    ])
+    expect(chatWindow().style.width).toBe('520px')
+    expect(chatWindow().style.height).toBe('690px')
+    expect(chatWindow().style.left).toBe('200px')
+
+    // The left edge moves the window's left side and keeps its right side.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: handle('w'), coords: { clientX: 200, clientY: 400 } },
+      { target: handle('w'), coords: { clientX: 150, clientY: 400 } },
+      { keys: '[/MouseLeft]', target: handle('w'), coords: { clientX: 150, clientY: 400 } },
+    ])
+    expect(chatWindow().style.left).toBe('150px')
+    expect(chatWindow().style.width).toBe('570px')
+    expect(JSON.parse(localStorage.getItem(WINDOW_KEY)!)).toMatchObject({
+      size: { width: 570, height: 690 }, position: { x: 150, y: 100 },
+    })
+    unmount()
+
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow().style.width).toBe('570px')
+    expect(chatWindow().style.height).toBe('690px')
+  })
+
+  it('does not shrink below its minimum, and a double-click restores the size', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 }, size: { width: 600, height: 700 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const corner = document.querySelector('[data-resize-edge="se"]') as HTMLElement
+
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: corner, coords: { clientX: 800, clientY: 800 } },
+      { target: corner, coords: { clientX: 0, clientY: 0 } },
+      { keys: '[/MouseLeft]', target: corner, coords: { clientX: 0, clientY: 0 } },
+    ])
+    expect(chatWindow().style.width).toBe('400px')
+    expect(chatWindow().style.height).toBe('420px')
+
+    await user.dblClick(corner)
+    expect(chatWindow().style.width).toBe('420px')
+    expect(chatWindow().style.height).toBe('640px')
+  })
+
+  it('resizes with Shift and the arrow keys on its grip', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    screen.getByRole('button', { name: t('agents.globalChat.move') }).focus()
+    await user.keyboard('{Shift>}{ArrowRight}{ArrowDown}{/Shift}')
+    expect(chatWindow().style.width).toBe('444px')
+    expect(chatWindow().style.height).toBe('664px')
+    expect(chatWindow().style.left).toBe('200px')
+  })
+
+  it('goes back to its size when a resize is cancelled', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const corner = document.querySelector('[data-resize-edge="se"]') as HTMLElement
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: corner, coords: { clientX: 620, clientY: 740 } },
+      { target: corner, coords: { clientX: 720, clientY: 790 } },
+    ])
+    expect(chatWindow().style.width).toBe('520px')
+    act(() => {
+      fireEvent.pointerCancel(corner)
+    })
+    expect(chatWindow().style.width).toBe('420px')
+    expect(localStorage.getItem(WINDOW_KEY)).not.toContain('"size"')
+  })
+
   it('drops a drag the chat closed in the middle of, and reopens at its spot', async () => {
     localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
     const { user, rerender } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)

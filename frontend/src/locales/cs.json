@@ -3471,7 +3471,9 @@
       "float": "Otevřít jako plovoucí okno",
       "dock": "Ukotvit na boku",
       "move": "Přesunout okno",
-      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu."
+      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu.",
+      "resize": "Táhněte pro změnu velikosti. Dvojklikem obnovíte velikost.",
+      "moveHint": "Táhněte pro přesun. Šipky okno posouvají; Shift se šipkami mění velikost."
     },
     "form": {
       "createTitle": "Nový agent",

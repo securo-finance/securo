@@ -3515,7 +3515,9 @@
       "float": "Abrir como ventana flotante",
       "dock": "Anclar al lateral",
       "move": "Mover ventana",
-      "unknownError": "Algo salió mal al responder. Inténtalo de nuevo."
+      "unknownError": "Algo salió mal al responder. Inténtalo de nuevo.",
+      "resize": "Arrastra para cambiar el tamaño. Doble clic para restaurarlo.",
+      "moveHint": "Arrastra para mover. Las flechas la mueven; Mayús con las flechas cambia el tamaño."
     },
     "mcpExternal": {
       "title": "Acceso MCP externo",
