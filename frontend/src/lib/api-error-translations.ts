@@ -12,6 +12,13 @@ import { quotaMessageKey } from '@/lib/quota'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
+  'The recording is empty.': 'agents.voice.errors.empty',
+  'The recording is too long.': 'agents.voice.errors.tooLong',
+  'This audio format is not supported.': 'agents.voice.errors.format',
+  'The transcription service could not be reached.': 'agents.voice.errors.service',
+  'The transcription service refused the recording.': 'agents.voice.errors.service',
+  'The transcription service returned an invalid answer.': 'agents.voice.errors.service',
+  'Voice input is not enabled on this instance': 'agents.voice.errors.off',
   'Cannot change amount or date on a synchronized transaction': 'transactions.syncedAmountDateError',
   'A category split needs at least two lines': 'categoryLines.errors.tooFewLines',
   'Each category can appear only once in a split': 'categoryLines.errors.duplicateCategory',

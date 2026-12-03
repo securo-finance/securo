@@ -79,3 +79,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0063](0063-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
 | [0064](0064-managed-instance-one-assistant-per-workspace.md) | A managed instance gives each workspace one assistant, with no agent builder |
 | [0065](0065-portfolio-risk-metrics.md) | Portfolio risk metrics come from the same flow-adjusted returns as the Performance chart |
+| [0066](0066-voice-input-in-the-chat.md) | Voice input in the chat is transcribed by a server the operator picks, and the text is reviewed before sending |

@@ -12,6 +12,8 @@ import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { VoiceInputButton } from '@/components/agents/voice-input-button'
+import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
 
 interface Props {
   agent: Agent
@@ -34,6 +36,18 @@ interface Props {
   // widget). Sent once; the parent clears it through `onInitialMessageSent`.
   initialMessage?: string | null
   onInitialMessageSent?: () => void
+}
+
+/**
+ * Sizes the message box to its content, from the 40px of the buttons beside
+ * it up to 200px. The box is border-box, so the borders go on top of
+ * scrollHeight; without them the content is 2px taller than the box and a
+ * scrollbar shows on a single line.
+ */
+function autoGrow(el: HTMLTextAreaElement) {
+  el.style.height = 'auto'
+  const borders = el.offsetHeight - el.clientHeight
+  el.style.height = `${Math.min(Math.max(el.scrollHeight + borders, 40), 200)}px`
 }
 
 function isNotFound(err: unknown): boolean {
@@ -68,6 +82,16 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // Last error from a chat round, kept after streaming ends so the user
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
+  const [voiceState, setVoiceState] = useState<VoiceRecorderState>('idle')
+  // The microphone shows only when the instance has a transcription server
+  // configured and the browser can record.
+  const { data: agentsInfo } = useQuery({ queryKey: ['agents-info'], queryFn: () => agents.info(), staleTime: 1000 * 60 * 5 })
+  const voiceInput = !!agentsInfo?.voice_input && isVoiceRecordingSupported()
+  // The recording controls are wider than the microphone, so the box narrows
+  // while recording and text already typed can wrap: size it again.
+  useEffect(() => {
+    if (inputRef.current?.value) autoGrow(inputRef.current)
+  }, [voiceState])
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // Whether the user is "pinned" to the bottom of the scroll area. We
@@ -141,9 +165,27 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     isAtBottomRef.current = distance < 80
   }
 
+  // A transcript lands in the message box, after whatever was already typed,
+  // for the person to read and fix before sending: speech recognition gets
+  // amounts and payee names wrong often enough that sending blind would hurt.
+  const appendTranscript = (text: string) => {
+    setLastError(null)
+    setInput((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')} ${text}` : text))
+    requestAnimationFrame(() => {
+      const el = inputRef.current
+      if (!el) return
+      autoGrow(el)
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+  }
+
   const send = async (text?: string) => {
     const trimmed = (text ?? input).trim()
     if (!trimmed || streaming) return
+    // A clip still recording or being transcribed would land in the box
+    // after this message went out.
+    if (text === undefined && voiceState !== 'idle') return
     if (text === undefined) setInput('')
     setLastError(null)
     setStreaming(true)
@@ -345,13 +387,16 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
           value={input}
           onChange={(e) => {
             setInput(e.target.value)
-            // Auto-grow: reset then size to content. Capped via maxHeight.
-            const el = e.target
-            el.style.height = 'auto'
-            el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+            autoGrow(e.target)
           }}
           rows={1}
-          placeholder={t('agents.chat.placeholder', { name: agent.name })}
+          placeholder={
+            voiceState === 'recording'
+              ? t('agents.voice.listening')
+              : voiceState === 'transcribing'
+                ? t('agents.voice.transcribing')
+                : t('agents.chat.placeholder', { name: agent.name })
+          }
           // h-10 matches the default Button height so the input + send
           // button line up when empty. Auto-grow above lifts it as the
           // user types more lines.
@@ -365,7 +410,14 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             }
           }}
         />
-        <Button onClick={() => void send()} disabled={streaming || !input.trim()} className="shrink-0">
+        {voiceInput && (
+          <VoiceInputButton
+            onText={appendTranscript}
+            onError={setLastError}
+            onStateChange={setVoiceState}
+          />
+        )}
+        <Button onClick={() => void send()} disabled={streaming || !input.trim() || voiceState !== 'idle'} className="shrink-0">
           {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         </Button>
       </div>

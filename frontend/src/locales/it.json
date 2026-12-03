@@ -3538,6 +3538,24 @@
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
       }
+    },
+    "voice": {
+      "start": "Detta il tuo messaggio",
+      "stop": "Interrompi e trascrivi",
+      "cancel": "Scarta la registrazione",
+      "listening": "In ascolto…",
+      "transcribing": "Trascrizione in corso…",
+      "errors": {
+        "denied": "L'accesso al microfono è bloccato. Consentilo nelle impostazioni del sito del browser.",
+        "noDevice": "Nessun microfono trovato.",
+        "unsupported": "Questo browser non può registrare audio.",
+        "empty": "Non è stata rilevata alcuna voce. Riprova.",
+        "failed": "Impossibile trascrivere la registrazione. Riprova.",
+        "tooLong": "La registrazione è troppo lunga. Resta sotto i due minuti.",
+        "format": "Questo formato audio non è supportato.",
+        "service": "Il servizio di trascrizione non è disponibile al momento.",
+        "off": "L'input vocale non è attivo su questo server."
+      }
     }
   },
   "reconciliation": {

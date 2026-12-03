@@ -3523,6 +3523,24 @@
         "title": "暂无连接",
         "subtitle": "添加一个连接，将 Securo 接入本地 Ollama、OpenAI、Anthropic 或任意兼容 OpenAI 的端点。"
       }
+    },
+    "voice": {
+      "start": "语音输入消息",
+      "stop": "停止并转写",
+      "cancel": "放弃录音",
+      "listening": "正在聆听…",
+      "transcribing": "正在转写…",
+      "errors": {
+        "denied": "麦克风访问已被阻止。请在浏览器的网站设置中允许。",
+        "noDevice": "未找到麦克风。",
+        "unsupported": "此浏览器无法录制音频。",
+        "empty": "未检测到语音，请重试。",
+        "failed": "无法转写录音，请重试。",
+        "tooLong": "录音太长，请控制在两分钟以内。",
+        "format": "不支持此音频格式。",
+        "service": "转写服务暂时不可用。",
+        "off": "此服务器未启用语音输入。"
+      }
     }
   },
   "reconciliation": {

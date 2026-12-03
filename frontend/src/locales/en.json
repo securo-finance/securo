@@ -3523,6 +3523,24 @@
         "title": "No connections yet",
         "subtitle": "Add a connection to point Securo at your local Ollama, OpenAI, Anthropic, or any OpenAI-compatible endpoint."
       }
+    },
+    "voice": {
+      "start": "Speak your message",
+      "stop": "Stop and transcribe",
+      "cancel": "Discard recording",
+      "listening": "Listening…",
+      "transcribing": "Transcribing…",
+      "errors": {
+        "denied": "Microphone access is blocked. Allow it in your browser's site settings.",
+        "noDevice": "No microphone was found.",
+        "unsupported": "This browser can't record audio.",
+        "empty": "No speech was picked up. Try again.",
+        "failed": "Couldn't transcribe the recording. Try again.",
+        "tooLong": "The recording is too long. Keep it under two minutes.",
+        "format": "This audio format is not supported.",
+        "service": "The transcription service is not available right now.",
+        "off": "Voice input is not enabled on this server."
+      }
     }
   },
   "reconciliation": {

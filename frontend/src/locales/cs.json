@@ -3713,6 +3713,24 @@
         "title": "Zatím žádná připojení",
         "subtitle": "Přidejte připojení a nasměrujte Securo na lokální Ollamu, OpenAI, Anthropic nebo libovolný OpenAI-compatible endpoint."
       }
+    },
+    "voice": {
+      "start": "Nadiktovat zprávu",
+      "stop": "Zastavit a přepsat",
+      "cancel": "Zahodit nahrávku",
+      "listening": "Poslouchám…",
+      "transcribing": "Přepisuji…",
+      "errors": {
+        "denied": "Přístup k mikrofonu je zablokovaný. Povolte ho v nastavení webu v prohlížeči.",
+        "noDevice": "Nebyl nalezen žádný mikrofon.",
+        "unsupported": "Tento prohlížeč neumí nahrávat zvuk.",
+        "empty": "Nebyla zachycena žádná řeč. Zkuste to znovu.",
+        "failed": "Nahrávku se nepodařilo přepsat. Zkuste to znovu.",
+        "tooLong": "Nahrávka je příliš dlouhá. Vejděte se do dvou minut.",
+        "format": "Tento formát zvuku není podporován.",
+        "service": "Služba přepisu teď není dostupná.",
+        "off": "Hlasový vstup není na tomto serveru zapnutý."
+      }
     }
   },
   "reconciliation": {

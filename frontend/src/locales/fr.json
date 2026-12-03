@@ -3538,6 +3538,24 @@
         "title": "Aucune connexion pour l'instant",
         "subtitle": "Ajoutez une connexion pour pointer Securo vers votre Ollama local, OpenAI, Anthropic, ou tout point de terminaison compatible OpenAI."
       }
+    },
+    "voice": {
+      "start": "Dicter votre message",
+      "stop": "Arrêter et transcrire",
+      "cancel": "Supprimer l'enregistrement",
+      "listening": "À l'écoute…",
+      "transcribing": "Transcription…",
+      "errors": {
+        "denied": "L'accès au micro est bloqué. Autorisez-le dans les paramètres du site de votre navigateur.",
+        "noDevice": "Aucun micro n'a été trouvé.",
+        "unsupported": "Ce navigateur ne peut pas enregistrer d'audio.",
+        "empty": "Aucune parole n'a été captée. Réessayez.",
+        "failed": "Impossible de transcrire l'enregistrement. Réessayez.",
+        "tooLong": "L'enregistrement est trop long. Restez sous deux minutes.",
+        "format": "Ce format audio n'est pas pris en charge.",
+        "service": "Le service de transcription n'est pas disponible pour le moment.",
+        "off": "La saisie vocale n'est pas activée sur ce serveur."
+      }
     }
   },
   "reconciliation": {

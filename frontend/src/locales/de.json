@@ -3524,6 +3524,24 @@
         "title": "Noch keine Verbindungen",
         "subtitle": "Füge eine Verbindung hinzu, um Securo auf dein lokales Ollama, OpenAI, Anthropic oder einen OpenAI-kompatiblen Endpunkt zu verweisen."
       }
+    },
+    "voice": {
+      "start": "Nachricht einsprechen",
+      "stop": "Stoppen und transkribieren",
+      "cancel": "Aufnahme verwerfen",
+      "listening": "Hört zu…",
+      "transcribing": "Wird transkribiert…",
+      "errors": {
+        "denied": "Der Mikrofonzugriff ist blockiert. Erlaube ihn in den Website-Einstellungen deines Browsers.",
+        "noDevice": "Kein Mikrofon gefunden.",
+        "unsupported": "Dieser Browser kann kein Audio aufnehmen.",
+        "empty": "Es wurde keine Sprache erkannt. Versuche es erneut.",
+        "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es erneut.",
+        "tooLong": "Die Aufnahme ist zu lang. Bleib unter zwei Minuten.",
+        "format": "Dieses Audioformat wird nicht unterstützt.",
+        "service": "Der Transkriptionsdienst ist gerade nicht verfügbar.",
+        "off": "Spracheingabe ist auf diesem Server nicht aktiviert."
+      }
     }
   },
   "reconciliation": {

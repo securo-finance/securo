@@ -3663,6 +3663,24 @@
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
       }
+    },
+    "voice": {
+      "start": "Podyktuj wiadomość",
+      "stop": "Zatrzymaj i przepisz",
+      "cancel": "Odrzuć nagranie",
+      "listening": "Słucham…",
+      "transcribing": "Przepisywanie…",
+      "errors": {
+        "denied": "Dostęp do mikrofonu jest zablokowany. Zezwól na niego w ustawieniach witryny w przeglądarce.",
+        "noDevice": "Nie znaleziono mikrofonu.",
+        "unsupported": "Ta przeglądarka nie może nagrywać dźwięku.",
+        "empty": "Nie wykryto mowy. Spróbuj ponownie.",
+        "failed": "Nie udało się przepisać nagrania. Spróbuj ponownie.",
+        "tooLong": "Nagranie jest za długie. Zmieść się w dwóch minutach.",
+        "format": "Ten format audio nie jest obsługiwany.",
+        "service": "Usługa transkrypcji jest teraz niedostępna.",
+        "off": "Wprowadzanie głosowe nie jest włączone na tym serwerze."
+      }
     }
   },
   "reconciliation": {

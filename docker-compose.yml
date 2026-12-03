@@ -133,6 +133,13 @@ x-backend-env: &backend-env
   # ollama/openai/openai_compatible for better quality.
   AGENTS_EMBEDDING_PROVIDER: ${AGENTS_EMBEDDING_PROVIDER:-native}
   AGENTS_EMBEDDING_MODEL: ${AGENTS_EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+  # Voice input in the chat (ADR 0066), off while the provider is empty. Any
+  # OpenAI-shaped transcription server; a self-hosted one keeps audio local.
+  AGENTS_TRANSCRIPTION_PROVIDER: ${AGENTS_TRANSCRIPTION_PROVIDER:-}
+  AGENTS_TRANSCRIPTION_BASE_URL: ${AGENTS_TRANSCRIPTION_BASE_URL:-https://api.openai.com/v1}
+  AGENTS_TRANSCRIPTION_API_KEY: ${AGENTS_TRANSCRIPTION_API_KEY:-}
+  AGENTS_TRANSCRIPTION_MODEL: ${AGENTS_TRANSCRIPTION_MODEL:-whisper-1}
+  AGENTS_TRANSCRIPTION_MAX_FILE_SIZE_MB: ${AGENTS_TRANSCRIPTION_MAX_FILE_SIZE_MB:-10}
   # Password recovery by email (ADR 0044), off by default: with EMAIL_ENABLED
   # unset nothing leaves the machine and the forgot-password route answers 503.
   EMAIL_ENABLED: ${EMAIL_ENABLED:-false}

@@ -2807,7 +2807,17 @@ export const agents = {
       extra_mcp_servers_configured: boolean
       mcp_external_ttl_days: number
       external_mcp_url: string
+      voice_input?: boolean
     }
+  },
+  // Voice input: a recorded clip in, its text out. Nothing is stored.
+  transcribe: async (audio: Blob, language?: string): Promise<{ text: string }> => {
+    const formData = new FormData()
+    const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm'
+    formData.append('file', audio, `voice.${ext}`)
+    if (language) formData.append('language', language)
+    const { data } = await api.post('/agents/transcriptions', formData)
+    return data
   },
   mcpTokens: {
     create: async (): Promise<{ token: string; expires_in_seconds: number; expires_in_days: number }> => {

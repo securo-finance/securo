@@ -3525,6 +3525,24 @@
         "title": "Nog geen verbindingen",
         "subtitle": "Voeg een verbinding toe om Securo te richten op uw lokale Ollama, OpenAI, Anthropic of een ander OpenAI-compatibel endpoint."
       }
+    },
+    "voice": {
+      "start": "Spreek je bericht in",
+      "stop": "Stoppen en uitschrijven",
+      "cancel": "Opname verwijderen",
+      "listening": "Luistert…",
+      "transcribing": "Bezig met uitschrijven…",
+      "errors": {
+        "denied": "Microfoontoegang is geblokkeerd. Sta het toe in de site-instellingen van je browser.",
+        "noDevice": "Geen microfoon gevonden.",
+        "unsupported": "Deze browser kan geen audio opnemen.",
+        "empty": "Er is geen spraak opgevangen. Probeer het opnieuw.",
+        "failed": "De opname kon niet worden uitgeschreven. Probeer het opnieuw.",
+        "tooLong": "De opname is te lang. Blijf onder de twee minuten.",
+        "format": "Dit audioformaat wordt niet ondersteund.",
+        "service": "De transcriptiedienst is nu niet beschikbaar.",
+        "off": "Spraakinvoer is niet ingeschakeld op deze server."
+      }
     }
   },
   "reconciliation": {

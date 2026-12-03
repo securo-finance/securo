@@ -3523,6 +3523,24 @@
         "title": "Még nincs kapcsolat",
         "subtitle": "Adj hozzá egy kapcsolatot, hogy a Securo a helyi Ollamádat, az OpenAI-t, az Anthropicot vagy bármilyen OpenAI-kompatibilis végpontot használhassa."
       }
+    },
+    "voice": {
+      "start": "Üzenet bediktálása",
+      "stop": "Leállítás és átírás",
+      "cancel": "Felvétel elvetése",
+      "listening": "Figyelek…",
+      "transcribing": "Átírás…",
+      "errors": {
+        "denied": "A mikrofon hozzáférése le van tiltva. Engedélyezd a böngésző webhelybeállításaiban.",
+        "noDevice": "Nem található mikrofon.",
+        "unsupported": "Ez a böngésző nem tud hangot rögzíteni.",
+        "empty": "Nem sikerült beszédet érzékelni. Próbáld újra.",
+        "failed": "A felvételt nem sikerült átírni. Próbáld újra.",
+        "tooLong": "A felvétel túl hosszú. Maradj két perc alatt.",
+        "format": "Ez a hangformátum nem támogatott.",
+        "service": "Az átírási szolgáltatás most nem érhető el.",
+        "off": "A hangbevitel nincs bekapcsolva ezen a szerveren."
+      }
     }
   },
   "reconciliation": {
