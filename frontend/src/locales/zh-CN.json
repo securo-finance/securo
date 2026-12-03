@@ -3400,7 +3400,9 @@
       "stop": "停止",
       "stopped": "已停止。",
       "interrupted": "服务器重启时回答被中断。请再次提问以继续。",
-      "stillAnswering": "智能体仍在此对话中回答。请等待，或先停止回答。"
+      "stillAnswering": "智能体仍在此对话中回答。请等待，或先停止回答。",
+      "connectionLost": "与回答的连接已断开。回答仍在继续：重新打开聊天即可查看。",
+      "stopFailed": "无法停止回答，请重试。"
     },
     "chart": {
       "noData": "暂无可绘制的数据"

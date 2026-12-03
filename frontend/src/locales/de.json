@@ -3401,7 +3401,9 @@
       "stop": "Stoppen",
       "stopped": "Gestoppt.",
       "interrupted": "Die Antwort wurde beim Neustart des Servers unterbrochen. Frag erneut, um fortzufahren.",
-      "stillAnswering": "Der Agent antwortet in dieser Unterhaltung noch. Warte oder stoppe die Antwort zuerst."
+      "stillAnswering": "Der Agent antwortet in dieser Unterhaltung noch. Warte oder stoppe die Antwort zuerst.",
+      "connectionLost": "Verbindung zur Antwort verloren. Sie läuft weiter: Öffne den Chat erneut, um ihr zu folgen.",
+      "stopFailed": "Die Antwort konnte nicht gestoppt werden. Versuche es erneut."
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"

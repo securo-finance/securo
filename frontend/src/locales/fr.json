@@ -3415,7 +3415,9 @@
       "stop": "Arrêter",
       "stopped": "Arrêté.",
       "interrupted": "La réponse a été interrompue au redémarrage du serveur. Reposez la question pour continuer.",
-      "stillAnswering": "L'agent répond encore dans cette conversation. Attendez ou arrêtez d'abord la réponse."
+      "stillAnswering": "L'agent répond encore dans cette conversation. Attendez ou arrêtez d'abord la réponse.",
+      "connectionLost": "Connexion à la réponse perdue. Elle continue : rouvrez le chat pour la suivre.",
+      "stopFailed": "Impossible d'arrêter la réponse. Réessayez."
     },
     "chart": {
       "noData": "Aucune donnée à représenter"

@@ -169,10 +169,16 @@ async def start_run(
     own database session) since the request that started it may be gone.
     """
     r = await _redis()
-    going = await active_run(conversation_id)
-    if going:
-        raise RunAlreadyGoing(going["run_id"])
     run_id = str(uuid.uuid4())
+    # Claim the conversation in one step (SET NX): two sends at once cannot
+    # both pass a check and start two runs. A marker left by a run that
+    # ended or lost its process does not hold the conversation.
+    conv_key = _conv(str(conversation_id))
+    if not await r.set(conv_key, run_id, nx=True, ex=RUN_TTL_SECONDS):
+        holder = await r.get(conv_key)
+        if holder and await active_run(conversation_id):
+            raise RunAlreadyGoing(holder)
+        await r.set(conv_key, run_id, ex=RUN_TTL_SECONDS)
     now = str(time.time())
     await r.hset(_key(run_id), mapping={
         "conversation_id": str(conversation_id),
@@ -191,7 +197,6 @@ async def start_run(
     mine = _mine(str(user_id), str(workspace_id))
     await r.sadd(mine, run_id)
     await r.expire(mine, RUN_TTL_SECONDS)
-    await r.set(_conv(str(conversation_id)), run_id, ex=RUN_TTL_SECONDS)
     await publish(run_id, {"type": "conversation", "conversation_id": str(conversation_id)})
     await publish(run_id, {"type": "run", "run_id": run_id})
 
@@ -202,13 +207,18 @@ async def start_run(
 
 
 async def _heartbeat(run_id: str, worker: asyncio.Task) -> None:
-    """Keeps the run marked alive, and stops it when someone asked to."""
-    r = await _redis()
+    """Keeps the run marked alive, and stops it when someone asked to. A
+    Redis hiccup skips a beat instead of ending the watch, so Stop still
+    reaches the run once Redis answers again."""
     while not worker.done():
-        await r.hset(_key(run_id), "heartbeat", str(time.time()))
-        if await r.get(_cancel(run_id)):
-            worker.cancel()
-            return
+        try:
+            r = await _redis()
+            await r.hset(_key(run_id), "heartbeat", str(time.time()))
+            if await r.get(_cancel(run_id)):
+                worker.cancel()
+                return
+        except Exception:  # noqa: BLE001 -- keep watching whatever Redis said
+            logger.warning("heartbeat of run %s failed; retrying", run_id)
         await asyncio.sleep(HEARTBEAT_SECONDS)
 
 
@@ -324,13 +334,21 @@ def chat_executor(
     page_context: Optional[dict[str, Any]],
     instance_llm: bool,
     attachments: Any,
+    bind_user_id: Optional[uuid.UUID] = None,
 ) -> Callable[[], AsyncIterator[ExecutorEvent]]:
-    """What a chat message runs: the executor in a session of its own."""
+    """What a chat message runs: the executor in a session of its own.
+
+    The session is bound to the workspace like the request's was (row
+    security), with the same user scope: the person for a signed-in session,
+    none for an access token, which sees nothing shared from elsewhere.
+    """
 
     async def execute() -> AsyncIterator[ExecutorEvent]:
         from app.agents.services import agent_service
+        from app.core.row_security import bind_workspace
 
         async with _session_factory() as session:
+            await bind_workspace(session, workspace_id, bind_user_id)
             agent = await agent_service.get_agent(session, agent_id, workspace_id)
             if agent is None:
                 yield ExecutorEvent(type="error", error_code="not_found", error_message="agent not found")

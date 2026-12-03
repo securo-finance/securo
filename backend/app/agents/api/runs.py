@@ -70,7 +70,9 @@ async def my_active_runs(ctx: WorkspaceContext = Depends(current_workspace)):
 @router.get("/runs/{run_id}/events")
 async def follow_run(
     run_id: uuid.UUID,
-    after: Optional[str] = Query(None, max_length=40),
+    # A Redis stream id (`<ms>` or `<ms>-<seq>`), checked here so a bad one
+    # is a 422 rather than a stream that breaks after it started.
+    after: Optional[str] = Query(None, max_length=40, pattern=r"^\d+(-\d+)?$"),
     ctx: WorkspaceContext = Depends(current_workspace),
 ):
     await _run_in_workspace(run_id, ctx)

@@ -3389,7 +3389,9 @@
       "stop": "Interrompi",
       "stopped": "Interrotto.",
       "interrupted": "La risposta si è interrotta al riavvio del server. Chiedi di nuovo per continuare.",
-      "stillAnswering": "L'agente sta ancora rispondendo in questa conversazione. Attendi o interrompi prima la risposta."
+      "stillAnswering": "L'agente sta ancora rispondendo in questa conversazione. Attendi o interrompi prima la risposta.",
+      "connectionLost": "Connessione alla risposta persa. Continua comunque: riapri la chat per seguirla.",
+      "stopFailed": "Impossibile interrompere la risposta. Riprova."
     },
     "chart": {
       "noData": "Nessun dato da rappresentare"

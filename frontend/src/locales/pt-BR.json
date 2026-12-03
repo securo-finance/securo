@@ -3389,7 +3389,9 @@
       "stop": "Parar",
       "stopped": "Parado.",
       "interrupted": "A resposta foi interrompida quando o servidor reiniciou. Pergunte de novo para continuar.",
-      "stillAnswering": "O agente ainda está respondendo nesta conversa. Aguarde ou pare a resposta antes."
+      "stillAnswering": "O agente ainda está respondendo nesta conversa. Aguarde ou pare a resposta antes.",
+      "connectionLost": "A conexão com a resposta caiu. Ela continua: reabra o chat para acompanhar.",
+      "stopFailed": "Não foi possível parar a resposta. Tente de novo."
     },
     "chart": {
       "noData": "Sem dados para o gráfico"

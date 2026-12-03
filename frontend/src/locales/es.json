@@ -3389,7 +3389,9 @@
       "stop": "Detener",
       "stopped": "Detenido.",
       "interrupted": "La respuesta se interrumpió cuando el servidor se reinició. Vuelve a preguntar para continuar.",
-      "stillAnswering": "El agente todavía está respondiendo en esta conversación. Espera o detén la respuesta primero."
+      "stillAnswering": "El agente todavía está respondiendo en esta conversación. Espera o detén la respuesta primero.",
+      "connectionLost": "Se perdió la conexión con la respuesta. Sigue en marcha: vuelve a abrir el chat para seguirla.",
+      "stopFailed": "No se pudo detener la respuesta. Inténtalo de nuevo."
     },
     "chart": {
       "noData": "No hay datos para graficar"

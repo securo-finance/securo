@@ -12,7 +12,7 @@ import logging
 import uuid
 from typing import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
 
@@ -42,6 +42,7 @@ STILL_ANSWERING = "The agent is still answering in this conversation"
 async def chat(
     agent_id: uuid.UUID,
     body: SendMessageRequest,
+    request: Request,
     # Write-gated for what the agent can do on the caller's behalf, not for
     # the conversation row it persists. The tool set reachable from here
     # includes `propose_create_transaction` and its siblings, which write —
@@ -112,6 +113,8 @@ async def chat(
                 page_context=body.page_context,
                 instance_llm=instance_llm,
                 attachments=attachments,
+                # The request's row-security scope, carried to the run's session.
+                bind_user_id=None if getattr(request.state, "access_token", None) else ctx.user_id,
             ),
         )
     except runs.RunAlreadyGoing as exc:

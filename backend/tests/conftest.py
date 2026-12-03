@@ -690,7 +690,9 @@ class _InMemoryRedis:
     async def get(self, key):
         return self.kv.get(key)
 
-    async def set(self, key, value, ex=None, **_):
+    async def set(self, key, value, ex=None, nx=False, **_):
+        if nx and key in self.kv:
+            return None
         self.kv[key] = str(value)
         return True
 

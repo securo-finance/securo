@@ -3511,7 +3511,9 @@
       "stop": "Zatrzymaj",
       "stopped": "Zatrzymano.",
       "interrupted": "Odpowiedź została przerwana przy ponownym uruchomieniu serwera. Zapytaj ponownie, aby kontynuować.",
-      "stillAnswering": "Agent wciąż odpowiada w tej rozmowie. Poczekaj lub najpierw zatrzymaj odpowiedź."
+      "stillAnswering": "Agent wciąż odpowiada w tej rozmowie. Poczekaj lub najpierw zatrzymaj odpowiedź.",
+      "connectionLost": "Utracono połączenie z odpowiedzią. Trwa dalej: otwórz czat ponownie, aby ją śledzić.",
+      "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie."
     },
     "chart": {
       "noData": "Brak danych do wykresu"

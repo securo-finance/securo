@@ -13,6 +13,7 @@ import { ACTIVE_RUNS_KEY, UNREAD_ANSWERS_KEY } from '@/hooks/use-active-runs'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { extractApiError } from '@/lib/api-errors'
 import { VoiceInputButton } from '@/components/agents/voice-input-button'
 import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
 import { AttachmentChips } from '@/components/agents/attachment-chips'
@@ -74,6 +75,10 @@ function upToLastQuestion(history: AgentMessage[]): AgentMessage[] {
   return history
 }
 
+function isAbort(err: unknown): boolean {
+  return (err as { name?: string } | null)?.name === 'AbortError'
+}
+
 function isNotFound(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 404
 }
@@ -129,6 +134,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // dropped when the panel closes while the run goes on.
   const [runId, setRunId] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  // The turn this panel is listening to, so a switch to another
+  // conversation can let go of it.
+  const turnRef = useRef<TurnState | null>(null)
   const [draft, setDraft] = useState<DraftReply | null>(null) // assistant turn currently being streamed
   const [pendingUser, setPendingUser] = useState<PendingUserMessage | null>(null) // user msg shown immediately
   // Last error from a chat round, kept after streaming ends so the user
@@ -309,6 +317,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     const draftId = 'draft-' + localId
     setDraft({ id: draftId, rounds: [], pending: true })
     const turn: TurnState = { error: null, convId: conversationId, aborted: false }
+    turnRef.current = turn
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -329,9 +338,13 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
           applyEvent(ev, draftId, turn)
         },
       })
-      await resumeIfDropped(draftId, turn, controller.signal)
     } catch (err) {
-      noteFailure(err, turn)
+      // A read that broke after the run started is a dropped connection:
+      // the run goes on, so it is followed again below.
+      if (!turn.runId || isAbort(err)) noteFailure(err, turn)
+    }
+    try {
+      if (!turn.aborted) await resumeIfDropped(draftId, turn, controller.signal)
     } finally {
       await finishTurn(turn, startedFresh)
     }
@@ -342,15 +355,27 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   const resumeIfDropped = async (draftId: string, turn: TurnState, signal: AbortSignal) => {
     for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && !turn.ended && turn.runId && !signal.aborted; attempt++) {
       await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)))
-      await followRun({
-        runId: turn.runId,
-        after: turn.lastEventId,
-        signal,
-        onEvent: (ev, eventId) => {
-          if (eventId) turn.lastEventId = eventId
-          applyEvent(ev, draftId, turn)
-        },
-      })
+      try {
+        await followRun({
+          runId: turn.runId,
+          after: turn.lastEventId,
+          signal,
+          onEvent: (ev, eventId) => {
+            if (eventId) turn.lastEventId = eventId
+            applyEvent(ev, draftId, turn)
+          },
+        })
+      } catch (err) {
+        if (isAbort(err)) {
+          turn.aborted = true
+          return
+        }
+        // A failed attempt counts against the limit; the next one tries again.
+      }
+    }
+    // Still not at the end: say so, the answer keeps going on the server.
+    if (turn.runId && !turn.ended && !signal.aborted && !turn.error) {
+      turn.error = t('agents.chat.connectionLost')
     }
   }
 
@@ -378,7 +403,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
 
   const noteFailure = (err: unknown, turn: TurnState) => {
     // The panel closed and stopped listening: the run goes on without us.
-    if ((err as { name?: string } | null)?.name === 'AbortError') {
+    if (isAbort(err)) {
       turn.aborted = true
       return
     }
@@ -387,6 +412,10 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   }
 
   const finishTurn = async (turn: TurnState, startedFresh: boolean) => {
+    // A turn this panel already let go of (another conversation took over)
+    // touches nothing: the state belongs to whatever replaced it.
+    if (turnRef.current !== turn) return
+    turnRef.current = null
     abortRef.current = null
     streamingRef.current = false
     if (turn.aborted) return
@@ -420,6 +449,23 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     }
   }
 
+  // Opening another conversation while an answer is being followed lets go
+  // of it (the run goes on): the panel is free for the new one, which may
+  // have a run of its own to follow.
+  useEffect(() => {
+    const turn = turnRef.current
+    if (!turn || turn.convId === conversationId) return
+    turn.aborted = true
+    turnRef.current = null
+    abortRef.current?.abort()
+    abortRef.current = null
+    streamingRef.current = false
+    setStreaming(false)
+    setRunId(null)
+    setDraft(null)
+    setPendingUser(null)
+  }, [conversationId])
+
   // A chat that opens on a conversation whose answer is still being written
   // (the panel was closed, or another browser asked) follows it to the end.
   useEffect(() => {
@@ -435,6 +481,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       const draftId = 'draft-follow-' + run_id
       setDraft({ id: draftId, rounds: [], pending: true })
       const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id }
+      turnRef.current = turn
       try {
         await followRun({
           runId: run_id,
@@ -444,9 +491,11 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             applyEvent(ev, draftId, turn)
           },
         })
-        await resumeIfDropped(draftId, turn, controller.signal)
       } catch (err) {
-        noteFailure(err, turn)
+        if (isAbort(err)) noteFailure(err, turn)
+      }
+      try {
+        if (!turn.aborted) await resumeIfDropped(draftId, turn, controller.signal)
       } finally {
         await finishTurn(turn, false)
       }
@@ -483,7 +532,10 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   useEffect(() => () => abortRef.current?.abort(), [])
 
   const stop = () => {
-    if (runId) void agents.runs.cancel(runId).catch(() => {})
+    if (!runId) return
+    // A refused or failed stop is said, and the answer keeps being followed
+    // so Stop can be tried again.
+    agents.runs.cancel(runId).catch((err) => setLastError(extractApiError(err, t('agents.chat.stopFailed'))))
   }
 
   // A message typed elsewhere (the assistant widget) goes out once the panel is up.
@@ -501,6 +553,12 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     // send closes over this render's state, which is what the first message needs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMessage])
+
+  // While an answer arrives the draft shows its rounds, so the history stops
+  // at the question it answers. Not while that question is still only the
+  // optimistic bubble: then the history's last answer is an earlier one.
+  const userCount = (history ?? []).filter((m) => m.role === 'user').length
+  const trimForDraft = !!draft && (!pendingUser || userCount > pendingUser.userMessagesBefore)
 
   return (
     <AttachmentPreviews.Provider value={previewOf}>
@@ -523,7 +581,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             }}
           />
         )}
-        <HistoryView agent={agent} history={draft ? upToLastQuestion(history ?? []) : (history ?? [])} />
+        <HistoryView agent={agent} history={trimForDraft ? upToLastQuestion(history ?? []) : (history ?? [])} />
         {/* `pendingUser` is the optimistic bubble shown the instant the
             user hits send. As soon as the SSE `conversation` event fires
             for a brand-new chat, the parent updates conversationId and

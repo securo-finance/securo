@@ -3402,7 +3402,9 @@
       "stop": "Stoppen",
       "stopped": "Gestopt.",
       "interrupted": "Het antwoord werd onderbroken toen de server herstartte. Vraag het opnieuw om verder te gaan.",
-      "stillAnswering": "De agent antwoordt nog in dit gesprek. Wacht of stop het antwoord eerst."
+      "stillAnswering": "De agent antwoordt nog in dit gesprek. Wacht of stop het antwoord eerst.",
+      "connectionLost": "Verbinding met het antwoord verbroken. Het gaat door: open de chat opnieuw om het te volgen.",
+      "stopFailed": "Het antwoord kon niet worden gestopt. Probeer het opnieuw."
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"

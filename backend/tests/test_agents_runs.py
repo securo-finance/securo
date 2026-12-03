@@ -343,3 +343,71 @@ async def test_only_the_owner_reading_counts(
     assert (await client.post(f"/api/agents/conversations/{conv.id}/read", headers=viewer_auth_headers)).status_code == 204
     assert (await client.get("/api/agents/conversations/unread", headers=viewer_auth_headers)).json()["count"] == 0
     assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 1
+
+
+# --- review hardening ----------------------------------------------------------
+
+
+async def test_two_sends_at_once_start_one_run():
+    conv = uuid.uuid4()
+    gate = asyncio.Event()
+    results = await asyncio.gather(
+        _start(_events("a", gate=gate), conversation_id=conv),
+        _start(_events("b", gate=gate), conversation_id=conv),
+        return_exceptions=True,
+    )
+    started = [r for r in results if isinstance(r, str)]
+    refused = [r for r in results if isinstance(r, runs.RunAlreadyGoing)]
+    assert len(started) == 1 and len(refused) == 1
+    going = await runs.active_run(conv)
+    assert going is not None and going["run_id"] == started[0]
+    gate.set()
+    await _until(lambda: _done(started[0]))
+
+
+async def test_a_malformed_cursor_is_refused_up_front(client, auth_headers, test_workspace):
+    run_id = await _start(_events("x"), workspace_id=test_workspace.id)
+    r = await client.get(f"/api/agents/runs/{run_id}/events?after=garbage", headers=auth_headers)
+    assert r.status_code == 422
+
+
+async def test_stop_still_works_after_a_redis_hiccup_in_the_heartbeat(monkeypatch, _mock_redis):
+    monkeypatch.setattr(runs, "HEARTBEAT_SECONDS", 0.01)
+    real = _mock_redis.hset.side_effect
+    calls = {"n": 0}
+
+    async def flaky_hset(key, field=None, value=None, mapping=None):
+        if field == "heartbeat":
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ConnectionError("redis went away")
+        return await real(key, field, value, mapping)
+
+    _mock_redis.hset.side_effect = flaky_hset
+    run_id = await _start(_events("working", forever=True))
+    await _until(lambda: _beats(calls))
+    await runs.request_cancel(run_id)
+    await _until(lambda: _is(run_id, "cancelled"))
+
+
+async def _beats(calls):
+    return calls["n"] >= 2
+
+
+async def test_the_run_session_carries_the_requests_row_security_scope(monkeypatch):
+    bound = []
+
+    async def fake_bind(session, workspace_id, user_id=None):
+        bound.append((workspace_id, user_id))
+
+    monkeypatch.setattr("app.core.row_security.bind_workspace", fake_bind)
+    monkeypatch.setattr("app.agents.services.agent_service.get_agent", AsyncMock(return_value=None))
+    ws, user = uuid.uuid4(), uuid.uuid4()
+    execute = runs.chat_executor(
+        agent_id=uuid.uuid4(), workspace_id=ws, user_id=user, conversation_id=uuid.uuid4(),
+        user_message="hi", channel="web", page_context=None, instance_llm=False, attachments=None,
+        bind_user_id=user,
+    )
+    events = [e async for e in execute()]
+    assert bound == [(ws, user)]
+    assert events[0].error_code == "not_found"

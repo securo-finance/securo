@@ -3586,7 +3586,9 @@
       "stop": "Zastavit",
       "stopped": "Zastaveno.",
       "interrupted": "Odpověď se přerušila při restartu serveru. Zeptejte se znovu a pokračujte.",
-      "stillAnswering": "Agent v této konverzaci stále odpovídá. Počkejte nebo odpověď nejprve zastavte."
+      "stillAnswering": "Agent v této konverzaci stále odpovídá. Počkejte nebo odpověď nejprve zastavte.",
+      "connectionLost": "Spojení s odpovědí se ztratilo. Pokračuje dál: znovu otevřete chat a sledujte ji.",
+      "stopFailed": "Odpověď se nepodařilo zastavit. Zkuste to znovu."
     },
     "chart": {
       "noData": "Žádná data pro graf"

@@ -3570,7 +3570,9 @@
       "stop": "Zastaviť",
       "stopped": "Zastavené.",
       "interrupted": "Odpoveď sa prerušila pri reštarte servera. Opýtajte sa znova a pokračujte.",
-      "stillAnswering": "Agent v tejto konverzácii stále odpovedá. Počkajte alebo odpoveď najprv zastavte."
+      "stillAnswering": "Agent v tejto konverzácii stále odpovedá. Počkajte alebo odpoveď najprv zastavte.",
+      "connectionLost": "Spojenie s odpoveďou sa stratilo. Pokračuje ďalej: znova otvorte chat a sledujte ju.",
+      "stopFailed": "Odpoveď sa nepodarilo zastaviť. Skúste to znova."
     },
     "chart": {
       "noData": "Žiadne dáta na graf"

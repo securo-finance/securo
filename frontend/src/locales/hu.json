@@ -3400,7 +3400,9 @@
       "stop": "Leállítás",
       "stopped": "Leállítva.",
       "interrupted": "A válasz megszakadt, amikor a szerver újraindult. Kérdezz újra a folytatáshoz.",
-      "stillAnswering": "Az ügynök még válaszol ebben a beszélgetésben. Várj, vagy előbb állítsd le a választ."
+      "stillAnswering": "Az ügynök még válaszol ebben a beszélgetésben. Várj, vagy előbb állítsd le a választ.",
+      "connectionLost": "Megszakadt a kapcsolat a válasszal. Folytatódik: nyisd meg újra a csevegést a követéshez.",
+      "stopFailed": "A választ nem sikerült leállítani. Próbáld újra."
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"
