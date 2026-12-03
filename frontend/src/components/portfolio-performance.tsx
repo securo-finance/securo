@@ -675,7 +675,20 @@ export function PortfolioPerformance({
       ? [{ key: 'portfolio', name: t('assets.performanceRiskPortfolio'), risk: data.risk }]
       : []),
     ...(data?.benchmarks ?? []).flatMap((item) =>
-      item.risk ? [{ key: item.key, name: item.symbol, risk: item.risk }] : [],
+      item.risk
+        ? [
+            {
+              key: item.key,
+              name:
+                item.provider === 'custom'
+                  ? (customBenchmarksById.get(item.symbol)?.name ??
+                    selected.find((benchmark) => benchmarkKey(benchmark) === item.key)?.name ??
+                    item.symbol)
+                  : item.symbol,
+              risk: item.risk,
+            },
+          ]
+        : [],
     ),
   ]
   const riskWindow = riskRows[0]?.risk

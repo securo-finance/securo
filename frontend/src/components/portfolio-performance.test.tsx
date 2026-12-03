@@ -1795,6 +1795,85 @@ describe('PortfolioPerformance', () => {
     await waitFor(() => expect(assets.listCustomBenchmarks).toHaveBeenCalledTimes(1))
     expect(readBenchmarkSelections(workspaceId)).toEqual([otherTabSelection])
   })
+
+  it('shows the custom benchmark name instead of its UUID in the risk table', async () => {
+    const customId = '88888888-8888-8888-8888-888888888888'
+    const customBenchmark: CustomBenchmark = {
+      id: customId,
+      name: '80/20 Global',
+      components: [
+        { provider: 'yahoo', symbol: 'IWDA.AS', name: 'MSCI World', exchange: 'AMS', weight: 80 },
+        { provider: 'yahoo', symbol: 'AGGH.AS', name: 'Global Bond', exchange: 'AMS', weight: 20 },
+      ],
+    }
+    writeBenchmarkSelections(workspaceId, [
+      { provider: 'custom', symbol: customId, name: '80/20 Global', exchange: null },
+      { provider: 'yahoo', symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP' },
+    ])
+    vi.mocked(assets.listCustomBenchmarks).mockResolvedValue([customBenchmark])
+    vi.mocked(assets.performance).mockResolvedValue({
+      ...performanceData,
+      risk: {
+        start_date: '2026-01-01',
+        observations: 100,
+        annualized_return: 12.5,
+        annualized_volatility: 10.2,
+        max_drawdown: -4.1,
+        current_drawdown: 0,
+        sharpe: 1.2,
+        sortino: 1.8,
+        calmar: 3.0,
+      },
+      benchmarks: [
+        {
+          key: `custom:${customId}`,
+          symbol: customId,
+          provider: 'custom',
+          start_date: '2026-01-01',
+          benchmark_return: 10.0,
+          excess_return: 2.5,
+          source_error: null,
+          risk: {
+            start_date: '2026-01-01',
+            observations: 100,
+            annualized_return: 10.0,
+            annualized_volatility: 8.5,
+            max_drawdown: -3.2,
+            current_drawdown: 0,
+            sharpe: 1.1,
+            sortino: 1.6,
+            calmar: 3.1,
+          },
+        },
+        {
+          key: 'yahoo:^GSPC',
+          symbol: '^GSPC',
+          provider: 'yahoo',
+          start_date: '2026-01-01',
+          benchmark_return: 11.0,
+          excess_return: 1.5,
+          source_error: null,
+          risk: {
+            start_date: '2026-01-01',
+            observations: 100,
+            annualized_return: 11.0,
+            annualized_volatility: 14.0,
+            max_drawdown: -6.0,
+            current_drawdown: 0,
+            sharpe: 0.9,
+            sortino: 1.3,
+            calmar: 1.8,
+          },
+        },
+      ],
+    })
+
+    renderPerformance()
+    const riskTable = await screen.findByRole('table')
+    expect(within(riskTable).getByText('80/20 Global')).toBeInTheDocument()
+    expect(within(riskTable).queryByText(customId)).not.toBeInTheDocument()
+    expect(within(riskTable).getByText('^GSPC')).toBeInTheDocument()
+  })
 })
 
 /**
