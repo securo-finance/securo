@@ -52,20 +52,22 @@ _ACQUIRER_PREFIX = re.compile(
 )
 # Delivery apps print their code before each restaurant: every "IFD*" order is iFood.
 _DELIVERY_PREFIX = re.compile(r"^\s*ifd\s*\*", re.IGNORECASE)
-_INSTALLMENT_MARK = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
+_INSTALLMENT_MARK = re.compile(r"\b(parc(?:ela)?\.?\s*)?(\d{1,2})/(\d{1,2})\b", re.IGNORECASE)
 
 
 def _has_installment_mark(text: str, charged_on: date) -> bool:
     """ "03/06" is installment 3 of 6. "28/01" (no installment 28 of 1) and the
-    charge's own day/month are dates.
+    charge's own day/month are dates, unless labelled: "PARCELA 01/03".
 
     ponytail: any other date on the line (05/12 on a charge of 07/12) still
     reads as an installment; bank installment metadata is checked first.
     """
     own_date = (charged_on.day, charged_on.month)
     return any(
-        1 <= int(n) <= int(total) and int(total) >= 2 and (int(n), int(total)) != own_date
-        for n, total in _INSTALLMENT_MARK.findall(text)
+        1 <= int(n) <= int(total)
+        and int(total) >= 2
+        and (label or (int(n), int(total)) != own_date)
+        for label, n, total in _INSTALLMENT_MARK.findall(text)
     )
 
 
@@ -139,13 +141,14 @@ def _sellers(rows: list[tuple[Transaction, Decimal]]) -> set[str]:
     """Who sold, after the "*" of marketplace lines: MERCADOLIVRE*ACME TOOLS -> acme tools.
 
     An acquirer code before the "*" (EBN*NETFLIX.COM) names no marketplace,
-    so those lines carry no seller.
+    so those lines carry no seller. Legal suffixes are dropped: ACME TOOLS LTDA
+    is ACME TOOLS.
     """
     return {
-        " ".join(re.split(r"[\W_]+", name.split("*", 1)[1].lower())).strip()
+        " ".join(re.split(r"[\W_]+", _NOISE.sub(" ", name.split("*", 1)[1]).lower())).strip()
         for tx, _ in rows
         if "*" in (name := tx.payee or tx.description or "") and not _ACQUIRER_PREFIX.match(name)
-    }
+    } - {""}
 
 
 def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:

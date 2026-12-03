@@ -23,7 +23,12 @@ def test_brand_key_drops_acquirer_prefixes_domains_and_installments():
     assert brand_key("CONVENIENCIA DO LUIZ") != brand_key("CONVENIENCIA MAIOLIN")
     assert brand_key("CASA DE CARNES DO ALEM") != brand_key("CASA DE CARNES SAO JUD")
     assert brand_key("MERCADO E ACOUGUE NELO") != brand_key("MERCADO*MERCADOLIVRE")
-    assert brand_key("IFD*JJL HAMBURGUERIA LT") == brand_key("IFD*BR") == brand_key("IFD*iFood") == "ifood"
+    assert (
+        brand_key("IFD*JJL HAMBURGUERIA LT")
+        == brand_key("IFD*BR")
+        == brand_key("IFD*iFood")
+        == "ifood"
+    )
     assert brand_key("MERCADO*MERCADOLIVRE") == brand_key("MERCADOLIVRE*AJAMIX") == "mercadolivre"
     assert (
         brand_key("TIM*TIM 119960589") == brand_key("TIM*Tim") == "tim"
@@ -316,3 +321,32 @@ async def test_a_foreign_charge_uses_the_amount_the_bank_billed(session):
     assert (item.brand, item.kind) == ("openai", CardRecurringKindEnum.SUBSCRIPTION)
     assert item.monthly_cost == Decimal("103.40")
     assert item.currency == "BRL"
+
+
+@pytest.mark.asyncio
+async def test_a_seller_printed_with_and_without_its_legal_suffix_is_one_seller(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        seller = "ACME TOOLS" if m % 2 else "ACME TOOLS LTDA"
+        session.add(_tx(user_id, ws, card, f"MERCADOLIVRE*{seller}", "29.90", date(2026, m, 12)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert [(i.brand, i.kind) for i in result.items] == [
+        ("mercadolivre", CardRecurringKindEnum.SUBSCRIPTION)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_labelled_installment_on_its_own_date_is_left_out(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 7):
+        # Charged on the 1st of month m, labelled installment 01/m by chance.
+        session.add(_tx(user_id, ws, card, f"STORE PARCELA 01/{m:02d}", "50.00", date(2026, m, 1)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 7, 1))
+
+    assert result.items == []
+    assert result.installment_rows_left_out == 5  # 01/01 is no installment of 1
