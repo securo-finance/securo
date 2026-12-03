@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.conversation import Conversation, Message
@@ -188,7 +188,12 @@ async def mark_read(
     mark = (await session.execute(select(func.max(Message.ordinal)).where(*where))).scalar_one_or_none()
     if mark is None:
         return through is None
-    if mark > (conversation.last_read_ordinal or 0):
-        conversation.last_read_ordinal = mark
-        await session.commit()
+    # One conditional UPDATE: overlapping receipts can only move it forward.
+    await session.execute(
+        update(Conversation)
+        .where(Conversation.id == conversation.id, Conversation.last_read_ordinal < mark)
+        .values(last_read_ordinal=mark)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
     return True

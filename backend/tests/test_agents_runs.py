@@ -330,6 +330,13 @@ async def test_reading_counts_only_up_to_the_answer_shown(
     assert r.status_code == 204
     assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 1
 
+    # A late receipt for an earlier message does not move the mark back.
+    first = (await conversation_service.list_messages(session, conv.id))[0]
+    newest = (await conversation_service.list_messages(session, conv.id))[-1]
+    await client.post(f"/api/agents/conversations/{conv.id}/read", json={"through": str(newest.id)}, headers=auth_headers)
+    await client.post(f"/api/agents/conversations/{conv.id}/read", json={"through": str(first.id)}, headers=auth_headers)
+    assert (await client.get("/api/agents/conversations/unread", headers=auth_headers)).json()["count"] == 0
+
     # A message of another conversation is refused.
     r = await client.post(f"/api/agents/conversations/{conv.id}/read", json={"through": str(uuid.uuid4())}, headers=auth_headers)
     assert r.status_code == 404
