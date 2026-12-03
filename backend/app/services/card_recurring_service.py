@@ -47,9 +47,11 @@ ACTIVE_WITHIN_DAYS = 45
 # Card networks and payment facilitators print their own code before the
 # merchant: "EBN*SPOTIFY", "DL *UBER", "MP*MELIMAIS", "PG *TRADEMAP".
 _ACQUIRER_PREFIX = re.compile(
-    r"^\s*(ebn|dl|mp|pg|pag|ifd|pp|paypal|ec|sumup|stone|cielo|pagseguro|mercpago|iz|ton|hna|gpay)\s*\*+\s*",
+    r"^\s*(ebn|dl|mp|pg|pag|pp|paypal|ec|sumup|stone|cielo|pagseguro|mercpago|iz|ton|hna|gpay)\s*\*+\s*",
     re.IGNORECASE,
 )
+# Delivery apps print their code before each restaurant: every "IFD*" order is iFood.
+_DELIVERY_PREFIX = re.compile(r"^\s*ifd\s*\*", re.IGNORECASE)
 _INSTALLMENT_MARK = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
 
 
@@ -96,6 +98,8 @@ T = TypeVar("T")
 
 def brand_key(description: str) -> str:
     """The first significant word of a card line, lowercased."""
+    if _DELIVERY_PREFIX.match(description):
+        return "ifood"
     text = _ACQUIRER_PREFIX.sub("", description.strip())
     # A seller code repeated after the "*" adds nothing: MERCADO*MERCADOLIVRE.
     before, star, after = text.partition("*")

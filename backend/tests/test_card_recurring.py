@@ -23,6 +23,7 @@ def test_brand_key_drops_acquirer_prefixes_domains_and_installments():
     assert brand_key("CONVENIENCIA DO LUIZ") != brand_key("CONVENIENCIA MAIOLIN")
     assert brand_key("CASA DE CARNES DO ALEM") != brand_key("CASA DE CARNES SAO JUD")
     assert brand_key("MERCADO E ACOUGUE NELO") != brand_key("MERCADO*MERCADOLIVRE")
+    assert brand_key("IFD*JJL HAMBURGUERIA LT") == brand_key("IFD*BR") == brand_key("IFD*iFood") == "ifood"
     assert brand_key("MERCADO*MERCADOLIVRE") == brand_key("MERCADOLIVRE*AJAMIX") == "mercadolivre"
     assert (
         brand_key("TIM*TIM 119960589") == brand_key("TIM*Tim") == "tim"
