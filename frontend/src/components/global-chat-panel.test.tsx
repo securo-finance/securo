@@ -532,8 +532,19 @@ describe('GlobalChatPanel agent activity', () => {
     expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(second.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Each round keeps its own tool calls, between its text and the next one.
-    expect(screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).toHaveLength(3)
+    const calls = screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })
+    expect(calls).toHaveLength(3)
     expect(screen.queryByRole('button', { name: t('agents.chat.toolCalls', { n: 2 }) })).not.toBeInTheDocument()
-    expect(screen.getByText('No goals yet.')).toBeInTheDocument()
+    const goals = screen.getByText('No goals yet.')
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const order: Node[] = [first, calls[0], second, calls[1], answer, calls[2], goals]
+    order.slice(1).forEach((node, i) => expect(follows(order[i], node)).toBe(true))
+    // And each group holds its own round's call, not another round's.
+    for (const [i, name] of ['securo__list_transactions', 'securo__aggregate', 'securo__list_goals'].entries()) {
+      fireEvent.click(calls[i])
+      const group = calls[i].parentElement as HTMLElement
+      expect(group).toHaveTextContent(name)
+      fireEvent.click(calls[i])
+    }
   })
 })
