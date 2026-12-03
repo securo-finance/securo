@@ -100,9 +100,9 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
           title={worthShowing ? undefined : title}
           aria-label={label}
           data-working={working || undefined}
-          className={cn('relative', className)}
+          className={cn('relative', variant === 'icon' && 'inline-flex items-center justify-center align-middle', className)}
         >
-          <span className="relative inline-flex">
+          <span className="relative flex">
             <Bot size={variant === 'pill' ? 16 : 18} className={cn(working && 'text-primary')} />
             {working && (
               // A ring turning around the robot while the agent works.
