@@ -196,16 +196,30 @@ async def start_run(
         await r.delete(_key(run_id))
         raise
     mine = _mine(str(user_id), str(workspace_id))
-    try:
+
+    async def setup() -> None:
         await r.sadd(mine, run_id)
         await r.expire(mine, RUN_TTL_SECONDS)
         await publish(run_id, {"type": "conversation", "conversation_id": str(conversation_id)})
         await publish(run_id, {"type": "run", "run_id": run_id})
+        # Alive again before the last look, then make sure the claim is
+        # still ours: a setup slow enough for another send to take the
+        # conversation over must not start a second run beside it.
+        await r.hset(_key(run_id), mapping={"heartbeat": str(time.time())})
+        holder = await r.get(conv_key)
+        if holder != run_id:
+            raise RunAlreadyGoing(holder or "")
+
+    try:
+        # Bounded below the stale window, so this run never looks gone
+        # before its heartbeat takes over.
+        await asyncio.wait_for(setup(), timeout=LOST_AFTER_SECONDS)
     except BaseException:
-        # Setup failed after the claim: give the conversation back, or later
-        # sends would be refused until this run looked stale.
-        await _release(r, conv_key, run_id)
-        await r.delete(_key(run_id))
+        # Setup failed after the claim: give the conversation back (only if
+        # it is still ours), or later sends would be refused until this run
+        # looked stale.
+        await _quietly(_release(r, conv_key, run_id))
+        await _quietly(r.delete(_key(run_id)))
         raise
 
     task = asyncio.create_task(_execute(run_id, conversation_id, execute, mine))

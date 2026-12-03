@@ -562,3 +562,43 @@ async def test_a_heartbeat_stuck_in_redis_still_stops_the_run_in_time(monkeypatc
     _mock_redis.hset.side_effect = hangs
     run_id = await _start(_events("working", forever=True))
     await _until(lambda: _is(run_id, "interrupted"))
+
+
+async def test_a_slow_setup_that_lost_its_claim_does_not_start(_mock_redis):
+    """Setup stalls after the claim; meanwhile another send takes the
+    conversation over. The slow one must not start beside it."""
+    conv = uuid.uuid4()
+    real = _mock_redis.sadd.side_effect
+    stalled = asyncio.Event()
+    go_on = asyncio.Event()
+
+    async def slow_sadd(*a, **k):
+        stalled.set()
+        await go_on.wait()
+        return await real(*a, **k)
+
+    _mock_redis.sadd.side_effect = slow_sadd
+    slow = asyncio.create_task(_start(_events("slow"), conversation_id=conv))
+    await stalled.wait()
+    # Another process took the conversation over meanwhile.
+    await _mock_redis.set(runs._conv(str(conv)), "other-run")
+    go_on.set()
+    with pytest.raises(runs.RunAlreadyGoing):
+        await slow
+    _mock_redis.sadd.side_effect = real
+    assert await _mock_redis.get(runs._conv(str(conv))) == "other-run"
+
+
+async def test_a_setup_that_stalls_past_the_window_gives_up(_mock_redis, monkeypatch):
+    monkeypatch.setattr(runs, "LOST_AFTER_SECONDS", 0.05)
+    conv = uuid.uuid4()
+    real = _mock_redis.sadd.side_effect
+
+    async def hangs(*a, **k):
+        await asyncio.Event().wait()
+
+    _mock_redis.sadd.side_effect = hangs
+    with pytest.raises(asyncio.TimeoutError):
+        await _start(_events("a"), conversation_id=conv)
+    _mock_redis.sadd.side_effect = real
+    assert await _mock_redis.get(runs._conv(str(conv))) is None
