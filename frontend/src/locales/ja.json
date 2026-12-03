@@ -3396,7 +3396,13 @@
       "toolResult": "結果",
       "toolEmpty": "（空）",
       "toolResultCount": "結果: {{n}}",
-      "send": "送信"
+      "send": "送信",
+      "stop": "停止",
+      "stopped": "停止しました。",
+      "interrupted": "サーバーの再起動で回答が中断されました。続けるにはもう一度質問してください。",
+      "stillAnswering": "エージェントはまだこの会話で回答中です。待つか、先に回答を停止してください。",
+      "connectionLost": "回答との接続が切れました。回答は続いています。チャットを開き直して確認してください。",
+      "stopFailed": "回答を停止できませんでした。もう一度お試しください。"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"
@@ -3591,6 +3597,19 @@
         "vision": "このエージェントのモデルは画像を読めません。エージェント設定で画像を読めるモデルを選ぶか、テキスト入りの PDF を添付してください。"
       },
       "preview": "{{name}} をプレビュー"
+    },
+    "working": {
+      "title": "作業中 ({{count}})",
+      "buttonBusy": "作業中: {{count}}",
+      "writing": "回答を書いています",
+      "thinking": "考えています",
+      "tool": "{{tool}} を使用中",
+      "untitled": "無題",
+      "hint": "チャットを閉じても続きます。クリックで開きます。"
+    },
+    "unread": {
+      "title": "新しい回答 ({{count}})",
+      "count": "未読の回答: {{count}}"
     }
   },
   "reconciliation": {

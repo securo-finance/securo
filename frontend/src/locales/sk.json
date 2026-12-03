@@ -3566,7 +3566,13 @@
       "toolResult": "Výsledok",
       "toolEmpty": "(prázdne)",
       "toolResultCount": "Výsledky: {{n}}",
-      "send": "Odoslať"
+      "send": "Odoslať",
+      "stop": "Zastaviť",
+      "stopped": "Zastavené.",
+      "interrupted": "Odpoveď sa prerušila pri reštarte servera. Opýtajte sa znova a pokračujte.",
+      "stillAnswering": "Agent v tejto konverzácii stále odpovedá. Počkajte alebo odpoveď najprv zastavte.",
+      "connectionLost": "Spojenie s odpoveďou sa stratilo. Pokračuje ďalej: znova otvorte chat a sledujte ju.",
+      "stopFailed": "Odpoveď sa nepodarilo zastaviť. Skúste to znova."
     },
     "chart": {
       "noData": "Žiadne dáta na graf"
@@ -3765,6 +3771,19 @@
         "vision": "Model tohto agenta nečíta obrázky. V nastaveniach agenta vyberte model, ktorý to vie, alebo pripojte PDF s textom."
       },
       "preview": "Náhľad {{name}}"
+    },
+    "working": {
+      "title": "Práve pracuje ({{count}})",
+      "buttonBusy": "Pracuje: {{count}}",
+      "writing": "Píše odpoveď",
+      "thinking": "Premýšľa",
+      "tool": "Používa {{tool}}",
+      "untitled": "Bez názvu",
+      "hint": "Pokračuje aj so zatvoreným chatom. Kliknite na otvorenie."
+    },
+    "unread": {
+      "title": "Nové odpovede ({{count}})",
+      "count": "Neprečítané odpovede: {{count}}"
     }
   },
   "reconciliation": {

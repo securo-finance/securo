@@ -3396,7 +3396,13 @@
       "toolResult": "Result",
       "toolEmpty": "(empty)",
       "toolResultCount": "Results: {{n}}",
-      "send": "Send"
+      "send": "Send",
+      "stop": "Stop",
+      "stopped": "Stopped.",
+      "interrupted": "The answer was interrupted when the server restarted. Ask again to continue.",
+      "stillAnswering": "The agent is still answering in this conversation. Wait for it, or stop it first.",
+      "connectionLost": "Lost the connection to the answer. It keeps going: reopen the chat to follow it.",
+      "stopFailed": "Couldn't stop the answer. Try again."
     },
     "chart": {
       "noData": "No data to chart"
@@ -3591,6 +3597,19 @@
         "vision": "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text."
       },
       "preview": "Preview {{name}}"
+    },
+    "working": {
+      "title": "Working now ({{count}})",
+      "buttonBusy": "At work: {{count}}",
+      "writing": "Writing the answer",
+      "thinking": "Thinking",
+      "tool": "Using {{tool}}",
+      "untitled": "Untitled",
+      "hint": "Keeps going with the chat closed. Click to open it."
+    },
+    "unread": {
+      "title": "New answers ({{count}})",
+      "count": "Unread answers: {{count}}"
     }
   },
   "reconciliation": {

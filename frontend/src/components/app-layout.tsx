@@ -74,8 +74,11 @@ import { PasskeyManagementDialog } from '@/components/passkey-management-dialog'
 import { CommandPalette } from '@/components/command-palette'
 import { useCommandPaletteHotkey } from '@/hooks/use-command-palette-hotkey'
 import { GlobalChatPanel } from '@/components/global-chat-panel'
+import { AgentButton } from '@/components/agents/agent-button'
+import { useActiveRuns, useUnreadAnswers } from '@/hooks/use-active-runs'
+import type { AgentRunNow, AgentUnreadAnswer } from '@/lib/api'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
-import { Bot, Flag, Plus, Puzzle, Search, Sparkles } from 'lucide-react'
+import { Flag, Plus, Puzzle, Search, Sparkles } from 'lucide-react'
 import { useAppTheme } from '@/hooks/use-app-theme'
 import { LibraryProvider } from '@/components/library-provider'
 import { useLibrary } from '@/contexts/library-context'
@@ -138,6 +141,8 @@ export function AppLayout() {
   const [usageLimitsOpen, setUsageLimitsOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  // A run picked from the agent button opens the chat on its conversation.
+  const [chatFocus, setChatFocus] = useState<{ agentId: string | null; conversationId: string; nonce: number } | null>(null)
   // A message the assistant widget sent, waiting for the chat to pick it up.
   const [chatMessage, setChatMessage] = useState<string | null>(null)
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
@@ -163,6 +168,18 @@ export function AppLayout() {
   // read-only session only exposes the reading ones; then this becomes
   // `agentsEnabled` again.
   const chatAvailable = agentsEnabled && canWrite
+  const activeRuns = useActiveRuns(chatAvailable)
+  const unreadAnswers = useUnreadAnswers(chatAvailable)
+  const openRun = (run: AgentRunNow) => {
+    if (run.conversation_id) {
+      setChatFocus({ agentId: run.agent_id, conversationId: run.conversation_id, nonce: Date.now() })
+    }
+    setChatOpen(true)
+  }
+  const openUnread = (item: AgentUnreadAnswer) => {
+    setChatFocus({ agentId: item.agent_id, conversationId: item.conversation_id, nonce: Date.now() })
+    setChatOpen(true)
+  }
   const localAuthEnabled = useLocalAuthEnabled()
 
   // ⌘J / Ctrl+J toggles the global slide-over chat from anywhere.
@@ -326,14 +343,16 @@ export function AppLayout() {
             />
           )}
           {chatAvailable && (
-            <button
-              onClick={() => setChatOpen(true)}
-              className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+            <AgentButton
+              variant="icon"
+              runs={activeRuns}
+              unread={unreadAnswers}
+              onOpen={() => setChatOpen(true)}
+              onOpenRun={openRun}
+              onOpenUnread={openUnread}
               title={t('agents.globalChat.openHint')}
-              aria-label={t('agents.globalChat.openHint')}
-            >
-              <Bot size={18} />
-            </button>
+              className="text-sidebar-muted hover:text-sidebar-foreground transition-colors p-1"
+            />
           )}
           <button
             onClick={togglePrivacyMode}
@@ -700,16 +719,21 @@ export function AppLayout() {
               <CollectionSelector />
               <div className="flex shrink-0 items-center gap-2 max-lg:hidden">
                 {chatAvailable && (
-                  <button
-                    type="button"
-                    onClick={() => setChatOpen(true)}
-                    title={`${t('agents.globalChat.openHint')} (${isMac ? '⌘J' : 'Ctrl+J'})`}
-                    aria-label={t('agents.globalChat.openHint')}
-                    className="inline-flex h-9 items-center gap-2 rounded-full border border-border/60 px-3 text-[13px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  >
-                    <Bot size={16} />
-                    {t('agents.globalChat.title')}
-                  </button>
+                  <AgentButton
+                    variant="pill"
+                    runs={activeRuns}
+                    unread={unreadAnswers}
+                    onOpen={() => setChatOpen(true)}
+                    onOpenRun={openRun}
+                    onOpenUnread={openUnread}
+                    title={t('agents.globalChat.title')}
+                    className={cn(
+                      'inline-flex h-9 items-center gap-2 rounded-full border px-3 text-[13px] transition-colors hover:bg-muted/50 hover:text-foreground',
+                      activeRuns.length > 0
+                        ? 'border-primary/40 bg-primary/5 text-foreground'
+                        : 'border-border/60 text-muted-foreground',
+                    )}
+                  />
                 )}
                 {isDesktop && (
                   <NotificationBell className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground" />
@@ -772,6 +796,7 @@ export function AppLayout() {
           onOpenChange={setChatOpen}
           initialMessage={chatMessage}
           onInitialMessageSent={() => setChatMessage(null)}
+          focus={chatFocus}
         />
       )}
       <UpdateAvailableDialog

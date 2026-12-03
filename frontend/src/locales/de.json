@@ -3397,7 +3397,13 @@
       "toolResult": "Ergebnis",
       "toolEmpty": "(leer)",
       "toolResultCount": "Ergebnisse: {{n}}",
-      "send": "Senden"
+      "send": "Senden",
+      "stop": "Stoppen",
+      "stopped": "Gestoppt.",
+      "interrupted": "Die Antwort wurde beim Neustart des Servers unterbrochen. Frag erneut, um fortzufahren.",
+      "stillAnswering": "Der Agent antwortet in dieser Unterhaltung noch. Warte oder stoppe die Antwort zuerst.",
+      "connectionLost": "Verbindung zur Antwort verloren. Sie läuft weiter: Öffne den Chat erneut, um ihr zu folgen.",
+      "stopFailed": "Die Antwort konnte nicht gestoppt werden. Versuche es erneut."
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"
@@ -3592,6 +3598,19 @@
         "vision": "Das Modell dieses Agenten liest keine Bilder. Wähle in den Agenteneinstellungen eines, das es kann, oder hänge ein PDF mit Text an."
       },
       "preview": "Vorschau von {{name}}"
+    },
+    "working": {
+      "title": "Arbeitet gerade ({{count}})",
+      "buttonBusy": "Arbeitet: {{count}}",
+      "writing": "Schreibt die Antwort",
+      "thinking": "Denkt nach",
+      "tool": "Nutzt {{tool}}",
+      "untitled": "Ohne Titel",
+      "hint": "Läuft auch bei geschlossenem Chat weiter. Klicken zum Öffnen."
+    },
+    "unread": {
+      "title": "Neue Antworten ({{count}})",
+      "count": "Ungelesene Antworten: {{count}}"
     }
   },
   "reconciliation": {

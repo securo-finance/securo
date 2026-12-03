@@ -3396,7 +3396,13 @@
       "toolResult": "结果",
       "toolEmpty": "（空）",
       "toolResultCount": "结果：{{n}}",
-      "send": "发送"
+      "send": "发送",
+      "stop": "停止",
+      "stopped": "已停止。",
+      "interrupted": "服务器重启时回答被中断。请再次提问以继续。",
+      "stillAnswering": "智能体仍在此对话中回答。请等待，或先停止回答。",
+      "connectionLost": "与回答的连接已断开。回答仍在继续：重新打开聊天即可查看。",
+      "stopFailed": "无法停止回答，请重试。"
     },
     "chart": {
       "noData": "暂无可绘制的数据"
@@ -3591,6 +3597,19 @@
         "vision": "此智能体的模型无法读取图片。请在智能体设置中选择能读取图片的模型，或附加含文字的 PDF。"
       },
       "preview": "预览 {{name}}"
+    },
+    "working": {
+      "title": "正在工作 ({{count}})",
+      "buttonBusy": "工作中：{{count}}",
+      "writing": "正在撰写回答",
+      "thinking": "正在思考",
+      "tool": "正在使用 {{tool}}",
+      "untitled": "无标题",
+      "hint": "关闭聊天也会继续。点击打开。"
+    },
+    "unread": {
+      "title": "新回答 ({{count}})",
+      "count": "未读回答：{{count}}"
     }
   },
   "reconciliation": {

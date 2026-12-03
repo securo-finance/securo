@@ -3411,7 +3411,13 @@
       "toolResult": "Résultat",
       "toolEmpty": "(vide)",
       "toolResultCount": "Résultats : {{n}}",
-      "send": "Envoyer"
+      "send": "Envoyer",
+      "stop": "Arrêter",
+      "stopped": "Arrêté.",
+      "interrupted": "La réponse a été interrompue au redémarrage du serveur. Reposez la question pour continuer.",
+      "stillAnswering": "L'agent répond encore dans cette conversation. Attendez ou arrêtez d'abord la réponse.",
+      "connectionLost": "Connexion à la réponse perdue. Elle continue : rouvrez le chat pour la suivre.",
+      "stopFailed": "Impossible d'arrêter la réponse. Réessayez."
     },
     "chart": {
       "noData": "Aucune donnée à représenter"
@@ -3606,6 +3612,19 @@
         "vision": "Le modèle de cet agent ne lit pas les images. Choisissez-en un qui le fait dans les paramètres de l'agent, ou joignez un PDF avec du texte."
       },
       "preview": "Aperçu de {{name}}"
+    },
+    "working": {
+      "title": "Au travail ({{count}})",
+      "buttonBusy": "Au travail : {{count}}",
+      "writing": "Rédige la réponse",
+      "thinking": "Réfléchit",
+      "tool": "Utilise {{tool}}",
+      "untitled": "Sans titre",
+      "hint": "Continue même chat fermé. Cliquez pour l'ouvrir."
+    },
+    "unread": {
+      "title": "Nouvelles réponses ({{count}})",
+      "count": "Réponses non lues : {{count}}"
     }
   },
   "reconciliation": {

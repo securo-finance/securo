@@ -3,15 +3,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShellLogo } from '@/components/shell-logo'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Send, Sparkles, AlertCircle, Paperclip } from 'lucide-react'
+import { Loader2, Send, Sparkles, AlertCircle, Paperclip, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { agents } from '@/lib/api'
 import type { Agent, AgentMessage } from '@/lib/api'
-import { chatErrorText, streamChat, type AgentStreamEvent } from '@/lib/agents-stream'
+import { chatErrorText, followRun, streamChat, type AgentStreamEvent } from '@/lib/agents-stream'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
+import { ACTIVE_RUNS_KEY, UNREAD_ANSWERS_KEY } from '@/hooks/use-active-runs'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { extractApiError } from '@/lib/api-errors'
 import { VoiceInputButton } from '@/components/agents/voice-input-button'
 import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
 import { AttachmentChips } from '@/components/agents/attachment-chips'
@@ -61,6 +63,22 @@ function autoGrow(el: HTMLTextAreaElement) {
   el.style.height = `${Math.min(Math.max(el.scrollHeight + borders, 40), 200)}px`
 }
 
+/**
+ * The history while an answer is arriving: up to the question it answers.
+ * The run saves its rounds as it goes, and the draft replays them from the
+ * run's start (ADR 0068), so showing both would print each round twice.
+ */
+function upToLastQuestion(history: AgentMessage[]): AgentMessage[] {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].role === 'user') return history.slice(0, i + 1)
+  }
+  return history
+}
+
+function isAbort(err: unknown): boolean {
+  return (err as { name?: string } | null)?.name === 'AbortError'
+}
+
 function isNotFound(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 404
 }
@@ -73,6 +91,21 @@ interface PendingUserMessage {
   // holds more, the stored copy is in and the optimistic bubble steps aside.
   userMessagesBefore: number
 }
+
+/** What one followed run gathered: its error, its conversation, and whether
+ *  this panel stopped listening before it ended. */
+interface TurnState {
+  error: string | null
+  convId: string | null
+  aborted: boolean
+  // The run, the last event seen of it and whether it ended: a stream that
+  // drops before the end is followed again from that event.
+  runId?: string | null
+  lastEventId?: string
+  ended?: boolean
+}
+
+const RECONNECT_ATTEMPTS = 3
 
 interface DraftReply {
   id: string
@@ -95,6 +128,18 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   const { message: quotaMessage } = useQuotaNotice()
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
+  // Read synchronously by effects that must not start a second stream.
+  const streamingRef = useRef(false)
+  // The run the answer comes from, for Stop; and the stream we listen to,
+  // dropped when the panel closes while the run goes on.
+  const [runId, setRunId] = useState<string | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  // The turn this panel is listening to, so a switch to another
+  // conversation can let go of it.
+  const turnRef = useRef<TurnState | null>(null)
+  // The most recent turn started, kept after it ends: a slower, older turn
+  // finishing later can tell it is no longer the newest.
+  const newestTurnRef = useRef<TurnState | null>(null)
   const [draft, setDraft] = useState<DraftReply | null>(null) // assistant turn currently being streamed
   const [pendingUser, setPendingUser] = useState<PendingUserMessage | null>(null) // user msg shown immediately
   // Last error from a chat round, kept after streaming ends so the user
@@ -255,14 +300,13 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     }
     setLastError(null)
     setStreaming(true)
+    streamingRef.current = true
     // User just took an action — they want to see the response.
     isAtBottomRef.current = true
-    let errorThisTurn: string | null = null
-    // Track the active conversation id locally — the React state for it
-    // updates asynchronously, so a closure over `conversationId` still
-    // sees the value at the start of send() and would invalidate the
-    // wrong query key on a brand-new conversation.
-    let activeConvId = conversationId
+    // `turn.convId` tracks the active conversation id locally: the React
+    // state for it updates asynchronously, so a closure over
+    // `conversationId` still sees the value at the start of send() and
+    // would invalidate the wrong query key on a brand-new conversation.
     // Remember whether this round started a fresh conversation, so we
     // can ask the backend to generate a real title from the LLM after
     // streaming completes successfully.
@@ -275,6 +319,11 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     })
     const draftId = 'draft-' + localId
     setDraft({ id: draftId, rounds: [], pending: true })
+    const turn: TurnState = { error: null, convId: conversationId, aborted: false }
+    turnRef.current = turn
+    newestTurnRef.current = turn
+    const controller = new AbortController()
+    abortRef.current = controller
     try {
       await streamChat({
         agentId: agent.id,
@@ -282,60 +331,226 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
         conversationId,
         pageContext: getPageContext?.() ?? null,
         attachments: files.length > 0 ? await encodeAttachments(files) : undefined,
-        onEvent: (ev: AgentStreamEvent) => {
+        signal: controller.signal,
+        onEvent: (ev: AgentStreamEvent, eventId?: string) => {
+          if (eventId) turn.lastEventId = eventId
           if (ev.kind === 'conversation') {
-            activeConvId = ev.conversation_id
+            turn.convId = ev.conversation_id
             if (!conversationId) onConversationCreated(ev.conversation_id)
             return
           }
-          if (ev.kind === 'text_delta') {
-            setDraft((d) => (d ? { ...d, rounds: appendText(d.rounds, ev.text, draftId), writing: true } : d))
-          } else if (ev.kind === 'tool_call') {
-            setDraft((d) => (d ? { ...d, writing: false, rounds: appendTool(d.rounds, ev.tool_name, ev.tool_args, draftId) } : d))
-          } else if (ev.kind === 'tool_result') {
-            setDraft((d) => (d ? { ...d, rounds: settleTool(d.rounds, ev.tool_name, ev.tool_result) } : d))
-          } else if (ev.kind === 'error') {
-            errorThisTurn = ev.quota
-              ? quotaMessage(ev.quota)
-              : chatErrorText(ev)
-            setDraft((d) => (d ? { ...d, error: errorThisTurn || undefined } : d))
-          } else if (ev.kind === 'done') {
-            setDraft((d) => (d ? { ...d, pending: false } : d))
-          }
+          applyEvent(ev, draftId, turn)
         },
       })
     } catch (err) {
-      errorThisTurn = String(err)
-      setDraft((d) => (d ? { ...d, error: String(err) } : d))
+      // A read that broke after the run started is a dropped connection:
+      // the run goes on, so it is followed again below.
+      if (!turn.runId || isAbort(err)) noteFailure(err, turn)
+    }
+    try {
+      if (!turn.aborted) await resumeIfDropped(draftId, turn, controller.signal)
     } finally {
-      setStreaming(false)
-      // Pull the persisted turn for the conversation we actually wrote
-      // to. refetchQueries waits for the data to come back; only THEN do
-      // we clear the optimistic draft so the user never sees a blank gap.
-      if (activeConvId) {
-        try {
-          await qc.refetchQueries({ queryKey: ['agent-conv-messages', activeConvId] })
-        } catch {
-          // ignore — we still want to clear the draft below
+      await finishTurn(turn, startedFresh)
+    }
+  }
+
+  /** A stream that ended without the run's end (a dropped connection, a
+   *  proxy timeout) is followed again from the last event seen. */
+  const resumeIfDropped = async (draftId: string, turn: TurnState, signal: AbortSignal) => {
+    for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && !turn.ended && turn.runId && !signal.aborted; attempt++) {
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)))
+      try {
+        await followRun({
+          runId: turn.runId,
+          after: turn.lastEventId,
+          signal,
+          onEvent: (ev, eventId) => {
+            if (eventId) turn.lastEventId = eventId
+            applyEvent(ev, draftId, turn)
+          },
+        })
+      } catch (err) {
+        if (isAbort(err)) {
+          turn.aborted = true
+          return
         }
-      }
-      qc.invalidateQueries({ queryKey: ['agent-conversations'] })
-      // A turn may have spent one of the month's assistant messages.
-      qc.invalidateQueries({ queryKey: MY_QUOTAS_KEY })
-      setPendingUser(null)
-      setDraft(null)
-      if (errorThisTurn) setLastError(errorThisTurn)
-      // After the very first round of a brand-new conversation, ask the
-      // backend to summarize the exchange into a short title via the
-      // LLM. Fire-and-forget — the conversations list will refetch when
-      // it lands.
-      if (!errorThisTurn && startedFresh && activeConvId) {
-        agents.conversations
-          .generateTitle(activeConvId)
-          .then(() => qc.invalidateQueries({ queryKey: ['agent-conversations'] }))
-          .catch(() => {})
+        // A failed attempt counts against the limit; the next one tries again.
       }
     }
+    // Still not at the end: say so, the answer keeps going on the server.
+    if (turn.runId && !turn.ended && !signal.aborted && !turn.error) {
+      turn.error = t('agents.chat.connectionLost')
+    }
+  }
+
+  /** One event of a run, mirrored into the draft reply. */
+  const applyEvent = (ev: AgentStreamEvent, draftId: string, turn: TurnState) => {
+    if (ev.kind === 'run') {
+      turn.runId = ev.run_id
+      setRunId(ev.run_id)
+      // The agent button shows it at work right away.
+      void qc.invalidateQueries({ queryKey: ACTIVE_RUNS_KEY })
+    } else if (ev.kind === 'text_delta') {
+      setDraft((d) => (d ? { ...d, rounds: appendText(d.rounds, ev.text, draftId), writing: true } : d))
+    } else if (ev.kind === 'tool_call') {
+      setDraft((d) => (d ? { ...d, writing: false, rounds: appendTool(d.rounds, ev.tool_name, ev.tool_args, draftId) } : d))
+    } else if (ev.kind === 'tool_result') {
+      setDraft((d) => (d ? { ...d, rounds: settleTool(d.rounds, ev.tool_name, ev.tool_result) } : d))
+    } else if (ev.kind === 'error') {
+      turn.error = ev.quota ? quotaMessage(ev.quota) : chatErrorText(ev)
+      setDraft((d) => (d ? { ...d, error: turn.error || undefined } : d))
+    } else if (ev.kind === 'done') {
+      turn.ended = true
+      setDraft((d) => (d ? { ...d, pending: false } : d))
+    }
+  }
+
+  const noteFailure = (err: unknown, turn: TurnState) => {
+    // The panel closed and stopped listening: the run goes on without us.
+    if (isAbort(err)) {
+      turn.aborted = true
+      return
+    }
+    turn.error = String(err)
+    setDraft((d) => (d ? { ...d, error: String(err) } : d))
+  }
+
+  const finishTurn = async (turn: TurnState, startedFresh: boolean) => {
+    // A turn this panel already let go of (another conversation took over)
+    // touches nothing: the state belongs to whatever replaced it.
+    if (turnRef.current !== turn) return
+    turnRef.current = null
+    abortRef.current = null
+    streamingRef.current = false
+    if (turn.aborted) return
+    setStreaming(false)
+    setRunId(null)
+    // Pull the persisted turn for the conversation we actually wrote
+    // to. refetchQueries waits for the data to come back; only THEN do
+    // we clear the optimistic draft so the user never sees a blank gap.
+    if (turn.convId) {
+      try {
+        await qc.refetchQueries({ queryKey: ['agent-conv-messages', turn.convId] })
+      } catch {
+        // ignore: we still want to clear the draft below
+      }
+    }
+    qc.invalidateQueries({ queryKey: ['agent-conversations'] })
+    // A turn may have spent one of the month's assistant messages.
+    qc.invalidateQueries({ queryKey: MY_QUOTAS_KEY })
+    // A new question sent while the history was coming back owns the
+    // pending bubble and draft now: leave them, and this turn's error, alone.
+    if (newestTurnRef.current === turn) {
+      setPendingUser(null)
+      setDraft(null)
+      if (turn.error) setLastError(turn.error)
+    }
+    // After the very first round of a brand-new conversation, ask the
+    // backend to summarize the exchange into a short title via the
+    // LLM. Fire-and-forget: the conversations list will refetch when
+    // it lands.
+    if (!turn.error && startedFresh && turn.convId) {
+      agents.conversations
+        .generateTitle(turn.convId)
+        .then(() => qc.invalidateQueries({ queryKey: ['agent-conversations'] }))
+        .catch(() => {})
+    }
+  }
+
+  // Opening another conversation while an answer is being followed lets go
+  // of it (the run goes on): the panel is free for the new one, which may
+  // have a run of its own to follow.
+  useEffect(() => {
+    const turn = turnRef.current
+    if (!turn || turn.convId === conversationId) return
+    turn.aborted = true
+    turnRef.current = null
+    abortRef.current?.abort()
+    abortRef.current = null
+    streamingRef.current = false
+    setStreaming(false)
+    setRunId(null)
+    setDraft(null)
+    setPendingUser(null)
+  }, [conversationId])
+
+  // A chat that opens on a conversation whose answer is still being written
+  // (the panel was closed, or another browser asked) follows it to the end.
+  useEffect(() => {
+    if (!conversationId || streamingRef.current) return
+    let cancelled = false
+    const controller = new AbortController()
+    agents.runs.active(conversationId).then(async ({ run_id }) => {
+      if (cancelled || !run_id || streamingRef.current) return
+      streamingRef.current = true
+      abortRef.current = controller
+      setStreaming(true)
+      setRunId(run_id)
+      const draftId = 'draft-follow-' + run_id
+      setDraft({ id: draftId, rounds: [], pending: true })
+      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id }
+      turnRef.current = turn
+      newestTurnRef.current = turn
+      try {
+        await followRun({
+          runId: run_id,
+          signal: controller.signal,
+          onEvent: (ev, eventId) => {
+            if (eventId) turn.lastEventId = eventId
+            applyEvent(ev, draftId, turn)
+          },
+        })
+      } catch (err) {
+        if (isAbort(err)) noteFailure(err, turn)
+      }
+      try {
+        if (!turn.aborted) await resumeIfDropped(draftId, turn, controller.signal)
+      } finally {
+        await finishTurn(turn, false)
+      }
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, agent.id])
+
+  // What the person sees is read (ADR 0068): once a conversation's answer is
+  // on screen, finished, in a visible tab, its answers stop counting as
+  // unread on the agent button. Marked once per latest message.
+  const lastSeen = useRef<string | null>(null)
+  useEffect(() => {
+    if (!conversationId || streaming || !history?.length) return
+    const latest = history[history.length - 1]?.id
+    if (!latest || latest === lastSeen.current) return
+    const mark = () => {
+      // Once per message: a tab coming back does not send it again, unless
+      // the last attempt failed.
+      if (document.visibilityState !== 'visible' || lastSeen.current === latest) return
+      const previous = lastSeen.current
+      lastSeen.current = latest
+      agents.conversations
+        .markRead(conversationId, latest)
+        .then(() => qc.invalidateQueries({ queryKey: UNREAD_ANSWERS_KEY }))
+        // Not recorded: try again on the next chance (focus, new history).
+        .catch(() => {
+          if (lastSeen.current === latest) lastSeen.current = previous
+        })
+    }
+    mark()
+    document.addEventListener('visibilitychange', mark)
+    return () => document.removeEventListener('visibilitychange', mark)
+  }, [conversationId, streaming, history, qc])
+
+  // Closing the panel stops listening, not the agent (ADR 0068).
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  const stop = () => {
+    if (!runId) return
+    // A refused or failed stop is said, and the answer keeps being followed
+    // so Stop can be tried again.
+    agents.runs.cancel(runId).catch((err) => setLastError(extractApiError(err, t('agents.chat.stopFailed'))))
   }
 
   // A message typed elsewhere (the assistant widget) goes out once the panel is up.
@@ -353,6 +568,12 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     // send closes over this render's state, which is what the first message needs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMessage])
+
+  // While an answer arrives the draft shows its rounds, so the history stops
+  // at the question it answers. Not while that question is still only the
+  // optimistic bubble: then the history's last answer is an earlier one.
+  const userCount = (history ?? []).filter((m) => m.role === 'user').length
+  const trimForDraft = !!draft && (!pendingUser || userCount > pendingUser.userMessagesBefore)
 
   return (
     <AttachmentPreviews.Provider value={previewOf}>
@@ -375,7 +596,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             }}
           />
         )}
-        <HistoryView agent={agent} history={history ?? []} />
+        <HistoryView agent={agent} history={trimForDraft ? upToLastQuestion(history ?? []) : (history ?? [])} />
         {/* `pendingUser` is the optimistic bubble shown the instant the
             user hits send. As soon as the SSE `conversation` event fires
             for a brand-new chat, the parent updates conversationId and
@@ -419,7 +640,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             )}
           </div>
         )}
-        {!draft && lastError && (
+        {lastError && (!draft || streaming) && (
           <div className="rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-sm flex items-start gap-2">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1 break-words">{lastError}</div>
@@ -519,15 +740,29 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
               />
             )}
             <div className="flex-1" />
-            <Button
-              size="icon-sm"
-              onClick={() => void send()}
-              disabled={streaming || (!input.trim() && attachments.length === 0) || voiceState !== 'idle'}
-              aria-label={t('agents.chat.send')}
-              title={t('agents.chat.send')}
-            >
-              {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            </Button>
+            {streaming && runId ? (
+              // While the agent answers, Send becomes Stop: the run goes on
+              // by itself otherwise, even with the panel closed.
+              <Button
+                size="icon-sm"
+                variant="outline"
+                onClick={stop}
+                aria-label={t('agents.chat.stop')}
+                title={t('agents.chat.stop')}
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                size="icon-sm"
+                onClick={() => void send()}
+                disabled={streaming || (!input.trim() && attachments.length === 0) || voiceState !== 'idle'}
+                aria-label={t('agents.chat.send')}
+                title={t('agents.chat.send')}
+              >
+                {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              </Button>
+            )}
           </div>
         </div>
       </div>

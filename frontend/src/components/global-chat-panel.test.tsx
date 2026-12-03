@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 
 import { GlobalChatPanel } from '@/components/global-chat-panel'
+import { useUnreadAnswers } from '@/hooks/use-active-runs'
 import { renderWithProviders, t } from '@/test/utils'
+
+/** What the agent button reads: the unread answers, as the app counts them. */
+function UnreadCount() {
+  return <output data-testid="unread">{useUnreadAnswers(true).length}</output>
+}
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -12,6 +18,11 @@ const api = vi.hoisted(() => ({
   streamChat: vi.fn(),
   knowledge: vi.fn(),
   connections: vi.fn(),
+  activeRun: vi.fn(),
+  cancelRun: vi.fn(),
+  followRun: vi.fn(),
+  markRead: vi.fn(),
+  unread: vi.fn(),
 }))
 
 const flags = vi.hoisted(() => ({ managedInstance: false }))
@@ -26,15 +37,31 @@ vi.mock('@/lib/api', () => ({
     getDefault: api.getDefault,
     knowledge: { list: api.knowledge },
     connections: { list: api.connections },
+    runs: { active: api.activeRun, cancel: api.cancelRun },
     conversations: {
       list: api.conversations,
       messages: api.messages,
       generateTitle: vi.fn().mockResolvedValue({}),
+      markRead: api.markRead,
+      unread: api.unread,
     },
   },
 }))
 
-vi.mock('@/lib/agents-stream', () => ({ streamChat: api.streamChat }))
+vi.mock('@/lib/agents-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/agents-stream')>()),
+  streamChat: api.streamChat,
+  followRun: api.followRun,
+}))
+
+// No answer is being written unless a test says so (ADR 0068).
+beforeEach(() => {
+  api.activeRun.mockResolvedValue({ run_id: null, status: null })
+  api.cancelRun.mockResolvedValue(undefined)
+  api.followRun.mockResolvedValue(undefined)
+  api.markRead.mockResolvedValue(undefined)
+  api.unread.mockResolvedValue({ count: 0, items: [] })
+})
 
 const STORAGE_KEY = 'securo.global-chat'
 const agent = { id: 'agent-1', name: 'Helper' }
@@ -699,5 +726,275 @@ describe('GlobalChatPanel attachments', () => {
     fireEvent.change(picker, { target: { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] } })
     expect(await screen.findByText(t('agents.attachments.errors.type'))).toBeInTheDocument()
     expect(screen.queryByText('notes.txt')).not.toBeInTheDocument()
+  })
+})
+
+describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([{ id: 'u1', role: 'user', content: 'Weekend spending?' }])
+    api.cancelRun.mockResolvedValue(undefined)
+  })
+
+  it('follows an answer still being written when the chat opens, and Stop cancels it', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-1', status: 'running' })
+    // The run already saved its first round; the replay sends it again.
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: 'Weekend spending?' },
+      { id: 'a1', role: 'assistant', content: 'Looking at your weekends' },
+    ])
+    let finish: () => void = () => {}
+    api.followRun.mockImplementation(({ onEvent }) => {
+      onEvent({ kind: 'text_delta', text: 'Looking at your weekends' })
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          onEvent({ kind: 'done', finish_reason: 'stop' })
+          resolve()
+        }
+      })
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    expect(await screen.findByText(/Looking at your weekends/)).toBeInTheDocument()
+    expect(api.followRun.mock.calls[0][0]).toMatchObject({ runId: 'run-1' })
+    // Once, not from both the saved history and the replay.
+    expect(screen.getAllByText(/Looking at your weekends/)).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: t('agents.chat.stop') }))
+    expect(api.cancelRun).toHaveBeenCalledWith('run-1')
+
+    await act(async () => finish())
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('agents.chat.stop') })).not.toBeInTheDocument())
+  })
+
+  it('follows again from the last event when the stream drops before the end', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-3', status: 'running' })
+    api.followRun
+      .mockImplementationOnce(async ({ onEvent }) => {
+        onEvent({ kind: 'text_delta', text: 'First part' }, '7-0')
+        // Dropped here: no `done`.
+      })
+      .mockImplementationOnce(({ onEvent }) => {
+        onEvent({ kind: 'text_delta', text: ' and the rest' }, '8-0')
+        return new Promise<void>((resolve) => {
+          finish = () => {
+            onEvent({ kind: 'done', finish_reason: 'stop' }, '9-0')
+            resolve()
+          }
+        })
+      })
+    let finish: () => void = () => {}
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await waitFor(() => expect(api.followRun).toHaveBeenCalledTimes(2), { timeout: 4000 })
+    expect(api.followRun.mock.calls[1][0]).toMatchObject({ runId: 'run-3', after: '7-0' })
+    // The rest of the answer joins what was there, on screen.
+    expect(await screen.findByText(/First part and the rest/)).toBeInTheDocument()
+    await act(async () => finish())
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('agents.chat.stop') })).not.toBeInTheDocument())
+  })
+
+  it('follows the run again when the send stream breaks after it started', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'run', run_id: 'run-9' }, '2-0')
+      onEvent({ kind: 'text_delta', text: 'Half' }, '3-0')
+      throw new TypeError('network error')
+    })
+    let finish: () => void = () => {}
+    api.followRun.mockImplementationOnce(({ onEvent }) => {
+      onEvent({ kind: 'text_delta', text: ' and done' }, '4-0')
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          onEvent({ kind: 'done', finish_reason: 'stop' }, '5-0')
+          resolve()
+        }
+      })
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await user.type(await screen.findByRole('textbox'), 'Go{Enter}')
+
+    await waitFor(() => expect(api.followRun).toHaveBeenCalled(), { timeout: 4000 })
+    expect(api.followRun.mock.calls[0][0]).toMatchObject({ runId: 'run-9', after: '3-0' })
+    expect(await screen.findByText(/Half and done/)).toBeInTheDocument()
+    await act(async () => finish())
+    // No error for a drop the panel recovered from.
+    expect(screen.queryByText(/network error/)).not.toBeInTheDocument()
+  })
+
+  it('lets go of a followed answer when another conversation opens', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-4', status: 'running' })
+    api.followRun.mockImplementation(({ onEvent }) => {
+      onEvent({ kind: 'text_delta', text: 'Busy elsewhere' })
+      return new Promise<void>(() => {})
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByText(/Busy elsewhere/)
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+
+    await user.click(screen.getByRole('button', { name: t('agents.newConversation') }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: t('agents.chat.stop') })).not.toBeInTheDocument())
+    expect(screen.queryByText(/Busy elsewhere/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('agents.chat.send') })).toBeInTheDocument()
+  })
+
+  it('keeps the next answer on screen when the last one finishes slowly', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([])
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'text_delta', text: 'First answer' }, '2-0')
+      onEvent({ kind: 'done', finish_reason: 'stop' }, '3-0')
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    // The history after the first answer takes its time.
+    let release: () => void = () => {}
+    let requested = false
+    api.messages.mockImplementationOnce(() => new Promise((resolve) => {
+      requested = true
+      release = () => resolve([])
+    }))
+    await user.type(await screen.findByRole('textbox'), 'One{Enter}')
+    // The first answer is done and its history is on its way, not back yet.
+    await waitFor(() => expect(requested).toBe(true))
+    expect(screen.getByText(/First answer/)).toBeInTheDocument()
+
+    // A second question goes out meanwhile, and its answer is arriving.
+    api.streamChat.mockImplementationOnce(({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'run', run_id: 'run-2' }, '2-0')
+      onEvent({ kind: 'text_delta', text: 'Second answer' }, '3-0')
+      return new Promise<void>(() => {})
+    })
+    await user.type(screen.getByRole('textbox'), 'Two{Enter}')
+    expect(await screen.findByText(/Second answer/)).toBeInTheDocument()
+
+    await act(async () => release())
+    expect(screen.getByText(/Second answer/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('agents.chat.stop') })).toBeInTheDocument()
+  })
+
+  it('an older answer finishing late does not clear a newer one, across conversations', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([])
+    const deferred = () => {
+      let resolve: (v: unknown[]) => void = () => {}
+      let started = false
+      const fn = () => new Promise<unknown[]>((r) => {
+        started = true
+        resolve = r
+      })
+      return { fn, release: () => resolve([]), started: () => started }
+    }
+    const first = deferred()
+    const second = deferred()
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'text_delta', text: 'Old answer' }, '2-0')
+      onEvent({ kind: 'done', finish_reason: 'stop' }, '3-0')
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    api.messages.mockImplementationOnce(first.fn)
+    await user.type(await screen.findByRole('textbox'), 'One{Enter}')
+    await waitFor(() => expect(first.started()).toBe(true))
+
+    // Another conversation, whose answer finishes while its own history is
+    // still on the way too.
+    await user.click(screen.getByRole('button', { name: t('agents.newConversation') }))
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-2' }, '1-0')
+      onEvent({ kind: 'text_delta', text: 'New answer' }, '2-0')
+      onEvent({ kind: 'done', finish_reason: 'stop' }, '3-0')
+    })
+    api.messages.mockImplementation(second.fn)
+    await user.type(screen.getByRole('textbox'), 'Two{Enter}')
+    expect(await screen.findByText(/New answer/)).toBeInTheDocument()
+    await waitFor(() => expect(second.started()).toBe(true))
+
+    await act(async () => first.release())
+    expect(screen.getByText(/New answer/)).toBeInTheDocument()
+  })
+
+  it('tries the read receipt again after it failed', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: 'Weekend spending?' },
+      { id: 'a1', role: 'assistant', content: 'Mostly food.' },
+    ])
+    api.markRead.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledTimes(1))
+    // The tab comes back into view: the receipt goes again.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledTimes(2))
+    // Recorded now: the tab coming back again sends nothing more.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(api.markRead).toHaveBeenCalledTimes(2)
+  })
+
+  it('says right away when Stop is refused, while the answer keeps coming', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-5', status: 'running' })
+    api.followRun.mockImplementation(({ onEvent }) => {
+      onEvent({ kind: 'text_delta', text: 'Still going' })
+      return new Promise<void>(() => {})
+    })
+    api.cancelRun.mockRejectedValueOnce(new Error('nope'))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByText(/Still going/)
+    await user.click(screen.getByRole('button', { name: t('agents.chat.stop') }))
+    expect(await screen.findByText(t('agents.chat.stopFailed'))).toBeInTheDocument()
+    expect(screen.getByText(/Still going/)).toBeInTheDocument()
+  })
+
+  it('reads the answer on screen, up to that message, and the unread count clears', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: 'Weekend spending?' },
+      { id: 'a1', role: 'assistant', content: 'Mostly food.' },
+    ])
+    // The server's view: unread until the receipt for a1 arrives.
+    let read = false
+    api.unread.mockImplementation(async () =>
+      read
+        ? { count: 0, items: [] }
+        : { count: 1, items: [{ conversation_id: 'conv-1', agent_id: 'agent-1', title: 'x', answered_at: new Date().toISOString() }] },
+    )
+    api.markRead.mockImplementation(async () => {
+      read = true
+    })
+    renderWithProviders(
+      <>
+        <UnreadCount />
+        <GlobalChatPanel open onOpenChange={() => {}} />
+      </>,
+    )
+    expect(await screen.findByText('Mostly food.')).toBeInTheDocument()
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('conv-1', 'a1'))
+    await waitFor(() => expect(screen.getByTestId('unread')).toHaveTextContent('0'))
+    expect(api.markRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops listening when the panel closes, without stopping the agent', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-2', status: 'running' })
+    let signal: AbortSignal | undefined
+    api.followRun.mockImplementation((opts) => {
+      signal = opts.signal
+      return new Promise<void>(() => {})
+    })
+    const { unmount } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await waitFor(() => expect(api.followRun).toHaveBeenCalled())
+    unmount()
+    expect(signal?.aborted).toBe(true)
+    expect(api.cancelRun).not.toHaveBeenCalled()
   })
 })

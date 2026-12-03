@@ -3398,7 +3398,13 @@
       "toolResult": "Resultaat",
       "toolEmpty": "(leeg)",
       "toolResultCount": "Resultaten: {{n}}",
-      "send": "Versturen"
+      "send": "Versturen",
+      "stop": "Stoppen",
+      "stopped": "Gestopt.",
+      "interrupted": "Het antwoord werd onderbroken toen de server herstartte. Vraag het opnieuw om verder te gaan.",
+      "stillAnswering": "De agent antwoordt nog in dit gesprek. Wacht of stop het antwoord eerst.",
+      "connectionLost": "Verbinding met het antwoord verbroken. Het gaat door: open de chat opnieuw om het te volgen.",
+      "stopFailed": "Het antwoord kon niet worden gestopt. Probeer het opnieuw."
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"
@@ -3593,6 +3599,19 @@
         "vision": "Het model van deze agent leest geen afbeeldingen. Kies er een die dat wel doet in de instellingen van de agent, of voeg een pdf met tekst toe."
       },
       "preview": "Voorbeeld van {{name}}"
+    },
+    "working": {
+      "title": "Nu aan het werk ({{count}})",
+      "buttonBusy": "Aan het werk: {{count}}",
+      "writing": "Schrijft het antwoord",
+      "thinking": "Denkt na",
+      "tool": "Gebruikt {{tool}}",
+      "untitled": "Zonder titel",
+      "hint": "Gaat door met de chat dicht. Klik om te openen."
+    },
+    "unread": {
+      "title": "Nieuwe antwoorden ({{count}})",
+      "count": "Ongelezen antwoorden: {{count}}"
     }
   },
   "reconciliation": {

@@ -3384,7 +3384,13 @@
       "toolResult": "Resultado",
       "toolEmpty": "(vazio)",
       "toolResultCount": "Resultados: {{n}}",
-      "send": "Enviar"
+      "send": "Enviar",
+      "stop": "Parar",
+      "stopped": "Parado.",
+      "interrupted": "A resposta foi interrompida quando o servidor reiniciou. Pergunte novamente para continuar.",
+      "stillAnswering": "O agente ainda está a responder nesta conversa. Aguarde ou pare a resposta primeiro.",
+      "connectionLost": "A ligação à resposta caiu. Ela continua: reabra o chat para acompanhar.",
+      "stopFailed": "Não foi possível parar a resposta. Tente novamente."
     },
     "chart": {
       "noData": "Sem dados para o gráfico"
@@ -3605,6 +3611,19 @@
         "dialogDescription": "Que modelo de transcrição deve usar? O modelo predefinido do fornecedor é de chat, por isso indique o de fala para texto.",
         "confirm": "Usar para entrada por voz"
       }
+    },
+    "working": {
+      "title": "A trabalhar agora ({{count}})",
+      "buttonBusy": "A trabalhar: {{count}}",
+      "writing": "A escrever a resposta",
+      "thinking": "A pensar",
+      "tool": "A usar {{tool}}",
+      "untitled": "Sem título",
+      "hint": "Continua com o chat fechado. Clique para abrir."
+    },
+    "unread": {
+      "title": "Respostas novas ({{count}})",
+      "count": "Respostas por ler: {{count}}"
     }
   },
   "reconciliation": {

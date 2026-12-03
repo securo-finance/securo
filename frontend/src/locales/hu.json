@@ -3396,7 +3396,13 @@
       "toolResult": "Eredmény",
       "toolEmpty": "(üres)",
       "toolResultCount": "Eredmények: {{n}}",
-      "send": "Küldés"
+      "send": "Küldés",
+      "stop": "Leállítás",
+      "stopped": "Leállítva.",
+      "interrupted": "A válasz megszakadt, amikor a szerver újraindult. Kérdezz újra a folytatáshoz.",
+      "stillAnswering": "Az ügynök még válaszol ebben a beszélgetésben. Várj, vagy előbb állítsd le a választ.",
+      "connectionLost": "Megszakadt a kapcsolat a válasszal. Folytatódik: nyisd meg újra a csevegést a követéshez.",
+      "stopFailed": "A választ nem sikerült leállítani. Próbáld újra."
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"
@@ -3591,6 +3597,19 @@
         "vision": "Ennek az ügynöknek a modellje nem olvas képeket. Válassz az ügynök beállításaiban olyat, amelyik igen, vagy csatolj szöveges PDF-et."
       },
       "preview": "{{name}} előnézete"
+    },
+    "working": {
+      "title": "Most dolgozik ({{count}})",
+      "buttonBusy": "Dolgozik: {{count}}",
+      "writing": "Írja a választ",
+      "thinking": "Gondolkodik",
+      "tool": "Használja: {{tool}}",
+      "untitled": "Cím nélkül",
+      "hint": "Zárt csevegéssel is folytatja. Kattints a megnyitáshoz."
+    },
+    "unread": {
+      "title": "Új válaszok ({{count}})",
+      "count": "Olvasatlan válaszok: {{count}}"
     }
   },
   "reconciliation": {

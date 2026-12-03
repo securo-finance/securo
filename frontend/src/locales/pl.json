@@ -3507,7 +3507,13 @@
       "toolResult": "Wynik",
       "toolEmpty": "(pusto)",
       "toolResultCount": "Wyniki: {{n}}",
-      "send": "Wyślij"
+      "send": "Wyślij",
+      "stop": "Zatrzymaj",
+      "stopped": "Zatrzymano.",
+      "interrupted": "Odpowiedź została przerwana przy ponownym uruchomieniu serwera. Zapytaj ponownie, aby kontynuować.",
+      "stillAnswering": "Agent wciąż odpowiada w tej rozmowie. Poczekaj lub najpierw zatrzymaj odpowiedź.",
+      "connectionLost": "Utracono połączenie z odpowiedzią. Trwa dalej: otwórz czat ponownie, aby ją śledzić.",
+      "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie."
     },
     "chart": {
       "noData": "Brak danych do wykresu"
@@ -3731,6 +3737,19 @@
         "dialogDescription": "Jakiego modelu transkrypcji ma używać? Domyślny model dostawcy to model czatu, więc podaj model mowy na tekst.",
         "confirm": "Użyj do wprowadzania głosowego"
       }
+    },
+    "working": {
+      "title": "Pracuje teraz ({{count}})",
+      "buttonBusy": "Pracuje: {{count}}",
+      "writing": "Pisze odpowiedź",
+      "thinking": "Myśli",
+      "tool": "Używa: {{tool}}",
+      "untitled": "Bez tytułu",
+      "hint": "Działa dalej przy zamkniętym czacie. Kliknij, aby otworzyć."
+    },
+    "unread": {
+      "title": "Nowe odpowiedzi ({{count}})",
+      "count": "Nieprzeczytane odpowiedzi: {{count}}"
     }
   },
   "reconciliation": {

@@ -44,6 +44,8 @@ async def client(postgres_sessions, monkeypatch):
             yield session
 
     monkeypatch.setitem(app.dependency_overrides, get_async_session, pg_session)
+    # An agent run opens a session of its own (ADR 0068): on this schema too.
+    monkeypatch.setattr("app.agents.runtime.runs._session_factory", postgres_sessions)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
 
@@ -121,7 +123,7 @@ async def test_chat_stream_with_a_failed_commit_sends_the_error_event(
     ), patch(
         "app.agents.api.chat.quota_service.check_assistant_message", AsyncMock()
     ), patch(
-        "app.agents.api.chat.AgentExecutor.run", _run_with_failed_write
+        "app.agents.runtime.runs.AgentExecutor.run", _run_with_failed_write
     ):
         resp = await client.post(
             f"/api/agents/{agent.id}/chat",
@@ -131,7 +133,7 @@ async def test_chat_stream_with_a_failed_commit_sends_the_error_event(
 
     assert resp.status_code == 200
     error_lines = [
-        line for line in resp.text.split("\n\n") if line.startswith("event: error")
+        line for line in resp.text.split("\n\n") if "event: error" in line
     ]
     assert len(error_lines) == 1, resp.text
     payload = json.loads(error_lines[0].split("data: ", 1)[1])

@@ -167,7 +167,7 @@ async def test_chat_stream_hides_the_database_error(
         "app.agents.api.chat.conversation_service.create_conversation",
         AsyncMock(return_value=MagicMock(id=uuid.uuid4())),
     ), patch(
-        "app.agents.api.chat.AgentExecutor.run", _failing_run
+        "app.agents.runtime.runs.AgentExecutor.run", _failing_run
     ):
         resp = await client.post(
             f"/api/agents/{uuid.uuid4()}/chat",
@@ -177,7 +177,7 @@ async def test_chat_stream_hides_the_database_error(
 
     assert resp.status_code == 200
     error_lines = [
-        line for line in resp.text.split("\n\n") if line.startswith("event: error")
+        line for line in resp.text.split("\n\n") if "event: error" in line
     ]
     assert len(error_lines) == 1
     payload = json.loads(error_lines[0].split("data: ", 1)[1])

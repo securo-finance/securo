@@ -8,17 +8,16 @@ with summaries when results land.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import uuid
-from dataclasses import asdict
 from typing import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
 
-from app.agents.runtime.executor import AgentExecutor, ExecutorEvent, uses_instance_connection
+from app.agents.runtime import runs
+from app.agents.runtime.executor import uses_instance_connection
 from app.agents.schemas.conversation import SendMessageRequest
 from app.agents.services import agent_service, chat_attachments, conversation_service, managed_assistant
 from app.core.database import get_async_session
@@ -33,12 +32,8 @@ logger = logging.getLogger(__name__)
 # Sent when the stream breaks on an error the executor did not shape. Its own
 # text can carry SQL and its parameters (a failed write mid-stream), so it goes
 # to the server log only (task 645).
-CHAT_FAILED = "Something went wrong while answering. Try again."
-
-
-def _format_event(event: ExecutorEvent) -> bytes:
-    payload = {k: v for k, v in asdict(event).items() if v is not None}
-    return f"event: {event.type}\ndata: {json.dumps(payload, default=str)}\n\n".encode()
+CHAT_FAILED = runs.CHAT_FAILED
+STILL_ANSWERING = "The agent is still answering in this conversation"
 
 
 # The rate limit is a route dependency so it runs before the response starts
@@ -47,6 +42,7 @@ def _format_event(event: ExecutorEvent) -> bytes:
 async def chat(
     agent_id: uuid.UUID,
     body: SendMessageRequest,
+    request: Request,
     # Write-gated for what the agent can do on the caller's behalf, not for
     # the conversation row it persists. The tool set reachable from here
     # includes `propose_create_transaction` and its siblings, which write —
@@ -94,31 +90,39 @@ async def chat(
             channel=body.channel,
         )
 
-    executor = AgentExecutor()
-    # Read before the stream: once a failed write rolls the session back, the
-    # loaded row expires and reading conv.id would raise again in the handler.
+    # Read before anything else can expire it.
     conv_id = conv.id
 
-    async def gen() -> AsyncIterator[bytes]:
-        # Send the conversation id immediately so the client can update its URL.
-        yield f"event: conversation\ndata: {json.dumps({'conversation_id': str(conv_id)})}\n\n".encode()
-        try:
-            async for ev in executor.run(
-                session=session,
-                agent=agent,
-                user_id=ctx.user_id,
+    # The answer runs on its own (ADR 0068): this request only follows it,
+    # so a browser that goes away no longer stops the agent.
+    try:
+        run_id = await runs.start_run(
+            conversation_id=conv_id,
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user_id,
+            trigger="chat",
+            agent_id=agent_id,
+            label=body.content.strip() or ", ".join(m["name"] for m in attachments.meta),
+            execute=runs.chat_executor(
+                agent_id=agent_id,
                 workspace_id=ctx.workspace.id,
+                user_id=ctx.user_id,
                 conversation_id=conv_id,
                 user_message=body.content,
                 channel=body.channel,
                 page_context=body.page_context,
                 instance_llm=instance_llm,
                 attachments=attachments,
-            ):
-                yield _format_event(ev)
-        except Exception:  # noqa: BLE001
-            logger.exception("Chat stream failed in conversation %s", conv_id)
-            yield f"event: error\ndata: {json.dumps({'error_code': 'unknown', 'error_message': CHAT_FAILED})}\n\n".encode()
+                # The request's row-security scope, carried to the run's session.
+                bind_user_id=None if getattr(request.state, "access_token", None) else ctx.user_id,
+            ),
+        )
+    except runs.RunAlreadyGoing as exc:
+        raise HTTPException(status_code=409, detail=STILL_ANSWERING) from exc
+
+    async def gen() -> AsyncIterator[bytes]:
+        async for entry_id, payload in runs.follow(run_id):
+            yield runs.sse(entry_id, payload)
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={
         "Cache-Control": "no-cache",
