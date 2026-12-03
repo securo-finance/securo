@@ -187,3 +187,39 @@ async def test_a_refused_file_answers_before_the_stream(client, auth_headers, te
 async def test_an_empty_message_without_files_is_refused(client, auth_headers):
     r = await client.post(f"/api/agents/{uuid.uuid4()}/chat", json={"content": ""}, headers=auth_headers)
     assert r.status_code == 422
+
+
+def test_a_text_page_without_digits_is_read_as_text():
+    pdf = text_pdf(["Notes about the trip to the coast", "We split the dinner between friends"] * 3)
+    out = prepare([_file("notes.pdf", pdf)])
+    assert out.images == []
+    assert "We split the dinner between friends" in out.text
+
+
+def test_pdfium_is_never_entered_by_two_threads_at_once(monkeypatch):
+    import threading
+    import time
+
+    from app.services import document_reader
+
+    inside = 0
+    overlap = False
+    guard = threading.Lock()
+
+    def slow_render(content, indexes):
+        nonlocal inside, overlap
+        with guard:
+            inside += 1
+            overlap = overlap or inside > 1
+        time.sleep(0.05)
+        with guard:
+            inside -= 1
+        return []
+
+    monkeypatch.setattr(document_reader, "_render_pdf_pages", slow_render)
+    threads = [threading.Thread(target=document_reader.render_pdf_pages, args=(b"", [0])) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not overlap

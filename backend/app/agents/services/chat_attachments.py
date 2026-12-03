@@ -25,6 +25,8 @@ MAX_TOTAL_BYTES = 10 * 1024 * 1024
 MAX_PDF_CHARS = 30_000
 # A scanned PDF is rendered page by page; more would only cost tokens.
 MAX_SCANNED_PAGES = 4
+# Below this many non-space characters a page is taken to be a scan.
+MIN_TEXT_CHARS = 20
 
 
 class AttachmentRefused(ValueError):
@@ -48,6 +50,12 @@ class PreparedAttachments:
         return not self.meta
 
 
+def _has_text(page: str) -> bool:
+    """A page with text the model can read. Looser than document reading's
+    test, which also wants digits (a statement): any page here may matter."""
+    return len("".join((page or "").split())) >= MIN_TEXT_CHARS
+
+
 def _decode(data: str) -> bytes:
     try:
         return base64.b64decode(data, validate=True)
@@ -63,7 +71,6 @@ def prepare(files: list[Any]) -> PreparedAttachments:
     from app.services.document_reader import (
         ReaderError,
         normalize_image,
-        page_has_text,
         pdf_text_pages,
         render_pdf_pages,
         sniff,
@@ -94,7 +101,7 @@ def prepare(files: list[Any]) -> PreparedAttachments:
                 parts: list[str] = []
                 scanned: list[int] = []
                 for i, page in enumerate(pages):
-                    if page_has_text(page):
+                    if _has_text(page):
                         parts.append(f"--- page {i + 1} ---\n{page.strip()}")
                     else:
                         scanned.append(i)

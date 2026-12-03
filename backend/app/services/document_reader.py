@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -94,7 +95,19 @@ def _jpeg_part(image) -> ImagePart:
     return ImagePart(media_type="image/jpeg", data=base64.b64encode(buf.getvalue()).decode("ascii"))
 
 
+# PDFium is not thread-safe, not even across different documents: two calls
+# at once can crash the process. Rendering now also runs in worker threads
+# (the agent chat prepares attachments off the event loop), so every call
+# into it goes through this one lock.
+_PDFIUM_LOCK = threading.Lock()
+
+
 def render_pdf_pages(content: bytes, indexes: list[int]) -> list[ImagePart]:
+    with _PDFIUM_LOCK:
+        return _render_pdf_pages(content, indexes)
+
+
+def _render_pdf_pages(content: bytes, indexes: list[int]) -> list[ImagePart]:
     import pypdfium2 as pdfium
 
     try:
