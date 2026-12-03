@@ -508,15 +508,15 @@ describe('GlobalChatPanel agent activity', () => {
     expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
   })
 
-  it('keeps a reply that ran tools over several rounds as one line, until the next question', async () => {
+  it('shows each round of a reply as its own message, in order, with the tools it called', async () => {
     // The backend saves one assistant message per model round.
     api.messages.mockResolvedValue([
-      { id: 'm1', role: 'user', content: 'Balance and spending?' },
-      { id: 'm2', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'securo__list_accounts', arguments: {} }] },
+      { id: 'm1', role: 'user', content: 'Weekend spending?' },
+      { id: 'm2', role: 'assistant', content: 'Looking at the last 3 months.', tool_calls: [{ id: 'tc1', name: 'securo__list_transactions', arguments: {} }] },
       { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] } },
-      { id: 'm4', role: 'assistant', content: null, tool_calls: [{ id: 'tc2', name: 'securo__list_transactions', arguments: {} }] },
+      { id: 'm4', role: 'assistant', content: 'Now by day.', tool_calls: [{ id: 'tc2', name: 'securo__aggregate', arguments: {} }] },
       { id: 'm5', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc2', ok: true, data: [] } },
-      { id: 'm6', role: 'assistant', content: 'You have 10 and spent 4.' },
+      { id: 'm6', role: 'assistant', content: 'You spend most on food.' },
       { id: 'm7', role: 'user', content: 'And goals?' },
       { id: 'm8', role: 'assistant', content: null, tool_calls: [{ id: 'tc3', name: 'securo__list_goals', arguments: {} }] },
       { id: 'm9', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc3', ok: true, data: [] } },
@@ -524,10 +524,16 @@ describe('GlobalChatPanel agent activity', () => {
     ])
     renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
 
-    expect(await screen.findByRole('button', { name: t('agents.chat.toolCalls', { n: 2 }) })).toBeInTheDocument()
-    // The second question starts a reply of its own.
-    expect(screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).toHaveLength(1)
-    expect(screen.getByText('You have 10 and spent 4.')).toBeInTheDocument()
+    const first = await screen.findByText('Looking at the last 3 months.')
+    const second = screen.getByText('Now by day.')
+    const answer = screen.getByText('You spend most on food.')
+    // Three messages, not one that grew: each round's text stands on its own.
+    expect(first).not.toBe(second)
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(second.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Each round keeps its own tool calls, between its text and the next one.
+    expect(screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: t('agents.chat.toolCalls', { n: 2 }) })).not.toBeInTheDocument()
     expect(screen.getByText('No goals yet.')).toBeInTheDocument()
   })
 })
