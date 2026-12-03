@@ -391,6 +391,8 @@ async def test_a_malformed_cursor_is_refused_up_front(client, auth_headers, test
     run_id = await _start(_events("x"), workspace_id=test_workspace.id)
     r = await client.get(f"/api/agents/runs/{run_id}/events?after=garbage", headers=auth_headers)
     assert r.status_code == 422
+    r = await client.get(f"/api/agents/runs/{run_id}/events?after=\u0661\u0662\u0663", headers=auth_headers)
+    assert r.status_code == 422
     too_big = 2**64
     r = await client.get(f"/api/agents/runs/{run_id}/events?after={too_big}-0", headers=auth_headers)
     assert r.status_code == 422
@@ -511,3 +513,35 @@ async def test_a_setup_failure_after_the_claim_gives_the_conversation_back(_mock
     assert await _mock_redis.get(runs._conv(str(conv))) is None
     run_id = await _start(_events("b"), conversation_id=conv)
     await _until(lambda: _done(run_id))
+
+
+async def test_a_shutdown_cancel_reads_as_interrupted_not_stopped():
+    before = set(runs._tasks)
+    run_id = await _start(_events("working", forever=True))
+    (task,) = runs._tasks - before
+    await asyncio.sleep(0.05)  # under way, as at a real shutdown
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    info = await runs.run_info(run_id)
+    assert info is not None and info["status"] == "interrupted"
+
+
+async def test_a_failed_status_write_still_frees_the_conversation(_mock_redis, monkeypatch):
+    conv = uuid.uuid4()
+    real = _mock_redis.hset.side_effect
+
+    async def no_status(key, field=None, value=None, mapping=None):
+        if mapping and "status" in mapping and mapping["status"] != "running":
+            raise ConnectionError("redis went away")
+        return await real(key, field, value, mapping)
+
+    _mock_redis.hset.side_effect = no_status
+    run_id = await _start(_events("a"), conversation_id=conv)
+    await _until(lambda: _marker_gone(_mock_redis, conv))
+    _mock_redis.hset.side_effect = real
+    assert run_id
+
+
+async def _marker_gone(redis, conv):
+    return await redis.get(runs._conv(str(conv))) is None

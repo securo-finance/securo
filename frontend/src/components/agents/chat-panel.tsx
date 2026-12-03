@@ -520,12 +520,18 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     const latest = history[history.length - 1]?.id
     if (!latest || latest === lastSeen.current) return
     const mark = () => {
-      if (document.visibilityState !== 'visible') return
+      // Once per message: a tab coming back does not send it again, unless
+      // the last attempt failed.
+      if (document.visibilityState !== 'visible' || lastSeen.current === latest) return
+      const previous = lastSeen.current
       lastSeen.current = latest
       agents.conversations
         .markRead(conversationId, latest)
         .then(() => qc.invalidateQueries({ queryKey: UNREAD_ANSWERS_KEY }))
-        .catch(() => {})
+        // Not recorded: try again on the next chance (focus, new history).
+        .catch(() => {
+          if (lastSeen.current === latest) lastSeen.current = previous
+        })
     }
     mark()
     document.addEventListener('visibilitychange', mark)
@@ -629,7 +635,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             )}
           </div>
         )}
-        {!draft && lastError && (
+        {lastError && (!draft || streaming) && (
           <div className="rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-sm flex items-start gap-2">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1 break-words">{lastError}</div>

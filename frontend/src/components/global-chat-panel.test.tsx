@@ -855,11 +855,15 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
     // The history after the first answer takes its time.
     let release: () => void = () => {}
+    let requested = false
     api.messages.mockImplementationOnce(() => new Promise((resolve) => {
+      requested = true
       release = () => resolve([])
     }))
     await user.type(await screen.findByRole('textbox'), 'One{Enter}')
-    await waitFor(() => expect(release).not.toBe(undefined))
+    // The first answer is done and its history is on its way, not back yet.
+    await waitFor(() => expect(requested).toBe(true))
+    expect(screen.getByText(/First answer/)).toBeInTheDocument()
 
     // A second question goes out meanwhile, and its answer is arriving.
     api.streamChat.mockImplementationOnce(({ onEvent }) => {
@@ -874,6 +878,41 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     await act(async () => release())
     expect(screen.getByText(/Second answer/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: t('agents.chat.stop') })).toBeInTheDocument()
+  })
+
+  it('tries the read receipt again after it failed', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: 'Weekend spending?' },
+      { id: 'a1', role: 'assistant', content: 'Mostly food.' },
+    ])
+    api.markRead.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledTimes(1))
+    // The tab comes back into view: the receipt goes again.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledTimes(2))
+    // Recorded now: the tab coming back again sends nothing more.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(api.markRead).toHaveBeenCalledTimes(2)
+  })
+
+  it('says right away when Stop is refused, while the answer keeps coming', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-5', status: 'running' })
+    api.followRun.mockImplementation(({ onEvent }) => {
+      onEvent({ kind: 'text_delta', text: 'Still going' })
+      return new Promise<void>(() => {})
+    })
+    api.cancelRun.mockRejectedValueOnce(new Error('nope'))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByText(/Still going/)
+    await user.click(screen.getByRole('button', { name: t('agents.chat.stop') }))
+    expect(await screen.findByText(t('agents.chat.stopFailed'))).toBeInTheDocument()
+    expect(screen.getByText(/Still going/)).toBeInTheDocument()
   })
 
   it('reads the answer on screen, up to that message, and the unread count clears', async () => {

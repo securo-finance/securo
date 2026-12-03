@@ -259,11 +259,12 @@ async def _release(r: Any, conv_key: str, run_id: str) -> None:
     await r.eval(_RELEASE, 1, conv_key, run_id)
 
 
-async def _heartbeat(run_id: str, worker: asyncio.Task, lost: dict[str, bool]) -> None:
+async def _heartbeat(run_id: str, worker: asyncio.Task, why: dict[str, str]) -> None:
     """Keeps the run marked alive, and stops it when someone asked to. A
     Redis hiccup skips a beat instead of ending the watch, so Stop still
     reaches the run once Redis answers again; a run that cannot beat long
-    enough to look gone stops (`lost`), so it never runs beside another."""
+    enough to look gone stops, so it never runs beside another. `why`
+    says which it was (`stop` or `lost`); any other cancel is a shutdown."""
     last_ok = time.monotonic()
     while not worker.done():
         try:
@@ -271,12 +272,13 @@ async def _heartbeat(run_id: str, worker: asyncio.Task, lost: dict[str, bool]) -
             await r.hset(_key(run_id), "heartbeat", str(time.time()))
             last_ok = time.monotonic()
             if await r.get(_cancel(run_id)):
+                why["reason"] = "stop"
                 worker.cancel()
                 return
         except Exception:  # noqa: BLE001 -- keep watching whatever Redis said
             logger.warning("heartbeat of run %s failed; retrying", run_id)
             if time.monotonic() - last_ok > LOST_AFTER_SECONDS:
-                lost["yes"] = True
+                why["reason"] = "lost"
                 worker.cancel()
                 return
         await asyncio.sleep(HEARTBEAT_SECONDS)
@@ -326,20 +328,23 @@ async def _execute(
             await publish(run_id, {"type": "done", "finish_reason": "stop"})
 
     worker = asyncio.create_task(pump())
-    lost: dict[str, bool] = {}
-    beat = asyncio.create_task(_heartbeat(run_id, worker, lost))
+    why: dict[str, str] = {}
+    beat = asyncio.create_task(_heartbeat(run_id, worker, why))
     try:
         await worker
     except asyncio.CancelledError:
-        if lost:
-            # Lost touch with Redis: followers read it as interrupted.
+        if why.get("reason") == "stop":
+            status = "cancelled"
+            await _quietly(publish(run_id, {"type": "error", "error_code": "cancelled", "error_message": RUN_CANCELLED}))
+            await _quietly(publish(run_id, {"type": "done", "finish_reason": "cancelled"}))
+        else:
+            # Lost touch with Redis, or the server shutting down: followers
+            # read it as interrupted, not as a Stop nobody pressed.
             status = "interrupted"
             await _quietly(publish(run_id, {"type": "error", "error_code": "interrupted", "error_message": RUN_INTERRUPTED}))
             await _quietly(publish(run_id, {"type": "done", "finish_reason": "error"}))
-        else:
-            status = "cancelled"
-            await publish(run_id, {"type": "error", "error_code": "cancelled", "error_message": RUN_CANCELLED})
-            await publish(run_id, {"type": "done", "finish_reason": "cancelled"})
+            if not why:
+                raise  # this task itself was cancelled: let it end cancelled
     except Exception:  # noqa: BLE001 -- the run must end visibly whatever broke
         status = "failed"
         logger.exception("agent run %s failed in conversation %s", run_id, conversation_id)
@@ -351,12 +356,17 @@ async def _execute(
 
 
 async def _finish(run_id: str, conversation_id: uuid.UUID, status: str, mine: Optional[str]) -> None:
-    await _set_status(run_id, status)
-    r = await _redis()
-    # Only clear the conversation's marker if it still points at this run.
-    await _release(r, _conv(str(conversation_id)), run_id)
+    """Record the end. Each step on its own: a failed status write must not
+    leave the conversation held (409 on the next send) or the run listed."""
+    await _quietly(_set_status(run_id, status))
+    await _quietly(_release(await _redis(), _conv(str(conversation_id)), run_id))
     if mine:
-        await r.srem(mine, run_id)
+        await _quietly(_srem(mine, run_id))
+
+
+async def _srem(key: str, member: str) -> None:
+    r = await _redis()
+    await r.srem(key, member)
 
 
 async def follow(run_id: str, after: Optional[str] = None) -> AsyncIterator[tuple[str, dict[str, Any]]]:

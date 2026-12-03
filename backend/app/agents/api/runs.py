@@ -75,7 +75,7 @@ async def follow_run(
     run_id: uuid.UUID,
     # A Redis stream id (`<ms>` or `<ms>-<seq>`), checked here so a bad one
     # is a 422 rather than a stream that breaks after it started.
-    after: Optional[str] = Query(None, max_length=40, pattern=r"^\d+(-\d+)?$"),
+    after: Optional[str] = Query(None, max_length=40, pattern=r"^[0-9]+(-[0-9]+)?$"),
     ctx: WorkspaceContext = Depends(current_workspace),
 ):
     # Each part must also fit Redis's 64-bit stream id.
