@@ -75,12 +75,12 @@ def prepare(files: list[Any]) -> PreparedAttachments:
     if len(files) > MAX_FILES:
         raise AttachmentRefused("Attach up to 3 files at a time.")
 
-    decoded = [(f.name.strip()[:200] or "file", _decode(f.data)) for f in files]
-    if sum(len(b) for _, b in decoded) > MAX_TOTAL_BYTES:
+    decoded = [(f.name.strip()[:200] or "file", _decode(f.data), f.id) for f in files]
+    if sum(len(b) for _, b, _ in decoded) > MAX_TOTAL_BYTES:
         raise AttachmentRefused("The attached files are too large. Keep them under 10 MB together.", too_large=True)
 
     blocks: list[str] = []
-    for name, content in decoded:
+    for name, content, client_id in decoded:
         # The bytes decide what a file is, not the name or the type the
         # browser claimed.
         kind = sniff(content)
@@ -88,17 +88,27 @@ def prepare(files: list[Any]) -> PreparedAttachments:
             raise AttachmentRefused("Only photos (PNG, JPEG, WebP) and PDFs can be attached.")
         try:
             if kind == "pdf":
+                # Page by page: a statement can mix pages with text and scanned
+                # ones, and each is read the way it can be.
                 pages = pdf_text_pages(content)
-                if any(page_has_text(p) for p in pages):
-                    text = "\n\n".join(f"--- page {i + 1} ---\n{p.strip()}" for i, p in enumerate(pages) if p.strip())
-                    if len(text) > MAX_PDF_CHARS:
-                        text = text[:MAX_PDF_CHARS] + "\n[the rest of the document was cut]"
-                    blocks.append(f'<attached_document name="{name}" pages="{len(pages)}">\n{text}\n</attached_document>')
-                else:
-                    shown = list(range(min(len(pages), MAX_SCANNED_PAGES)))
+                parts: list[str] = []
+                scanned: list[int] = []
+                for i, page in enumerate(pages):
+                    if page_has_text(page):
+                        parts.append(f"--- page {i + 1} ---\n{page.strip()}")
+                    else:
+                        scanned.append(i)
+                shown = scanned[:MAX_SCANNED_PAGES]
+                if shown:
                     out.images.extend(render_pdf_pages(content, shown))
-                    note = f" (pages 1 to {len(shown)} of {len(pages)})" if len(pages) > len(shown) else ""
-                    blocks.append(f'<attached_document name="{name}">A scanned PDF, sent as images{note}.</attached_document>')
+                    numbers = ", ".join(str(i + 1) for i in shown)
+                    left = len(scanned) - len(shown)
+                    more = f"; {left} more scanned page(s) not sent" if left else ""
+                    parts.append(f"--- page(s) {numbers}: scanned, sent as images{more} ---")
+                text = "\n\n".join(parts)
+                if len(text) > MAX_PDF_CHARS:
+                    text = text[:MAX_PDF_CHARS] + "\n[the rest of the document was cut]"
+                blocks.append(f'<attached_document name="{name}" pages="{len(pages)}">\n{text}\n</attached_document>')
             else:
                 out.images.append(normalize_image(content))
                 blocks.append(f'<attached_image name="{name}" />')
@@ -106,7 +116,10 @@ def prepare(files: list[Any]) -> PreparedAttachments:
             raise AttachmentRefused(
                 "A PDF is password protected." if exc.code == "encrypted_pdf" else "An attached file could not be read."
             ) from exc
-        out.meta.append({"name": name, "kind": "pdf" if kind == "pdf" else "image", "size": len(content)})
+        meta: dict[str, Any] = {"name": name, "kind": "pdf" if kind == "pdf" else "image", "size": len(content)}
+        if client_id:
+            meta["id"] = client_id
+        out.meta.append(meta)
 
     out.text = (
         "\n\n[The person attached these files. Read them to answer. If one is a "

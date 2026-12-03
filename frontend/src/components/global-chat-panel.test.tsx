@@ -665,9 +665,32 @@ describe('GlobalChatPanel attachments', () => {
     await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
     const sent = api.streamChat.mock.calls[0][0]
     expect(sent.content).toBe('')
-    expect(sent.attachments).toEqual([{ name: 'receipt.jpg', media_type: 'image/jpeg', data: '/9j/4A==' }])
+    expect(sent.attachments).toEqual([
+      { id: expect.any(String), name: 'receipt.jpg', media_type: 'image/jpeg', data: '/9j/4A==' },
+    ])
     // The composer is empty again.
     expect(screen.queryByRole('button', { name: t('agents.attachments.remove', { name: 'receipt.jpg' }) })).not.toBeInTheDocument()
+  })
+
+  it('shows a file-only message right away, even after an earlier one', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    // An earlier message with no text, only a file: its empty text must not
+    // be taken for the new one.
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: '', attachments: [{ name: 'old.png', kind: 'image', size: 10 }] },
+      { id: 'a1', role: 'assistant', content: 'Got it.' },
+    ])
+    api.streamChat.mockImplementation(() => new Promise(() => {}))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByText('Got it.')
+    const picker = screen.getByTestId('chat-attachment-input')
+    fireEvent.change(picker, { target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'new.jpg', { type: 'image/jpeg' })] } })
+    await screen.findByRole('button', { name: t('agents.attachments.preview', { name: 'new.jpg' }) })
+    await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))
+
+    // The composer is clear, and the new message's photo is on screen.
+    await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
+    expect(screen.getAllByRole('button', { name: t('agents.attachments.preview', { name: 'new.jpg' }) })).toHaveLength(1)
   })
 
   it('refuses a file of another kind and says why', async () => {

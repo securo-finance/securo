@@ -67,7 +67,31 @@ def test_a_pdf_goes_as_its_text():
 def test_a_scanned_pdf_goes_as_page_images():
     out = prepare([_file("scan.pdf", scanned_pdf())])
     assert len(out.images) == 1
-    assert "A scanned PDF, sent as images" in out.text
+    assert "page(s) 1: scanned, sent as images" in out.text
+
+
+def test_a_pdf_mixing_text_and_scans_keeps_both():
+    import io
+
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter()
+    for pdf in (text_pdf(["Extrato 05/03/2026", "Saldo 1.234,56 BRL"] * 3), scanned_pdf()):
+        for page in PdfReader(io.BytesIO(pdf)).pages:
+            writer.add_page(page)
+    buf = io.BytesIO()
+    writer.write(buf)
+
+    out = prepare([_file("mixed.pdf", buf.getvalue())])
+    assert "Saldo 1.234,56 BRL" in out.text
+    assert len(out.images) == 1
+    assert "page(s) 2: scanned" in out.text
+
+
+def test_the_browser_id_of_a_file_is_kept_with_it():
+    f = ChatAttachment(name="r.png", media_type="image/png", data=base64.b64encode(png_bytes()).decode(), id="a1")
+    assert prepare([f]).meta[0]["id"] == "a1"
+    assert "id" not in prepare([_file("r.png", png_bytes())]).meta[0]
 
 
 def test_the_bytes_decide_what_a_file_is():

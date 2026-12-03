@@ -41,6 +41,10 @@ PAGE_CONTEXT_MAX_CHARS = 4000
 class ChatAttachment(BaseModel):
     """A file sent with a message, base64 encoded. Read for this one request
     and never stored (ADR 0067)."""
+    # The browser's own id for the file, kept with the message so the chat
+    # can show the preview it made of this file, and not of another one with
+    # the same name and size.
+    id: Optional[str] = Field(None, max_length=64)
     name: str = Field(..., min_length=1, max_length=200)
     media_type: str = Field(..., max_length=100)
     # ~10 MB of file once decoded; the size is checked again after decoding.

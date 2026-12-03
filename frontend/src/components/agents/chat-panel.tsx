@@ -13,7 +13,7 @@ import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
 import { AttachmentChips } from '@/components/agents/attachment-chips'
-import { AttachmentPreviews, previewKey } from '@/components/agents/attachment-previews'
+import { AttachmentPreviews } from '@/components/agents/attachment-previews'
 import { appendText, appendTool, coalesceRounds, settleTool, type Round } from '@/lib/agent-rounds'
 import {
   CHAT_ATTACHMENT_ACCEPT,
@@ -55,6 +55,9 @@ interface PendingUserMessage {
   id: string
   text: string
   attachments?: ChatAttachmentMeta[]
+  // How many user messages the history held when this one was sent: once it
+  // holds more, the stored copy is in and the optimistic bubble steps aside.
+  userMessagesBefore: number
 }
 
 interface DraftReply {
@@ -98,7 +101,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       urls.clear()
     }
   }, [])
-  const previewOf = useCallback((item: { name: string; size: number }) => previews.current.get(previewKey(item)), [])
+  // Keyed by each file's own id, so two files that share a name and a size
+  // never share a preview, and removing one never takes another's away.
+  const previewOf = useCallback((item: ChatAttachmentMeta) => (item.id ? previews.current.get(item.id) : undefined), [])
   const attach = (files: File[]) => {
     if (files.length === 0) return
     const { next, problem } = addAttachments(attachments, files)
@@ -106,8 +111,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     else {
       setLastError(null)
       for (const a of next) {
-        const key = previewKey({ name: a.file.name, size: a.file.size })
-        if (!previews.current.has(key)) previews.current.set(key, URL.createObjectURL(a.file))
+        if (!previews.current.has(a.id)) previews.current.set(a.id, URL.createObjectURL(a.file))
       }
       setAttachments(next)
     }
@@ -116,11 +120,10 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     const removed = attachments[index]
     setAttachments(attachments.filter((_, j) => j !== index))
     // Not sent, so nothing else shows it: free it now.
-    const key = previewKey({ name: removed.file.name, size: removed.file.size })
-    const url = previews.current.get(key)
-    if (url && !attachments.some((a, j) => j !== index && previewKey({ name: a.file.name, size: a.file.size }) === key)) {
+    const url = previews.current.get(removed.id)
+    if (url) {
       URL.revokeObjectURL(url)
-      previews.current.delete(key)
+      previews.current.delete(removed.id)
     }
   }
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -222,7 +225,8 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     const localId = crypto.randomUUID()
     setPendingUser({
       id: 'pending-user-' + localId, text: trimmed,
-      attachments: files.map((a) => ({ name: a.file.name, kind: a.kind, size: a.file.size })),
+      attachments: files.map((a) => ({ id: a.id, name: a.file.name, kind: a.kind, size: a.file.size })),
+      userMessagesBefore: (history ?? []).filter((m) => m.role === 'user').length,
     })
     const draftId = 'draft-' + localId
     setDraft({ id: draftId, rounds: [], pending: true })
@@ -333,12 +337,11 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             the history query refetches — at which point the persisted
             user message lands in `history` while the optimistic bubble
             is still mounted, briefly duplicating the message. Suppress
-            the optimistic bubble once history already contains a
-            matching user message. */}
+            the optimistic bubble once history holds more user messages
+            than when it was sent (matching on the text would catch an
+            earlier message with the same words, or none at all). */}
         {pendingUser &&
-          !(history ?? []).some(
-            (m) => m.role === 'user' && (m.content ?? '').trim() === pendingUser.text.trim(),
-          ) && (
+          (history ?? []).filter((m) => m.role === 'user').length <= pendingUser.userMessagesBefore && (
           <div className="flex justify-end">
             <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
               {pendingUser.attachments && pendingUser.attachments.length > 0 && (
@@ -402,7 +405,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
           {attachments.length > 0 && (
             <div className="px-3 pt-2.5">
               <AttachmentChips
-                items={attachments.map((a) => ({ name: a.file.name, kind: a.kind, size: a.file.size }))}
+                items={attachments.map((a) => ({ id: a.id, name: a.file.name, kind: a.kind, size: a.file.size }))}
                 onRemove={detach}
               />
             </div>

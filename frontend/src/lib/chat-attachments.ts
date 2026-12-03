@@ -8,6 +8,8 @@ export interface ChatAttachmentFile {
 
 /** What a stored message keeps of its files: never the files themselves. */
 export interface ChatAttachmentMeta {
+  /** The browser's id for the file, which keys its preview. Older messages have none. */
+  id?: string
   name: string
   kind: 'image' | 'pdf'
   size: number
@@ -59,6 +61,7 @@ function toBase64(file: File): Promise<string> {
 /** The request body's `attachments`. */
 export async function encodeAttachments(files: ChatAttachmentFile[]) {
   return Promise.all(files.map(async (a) => ({
+    id: a.id,
     name: a.file.name,
     media_type: a.file.type || (a.kind === 'pdf' ? 'application/pdf' : 'image/jpeg'),
     data: await toBase64(a.file),

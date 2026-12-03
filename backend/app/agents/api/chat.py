@@ -7,6 +7,7 @@ with summaries when results land.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -67,8 +68,10 @@ async def chat(
 
     # Files are checked before anything is written or streamed, so a refused
     # one answers with a status and leaves no half-sent message (ADR 0067).
+    # Reading a PDF and rendering scanned pages is CPU work: it runs off the
+    # event loop so other requests are not held up behind it.
     try:
-        attachments = chat_attachments.prepare(body.attachments)
+        attachments = await asyncio.to_thread(chat_attachments.prepare, body.attachments)
     except chat_attachments.AttachmentRefused as exc:
         raise HTTPException(status_code=413 if exc.too_large else 422, detail=str(exc)) from exc
 
