@@ -4073,7 +4073,8 @@
       "type": {
         "data": "Adatok",
         "interface": "Felület",
-        "code": "Kód"
+        "code": "Kód",
+        "agents": "Ügynökök"
       },
       "status": {
         "installed": "Telepítve",
@@ -4131,7 +4132,8 @@
       "price_providers": "Árszolgáltatók",
       "agent_tools": "Ügynökeszközök",
       "integrations": "Integrációk",
-      "themes": "Témák"
+      "themes": "Témák",
+      "mcp_servers": "MCP-szerverek"
     },
     "detail": {
       "overview": "Áttekintés",
@@ -4210,7 +4212,13 @@
       },
       "mcpOnly": "Ez a bővítmény nem futtat kódot. MCP-szervereket ad hozzá, amelyeket az ügynökeid hívhatnak: azt kapják, amit egy ügynök küld, és csak az alábbi címeken.",
       "mcpServers": "MCP-szerverek az ügynököknek",
-      "mcpServersHint": "Az ügynökök csak akkor használják az eszközeiket, ha bekapcsolod őket a Tools lapon."
+      "mcpServersHint": "Az ügynökök csak akkor használják az eszközeiket, ha bekapcsolod őket a Tools lapon.",
+      "introMcp": {
+        "install": "Ez a bővítmény nem hoz adatot és nem futtat kódot. Nézd meg, hol vannak az MCP-szerverei:",
+        "update": "Nézd meg, hol vannak az új verzió MCP-szerverei:",
+        "remove": "Az MCP-szerverei eltűnnek a munkaterület ügynökeiből."
+      },
+      "removeMcp": "Semmi sem fut belőle a szervereden: az ügynökök egyszerűen nem hívják tovább a szervereit."
     },
     "connections": {
       "title": "Kapcsolatok",

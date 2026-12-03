@@ -466,3 +466,17 @@ async def test_a_registry_used_again_never_keeps_another_workspaces_servers(sess
     assert "mine" in registry.server_names()
     await registry.add_workspace_servers(session, other.id)
     assert "mine" not in registry.server_names() and "securo" in registry.server_names()
+
+
+def test_the_catalog_details_list_the_servers_a_plugin_brings():
+    contents = plugin_service.contents(parse_manifest(MANIFEST))
+    assert contents["mcp_servers"] == [{
+        "key": "firecrawl", "name": {"en": "Firecrawl"},
+        "description": {"en": "Search and read web pages"}, "host": "mcp.firecrawl.dev",
+    }]
+
+
+async def test_the_plugin_page_shows_the_servers_it_brings(client, auth_headers, catalog):
+    r = await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["contents"]["mcp_servers"][0]["host"] == "mcp.firecrawl.dev"

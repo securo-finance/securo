@@ -1178,6 +1178,8 @@ export interface PluginContents {
     actions: { op: string; value?: string | boolean | null; category: PluginRef | null }[]
   }[]
   integrations?: PluginIntegration[]
+  /** MCP servers for the agents (ADR 0069): described, nothing runs. */
+  mcp_servers?: { key: string; name: Record<string, string>; description: Record<string, string> | null; host: string }[]
   network?: PluginHost[]
   api_scopes?: PluginScope[]
   themes?: PluginTheme[]

@@ -4088,7 +4088,8 @@
       "type": {
         "data": "Dados",
         "interface": "Interface",
-        "code": "Código"
+        "code": "Código",
+        "agents": "Agentes"
       },
       "status": {
         "installed": "Instalados",
@@ -4146,7 +4147,8 @@
       "price_providers": "Provedores de preço",
       "agent_tools": "Ferramentas do agente",
       "integrations": "Integrações",
-      "themes": "Temas"
+      "themes": "Temas",
+      "mcp_servers": "Servidores MCP"
     },
     "detail": {
       "overview": "Visão geral",
@@ -4225,7 +4227,13 @@
       },
       "mcpOnly": "Este plugin não roda código. Ele adiciona servidores MCP que seus agentes podem chamar: eles recebem o que um agente enviar, e só nos endereços abaixo.",
       "mcpServers": "Servidores MCP para os agentes",
-      "mcpServersHint": "Cada agente só usa as ferramentas deles depois que você as liga na aba Tools."
+      "mcpServersHint": "Cada agente só usa as ferramentas deles depois que você as liga na aba Tools.",
+      "introMcp": {
+        "install": "Este plugin não traz dados nem roda código. Veja onde ficam os servidores MCP dele:",
+        "update": "Veja onde ficam os servidores MCP da nova versão:",
+        "remove": "Os servidores MCP dele saem dos agentes deste workspace."
+      },
+      "removeMcp": "Nada dele roda no seu servidor: os agentes só deixam de chamar os servidores dele."
     },
     "connections": {
       "title": "Conexões",

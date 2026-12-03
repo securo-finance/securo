@@ -161,6 +161,8 @@ describe('PluginPlanDialog with code', () => {
       </WorkspaceContext.Provider>,
     )
     expect(await screen.findByText(t('plugins.code.mcpOnly'))).toBeInTheDocument()
+    expect(screen.getByText(t('plugins.code.introMcp.install'))).toBeInTheDocument()
+    expect(screen.queryByText(t('plugins.code.intro.install'))).not.toBeInTheDocument()
     expect(screen.queryByText(t('plugins.code.runsCode'))).not.toBeInTheDocument()
     const servers = screen.getByTestId('plugin-mcp-servers')
     expect(servers).toHaveTextContent('Firecrawl')

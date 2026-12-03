@@ -204,6 +204,10 @@ def contents(manifest: Manifest) -> dict[str, list[dict[str, Any]]]:
             for rule in manifest.contributes.rules
         ],
         "integrations": [i.model_dump() for i in manifest.contributes.integrations],
+        "mcp_servers": [
+            {"key": m.key, "name": m.name, "description": m.description, "host": m.host}
+            for m in manifest.contributes.mcp_servers
+        ],
         "themes": [t.model_dump() for t in manifest.contributes.themes],
         "reports": [
             r.model_dump(include={"key", "name", "description", "code", "inputs", "measure", "group_by", "chart"})

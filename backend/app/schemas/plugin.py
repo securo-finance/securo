@@ -169,6 +169,9 @@ class PluginContentsRead(BaseModel):
     categories: list[PluginCategoryRead]
     rules: list[PluginRuleRead]
     integrations: list[PluginIntegrationRead] = []
+    mcp_servers: list[dict[str, Any]] = Field(
+        default=[], description="MCP servers for the agents (ADR 0069): key, name, description, host."
+    )
     network: list[PluginHostRead] = []
     api_scopes: list[PluginScopeRead] = []
     themes: list[PluginThemeRead] = []

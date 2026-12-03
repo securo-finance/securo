@@ -4073,7 +4073,8 @@
       "type": {
         "data": "Data",
         "interface": "Interface",
-        "code": "Code"
+        "code": "Code",
+        "agents": "Agents"
       },
       "status": {
         "installed": "Installed",
@@ -4131,7 +4132,8 @@
       "price_providers": "Price providers",
       "agent_tools": "Agent tools",
       "integrations": "Integrations",
-      "themes": "Themes"
+      "themes": "Themes",
+      "mcp_servers": "MCP servers"
     },
     "detail": {
       "overview": "Overview",
@@ -4210,7 +4212,13 @@
       },
       "mcpOnly": "This plugin runs no code. It adds MCP servers your agents can call: they receive what an agent sends them, and only on the hosts below.",
       "mcpServers": "MCP servers for the agents",
-      "mcpServersHint": "Each agent uses their tools only once you switch them on in its Tools tab."
+      "mcpServersHint": "Each agent uses their tools only once you switch them on in its Tools tab.",
+      "introMcp": {
+        "install": "This plugin brings no data and runs no code. Review where its MCP servers are:",
+        "update": "Review where the new version's MCP servers are:",
+        "remove": "Its MCP servers leave this workspace's agents."
+      },
+      "removeMcp": "Nothing of it runs on your server: the agents just stop calling its servers."
     },
     "connections": {
       "title": "Connections",

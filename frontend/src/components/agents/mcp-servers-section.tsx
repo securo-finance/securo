@@ -122,10 +122,13 @@ export function McpServersSection() {
                         <RefreshCw className={check.isPending && check.variables?.id === s.id ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
                         {t('agents.mcpServers.check')}
                       </Button>
-                      <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-xs" onClick={() => setEditing(s)}>
-                        <Settings2 className="h-3.5 w-3.5" />
-                        {s.source === 'plugin' && !s.ready ? t('agents.mcpServers.setUp') : t('agents.mcpServers.edit')}
-                      </Button>
+                      {/* A plugin server with nothing to fill in has nothing to edit. */}
+                      {(s.source === 'manual' || s.fields.length > 0) && (
+                        <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-xs" onClick={() => setEditing(s)}>
+                          <Settings2 className="h-3.5 w-3.5" />
+                          {s.source === 'plugin' && !s.ready ? t('agents.mcpServers.setUp') : t('agents.mcpServers.edit')}
+                        </Button>
+                      )}
                       {s.source === 'manual' && (
                         <Button
                           size="sm"

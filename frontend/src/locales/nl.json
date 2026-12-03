@@ -4075,7 +4075,8 @@
       "type": {
         "data": "Gegevens",
         "interface": "Interface",
-        "code": "Code"
+        "code": "Code",
+        "agents": "Agents"
       },
       "status": {
         "installed": "Geïnstalleerd",
@@ -4133,7 +4134,8 @@
       "price_providers": "Prijsaanbieders",
       "agent_tools": "Agenttools",
       "integrations": "Integraties",
-      "themes": "Thema's"
+      "themes": "Thema's",
+      "mcp_servers": "MCP-servers"
     },
     "detail": {
       "overview": "Overzicht",
@@ -4212,7 +4214,13 @@
       },
       "mcpOnly": "Deze plugin voert geen code uit. Hij voegt MCP-servers toe die je agents kunnen aanroepen: ze krijgen wat een agent stuurt, en alleen op de hosts hieronder.",
       "mcpServers": "MCP-servers voor de agents",
-      "mcpServersHint": "Elke agent gebruikt hun tools pas als je ze aanzet in zijn tabblad Tools."
+      "mcpServersHint": "Elke agent gebruikt hun tools pas als je ze aanzet in zijn tabblad Tools.",
+      "introMcp": {
+        "install": "Deze plugin brengt geen gegevens mee en voert geen code uit. Bekijk waar zijn MCP-servers staan:",
+        "update": "Bekijk waar de MCP-servers van de nieuwe versie staan:",
+        "remove": "Zijn MCP-servers verdwijnen uit de agents van deze workspace."
+      },
+      "removeMcp": "Niets ervan draait op je server: de agents roepen zijn servers gewoon niet meer aan."
     },
     "connections": {
       "title": "Koppelingen",

@@ -4073,7 +4073,8 @@
       "type": {
         "data": "数据",
         "interface": "界面",
-        "code": "代码"
+        "code": "代码",
+        "agents": "智能体"
       },
       "status": {
         "installed": "已安装",
@@ -4131,7 +4132,8 @@
       "price_providers": "行情数据源",
       "agent_tools": "智能体工具",
       "integrations": "集成",
-      "themes": "主题"
+      "themes": "主题",
+      "mcp_servers": "MCP 服务器"
     },
     "detail": {
       "overview": "概览",
@@ -4210,7 +4212,13 @@
       },
       "mcpOnly": "此插件不运行任何代码。它添加智能体可以调用的 MCP 服务器：服务器只在下列主机上接收智能体发送的内容。",
       "mcpServers": "供智能体使用的 MCP 服务器",
-      "mcpServersHint": "每个智能体只有在其 Tools 标签页中开启后才会使用这些工具。"
+      "mcpServersHint": "每个智能体只有在其 Tools 标签页中开启后才会使用这些工具。",
+      "introMcp": {
+        "install": "此插件不带来数据，也不运行代码。请查看它的 MCP 服务器所在位置：",
+        "update": "请查看新版本的 MCP 服务器所在位置：",
+        "remove": "它的 MCP 服务器将从此工作区的智能体中移除。"
+      },
+      "removeMcp": "它不会在你的服务器上运行任何内容：智能体只是不再调用它的服务器。"
     },
     "connections": {
       "title": "连接",

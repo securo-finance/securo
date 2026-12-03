@@ -4275,7 +4275,8 @@
       "type": {
         "data": "Data",
         "interface": "Rozhraní",
-        "code": "Kód"
+        "code": "Kód",
+        "agents": "Agenti"
       },
       "status": {
         "installed": "Nainstalované",
@@ -4339,7 +4340,8 @@
       "price_providers": "Poskytovatelé cen",
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrace",
-      "themes": "Motivy"
+      "themes": "Motivy",
+      "mcp_servers": "Servery MCP"
     },
     "detail": {
       "overview": "Přehled",
@@ -4418,7 +4420,13 @@
       },
       "mcpOnly": "Tento plugin nespouští žádný kód. Přidává servery MCP, které mohou volat vaši agenti: dostávají, co agent pošle, a jen na hostitelích níže.",
       "mcpServers": "Servery MCP pro agenty",
-      "mcpServersHint": "Každý agent jejich nástroje používá, až je zapnete na kartě Tools."
+      "mcpServersHint": "Každý agent jejich nástroje používá, až je zapnete na kartě Tools.",
+      "introMcp": {
+        "install": "Tento plugin nepřináší data ani nespouští kód. Zkontrolujte, kde jsou jeho servery MCP:",
+        "update": "Zkontrolujte, kde jsou servery MCP nové verze:",
+        "remove": "Jeho servery MCP zmizí z agentů tohoto workspace."
+      },
+      "removeMcp": "Nic z něj neběží na vašem serveru: agenti jen přestanou volat jeho servery."
     },
     "connections": {
       "title": "Připojení",

@@ -105,6 +105,17 @@ describe('McpServersSection', () => {
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith('s3'))
   })
 
+  it('offers no edit for a plugin server with nothing to fill in', async () => {
+    api.list.mockResolvedValue([builtin, server({
+      id: 's4', name: 'deepwiki', label: 'DeepWiki', source: 'plugin', plugin_id: 'securo-finance/deepwiki',
+      address: 'https://mcp.deepwiki.com', fields: [],
+    })])
+    renderWithProviders(<McpServersSection />)
+    const row = await screen.findByTestId('mcp-server-deepwiki')
+    expect(within(row).getByRole('button', { name: 'Check' })).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
   it('lets someone who cannot manage the workspace only look', async () => {
     role.canManage = false
     renderWithProviders(<McpServersSection />)

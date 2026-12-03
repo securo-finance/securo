@@ -123,7 +123,7 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
                 : changes
                   ? t('plugins.planIntro')
                   : shown.code
-                    ? t(`plugins.code.intro.${target.action}`)
+                    ? t(shown.code.runs_code === false ? `plugins.code.introMcp.${target.action}` : `plugins.code.intro.${target.action}`)
                     : t(`plugins.planRecordOnly.${target.action}`, { version: shown.version ?? '' })}
           </DialogDescription>
         </DialogHeader>
@@ -220,7 +220,9 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
         <span>
           {code.connections > 0
             ? t('plugins.code.removeConnections', { count: code.connections })
-            : t('plugins.code.removeNothing')}
+            : code.runs_code === false
+              ? t('plugins.code.removeMcp')
+              : t('plugins.code.removeNothing')}
           {(code.unlinks ?? 0) > 0 && <> {t('plugins.code.unlinks', { count: code.unlinks })}</>}
         </span>
       </div>

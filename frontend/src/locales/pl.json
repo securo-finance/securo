@@ -4225,7 +4225,8 @@
       "type": {
         "data": "Dane",
         "interface": "Interfejs",
-        "code": "Kod"
+        "code": "Kod",
+        "agents": "Agenci"
       },
       "status": {
         "installed": "Zainstalowane",
@@ -4289,7 +4290,8 @@
       "price_providers": "Dostawcy cen",
       "agent_tools": "Narzędzia agenta",
       "integrations": "Integracje",
-      "themes": "Motywy"
+      "themes": "Motywy",
+      "mcp_servers": "Serwery MCP"
     },
     "detail": {
       "overview": "Przegląd",
@@ -4368,7 +4370,13 @@
       },
       "mcpOnly": "Ta wtyczka nie uruchamia kodu. Dodaje serwery MCP, które mogą wywoływać Twoi agenci: otrzymują to, co agent wyśle, i tylko na hostach poniżej.",
       "mcpServers": "Serwery MCP dla agentów",
-      "mcpServersHint": "Każdy agent używa ich narzędzi dopiero po włączeniu ich w karcie Tools."
+      "mcpServersHint": "Każdy agent używa ich narzędzi dopiero po włączeniu ich w karcie Tools.",
+      "introMcp": {
+        "install": "Ta wtyczka nie dodaje danych i nie uruchamia kodu. Sprawdź, gdzie są jej serwery MCP:",
+        "update": "Sprawdź, gdzie są serwery MCP nowej wersji:",
+        "remove": "Jej serwery MCP znikną z agentów tego obszaru roboczego."
+      },
+      "removeMcp": "Nic z niej nie działa na Twoim serwerze: agenci po prostu przestają wywoływać jej serwery."
     },
     "connections": {
       "title": "Połączenia",
