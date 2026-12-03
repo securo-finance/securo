@@ -880,6 +880,47 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     expect(screen.getByRole('button', { name: t('agents.chat.stop') })).toBeInTheDocument()
   })
 
+  it('an older answer finishing late does not clear a newer one, across conversations', async () => {
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.messages.mockResolvedValue([])
+    const deferred = () => {
+      let resolve: (v: unknown[]) => void = () => {}
+      let started = false
+      const fn = () => new Promise<unknown[]>((r) => {
+        started = true
+        resolve = r
+      })
+      return { fn, release: () => resolve([]), started: () => started }
+    }
+    const first = deferred()
+    const second = deferred()
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-1' }, '1-0')
+      onEvent({ kind: 'text_delta', text: 'Old answer' }, '2-0')
+      onEvent({ kind: 'done', finish_reason: 'stop' }, '3-0')
+    })
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    api.messages.mockImplementationOnce(first.fn)
+    await user.type(await screen.findByRole('textbox'), 'One{Enter}')
+    await waitFor(() => expect(first.started()).toBe(true))
+
+    // Another conversation, whose answer finishes while its own history is
+    // still on the way too.
+    await user.click(screen.getByRole('button', { name: t('agents.newConversation') }))
+    api.streamChat.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ kind: 'conversation', conversation_id: 'conv-2' }, '1-0')
+      onEvent({ kind: 'text_delta', text: 'New answer' }, '2-0')
+      onEvent({ kind: 'done', finish_reason: 'stop' }, '3-0')
+    })
+    api.messages.mockImplementation(second.fn)
+    await user.type(screen.getByRole('textbox'), 'Two{Enter}')
+    expect(await screen.findByText(/New answer/)).toBeInTheDocument()
+    await waitFor(() => expect(second.started()).toBe(true))
+
+    await act(async () => first.release())
+    expect(screen.getByText(/New answer/)).toBeInTheDocument()
+  })
+
   it('tries the read receipt again after it failed', async () => {
     api.activeRun.mockResolvedValue({ run_id: null, status: null })
     api.messages.mockResolvedValue([

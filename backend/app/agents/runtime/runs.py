@@ -265,13 +265,19 @@ async def _heartbeat(run_id: str, worker: asyncio.Task, why: dict[str, str]) -> 
     reaches the run once Redis answers again; a run that cannot beat long
     enough to look gone stops, so it never runs beside another. `why`
     says which it was (`stop` or `lost`); any other cancel is a shutdown."""
+    async def beat_once() -> bool:
+        r = await _redis()
+        await r.hset(_key(run_id), "heartbeat", str(time.time()))
+        return bool(await r.get(_cancel(run_id)))
+
     last_ok = time.monotonic()
     while not worker.done():
         try:
-            r = await _redis()
-            await r.hset(_key(run_id), "heartbeat", str(time.time()))
+            # A call that hangs counts as a failed beat, so the deadline
+            # below holds whatever the client's own socket timeout is.
+            stop = await asyncio.wait_for(beat_once(), timeout=HEARTBEAT_SECONDS)
             last_ok = time.monotonic()
-            if await r.get(_cancel(run_id)):
+            if stop:
                 why["reason"] = "stop"
                 worker.cancel()
                 return

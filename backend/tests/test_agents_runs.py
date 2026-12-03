@@ -545,3 +545,20 @@ async def test_a_failed_status_write_still_frees_the_conversation(_mock_redis, m
 
 async def _marker_gone(redis, conv):
     return await redis.get(runs._conv(str(conv))) is None
+
+
+async def test_a_heartbeat_stuck_in_redis_still_stops_the_run_in_time(monkeypatch, _mock_redis):
+    """A beat that hangs (a long socket timeout) counts as failed, so the
+    run stops before it can look gone while still working."""
+    monkeypatch.setattr(runs, "HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(runs, "LOST_AFTER_SECONDS", 0.05)
+    real = _mock_redis.hset.side_effect
+
+    async def hangs(key, field=None, value=None, mapping=None):
+        if field == "heartbeat":
+            await asyncio.Event().wait()
+        return await real(key, field, value, mapping)
+
+    _mock_redis.hset.side_effect = hangs
+    run_id = await _start(_events("working", forever=True))
+    await _until(lambda: _is(run_id, "interrupted"))

@@ -137,6 +137,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // The turn this panel is listening to, so a switch to another
   // conversation can let go of it.
   const turnRef = useRef<TurnState | null>(null)
+  // The most recent turn started, kept after it ends: a slower, older turn
+  // finishing later can tell it is no longer the newest.
+  const newestTurnRef = useRef<TurnState | null>(null)
   const [draft, setDraft] = useState<DraftReply | null>(null) // assistant turn currently being streamed
   const [pendingUser, setPendingUser] = useState<PendingUserMessage | null>(null) // user msg shown immediately
   // Last error from a chat round, kept after streaming ends so the user
@@ -318,6 +321,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     setDraft({ id: draftId, rounds: [], pending: true })
     const turn: TurnState = { error: null, convId: conversationId, aborted: false }
     turnRef.current = turn
+    newestTurnRef.current = turn
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -436,7 +440,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     qc.invalidateQueries({ queryKey: MY_QUOTAS_KEY })
     // A new question sent while the history was coming back owns the
     // pending bubble and draft now: leave them, and this turn's error, alone.
-    if (turnRef.current === null) {
+    if (newestTurnRef.current === turn) {
       setPendingUser(null)
       setDraft(null)
       if (turn.error) setLastError(turn.error)
@@ -486,6 +490,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       setDraft({ id: draftId, rounds: [], pending: true })
       const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id }
       turnRef.current = turn
+      newestTurnRef.current = turn
       try {
         await followRun({
           runId: run_id,
