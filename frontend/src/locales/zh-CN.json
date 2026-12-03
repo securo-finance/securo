@@ -3536,7 +3536,8 @@
         "encrypted": "此 PDF 受密码保护。",
         "unreadable": "无法读取其中一个文件。",
         "vision": "此智能体的模型无法读取图片。请在智能体设置中选择能读取图片的模型，或附加含文字的 PDF。"
-      }
+      },
+      "preview": "预览 {{name}}"
     }
   },
   "reconciliation": {

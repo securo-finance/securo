@@ -3551,7 +3551,8 @@
         "encrypted": "Questo PDF è protetto da password.",
         "unreadable": "Impossibile leggere uno dei file.",
         "vision": "Il modello di questo agente non legge immagini. Scegline uno che lo faccia nelle impostazioni dell'agente o allega un PDF con testo."
-      }
+      },
+      "preview": "Anteprima di {{name}}"
     }
   },
   "reconciliation": {

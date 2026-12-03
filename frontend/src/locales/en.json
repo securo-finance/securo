@@ -3536,7 +3536,8 @@
         "encrypted": "This PDF is password protected.",
         "unreadable": "A file could not be read.",
         "vision": "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text."
-      }
+      },
+      "preview": "Preview {{name}}"
     }
   },
   "reconciliation": {

@@ -3676,7 +3676,8 @@
         "encrypted": "Ten PDF jest chroniony hasłem.",
         "unreadable": "Nie udało się odczytać jednego z plików.",
         "vision": "Model tego agenta nie czyta obrazów. Wybierz w ustawieniach agenta model, który to potrafi, lub załącz PDF z tekstem."
-      }
+      },
+      "preview": "Podgląd {{name}}"
     }
   },
   "reconciliation": {

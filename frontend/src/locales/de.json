@@ -3537,7 +3537,8 @@
         "encrypted": "Dieses PDF ist passwortgeschützt.",
         "unreadable": "Eine Datei konnte nicht gelesen werden.",
         "vision": "Das Modell dieses Agenten liest keine Bilder. Wähle in den Agenteneinstellungen eines, das es kann, oder hänge ein PDF mit Text an."
-      }
+      },
+      "preview": "Vorschau von {{name}}"
     }
   },
   "reconciliation": {

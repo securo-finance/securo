@@ -540,6 +540,9 @@ describe('GlobalChatPanel agent activity', () => {
 
 describe('GlobalChatPanel attachments', () => {
   beforeEach(() => {
+    // jsdom has no blob URLs; the previews only need a string.
+    URL.createObjectURL = vi.fn(() => 'blob:preview')
+    URL.revokeObjectURL = vi.fn()
     vi.clearAllMocks()
     localStorage.clear()
     api.list.mockResolvedValue([agent])
@@ -557,7 +560,13 @@ describe('GlobalChatPanel attachments', () => {
     const picker = screen.getByTestId('chat-attachment-input')
     const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'receipt.jpg', { type: 'image/jpeg' })
     fireEvent.change(picker, { target: { files: [photo] } })
-    expect(await screen.findByText('receipt.jpg')).toBeInTheDocument()
+    // A photo shows as its thumbnail, made in the browser from the file.
+    const thumb = await screen.findByRole('button', { name: t('agents.attachments.preview', { name: 'receipt.jpg' }) })
+    expect(thumb.querySelector('img')).toHaveAttribute('src', 'blob:preview')
+    // Opening it shows the photo larger.
+    await user.click(thumb)
+    expect(await screen.findByRole('img', { name: 'receipt.jpg' })).toHaveAttribute('src', 'blob:preview')
+    await user.keyboard('{Escape}')
 
     // A file alone is a message: Send works with nothing typed.
     await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))

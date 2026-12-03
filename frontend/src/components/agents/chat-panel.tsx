@@ -1,5 +1,5 @@
 import { isProposalData, isProposalToolName } from '@/lib/agent-proposals'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShellLogo } from '@/components/shell-logo'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +13,7 @@ import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
 import { AttachmentChips } from '@/components/agents/attachment-chips'
+import { AttachmentPreviews, previewKey } from '@/components/agents/attachment-previews'
 import { appendText, appendTool, coalesceRounds, settleTool, type Round } from '@/lib/agent-rounds'
 import {
   CHAT_ATTACHMENT_ACCEPT,
@@ -87,13 +88,39 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   const fileInputRef = useRef<HTMLInputElement>(null)
   const attachProblem = (problem: AttachmentProblem) =>
     setLastError(t(`agents.attachments.errors.${problem}`))
+  // Previews of this session's files, made in the browser from the file
+  // itself (blob URLs), never uploaded for it. Freed with the panel.
+  const previews = useRef(new Map<string, string>())
+  useEffect(() => {
+    const urls = previews.current
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
+  const previewOf = useCallback((item: { name: string; size: number }) => previews.current.get(previewKey(item)), [])
   const attach = (files: File[]) => {
     if (files.length === 0) return
     const { next, problem } = addAttachments(attachments, files)
     if (problem) attachProblem(problem)
     else {
       setLastError(null)
+      for (const a of next) {
+        const key = previewKey({ name: a.file.name, size: a.file.size })
+        if (!previews.current.has(key)) previews.current.set(key, URL.createObjectURL(a.file))
+      }
       setAttachments(next)
+    }
+  }
+  const detach = (index: number) => {
+    const removed = attachments[index]
+    setAttachments(attachments.filter((_, j) => j !== index))
+    // Not sent, so nothing else shows it: free it now.
+    const key = previewKey({ name: removed.file.name, size: removed.file.size })
+    const url = previews.current.get(key)
+    if (url && !attachments.some((a, j) => j !== index && previewKey({ name: a.file.name, size: a.file.size }) === key)) {
+      URL.revokeObjectURL(url)
+      previews.current.delete(key)
     }
   }
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -279,8 +306,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   }, [initialMessage])
 
   return (
-    // min-h-0 is required so the inner flex-1 messages area can scroll
-    // instead of pushing the input footer past the bottom of the viewport.
+    <AttachmentPreviews.Provider value={previewOf}>
+    {/* min-h-0 is required so the inner flex-1 messages area can scroll
+        instead of pushing the input footer past the bottom of the viewport. */}
     <div className="flex flex-col h-full min-h-0">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
         {/* Empty state for a fresh conversation: brand mark + a few
@@ -375,7 +403,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             <div className="px-3 pt-2.5">
               <AttachmentChips
                 items={attachments.map((a) => ({ name: a.file.name, kind: a.kind, size: a.file.size }))}
-                onRemove={(i) => setAttachments(attachments.filter((_, j) => j !== i))}
+                onRemove={detach}
               />
             </div>
           )}
@@ -446,6 +474,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
         </div>
       </div>
     </div>
+    </AttachmentPreviews.Provider>
   )
 }
 

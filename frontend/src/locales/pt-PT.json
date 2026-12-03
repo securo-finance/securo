@@ -3550,7 +3550,8 @@
         "encrypted": "Este PDF está protegido por palavra-passe.",
         "unreadable": "Não foi possível ler um dos ficheiros.",
         "vision": "O modelo deste agente não lê imagens. Escolha um modelo que leia nas definições do agente ou anexe um PDF com texto."
-      }
+      },
+      "preview": "Pré-visualizar {{name}}"
     }
   },
   "reconciliation": {

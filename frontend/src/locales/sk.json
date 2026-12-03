@@ -3710,7 +3710,8 @@
         "encrypted": "Toto PDF je chránené heslom.",
         "unreadable": "Jeden zo súborov sa nepodarilo prečítať.",
         "vision": "Model tohto agenta nečíta obrázky. V nastaveniach agenta vyberte model, ktorý to vie, alebo pripojte PDF s textom."
-      }
+      },
+      "preview": "Náhľad {{name}}"
     }
   },
   "reconciliation": {

@@ -3536,7 +3536,8 @@
         "encrypted": "Ez a PDF jelszóval védett.",
         "unreadable": "Az egyik fájlt nem sikerült beolvasni.",
         "vision": "Ennek az ügynöknek a modellje nem olvas képeket. Válassz az ügynök beállításaiban olyat, amelyik igen, vagy csatolj szöveges PDF-et."
-      }
+      },
+      "preview": "{{name}} előnézete"
     }
   },
   "reconciliation": {
