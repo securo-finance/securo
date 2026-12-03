@@ -12,6 +12,8 @@ import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { VoiceInputButton } from '@/components/agents/voice-input-button'
+import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
 import { AttachmentChips } from '@/components/agents/attachment-chips'
 import { AttachmentPreviews } from '@/components/agents/attachment-previews'
 import { appendText, appendTool, coalesceRounds, settleTool, type Round } from '@/lib/agent-rounds'
@@ -45,6 +47,18 @@ interface Props {
   // widget). Sent once; the parent clears it through `onInitialMessageSent`.
   initialMessage?: string | null
   onInitialMessageSent?: () => void
+}
+
+/**
+ * Sizes the message box to its content, from the 40px of the buttons beside
+ * it up to 200px. The box is border-box, so the borders go on top of
+ * scrollHeight; without them the content is 2px taller than the box and a
+ * scrollbar shows on a single line.
+ */
+function autoGrow(el: HTMLTextAreaElement) {
+  el.style.height = 'auto'
+  const borders = el.offsetHeight - el.clientHeight
+  el.style.height = `${Math.min(Math.max(el.scrollHeight + borders, 40), 200)}px`
 }
 
 function isNotFound(err: unknown): boolean {
@@ -86,6 +100,19 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // Last error from a chat round, kept after streaming ends so the user
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
+  const [recorderState, setVoiceState] = useState<VoiceRecorderState>('idle')
+  // The microphone shows only when the workspace has a connection picked for
+  // voice input (workspace settings) and the browser can record.
+  const { data: voiceStatus } = useQuery({
+    queryKey: ['voice-input', 'status'],
+    queryFn: () => agents.voiceInput.status(),
+    staleTime: 1000 * 60,
+  })
+  const voiceInput = !!voiceStatus?.enabled && isVoiceRecordingSupported()
+  // Turned off mid-recording (the owner changed the setting), the recorder
+  // goes away without reporting back: its last state must not keep Send
+  // blocked, so it only counts while the microphone is there.
+  const voiceState: VoiceRecorderState = voiceInput ? recorderState : 'idle'
   // Files to send with the next message (ADR 0067).
   const [attachments, setAttachments] = useState<ChatAttachmentFile[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -199,11 +226,29 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     isAtBottomRef.current = distance < 80
   }
 
+  // A transcript lands in the message box, after whatever was already typed,
+  // for the person to read and fix before sending: speech recognition gets
+  // amounts and payee names wrong often enough that sending blind would hurt.
+  const appendTranscript = (text: string) => {
+    setLastError(null)
+    setInput((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')} ${text}` : text))
+    requestAnimationFrame(() => {
+      const el = inputRef.current
+      if (!el) return
+      autoGrow(el)
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+  }
+
   const send = async (text?: string) => {
     const trimmed = (text ?? input).trim()
     // Files go with what is typed here, not with a message sent from elsewhere.
     const files = text === undefined ? attachments : []
     if ((!trimmed && files.length === 0) || streaming) return
+    // A clip still recording or being transcribed would land in the box
+    // after this message went out.
+    if (text === undefined && voiceState !== 'idle') return
     if (text === undefined) {
       setInput('')
       setAttachments([])
@@ -415,10 +460,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             value={input}
             onChange={(e) => {
               setInput(e.target.value)
-              // Auto-grow: reset then size to content. Capped via maxHeight.
-              const el = e.target
-              el.style.height = 'auto'
-              el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+              autoGrow(e.target)
             }}
             onPaste={(e) => {
               const files = Array.from(e.clipboardData.files)
@@ -427,7 +469,13 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
               attach(files)
             }}
             rows={2}
-            placeholder={t('agents.chat.placeholder', { name: agent.name })}
+            placeholder={
+              voiceState === 'recording'
+                ? t('agents.voice.listening')
+                : voiceState === 'transcribing'
+                  ? t('agents.voice.transcribing')
+                  : t('agents.chat.placeholder', { name: agent.name })
+            }
             className="block w-full max-h-[200px] resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm leading-5 outline-none overflow-y-auto"
             onKeyDown={(e) => {
               // Enter sends; Shift+Enter inserts a newline. IME composition
@@ -463,11 +511,18 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
                 e.target.value = ''
               }}
             />
+            {voiceInput && (
+              <VoiceInputButton
+                onText={appendTranscript}
+                onError={setLastError}
+                onStateChange={setVoiceState}
+              />
+            )}
             <div className="flex-1" />
             <Button
               size="icon-sm"
               onClick={() => void send()}
-              disabled={streaming || (!input.trim() && attachments.length === 0)}
+              disabled={streaming || (!input.trim() && attachments.length === 0) || voiceState !== 'idle'}
               aria-label={t('agents.chat.send')}
               title={t('agents.chat.send')}
             >

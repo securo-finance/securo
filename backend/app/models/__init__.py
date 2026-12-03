@@ -28,6 +28,7 @@ from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.document_extraction import DocumentExtraction, WorkspaceDocumentAiSettings
+from app.models.voice_input import WorkspaceVoiceInputSettings
 from app.models.notification import Notification, NotificationDelivery, NotificationPreference
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.app_settings import AppSetting
@@ -70,6 +71,7 @@ __all__ = [
     "NotificationDelivery",
     "NotificationPreference",
     "WorkspaceDocumentAiSettings",
+    "WorkspaceVoiceInputSettings",
     "AccessToken",
     "User",
     "UserPasskey",

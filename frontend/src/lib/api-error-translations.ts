@@ -12,6 +12,14 @@ import { quotaMessageKey } from '@/lib/quota'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
+  'The recording is empty.': 'agents.voice.errors.empty',
+  'The recording is too long.': 'agents.voice.errors.tooLong',
+  'This audio format is not supported.': 'agents.voice.errors.format',
+  'The transcription service could not be reached.': 'agents.voice.errors.service',
+  'The transcription service refused the recording.': 'agents.voice.errors.service',
+  'The transcription service returned an invalid answer.': 'agents.voice.errors.service',
+  'Voice input is not enabled in this workspace': 'agents.voice.errors.off',
+  'This connection cannot transcribe audio': 'agents.voice.settings.cannotTranscribe',
   'Only photos (PNG, JPEG, WebP) and PDFs can be attached.': 'agents.attachments.errors.type',
   'Attach up to 3 files at a time.': 'agents.attachments.errors.count',
   'The attached files are too large. Keep them under 10 MB together.': 'agents.attachments.errors.size',

@@ -3303,14 +3303,14 @@
       "saveFailed": "Falha ao salvar",
       "created": "Agente criado",
       "updated": "Agente atualizado",
-      "connection": "Conexão",
-      "connectionRequired": "Escolha uma conexão — agentes precisam de uma para conversar com um LLM.",
-      "connectionPlaceholder": "Escolha uma conexão",
-      "needConnectionTitle": "Adicione uma conexão LLM primeiro",
-      "needConnectionHint": "Um agente precisa de uma conexão (OpenAI, Anthropic, Ollama, …) para conversar com um modelo. Configure uma e volte aqui.",
-      "goToConnections": "Ir para conexões",
+      "connection": "Provedor de IA",
+      "connectionRequired": "Escolha um provedor de IA: agentes precisam de um para falar com um modelo.",
+      "connectionPlaceholder": "Escolha um provedor de IA",
+      "needConnectionTitle": "Adicione um provedor de IA primeiro",
+      "needConnectionHint": "Um agente precisa de um provedor de IA (OpenAI, Anthropic, Ollama, …) para falar com um modelo. Configure um e volte aqui.",
+      "goToConnections": "Ir para provedores de IA",
       "manageConnections": "gerenciar",
-      "willUseConnectionDefault": "Usará o padrão da conexão: {{model}}",
+      "willUseConnectionDefault": "Vai usar o padrão do provedor: {{model}}",
       "autoContext": "Injetar contexto da conta automaticamente",
       "autoContextHint": "Prepende um pequeno resumo com seu nome, moeda, data de hoje e lista de contas no início de cada conversa. Evita que o agente precise perguntar. Desligue para agentes que usam só base de conhecimento.",
       "isDefault": "Agente padrão",
@@ -3453,12 +3453,12 @@
       "deleteConfirm": "Excluir \"{{name}}\"? Isso também removerá todas as mensagens."
     },
     "connections": {
-      "title": "Conexões de LLM",
-      "subtitle": "Adicione os provedores de LLM que você quer usar — Ollama local, OpenAI, Anthropic ou qualquer endpoint compatível com OpenAI. Escolha um por agente.",
-      "manage": "Gerenciar conexões",
-      "add": "Adicionar conexão",
-      "createTitle": "Nova conexão",
-      "editTitle": "Editar conexão",
+      "title": "Provedores de IA",
+      "subtitle": "Os serviços de IA que o Securo pode usar: Ollama local, OpenAI, Anthropic ou qualquer servidor compatível com OpenAI. Adicione cada um uma vez; agentes, leitura de documentos e entrada por voz escolhem o modelo a partir dele.",
+      "manage": "Gerenciar provedores de IA",
+      "add": "Adicionar provedor",
+      "createTitle": "Novo provedor de IA",
+      "editTitle": "Editar provedor de IA",
       "name": "Nome",
       "namePlaceholder": "Meu Ollama (local)",
       "kind": "Tipo de provedor",
@@ -3482,16 +3482,23 @@
       "save": "Salvar",
       "saving": "Salvando…",
       "create": "Criar",
-      "created": "Conexão criada",
-      "updated": "Conexão atualizada",
-      "deleted": "Conexão removida",
+      "created": "Provedor adicionado",
+      "updated": "Provedor atualizado",
+      "deleted": "Provedor removido",
       "saveFailed": "Falha ao salvar",
       "nameRequired": "Nome é obrigatório",
-      "deleteConfirm": "Excluir a conexão \"{{name}}\"? Agentes que a usam voltarão ao padrão da instância.",
+      "deleteConfirm": "Excluir o provedor \"{{name}}\"? Os agentes que o usam voltam para o padrão da instância.",
       "optional": "opcional",
       "empty": {
-        "title": "Nenhuma conexão ainda",
-        "subtitle": "Adicione uma conexão para apontar o Securo para seu Ollama local, OpenAI, Anthropic ou qualquer endpoint compatível com OpenAI."
+        "title": "Nenhum provedor de IA ainda",
+        "subtitle": "Adicione um provedor para apontar o Securo para seu Ollama local, OpenAI, Anthropic ou qualquer servidor compatível com OpenAI."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Documentos",
+        "voice": "Voz",
+        "inUse": "Em uso neste workspace",
+        "agentsUsing": "Agentes usando este provedor: {{count}}"
       }
     },
     "newConversation": "Nova conversa",
@@ -3555,6 +3562,50 @@
         "vision": "O modelo deste agente não lê imagens. Escolha um modelo que leia nas configurações do agente ou anexe um PDF com texto."
       },
       "preview": "Visualizar {{name}}"
+    },
+    "voice": {
+      "start": "Falar sua mensagem",
+      "stop": "Parar e transcrever",
+      "cancel": "Descartar gravação",
+      "listening": "Ouvindo…",
+      "transcribing": "Transcrevendo…",
+      "errors": {
+        "denied": "O acesso ao microfone está bloqueado. Permita nas configurações do site no navegador.",
+        "noDevice": "Nenhum microfone encontrado.",
+        "unsupported": "Este navegador não consegue gravar áudio.",
+        "empty": "Nenhuma fala foi captada. Tente de novo.",
+        "failed": "Não foi possível transcrever a gravação. Tente de novo.",
+        "tooLong": "A gravação ficou longa demais. Fale por menos de dois minutos.",
+        "format": "Este formato de áudio não é suportado.",
+        "service": "O serviço de transcrição não está disponível agora.",
+        "off": "A entrada por voz não está ativada neste workspace."
+      },
+      "settings": {
+        "title": "Entrada por voz",
+        "description": "Fale com o assistente em vez de digitar. Um dos seus provedores de IA transforma a gravação em texto, que cai no campo de mensagem para você conferir antes de enviar.",
+        "connection": "Provedor de IA",
+        "off": "Desligada",
+        "model": "Modelo de transcrição",
+        "modelHint": "whisper-1 na OpenAI. No seu próprio servidor, o nome do modelo, por exemplo Systran/faster-whisper-small.",
+        "noConnections": "A entrada por voz precisa de um provedor OpenAI ou compatível com OpenAI. Adicione um em Agentes → Provedores de IA.",
+        "manageConnections": "Gerenciar provedores de IA",
+        "current": "Transcrevendo com {{connection}} · {{model}}",
+        "privacy": "O Securo nunca guarda as gravações. Elas vão para o servidor deste provedor, que as guarda ou não conforme a própria política; com um servidor na sua própria rede, elas não saem dela.",
+        "saved": "Configurações de entrada por voz salvas",
+        "saveError": "Não foi possível salvar as configurações",
+        "cannotTranscribe": "Este provedor não transcreve áudio. Escolha um OpenAI ou compatível com OpenAI.",
+        "loadError": "Não foi possível ler as configurações de entrada por voz.",
+        "providersLoadError": "Não foi possível ler seus provedores de IA."
+      },
+      "providers": {
+        "use": "Usar para entrada por voz",
+        "stop": "Parar entrada por voz",
+        "turnedOn": "{{name}} agora transcreve a entrada por voz neste workspace",
+        "turnedOff": "Entrada por voz desligada",
+        "dialogTitle": "Usar {{name}} para entrada por voz",
+        "dialogDescription": "Qual modelo de transcrição ele deve usar? O modelo padrão do provedor é de chat, então informe o de fala para texto.",
+        "confirm": "Usar para entrada por voz"
+      }
     }
   },
   "reconciliation": {
@@ -4383,7 +4434,7 @@
     "suggestedAccount": "A conta foi escolhida pelo último extrato com este layout.",
     "textOnlyModel": "{{model}} só lê texto: PDFs com texto funcionam, mas fotos e PDFs escaneados precisam de um modelo que leia imagens.",
     "errors": {
-      "not_configured": "A leitura de documentos não está configurada neste workspace. Escolha uma conexão de LLM nas configurações do workspace, ou em Agentes → Conexões.",
+      "not_configured": "A leitura de documentos não está configurada neste workspace. Escolha um provedor de IA nas configurações do workspace ou em Agentes → Provedores de IA.",
       "vision_required": "Este documento é uma foto ou um escaneado, e o modelo não lê imagens. Escolha um que leia (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude) nas configurações do workspace.",
       "unsupported_file": "Só é possível ler arquivos PDF, PNG, JPEG e WebP.",
       "file_too_large": "O arquivo é grande demais.",
@@ -4420,7 +4471,7 @@
     },
     "settings": {
       "title": "Leitura de documentos",
-      "description": "A conexão de LLM que lê extratos, recibos e anexos neste workspace, escolhida entre as suas conexões em Agentes.",
+      "description": "O provedor de IA que lê extratos, recibos e anexos neste workspace, escolhido entre seus provedores em Agentes.",
       "current": "Lendo com {{connection}} · {{model}}",
       "vision_yes": "Lê imagens: fotos e PDFs escaneados funcionam.",
       "vision_no": "Só lê texto: fotos e PDFs escaneados precisam de um modelo que leia imagens.",
@@ -4434,16 +4485,16 @@
       "visionYes": "Sim",
       "visionNo": "Não, só texto",
       "visionHint": "A detecção pergunta ao Ollama, ou reconhece o nome do modelo. Defina à mão quando ela errar.",
-      "privacy": "Os documentos são enviados ao provedor desta conexão. Com o Ollama no seu próprio servidor, eles nunca saem dele.",
+      "privacy": "Os documentos são enviados para este provedor. Com Ollama no seu próprio servidor, eles não saem dele.",
       "reset": "Usar padrões da instância",
       "saved": "Configurações de leitura de documentos salvas",
       "saveError": "Não foi possível salvar as configurações",
       "resetDone": "De volta aos padrões da instância",
-      "connection": "Conexão de LLM",
+      "connection": "Provedor de IA",
       "off": "Desligado",
-      "modelPlaceholder": "O modelo da conexão ({{model}})",
-      "manageConnections": "Gerenciar conexões",
-      "noConnections": "Você ainda não tem conexão de LLM. Adicione uma em Agentes para ler documentos."
+      "modelPlaceholder": "Modelo padrão do provedor ({{model}})",
+      "manageConnections": "Gerenciar provedores de IA",
+      "noConnections": "Você ainda não tem um provedor de IA. Adicione um em Agentes para ler documentos."
     },
     "fill": {
       "read": "Preencher com este arquivo",
