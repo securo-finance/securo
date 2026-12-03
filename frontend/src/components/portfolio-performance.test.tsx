@@ -1326,6 +1326,32 @@ describe('PortfolioPerformance', () => {
     await screen.findByText('+12.50%')
     expect(assets.listCustomBenchmarks).not.toHaveBeenCalled()
   })
+
+  it('shows an error and retry action when loading custom benchmarks fails', async () => {
+    const existingBenchmark: CustomBenchmark = {
+      id: '55555555-5555-5555-5555-555555555555',
+      name: 'Recovered Blend',
+      components: [
+        { provider: 'yahoo', symbol: 'SPY', name: 'SPDR S&P 500', exchange: 'ARC', weight: 60 },
+        { provider: 'yahoo', symbol: 'AGG', name: 'US Aggregate Bond', exchange: 'ARC', weight: 40 },
+      ],
+    }
+    vi.mocked(assets.listCustomBenchmarks)
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce([existingBenchmark])
+
+    const { user } = renderPerformance({ canWrite: false })
+    await screen.findByText('+12.50%')
+
+    await user.click(screen.getByRole('button', { name: /^Compare$/ }))
+    const popover = screen.getByRole('dialog', { name: 'Benchmarks' })
+    expect(within(popover).getByText('Custom benchmarks')).toBeInTheDocument()
+    const alert = within(popover).getByRole('alert')
+    expect(alert).toHaveTextContent('Could not load performance data.')
+
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(await within(popover).findByText('Recovered Blend')).toBeInTheDocument()
+  })
 })
 
 /**

@@ -1108,7 +1108,10 @@ export function PortfolioPerformance({
                   )}
                 </div>
               )}
-              {(customBenchmarksList.length > 0 || canWrite) && (
+              {(customBenchmarksList.length > 0 ||
+                canWrite ||
+                customBenchmarks.isLoading ||
+                customBenchmarks.isError) && (
                 <div className="space-y-2 border-t border-border p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-muted-foreground">
@@ -1131,7 +1134,26 @@ export function PortfolioPerformance({
                       </Button>
                     )}
                   </div>
-                  {customBenchmarksList.length > 0 && (
+                  {customBenchmarks.isLoading ? (
+                    <div className="space-y-2">
+                      <Skeleton className="h-9" />
+                    </div>
+                  ) : customBenchmarks.isError ? (
+                    <div className="space-y-2" role="alert">
+                      <p className="text-xs text-rose-600 dark:text-rose-400">
+                        {apiErrorDetail(customBenchmarks.error) ?? t('assets.performanceLoadError')}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={customBenchmarks.isFetching}
+                        onClick={() => customBenchmarks.refetch()}
+                      >
+                        {t('common.retry')}
+                      </Button>
+                    </div>
+                  ) : customBenchmarksList.length > 0 ? (
                     <div className="max-h-[min(14rem,30dvh)] space-y-1 overflow-y-auto overscroll-contain">
                       {customBenchmarksList.map((cb) => {
                         const isSelected = selectedKeys.has(`custom:${cb.id}`)
@@ -1216,7 +1238,7 @@ export function PortfolioPerformance({
                         )
                       })}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               )}
             </PopoverContent>
