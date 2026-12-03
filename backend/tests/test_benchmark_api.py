@@ -20,10 +20,7 @@ from app.providers.benchmark import (
     BenchmarkRateLimitedError,
 )
 from app.schemas.asset import BenchmarkMatch, CustomBenchmarkCreate
-from app.services.custom_benchmark_service import (
-    MAX_CUSTOM_BENCHMARKS_PER_WORKSPACE,
-    create_custom_benchmark,
-)
+from app.services.custom_benchmark_service import create_custom_benchmark
 
 # The endpoint ends its window at app_today() in the workspace timezone; the
 # fixtures seed their latest valuation on the same pinned day.
@@ -790,7 +787,7 @@ async def test_custom_benchmark_crud_lifecycle_and_workspace_isolation(
     ).status_code == 404
 
     # Cap of 20 per workspace -> 422 on 21st
-    for idx in range(MAX_CUSTOM_BENCHMARKS_PER_WORKSPACE):
+    for idx in range(20):
         resp = await client.post(
             "/api/assets/benchmarks/custom",
             headers=auth_headers,
