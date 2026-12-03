@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,9 +22,12 @@ MAX_COMPONENTS = 6
 def _build_components(
     workspace_id: uuid.UUID,
     components: Sequence[CustomBenchmarkComponentInput],
+    *,
+    benchmark_id: Optional[uuid.UUID] = None,
 ) -> list[CustomBenchmarkComponent]:
-    return [
-        CustomBenchmarkComponent(
+    rows: list[CustomBenchmarkComponent] = []
+    for position, component in enumerate(components):
+        row = CustomBenchmarkComponent(
             workspace_id=workspace_id,
             provider=component.provider,
             symbol=component.symbol,
@@ -33,16 +36,20 @@ def _build_components(
             weight=component.weight,
             position=position,
         )
-        for position, component in enumerate(components)
-    ]
+        if benchmark_id is not None:
+            row.benchmark_id = benchmark_id
+        rows.append(row)
+    return rows
 
 
 async def _get_custom_benchmark(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     benchmark_id: uuid.UUID,
+    *,
+    populate_existing: bool = False,
 ) -> Optional[CustomBenchmark]:
-    result = await session.execute(
+    stmt = (
         select(CustomBenchmark)
         .where(
             CustomBenchmark.id == benchmark_id,
@@ -50,6 +57,9 @@ async def _get_custom_benchmark(
         )
         .options(selectinload(CustomBenchmark.components))
     )
+    if populate_existing:
+        stmt = stmt.execution_options(populate_existing=True)
+    result = await session.execute(stmt)
     return result.scalar_one_or_none()
 
 
@@ -119,20 +129,37 @@ async def update_custom_benchmark(
     benchmark_id: uuid.UUID,
     payload: CustomBenchmarkUpdate,
 ) -> Optional[CustomBenchmark]:
-    """Atomically replace a custom benchmark's name and components."""
-    benchmark = await _get_custom_benchmark(session, workspace_id, benchmark_id)
+    """Atomically replace a custom benchmark's name and components.
+
+    Locks the parent row before deleting existing components so concurrent
+    updates serialize and can never leave interleaved component sets whose
+    weights exceed 100%.
+    """
+    result = await session.execute(
+        select(CustomBenchmark)
+        .where(
+            CustomBenchmark.id == benchmark_id,
+            CustomBenchmark.workspace_id == workspace_id,
+        )
+        .with_for_update()
+    )
+    benchmark = result.scalar_one_or_none()
     if benchmark is None:
         return None
 
     benchmark.name = payload.name
     benchmark.updated_at = datetime.now(timezone.utc)
-    # Flush deletions before inserting replacements so re-used (provider, symbol)
-    # pairs never collide with uq_custom_benchmark_component_symbol.
-    benchmark.components.clear()
-    await session.flush()
-    benchmark.components.extend(_build_components(workspace_id, payload.components))
+    await session.execute(
+        delete(CustomBenchmarkComponent).where(
+            CustomBenchmarkComponent.benchmark_id == benchmark.id,
+            CustomBenchmarkComponent.workspace_id == workspace_id,
+        )
+    )
+    session.add_all(_build_components(workspace_id, payload.components, benchmark_id=benchmark.id))
     await session.commit()
-    return await _get_custom_benchmark(session, workspace_id, benchmark_id)
+    return await _get_custom_benchmark(
+        session, workspace_id, benchmark_id, populate_existing=True
+    )
 
 
 async def delete_custom_benchmark(

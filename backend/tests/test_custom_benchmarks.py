@@ -397,3 +397,56 @@ async def test_custom_benchmark_backup_restore_round_trip_remaps_benchmark_id(
     # Source workspace benchmark remains untouched.
     source_benchmarks = await list_custom_benchmarks(session, test_workspace.id)
     assert [b.id for b in source_benchmarks] == [orig_id]
+
+
+@pytest.mark.asyncio
+async def test_update_custom_benchmark_locks_parent_row_and_replaces_components(
+    session: AsyncSession, test_workspace
+):
+    created = await create_custom_benchmark(
+        session,
+        test_workspace.id,
+        CustomBenchmarkCreate(
+            name="Initial",
+            components=[
+                _component(symbol="SPY", name="S&P 500", weight="60.00"),
+                _component(symbol="AGG", name="US Aggregate", weight="40.00"),
+            ],
+        ),
+    )
+
+    executed: list[object] = []
+    original_execute = session.execute
+
+    async def spy_execute(statement, *args, **kwargs):
+        executed.append(statement)
+        return await original_execute(statement, *args, **kwargs)
+
+    session.execute = spy_execute  # type: ignore[method-assign]
+    try:
+        updated = await update_custom_benchmark(
+            session,
+            test_workspace.id,
+            created.id,
+            CustomBenchmarkUpdate(
+                name="Disjoint Replacement",
+                components=[
+                    _component(symbol="IWDA.AS", name="MSCI World", weight="80.00"),
+                    _component(symbol="AGGH.AS", name="Global Bond", weight="20.00"),
+                ],
+            ),
+        )
+    finally:
+        session.execute = original_execute  # type: ignore[method-assign]
+
+    assert updated is not None
+    assert updated.name == "Disjoint Replacement"
+    assert [(c.symbol, c.weight) for c in updated.components] == [
+        ("IWDA.AS", Decimal("80.00")),
+        ("AGGH.AS", Decimal("20.00")),
+    ]
+    assert sum(c.weight for c in updated.components) == Decimal("100.00")
+    # First statement locks the parent custom_benchmarks row FOR UPDATE; second
+    # deletes all existing components in SQL rather than relying on stale ORM state.
+    assert getattr(executed[0], "_for_update_arg", None) is not None
+    assert "DELETE FROM custom_benchmark_components" in str(executed[1])
