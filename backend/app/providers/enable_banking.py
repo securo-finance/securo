@@ -409,6 +409,25 @@ def is_account_txn_id(account_uid: str, external_id: Optional[str], raw: Any) ->
     return external_id == _txn_fingerprint(account_uid, raw)
 
 
+
+def rekeyed_txn_id(
+    old_uid: str, new_uid: str, external_id: Optional[str], raw: Any
+) -> Optional[str]:
+    """The id the new account uid gives an entry stored under the old one.
+
+    Only an entry without a reference has a uid-scoped id. Returns None when
+    `external_id` is not the old uid's fingerprint of `raw`, so ids from an
+    entry reference, or set by anything else, are left alone.
+    """
+    if not isinstance(raw, dict):
+        return None
+    entry_ref = (raw.get("entry_reference") or "").strip()
+    if entry_ref and entry_ref != "0":
+        return None
+    if external_id != _txn_fingerprint(old_uid, raw):
+        return None
+    return _txn_fingerprint(new_uid, raw)
+
 def _canonical_amount(amount_obj: Any) -> str:
     """Canonical string for an EB amount.
 
