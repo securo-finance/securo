@@ -629,3 +629,75 @@ describe('GlobalChatPanel agent activity', () => {
     }
   })
 })
+
+describe('GlobalChatPanel attachments', () => {
+  beforeEach(() => {
+    // jsdom has no blob URLs; the previews only need a string.
+    URL.createObjectURL = vi.fn(() => 'blob:preview')
+    URL.revokeObjectURL = vi.fn()
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([])
+    api.streamChat.mockResolvedValue(undefined)
+  })
+
+  it('sends a photo with the message, base64 encoded, and clears it after', async () => {
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    // Once the agent is in, so the composer is the one that stays.
+    await screen.findByPlaceholderText(t('agents.chat.placeholder', { name: 'Helper' }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    const picker = screen.getByTestId('chat-attachment-input')
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'receipt.jpg', { type: 'image/jpeg' })
+    fireEvent.change(picker, { target: { files: [photo] } })
+    // A photo shows as its thumbnail, made in the browser from the file.
+    const thumb = await screen.findByRole('button', { name: t('agents.attachments.preview', { name: 'receipt.jpg' }) })
+    expect(thumb.querySelector('img')).toHaveAttribute('src', 'blob:preview')
+    // Opening it shows the photo larger.
+    await user.click(thumb)
+    expect(await screen.findByRole('img', { name: 'receipt.jpg' })).toHaveAttribute('src', 'blob:preview')
+    await user.keyboard('{Escape}')
+
+    // A file alone is a message: Send works with nothing typed.
+    await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))
+    await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
+    const sent = api.streamChat.mock.calls[0][0]
+    expect(sent.content).toBe('')
+    expect(sent.attachments).toEqual([
+      { id: expect.any(String), name: 'receipt.jpg', media_type: 'image/jpeg', data: '/9j/4A==' },
+    ])
+    // The composer is empty again.
+    expect(screen.queryByRole('button', { name: t('agents.attachments.remove', { name: 'receipt.jpg' }) })).not.toBeInTheDocument()
+  })
+
+  it('shows a file-only message right away, even after an earlier one', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    // An earlier message with no text, only a file: its empty text must not
+    // be taken for the new one.
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: '', attachments: [{ name: 'old.png', kind: 'image', size: 10 }] },
+      { id: 'a1', role: 'assistant', content: 'Got it.' },
+    ])
+    api.streamChat.mockImplementation(() => new Promise(() => {}))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByText('Got it.')
+    const picker = screen.getByTestId('chat-attachment-input')
+    fireEvent.change(picker, { target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'new.jpg', { type: 'image/jpeg' })] } })
+    await screen.findByRole('button', { name: t('agents.attachments.preview', { name: 'new.jpg' }) })
+    await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))
+
+    // The composer is clear, and the new message's photo is on screen.
+    await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
+    expect(screen.getAllByRole('button', { name: t('agents.attachments.preview', { name: 'new.jpg' }) })).toHaveLength(1)
+  })
+
+  it('refuses a file of another kind and says why', async () => {
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    const picker = await screen.findByTestId('chat-attachment-input')
+    fireEvent.change(picker, { target: { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] } })
+    expect(await screen.findByText(t('agents.attachments.errors.type'))).toBeInTheDocument()
+    expect(screen.queryByText('notes.txt')).not.toBeInTheDocument()
+  })
+})

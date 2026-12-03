@@ -56,6 +56,9 @@ class Message(Base):
     tool_result: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # Citations attached to this message (RAG hits, transactions, etc.).
     citations: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # What the person attached to this message: name, kind and size of each
+    # file. The files themselves are read for the one request and never kept.
+    attachments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
     input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

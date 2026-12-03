@@ -3384,7 +3384,8 @@
       "toolArguments": "Argomenti",
       "toolResult": "Risultato",
       "toolEmpty": "(vuoto)",
-      "toolResultCount": "Risultati: {{n}}"
+      "toolResultCount": "Risultati: {{n}}",
+      "send": "Invia"
     },
     "chart": {
       "noData": "Nessun dato da rappresentare"
@@ -3540,6 +3541,20 @@
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
       }
+    },
+    "attachments": {
+      "attach": "Allega foto o PDF",
+      "list": "File allegati",
+      "remove": "Rimuovi {{name}}",
+      "errors": {
+        "type": "Si possono allegare solo foto (PNG, JPEG, WebP) e PDF.",
+        "count": "Allega fino a 3 file alla volta.",
+        "size": "I file sono troppo grandi. Resta sotto i 10 MB in totale.",
+        "encrypted": "Questo PDF è protetto da password.",
+        "unreadable": "Impossibile leggere uno dei file.",
+        "vision": "Il modello di questo agente non legge immagini. Scegline uno che lo faccia nelle impostazioni dell'agente o allega un PDF con testo."
+      },
+      "preview": "Anteprima di {{name}}"
     }
   },
   "reconciliation": {

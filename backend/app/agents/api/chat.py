@@ -7,6 +7,7 @@ with summaries when results land.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -19,7 +20,7 @@ from starlette.responses import StreamingResponse
 
 from app.agents.runtime.executor import AgentExecutor, ExecutorEvent, uses_instance_connection
 from app.agents.schemas.conversation import SendMessageRequest
-from app.agents.services import agent_service, conversation_service, managed_assistant
+from app.agents.services import agent_service, chat_attachments, conversation_service, managed_assistant
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import WorkspaceContext, current_writable_workspace
@@ -65,6 +66,15 @@ async def chat(
         raise HTTPException(status_code=404, detail="agent not found")
     managed_assistant.refuse_other_agents_on_managed_instance(agent)
 
+    # Files are checked before anything is written or streamed, so a refused
+    # one answers with a status and leaves no half-sent message (ADR 0067).
+    # Reading a PDF and rendering scanned pages is CPU work: it runs off the
+    # event loop so other requests are not held up behind it.
+    try:
+        attachments = await asyncio.to_thread(chat_attachments.prepare, body.attachments)
+    except chat_attachments.AttachmentRefused as exc:
+        raise HTTPException(status_code=413 if exc.too_large else 422, detail=str(exc)) from exc
+
     # Before anything is written and before the stream opens, so a refusal
     # leaves no empty conversation and can still answer 403 (ADR 0053).
     instance_llm = await uses_instance_connection(session, agent)
@@ -103,6 +113,7 @@ async def chat(
                 channel=body.channel,
                 page_context=body.page_context,
                 instance_llm=instance_llm,
+                attachments=attachments,
             ):
                 yield _format_event(ev)
         except Exception:  # noqa: BLE001

@@ -430,7 +430,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                   (chatWindow.dragging || chatWindow.resizing) && 'select-none',
                 )
               : cn(
-                  'end-0 top-0 h-full w-full sm:w-[440px] md:w-[480px] border-s shadow-xl',
+                  'end-0 top-0 h-full w-full sm:w-[440px] md:w-[560px] border-s shadow-xl',
                   'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
                   'rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left',
                 ),

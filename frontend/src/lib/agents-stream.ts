@@ -28,6 +28,8 @@ export interface SendMessageOptions {
   // system primer so the agent can answer "what about this row?" style
   // questions. Built by the global slide-over from page registrations.
   pageContext?: Record<string, unknown> | null
+  // Files sent with the message, base64 encoded (ADR 0067).
+  attachments?: { name: string; media_type: string; data: string }[]
   signal?: AbortSignal
   onEvent: (ev: AgentStreamEvent) => void
 }
@@ -69,6 +71,7 @@ export async function streamChat(opts: SendMessageOptions): Promise<void> {
       conversation_id: opts.conversationId ?? null,
       channel: opts.channel ?? 'web',
       page_context: opts.pageContext ?? null,
+      attachments: opts.attachments ?? [],
     }),
   })
 

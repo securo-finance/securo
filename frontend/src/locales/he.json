@@ -3424,7 +3424,8 @@
       "toolArguments": "ארגומנטים",
       "toolResult": "תוצאה",
       "toolEmpty": "(ריק)",
-      "toolResultCount": "תוצאות: {{n}}"
+      "toolResultCount": "תוצאות: {{n}}",
+      "send": "שליחה"
     },
     "chart": {
       "noData": "אין נתונים לתרשים"
@@ -3554,6 +3555,20 @@
         "title": "אין עדיין חיבורים",
         "subtitle": "הוסיפו חיבור כדי לכוון את Securo אל Ollama מקומי, OpenAI, Anthropic או כל נקודת קצה תואמת OpenAI."
       }
+    },
+    "attachments": {
+      "attach": "צירוף תמונה או PDF",
+      "list": "קבצים מצורפים",
+      "remove": "הסרת {{name}}",
+      "errors": {
+        "type": "אפשר לצרף רק תמונות (PNG, JPEG, WebP) וקובצי PDF.",
+        "count": "צרפו עד 3 קבצים בכל פעם.",
+        "size": "הקבצים גדולים מדי. שמרו על סך כולל מתחת ל-10 MB.",
+        "encrypted": "קובץ ה-PDF הזה מוגן בסיסמה.",
+        "unreadable": "לא ניתן היה לקרוא את אחד הקבצים.",
+        "vision": "המודל של הסוכן הזה לא קורא תמונות. בחרו בהגדרות הסוכן מודל שקורא, או צרפו PDF עם טקסט."
+      },
+      "preview": "תצוגה מקדימה של {{name}}"
     }
   },
   "reconciliation": {
