@@ -3507,7 +3507,11 @@
       "toolResult": "Wynik",
       "toolEmpty": "(pusto)",
       "toolResultCount": "Wyniki: {{n}}",
-      "send": "Wyślij"
+      "send": "Wyślij",
+      "stop": "Zatrzymaj",
+      "stopped": "Zatrzymano.",
+      "interrupted": "Odpowiedź została przerwana przy ponownym uruchomieniu serwera. Zapytaj ponownie, aby kontynuować.",
+      "stillAnswering": "Agent wciąż odpowiada w tej rozmowie. Poczekaj lub najpierw zatrzymaj odpowiedź."
     },
     "chart": {
       "noData": "Brak danych do wykresu"

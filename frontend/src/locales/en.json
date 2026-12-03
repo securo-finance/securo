@@ -3396,7 +3396,11 @@
       "toolResult": "Result",
       "toolEmpty": "(empty)",
       "toolResultCount": "Results: {{n}}",
-      "send": "Send"
+      "send": "Send",
+      "stop": "Stop",
+      "stopped": "Stopped.",
+      "interrupted": "The answer was interrupted when the server restarted. Ask again to continue.",
+      "stillAnswering": "The agent is still answering in this conversation. Wait for it, or stop it first."
     },
     "chart": {
       "noData": "No data to chart"

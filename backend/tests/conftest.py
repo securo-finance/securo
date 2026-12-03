@@ -677,6 +677,70 @@ def _fresh_timezone_cache():
     invalidate_timezone_cache()
 
 
+class _InMemoryRedis:
+    """The few Redis commands the app uses beyond rate limiting, in memory."""
+
+    def __init__(self):
+        self.kv: dict[str, str] = {}
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.streams: dict[str, list[tuple[str, dict[str, str]]]] = {}
+        self._seq = 0
+
+    async def get(self, key):
+        return self.kv.get(key)
+
+    async def set(self, key, value, ex=None, **_):
+        self.kv[key] = str(value)
+        return True
+
+    async def delete(self, *keys):
+        n = 0
+        for key in keys:
+            n += int(self.kv.pop(key, None) is not None)
+        return n
+
+    async def hset(self, key, field=None, value=None, mapping=None):
+        h = self.hashes.setdefault(key, {})
+        if mapping:
+            h.update({k: str(v) for k, v in mapping.items()})
+        if field is not None:
+            h[field] = str(value)
+        return 1
+
+    async def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    async def xadd(self, key, fields, **_):
+        self._seq += 1
+        entry_id = f"{self._seq}-0"
+        self.streams.setdefault(key, []).append((entry_id, dict(fields)))
+        return entry_id
+
+    async def xread(self, streams, block=None, count=None):
+        import asyncio as _asyncio
+
+        (key, last), = streams.items()
+
+        def after():
+            seq = int(str(last).split("-")[0])
+            return [e for e in self.streams.get(key, []) if int(e[0].split("-")[0]) > seq][: count or None]
+
+        waited = 0.0
+        found = after()
+        while not found and block and waited * 1000 < block:
+            await _asyncio.sleep(0.01)
+            waited += 0.01
+            found = after()
+        return [[key, found]] if found else []
+
+
+@pytest.fixture(autouse=True)
+def _run_sessions_on_the_test_database():
+    """Agent runs open their own database session (ADR 0068): on the test one."""
+    with patch("app.agents.runtime.runs._session_factory", lambda: TestSessionLocal()):
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _mock_redis():
     """Provide a no-op Redis mock so rate limiting never blocks tests."""
@@ -691,10 +755,17 @@ def _mock_redis():
     pipe_mock.expire = MagicMock(return_value=pipe_mock)
     pipe_mock.execute = AsyncMock(return_value=[0, 0, True, True])
     mock.pipeline = lambda: pipe_mock
-    # Key-value ops for 2FA temp tokens
-    mock.get = AsyncMock(return_value=None)
-    mock.set = AsyncMock()
-    mock.delete = AsyncMock()
+    # Key-value, hash and stream ops kept in memory: 2FA temp tokens, and the
+    # agent runs (ADR 0068), which follow a run through a stream.
+    store = _InMemoryRedis()
+    mock.get = AsyncMock(side_effect=store.get)
+    mock.set = AsyncMock(side_effect=store.set)
+    mock.delete = AsyncMock(side_effect=store.delete)
+    mock.expire = AsyncMock(return_value=True)
+    mock.hset = AsyncMock(side_effect=store.hset)
+    mock.hgetall = AsyncMock(side_effect=store.hgetall)
+    mock.xadd = AsyncMock(side_effect=store.xadd)
+    mock.xread = AsyncMock(side_effect=store.xread)
 
     async def _fake_get_redis():
         return mock

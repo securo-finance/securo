@@ -3396,7 +3396,11 @@
       "toolResult": "Eredmény",
       "toolEmpty": "(üres)",
       "toolResultCount": "Eredmények: {{n}}",
-      "send": "Küldés"
+      "send": "Küldés",
+      "stop": "Leállítás",
+      "stopped": "Leállítva.",
+      "interrupted": "A válasz megszakadt, amikor a szerver újraindult. Kérdezz újra a folytatáshoz.",
+      "stillAnswering": "Az ügynök még válaszol ebben a beszélgetésben. Várj, vagy előbb állítsd le a választ."
     },
     "chart": {
       "noData": "Nincs megjeleníthető adat"

@@ -3566,7 +3566,11 @@
       "toolResult": "Výsledok",
       "toolEmpty": "(prázdne)",
       "toolResultCount": "Výsledky: {{n}}",
-      "send": "Odoslať"
+      "send": "Odoslať",
+      "stop": "Zastaviť",
+      "stopped": "Zastavené.",
+      "interrupted": "Odpoveď sa prerušila pri reštarte servera. Opýtajte sa znova a pokračujte.",
+      "stillAnswering": "Agent v tejto konverzácii stále odpovedá. Počkajte alebo odpoveď najprv zastavte."
     },
     "chart": {
       "noData": "Žiadne dáta na graf"

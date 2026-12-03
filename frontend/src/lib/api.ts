@@ -2827,6 +2827,17 @@ export const agents = {
       return data as { connection_id: string | null; model: string | null }
     },
   },
+  // Answers run on their own (ADR 0068): find the one going in a
+  // conversation, or stop one.
+  runs: {
+    active: async (conversationId: string): Promise<{ run_id: string | null; status: string | null }> => {
+      const { data } = await api.get(`/agents/conversations/${conversationId}/run`)
+      return data
+    },
+    cancel: async (runId: string): Promise<void> => {
+      await api.post(`/agents/runs/${runId}/cancel`)
+    },
+  },
   // A recorded clip in, its text out. Nothing is stored.
   // The clip goes as the raw body, typed by Content-Type, so the server reads
   // it into memory only (a multipart upload can spill to a temporary file).

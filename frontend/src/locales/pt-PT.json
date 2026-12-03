@@ -3384,7 +3384,11 @@
       "toolResult": "Resultado",
       "toolEmpty": "(vazio)",
       "toolResultCount": "Resultados: {{n}}",
-      "send": "Enviar"
+      "send": "Enviar",
+      "stop": "Parar",
+      "stopped": "Parado.",
+      "interrupted": "A resposta foi interrompida quando o servidor reiniciou. Pergunte novamente para continuar.",
+      "stillAnswering": "O agente ainda está a responder nesta conversa. Aguarde ou pare a resposta primeiro."
     },
     "chart": {
       "noData": "Sem dados para o gráfico"

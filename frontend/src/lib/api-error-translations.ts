@@ -12,6 +12,9 @@ import { quotaMessageKey } from '@/lib/quota'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
+  'Stopped.': 'agents.chat.stopped',
+  'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',
+  'The agent is still answering in this conversation': 'agents.chat.stillAnswering',
   'The recording is empty.': 'agents.voice.errors.empty',
   'The recording is too long.': 'agents.voice.errors.tooLong',
   'This audio format is not supported.': 'agents.voice.errors.format',
@@ -162,6 +165,12 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_oversell: 'import.undoOversell',
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
+}
+
+/** Whether the API message is one the app knows and translates, even when
+ *  its English translation reads the same as the message. */
+export function isKnownApiMessage(message: string): boolean {
+  return Boolean(knownKey(message))
 }
 
 export function translateApiMessage(message: string): string {

@@ -3396,7 +3396,11 @@
       "toolResult": "结果",
       "toolEmpty": "（空）",
       "toolResultCount": "结果：{{n}}",
-      "send": "发送"
+      "send": "发送",
+      "stop": "停止",
+      "stopped": "已停止。",
+      "interrupted": "服务器重启时回答被中断。请再次提问以继续。",
+      "stillAnswering": "智能体仍在此对话中回答。请等待，或先停止回答。"
     },
     "chart": {
       "noData": "暂无可绘制的数据"

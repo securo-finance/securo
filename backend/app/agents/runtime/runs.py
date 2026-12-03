@@ -1,0 +1,300 @@
+"""Agent runs that outlive the request that started them (ADR 0068).
+
+A run is one agent turn: started by a chat message (and, later, by a
+routine), executed by a background task with a database session of its own,
+and followed by any number of browsers through a Redis stream of its events.
+The browser going away does not stop it; a stop request does.
+
+Redis keys, all expiring after RUN_TTL_SECONDS:
+- ``agentrun:{id}``          hash: conversation, workspace, user, status, heartbeat
+- ``agentrun:{id}:events``   stream of the run's events, in order
+- ``agentrun:{id}:cancel``   set when someone asked the run to stop
+- ``agentconv:{id}:run``     the conversation's run while one is going
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from dataclasses import asdict
+from typing import Any, AsyncIterator, Callable, Optional
+
+from app.agents.runtime.executor import AgentExecutor, ExecutorEvent
+
+logger = logging.getLogger(__name__)
+
+RUN_TTL_SECONDS = 6 * 3600
+STREAM_MAXLEN = 5000
+HEARTBEAT_SECONDS = 5
+# A run whose heartbeat is older than this lost its process (a restart).
+STALE_AFTER_SECONDS = 30
+# How long a follower waits for the next event before checking the run.
+# Below redis-py's default socket timeout (5 s), or the blocking read itself
+# times out.
+FOLLOW_BLOCK_MS = 2_000
+
+ACTIVE = ("running",)
+FINAL = ("done", "failed", "cancelled", "interrupted")
+
+CHAT_FAILED = "Something went wrong while answering. Try again."
+RUN_CANCELLED = "Stopped."
+RUN_INTERRUPTED = "The answer was interrupted when the server restarted. Ask again to continue."
+
+
+def _key(run_id: str) -> str:
+    return f"agentrun:{run_id}"
+
+
+def _events(run_id: str) -> str:
+    return f"agentrun:{run_id}:events"
+
+
+def _cancel(run_id: str) -> str:
+    return f"agentrun:{run_id}:cancel"
+
+
+def _conv(conversation_id: str) -> str:
+    return f"agentconv:{conversation_id}:run"
+
+
+async def _redis():
+    from app.core.redis import get_redis
+
+    return await get_redis()
+
+
+def _session_factory():
+    """The database sessions a run opens; tests point it at their database."""
+    from app.core.database import async_session_maker
+
+    return async_session_maker()
+
+
+class RunAlreadyGoing(Exception):
+    """The conversation has a run that has not ended."""
+
+    def __init__(self, run_id: str):
+        super().__init__(run_id)
+        self.run_id = run_id
+
+
+# Strong references to the running tasks: asyncio only keeps weak ones.
+_tasks: set[asyncio.Task] = set()
+
+
+def event_payload(event: ExecutorEvent) -> dict[str, Any]:
+    return {k: v for k, v in asdict(event).items() if v is not None}
+
+
+async def publish(run_id: str, payload: dict[str, Any]) -> str:
+    r = await _redis()
+    entry_id = await r.xadd(
+        _events(run_id), {"data": json.dumps(payload, default=str)}, maxlen=STREAM_MAXLEN, approximate=True,
+    )
+    await r.expire(_events(run_id), RUN_TTL_SECONDS)
+    return entry_id
+
+
+async def run_info(run_id: str) -> Optional[dict[str, str]]:
+    """The run's record, with a stale running run read as interrupted."""
+    r = await _redis()
+    info = await r.hgetall(_key(run_id))
+    if not info:
+        return None
+    if info.get("status") in ACTIVE:
+        beat = float(info.get("heartbeat") or 0)
+        if time.time() - beat > STALE_AFTER_SECONDS:
+            info["status"] = "interrupted"
+    return info
+
+
+async def active_run(conversation_id: uuid.UUID) -> Optional[dict[str, str]]:
+    """The run going in this conversation, if any (and still alive)."""
+    r = await _redis()
+    run_id = await r.get(_conv(str(conversation_id)))
+    if not run_id:
+        return None
+    info = await run_info(run_id)
+    if not info or info.get("status") not in ACTIVE:
+        return None
+    return {"run_id": run_id, **info}
+
+
+async def request_cancel(run_id: str) -> None:
+    r = await _redis()
+    await r.set(_cancel(run_id), "1", ex=RUN_TTL_SECONDS)
+
+
+async def _set_status(run_id: str, status: str) -> None:
+    r = await _redis()
+    await r.hset(_key(run_id), mapping={"status": status, "updated": str(time.time())})
+
+
+async def start_run(
+    *,
+    conversation_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    trigger: str,
+    execute: Callable[[], AsyncIterator[ExecutorEvent]],
+) -> str:
+    """Register a run and start it in the background; returns its id.
+
+    `execute` yields the executor's events; it opens whatever it needs (its
+    own database session) since the request that started it may be gone.
+    """
+    r = await _redis()
+    going = await active_run(conversation_id)
+    if going:
+        raise RunAlreadyGoing(going["run_id"])
+    run_id = str(uuid.uuid4())
+    now = str(time.time())
+    await r.hset(_key(run_id), mapping={
+        "conversation_id": str(conversation_id),
+        "workspace_id": str(workspace_id),
+        "user_id": str(user_id),
+        "trigger": trigger,
+        "status": "running",
+        "started": now,
+        "heartbeat": now,
+    })
+    await r.expire(_key(run_id), RUN_TTL_SECONDS)
+    await r.set(_conv(str(conversation_id)), run_id, ex=RUN_TTL_SECONDS)
+    await publish(run_id, {"type": "conversation", "conversation_id": str(conversation_id)})
+    await publish(run_id, {"type": "run", "run_id": run_id})
+
+    task = asyncio.create_task(_execute(run_id, conversation_id, execute))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return run_id
+
+
+async def _heartbeat(run_id: str, worker: asyncio.Task) -> None:
+    """Keeps the run marked alive, and stops it when someone asked to."""
+    r = await _redis()
+    while not worker.done():
+        await r.hset(_key(run_id), "heartbeat", str(time.time()))
+        if await r.get(_cancel(run_id)):
+            worker.cancel()
+            return
+        await asyncio.sleep(HEARTBEAT_SECONDS)
+
+
+async def _execute(
+    run_id: str, conversation_id: uuid.UUID, execute: Callable[[], AsyncIterator[ExecutorEvent]],
+) -> None:
+    status = "done"
+
+    async def pump() -> None:
+        ended = False
+        async for event in execute():
+            await publish(run_id, event_payload(event))
+            ended = ended or event.type == "done"
+        # Followers stop at `done`: a run always ends with one.
+        if not ended:
+            await publish(run_id, {"type": "done", "finish_reason": "stop"})
+
+    worker = asyncio.create_task(pump())
+    beat = asyncio.create_task(_heartbeat(run_id, worker))
+    try:
+        await worker
+    except asyncio.CancelledError:
+        status = "cancelled"
+        await publish(run_id, {"type": "error", "error_code": "cancelled", "error_message": RUN_CANCELLED})
+        await publish(run_id, {"type": "done", "finish_reason": "cancelled"})
+    except Exception:  # noqa: BLE001 -- the run must end visibly whatever broke
+        status = "failed"
+        logger.exception("agent run %s failed in conversation %s", run_id, conversation_id)
+        await publish(run_id, {"type": "error", "error_code": "unknown", "error_message": CHAT_FAILED})
+        await publish(run_id, {"type": "done", "finish_reason": "error"})
+    finally:
+        beat.cancel()
+        await _set_status(run_id, status)
+        r = await _redis()
+        # Only clear the conversation's marker if it still points at this run.
+        if await r.get(_conv(str(conversation_id))) == run_id:
+            await r.delete(_conv(str(conversation_id)))
+
+
+async def follow(run_id: str, after: Optional[str] = None) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    """The run's events from the start (or after `after`) until it ends.
+
+    Yields (event id, payload). Ends after the run's `done`, or with an
+    interrupted notice when the run lost its process.
+    """
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+
+    r = await _redis()
+    last = after or "0-0"
+    while True:
+        try:
+            batch = await r.xread({_events(run_id): last}, block=FOLLOW_BLOCK_MS, count=200)
+        except (RedisTimeoutError, RedisConnectionError):
+            # A slow or dropped read: wait a moment and read again from the
+            # last event, rather than leave the follower hanging.
+            logger.warning("reading run %s events failed; retrying", run_id)
+            await asyncio.sleep(0.5)
+            continue
+        entries = batch[0][1] if batch else []
+        for entry_id, fields in entries:
+            last = entry_id
+            payload = json.loads(fields["data"])
+            yield entry_id, payload
+            if payload.get("type") == "done":
+                return
+        if not entries:
+            info = await run_info(run_id)
+            if info is None or info.get("status") in FINAL:
+                if info is not None and info.get("status") == "interrupted":
+                    yield last, {"type": "error", "error_code": "interrupted", "error_message": RUN_INTERRUPTED}
+                    yield last, {"type": "done", "finish_reason": "interrupted"}
+                return
+
+
+def sse(entry_id: str, payload: dict[str, Any]) -> bytes:
+    kind = payload.get("type", "message")
+    body = {k: v for k, v in payload.items() if k != "type"}
+    return f"id: {entry_id}\nevent: {kind}\ndata: {json.dumps(body, default=str)}\n\n".encode()
+
+
+def chat_executor(
+    *,
+    agent_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    user_message: str,
+    channel: str,
+    page_context: Optional[dict[str, Any]],
+    instance_llm: bool,
+    attachments: Any,
+) -> Callable[[], AsyncIterator[ExecutorEvent]]:
+    """What a chat message runs: the executor in a session of its own."""
+
+    async def execute() -> AsyncIterator[ExecutorEvent]:
+        from app.agents.services import agent_service
+
+        async with _session_factory() as session:
+            agent = await agent_service.get_agent(session, agent_id, workspace_id)
+            if agent is None:
+                yield ExecutorEvent(type="error", error_code="not_found", error_message="agent not found")
+                yield ExecutorEvent(type="done", finish_reason="error")
+                return
+            async for event in AgentExecutor().run(
+                session=session,
+                agent=agent,
+                user_id=user_id,
+                workspace_id=workspace_id,
+                conversation_id=conversation_id,
+                user_message=user_message,
+                channel=channel,
+                page_context=page_context,
+                instance_llm=instance_llm,
+                attachments=attachments,
+            ):
+                yield event
+
+    return execute

@@ -3396,7 +3396,11 @@
       "toolResult": "結果",
       "toolEmpty": "（空）",
       "toolResultCount": "結果: {{n}}",
-      "send": "送信"
+      "send": "送信",
+      "stop": "停止",
+      "stopped": "停止しました。",
+      "interrupted": "サーバーの再起動で回答が中断されました。続けるにはもう一度質問してください。",
+      "stillAnswering": "エージェントはまだこの会話で回答中です。待つか、先に回答を停止してください。"
     },
     "chart": {
       "noData": "グラフ化するデータがありません"

@@ -81,3 +81,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0065](0065-portfolio-risk-metrics.md) | Portfolio risk metrics come from the same flow-adjusted returns as the Performance chart |
 | [0066](0066-voice-input-in-the-chat.md) | Voice input in the chat is transcribed by a connection the workspace owner picks, and the text is reviewed before sending |
 | [0067](0067-files-in-the-agent-chat.md) | Files attached in the agent chat are read for one request and never kept |
+| [0068](0068-agent-runs-outlive-the-connection.md) | An agent's answer runs on its own, and any browser follows it |

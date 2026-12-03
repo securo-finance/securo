@@ -6,12 +6,15 @@
  * response stream by hand.
  */
 import { WORKSPACE_STORAGE_KEY } from '@/lib/api'
-import { translateApiMessage } from '@/lib/api-error-translations'
+import { isKnownApiMessage, translateApiMessage } from '@/lib/api-error-translations'
 import { readQuotaRefusalBody } from '@/lib/quota'
 import type { QuotaUsage } from '@/types'
 
 export type AgentStreamEvent =
   | { kind: 'conversation'; conversation_id: string }
+  // The run the answer comes from (ADR 0068): it keeps going if the browser
+  // leaves, and any browser can follow or stop it.
+  | { kind: 'run'; run_id: string }
   | { kind: 'text_delta'; text: string }
   | { kind: 'tool_call'; tool_name: string; tool_args: Record<string, unknown> }
   | { kind: 'tool_result'; tool_name: string; tool_result: { ok?: boolean; data?: unknown; text?: string | null } }
@@ -31,7 +34,8 @@ export interface SendMessageOptions {
   // Files sent with the message, base64 encoded (ADR 0067).
   attachments?: { name: string; media_type: string; data: string }[]
   signal?: AbortSignal
-  onEvent: (ev: AgentStreamEvent) => void
+  // `eventId`: the run event's id, to follow again from it after a drop.
+  onEvent: (ev: AgentStreamEvent, eventId?: string) => void
 }
 
 /**
@@ -47,21 +51,44 @@ export function chatErrorText(ev: { error_code?: string; error_message?: string 
   } catch {
     // Not a JSON body: the message is the text itself.
   }
+  // A known message stands alone, also when its English translation is the
+  // message itself ("Stopped.").
   const translated = translateApiMessage(message)
-  return translated !== message ? translated : `${ev.error_code || 'error'}: ${message}`
+  return translated !== message || isKnownApiMessage(message) ? translated : `${ev.error_code || 'error'}: ${message}`
 }
 
-export async function streamChat(opts: SendMessageOptions): Promise<void> {
+function authHeaders(): Record<string, string> {
   const token = localStorage.getItem('token') || ''
-  // SSE uses raw fetch, so we have to set the workspace header here
-  // — the axios interceptor that adds it for the rest of the app
-  // doesn't run on this code path.
+  // SSE uses raw fetch, so we have to set the workspace header here: the
+  // axios interceptor that adds it for the rest of the app doesn't run on
+  // this code path.
   const workspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || ''
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: token ? `Bearer ${token}` : '',
   }
   if (workspaceId) headers['X-Workspace-Id'] = workspaceId
+  return headers
+}
+
+/** Follow a run that is already going, from its start or after `after`. */
+export async function followRun(opts: {
+  runId: string
+  after?: string | null
+  signal?: AbortSignal
+  // `eventId`: the run event's id, to follow again from it after a drop.
+  onEvent: (ev: AgentStreamEvent, eventId?: string) => void
+}): Promise<void> {
+  const query = opts.after ? `?after=${encodeURIComponent(opts.after)}` : ''
+  const res = await fetch(`/api/agents/runs/${opts.runId}/events${query}`, {
+    signal: opts.signal,
+    headers: authHeaders(),
+  })
+  await readEvents(res, opts.onEvent)
+}
+
+export async function streamChat(opts: SendMessageOptions): Promise<void> {
+  const headers = authHeaders()
   const res = await fetch(`/api/agents/${opts.agentId}/chat`, {
     method: 'POST',
     signal: opts.signal,
@@ -75,6 +102,11 @@ export async function streamChat(opts: SendMessageOptions): Promise<void> {
     }),
   })
 
+  await readEvents(res, opts.onEvent)
+}
+
+async function readEvents(res: Response, onEvent: (ev: AgentStreamEvent, eventId?: string) => void): Promise<void> {
+  const opts = { onEvent }
   if (!res.ok || !res.body) {
     let detail = ''
     try {
@@ -98,6 +130,7 @@ export async function streamChat(opts: SendMessageOptions): Promise<void> {
   // buffer until we hit a blank line, then dispatch.
   let currentEvent = 'message'
   let currentData = ''
+  let currentId = ''
 
   function flushEvent() {
     if (!currentData) {
@@ -107,13 +140,14 @@ export async function streamChat(opts: SendMessageOptions): Promise<void> {
     try {
       const parsed = JSON.parse(currentData)
       const ev = { kind: currentEvent, ...parsed } as AgentStreamEvent
-      opts.onEvent(ev)
+      opts.onEvent(ev, currentId || undefined)
     } catch {
       // Malformed payload — surface as error so the UI can recover.
       opts.onEvent({ kind: 'error', error_code: 'parse', error_message: currentData })
     }
     currentEvent = 'message'
     currentData = ''
+    currentId = ''
   }
 
   for (;;) {
@@ -126,6 +160,8 @@ export async function streamChat(opts: SendMessageOptions): Promise<void> {
       buffer = buffer.slice(idx + 1)
       if (line === '') {
         flushEvent()
+      } else if (line.startsWith('id:')) {
+        currentId = line.slice(3).trim()
       } else if (line.startsWith('event:')) {
         currentEvent = line.slice(6).trim()
       } else if (line.startsWith('data:')) {

@@ -3397,7 +3397,11 @@
       "toolResult": "Ergebnis",
       "toolEmpty": "(leer)",
       "toolResultCount": "Ergebnisse: {{n}}",
-      "send": "Senden"
+      "send": "Senden",
+      "stop": "Stoppen",
+      "stopped": "Gestoppt.",
+      "interrupted": "Die Antwort wurde beim Neustart des Servers unterbrochen. Frag erneut, um fortzufahren.",
+      "stillAnswering": "Der Agent antwortet in dieser Unterhaltung noch. Warte oder stoppe die Antwort zuerst."
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"
