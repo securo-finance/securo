@@ -225,7 +225,8 @@ def test_pdfium_is_never_entered_by_two_threads_at_once(monkeypatch):
     assert not overlap
 
 
-def test_a_scan_with_a_selectable_header_still_goes_as_an_image():
+@pytest.mark.parametrize("in_form", [False, True], ids=["image", "image-in-form"])
+def test_a_scan_with_a_selectable_header_still_goes_as_an_image(in_form):
     import io
 
     from PIL import Image
@@ -237,7 +238,15 @@ def test_a_scan_with_a_selectable_header_still_goes_as_an_image():
     buf = io.BytesIO()
     pdf = canvas.Canvas(buf)
     pdf.drawString(40, 800, "Scanned by Office Scanner for the accounts team")
-    pdf.drawImage(ImageReader(io.BytesIO(photo.getvalue())), 40, 300, width=300, height=400)
+    image = ImageReader(io.BytesIO(photo.getvalue()))
+    if in_form:
+        # Some scanners wrap the page image in a Form XObject.
+        pdf.beginForm("scan")
+        pdf.drawImage(image, 40, 300, width=300, height=400)
+        pdf.endForm()
+        pdf.doForm("scan")
+    else:
+        pdf.drawImage(image, 40, 300, width=300, height=400)
     pdf.showPage()
     pdf.save()
 

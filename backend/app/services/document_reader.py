@@ -82,6 +82,29 @@ def pdf_text_pages(content: bytes) -> list[str]:
         raise ReaderError("unreadable_file", f"The PDF could not be opened: {exc}") from exc
 
 
+def _draws_image(resources, seen: set[int]) -> bool:
+    """Whether these resources draw an image, directly or inside a Form
+    XObject (which a scanner may wrap the page image in). `seen` guards
+    against forms that refer to each other."""
+    if resources is None:
+        return False
+    xobjects = resources.get_object().get("/XObject")
+    if xobjects is None:
+        return False
+    for ref in xobjects.get_object().values():
+        obj = ref.get_object()
+        key = id(obj)
+        if key in seen:
+            continue
+        seen.add(key)
+        subtype = obj.get("/Subtype")
+        if subtype == "/Image":
+            return True
+        if subtype == "/Form" and _draws_image(obj.get("/Resources"), seen):
+            return True
+    return False
+
+
 def pdf_pages_with_images(content: bytes) -> set[int]:
     """Indexes of the pages that draw an image (a scan, a photo), whatever
     text they also carry, such as a scanner's selectable header."""
@@ -93,14 +116,8 @@ def pdf_pages_with_images(content: bytes) -> set[int]:
         if reader.is_encrypted:
             reader.decrypt("")
         for i, page in enumerate(reader.pages):
-            resources = page.get("/Resources")
-            xobjects = resources.get_object().get("/XObject") if resources is not None else None
-            if xobjects is None:
-                continue
-            for ref in xobjects.get_object().values():
-                if ref.get_object().get("/Subtype") == "/Image":
-                    found.add(i)
-                    break
+            if _draws_image(page.get("/Resources"), set()):
+                found.add(i)
     except Exception:  # noqa: BLE001 -- unreadable structure: no page is taken for a scan
         return set()
     return found
