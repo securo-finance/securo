@@ -67,7 +67,7 @@ def test_a_pdf_goes_as_its_text():
 def test_a_scanned_pdf_goes_as_page_images():
     out = prepare([_file("scan.pdf", scanned_pdf())])
     assert len(out.images) == 1
-    assert "page(s) 1: scanned, sent as images" in out.text
+    assert "page(s) 1: sent as images" in out.text
 
 
 def test_a_pdf_mixing_text_and_scans_keeps_both():
@@ -85,7 +85,7 @@ def test_a_pdf_mixing_text_and_scans_keeps_both():
     out = prepare([_file("mixed.pdf", buf.getvalue())])
     assert "Saldo 1.234,56 BRL" in out.text
     assert len(out.images) == 1
-    assert "page(s) 2: scanned" in out.text
+    assert "page(s) 2: sent as images" in out.text
 
 
 def test_the_browser_id_of_a_file_is_kept_with_it():
@@ -223,3 +223,25 @@ def test_pdfium_is_never_entered_by_two_threads_at_once(monkeypatch):
     for t in threads:
         t.join()
     assert not overlap
+
+
+def test_a_scan_with_a_selectable_header_still_goes_as_an_image():
+    import io
+
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    photo = io.BytesIO()
+    Image.new("RGB", (300, 400), "white").save(photo, format="PNG")
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf)
+    pdf.drawString(40, 800, "Scanned by Office Scanner for the accounts team")
+    pdf.drawImage(ImageReader(io.BytesIO(photo.getvalue())), 40, 300, width=300, height=400)
+    pdf.showPage()
+    pdf.save()
+
+    out = prepare([_file("scan.pdf", buf.getvalue())])
+    assert len(out.images) == 1
+    assert "Scanned by Office Scanner" in out.text
+    assert "page(s) 1: sent as images" in out.text

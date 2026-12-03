@@ -71,6 +71,7 @@ def prepare(files: list[Any]) -> PreparedAttachments:
     from app.services.document_reader import (
         ReaderError,
         normalize_image,
+        pdf_pages_with_images,
         pdf_text_pages,
         render_pdf_pages,
         sniff,
@@ -98,12 +99,17 @@ def prepare(files: list[Any]) -> PreparedAttachments:
                 # Page by page: a statement can mix pages with text and scanned
                 # ones, and each is read the way it can be.
                 pages = pdf_text_pages(content)
+                with_images = pdf_pages_with_images(content)
                 parts: list[str] = []
                 scanned: list[int] = []
                 for i, page in enumerate(pages):
+                    # A page that draws an image is sent as one, with whatever
+                    # text it has too (a scan with a selectable header); a
+                    # page with text and no image goes as text; a page with
+                    # neither (drawn shapes) goes as an image.
                     if _has_text(page):
                         parts.append(f"--- page {i + 1} ---\n{page.strip()}")
-                    else:
+                    if i in with_images or not _has_text(page):
                         scanned.append(i)
                 shown = scanned[:MAX_SCANNED_PAGES]
                 if shown:
@@ -111,7 +117,7 @@ def prepare(files: list[Any]) -> PreparedAttachments:
                     numbers = ", ".join(str(i + 1) for i in shown)
                     left = len(scanned) - len(shown)
                     more = f"; {left} more scanned page(s) not sent" if left else ""
-                    parts.append(f"--- page(s) {numbers}: scanned, sent as images{more} ---")
+                    parts.append(f"--- page(s) {numbers}: sent as images{more} ---")
                 text = "\n\n".join(parts)
                 if len(text) > MAX_PDF_CHARS:
                     text = text[:MAX_PDF_CHARS] + "\n[the rest of the document was cut]"

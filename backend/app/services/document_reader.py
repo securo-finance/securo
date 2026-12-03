@@ -7,6 +7,7 @@ scans, and every photo, goes to the model as images.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
@@ -79,6 +80,30 @@ def pdf_text_pages(content: bytes) -> list[str]:
         raise
     except (PdfReadError, ValueError, KeyError, TypeError) as exc:
         raise ReaderError("unreadable_file", f"The PDF could not be opened: {exc}") from exc
+
+
+def pdf_pages_with_images(content: bytes) -> set[int]:
+    """Indexes of the pages that draw an image (a scan, a photo), whatever
+    text they also carry, such as a scanner's selectable header."""
+    from pypdf import PdfReader
+
+    found: set[int] = set()
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        if reader.is_encrypted:
+            reader.decrypt("")
+        for i, page in enumerate(reader.pages):
+            resources = page.get("/Resources")
+            xobjects = resources.get_object().get("/XObject") if resources is not None else None
+            if xobjects is None:
+                continue
+            for ref in xobjects.get_object().values():
+                if ref.get_object().get("/Subtype") == "/Image":
+                    found.add(i)
+                    break
+    except Exception:  # noqa: BLE001 -- unreadable structure: no page is taken for a scan
+        return set()
+    return found
 
 
 def page_has_text(page: str) -> bool:
@@ -537,7 +562,9 @@ async def read_document(
                 # Scans the model cannot take stay listed, so the review says so.
                 unread_pages.extend(i + 1 for i in indexes)
             else:
-                images = render_pdf_pages(content, indexes)
+                # Off the event loop: the PDFium lock may be held by another
+                # render, and waiting for it must not stall other requests.
+                images = await asyncio.to_thread(render_pdf_pages, content, indexes)
                 for offset in range(0, len(images), IMAGES_PER_CALL):
                     numbers = indexes[offset : offset + IMAGES_PER_CALL]
                     batch = images[offset : offset + IMAGES_PER_CALL]
