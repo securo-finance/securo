@@ -169,6 +169,33 @@ describe('PluginPlanDialog with code', () => {
     expect(servers).toHaveTextContent('mcp.firecrawl.dev')
   })
 
+  it('on an update that drops code for MCP servers, says what goes and what it reaches next', async () => {
+    api.plugins.plan.mockResolvedValue({
+      ...PLAN,
+      action: 'update',
+      code: {
+        ...PLAN.code!,
+        integrations: [],
+        api_scopes: [],
+        drops_code: true,
+        connections: 2,
+        runs_code: false,
+        network: [{ host: 'mcp.firecrawl.dev', purpose: { en: 'The Firecrawl MCP server' } }],
+        new_hosts: ['mcp.firecrawl.dev'],
+        mcp_servers: [{ key: 'firecrawl', name: { en: 'Firecrawl' }, host: 'mcp.firecrawl.dev' }],
+        removed_mcp_servers: [{ key: 'old', name: { en: 'Old search' }, host: 'mcp.firecrawl.dev' }],
+      },
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/firecrawl', name: 'Firecrawl', action: 'update' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByText(t('plugins.code.removeConnections', { count: 2 }))).toBeInTheDocument()
+    expect(screen.getByTestId('plugin-mcp-servers')).toHaveTextContent('mcp.firecrawl.dev')
+    expect(screen.getByTestId('plugin-removed-mcp-servers')).toHaveTextContent('Old search')
+  })
+
   it('lists the records an integration syncs as a connected bank', async () => {
     const integrations = [
       { key: 'keys', name: { en: 'Ledger' }, auth: 'credentials' as const, provides: ['accounts', 'holdings'] as const },

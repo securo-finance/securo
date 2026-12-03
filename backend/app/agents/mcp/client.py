@@ -13,6 +13,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Optional
 
+import httpcore
 import httpx
 
 from app.agents.config import get_agent_settings
@@ -138,6 +139,60 @@ def _is_modern_refusal(status: int, data: Any) -> bool:
     return (status == 404 and code == -32601) or (status == 400 and code == -32602)
 
 
+class NotPublic(httpx.ConnectError):
+    """The host resolves to an address on this machine or its network."""
+
+
+class _PublicOnlyBackend(httpcore.AsyncNetworkBackend):
+    """Connects only to public addresses, and to the very address it checked.
+
+    Resolving once to check and again to connect would let a host answer
+    with a public address first and a private one next (DNS rebinding). Here
+    the name is resolved once, every address is checked, and the connection
+    goes to one of those addresses; TLS still checks the certificate against
+    the host's name.
+    """
+
+    def __init__(self) -> None:
+        from httpcore._backends.anyio import AnyIOBackend
+
+        self._inner = AnyIOBackend()
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        import asyncio
+        import ipaddress
+        import socket
+
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise httpcore.ConnectError(str(exc)) from exc
+        addresses = [str(info[4][0]) for info in infos]
+        if not addresses or any(
+            not ipaddress.ip_address(a).is_global or ipaddress.ip_address(a).is_multicast for a in addresses
+        ):
+            raise httpcore.ConnectError("not a public address")
+        return await self._inner.connect_tcp(
+            addresses[0], port, timeout=timeout, local_address=local_address, socket_options=socket_options
+        )
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        raise httpcore.ConnectError("not a public address")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+class PublicOnlyTransport(httpx.AsyncHTTPTransport):
+    """An httpx transport that reaches only public addresses (see above)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pool = httpcore.AsyncConnectionPool(
+            ssl_context=httpx.create_ssl_context(), network_backend=_PublicOnlyBackend()
+        )
+
+
 def _parse_sse(text: str, request_id: Any) -> Any:
     """Pull the JSON-RPC response for `request_id` out of an SSE body.
 
@@ -183,9 +238,13 @@ class MCPClient:
     happens once, not on every call.
     """
 
-    def __init__(self, *, name: str, url: str, headers: Optional[dict[str, str]] = None):
+    def __init__(
+        self, *, name: str, url: str, headers: Optional[dict[str, str]] = None, public_only: bool = False,
+    ):
         self.name = name
         self.url = url
+        # A catalog plugin's server: reached only on public addresses (ADR 0069).
+        self.public_only = public_only
         # A workspace's own server (ADR 0069): these headers, and never a
         # Securo token. None for the built-in and instance servers.
         self.headers = headers
@@ -244,7 +303,7 @@ class MCPClient:
         }
         if method == "tools/call" and isinstance(params.get("name"), str):
             headers["Mcp-Name"] = _encode_header_value(params["name"])
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
+        async with self._http() as client:
             resp = await client.post(self.url, json=payload, headers=headers)
             content_type = (getattr(resp, "headers", None) or {}).get("content-type", "")
             if "text/event-stream" in content_type:
@@ -258,13 +317,19 @@ class MCPClient:
     async def _send_legacy(self, method: str, params: dict[str, Any], *, token: str) -> Any:
         payload = {"jsonrpc": "2.0", "id": self._id(), "method": method, "params": params}
         headers = {**self._auth(token), "Content-Type": "application/json"}
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
+        async with self._http() as client:
             resp = await client.post(self.url, json=payload, headers=headers)
             if resp.status_code >= 400:
                 # Not raise_for_status: its message carries the address, key and all.
                 raise RuntimeError(f"MCP {self.name} HTTP {resp.status_code}")
             data = resp.json()
         return self._unwrap(data, modern=False)
+
+    def _http(self) -> httpx.AsyncClient:
+        timeout = httpx.Timeout(60.0, connect=10.0)
+        if self.public_only:
+            return httpx.AsyncClient(timeout=timeout, transport=PublicOnlyTransport())
+        return httpx.AsyncClient(timeout=timeout)
 
     def _auth(self, token: str) -> dict[str, str]:
         if self.headers is not None:
@@ -334,10 +399,13 @@ def describe_error(client: MCPClient, exc: BaseException) -> str:
         return "timed out"
     if isinstance(exc, httpx.ConnectError):
         return "could not connect"
-    if isinstance(exc, RuntimeError) and str(exc).startswith(f"MCP {client.name} "):
-        # Ours, built without the address. An error the server sent may
-        # quote anything, so only its first line, capped.
-        return str(exc).splitlines()[0][:200]
+    message = str(exc)
+    if isinstance(exc, RuntimeError) and message.startswith(f"MCP {client.name} "):
+        if message.startswith(f"MCP {client.name} HTTP "):
+            return message.splitlines()[0][:60]  # ours: the status alone
+        # An error the server sent may quote anything, its address and key
+        # included: say only that it refused.
+        return f"MCP {client.name}: the server returned an error"
     return type(exc).__name__
 
 

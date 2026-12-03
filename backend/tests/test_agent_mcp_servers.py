@@ -480,3 +480,103 @@ async def test_the_plugin_page_shows_the_servers_it_brings(client, auth_headers,
     r = await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)
     assert r.status_code == 200, r.text
     assert r.json()["contents"]["mcp_servers"][0]["host"] == "mcp.firecrawl.dev"
+
+
+# --- review hardening ----------------------------------------------------------
+
+
+def test_an_error_the_server_sent_is_never_kept():
+    own = MCPClient(name="fc", url="https://mcp.firecrawl.dev/k/v2/mcp", headers={})
+    echoed = RuntimeError("MCP fc error: {'message': 'bad key https://mcp.firecrawl.dev/fc-secret-key/v2/mcp'}")
+    assert describe_error(own, echoed) == "MCP fc: the server returned an error"
+
+
+def test_the_listed_address_never_carries_credentials():
+    assert service._address("https://alice:pw@tools.example:8443/mcp?k=1") == "https://tools.example:8443"
+    assert service._address("https://[") == ""
+
+
+async def test_a_malformed_address_is_refused_not_a_crash(client, auth_headers):
+    r = await client.post("/api/agents/mcp-servers", json={"label": "x", "url": "https://["}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+async def test_a_plugin_server_connects_only_to_the_public_address_it_checked(monkeypatch):
+    """Even when an earlier check passed (DNS rebinding), the connection
+    itself resolves once, refuses a private answer and never connects."""
+    import asyncio
+
+    from httpcore._backends.anyio import AnyIOBackend
+
+    async def private(self, host, port, type=0):
+        return [(2, 1, 6, "", ("10.0.0.5", port or 443))]
+
+    connected: list[str] = []
+
+    async def connect(self, host, port, **kwargs):
+        connected.append(host)
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(type(asyncio.get_running_loop()), "getaddrinfo", private)
+    monkeypatch.setattr(AnyIOBackend, "connect_tcp", connect)
+    own = MCPClient(name="fc", url="https://mcp.firecrawl.dev/k/v2/mcp", headers={}, public_only=True)
+    with pytest.raises(httpx.ConnectError):
+        await own.list_tools(token="")
+    assert connected == []
+
+
+async def test_a_plugin_server_connects_to_the_checked_address(monkeypatch):
+    import asyncio
+
+    from httpcore._backends.anyio import AnyIOBackend
+
+    async def public(self, host, port, type=0):
+        return [(2, 1, 6, "", ("93.184.216.34", port or 443))]
+
+    connected: list[str] = []
+
+    async def connect(self, host, port, **kwargs):
+        connected.append(host)
+        raise httpx.ConnectError("stop here")
+
+    monkeypatch.setattr(type(asyncio.get_running_loop()), "getaddrinfo", public)
+    monkeypatch.setattr(AnyIOBackend, "connect_tcp", connect)
+    own = MCPClient(name="fc", url="https://mcp.firecrawl.dev/k/v2/mcp", headers={}, public_only=True)
+    with pytest.raises(Exception):
+        await own.list_tools(token="")
+    # The address it checked, not the name resolved again.
+    assert connected and set(connected) == {"93.184.216.34"}
+
+
+async def test_consent_names_the_servers_an_update_drops(session, catalog, test_workspace, test_user):
+    two = copy.deepcopy(MANIFEST)
+    two["contributes"]["mcp_servers"].append({
+        "key": "extra", "name": "Extra", "url": "https://mcp.firecrawl.dev/extra",
+    })
+    catalog.manifests[V1] = two
+    index._manifests.clear()
+    await _apply(session, test_workspace.id, test_user.id)
+    catalog.publish(V2, lambda m: m["contributes"]["mcp_servers"].pop())
+    plan = await plugin_service.plan(session, test_workspace.id, PLUGIN, "update", lang="en")
+    assert plan.code is not None
+    assert [m["key"] for m in plan.code.removed_mcp_servers] == ["extra"]
+    assert [m["key"] for m in plan.code.mcp_servers] == ["firecrawl"]
+
+
+async def test_consent_for_a_code_plugin_becoming_mcp_only_shows_the_new_servers(session, test_workspace, test_user):
+    from app.models.workspace_plugin import WorkspacePlugin
+
+    code = {
+        "id": PLUGIN, "name": "Firecrawl", "description": "Old", "version": "0.9.0", "repository": REPO,
+        "license": "MIT", "min_securo_version": "0.1.0", "runtime": {"entrypoint": "fc:plugin"},
+        "network": [{"host": "api.firecrawl.dev", "purpose": "Old API"}],
+        "contributes": {"integrations": [{"key": "keys", "name": "Keys", "fields": [], "sync_minutes": 60}]},
+    }
+    session.add(WorkspacePlugin(workspace_id=test_workspace.id, plugin_id=PLUGIN, name={"en": "Firecrawl"},
+                                version="0.9.0", commit=V1, manifest=parse_manifest(code).model_dump(mode="json")))
+    await session.commit()
+    consent = await plugin_service._consent(session, test_workspace.id, PLUGIN, parse_manifest(MANIFEST))
+    assert consent is not None and consent.drops_code
+    assert consent.runs_code is False
+    assert [m["host"] for m in consent.mcp_servers] == ["mcp.firecrawl.dev"]
+    assert consent.new_hosts == ["mcp.firecrawl.dev"]

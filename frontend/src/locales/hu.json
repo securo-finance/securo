@@ -4218,7 +4218,9 @@
         "update": "Nézd meg, hol vannak az új verzió MCP-szerverei:",
         "remove": "Az MCP-szerverei eltűnnek a munkaterület ügynökeiből."
       },
-      "removeMcp": "Semmi sem fut belőle a szervereden: az ügynökök egyszerűen nem hívják tovább a szervereit."
+      "removeMcp": "Semmi sem fut belőle a szervereden: az ügynökök egyszerűen nem hívják tovább a szervereit.",
+      "mcpServersRemoved": "Eltűnő MCP-szerverek",
+      "mcpServersRemovedHint": "A kitöltött értékeik is törlődnek."
     },
     "connections": {
       "title": "Kapcsolatok",

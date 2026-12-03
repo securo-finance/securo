@@ -4220,7 +4220,9 @@
         "update": "Bekijk waar de MCP-servers van de nieuwe versie staan:",
         "remove": "Zijn MCP-servers verdwijnen uit de agents van deze workspace."
       },
-      "removeMcp": "Niets ervan draait op je server: de agents roepen zijn servers gewoon niet meer aan."
+      "removeMcp": "Niets ervan draait op je server: de agents roepen zijn servers gewoon niet meer aan.",
+      "mcpServersRemoved": "MCP-servers die verdwijnen",
+      "mcpServersRemovedHint": "De ingevulde waarden worden mee verwijderd."
     },
     "connections": {
       "title": "Koppelingen",

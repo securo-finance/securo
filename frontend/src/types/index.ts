@@ -1009,6 +1009,8 @@ export interface PluginCodeConsent {
   mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
   /** False when the plugin only describes MCP servers: nothing of it runs. */
   runs_code?: boolean
+  /** On an update: MCP servers the new version no longer brings. */
+  removed_mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
 }
 
 export interface PluginCatalogEntry {

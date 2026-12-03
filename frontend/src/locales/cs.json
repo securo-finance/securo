@@ -4426,7 +4426,9 @@
         "update": "Zkontrolujte, kde jsou servery MCP nové verze:",
         "remove": "Jeho servery MCP zmizí z agentů tohoto workspace."
       },
-      "removeMcp": "Nic z něj neběží na vašem serveru: agenti jen přestanou volat jeho servery."
+      "removeMcp": "Nic z něj neběží na vašem serveru: agenti jen přestanou volat jeho servery.",
+      "mcpServersRemoved": "Servery MCP, které zmizí",
+      "mcpServersRemovedHint": "Vyplněné hodnoty se smažou s nimi."
     },
     "connections": {
       "title": "Připojení",

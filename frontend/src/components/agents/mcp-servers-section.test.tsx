@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   check: vi.fn(),
 }))
 const role = vi.hoisted(() => ({ canManage: true }))
+const flags = vi.hoisted(() => ({ pluginsEnabled: true }))
+vi.mock('@/hooks/use-feature-flags', () => ({ useFeatureFlags: () => flags }))
 vi.mock('@/lib/api', () => ({ agents: { mcpServers: api } }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canManage: role.canManage }) }))
@@ -38,6 +40,7 @@ const manual = server({
 describe('McpServersSection', () => {
   beforeEach(() => {
     role.canManage = true
+    flags.pluginsEnabled = true
     Object.values(api).forEach((fn) => fn.mockReset())
     api.list.mockResolvedValue([builtin, firecrawl, manual])
   })
@@ -52,9 +55,15 @@ describe('McpServersSection', () => {
     expect(screen.getByTestId('mcp-server-web-tools')).toHaveTextContent('Tools: 2')
   })
 
-  it('adds a server by hand, with the header it needs', async () => {
-    api.create.mockResolvedValue(manual)
+  it('adds a server by hand, with the header it needs, and shows it', async () => {
+    api.list.mockResolvedValue([builtin, firecrawl])
+    api.create.mockImplementation(async () => {
+      api.list.mockResolvedValue([builtin, firecrawl, manual])
+      return manual
+    })
     renderWithProviders(<McpServersSection />)
+    await screen.findByTestId('mcp-server-firecrawl')
+    expect(screen.queryByTestId('mcp-server-web-tools')).not.toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Add server' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Web tools' } })
     fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'https://tools.example/mcp' } })
@@ -66,10 +75,17 @@ describe('McpServersSection', () => {
         label: 'Web tools', url: 'https://tools.example/mcp', header_name: 'X-Api-Key', header_value: 'k1',
       }),
     )
+    // Saved: the dialog closes and the list shows the new server.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await screen.findByTestId('mcp-server-web-tools')).toHaveTextContent('Tools: 2')
   })
 
   it('sets up a plugin server with the fields its plugin asks for', async () => {
-    api.update.mockResolvedValue({ ...firecrawl, ready: true })
+    const ready = { ...firecrawl, ready: true, fields: [{ ...firecrawl.fields[0], filled: true }] }
+    api.update.mockImplementation(async () => {
+      api.list.mockResolvedValue([builtin, ready, manual])
+      return ready
+    })
     renderWithProviders(<McpServersSection />)
     const row = await screen.findByTestId('mcp-server-firecrawl')
     fireEvent.click(within(row).getByRole('button', { name: 'Set up' }))
@@ -79,6 +95,9 @@ describe('McpServersSection', () => {
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'fc-1' } })
     fireEvent.click(save)
     await waitFor(() => expect(api.update).toHaveBeenCalledWith('s2', { values: { api_key: 'fc-1' } }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('mcp-server-firecrawl')).not.toHaveTextContent('Needs setup'))
+    expect(within(screen.getByTestId('mcp-server-firecrawl')).getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   })
 
   it('shows the tools a check found', async () => {
@@ -95,7 +114,9 @@ describe('McpServersSection', () => {
   })
 
   it('asks before removing a server added by hand, never one from a plugin', async () => {
-    api.remove.mockResolvedValue(undefined)
+    api.remove.mockImplementation(async () => {
+      api.list.mockResolvedValue([builtin, firecrawl])
+    })
     renderWithProviders(<McpServersSection />)
     const plugin = await screen.findByTestId('mcp-server-firecrawl')
     expect(within(plugin).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
@@ -103,6 +124,22 @@ describe('McpServersSection', () => {
     expect(api.remove).not.toHaveBeenCalled()
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith('s3'))
+    await waitFor(() => expect(screen.queryByTestId('mcp-server-web-tools')).not.toBeInTheDocument())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('names each switch after its server', async () => {
+    renderWithProviders(<McpServersSection />)
+    expect(await screen.findByRole('switch', { name: 'Web tools' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Firecrawl' })).toBeInTheDocument()
+  })
+
+  it('points at plugins only when plugins are on', async () => {
+    flags.pluginsEnabled = false
+    renderWithProviders(<McpServersSection />)
+    await screen.findByTestId('mcp-server-web-tools')
+    expect(screen.queryByRole('button', { name: 'Browse plugins' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add server' })).toBeInTheDocument()
   })
 
   it('offers no edit for a plugin server with nothing to fill in', async () => {

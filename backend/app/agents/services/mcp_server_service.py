@@ -220,8 +220,17 @@ async def follow_plugin(
 
 
 def _address(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+    """Scheme, host and port: never the user information or the path."""
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return ""
+    if not parts.scheme or not host:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
 
 
 def _connection(row: AgentMcpServer, manifests: dict[str, Any]) -> Optional[tuple[str, dict[str, str]]]:
@@ -320,7 +329,11 @@ async def view_of(session: AsyncSession, row: AgentMcpServer, *, lang: str = "en
 
 def _check_url(url: str) -> str:
     url = (url or "").strip()
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 -- parsing the port is what refuses a bad one
+    except ValueError as exc:
+        raise McpServerError("That address can't be read") from exc
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise McpServerError("The address must start with http:// or https://")
     if parts.username or parts.password:
@@ -475,9 +488,11 @@ async def _client(row: AgentMcpServer, manifests: dict[str, Any]) -> tuple[Optio
     url, headers = found
     if row.source == "plugin" and not await _public(urlsplit(url).hostname or ""):
         # A catalog plugin's server is only ever on the internet: never
-        # this machine or its network, whatever the host resolves to.
+        # this machine or its network. Checked here to say so early; the
+        # connection itself goes only to an address it checked
+        # (PublicOnlyTransport), so a later answer can't move it.
         return None, "not_public"
-    return MCPClient(name=row.name, url=url, headers=headers), None
+    return MCPClient(name=row.name, url=url, headers=headers, public_only=row.source == "plugin"), None
 
 
 async def clients_for(session: AsyncSession, workspace_id: uuid.UUID) -> list[MCPClient]:

@@ -4219,7 +4219,9 @@
         "update": "Prüfe, wo die MCP-Server der neuen Version sind:",
         "remove": "Seine MCP-Server verschwinden aus den Agenten dieses Workspaces."
       },
-      "removeMcp": "Nichts davon läuft auf deinem Server: Die Agenten rufen seine Server einfach nicht mehr auf."
+      "removeMcp": "Nichts davon läuft auf deinem Server: Die Agenten rufen seine Server einfach nicht mehr auf.",
+      "mcpServersRemoved": "MCP-Server, die wegfallen",
+      "mcpServersRemovedHint": "Die ausgefüllten Werte werden mit ihnen gelöscht."
     },
     "connections": {
       "title": "Verbindungen",

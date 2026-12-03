@@ -4410,7 +4410,9 @@
         "update": "Skontrolujte, kde sú servery MCP novej verzie:",
         "remove": "Jeho servery MCP zmiznú z agentov tohto workspace."
       },
-      "removeMcp": "Nič z neho nebeží na vašom serveri: agenti len prestanú volať jeho servery."
+      "removeMcp": "Nič z neho nebeží na vašom serveri: agenti len prestanú volať jeho servery.",
+      "mcpServersRemoved": "Servery MCP, ktoré zmiznú",
+      "mcpServersRemovedHint": "Vyplnené hodnoty sa zmažú s nimi."
     },
     "connections": {
       "title": "Pripojenia",

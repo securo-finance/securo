@@ -4218,7 +4218,9 @@
         "update": "Review where the new version's MCP servers are:",
         "remove": "Its MCP servers leave this workspace's agents."
       },
-      "removeMcp": "Nothing of it runs on your server: the agents just stop calling its servers."
+      "removeMcp": "Nothing of it runs on your server: the agents just stop calling its servers.",
+      "mcpServersRemoved": "MCP servers that go away",
+      "mcpServersRemovedHint": "Their filled-in values are deleted with them."
     },
     "connections": {
       "title": "Connections",

@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { agents } from '@/lib/api'
 import type { McpServer } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
@@ -28,6 +29,8 @@ export function McpServersSection() {
   const navigate = useNavigate()
   // The servers get what the agents send them: only the owner changes them.
   const { canManage } = useWorkspace()
+  // Plugins are optional: with them off, nothing here points at them.
+  const { pluginsEnabled } = useFeatureFlags()
   const { data: servers, isLoading } = useQuery({ queryKey: MCP_SERVERS_KEY, queryFn: () => agents.mcpServers.list() })
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<McpServer | null>(null)
@@ -75,9 +78,11 @@ export function McpServersSection() {
         </div>
         {canManage && (
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => navigate('/plugins')}>
-              <Puzzle size={13} /> {t('agents.mcpServers.browsePlugins')}
-            </Button>
+            {pluginsEnabled && (
+              <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => navigate('/plugins')}>
+                <Puzzle size={13} /> {t('agents.mcpServers.browsePlugins')}
+              </Button>
+            )}
             <Button size="sm" className="h-8 gap-1.5" onClick={() => setAdding(true)}>
               <Plus size={13} /> {t('agents.mcpServers.add')}
             </Button>
@@ -98,7 +103,7 @@ export function McpServersSection() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium">{s.label}</span>
+                      <span className="text-sm font-medium" id={`mcp-server-label-${s.name}`}>{s.label}</span>
                       <Badge variant="outline" className="text-[10px] uppercase tracking-wide">{t(`agents.mcpServers.source.${s.source}`)}</Badge>
                       <Status server={s} />
                     </div>
@@ -143,7 +148,8 @@ export function McpServersSection() {
                       <Switch
                         checked={s.enabled}
                         onCheckedChange={() => toggle.mutate(s)}
-                        aria-label={t('agents.mcpServers.enabled', { name: s.label })}
+                        // The Switch passes aria-labelledby through (not aria-label): named by the server's label.
+                        aria-labelledby={`mcp-server-label-${s.name}`}
                       />
                     </div>
                   )}

@@ -4233,7 +4233,9 @@
         "update": "Revisa dónde están los servidores MCP de la nueva versión:",
         "remove": "Sus servidores MCP dejan de estar en los agentes de este workspace."
       },
-      "removeMcp": "Nada de él se ejecuta en tu servidor: los agentes solo dejan de llamar a sus servidores."
+      "removeMcp": "Nada de él se ejecuta en tu servidor: los agentes solo dejan de llamar a sus servidores.",
+      "mcpServersRemoved": "Servidores MCP que se van",
+      "mcpServersRemovedHint": "Los valores rellenados se borran con ellos."
     },
     "connections": {
       "title": "Conexiones",

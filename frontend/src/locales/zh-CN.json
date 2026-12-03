@@ -4218,7 +4218,9 @@
         "update": "请查看新版本的 MCP 服务器所在位置：",
         "remove": "它的 MCP 服务器将从此工作区的智能体中移除。"
       },
-      "removeMcp": "它不会在你的服务器上运行任何内容：智能体只是不再调用它的服务器。"
+      "removeMcp": "它不会在你的服务器上运行任何内容：智能体只是不再调用它的服务器。",
+      "mcpServersRemoved": "将移除的 MCP 服务器",
+      "mcpServersRemovedHint": "其中填写的值会一并删除。"
     },
     "connections": {
       "title": "连接",

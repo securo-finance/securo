@@ -251,6 +251,9 @@ class PluginCodeConsentRead(BaseModel):
         default=None, description="MCP servers the agents would call, and on which host (ADR 0069)."
     )
     runs_code: bool = Field(default=True, description="False when the plugin only describes MCP servers.")
+    removed_mcp_servers: list[dict[str, Any]] | None = Field(
+        default=None, description="On an update: MCP servers the new version no longer brings."
+    )
 
 
 class PluginConnectionRead(BaseModel):

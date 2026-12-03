@@ -102,6 +102,8 @@ class CodeConsent:
     """MCP servers the agents would call, and on which host (ADR 0069)."""
     runs_code: bool = True
     """False for a plugin that only describes MCP servers: nothing of it runs."""
+    removed_mcp_servers: list[dict[str, Any]] | None = None
+    """On an update: MCP servers the new version no longer brings."""
 
 
 @dataclass(frozen=True)
@@ -321,8 +323,11 @@ async def _consent(
     record = (await installed_plugins(session, workspace_id)).get(plugin_id)
     current = _installed_manifest(record)
     drops_code = bool(current and current.has_code and manifest is not None and not manifest.has_code)
-    # Removing, or updating to a version without code, shows what is taken away.
-    shown = current if drops_code else (manifest or current)
+    # Removing, or updating to a version without code, shows what is taken
+    # away; unless the new version still reaches out (MCP servers), which
+    # is then what the owner agrees to.
+    still_reaches = bool(manifest is not None and manifest.reaches_out)
+    shown = current if drops_code and not still_reaches else (manifest or current)
     if shown is None or not shown.reaches_out:
         return None
     count = await session.scalar(
@@ -353,6 +358,12 @@ async def _consent(
         ],
         mcp_servers=[{"key": m.key, "name": m.name, "host": m.host} for m in shown.contributes.mcp_servers],
         runs_code=shown.has_code,
+        # An update that drops servers: named, as their filled-in values go with them.
+        removed_mcp_servers=[
+            {"key": m.key, "name": m.name, "host": m.host}
+            for m in (current.contributes.mcp_servers if current and manifest else [])
+            if m.key not in {n.key for n in manifest.contributes.mcp_servers}
+        ] if manifest is not None else [],
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         connections=int(count or 0),
