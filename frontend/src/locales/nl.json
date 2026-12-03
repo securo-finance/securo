@@ -3291,7 +3291,9 @@
       "float": "Openen als zwevend venster",
       "dock": "Aan de zijkant vastzetten",
       "move": "Venster verplaatsen",
-      "unknownError": "Er ging iets mis bij het antwoorden. Probeer het opnieuw."
+      "unknownError": "Er ging iets mis bij het antwoorden. Probeer het opnieuw.",
+      "resize": "Sleep om het formaat te wijzigen. Dubbelklik om het formaat te herstellen.",
+      "moveHint": "Sleep om te verplaatsen. Pijltjestoetsen verplaatsen; Shift met pijltjes wijzigt het formaat."
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -3395,7 +3397,8 @@
       "toolArguments": "Argumenten",
       "toolResult": "Resultaat",
       "toolEmpty": "(leeg)",
-      "toolResultCount": "Resultaten: {{n}}"
+      "toolResultCount": "Resultaten: {{n}}",
+      "send": "Versturen"
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"
@@ -3575,6 +3578,20 @@
         "dialogDescription": "Welk transcriptiemodel moet het gebruiken? Het standaardmodel van de provider is een chatmodel, dus geef het spraak-naar-tekstmodel op.",
         "confirm": "Gebruiken voor spraakinvoer"
       }
+    },
+    "attachments": {
+      "attach": "Foto of PDF bijvoegen",
+      "list": "Bijgevoegde bestanden",
+      "remove": "{{name}} verwijderen",
+      "errors": {
+        "type": "Alleen foto's (PNG, JPEG, WebP) en pdf's kunnen worden bijgevoegd.",
+        "count": "Voeg maximaal 3 bestanden tegelijk toe.",
+        "size": "De bestanden zijn te groot. Blijf samen onder 10 MB.",
+        "encrypted": "Deze pdf is met een wachtwoord beveiligd.",
+        "unreadable": "Een bestand kon niet worden gelezen.",
+        "vision": "Het model van deze agent leest geen afbeeldingen. Kies er een die dat wel doet in de instellingen van de agent, of voeg een pdf met tekst toe."
+      },
+      "preview": "Voorbeeld van {{name}}"
     }
   },
   "reconciliation": {

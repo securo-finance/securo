@@ -65,7 +65,7 @@ export function VoiceInputButton({ onText, onError, onStateChange, disabled }: P
         <Button
           type="button"
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           onClick={cancel}
           aria-label={t('agents.voice.cancel')}
           title={t('agents.voice.cancel')}
@@ -78,7 +78,8 @@ export function VoiceInputButton({ onText, onError, onStateChange, disabled }: P
           onClick={stop}
           aria-label={t('agents.voice.stop')}
           title={t('agents.voice.stop')}
-          className="h-10 gap-2 tabular-nums"
+          size="sm"
+          className="h-8 gap-2 tabular-nums"
         >
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
@@ -94,8 +95,8 @@ export function VoiceInputButton({ onText, onError, onStateChange, disabled }: P
   return (
     <Button
       type="button"
-      variant="outline"
-      size="icon"
+      variant="ghost"
+      size="icon-sm"
       onClick={() => void start()}
       disabled={disabled || state === 'transcribing'}
       aria-label={state === 'transcribing' ? t('agents.voice.transcribing') : t('agents.voice.start')}

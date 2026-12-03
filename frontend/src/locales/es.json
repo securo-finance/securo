@@ -3384,7 +3384,8 @@
       "toolArguments": "Argumentos",
       "toolResult": "Resultado",
       "toolEmpty": "(vacío)",
-      "toolResultCount": "Resultados: {{n}}"
+      "toolResultCount": "Resultados: {{n}}",
+      "send": "Enviar"
     },
     "chart": {
       "noData": "No hay datos para graficar"
@@ -3522,7 +3523,9 @@
       "float": "Abrir como ventana flotante",
       "dock": "Anclar al lateral",
       "move": "Mover ventana",
-      "unknownError": "Algo salió mal al responder. Inténtalo de nuevo."
+      "unknownError": "Algo salió mal al responder. Inténtalo de nuevo.",
+      "resize": "Arrastra para cambiar el tamaño. Doble clic para restaurarlo.",
+      "moveHint": "Arrastra para mover. Las flechas la mueven; Mayús con las flechas cambia el tamaño."
     },
     "mcpExternal": {
       "title": "Acceso MCP externo",
@@ -3545,6 +3548,20 @@
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
       }
+    },
+    "attachments": {
+      "attach": "Adjuntar foto o PDF",
+      "list": "Archivos adjuntos",
+      "remove": "Quitar {{name}}",
+      "errors": {
+        "type": "Solo se pueden adjuntar fotos (PNG, JPEG, WebP) y PDF.",
+        "count": "Adjunta hasta 3 archivos a la vez.",
+        "size": "Los archivos son demasiado grandes. Mantén el total por debajo de 10 MB.",
+        "encrypted": "Este PDF está protegido con contraseña.",
+        "unreadable": "No se pudo leer uno de los archivos.",
+        "vision": "El modelo de este agente no lee imágenes. Elige uno que lo haga en los ajustes del agente o adjunta un PDF con texto."
+      },
+      "preview": "Vista previa de {{name}}"
     },
     "voice": {
       "start": "Dictar tu mensaje",

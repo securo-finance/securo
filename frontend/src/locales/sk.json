@@ -3455,7 +3455,9 @@
       "float": "Otvoriť ako plávajúce okno",
       "dock": "Ukotviť na boku",
       "move": "Presunúť okno",
-      "unknownError": "Pri odpovedaní sa niečo pokazilo. Skúste to znova."
+      "unknownError": "Pri odpovedaní sa niečo pokazilo. Skúste to znova.",
+      "resize": "Ťahajte pre zmenu veľkosti. Dvojklikom obnovíte veľkosť.",
+      "moveHint": "Ťahajte pre presun. Šípky okno posúvajú; Shift so šípkami mení veľkosť."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3563,7 +3565,8 @@
       "toolArguments": "Argumenty",
       "toolResult": "Výsledok",
       "toolEmpty": "(prázdne)",
-      "toolResultCount": "Výsledky: {{n}}"
+      "toolResultCount": "Výsledky: {{n}}",
+      "send": "Odoslať"
     },
     "chart": {
       "noData": "Žiadne dáta na graf"
@@ -3747,6 +3750,20 @@
         "dialogDescription": "Aký model prepisu má použiť? Predvolený model poskytovateľa je chatovací, uveďte teda model prevodu reči na text.",
         "confirm": "Použiť pre hlasový vstup"
       }
+    },
+    "attachments": {
+      "attach": "Pripojiť fotku alebo PDF",
+      "list": "Pripojené súbory",
+      "remove": "Odstrániť {{name}}",
+      "errors": {
+        "type": "Pripojiť sa dajú len fotky (PNG, JPEG, WebP) a PDF.",
+        "count": "Pripojte naraz najviac 3 súbory.",
+        "size": "Súbory sú príliš veľké. Spolu musia byť pod 10 MB.",
+        "encrypted": "Toto PDF je chránené heslom.",
+        "unreadable": "Jeden zo súborov sa nepodarilo prečítať.",
+        "vision": "Model tohto agenta nečíta obrázky. V nastaveniach agenta vyberte model, ktorý to vie, alebo pripojte PDF s textom."
+      },
+      "preview": "Náhľad {{name}}"
     }
   },
   "reconciliation": {

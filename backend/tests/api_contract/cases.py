@@ -65,6 +65,8 @@ _INVOICE_LINES = [{"description": "Consulting", "quantity": 2, "unit_price": "10
 # path. Keyed by (METHOD, path); the callable gets the world. Routes left out
 # on purpose answer a domain rule instead (a draft can't be voided, a sole
 # owner can't leave): that answer is the contract, and the baseline pins it.
+PLACEHOLDER_CHAT = "Contract test"
+
 BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     # Layout items are library ids, which a generated string won't match.
     ("PUT", "/api/ui/layouts/{surface}"): lambda world: {"items": [{"id": "overview"}, {"id": "goals"}]},
@@ -88,6 +90,9 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
         "name": "Second LLM", "kind": "ollama", "base_url": "http://ollama:11434",
     },
     ("PUT", "/api/agents/{agent_id}/tools"): lambda w: [],
+    # The content is optional once a file is attached, so the generated body
+    # (required fields only) is empty, which is refused.
+    ("POST", "/api/agents/{agent_id}/chat"): lambda w: {"content": PLACEHOLDER_CHAT},
     ("PUT", "/api/asset-groups/order"): lambda w: {"group_ids": [w["asset_group_id"]]},
     ("PUT", "/api/assets/order"): lambda w: {"asset_ids": [w["asset_id"]]},
     ("POST", "/api/invoices"): lambda w: {

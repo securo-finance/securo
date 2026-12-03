@@ -373,6 +373,87 @@ describe('GlobalChatPanel floating window', () => {
     expect(chatWindow().style.left).toBe('224px')
   })
 
+  it('resizes from any edge or corner and keeps the size for next time', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user, unmount } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const handle = (edge: string) => document.querySelector(`[data-resize-edge="${edge}"]`) as HTMLElement
+
+    // The bottom-right corner grows the window, the top-left corner stays.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: handle('se'), coords: { clientX: 620, clientY: 740 } },
+      { target: handle('se'), coords: { clientX: 720, clientY: 790 } },
+      { keys: '[/MouseLeft]', target: handle('se'), coords: { clientX: 720, clientY: 790 } },
+    ])
+    expect(chatWindow().style.width).toBe('520px')
+    expect(chatWindow().style.height).toBe('690px')
+    expect(chatWindow().style.left).toBe('200px')
+
+    // The left edge moves the window's left side and keeps its right side.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: handle('w'), coords: { clientX: 200, clientY: 400 } },
+      { target: handle('w'), coords: { clientX: 150, clientY: 400 } },
+      { keys: '[/MouseLeft]', target: handle('w'), coords: { clientX: 150, clientY: 400 } },
+    ])
+    expect(chatWindow().style.left).toBe('150px')
+    expect(chatWindow().style.width).toBe('570px')
+    expect(JSON.parse(localStorage.getItem(WINDOW_KEY)!)).toMatchObject({
+      size: { width: 570, height: 690 }, position: { x: 150, y: 100 },
+    })
+    unmount()
+
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    expect(chatWindow().style.width).toBe('570px')
+    expect(chatWindow().style.height).toBe('690px')
+  })
+
+  it('does not shrink below its minimum, and a double-click restores the size', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 }, size: { width: 600, height: 700 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const corner = document.querySelector('[data-resize-edge="se"]') as HTMLElement
+
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: corner, coords: { clientX: 800, clientY: 800 } },
+      { target: corner, coords: { clientX: 0, clientY: 0 } },
+      { keys: '[/MouseLeft]', target: corner, coords: { clientX: 0, clientY: 0 } },
+    ])
+    expect(chatWindow().style.width).toBe('400px')
+    expect(chatWindow().style.height).toBe('420px')
+
+    await user.dblClick(corner)
+    expect(chatWindow().style.width).toBe('420px')
+    expect(chatWindow().style.height).toBe('640px')
+  })
+
+  it('resizes with Shift and the arrow keys on its grip', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    screen.getByRole('button', { name: t('agents.globalChat.move') }).focus()
+    await user.keyboard('{Shift>}{ArrowRight}{ArrowDown}{/Shift}')
+    expect(chatWindow().style.width).toBe('444px')
+    expect(chatWindow().style.height).toBe('664px')
+    expect(chatWindow().style.left).toBe('200px')
+  })
+
+  it('goes back to its size when a resize is cancelled', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByRole('textbox')
+    const corner = document.querySelector('[data-resize-edge="se"]') as HTMLElement
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: corner, coords: { clientX: 620, clientY: 740 } },
+      { target: corner, coords: { clientX: 720, clientY: 790 } },
+    ])
+    expect(chatWindow().style.width).toBe('520px')
+    act(() => {
+      fireEvent.pointerCancel(corner)
+    })
+    expect(chatWindow().style.width).toBe('420px')
+    expect(localStorage.getItem(WINDOW_KEY)).not.toContain('"size"')
+  })
+
   it('drops a drag the chat closed in the middle of, and reopens at its spot', async () => {
     localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating', position: { x: 200, y: 100 } }))
     const { user, rerender } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
@@ -508,15 +589,15 @@ describe('GlobalChatPanel agent activity', () => {
     expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
   })
 
-  it('keeps a reply that ran tools over several rounds as one line, until the next question', async () => {
+  it('shows each round of a reply as its own message, in order, with the tools it called', async () => {
     // The backend saves one assistant message per model round.
     api.messages.mockResolvedValue([
-      { id: 'm1', role: 'user', content: 'Balance and spending?' },
-      { id: 'm2', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'securo__list_accounts', arguments: {} }] },
+      { id: 'm1', role: 'user', content: 'Weekend spending?' },
+      { id: 'm2', role: 'assistant', content: 'Looking at the last 3 months.', tool_calls: [{ id: 'tc1', name: 'securo__list_transactions', arguments: {} }] },
       { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] } },
-      { id: 'm4', role: 'assistant', content: null, tool_calls: [{ id: 'tc2', name: 'securo__list_transactions', arguments: {} }] },
+      { id: 'm4', role: 'assistant', content: 'Now by day.', tool_calls: [{ id: 'tc2', name: 'securo__aggregate', arguments: {} }] },
       { id: 'm5', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc2', ok: true, data: [] } },
-      { id: 'm6', role: 'assistant', content: 'You have 10 and spent 4.' },
+      { id: 'm6', role: 'assistant', content: 'You spend most on food.' },
       { id: 'm7', role: 'user', content: 'And goals?' },
       { id: 'm8', role: 'assistant', content: null, tool_calls: [{ id: 'tc3', name: 'securo__list_goals', arguments: {} }] },
       { id: 'm9', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc3', ok: true, data: [] } },
@@ -524,10 +605,99 @@ describe('GlobalChatPanel agent activity', () => {
     ])
     renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
 
-    expect(await screen.findByRole('button', { name: t('agents.chat.toolCalls', { n: 2 }) })).toBeInTheDocument()
-    // The second question starts a reply of its own.
-    expect(screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).toHaveLength(1)
-    expect(screen.getByText('You have 10 and spent 4.')).toBeInTheDocument()
-    expect(screen.getByText('No goals yet.')).toBeInTheDocument()
+    const first = await screen.findByText('Looking at the last 3 months.')
+    const second = screen.getByText('Now by day.')
+    const answer = screen.getByText('You spend most on food.')
+    // Three messages, not one that grew: each round's text stands on its own.
+    expect(first).not.toBe(second)
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(second.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Each round keeps its own tool calls, between its text and the next one.
+    const calls = screen.getAllByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })
+    expect(calls).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: t('agents.chat.toolCalls', { n: 2 }) })).not.toBeInTheDocument()
+    const goals = screen.getByText('No goals yet.')
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const order: Node[] = [first, calls[0], second, calls[1], answer, calls[2], goals]
+    order.slice(1).forEach((node, i) => expect(follows(order[i], node)).toBe(true))
+    // And each group holds its own round's call, not another round's.
+    for (const [i, name] of ['securo__list_transactions', 'securo__aggregate', 'securo__list_goals'].entries()) {
+      fireEvent.click(calls[i])
+      const group = calls[i].parentElement as HTMLElement
+      expect(group).toHaveTextContent(name)
+      fireEvent.click(calls[i])
+    }
+  })
+})
+
+describe('GlobalChatPanel attachments', () => {
+  beforeEach(() => {
+    // jsdom has no blob URLs; the previews only need a string.
+    URL.createObjectURL = vi.fn(() => 'blob:preview')
+    URL.revokeObjectURL = vi.fn()
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([])
+    api.streamChat.mockResolvedValue(undefined)
+  })
+
+  it('sends a photo with the message, base64 encoded, and clears it after', async () => {
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    // Once the agent is in, so the composer is the one that stays.
+    await screen.findByPlaceholderText(t('agents.chat.placeholder', { name: 'Helper' }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    const picker = screen.getByTestId('chat-attachment-input')
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'receipt.jpg', { type: 'image/jpeg' })
+    fireEvent.change(picker, { target: { files: [photo] } })
+    // A photo shows as its thumbnail, made in the browser from the file.
+    const thumb = await screen.findByRole('button', { name: t('agents.attachments.preview', { name: 'receipt.jpg' }) })
+    expect(thumb.querySelector('img')).toHaveAttribute('src', 'blob:preview')
+    // Opening it shows the photo larger.
+    await user.click(thumb)
+    expect(await screen.findByRole('img', { name: 'receipt.jpg' })).toHaveAttribute('src', 'blob:preview')
+    await user.keyboard('{Escape}')
+
+    // A file alone is a message: Send works with nothing typed.
+    await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))
+    await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
+    const sent = api.streamChat.mock.calls[0][0]
+    expect(sent.content).toBe('')
+    expect(sent.attachments).toEqual([
+      { id: expect.any(String), name: 'receipt.jpg', media_type: 'image/jpeg', data: '/9j/4A==' },
+    ])
+    // The composer is empty again.
+    expect(screen.queryByRole('button', { name: t('agents.attachments.remove', { name: 'receipt.jpg' }) })).not.toBeInTheDocument()
+  })
+
+  it('shows a file-only message right away, even after an earlier one', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    // An earlier message with no text, only a file: its empty text must not
+    // be taken for the new one.
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: '', attachments: [{ name: 'old.png', kind: 'image', size: 10 }] },
+      { id: 'a1', role: 'assistant', content: 'Got it.' },
+    ])
+    api.streamChat.mockImplementation(() => new Promise(() => {}))
+    const { user } = renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    await screen.findByText('Got it.')
+    const picker = screen.getByTestId('chat-attachment-input')
+    fireEvent.change(picker, { target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'new.jpg', { type: 'image/jpeg' })] } })
+    await screen.findByRole('button', { name: t('agents.attachments.preview', { name: 'new.jpg' }) })
+    await user.click(screen.getByRole('button', { name: t('agents.chat.send') }))
+
+    // The composer is clear, and the new message's photo is on screen.
+    await waitFor(() => expect(api.streamChat).toHaveBeenCalledTimes(1))
+    expect(screen.getAllByRole('button', { name: t('agents.attachments.preview', { name: 'new.jpg' }) })).toHaveLength(1)
+  })
+
+  it('refuses a file of another kind and says why', async () => {
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+    const picker = await screen.findByTestId('chat-attachment-input')
+    fireEvent.change(picker, { target: { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] } })
+    expect(await screen.findByText(t('agents.attachments.errors.type'))).toBeInTheDocument()
+    expect(screen.queryByText('notes.txt')).not.toBeInTheDocument()
   })
 })

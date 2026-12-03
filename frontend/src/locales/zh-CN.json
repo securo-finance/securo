@@ -3289,7 +3289,9 @@
       "float": "以浮动窗口打开",
       "dock": "停靠到侧边",
       "move": "移动窗口",
-      "unknownError": "回答时出现问题，请重试。"
+      "unknownError": "回答时出现问题，请重试。",
+      "resize": "拖动以调整大小。双击恢复大小。",
+      "moveHint": "拖动以移动。方向键移动窗口；Shift 加方向键调整大小。"
     },
     "form": {
       "createTitle": "新建智能体",
@@ -3393,7 +3395,8 @@
       "toolArguments": "参数",
       "toolResult": "结果",
       "toolEmpty": "（空）",
-      "toolResultCount": "结果：{{n}}"
+      "toolResultCount": "结果：{{n}}",
+      "send": "发送"
     },
     "chart": {
       "noData": "暂无可绘制的数据"
@@ -3573,6 +3576,20 @@
         "dialogDescription": "要使用哪个转写模型？提供方的默认模型是聊天模型，请填写语音转文字模型。",
         "confirm": "用于语音输入"
       }
+    },
+    "attachments": {
+      "attach": "附加照片或 PDF",
+      "list": "已附加的文件",
+      "remove": "移除 {{name}}",
+      "errors": {
+        "type": "只能附加照片（PNG、JPEG、WebP）和 PDF。",
+        "count": "一次最多附加 3 个文件。",
+        "size": "文件太大。总大小请保持在 10 MB 以下。",
+        "encrypted": "此 PDF 受密码保护。",
+        "unreadable": "无法读取其中一个文件。",
+        "vision": "此智能体的模型无法读取图片。请在智能体设置中选择能读取图片的模型，或附加含文字的 PDF。"
+      },
+      "preview": "预览 {{name}}"
     }
   },
   "reconciliation": {

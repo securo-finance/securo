@@ -3289,7 +3289,9 @@
       "float": "Open as floating window",
       "dock": "Dock to the side",
       "move": "Move window",
-      "unknownError": "Something went wrong while answering. Try again."
+      "unknownError": "Something went wrong while answering. Try again.",
+      "resize": "Drag to resize. Double-click to restore the size.",
+      "moveHint": "Drag to move. Arrow keys move it; Shift and the arrow keys resize it."
     },
     "form": {
       "createTitle": "New agent",
@@ -3393,7 +3395,8 @@
       "toolArguments": "Arguments",
       "toolResult": "Result",
       "toolEmpty": "(empty)",
-      "toolResultCount": "Results: {{n}}"
+      "toolResultCount": "Results: {{n}}",
+      "send": "Send"
     },
     "chart": {
       "noData": "No data to chart"
@@ -3573,6 +3576,20 @@
         "dialogDescription": "Which transcription model should it use? The provider's default model is a chat model, so name the speech-to-text one.",
         "confirm": "Use for voice input"
       }
+    },
+    "attachments": {
+      "attach": "Attach a photo or PDF",
+      "list": "Attached files",
+      "remove": "Remove {{name}}",
+      "errors": {
+        "type": "Only photos (PNG, JPEG, WebP) and PDFs can be attached.",
+        "count": "Attach up to 3 files at a time.",
+        "size": "The files are too large. Keep them under 10 MB together.",
+        "encrypted": "This PDF is password protected.",
+        "unreadable": "A file could not be read.",
+        "vision": "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text."
+      },
+      "preview": "Preview {{name}}"
     }
   },
   "reconciliation": {

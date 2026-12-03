@@ -1,9 +1,9 @@
 import { isProposalData, isProposalToolName } from '@/lib/agent-proposals'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShellLogo } from '@/components/shell-logo'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Send, Sparkles, AlertCircle } from 'lucide-react'
+import { Loader2, Send, Sparkles, AlertCircle, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { agents } from '@/lib/api'
 import type { Agent, AgentMessage } from '@/lib/api'
@@ -14,6 +14,17 @@ import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/compon
 import { ProposalCard } from '@/components/agents/proposal-card'
 import { VoiceInputButton } from '@/components/agents/voice-input-button'
 import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
+import { AttachmentChips } from '@/components/agents/attachment-chips'
+import { AttachmentPreviews } from '@/components/agents/attachment-previews'
+import { appendText, appendTool, coalesceRounds, settleTool, type Round } from '@/lib/agent-rounds'
+import {
+  CHAT_ATTACHMENT_ACCEPT,
+  addAttachments,
+  encodeAttachments,
+  type AttachmentProblem,
+  type ChatAttachmentFile,
+  type ChatAttachmentMeta,
+} from '@/lib/chat-attachments'
 
 interface Props {
   agent: Agent
@@ -54,11 +65,18 @@ function isNotFound(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 404
 }
 
-interface DraftMessage {
+interface PendingUserMessage {
   id: string
-  role: 'user' | 'assistant'
   text: string
-  tools: { name: string; args: Record<string, unknown>; result?: { ok?: boolean; data?: unknown; text?: string | null } }[]
+  attachments?: ChatAttachmentMeta[]
+  // How many user messages the history held when this one was sent: once it
+  // holds more, the stored copy is in and the optimistic bubble steps aside.
+  userMessagesBefore: number
+}
+
+interface DraftReply {
+  id: string
+  rounds: Round[]
   error?: string
   pending?: boolean
   // True while answer text is arriving; false while the model thinks or a
@@ -77,8 +95,8 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   const { message: quotaMessage } = useQuotaNotice()
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [draft, setDraft] = useState<DraftMessage | null>(null) // assistant turn currently being streamed
-  const [pendingUser, setPendingUser] = useState<DraftMessage | null>(null) // user msg shown immediately
+  const [draft, setDraft] = useState<DraftReply | null>(null) // assistant turn currently being streamed
+  const [pendingUser, setPendingUser] = useState<PendingUserMessage | null>(null) // user msg shown immediately
   // Last error from a chat round, kept after streaming ends so the user
   // can actually see what went wrong. Cleared when they send a new message.
   const [lastError, setLastError] = useState<string | null>(null)
@@ -95,11 +113,46 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   // goes away without reporting back: its last state must not keep Send
   // blocked, so it only counts while the microphone is there.
   const voiceState: VoiceRecorderState = voiceInput ? recorderState : 'idle'
-  // The recording controls are wider than the microphone, so the box narrows
-  // while recording and text already typed can wrap: size it again.
+  // Files to send with the next message (ADR 0067).
+  const [attachments, setAttachments] = useState<ChatAttachmentFile[]>([])
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const attachProblem = (problem: AttachmentProblem) =>
+    setLastError(t(`agents.attachments.errors.${problem}`))
+  // Previews of this session's files, made in the browser from the file
+  // itself (blob URLs), never uploaded for it. Freed with the panel.
+  const previews = useRef(new Map<string, string>())
   useEffect(() => {
-    if (inputRef.current?.value) autoGrow(inputRef.current)
-  }, [voiceState])
+    const urls = previews.current
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
+  // Keyed by each file's own id, so two files that share a name and a size
+  // never share a preview, and removing one never takes another's away.
+  const previewOf = useCallback((item: ChatAttachmentMeta) => (item.id ? previews.current.get(item.id) : undefined), [])
+  const attach = (files: File[]) => {
+    if (files.length === 0) return
+    const { next, problem } = addAttachments(attachments, files)
+    if (problem) attachProblem(problem)
+    else {
+      setLastError(null)
+      for (const a of next) {
+        if (!previews.current.has(a.id)) previews.current.set(a.id, URL.createObjectURL(a.file))
+      }
+      setAttachments(next)
+    }
+  }
+  const detach = (index: number) => {
+    const removed = attachments[index]
+    setAttachments(attachments.filter((_, j) => j !== index))
+    // Not sent, so nothing else shows it: free it now.
+    const url = previews.current.get(removed.id)
+    if (url) {
+      URL.revokeObjectURL(url)
+      previews.current.delete(removed.id)
+    }
+  }
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // Whether the user is "pinned" to the bottom of the scroll area. We
@@ -190,11 +243,16 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
 
   const send = async (text?: string) => {
     const trimmed = (text ?? input).trim()
-    if (!trimmed || streaming) return
+    // Files go with what is typed here, not with a message sent from elsewhere.
+    const files = text === undefined ? attachments : []
+    if ((!trimmed && files.length === 0) || streaming) return
     // A clip still recording or being transcribed would land in the box
     // after this message went out.
     if (text === undefined && voiceState !== 'idle') return
-    if (text === undefined) setInput('')
+    if (text === undefined) {
+      setInput('')
+      setAttachments([])
+    }
     setLastError(null)
     setStreaming(true)
     // User just took an action — they want to see the response.
@@ -210,14 +268,20 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     // streaming completes successfully.
     const startedFresh = !conversationId
     const localId = crypto.randomUUID()
-    setPendingUser({ id: 'pending-user-' + localId, role: 'user', text: trimmed, tools: [] })
-    setDraft({ id: 'draft-' + localId, role: 'assistant', text: '', tools: [], pending: true })
+    setPendingUser({
+      id: 'pending-user-' + localId, text: trimmed,
+      attachments: files.map((a) => ({ id: a.id, name: a.file.name, kind: a.kind, size: a.file.size })),
+      userMessagesBefore: (history ?? []).filter((m) => m.role === 'user').length,
+    })
+    const draftId = 'draft-' + localId
+    setDraft({ id: draftId, rounds: [], pending: true })
     try {
       await streamChat({
         agentId: agent.id,
         content: trimmed,
         conversationId,
         pageContext: getPageContext?.() ?? null,
+        attachments: files.length > 0 ? await encodeAttachments(files) : undefined,
         onEvent: (ev: AgentStreamEvent) => {
           if (ev.kind === 'conversation') {
             activeConvId = ev.conversation_id
@@ -225,18 +289,11 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             return
           }
           if (ev.kind === 'text_delta') {
-            setDraft((d) => (d ? { ...d, text: d.text + ev.text, writing: true } : d))
+            setDraft((d) => (d ? { ...d, rounds: appendText(d.rounds, ev.text, draftId), writing: true } : d))
           } else if (ev.kind === 'tool_call') {
-            setDraft((d) => (d ? { ...d, writing: false, tools: [...d.tools, { name: ev.tool_name, args: ev.tool_args }] } : d))
+            setDraft((d) => (d ? { ...d, writing: false, rounds: appendTool(d.rounds, ev.tool_name, ev.tool_args, draftId) } : d))
           } else if (ev.kind === 'tool_result') {
-            setDraft((d) => {
-              if (!d) return d
-              const idx = d.tools.findIndex((t) => t.name === ev.tool_name && !t.result)
-              if (idx === -1) return d
-              const copy = [...d.tools]
-              copy[idx] = { ...copy[idx], result: ev.tool_result }
-              return { ...d, tools: copy }
-            })
+            setDraft((d) => (d ? { ...d, rounds: settleTool(d.rounds, ev.tool_name, ev.tool_result) } : d))
           } else if (ev.kind === 'error') {
             errorThisTurn = ev.quota
               ? quotaMessage(ev.quota)
@@ -298,8 +355,9 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   }, [initialMessage])
 
   return (
-    // min-h-0 is required so the inner flex-1 messages area can scroll
-    // instead of pushing the input footer past the bottom of the viewport.
+    <AttachmentPreviews.Provider value={previewOf}>
+    {/* min-h-0 is required so the inner flex-1 messages area can scroll
+        instead of pushing the input footer past the bottom of the viewport. */}
     <div className="flex flex-col h-full min-h-0">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
         {/* Empty state for a fresh conversation: brand mark + a few
@@ -324,48 +382,34 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             the history query refetches — at which point the persisted
             user message lands in `history` while the optimistic bubble
             is still mounted, briefly duplicating the message. Suppress
-            the optimistic bubble once history already contains a
-            matching user message. */}
+            the optimistic bubble once history holds more user messages
+            than when it was sent (matching on the text would catch an
+            earlier message with the same words, or none at all). */}
         {pendingUser &&
-          !(history ?? []).some(
-            (m) => m.role === 'user' && (m.content ?? '').trim() === pendingUser.text.trim(),
-          ) && (
+          (history ?? []).filter((m) => m.role === 'user').length <= pendingUser.userMessagesBefore && (
           <div className="flex justify-end">
-            <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
-              <div className="whitespace-pre-wrap text-sm">{pendingUser.text}</div>
+            <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
+              {pendingUser.attachments && pendingUser.attachments.length > 0 && (
+                <AttachmentChips items={pendingUser.attachments} tone="onPrimary" />
+              )}
+              {pendingUser.text && <div className="whitespace-pre-wrap text-sm">{pendingUser.text}</div>}
             </div>
           </div>
         )}
         {draft && (
           <div className="space-y-2">
-            {draft.tools.map((tool, i) =>
-              isProposalCall(tool.name, tool.result?.data) ? (
-                // Stable id for the localStorage "applied" marker — the
-                // draft uses an in-flight uuid so we suffix with the index.
-                <ProposalCard
-                  key={i}
-                  toolCallId={`draft-${draft.id}-${i}`}
-                  data={tool.result!.data as Record<string, unknown>}
-                />
-              ) : null,
-            )}
-            <ToolCallsGroup
-              calls={draft.tools.flatMap((tool, i): ToolCallView[] =>
-                isProposalCall(tool.name, tool.result?.data)
-                  ? []
-                  : [{ key: String(i), name: tool.name, args: tool.args, result: tool.result ?? null }],
-              )}
+            <AssistantRounds
+              agent={agent}
+              rounds={draft.rounds}
+              cursor={!!draft.pending && !!draft.writing}
+              // The draft has no persisted ids yet: an in-flight key keeps the
+              // localStorage "applied" marker apart per call.
+              proposalId={(tool) => `draft-${tool.key}`}
             />
-            {draft.text && (
-              <div className="rounded-lg px-3 py-2 bg-muted">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
-                  <Sparkles className="h-3 w-3" /> {agent.name}
-                </div>
-                <Markdown>{draft.text + (draft.pending && draft.writing ? ' ▍' : '')}</Markdown>
-              </div>
-            )}
             {draft.pending && !draft.writing && !draft.error && (
-              <AgentActivityStatus tool={draft.tools.find((tool) => !tool.result)?.name ?? null} />
+              <AgentActivityStatus
+                tool={draft.rounds.flatMap((r) => r.tools).find((tool) => !tool.result)?.name ?? null}
+              />
             )}
             {draft.error && (
               <div className="rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-sm flex items-center gap-2">
@@ -389,47 +433,106 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
           </div>
         )}
       </div>
-      <div className="shrink-0 border-t p-3 flex items-end gap-2 bg-background">
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={(e) => {
-            setInput(e.target.value)
-            autoGrow(e.target)
+      {/* Two rows: the message across the whole width, the actions below it,
+          so each new button does not take room from what is being typed. */}
+      <div className="shrink-0 border-t p-3 bg-background">
+        <div
+          className="rounded-xl border bg-card focus-within:border-ring focus-within:ring-[2px] focus-within:ring-ring/30 transition-shadow"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) e.preventDefault()
           }}
-          rows={1}
-          placeholder={
-            voiceState === 'recording'
-              ? t('agents.voice.listening')
-              : voiceState === 'transcribing'
-                ? t('agents.voice.transcribing')
-                : t('agents.chat.placeholder', { name: agent.name })
-          }
-          // h-10 matches the default Button height so the input + send
-          // button line up when empty. Auto-grow above lifts it as the
-          // user types more lines.
-          className="flex-1 h-10 max-h-[200px] rounded-md border bg-card px-3 py-2 text-sm resize-none leading-5 overflow-y-auto"
-          onKeyDown={(e) => {
-            // Enter sends; Shift+Enter inserts a newline. IME composition
-            // (e.g. accented chars on Mac, CJK input) must not be hijacked.
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          onDrop={(e) => {
+            if (e.dataTransfer.files.length === 0) return
+            e.preventDefault()
+            attach(Array.from(e.dataTransfer.files))
+          }}
+        >
+          {attachments.length > 0 && (
+            <div className="px-3 pt-2.5">
+              <AttachmentChips
+                items={attachments.map((a) => ({ id: a.id, name: a.file.name, kind: a.kind, size: a.file.size }))}
+                onRemove={detach}
+              />
+            </div>
+          )}
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value)
+              autoGrow(e.target)
+            }}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files)
+              if (files.length === 0) return
               e.preventDefault()
-              send()
+              attach(files)
+            }}
+            rows={2}
+            placeholder={
+              voiceState === 'recording'
+                ? t('agents.voice.listening')
+                : voiceState === 'transcribing'
+                  ? t('agents.voice.transcribing')
+                  : t('agents.chat.placeholder', { name: agent.name })
             }
-          }}
-        />
-        {voiceInput && (
-          <VoiceInputButton
-            onText={appendTranscript}
-            onError={setLastError}
-            onStateChange={setVoiceState}
+            className="block w-full max-h-[200px] resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm leading-5 outline-none overflow-y-auto"
+            onKeyDown={(e) => {
+              // Enter sends; Shift+Enter inserts a newline. IME composition
+              // (e.g. accented chars on Mac, CJK input) must not be hijacked.
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                send()
+              }
+            }}
           />
-        )}
-        <Button onClick={() => void send()} disabled={streaming || !input.trim() || voiceState !== 'idle'} className="shrink-0">
-          {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        </Button>
+          <div className="flex items-center gap-1 px-2 pb-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={streaming}
+              aria-label={t('agents.attachments.attach')}
+              title={t('agents.attachments.attach')}
+            >
+              <Paperclip className="h-4 w-4" />
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={CHAT_ATTACHMENT_ACCEPT}
+              multiple
+              hidden
+              data-testid="chat-attachment-input"
+              onChange={(e) => {
+                attach(Array.from(e.target.files ?? []))
+                // Picking the same file again after removing it still fires.
+                e.target.value = ''
+              }}
+            />
+            {voiceInput && (
+              <VoiceInputButton
+                onText={appendTranscript}
+                onError={setLastError}
+                onStateChange={setVoiceState}
+              />
+            )}
+            <div className="flex-1" />
+            <Button
+              size="icon-sm"
+              onClick={() => void send()}
+              disabled={streaming || (!input.trim() && attachments.length === 0) || voiceState !== 'idle'}
+              aria-label={t('agents.chat.send')}
+              title={t('agents.chat.send')}
+            >
+              {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
+    </AttachmentPreviews.Provider>
   )
 }
 
@@ -452,8 +555,8 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
   }, [history])
 
   // The backend saves one assistant message per model round, so a reply that
-  // ran tools twice is several messages. They render as one reply, the way
-  // the live draft showed them: one line of tool calls, one answer.
+  // ran tools twice is several messages. Each renders as its own round, the
+  // way the live draft showed them: a message, its tools, the next message.
   const turns = useMemo(() => groupTurns(history), [history])
 
   return (
@@ -463,49 +566,78 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
           const m = turn.message
           return (
             <div key={m.id} className="flex justify-end">
-              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground">
-                <div className="whitespace-pre-wrap text-sm">{m.content}</div>
+              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
+                {m.attachments && m.attachments.length > 0 && (
+                  <AttachmentChips items={m.attachments} tone="onPrimary" />
+                )}
+                {m.content && <div className="whitespace-pre-wrap text-sm">{m.content}</div>}
               </div>
             </div>
           )
         }
-        const calls = turn.messages.flatMap((m) => m.tool_calls ?? [])
-        const text = turn.messages
-          .map((m) => m.content?.trim())
-          .filter(Boolean)
-          .join('\n\n')
+        // Each persisted assistant message is one round: its text, then the
+        // tools it called with their results.
+        const rounds: Round[] = turn.messages.map((m) => ({
+          key: m.id,
+          text: m.content?.trim() ?? '',
+          tools: (m.tool_calls ?? []).map((tc) => {
+            const tres = resultsById[tc.id]
+            return {
+              key: tc.id,
+              name: tc.name,
+              args: tc.arguments,
+              result: tres
+                ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
+                : null,
+            }
+          }),
+        }))
         return (
           <div key={turn.messages[0].id} className="space-y-2">
-            {calls.map((tc) => {
-              const data = resultsById[tc.id]?.tool_result?.data
-              // The persisted tool_call_id is stable across reloads, so it
-              // keys the "applied" marker in localStorage.
-              return isProposalCall(tc.name, data) ? (
-                <ProposalCard key={tc.id} toolCallId={tc.id} data={data as Record<string, unknown>} />
-              ) : null
-            })}
-            <ToolCallsGroup
-              calls={calls.flatMap((tc): ToolCallView[] => {
-                const tres = resultsById[tc.id]
-                if (isProposalCall(tc.name, tres?.tool_result?.data)) return []
-                return [{
-                  key: tc.id,
-                  name: tc.name,
-                  args: tc.arguments,
-                  result: tres
-                    ? { ok: tres.tool_result?.ok ?? false, data: tres.tool_result?.data, text: tres.content }
-                    : null,
-                }]
-              })}
-            />
-            {text && (
+            {/* The persisted tool_call_id is stable across reloads, so it
+                keys the "applied" marker in localStorage. */}
+            <AssistantRounds agent={agent} rounds={rounds} proposalId={(tool) => tool.key} />
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+/** A reply, round by round: each round's text as its own message, then the
+ *  tools that round called (proposals as action cards, the rest as one line). */
+function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
+  agent: Agent
+  rounds: Round[]
+  cursor?: boolean
+  proposalId: (tool: Round['tools'][number]) => string
+}) {
+  return (
+    <>
+      {coalesceRounds(rounds).map((round, r, shown) => {
+        const isLast = r === shown.length - 1
+        return (
+          <div key={round.key} className="space-y-2">
+            {round.text && (
               <div className="rounded-lg px-3 py-2 bg-muted">
                 <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
                   <Sparkles className="h-3 w-3" /> {agent.name}
                 </div>
-                <Markdown>{text}</Markdown>
+                <Markdown>{round.text + (cursor && isLast ? ' ▍' : '')}</Markdown>
               </div>
             )}
+            {round.tools.map((tool) =>
+              isProposalCall(tool.name, tool.result?.data) ? (
+                <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
+              ) : null,
+            )}
+            <ToolCallsGroup
+              calls={round.tools.flatMap((tool): ToolCallView[] =>
+                isProposalCall(tool.name, tool.result?.data)
+                  ? []
+                  : [{ key: tool.key, name: tool.name, args: tool.args, result: tool.result }],
+              )}
+            />
           </div>
         )
       })}

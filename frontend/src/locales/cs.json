@@ -3471,7 +3471,9 @@
       "float": "Otevřít jako plovoucí okno",
       "dock": "Ukotvit na boku",
       "move": "Přesunout okno",
-      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu."
+      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu.",
+      "resize": "Táhněte pro změnu velikosti. Dvojklikem obnovíte velikost.",
+      "moveHint": "Táhněte pro přesun. Šipky okno posouvají; Shift se šipkami mění velikost."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3579,7 +3581,8 @@
       "toolArguments": "Argumenty",
       "toolResult": "Výsledek",
       "toolEmpty": "(prázdné)",
-      "toolResultCount": "Výsledky: {{n}}"
+      "toolResultCount": "Výsledky: {{n}}",
+      "send": "Odeslat"
     },
     "chart": {
       "noData": "Žádná data pro graf"
@@ -3763,6 +3766,20 @@
         "dialogDescription": "Jaký model přepisu má použít? Výchozí model poskytovatele je chatovací, uveďte tedy model převodu řeči na text.",
         "confirm": "Použít pro hlasový vstup"
       }
+    },
+    "attachments": {
+      "attach": "Připojit fotku nebo PDF",
+      "list": "Připojené soubory",
+      "remove": "Odebrat {{name}}",
+      "errors": {
+        "type": "Připojit lze jen fotky (PNG, JPEG, WebP) a PDF.",
+        "count": "Připojte najednou nejvýše 3 soubory.",
+        "size": "Soubory jsou příliš velké. Celkem musí být pod 10 MB.",
+        "encrypted": "Toto PDF je chráněné heslem.",
+        "unreadable": "Jeden ze souborů se nepodařilo přečíst.",
+        "vision": "Model tohoto agenta nečte obrázky. V nastavení agenta vyberte model, který to umí, nebo připojte PDF s textem."
+      },
+      "preview": "Náhled {{name}}"
     }
   },
   "reconciliation": {

@@ -3506,7 +3506,8 @@
       "toolArguments": "Argumenty",
       "toolResult": "Wynik",
       "toolEmpty": "(pusto)",
-      "toolResultCount": "Wyniki: {{n}}"
+      "toolResultCount": "Wyniki: {{n}}",
+      "send": "Wyślij"
     },
     "chart": {
       "noData": "Brak danych do wykresu"
@@ -3647,7 +3648,9 @@
       "float": "Otwórz jako pływające okno",
       "dock": "Przypnij z boku",
       "move": "Przesuń okno",
-      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie."
+      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie.",
+      "resize": "Przeciągnij, aby zmienić rozmiar. Kliknij dwukrotnie, aby przywrócić rozmiar.",
+      "moveHint": "Przeciągnij, aby przesunąć. Strzałki przesuwają okno; Shift ze strzałkami zmienia rozmiar."
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",
@@ -3670,6 +3673,20 @@
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
       }
+    },
+    "attachments": {
+      "attach": "Załącz zdjęcie lub PDF",
+      "list": "Załączone pliki",
+      "remove": "Usuń {{name}}",
+      "errors": {
+        "type": "Można załączać tylko zdjęcia (PNG, JPEG, WebP) i pliki PDF.",
+        "count": "Załącz maksymalnie 3 pliki naraz.",
+        "size": "Pliki są za duże. Łącznie nie mogą przekraczać 10 MB.",
+        "encrypted": "Ten PDF jest chroniony hasłem.",
+        "unreadable": "Nie udało się odczytać jednego z plików.",
+        "vision": "Model tego agenta nie czyta obrazów. Wybierz w ustawieniach agenta model, który to potrafi, lub załącz PDF z tekstem."
+      },
+      "preview": "Podgląd {{name}}"
     },
     "voice": {
       "start": "Podyktuj wiadomość",

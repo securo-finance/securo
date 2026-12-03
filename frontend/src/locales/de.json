@@ -3290,7 +3290,9 @@
       "float": "Als schwebendes Fenster öffnen",
       "dock": "Seitlich andocken",
       "move": "Fenster verschieben",
-      "unknownError": "Beim Antworten ist etwas schiefgelaufen. Versuche es erneut."
+      "unknownError": "Beim Antworten ist etwas schiefgelaufen. Versuche es erneut.",
+      "resize": "Ziehen zum Ändern der Größe. Doppelklick stellt die Größe wieder her.",
+      "moveHint": "Ziehen zum Verschieben. Pfeiltasten verschieben; Umschalt und Pfeiltasten ändern die Größe."
     },
     "form": {
       "createTitle": "Neuer Agent",
@@ -3394,7 +3396,8 @@
       "toolArguments": "Argumente",
       "toolResult": "Ergebnis",
       "toolEmpty": "(leer)",
-      "toolResultCount": "Ergebnisse: {{n}}"
+      "toolResultCount": "Ergebnisse: {{n}}",
+      "send": "Senden"
     },
     "chart": {
       "noData": "Keine Daten für das Diagramm"
@@ -3574,6 +3577,20 @@
         "dialogDescription": "Welches Transkriptionsmodell soll genutzt werden? Das Standardmodell des Anbieters ist ein Chatmodell, gib also das Sprache-zu-Text-Modell an.",
         "confirm": "Für Spracheingabe nutzen"
       }
+    },
+    "attachments": {
+      "attach": "Foto oder PDF anhängen",
+      "list": "Angehängte Dateien",
+      "remove": "{{name}} entfernen",
+      "errors": {
+        "type": "Nur Fotos (PNG, JPEG, WebP) und PDFs können angehängt werden.",
+        "count": "Hänge bis zu 3 Dateien auf einmal an.",
+        "size": "Die Dateien sind zu groß. Bleib insgesamt unter 10 MB.",
+        "encrypted": "Dieses PDF ist passwortgeschützt.",
+        "unreadable": "Eine Datei konnte nicht gelesen werden.",
+        "vision": "Das Modell dieses Agenten liest keine Bilder. Wähle in den Agenteneinstellungen eines, das es kann, oder hänge ein PDF mit Text an."
+      },
+      "preview": "Vorschau von {{name}}"
     }
   },
   "reconciliation": {

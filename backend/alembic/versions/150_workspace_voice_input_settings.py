@@ -1,8 +1,8 @@
 """which LLM connection transcribes the chat's voice input, per workspace
 (ADR 0066)
 
-Revision ID: 149
-Revises: 148
+Revision ID: 150
+Revises: 149
 """
 
 import sqlalchemy as sa
@@ -10,8 +10,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "149"
-down_revision = "148"
+revision = "150"
+down_revision = "149"
 branch_labels = None
 depends_on = None
 
