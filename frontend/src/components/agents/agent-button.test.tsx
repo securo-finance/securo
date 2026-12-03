@@ -25,6 +25,7 @@ describe('AgentButton', () => {
   it('is a plain button with nothing going on, and shows no card on hover', () => {
     const { button, onOpen } = setup([])
     expect(button).not.toHaveAttribute('data-working')
+    expect(screen.queryByTestId('agent-working-ring')).not.toBeInTheDocument()
     fireEvent.pointerEnter(button)
     expect(screen.queryByTestId('agent-runs-list')).not.toBeInTheDocument()
     fireEvent.click(button)
@@ -34,6 +35,7 @@ describe('AgentButton', () => {
   it('moves while a run works, and hovering shows what it is doing', async () => {
     const { button, onOpenRun } = setup([run()])
     expect(button).toHaveAttribute('data-working', 'true')
+    expect(screen.getByTestId('agent-working-ring')).toBeInTheDocument()
     fireEvent.pointerEnter(button)
     expect(await screen.findByText('Weekend spending?')).toBeInTheDocument()
     expect(screen.getByText('Using list transactions')).toBeInTheDocument()

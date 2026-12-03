@@ -103,13 +103,14 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
           className={cn('relative', className)}
         >
           <span className="relative inline-flex">
-            <Bot size={variant === 'pill' ? 16 : 18} className={cn(working && 'text-primary motion-safe:animate-pulse')} />
+            <Bot size={variant === 'pill' ? 16 : 18} className={cn(working && 'text-primary')} />
             {working && (
-              // A soft beacon on the icon while the agent works.
-              <span className="absolute -end-1 -top-1 flex h-2.5 w-2.5" aria-hidden>
-                <span className="absolute inline-flex h-full w-full rounded-full bg-primary opacity-60 motion-safe:animate-ping" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
-              </span>
+              // A ring turning around the robot while the agent works.
+              <span
+                className="pointer-events-none absolute -inset-[5px] rounded-full border-2 border-primary/20 border-t-primary motion-safe:animate-spin"
+                data-testid="agent-working-ring"
+                aria-hidden
+              />
             )}
             {!working && hasNews && variant === 'icon' && (
               <span
@@ -150,10 +151,7 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
         {working && (
           <>
             <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-              <span className="relative flex h-2 w-2" aria-hidden>
-                <span className="absolute inline-flex h-full w-full rounded-full bg-primary opacity-60 motion-safe:animate-ping" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-              </span>
+              <span className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-primary/20 border-t-primary motion-safe:animate-spin" aria-hidden />
               <h2 className="text-sm font-semibold">{t('agents.working.title', { count: runs.length })}</h2>
             </div>
             <ul className="max-h-64 overflow-y-auto py-1" data-testid="agent-runs-list">
