@@ -15,6 +15,9 @@ import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/compon
 import { ProposalCard } from '@/components/agents/proposal-card'
 import { MemoryReceipt } from '@/components/agents/memory-receipt'
 import { isMemoryResult } from '@/lib/agent-memory'
+import { NavigateCard } from '@/components/agents/navigate-card'
+import { OpenPageContext, isNavigateResult } from '@/lib/agent-navigation'
+import { useNavigate } from 'react-router-dom'
 import { extractApiError } from '@/lib/api-errors'
 import { VoiceInputButton } from '@/components/agents/voice-input-button'
 import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
@@ -51,6 +54,9 @@ interface Props {
   // widget). Sent once; the parent clears it through `onInitialMessageSent`.
   initialMessage?: string | null
   onInitialMessageSent?: () => void
+  // How a page the assistant opens is shown (ADR 0073): the host knows
+  // whether it covers the page. Unset: a plain navigation.
+  onOpenPage?: (url: string) => void
 }
 
 /**
@@ -105,6 +111,11 @@ interface TurnState {
   runId?: string | null
   lastEventId?: string
   ended?: boolean
+  // A run picked up when its conversation opened is read from its start:
+  // the pages it had already opened (saved in the conversation by then) come
+  // again and are only shown; a page asked after that still opens.
+  pagesAlreadyOpened?: number
+  pagesSeen?: number
 }
 
 const RECONNECT_ATTEMPTS = 3
@@ -124,7 +135,18 @@ function isProposalCall(name: string, data: unknown): boolean {
   return isProposalToolName(name) && Boolean(data) && isProposalData(data)
 }
 
-export function ChatPanel({ agent, conversationId, onConversationCreated, focusSignal, getPageContext, onConversationMissing, initialMessage, onInitialMessageSent }: Props) {
+export function ChatPanel({ agent, conversationId, onConversationCreated, focusSignal, getPageContext, onConversationMissing, initialMessage, onInitialMessageSent, onOpenPage }: Props) {
+  const routerNavigate = useNavigate()
+  const openPage = useCallback(
+    (url: string) => (onOpenPage ? onOpenPage(url) : routerNavigate(url)),
+    [onOpenPage, routerNavigate],
+  )
+  // A reply's stream handler was made when it started; the chat may have
+  // floated or docked since, and the page opens the way it is now.
+  const openPageNow = useRef(openPage)
+  useEffect(() => {
+    openPageNow.current = openPage
+  }, [openPage])
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { message: quotaMessage } = useQuotaNotice()
@@ -398,6 +420,13 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       setDraft((d) => (d ? { ...d, writing: false, rounds: appendTool(d.rounds, ev.tool_name, ev.tool_args, draftId) } : d))
     } else if (ev.kind === 'tool_result') {
       setDraft((d) => (d ? { ...d, rounds: settleTool(d.rounds, ev.tool_name, ev.tool_result) } : d))
+      // Asked to see a page: it opens as the answer arrives, once (a reply
+      // read again later shows the card, it doesn't move anyone).
+      const page = ev.tool_result?.data
+      if (isNavigateResult(ev.tool_name, page)) {
+        turn.pagesSeen = (turn.pagesSeen ?? 0) + 1
+        if (page.open && turn.pagesSeen > (turn.pagesAlreadyOpened ?? 0)) openPageNow.current(page.url)
+      }
     } else if (ev.kind === 'error') {
       turn.error = ev.quota ? quotaMessage(ev.quota) : chatErrorText(ev)
       setDraft((d) => (d ? { ...d, error: turn.error || undefined } : d))
@@ -484,13 +513,29 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     const controller = new AbortController()
     agents.runs.active(conversationId).then(async ({ run_id }) => {
       if (cancelled || !run_id || streamingRef.current) return
+      // The pages this reply opened before: its replay brings them first.
+      // Counted after the last question, where this reply's rounds are saved.
+      let opened = 0
+      try {
+        const saved = await qc.fetchQuery({
+          queryKey: ['agent-conv-messages', conversationId],
+          queryFn: () => agents.conversations.messages(conversationId),
+          staleTime: 0,
+        })
+        const lastQuestion = saved.map((m) => m.role).lastIndexOf('user')
+        opened = saved.slice(lastQuestion + 1)
+          .filter((m) => m.role === 'tool' && isNavigateResult(m.tool_result?.name ?? '', m.tool_result?.data)).length
+      } catch {
+        // Unknown: better a page opened again than one never opened.
+      }
+      if (cancelled || streamingRef.current) return
       streamingRef.current = true
       abortRef.current = controller
       setStreaming(true)
       setRunId(run_id)
       const draftId = 'draft-follow-' + run_id
       setDraft({ id: draftId, rounds: [], pending: true })
-      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id }
+      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id, pagesAlreadyOpened: opened }
       turnRef.current = turn
       newestTurnRef.current = turn
       try {
@@ -578,6 +623,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
   const trimForDraft = !!draft && (!pendingUser || userCount > pendingUser.userMessagesBefore)
 
   return (
+    <OpenPageContext.Provider value={openPage}>
     <AttachmentPreviews.Provider value={previewOf}>
     {/* min-h-0 is required so the inner flex-1 messages area can scroll
         instead of pushing the input footer past the bottom of the viewport. */}
@@ -770,6 +816,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       </div>
     </div>
     </AttachmentPreviews.Provider>
+    </OpenPageContext.Provider>
   )
 }
 
@@ -866,6 +913,8 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
             {round.tools.map((tool) =>
               isProposalCall(tool.name, tool.result?.data) ? (
                 <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
+              ) : isNavigateResult(tool.name, tool.result?.data) ? (
+                <NavigateCard key={tool.key} data={tool.result!.data} />
               ) : isMemoryResult(tool.name, tool.result?.data) ? (
                 <MemoryReceipt key={tool.key} agentId={agent.id} changes={tool.result!.data.changes} full={tool.result!.data.full} />
               ) : null,
@@ -873,6 +922,7 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
             <ToolCallsGroup
               calls={round.tools.flatMap((tool): ToolCallView[] =>
                 isProposalCall(tool.name, tool.result?.data) || isMemoryResult(tool.name, tool.result?.data)
+                  || isNavigateResult(tool.name, tool.result?.data)
                   ? []
                   : [{ key: tool.key, name: tool.name, args: tool.args, result: tool.result }],
               )}

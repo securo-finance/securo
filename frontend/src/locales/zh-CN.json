@@ -3999,6 +3999,10 @@
       "retry": "重试",
       "changedSince": "未撤销：该条目之后已被修改。",
       "usageOthers": "{{count}} / {{max}} · {{others}} 条在其他智能体"
+    },
+    "navigate": {
+      "open": "打开",
+      "again": "再次打开"
     }
   },
   "reconciliation": {

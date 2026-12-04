@@ -4014,6 +4014,10 @@
       "retry": "Reintentar",
       "changedSince": "No se deshizo: cambiaste esa entrada después.",
       "usageOthers": "{{count}} de {{max}} · {{others}} en otros agentes"
+    },
+    "navigate": {
+      "open": "Abrir",
+      "again": "Abrir de nuevo"
     }
   },
   "reconciliation": {

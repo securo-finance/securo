@@ -3999,6 +3999,10 @@
       "retry": "Újra",
       "changedSince": "Nem vontuk vissza: azóta módosítottad a bejegyzést.",
       "usageOthers": "{{count}} / {{max}} · {{others}} más ügynököknél"
+    },
+    "navigate": {
+      "open": "Megnyitás",
+      "again": "Újra megnyitás"
     }
   },
   "reconciliation": {

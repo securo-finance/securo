@@ -295,6 +295,21 @@ export function AppLayout() {
     if (openAssistantRequested) navigateTo(location.pathname, { replace: true, state: null })
   }, [openAssistantRequested, navigateTo, location.pathname])
 
+  // The full agent page opened a page for the person (ADR 0073): its
+  // conversation is the one the agent button brings back. Taken once per
+  // history entry, then dropped from it (the filters in the address stay).
+  const handedFocus = (location.state as { assistantFocus?: { agentId: string; conversationId: string } } | null)
+    ?.assistantFocus
+  const [handOffSeen, setHandOffSeen] = useState<string | null>(null)
+  if (handedFocus && handOffSeen !== location.key) {
+    setHandOffSeen(location.key)
+    // Each history entry has its own key: a nonce that changes with it.
+    setChatFocus({ ...handedFocus, nonce: [...location.key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) })
+  }
+  useEffect(() => {
+    if (handedFocus) navigateTo(location.pathname + location.search, { replace: true, state: null })
+  }, [handedFocus, navigateTo, location.pathname, location.search])
+
   const userInitial = user?.email?.charAt(0).toUpperCase() ?? '?'
   const { data: accountsList } = useQuery({
     queryKey: ['accounts'],

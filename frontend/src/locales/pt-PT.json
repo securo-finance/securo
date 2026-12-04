@@ -4013,6 +4013,10 @@
       "retry": "Tentar novamente",
       "changedSince": "Não anulado: alterou esse item depois.",
       "usageOthers": "{{count}} de {{max}} · {{others}} com outros agentes"
+    },
+    "navigate": {
+      "open": "Abrir",
+      "again": "Abrir novamente"
     }
   },
   "reconciliation": {

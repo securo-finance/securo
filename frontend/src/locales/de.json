@@ -4000,6 +4000,10 @@
       "retry": "Erneut versuchen",
       "changedSince": "Nicht rückgängig gemacht: Du hast den Eintrag seitdem geändert.",
       "usageOthers": "{{count}} von {{max}} · {{others}} bei anderen Agenten"
+    },
+    "navigate": {
+      "open": "Öffnen",
+      "again": "Erneut öffnen"
     }
   },
   "reconciliation": {

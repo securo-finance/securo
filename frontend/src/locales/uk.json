@@ -4050,6 +4050,10 @@
       "retry": "Спробувати ще",
       "changedSince": "Не скасовано: ви змінили цей запис після цього.",
       "usageOthers": "{{count}} з {{max}} · {{others}} в інших агентів"
+    },
+    "navigate": {
+      "open": "Відкрити",
+      "again": "Відкрити знову"
     }
   },
   "reconciliation": {

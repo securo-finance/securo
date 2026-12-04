@@ -4139,6 +4139,10 @@
       "retry": "Spróbuj ponownie",
       "changedSince": "Nie cofnięto: zmieniłeś ten wpis w międzyczasie.",
       "usageOthers": "{{count}} z {{max}} · {{others}} u innych agentów"
+    },
+    "navigate": {
+      "open": "Otwórz",
+      "again": "Otwórz ponownie"
     }
   },
   "reconciliation": {
