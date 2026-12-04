@@ -54,7 +54,11 @@ import { TransactionAttachments } from '@/components/transaction-attachments'
 import type { AttachmentPreview } from '@/components/transaction-attachments'
 import { TransactionSplitsSection, type TransactionSettleInput } from '@/components/transaction-splits-section'
 import { TransactionReimbursementsSection } from '@/components/transaction-reimbursements-section'
-import { buildInstallmentSeriesInput, hasNonStatusChange, isManualInstallmentSeriesRow } from '@/lib/installment-series'
+import {
+  buildInstallmentSeriesInput,
+  hasNonStatusChange,
+  isManualInstallmentSeriesRow,
+} from '@/lib/installment-series'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import type { Account, Transaction, RecurringTransaction, TransactionSplitsInput, TransactionEditPayload, InstallmentSeriesInput, TransactionApplyScope, CategoryGroup, Category, CategoryLineShareType, Rule, RuleCondition, RuleConditionNode, Payee } from '@/types'
 import { TransactionCategoryLinesSection } from '@/components/transaction-category-lines-section'
@@ -174,7 +178,7 @@ export function TransactionDialog({
   accounts: TransactionAccount[]
   recurringMatch?: RecurringTransaction
   onSave: (data: TransactionSavePayload, recurringData?: { frequency: string; end_date?: string }, installmentData?: InstallmentSeriesInput, pendingFiles?: File[], action?: SaveAction) => void
-  onDelete?: () => void
+  onDelete?: (applyTo: TransactionApplyScope) => void
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
@@ -192,17 +196,24 @@ export function TransactionDialog({
   const [preview, setPreview] = useState<AttachmentPreview | null>(null)
   const [pendingInstallmentEdit, setPendingInstallmentEdit] =
     useState<PendingInstallmentEdit | null>(null)
+  const [pendingInstallmentDelete, setPendingInstallmentDelete] = useState(false)
 
   const handlePreviewChange = useCallback((newPreview: AttachmentPreview | null) => {
     setPreview(newPreview)
   }, [])
 
-  if (!open && preview) setPreview(null)
+  if (!open) {
+    if (preview) setPreview(null)
+    if (pendingInstallmentEdit) setPendingInstallmentEdit(null)
+    if (pendingInstallmentDelete) setPendingInstallmentDelete(false)
+  }
   // "Save & next" swaps the transaction under an open dialog; drop the last one's preview.
   const [previewTxId, setPreviewTxId] = useState(transaction?.id)
   if (transaction?.id !== previewTxId) {
     setPreviewTxId(transaction?.id)
     if (preview) setPreview(null)
+    if (pendingInstallmentEdit) setPendingInstallmentEdit(null)
+    if (pendingInstallmentDelete) setPendingInstallmentDelete(false)
   }
   useEffect(() => () => {
     if (preview?.url) URL.revokeObjectURL(preview.url)
@@ -229,6 +240,7 @@ export function TransactionDialog({
 
   const handleClose = () => {
     setPendingInstallmentEdit(null)
+    setPendingInstallmentDelete(false)
     onClose()
   }
 
@@ -255,6 +267,22 @@ export function TransactionDialog({
     const { data, recurringData, installmentData, pendingFiles, action } = pendingInstallmentEdit
     onSave({ ...data, apply_to: scope }, recurringData, installmentData, pendingFiles, action)
     setPendingInstallmentEdit(null)
+  }
+
+  const handleDelete = onDelete
+    ? () => {
+        if (transaction && isManualInstallmentSeriesRow(transaction)) {
+          setPendingInstallmentDelete(true)
+          return
+        }
+        onDelete('this')
+      }
+    : undefined
+
+  const submitInstallmentDelete = (scope: TransactionApplyScope) => {
+    if (!onDelete) return
+    onDelete(scope)
+    setPendingInstallmentDelete(false)
   }
 
   return (
@@ -289,7 +317,7 @@ export function TransactionDialog({
               accounts={accounts}
               recurringMatch={recurringMatch}
               onSave={handleSave}
-              onDelete={onDelete}
+              onDelete={handleDelete}
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
@@ -439,6 +467,48 @@ export function TransactionDialog({
           <Button
             variant="outline"
             onClick={() => submitInstallmentEdit('all')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeAll')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog
+      open={pendingInstallmentDelete}
+      onOpenChange={(scopeOpen) => {
+        if (!scopeOpen) setPendingInstallmentDelete(false)
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
+          <DialogDescription>
+            {t('transactions.installmentScopeDeleteDesc')}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
+          <Button
+            autoFocus
+            onClick={() => submitInstallmentDelete('this')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {loading ? t('common.loading') : t('transactions.installmentScopeThis')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentDelete('future')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeFuture')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentDelete('all')}
             disabled={loading}
             className="justify-center"
           >
