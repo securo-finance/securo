@@ -580,11 +580,26 @@ async def test_get_item_reads_the_item_and_answers_none_for_404():
 
 # --- The schedule -----------------------------------------------------------------
 
-@pytest.mark.parametrize("webhook_on,expected", [(True, False), (False, True)])
-async def test_the_schedule_skips_the_pluggy_refresh_while_the_webhook_pushes(
-    session, settings, pluggy_connection, webhook_on, expected
+@pytest.mark.parametrize(
+    "webhook_on,refreshed_hours_ago,expected",
+    [
+        # Off: the usual 20 hours.
+        (False, 21, True),
+        (False, 19, False),
+        # On: Pluggy pushes, and the schedule still asks once a day, for an
+        # application or connector without auto-sync.
+        (True, 21, False),
+        (True, 25, True),
+        (True, None, True),
+    ],
+)
+async def test_the_schedule_refreshes_pluggy_items_once_a_day_while_the_webhook_pushes(
+    session, settings, pluggy_connection, webhook_on, refreshed_hours_ago, expected
 ):
     pluggy_connection.last_sync_at = datetime.now(timezone.utc) - timedelta(days=2)
+    if refreshed_hours_ago is not None:
+        refreshed_at = datetime.now(timezone.utc) - timedelta(hours=refreshed_hours_ago)
+        pluggy_connection.settings = {"last_provider_refresh_at": refreshed_at.isoformat()}
     await session.commit()
     settings.pluggy_webhook_secret, before = (
         SecretStr(SECRET if webhook_on else ""),
