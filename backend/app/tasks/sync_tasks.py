@@ -25,6 +25,11 @@ from app.services.workspace_status_service import in_active_workspace, is_suspen
 logger = logging.getLogger(__name__)
 
 PROVIDER_REFRESH_THRESHOLD = timedelta(hours=20)
+# With Pluggy's webhook on, Pluggy says when an item has new data, and the
+# schedule asks it to update an item only this long after the last time: a
+# safety net for an application or connector without auto-sync, whose items
+# would otherwise never update again (issue #2210).
+PLUGGY_WEBHOOK_REFRESH_THRESHOLD = timedelta(hours=24)
 
 # Scheduled-sync backoff for connections whose last scheduled sync failed.
 # A failed sync does not advance last_sync_at, so without this the hourly
@@ -157,7 +162,9 @@ async def _record_sync_failure_safely(
         logger.exception("Could not record sync backoff for connection %s", connection_id)
 
 
-def _should_trigger_provider_refresh(settings: dict | None, now: datetime) -> bool:
+def _should_trigger_provider_refresh(
+    settings: dict | None, now: datetime, threshold: timedelta = PROVIDER_REFRESH_THRESHOLD
+) -> bool:
     value = (settings or {}).get("last_provider_refresh_at")
     if not isinstance(value, str):
         return True
@@ -167,7 +174,7 @@ def _should_trigger_provider_refresh(settings: dict | None, now: datetime) -> bo
         return True
     if last_refresh.tzinfo is None:
         return True
-    return now - last_refresh >= PROVIDER_REFRESH_THRESHOLD
+    return now - last_refresh >= threshold
 
 
 def _make_session_maker():
@@ -204,6 +211,7 @@ async def _sync_stale(session_maker) -> dict:
                 BankConnection.user_id,
                 BankConnection.last_sync_at,
                 BankConnection.settings,
+                BankConnection.provider,
             ).where(
                 BankConnection.status.in_(["active", "error"]),
                 # A plugin's connection follows its plugin's schedule.
@@ -235,18 +243,24 @@ async def _sync_stale(session_maker) -> dict:
         cutoff.isoformat(),
     )
 
+    pluggy_pushes = get_settings().pluggy_webhook_enabled
+
     with use_resolved_timezone(operation_timezone):
-        for conn_id, user_id, last_sync, settings in connections:
+        for conn_id, user_id, last_sync, settings, provider in connections:
             attempt_started_at = datetime.now(timezone.utc)
+            threshold = (
+                PLUGGY_WEBHOOK_REFRESH_THRESHOLD
+                if pluggy_pushes and provider == "pluggy"
+                else PROVIDER_REFRESH_THRESHOLD
+            )
+            refresh = _should_trigger_provider_refresh(settings, datetime.now(timezone.utc), threshold)
             try:
                 logger.info("Syncing connection %s (last_sync=%s)", conn_id, last_sync)
                 outcome = await _sync_one(
                     session_maker,
                     conn_id,
                     user_id,
-                    trigger_provider_refresh=_should_trigger_provider_refresh(
-                        settings, datetime.now(timezone.utc)
-                    ),
+                    trigger_provider_refresh=refresh,
                 )
             except quota_service.SyncPausedError:
                 # The account is above its connection number past the
@@ -385,5 +399,30 @@ async def _sync_one_celery(connection_id: str, user_id: str) -> None:
                     logger.info("Connection %s: workspace suspended; skipping sync", connection_id)
                 except quota_service.SyncPausedError:
                     logger.info("Skipping connection %s: sync paused by the account's limit", connection_id)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="app.tasks.sync_tasks.refresh_pluggy_item_status")
+def refresh_pluggy_item_status(connection_id: str, event: str) -> dict:
+    """Celery task: follow a Pluggy item's status after its webhook (issue #2210)."""
+    try:
+        status = asyncio.run(_refresh_pluggy_item_status(connection_id, event))
+        return {"status": "ok", "connection_id": connection_id, "connection_status": status}
+    except Exception as e:
+        logger.exception("Pluggy item status refresh failed for connection %s", connection_id)
+        return {"status": "error", "connection_id": connection_id, "error": str(e)}
+
+
+async def _refresh_pluggy_item_status(connection_id: str, event: str) -> str | None:
+    # Imported here: the webhook's service is only loaded where it is used.
+    from app.services import pluggy_webhook_service
+
+    engine, session_maker = _make_session_maker()
+    try:
+        conn_uuid = uuid.UUID(connection_id)
+        maker = await maker_for_row(session_maker, "bank_connections", conn_uuid)
+        async with maker() as session:
+            return await pluggy_webhook_service.refresh_item_status(session, conn_uuid, event)
     finally:
         await engine.dispose()

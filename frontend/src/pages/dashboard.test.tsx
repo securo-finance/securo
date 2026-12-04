@@ -72,6 +72,9 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
 }))
 
+// Covered on its own in getting-started-card.test.tsx.
+vi.mock('@/components/getting-started-card', () => ({ GettingStartedCard: () => null }))
+
 const preferences = vi.hoisted(() => ({ currency_display: 'USD' }))
 
 vi.mock('@/contexts/auth-context', () => ({

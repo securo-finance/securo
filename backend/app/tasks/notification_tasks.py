@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.row_security import bound_to, workspace_makers
 from app.models.workspace import Workspace
 from app.services import notification_channels, notification_service
+from app.services.workspace_status_service import in_active_workspace
 from app.worker import celery_app
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,10 @@ async def _evaluate_all() -> int:
         evaluated = 0
         for maker in await workspace_makers(session_maker):
             async with maker() as session:
-                query = select(Workspace.id).where(Workspace.is_archived.is_(False))
+                query = select(Workspace.id).where(
+                    Workspace.is_archived.is_(False),
+                    in_active_workspace(Workspace.id),
+                )
                 # `workspaces` itself has no policy: a bound run takes only its own (ADR 0043).
                 if (bound := bound_to(session)) is not None:
                     query = query.where(Workspace.id == bound)

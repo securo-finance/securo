@@ -1705,7 +1705,11 @@
     "wallet": "Portfolio",
     "selectWallet": "Portfolio auswählen",
     "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio.",
-    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut."
+    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+    "notFound": "Dieses Ziel existiert nicht mehr.",
+    "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
+    "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
@@ -3213,9 +3217,208 @@
     "next": "Weiter",
     "back": "Zurück",
     "finish": "Loslegen",
-    "firstAccessTitle": "Bevor es losgeht",
-    "firstAccessDesc": "Wähle die Sprache und das Design für Securo. Beides kannst du später im Kontomenü ändern.",
-    "firstAccessContinue": "Weiter"
+    "gettingStarted": "Deine ersten Schritte",
+    "gettingStartedDesc": "Komm jederzeit zu dieser Liste zurück. Jeder Schritt hakt sich von selbst ab."
+  },
+  "onboardingChat": {
+    "hello": "Hi! Ich bin Securo. Ein paar schnelle Klicks und ich richte alles danach ein, was du willst.",
+    "askName": "Wie soll ich dich nennen?",
+    "namePlaceholder": "Dein Vorname",
+    "niceNamed": "Schön, dich kennenzulernen, {{name}}.",
+    "niceAnon": "Kein Problem.",
+    "askAudience": "Für wen ist das?",
+    "audiences": {
+      "personal": "Nur für mich",
+      "couple": "Für mich und meine Partnerin, meinen Partner oder die Familie",
+      "business": "Für mein Unternehmen"
+    },
+    "askBusinessName": "Wie heißt das Unternehmen? Ich lege dafür einen eigenen Workspace an, getrennt von deinem privaten Geld.",
+    "businessNameLabel": "Name des Unternehmens",
+    "defaultBusinessName": "Mein Unternehmen",
+    "askIntents": "Wie soll dir Securo helfen?",
+    "askIntentsCouple": "Wie soll Securo euch beiden helfen?",
+    "askIntentsBusiness": "Wie soll Securo dem Unternehmen helfen?",
+    "pickUpTo": "Wähle bis zu {{count}}",
+    "intents": {
+      "debt": "Schulden und Kartenzinsen loswerden",
+      "spending": "Sehen, wohin mein Geld geht",
+      "reserve": "Einen Notgroschen aufbauen",
+      "dream": "Für einen Traum sparen",
+      "investments": "Meine Geldanlagen verfolgen und vermehren",
+      "household": "Das Haushaltsgeld gemeinsam verwalten",
+      "separate_money": "Geschäftliches und privates Geld trennen",
+      "cash_flow": "Meine Liquidität für die nächsten 30 Tage kennen",
+      "get_paid": "Rechnungen stellen und pünktlich bezahlt werden",
+      "expenses": "Geschäftsausgaben im Griff behalten"
+    },
+    "questions": {
+      "weight": "Was belastet dich am meisten?",
+      "cap": "Weißt du schon, wie viel du pro Monat ausgeben willst?",
+      "months": "Wie viele Monate Sicherheit möchtest du?",
+      "what": "Wofür sparst du?",
+      "when": "Wann möchtest du so weit sein?",
+      "where": "Wo legst du heute an?",
+      "split": "Wie teilt ihr die Ausgaben auf?",
+      "own_account": "Hat das Unternehmen ein eigenes Bankkonto?",
+      "receive": "Wie wirst du normalerweise bezahlt?",
+      "issue": "Schreibst du Rechnungen?",
+      "people": "Wie viele Personen geben Geld für das Unternehmen aus?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditkarte",
+        "overdraft": "Dispo",
+        "loan": "Ein Kredit oder eine Finanzierung"
+      },
+      "cap": {
+        "yes": "Ja, ich habe einen Betrag",
+        "not_yet": "Noch nicht"
+      },
+      "months": {
+        "3": "3 Monate",
+        "6": "6 Monate",
+        "12": "12 Monate"
+      },
+      "what": {
+        "trip": "Eine Reise",
+        "home": "Ein Zuhause",
+        "car": "Ein Auto",
+        "other": "Etwas anderes"
+      },
+      "when": {
+        "6m": "In 6 Monaten",
+        "1y": "In einem Jahr",
+        "2y": "In 2 Jahren oder mehr"
+      },
+      "where": {
+        "broker": "Ein Broker oder eine Bank",
+        "treasury": "Staatsanleihen",
+        "bank": "Tagesgeld oder Festgeld bei meiner Bank",
+        "crypto": "Krypto oder im Ausland",
+        "none": "Ich lege noch nicht an"
+      },
+      "split": {
+        "half": "Halbe-halbe",
+        "income": "Im Verhältnis zum Einkommen",
+        "joint": "Ein gemeinsamer Topf"
+      },
+      "own_account": {
+        "yes": "Ja",
+        "not_yet": "Ich nutze noch mein eigenes"
+      },
+      "receive": {
+        "transfer": "Überweisung",
+        "slip": "Zahlschein",
+        "card": "Karte",
+        "invoice": "Rechnungen, die ich stelle"
+      },
+      "issue": {
+        "here": "Ja, am liebsten hier",
+        "elsewhere": "Ja, in einem anderen Tool"
+      },
+      "people": {
+        "me": "Nur ich",
+        "few": "2 bis 5",
+        "many": "Mehr als 5"
+      }
+    },
+    "freeTextLabel": "Erzähl es mir mit deinen Worten",
+    "freeTextPlaceholder": "Oder erzähl es mir mit deinen Worten…",
+    "send": "Senden",
+    "reading": "Lese…",
+    "understood": "Verstanden: {{intents}}.",
+    "notUnderstood": "Das konnte ich nicht zuordnen. Wähle die passendste Option oben.",
+    "numbers": {
+      "debt": "Finden wir heraus, was dich die Karte wirklich kostet. Woher kommen deine Zahlen?",
+      "spending": "Bring deine Zahlen mit und ich zeige dir, wohin das Geld gegangen ist.",
+      "reserve": "Mit deinen Zahlen berechne ich, wie groß deine Rücklage sein sollte.",
+      "dream": "Bring deine Zahlen mit und ich sage dir, wie viel du jeden Monat zurücklegen solltest.",
+      "investments": "Verbinde oder importiere, und ich bringe dein Portfolio an einem Ort zusammen.",
+      "household": "Bring eure Zahlen mit und ich helfe euch zu sehen, wer was bezahlt hat.",
+      "separate_money": "Bring die Konten mit und ich helfe, Geschäftliches und Privates zu trennen.",
+      "cash_flow": "Bring deine Konten mit und du siehst die nächsten 30 Tage in Sekunden.",
+      "get_paid": "Bring deine Zahlen mit und ich zeige, was reinkommt und was überfällig ist.",
+      "expenses": "Bring die Geschäftskonten mit und ich sortiere die Ausgaben.",
+      "default": "Letzter Schritt: Woher kommen deine Zahlen?"
+    },
+    "numbersChoice": {
+      "accounts": "Meine Bank verbinden",
+      "import": "Einen Kontoauszug importieren",
+      "dashboard": "Später"
+    },
+    "settingUp": "Dein Securo wird eingerichtet…",
+    "skip": "Überspringen",
+    "continue": "Weiter",
+    "skipped": "Überspringen",
+    "skipAll": "Einrichtung überspringen",
+    "helloNamed": "Hallo, {{name}}! Ich bin Securo. Ein paar Klicks, und ich richte alles nach deinen Wünschen ein.",
+    "pickUpToOrWrite": "Wähle bis zu {{count}}, oder schreib es unten in deinen Worten",
+    "followUpPlaceholder": "Oder antworte in deinen eigenen Worten…",
+    "thinking": "Denke nach…",
+    "signOff": "Wann immer du mich brauchst, kannst du auf mich zählen. Du findest mich hier im Chat. Ich begleite dich auf dem ganzen Weg zu deinen finanziellen Zielen.",
+    "typing": "Securo schreibt",
+    "introWelcome": "Willkommen",
+    "introWelcomeNamed": "Willkommen, {{name}}",
+    "introTagline": "Dein Geld, nach deinen Regeln.",
+    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren",
+    "loadFailed": "Die Fragen konnten nicht geladen werden."
+  },
+  "gettingStarted": {
+    "doneTitle": "Alles eingerichtet",
+    "doneDesc": "Das Wichtigste steht. Dein Dashboard füllt sich, je mehr Daten du hast.",
+    "close": "Schließen",
+    "hide": "Erste Schritte ausblenden",
+    "optional": "Optional",
+    "progress": "{{done}} von {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Füge deine Konten hinzu",
+        "desc": "Giro, Sparkonto, Karten: beginne jedes mit seinem Saldo."
+      },
+      "transactions": {
+        "title": "Hol deine Buchungen herein",
+        "desc": "Importiere einen Kontoauszug oder erfasse sie von Hand."
+      },
+      "bank": {
+        "title": "Verbinde deine Bank",
+        "desc": "Halte deine Konten automatisch synchron."
+      },
+      "budget": {
+        "title": "Lege ein Budget fest",
+        "desc": "Bestimme, wie viel du pro Kategorie und Monat ausgibst."
+      },
+      "goal": {
+        "title": "Erstelle ein Sparziel",
+        "desc": "Spare auf eine Reise, eine Rücklage oder etwas anderes."
+      },
+      "share": {
+        "title": "Lade jemanden ein",
+        "desc": "Teile diesen Arbeitsbereich mit deinem Partner oder der Familie."
+      },
+      "sharePartner": {
+        "title": "Lade deinen Partner ein",
+        "desc": "Ihr seht beide dieselben Zahlen, jeder mit eigenem Login."
+      },
+      "shareTeam": {
+        "title": "Lade dein Team ein",
+        "desc": "Alle, die für das Unternehmen ausgeben, jeder mit eigenem Login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} hat diesen Monat {{amount}} gekostet.",
+      "topCategoryVs": "{{category}} hat diesen Monat {{amount}} gekostet, {{ratio}}x so viel wie {{next}}.",
+      "reserve": "Du gibst im Schnitt {{average}} pro Monat aus. {{months}} Monate Sicherheit sind {{target}}; dein Guthaben deckt {{covered}}% davon.",
+      "subscriptions": "Gefundene wiederkehrende Zahlungen: {{count}}, zusammen {{amount}} pro Monat.",
+      "topCategoryPast": "{{category}} hat im {{month}} {{amount}} gekostet.",
+      "topCategoryPastVs": "{{category}} hat im {{month}} {{amount}} gekostet, {{ratio}}x so viel wie {{next}}."
+    },
+    "welcomeNamed": "Willkommen, {{name}}! Lass uns dein Securo einrichten",
+    "welcome": "Willkommen! Lass uns dein Securo einrichten",
+    "startHere": "Beginne mit dem hervorgehobenen Schritt. Jeder hakt sich von selbst ab, und diese Liste bleibt hier, bis du fertig bist.",
+    "nextStep": "Nächster Schritt",
+    "start": "Loslegen",
+    "askAssistant": "Assistent fragen",
+    "askAssistantHint": "Unsicher, wo du anfangen sollst? Der Assistent führt dich durch jeden Schritt."
   },
   "agents": {
     "templates": {
@@ -3338,7 +3541,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Wissen",
-        "tools": "Werkzeuge"
+        "tools": "Werkzeuge",
+        "routines": "Routinen"
       },
       "conversations": "Konversationen",
       "newConversation": "Neue Konversation",
@@ -3370,7 +3574,8 @@
       "proposeBadge": "vorschlagen",
       "enabledCount": "{{enabled}} von {{total}} aktiviert",
       "enableAll": "Alle aktivieren",
-      "loading": "Werkzeuge werden geladen…"
+      "loading": "Werkzeuge werden geladen…",
+      "unreachable": "Diese Server haben nicht geantwortet, ihre Werkzeuge fehlen daher unten: {{servers}}"
     },
     "chat": {
       "placeholder": "Schreibe mit {{name}}...",
@@ -3432,7 +3637,11 @@
         "update_budget": "Budget aktualisieren",
         "delete_budget": "Budget löschen",
         "update_transaction_notes": "Notizen der Transaktion bearbeiten",
-        "create_category_group": "Kategoriegruppe erstellen"
+        "create_category_group": "Kategoriegruppe erstellen",
+        "create_routine": "Neue Routine",
+        "update_routine": "Routine ändern",
+        "delete_routine": "Routine entfernen",
+        "run_routine": "Routine jetzt ausführen"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3458,7 +3667,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Keine Änderungen"
+        "manualAccountNoChanges": "Keine Änderungen",
+        "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Routine „{{name}}“: {{changes}}",
+        "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen",
+        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung"
+      },
+      "routineChange": {
+        "pause": "pausieren",
+        "resume": "wieder einschalten",
+        "name": "umbenennen in „{{name}}“",
+        "instructions": "neue Anweisungen: {{instructions}}"
       }
     },
     "conversation": {
@@ -3612,6 +3831,183 @@
     "unread": {
       "title": "Neue Antworten ({{count}})",
       "count": "Ungelesene Antworten: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP-Server",
+      "subtitle": "Werkzeuge, die deine Agenten zusätzlich zu denen von Securo nutzen können. Füge einen Server von Hand hinzu oder installiere ein Plugin, das einen mitbringt; wähle dann pro Agent, welche Werkzeuge er nutzen darf.",
+      "browsePlugins": "Plugins ansehen",
+      "add": "Server hinzufügen",
+      "manage": "MCP-Server verwalten",
+      "builtinHint": "Deine Konten, Buchungen, Budgets und der Rest dieses Workspaces.",
+      "check": "Prüfen",
+      "setUp": "Einrichten",
+      "edit": "Bearbeiten",
+      "remove": "Entfernen",
+      "enabled": "{{name}} ein- oder ausschalten",
+      "removed": "Server entfernt",
+      "removeTitle": "{{name}} entfernen?",
+      "removeHint": "Die Agenten nutzen seine Werkzeuge nicht mehr. Du kannst ihn später wieder hinzufügen.",
+      "saveFailed": "Server konnte nicht gespeichert werden",
+      "checkFailed": "Server konnte nicht geprüft werden",
+      "saved": "Gespeichert",
+      "noTools": "Er hat geantwortet, ohne Werkzeuge.",
+      "source": {
+        "builtin": "Eingebaut",
+        "instance": "Von dieser Instanz festgelegt",
+        "manual": "Von Hand hinzugefügt",
+        "plugin": "Aus einem Plugin"
+      },
+      "status": {
+        "off": "Aus",
+        "needsSetup": "Einrichtung nötig",
+        "tools": "Werkzeuge: {{count}}",
+        "unchecked": "Noch nicht geprüft"
+      },
+      "editTitle": "MCP-Server bearbeiten",
+      "addTitle": "MCP-Server hinzufügen",
+      "addHint": "Ein per HTTP erreichbarer MCP-Server. Er bekommt, was die Agenten senden, und nur den Header, den du hier festlegst.",
+      "fields": {
+        "label": "Name",
+        "url": "Adresse",
+        "header": "Header",
+        "headerValue": "Header-Wert"
+      },
+      "keepUrl": "Leer lassen, um die aktuelle Adresse zu behalten.",
+      "kept": "Ausgefüllt, bleibt erhalten",
+      "headerHint": "Für einen Schlüssel, den der Server verlangt, etwa Authorization: Bearer <Schlüssel>. Verschlüsselt gespeichert, nie wieder angezeigt.",
+      "save": "Speichern",
+      "setUpTitle": "{{name}} einrichten",
+      "setUpHint": "Was du ausfüllst, wird verschlüsselt gespeichert und nur an {{host}} gesendet.",
+      "optional": "optional"
+    },
+    "routines": {
+      "title": "Routinen",
+      "subtitle": "Arbeit, die dieser Agent selbst erledigt, nach Zeitplan. Findet er etwas Berichtenswertes, bekommst du seinen Bericht als Benachrichtigung.",
+      "add": "Neue Routine",
+      "empty": "Noch keine Routinen. Leg eine an oder bitte den Agenten im Chat darum.",
+      "off": "Aus",
+      "next": "nächste {{when}}",
+      "history": "Verlauf",
+      "runNow": "Jetzt ausführen",
+      "edit": "Bearbeiten",
+      "remove": "Entfernen",
+      "removeTitle": "{{name}} entfernen?",
+      "removeHint": "Sie läuft nicht mehr. Ihre Berichte gehen mit.",
+      "saveFailed": "Routine konnte nicht gespeichert werden",
+      "runFailed": "Routine konnte nicht gestartet werden",
+      "started": "Gestartet: der Bericht erscheint hier, wenn sie fertig ist",
+      "saved": "Gespeichert",
+      "neverRan": "Noch nicht gelaufen",
+      "openReport": "Bericht öffnen",
+      "report": "Bericht",
+      "reportMissing": "Dieser Bericht ist nicht mehr lesbar.",
+      "ask": "Dazu fragen",
+      "editTitle": "Routine bearbeiten",
+      "addTitle": "Neue Routine",
+      "formHint": "Sag, was der Agent selbst tun soll, wie oft und wann es sich lohnt, dich zu informieren.",
+      "timezoneHint": "Zeiten gelten in der Zeitzone des Workspaces ({{tz}}).",
+      "save": "Speichern",
+      "paused": {
+        "failing": "Pausiert nach mehreren Fehlschlägen",
+        "creator_left": "Pausiert: wer sie angelegt hat, hat den Workspace verlassen"
+      },
+      "status": {
+        "queued": "Wartet",
+        "running": "Läuft",
+        "reported": "Hat berichtet",
+        "silent": "Nichts Neues",
+        "failed": "Fehlgeschlagen"
+      },
+      "schedule": {
+        "hourly": "Alle {{count}} h",
+        "daily": "Jeden Tag um {{time}}",
+        "weekly": "Jede Woche ({{days}}) um {{time}}",
+        "monthly": "Jeden Monat am {{day}}. um {{time}}",
+        "once": "Einmal, {{when}}",
+        "weekdays": "Jeden Werktag um {{time}}"
+      },
+      "frequency": {
+        "hourly": "Alle paar Stunden",
+        "daily": "Jeden Tag",
+        "weekly": "Jede Woche",
+        "monthly": "Jeden Monat",
+        "once": "Einmal"
+      },
+      "fields": {
+        "name": "Name",
+        "instructions": "Anweisungen",
+        "instructionsPlaceholder": "Z. B.: Sieh dir die Buchungen der Woche an und suche im Web günstigere Alternativen zu meinen größten Abos. Sag mir nur Bescheid, wenn du mindestens 20 € Ersparnis findest.",
+        "frequency": "Wie oft",
+        "weekdays": "Wochentage",
+        "every": "Alle (Stunden)",
+        "at": "Wann",
+        "day": "Tag",
+        "time": "Uhrzeit",
+        "notify": "Bericht"
+      },
+      "notify": {
+        "new": "Nur wenn es Neues gibt",
+        "always": "Jedes Mal"
+      },
+      "loadFailed": "Routinen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "reason": {
+        "creator_left": "Die Person, die sie angelegt hat, hat den Workspace verlassen",
+        "cannot_write": "Die Person, die sie angelegt hat, kann diesen Workspace nicht mehr ändern",
+        "agent_gone": "Ihr Agent wurde entfernt",
+        "timeout": "Hat länger als 10 Minuten gedauert",
+        "stopped": "Antwortet nicht mehr",
+        "agent_error": "Der Agent konnte nicht antworten"
+      }
+    },
+    "memory": {
+      "title": "Gedächtnis",
+      "subtitle": "Was deine Agenten in Gesprächen lernen, von allen geteilt, außer es ist nur für diesen. Wird selbst gespeichert; du kannst alles bearbeiten oder löschen.",
+      "on": "An",
+      "off": "Aus",
+      "toggle": "Über Gespräche hinweg merken",
+      "offHint": "Das Gedächtnis ist aus: Der Agent liest es nicht und speichert nichts.",
+      "usage": "{{count}} von {{max}}",
+      "add": "Hinzufügen",
+      "edit": "Bearbeiten",
+      "editLabel": "Eintrag bearbeiten",
+      "forget": "Vergessen",
+      "saveFailed": "Konnte nicht gespeichert werden",
+      "undo": "Rückgängig",
+      "undone": "Rückgängig gemacht",
+      "undoFailed": "Konnte nicht rückgängig gemacht werden",
+      "person": {
+        "title": "Über dich",
+        "hint": "Nur du siehst das, und es wird nur in deinen Gesprächen genutzt.",
+        "empty": "Noch nichts. Sag dem Agenten, wie du es gern hast, und er merkt es sich.",
+        "placeholder": "z. B. Ich bekomme mein Gehalt am 5."
+      },
+      "receipt": {
+        "add": "Gemerkt:",
+        "update": "Aktualisiert:",
+        "remove": "Vergessen:",
+        "everyone": "für alle",
+        "full": "Das Gedächtnis ist voll, daher wurde das nicht gespeichert. Öffne den Tab Wissen, um Einträge zusammenzufassen oder zu löschen."
+      },
+      "general": {
+        "title": "Was er weiß",
+        "hint": "Wird in allen Gesprächen in diesem Workspace genutzt.",
+        "empty": "Noch nichts. Allgemeines über diesen Workspace steht hier.",
+        "placeholder": "z. B. Die Kategorie Wohnen umfasst Miete und Nebenkosten"
+      },
+      "allAgents": "Alle Agenten",
+      "thisAgent": "Dieser Agent",
+      "onlyThisAgent": "Nur dieser Agent",
+      "moveToAll": "Mit allen Agenten teilen",
+      "moveToThis": "Nur für diesen Agenten",
+      "loadFailed": "Gedächtnis konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "changedSince": "Nicht rückgängig gemacht: Du hast den Eintrag seitdem geändert.",
+      "usageOthers": "{{count}} von {{max}} · {{others}} bei anderen Agenten"
+    },
+    "navigate": {
+      "open": "Öffnen",
+      "again": "Erneut öffnen"
     }
   },
   "reconciliation": {
@@ -4026,7 +4422,8 @@
       "type": {
         "data": "Daten",
         "interface": "Oberfläche",
-        "code": "Code"
+        "code": "Code",
+        "agents": "Agenten"
       },
       "status": {
         "installed": "Installiert",
@@ -4084,7 +4481,8 @@
       "price_providers": "Preisanbieter",
       "agent_tools": "Agent-Werkzeuge",
       "integrations": "Integrationen",
-      "themes": "Themes"
+      "themes": "Themes",
+      "mcp_servers": "MCP-Server"
     },
     "detail": {
       "overview": "Übersicht",
@@ -4160,7 +4558,19 @@
         "bills": "Kartenabrechnungen",
         "holdings": "Anlagen",
         "trades": "Käufe und Verkäufe"
-      }
+      },
+      "mcpOnly": "Dieses Plugin führt keinen Code aus. Es fügt MCP-Server hinzu, die deine Agenten aufrufen können: Sie erhalten, was ein Agent sendet, und nur auf den Hosts unten.",
+      "mcpServers": "MCP-Server für die Agenten",
+      "mcpServersHint": "Jeder Agent nutzt ihre Werkzeuge erst, wenn du sie in seinem Tab Tools einschaltest.",
+      "introMcp": {
+        "install": "Dieses Plugin bringt keine Daten und führt keinen Code aus. Prüfe, wo seine MCP-Server sind:",
+        "update": "Prüfe, wo die MCP-Server der neuen Version sind:",
+        "remove": "Seine MCP-Server verschwinden aus den Agenten dieses Workspaces."
+      },
+      "removeMcp": "Nichts davon läuft auf deinem Server: Die Agenten rufen seine Server einfach nicht mehr auf.",
+      "mcpServersRemoved": "MCP-Server, die wegfallen",
+      "mcpServersRemovedHint": "Die ausgefüllten Werte werden mit ihnen gelöscht.",
+      "introMcpGone": "Die neue Version bringt diese MCP-Server nicht mehr mit:"
     },
     "connections": {
       "title": "Verbindungen",
@@ -4659,6 +5069,10 @@
       "account_closing": {
         "label": "Kontoschließung",
         "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
+      },
+      "agent_routine": {
+        "label": "Routinen",
+        "hint": "Die Routine eines Agenten hat etwas berichtet."
       }
     },
     "group": {
@@ -4667,6 +5081,9 @@
       "batch": "{{actor}} hat geteilte Ausgaben hinzugefügt: {{number}}",
       "share": "Dein Anteil in {{group}}: {{amount}}",
       "paid": "{{actor}} hat eine Zahlung erfasst"
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {

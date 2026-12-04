@@ -81,6 +81,11 @@ async def chat(
         conv = await conversation_service.get_conversation(session, body.conversation_id, ctx.workspace.id)
         if conv is None or conv.agent_id != agent_id:
             raise HTTPException(status_code=404, detail="conversation not found")
+        if conv.channel == "routine":
+            # Asking about a routine's report: from now on an ordinary
+            # conversation, in the chat list (ADR 0070).
+            conv.channel = body.channel or "web"
+            await session.commit()
     if conv is None:
         conv = await conversation_service.create_conversation(
             session,

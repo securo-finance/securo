@@ -16,7 +16,9 @@ async def list_conversations(
     agent_id: Optional[uuid.UUID] = None,
     limit: int = 50,
 ) -> list[Conversation]:
-    q = select(Conversation).where(Conversation.workspace_id == workspace_id)
+    # A routine's run writes in a conversation of its own, out of the list
+    # until someone asks about it (ADR 0070).
+    q = select(Conversation).where(Conversation.workspace_id == workspace_id, Conversation.channel != "routine")
     if agent_id:
         q = q.where(Conversation.agent_id == agent_id)
     q = q.order_by(Conversation.updated_at.desc()).limit(limit)
@@ -164,6 +166,8 @@ async def unread_conversations(
         .where(
             Conversation.workspace_id == workspace_id,
             Conversation.user_id == user_id,
+            # A routine's report is told by its notification, not here.
+            Conversation.channel != "routine",
             Message.role == "assistant",
             Message.content.is_not(None),
             Message.content != "",
