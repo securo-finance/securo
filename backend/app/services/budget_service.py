@@ -1530,16 +1530,22 @@ async def get_budget_rollover_summary(
 ) -> dict:
     """End-of-month surplus or deficit per budgeted category.
 
-    ``remaining`` is measured against the projected spend (posted spend plus
-    the recurring and planned transactions still due that month), so a month
-    in progress or in the future isn't reported as mostly unspent.
+    For the current and future months, ``remaining`` is measured against
+    projected spend (posted spend plus pending and recurring transactions due
+    that month), so an in-progress month isn't reported as mostly unspent. For
+    completed past months (``month_end <= app_today()``), ``remaining`` uses
+    posted spend (``actual_spent``) to match ``_compute_carryover_map`` and
+    ``get_multi_month_forecast``; ``projected_spent`` is still returned so
+    callers can display any unsettled pending transactions separately.
 
-    Only categories with a budget that month are included, in the list and in
-    the totals: ``net_surplus`` is the headroom left across the effective
-    budget (base + carryover), so spending in unbudgeted categories never
-    turns it into a deficit.
+    Only categories with a budget or carried-over balance that month are
+    included, in the list and in the totals: ``net_surplus`` is the headroom
+    left across the effective budget (base + carryover), so spending in
+    unbudgeted categories never turns it into a deficit.
     """
-    vs_actuals = await get_budget_vs_actual(db, workspace_id, user_id, month)
+    month_start = month.replace(day=1)
+    is_past_month = _add_months(month_start, 1) <= app_today()
+    vs_actuals = await get_budget_vs_actual(db, workspace_id, user_id, month_start)
     total_budgeted = Decimal("0.00")
     total_carryover = Decimal("0.00")
     total_effective_budget = Decimal("0.00")
@@ -1559,7 +1565,8 @@ async def get_budget_rollover_summary(
         )
         spent = _q(item.actual_amount)
         projected = _q(item.projected_amount)
-        remaining = _q(effective_budget - projected)
+        counted_spend = spent if is_past_month else projected
+        remaining = _q(effective_budget - counted_spend)
         total_budgeted += budgeted
         total_carryover += carryover_in
         total_effective_budget += effective_budget
@@ -1579,12 +1586,13 @@ async def get_budget_rollover_summary(
             "effective_budget": effective_budget,
         })
 
+    total_counted = total_spent if is_past_month else total_projected
     return {
-        "month": month.replace(day=1),
+        "month": month_start,
         "total_budgeted": _q(total_budgeted),
         "total_spent": _q(total_spent),
         "total_projected_spent": _q(total_projected),
-        "net_surplus": _q(total_effective_budget - total_projected),
+        "net_surplus": _q(total_effective_budget - total_counted),
         "total_carryover": _q(total_carryover),
         "total_effective_budget": _q(total_effective_budget),
         "categories": categories_summary,

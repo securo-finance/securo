@@ -110,6 +110,7 @@ export default function BudgetsPage() {
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const monthParam = `${selectedMonth}-01`
+  const isPastMonth = selectedMonth < today.slice(0, 7)
   const monthTitle = monthLabel(selectedMonth, uiLocale).replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase(uiLocale))
   const selectMonth = (nextMonth: string) => {
     setMonthOverride(nextMonth)
@@ -154,7 +155,13 @@ export default function BudgetsPage() {
   })
   const spendingAvailable = noAccounts || (!spendingPending && !spendingError)
   const spendingByCategory = new Map(
-    (noAccounts ? [] : spending ?? []).map((item) => [item.category_id, item.projected_total]),
+    (noAccounts ? [] : spending ?? []).map((item) => [
+      item.category_id,
+      {
+        posted: typeof item.total === 'number' ? item.total : null,
+        projected: item.projected_total,
+      },
+    ]),
   )
   const { data: budgetSeries } = useQuery({
     queryKey: ['budgets', 'series'],
@@ -328,6 +335,11 @@ export default function BudgetsPage() {
   })
 
   const historyLabels = [...historyMonthKeys].reverse().map((key) => monthLabel(key, uiLocale))
+  const hasRolloverColumn = allCategories.some((category) => {
+    const limit = parsedDraftFor(category.id)
+    const savedCarryover = comparisonByCategory.get(category.id)?.carryover_amount ?? 0
+    return limit !== null && (savedCarryover !== 0 || resetRolloverFor(category.id))
+  })
 
   return (
     <div className={canWrite && operations.length > 0 ? 'pb-32' : undefined}>
@@ -383,7 +395,7 @@ export default function BudgetsPage() {
       <SectionCard>
         <SectionHeader
           title={t('budgets.monthBudgets', { month: monthTitle })}
-          description={t('budgets.spendingDescription')}
+          description={isPastMonth ? t('budgets.spendingDescriptionPast') : t('budgets.spendingDescription')}
           action={canWrite ? (
             <Button variant="outline" size="sm" className="gap-1.5 h-8" onClick={() => { setSuggestEdits({}); setSuggestOpen(true) }}>
               <Sparkles size={13} /> {t('budgets.suggest')}
@@ -430,7 +442,15 @@ export default function BudgetsPage() {
                   const recurring = recurringFor(category.id)
                   const rollover = rolloverFor(category.id)
                   const resetPending = resetRolloverFor(category.id)
-                  const spent = spendingByCategory.get(category.id) ?? 0
+                  const spendingItem = spendingByCategory.get(category.id)
+                  const projectedSpent = spendingItem?.projected ?? 0
+                  const postedSpent = spendingItem?.posted ?? null
+                  const pendingSpent =
+                    postedSpent !== null
+                      ? Math.max(0, Math.round((projectedSpent - postedSpent) * 100) / 100)
+                      : 0
+                  const spent = isPastMonth && postedSpent !== null ? postedSpent : projectedSpent
+                  const showPastPending = spendingAvailable && isPastMonth && pendingSpent > 0
                   // Preview the valid draft limit + active carryover, just like the live total below.
                   // No edit is persisted until the user presses Save.
                   const limit = parsedDraftFor(category.id)
@@ -441,8 +461,17 @@ export default function BudgetsPage() {
                       : 0
                   const available = limit !== null ? limit + activeCarryover : null
                   const percentage = available !== null && available > 0 ? Math.round(spent / available * 1000) / 10 : 0
+                  const showRolloverBreakdown = limit !== null && (savedCarryover !== 0 || resetPending)
                   return (
-                    <div key={category.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-[minmax(0,1fr)_auto_minmax(8rem,12rem)_auto_8rem] items-center gap-x-2 gap-y-2 md:gap-x-3 px-4 sm:px-5 py-2.5">
+                    <div
+                      key={category.id}
+                      className={cn(
+                        'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-2 md:gap-x-3 px-4 sm:px-5 py-2.5',
+                        hasRolloverColumn
+                          ? 'md:grid-cols-[minmax(0,1fr)_auto_minmax(8rem,12rem)_auto_8rem_minmax(10.5rem,13.5rem)]'
+                          : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(8rem,12rem)_auto_8rem]',
+                      )}
+                    >
                       <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
                         <CategoryIcon icon={category.icon} color={category.color} size="md" />
                         <div className="min-w-0 flex-1">
@@ -473,26 +502,12 @@ export default function BudgetsPage() {
                         {spendingAvailable && available !== null && available > 0 && (
                           <BudgetSpendingProgress categoryName={category.name} percentage={percentage} budgetAmount={available} currency={userCurrency} showBudgetLabel={false} />
                         )}
-                        {limit !== null && (savedCarryover !== 0 || resetPending) && (
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
-                            <span>
-                              {t('budgets.carryoverBreakdown', {
-                                base: fmt(limit),
-                                carryover: fmtSigned(activeCarryover),
-                                available: fmt(available ?? limit),
-                              })}
-                            </span>
-                            {canWrite && savedCarryover !== 0 && (
-                              <button
-                                type="button"
-                                aria-pressed={resetPending}
-                                onClick={() => toggleResetRollover(category.id)}
-                                className={`underline underline-offset-2 transition-colors ${resetPending ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground'}`}
-                              >
-                                {resetPending ? t('budgets.resetCarryoverPending') : t('budgets.resetCarryover')}
-                              </button>
-                            )}
-                          </div>
+                        {showPastPending && (
+                          <p className="mt-1 text-[11px] tabular-nums text-amber-700 dark:text-amber-400">
+                            {rollover || savedCarryover !== 0
+                              ? t('budgets.pendingExcludedFromCarryover', { amount: fmt(pendingSpent) })
+                              : t('budgets.pendingSpending', { amount: fmt(pendingSpent) })}
+                          </p>
                         )}
                       </div>
                       <div className="col-start-2 row-start-1 md:col-start-4 flex items-center gap-1">
@@ -536,6 +551,55 @@ export default function BudgetsPage() {
                           className="h-8 w-full min-w-0 bg-transparent text-end text-sm font-semibold tabular-nums text-foreground outline-none placeholder:text-muted-foreground/50 disabled:opacity-60"
                         />
                       </div>
+                      {hasRolloverColumn && (
+                        showRolloverBreakdown ? (
+                          <div
+                            data-testid={`rollover-breakdown-${category.id}`}
+                            className="col-span-3 row-start-3 ps-11 md:col-span-1 md:col-start-6 md:row-start-1 md:ps-0 space-y-0.5 text-[11px] leading-tight"
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-muted-foreground">{t('budgets.colCarryover')}</span>
+                              <span className="inline-flex shrink-0 items-baseline gap-1 tabular-nums whitespace-nowrap">
+                                <span
+                                  className={
+                                    activeCarryover < 0
+                                      ? 'text-rose-600 dark:text-rose-400'
+                                      : activeCarryover > 0
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-muted-foreground'
+                                  }
+                                >
+                                  {fmtSigned(activeCarryover)}
+                                </span>
+                                {canWrite && savedCarryover !== 0 && (rollover || resetPending) && (
+                                  <button
+                                    type="button"
+                                    aria-pressed={resetPending}
+                                    aria-label={
+                                      resetPending
+                                        ? t('budgets.undoResetCarryoverFor', { category: category.name })
+                                        : t('budgets.resetCarryoverFor', { category: category.name })
+                                    }
+                                    title={resetPending ? t('budgets.resetCarryoverPending') : t('budgets.resetCarryover')}
+                                    onClick={() => toggleResetRollover(category.id)}
+                                    className={`underline-offset-2 hover:underline transition-colors ${resetPending ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+                                  >
+                                    ({resetPending ? t('budgets.resetCarryoverUndoShort') : t('budgets.resetCarryoverShort')})
+                                  </button>
+                                )}
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-muted-foreground">{t('budgets.colAvailable')}</span>
+                              <span className="font-medium tabular-nums text-foreground">
+                                {fmt(available ?? limit)}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="hidden md:block md:col-start-6 md:row-start-1" aria-hidden />
+                        )
+                      )}
                     </div>
                   )
                 })}
@@ -655,42 +719,74 @@ export default function BudgetsPage() {
                           <th className="px-3 py-2 text-end font-medium">{t('budgets.colBaseBudget')}</th>
                           <th className="px-3 py-2 text-end font-medium">{t('budgets.colCarryover')}</th>
                           <th className="px-3 py-2 text-end font-medium">{t('budgets.colAvailable')}</th>
-                          <th className="px-3 py-2 text-end font-medium">{t('budgets.colProjectedSpend')}</th>
+                          <th className="px-3 py-2 text-end font-medium">
+                            {isPastMonth ? t('budgets.colPostedSpend') : t('budgets.colProjectedSpend')}
+                          </th>
                           <th className="px-3 py-2 text-end font-medium">{t('budgets.colRemaining')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {rolloverSummary.categories.map((cat) => (
-                          <tr key={cat.category_id}>
-                            <td className="px-3 py-2 text-start font-medium text-foreground">
-                              <span>{cat.category_name}</span>
-                              {cat.rollover_enabled && (
-                                <span className="ms-2 inline-flex items-center rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                                  {t('budgets.rolloverEnabled')}
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(cat.budgeted)}</td>
-                            <td className="px-3 py-2 text-end tabular-nums text-muted-foreground">{fmtSigned(cat.carryover_in)}</td>
-                            <td className="px-3 py-2 text-end tabular-nums font-medium text-foreground">{fmt(cat.effective_budget)}</td>
-                            <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(cat.projected_spent)}</td>
-                            <td className={`px-3 py-2 text-end tabular-nums font-medium ${cat.remaining < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                              {fmtSigned(cat.remaining)}
-                            </td>
-                          </tr>
-                        ))}
+                        {rolloverSummary.categories.map((cat) => {
+                          const catPending = Math.max(
+                            0,
+                            Math.round((cat.projected_spent - cat.actual_spent) * 100) / 100,
+                          )
+                          return (
+                            <tr key={cat.category_id}>
+                              <td className="px-3 py-2 text-start font-medium text-foreground">
+                                <span>{cat.category_name}</span>
+                                {cat.rollover_enabled && (
+                                  <span className="ms-2 inline-flex items-center rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                    {t('budgets.rolloverEnabled')}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(cat.budgeted)}</td>
+                              <td className="px-3 py-2 text-end tabular-nums text-muted-foreground">{fmtSigned(cat.carryover_in)}</td>
+                              <td className="px-3 py-2 text-end tabular-nums font-medium text-foreground">{fmt(cat.effective_budget)}</td>
+                              <td className="px-3 py-2 text-end tabular-nums text-foreground">
+                                <div>{fmt(isPastMonth ? cat.actual_spent : cat.projected_spent)}</div>
+                                {isPastMonth && catPending > 0 && (
+                                  <div className="text-[10px] text-amber-700 dark:text-amber-400">
+                                    {t('budgets.pendingSpending', { amount: fmt(catPending) })}
+                                  </div>
+                                )}
+                              </td>
+                              <td className={`px-3 py-2 text-end tabular-nums font-medium ${cat.remaining < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                {fmtSigned(cat.remaining)}
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                       <tfoot className="border-t border-border bg-muted/20 font-semibold">
-                        <tr>
-                          <td className="px-3 py-2 text-start text-foreground">{t('budgets.netSurplus')}</td>
-                          <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(rolloverSummary.total_budgeted)}</td>
-                          <td className="px-3 py-2 text-end tabular-nums text-muted-foreground">{fmtSigned(rolloverSummary.total_carryover)}</td>
-                          <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(rolloverSummary.total_effective_budget)}</td>
-                          <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(rolloverSummary.total_projected_spent)}</td>
-                          <td className={`px-3 py-2 text-end tabular-nums ${rolloverSummary.net_surplus < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                            {fmtSigned(rolloverSummary.net_surplus)}
-                          </td>
-                        </tr>
+                        {(() => {
+                          const totalPending = Math.max(
+                            0,
+                            Math.round(
+                              (rolloverSummary.total_projected_spent - rolloverSummary.total_spent) * 100,
+                            ) / 100,
+                          )
+                          return (
+                            <tr>
+                              <td className="px-3 py-2 text-start text-foreground">{t('budgets.netSurplus')}</td>
+                              <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(rolloverSummary.total_budgeted)}</td>
+                              <td className="px-3 py-2 text-end tabular-nums text-muted-foreground">{fmtSigned(rolloverSummary.total_carryover)}</td>
+                              <td className="px-3 py-2 text-end tabular-nums text-foreground">{fmt(rolloverSummary.total_effective_budget)}</td>
+                              <td className="px-3 py-2 text-end tabular-nums text-foreground">
+                                <div>{fmt(isPastMonth ? rolloverSummary.total_spent : rolloverSummary.total_projected_spent)}</div>
+                                {isPastMonth && totalPending > 0 && (
+                                  <div className="text-[10px] font-normal text-amber-700 dark:text-amber-400">
+                                    {t('budgets.pendingSpending', { amount: fmt(totalPending) })}
+                                  </div>
+                                )}
+                              </td>
+                              <td className={`px-3 py-2 text-end tabular-nums ${rolloverSummary.net_surplus < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                {fmtSigned(rolloverSummary.net_surplus)}
+                              </td>
+                            </tr>
+                          )
+                        })()}
                       </tfoot>
                     </table>
                   </div>

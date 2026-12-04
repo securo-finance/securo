@@ -466,7 +466,8 @@ describe('Budget spending in the inline editor', () => {
   it('honors the month selected in the URL for spending and the panel', async () => {
     mockSpending()
     const { user } = renderWithProviders(<BudgetsPage />, { route: '/budgets?month=2026-08' })
-    await screen.findByText('$450.00')
+    await screen.findByText('$100.00')
+    expect(screen.getByText(t('budgets.pendingSpending', { amount: '$350.00' }))).toBeInTheDocument()
     expect(api.dashboard.spendingByCategory).toHaveBeenCalledWith('2026-08-01', undefined)
     await user.click(categoryTrigger('Rent', '2026-08'))
     await screen.findByText(t('dashboard.drillDownEmpty'))
@@ -723,7 +724,7 @@ describe('Copying the previous month', () => {
 })
 
 describe('Rollover controls and multi-month forecast panel', () => {
-  it('stages rollover toggles, renders Base + Carryover = Available, and allows resetting carryover', async () => {
+  it('stages rollover toggles, renders Carryover and Available in a dedicated column, and allows compact reset', async () => {
     api.budgets.list.mockResolvedValue([{ ...rent, rollover: true }])
     api.budgets.comparison.mockImplementation(async (month: string) => {
       if (month === '2026-10-01') {
@@ -745,19 +746,22 @@ describe('Rollover controls and multi-month forecast panel', () => {
     await screen.findByText('$450.00')
     // Available = 900 + 100 = 1000 -> 450 / 1000 = 45%
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45')
-    expect(budgetRow().getByText(t('budgets.carryoverBreakdown', {
-      base: '$900.00',
-      carryover: '+$100.00',
-      available: '$1,000.00',
-    }))).toBeInTheDocument()
+    const breakdown = within(screen.getByTestId('rollover-breakdown-rent'))
+    expect(breakdown.getByText(t('budgets.colCarryover'))).toBeInTheDocument()
+    expect(breakdown.getByText('+$100.00')).toBeInTheDocument()
+    expect(breakdown.getByText(t('budgets.colAvailable'))).toBeInTheDocument()
+    expect(breakdown.getByText('$1,000.00')).toBeInTheDocument()
 
     const rolloverBtn = screen.getByRole('button', { name: t('budgets.rolloverFor', { category: 'Rent' }) })
     expect(rolloverBtn).toHaveAttribute('aria-pressed', 'true')
 
-    // Click Reset carryover: previews Available = Base (450 / 900 = 50%) before Save
-    const resetBtn = budgetRow().getByRole('button', { name: t('budgets.resetCarryover') })
+    // Click compact (reset): previews Available = Base (450 / 900 = 50%) and shows (undo) before Save
+    const resetBtn = breakdown.getByRole('button', { name: t('budgets.resetCarryoverFor', { category: 'Rent' }) })
+    expect(resetBtn).toHaveTextContent(`(${t('budgets.resetCarryoverShort')})`)
     await user.click(resetBtn)
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+    expect(breakdown.getByRole('button', { name: t('budgets.undoResetCarryoverFor', { category: 'Rent' }) })).toHaveTextContent(`(${t('budgets.resetCarryoverUndoShort')})`)
+    expect(breakdown.getByText('$900.00')).toBeInTheDocument()
     expectNoBudgetWrites()
 
     await user.click(screen.getByRole('button', { name: t('common.save') }))
@@ -803,7 +807,7 @@ describe('Rollover controls and multi-month forecast panel', () => {
     await screen.findByText('$450.00')
 
     expect(screen.getByRole('button', { name: t('budgets.rolloverFor', { category: 'Rent' }) })).toBeDisabled()
-    expect(budgetRow().queryByRole('button', { name: t('budgets.resetCarryover') })).not.toBeInTheDocument()
+    expect(budgetRow().queryByRole('button', { name: t('budgets.resetCarryoverFor', { category: 'Rent' }) })).not.toBeInTheDocument()
 
     const toggle = screen.getByRole('button', { name: new RegExp(t('budgets.rolloverForecastTitle')) })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -886,11 +890,9 @@ describe('Rollover controls and multi-month forecast panel', () => {
 
     // With $0 assigned this month and rollover still on, $500 carryover remains available (100 / 500 = 20%)
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
-    expect(budgetRow().getByText(t('budgets.carryoverBreakdown', {
-      base: '$0.00',
-      carryover: '+$500.00',
-      available: '$500.00',
-    }))).toBeInTheDocument()
+    const breakdown = within(screen.getByTestId('rollover-breakdown-rent'))
+    expect(breakdown.getByText('+$500.00')).toBeInTheDocument()
+    expect(breakdown.getByText('$500.00')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: t('common.save') }))
     await waitFor(() => expect(api.budgets.update).toHaveBeenCalledWith('b-rent', {
@@ -921,13 +923,11 @@ describe('Rollover controls and multi-month forecast panel', () => {
     expect(budgetInput()).toHaveValue('')
     expect(screen.getByRole('button', { name: t('budgets.rolloverFor', { category: 'Rent' }) })).toHaveAttribute('aria-pressed', 'true')
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
-    expect(budgetRow().getByText(t('budgets.carryoverBreakdown', {
-      base: '$0.00',
-      carryover: '+$500.00',
-      available: '$500.00',
-    }))).toBeInTheDocument()
+    const breakdown = within(screen.getByTestId('rollover-breakdown-rent'))
+    expect(breakdown.getByText('+$500.00')).toBeInTheDocument()
+    expect(breakdown.getByText('$500.00')).toBeInTheDocument()
 
-    await user.click(budgetRow().getByRole('button', { name: t('budgets.resetCarryover') }))
+    await user.click(breakdown.getByRole('button', { name: t('budgets.resetCarryoverFor', { category: 'Rent' }) }))
     expect(budgetRow().queryByRole('progressbar')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('common.save') }))
     await waitFor(() => expect(api.budgets.create).toHaveBeenCalledWith({
@@ -1003,7 +1003,7 @@ describe('Rollover controls and multi-month forecast panel', () => {
     expect(saveBtn).toBeDisabled()
 
     // Resetting carryover on the $0 row updates only octZero and never deletes novScheduled
-    await user.click(budgetRow().getByRole('button', { name: t('budgets.resetCarryover') }))
+    await user.click(budgetRow().getByRole('button', { name: t('budgets.resetCarryoverFor', { category: 'Rent' }) }))
     await user.click(saveBtn)
     await waitFor(() => expect(api.budgets.update).toHaveBeenCalledWith('b-rent-zero', {
       amount: 0,
@@ -1012,5 +1012,68 @@ describe('Rollover controls and multi-month forecast panel', () => {
       reset_rollover: true,
     }))
     expect(api.budgets.delete).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes posted spending from pending transactions in past months so carryover matches displayed spending', async () => {
+    api.budgets.list.mockResolvedValue([{ ...rent, amount: 1000, rollover: true }])
+    api.dashboard.spendingByCategory.mockImplementation(async (month: string) => (
+      month === '2026-09-01'
+        ? [{ category_id: 'rent', total: 200, projected_total: 300 }]
+        : [{ category_id: 'rent', total: 100, projected_total: 450 }]
+    ))
+    api.budgets.comparison.mockImplementation(async (month: string) => (
+      month === '2026-09-01'
+        ? [comparisonRow('rent', 200, {
+            budget_amount: 1000,
+            projected_amount: 300,
+            rollover: true,
+            carryover_amount: 0,
+            effective_budget_amount: 1000,
+          })]
+        : []
+    ))
+    api.budgets.rolloverSummary.mockResolvedValue({
+      month: '2026-09-01',
+      total_budgeted: 1000,
+      total_spent: 200,
+      total_projected_spent: 300,
+      net_surplus: 800,
+      total_carryover: 0,
+      total_effective_budget: 1000,
+      categories: [
+        {
+          category_id: 'rent',
+          category_name: 'Rent',
+          budgeted: 1000,
+          actual_spent: 200,
+          projected_spent: 300,
+          remaining: 800,
+          carryover_eligible: true,
+          rollover_enabled: true,
+          reset_rollover: false,
+          carryover_in: 0,
+          effective_budget: 1000,
+        },
+      ],
+    })
+
+    const { user } = renderWithProviders(<BudgetsPage />, { route: '/budgets?month=2026-09' })
+
+    await screen.findByText('$200.00')
+    expect(screen.getByText(t('budgets.spendingDescriptionPast'))).toBeInTheDocument()
+    const row = within(budgetInput().closest('.grid') as HTMLElement)
+    // Past month displays posted spending ($200 -> 20% of $1,000) and calls out $100 pending separately.
+    expect(row.getByText('$200.00')).toBeInTheDocument()
+    expect(row.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
+    expect(row.getByText(t('budgets.pendingExcludedFromCarryover', { amount: '$100.00' }))).toBeInTheDocument()
+    expect(row.queryByText('$300.00')).not.toBeInTheDocument()
+
+    // Month rollover summary table also labels Posted spend and shows pending separately alongside +$800 remaining.
+    await user.click(screen.getByRole('button', { name: new RegExp(t('budgets.rolloverForecastTitle')) }))
+    expect(await screen.findByText(t('budgets.colPostedSpend'))).toBeInTheDocument()
+    const summaryTable = screen.getByText(t('budgets.colPostedSpend')).closest('table') as HTMLElement
+    expect(within(summaryTable).getAllByText('$200.00').length).toBeGreaterThanOrEqual(2)
+    expect(within(summaryTable).getAllByText(t('budgets.pendingSpending', { amount: '$100.00' })).length).toBeGreaterThanOrEqual(2)
+    expect(within(summaryTable).getAllByText('+$800.00').length).toBeGreaterThanOrEqual(2)
   })
 })

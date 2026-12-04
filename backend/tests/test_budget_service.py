@@ -1614,3 +1614,85 @@ async def test_rollover_preserves_carryover_across_unassigned_months(
     assert mar_on_after.rollover is False
 
 
+@pytest.mark.asyncio
+async def test_past_month_rollover_summary_uses_posted_spend_and_exposes_pending_separately(
+    session: AsyncSession, test_user, test_workspace, test_categories, test_account, monkeypatch
+):
+    """For completed past months (month_end <= app_today()), rollover summary
+    remaining and net_surplus use posted spending (matching carryover into the
+    following month) while keeping projected_spent intact so the UI can show
+    unsettled pending transactions separately."""
+    from app.services.budget_service import get_budget_rollover_summary
+
+    fixed_today = date(2025, 4, 15)
+    monkeypatch.setattr("app.services.budget_service.app_today", lambda: fixed_today)
+    monkeypatch.setattr("app.services._query_filters.app_today", lambda: fixed_today)
+    monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: fixed_today)
+
+    cat = test_categories[0]
+    await create_budget(
+        session,
+        test_workspace.id,
+        test_user.id,
+        BudgetCreate(
+            category_id=cat.id,
+            amount=Decimal("1000.00"),
+            month=date(2025, 3, 1),
+            is_recurring=True,
+            rollover=True,
+        ),
+    )
+
+    session.add_all([
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            category_id=cat.id,
+            description="Mar Posted Expense",
+            amount=Decimal("200.00"),
+            amount_primary=Decimal("200.00"),
+            date=date(2025, 3, 10),
+            type="debit",
+            source="manual",
+            currency="BRL",
+            status="posted",
+            created_at=datetime.now(timezone.utc),
+        ),
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            category_id=cat.id,
+            description="Mar Pending Hold",
+            amount=Decimal("100.00"),
+            amount_primary=Decimal("100.00"),
+            date=date(2025, 3, 28),
+            type="debit",
+            source="manual",
+            currency="BRL",
+            status="pending",
+            created_at=datetime.now(timezone.utc),
+        ),
+    ])
+    await session.commit()
+
+    mar_summary = await get_budget_rollover_summary(
+        session, test_workspace.id, test_user.id, date(2025, 3, 1)
+    )
+    mar_cat = next(c for c in mar_summary["categories"] if c["category_id"] == cat.id)
+    assert mar_cat["actual_spent"] == Decimal("200.00")
+    assert mar_cat["projected_spent"] == Decimal("300.00")
+    # Past month remaining matches posted spend ($1,000 - $200 = $800), matching Apr carryover.
+    assert mar_cat["remaining"] == Decimal("800.00")
+    assert mar_summary["net_surplus"] == Decimal("800.00")
+
+    apr_rows = await get_budget_vs_actual(
+        session, test_workspace.id, test_user.id, date(2025, 4, 1)
+    )
+    apr_cat = next(c for c in apr_rows if c.category_id == cat.id)
+    assert apr_cat.carryover_amount == Decimal("800.00")
+    assert apr_cat.effective_budget_amount == Decimal("1800.00")
+
