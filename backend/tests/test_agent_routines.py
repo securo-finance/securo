@@ -497,3 +497,17 @@ async def test_the_failure_that_pauses_a_routine_leaves_no_run_in_its_place(sess
     assert routine.active is False and routine.paused_reason == "failing"
     runs = (await session.scalars(select(AgentRoutineRun).where(AgentRoutineRun.routine_id == routine.id))).all()
     assert [r.status for r in runs] == ["failed"]
+
+
+
+async def test_a_one_off_still_runs_after_a_lost_manual_run(session, test_workspace, test_user, test_agent):
+    routine = await _routine(session, test_workspace, test_user, test_agent,
+                             schedule={"frequency": "once", "at": "2026-01-01T08:00"})
+    lost = AgentRoutineRun(workspace_id=test_workspace.id, routine_id=routine.id, trigger="manual",
+                           scheduled_for=datetime.now(UTC) - timedelta(hours=3), status="queued", data={},
+                           created_at=datetime.now(UTC) - timedelta(hours=2))
+    session.add(lost)
+    await session.commit()
+    assert len(await routine_service.fire_due(session)) == 1  # the one-off's own run
+    await session.refresh(routine)
+    assert routine.failures_in_row == 1 and routine.paused_reason is None

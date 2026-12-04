@@ -255,7 +255,7 @@ async def claim(
             return None  # one at a time
         going.status, going.error, going.finished_at = "failed", "stopped responding", now
         _count_failure(routine)
-        if not routine.active and trigger == "schedule":
+        if routine.failures_in_row >= FAILURE_LIMIT and trigger == "schedule":
             return None  # that failure paused it: no run in its place
     run = AgentRoutineRun(
         workspace_id=routine.workspace_id, routine_id=routine.id, scheduled_for=slot, trigger=trigger, data={}
