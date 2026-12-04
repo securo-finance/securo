@@ -60,6 +60,191 @@ def test_holding_keeps_gross_and_withdrawable_values_separate():
     assert holding.purchase_price == Decimal("5000")
 
 
+def _transfer(counterparty: str, description: str, *, name=None, document=None) -> dict:
+    party: dict = {"name": name}
+    if document is not None:
+        party["documentNumber"] = document
+    return {"description": description, "paymentData": {counterparty: party}}
+
+
+@pytest.mark.parametrize(
+    ("txn_type", "counterparty", "description", "expected_name"),
+    [
+        ("credit", "payer", "Transferência Recebida|PESSOA TESTE UM", "PESSOA TESTE UM"),
+        ("debit", "receiver", "Transferência enviada|PESSOA TESTE DOIS", "PESSOA TESTE DOIS"),
+        # Unaccented, upper case, spaced and with doubled inner spaces.
+        ("credit", "payer", "TRANSFERENCIA  RECEBIDA | PESSOA   TRES ", "PESSOA TRES"),
+    ],
+)
+def test_pluggy_reads_transfer_counterparty_from_description(
+    txn_type, counterparty, description, expected_name
+):
+    txn = _transfer(
+        counterparty, description, document={"type": "CPF", "value": "123.456.789-09"}
+    )
+
+    choice = PluggyProvider._choose_payee(txn, txn_type)
+
+    assert choice.name == expected_name
+    # The document belongs to the same counterparty the name was read for.
+    assert (choice.tax_id_kind, choice.tax_id_value) == ("cpf", "123.456.789-09")
+    # Before descriptions were read, the parser stored the bare document.
+    assert choice.legacy_aliases == ("123.456.789-09",)
+
+
+def test_pluggy_ignores_a_description_of_the_other_direction():
+    """A credit described as sent names the account holder's own transfer,
+    not the payer: the document stands in for the name instead."""
+    txn = _transfer(
+        "payer",
+        "Transferência enviada|SOMEONE ELSE",
+        document={"type": "CPF", "value": "12345678909"},
+    )
+
+    choice = PluggyProvider._choose_payee(txn, "credit")
+
+    assert choice.name == "12345678909"
+    assert choice.tax_id_value == "12345678909"
+    assert choice.legacy_aliases == ()
+
+
+@pytest.mark.parametrize(
+    "payment_data",
+    [None, "garbage", {}, {"payer": None}, {"payer": "garbage"}],
+)
+def test_pluggy_reads_the_description_without_a_counterparty(payment_data):
+    txn = {"description": "Transferência recebida|Alice", "paymentData": payment_data}
+
+    choice = PluggyProvider._choose_payee(txn, "credit")
+
+    assert choice.name == "Alice"
+    assert (choice.tax_id_kind, choice.tax_id_value) == (None, None)
+    assert choice.legacy_aliases == ()
+
+
+def test_pluggy_prefers_counterparty_name_and_ignores_unrelated_pipe_description():
+    txn = _transfer(
+        "payer",
+        "PIX|NAME THAT IS NOT THE PAYEE",
+        name="  Bank provided name ",
+        document={"type": "CPF", "value": "12345678909"},
+    )
+
+    choice = PluggyProvider._choose_payee(txn, "credit")
+
+    assert choice.name == "Bank provided name"
+    assert choice.tax_id_value == "12345678909"
+    # The untrimmed name an older parser stored is still recognised.
+    assert choice.legacy_aliases == ("  Bank provided name ",)
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ({"type": "cnpj", "value": "11.222.333/0001-81"}, ("cnpj", "11.222.333/0001-81")),
+        # No type: the digit count tells a CPF from a CNPJ.
+        ({"value": "11222333000181"}, ("cnpj", "11222333000181")),
+        ({"type": None, "value": "123.456.789-09"}, ("cpf", "123.456.789-09")),
+        ({"type": "PASSPORT", "value": "AB123456"}, (None, None)),
+        ({"type": "CPF", "value": "   "}, (None, None)),
+        ("12345678909", (None, None)),
+    ],
+)
+def test_pluggy_reads_only_cpf_or_cnpj_documents(document, expected):
+    txn = _transfer("receiver", "Pagamento", name="Someone", document=document)
+
+    choice = PluggyProvider._choose_payee(txn, "debit")
+
+    assert (choice.tax_id_kind, choice.tax_id_value) == expected
+
+
+@pytest.mark.parametrize("payee_source", ["auto", "merchant"])
+def test_pluggy_does_not_attach_receiver_tax_id_to_a_selected_merchant(payee_source):
+    """The receiver of a card charge is often the acquirer, shared by
+    unrelated shops: its CNPJ must not become the merchant's identity."""
+    txn = {
+        "merchant": {"name": "Merchant Test"},
+        **_transfer(
+            "receiver",
+            "Compra",
+            name="Processor Test",
+            document={"type": "CNPJ", "value": "11222333000181"},
+        ),
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit", payee_source)
+
+    assert (choice.name, choice.tax_id_kind, choice.tax_id_value) == ("Merchant Test", None, None)
+
+
+def test_pluggy_payment_data_source_takes_the_receivers_document():
+    txn = {
+        "merchant": {"name": "Merchant Test"},
+        **_transfer(
+            "receiver",
+            "Compra",
+            name="Processor Test",
+            document={"type": "CNPJ", "value": "11222333000181"},
+        ),
+    }
+
+    choice = PluggyProvider._choose_payee(txn, "debit", "payment_data")
+
+    assert (choice.name, choice.tax_id_kind) == ("Processor Test", "cnpj")
+
+
+@pytest.mark.parametrize("payee_source", ["none", "description"])
+def test_pluggy_sources_without_a_counterparty_carry_no_document(payee_source):
+    txn = _transfer(
+        "payer", "Transferência recebida|X", document={"type": "CPF", "value": "12345678909"}
+    )
+
+    choice = PluggyProvider._choose_payee(txn, "credit", payee_source)
+
+    assert choice.tax_id_kind is None and choice.tax_id_value is None
+
+
+def test_pluggy_raw_snapshot_matches_what_the_listing_sent():
+    raw = {
+        "id": "transaction-test-1",
+        "description": "Transferência Recebida|PESSOA TESTE UM",
+        "amount": -12.34,
+        "date": "2026-01-02T00:00:00Z",
+        "type": "CREDIT",
+        "status": "POSTED",
+        "paymentData": {
+            "payer": {
+                "name": None,
+                "documentNumber": {"type": "CPF", "value": "12345678909"},
+            }
+        },
+    }
+    provider = PluggyProvider()
+
+    previous = provider.parse_raw_transaction(raw)
+
+    assert previous == provider._parse_transaction(raw, "auto")
+    assert previous is not None
+    assert (previous.amount, previous.type) == (Decimal("12.34"), "credit")
+    assert previous.payee == "PESSOA TESTE UM"
+    assert (previous.payee_tax_id_kind, previous.payee_tax_id_value) == ("cpf", "12345678909")
+    assert previous.previous_payee_aliases == ("12345678909",)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {},
+        {"id": "x", "amount": 1, "date": None},
+        {"id": "x", "amount": 1, "date": "not a date"},
+        {"id": "x", "amount": "abc", "date": "2026-01-02"},
+        {"id": "x", "amount": None, "date": "2026-01-02"},
+    ],
+)
+def test_pluggy_raw_snapshot_gives_up_on_a_payload_it_cannot_read(raw):
+    assert PluggyProvider().parse_raw_transaction(raw) is None
+
+
 @pytest.mark.asyncio
 async def test_parser_captures_full_installment_metadata():
     """Happy path: all 4 creditCardMetadata fields flow into TransactionData."""
@@ -1317,3 +1502,156 @@ async def test_holding_trades_without_a_result_list_leave_the_investment_out(pay
 @pytest.mark.asyncio
 async def test_holding_trades_with_an_empty_result_list_are_an_empty_history():
     assert await _holding_trades_for({"results": [], "totalPages": 1}) == {"inv": []}
+
+
+# ---------------------------------------------------------------------------
+# Credit card unpublished zero balance detection (issue #1254)
+# ---------------------------------------------------------------------------
+
+
+def test_build_account_data_marks_santander_zero_cc_balance_unpublished():
+    """Santander Open Finance sends balance=0 with null creditLimit and
+    availableCreditLimit; mark balance_published=False so sync derives the
+    open-cycle amount instead of hiding real debt."""
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-santander",
+        "name": "Santander Visa Gold",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": 0,
+        "creditData": {
+            "creditLimit": None,
+            "availableCreditLimit": None,
+            "balanceCloseDate": None,
+            "balanceDueDate": "2026-10-12",
+            "minimumPayment": 160.0,
+            "status": "ACTIVE",
+            "brand": "VISA",
+            "level": "GOLD",
+        },
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.type == "credit_card"
+    assert out.balance == Decimal("0")
+    assert out.balance_published is False
+    assert out.minimum_payment == Decimal("160.0")
+    assert out.payment_due_day == 12
+    assert out.statement_close_day is None
+
+
+def test_build_account_data_marks_null_cc_balance_unpublished():
+    """Explicit null balance on a credit card defaults to 0 and is unpublished."""
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-null",
+        "name": "Null Balance Card",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": None,
+        "creditData": {},
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is False
+
+
+def test_build_account_data_confirms_zero_cc_balance_when_full_limit_available():
+    """Normal cards that publish creditLimit and availableCreditLimit confirm
+    zero debt when availableCreditLimit >= creditLimit > 0."""
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-paid",
+        "name": "Nubank",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": 0,
+        "creditData": {
+            "creditLimit": 5000,
+            "availableCreditLimit": 5000,
+            "balanceCloseDate": "2026-10-05",
+            "balanceDueDate": "2026-10-12",
+        },
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is True
+
+
+@pytest.mark.parametrize(
+    "credit_data",
+    [
+        {"creditLimit": 5000, "availableCreditLimit": 3800},
+        {"creditLimit": 0, "availableCreditLimit": 0},
+        {"creditLimit": 5000, "availableCreditLimit": None},
+        None,
+    ],
+    ids=["partial-limit", "placeholder-zeros", "missing-available", "no-credit-data"],
+)
+def test_build_account_data_leaves_unconfirmed_zero_cc_balance_unpublished(credit_data):
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-unconfirmed",
+        "name": "Card",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": 0,
+        "creditData": credit_data,
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is False
+
+
+@pytest.mark.parametrize("reported", [1200.50, -50.00])
+def test_build_account_data_marks_nonzero_cc_balance_published(reported):
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "cc-nonzero",
+        "name": "Mercado Pago",
+        "type": "CREDIT",
+        "subtype": "CREDIT_CARD",
+        "currencyCode": "BRL",
+        "balance": reported,
+        "creditData": {"creditLimit": None, "availableCreditLimit": None},
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal(str(reported))
+    assert out.balance_published is True
+
+
+def test_build_account_data_keeps_checking_zero_balance_published():
+    from app.providers.pluggy import _build_account_data
+
+    acc = {
+        "id": "chk-zero",
+        "name": "Conta Corrente",
+        "type": "BANK",
+        "subtype": "CHECKING_ACCOUNT",
+        "currencyCode": "BRL",
+        "balance": 0,
+    }
+
+    out = _build_account_data(acc, PluggyProvider._map_account_type)
+
+    assert out.balance == Decimal("0")
+    assert out.balance_published is True

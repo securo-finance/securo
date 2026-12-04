@@ -145,6 +145,12 @@ class AccountData:
     loan_term_months: Optional[int] = None
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[str] = None
+    # Whether the provider actually published this account's balance.
+    # None means unspecified; Pluggy sets False on a credit card reporting
+    # balance == 0 without confirming zero utilization via creditLimit and
+    # availableCreditLimit (e.g. Santander Open Finance, issue #1254), and
+    # True when balance != 0 or full credit limit is confirmed available.
+    balance_published: Optional[bool] = None
 
 
 @dataclass
@@ -159,6 +165,9 @@ class TransactionData:
     pluggy_category: Optional[str] = None
     status: str = "posted"  # posted, pending
     payee: Optional[str] = None
+    payee_tax_id_kind: Optional[str] = None
+    payee_tax_id_value: Optional[str] = None
+    previous_payee_aliases: tuple[str, ...] = ()
     # Text a provider keeps beside the description: searched and matched by rules, not shown in the list.
     notes: Optional[str] = None
     raw_data: Optional[dict] = None

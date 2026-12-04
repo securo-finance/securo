@@ -2470,6 +2470,7 @@
     "performanceRisk": "Rischio",
     "performanceRiskHint": "Osservato dal {{start}} al {{end}} ({{observations}} rendimenti). Sharpe, Sortino e Calmar richiedono almeno 60 rendimenti.",
     "performanceRiskHintLimited": "Osservato dal {{start}} al {{end}} ({{observations}} rendimenti). Il periodo è limitato dalle valutazioni disponibili; Sharpe, Sortino e Calmar richiedono almeno 60 rendimenti.",
+    "performanceRiskComparable": "Il portafoglio e i benchmark usano le stesse date di osservazione.",
     "performanceRiskSeries": "Serie",
     "performanceRiskObservations": "Rendimenti",
     "performanceRiskAnnualizedReturn": "Rendimento annualizzato",
@@ -4972,6 +4973,8 @@
     "sectionLinked": "Collegato a rimborsi",
     "sectionNet": "Conta come {{amount}} nei report",
     "sectionLeft": "{{amount}} ancora non collegato",
+    "disabledTransfer": "Non disponibile perché questa transazione è un trasferimento. Scollega il trasferimento per collegare i rimborsi.",
+    "disabledTransferLinked": "Questa transazione è un trasferimento, quindi i rimborsi collegati non contano. Scollega il trasferimento per usarli di nuovo.",
     "errors": {
       "transfer": "Un trasferimento non può essere collegato come rimborso.",
       "excluded": "Una transazione esclusa dai report non può essere collegata come rimborso.",
@@ -4984,7 +4987,8 @@
       "beyondAmount": "Un rimborso non può essere collegato per più del suo importo.",
       "shrink": "L'importo non può essere inferiore a quanto già collegato da esso.",
       "unlinkFirstDirection": "Scollega i rimborsi prima di cambiare la direzione.",
-      "unlinkFirstGroupSplit": "Scollega i rimborsi prima di dividere tra persone."
+      "unlinkFirstGroupSplit": "Scollega i rimborsi prima di dividere tra persone.",
+      "unlinkFirstTransfer": "Scollega i rimborsi prima di collegarla come trasferimento."
     }
   },
   "notifications": {

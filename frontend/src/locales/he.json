@@ -2484,6 +2484,7 @@
     "performanceRisk": "סיכון",
     "performanceRiskHint": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
     "performanceRiskHintLimited": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. התקופה מוגבלת להערכות הזמינות; Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
+    "performanceRiskComparable": "התיק ומדדי הייחוס משתמשים באותם תאריכי תצפית.",
     "performanceRiskSeries": "סדרה",
     "performanceRiskObservations": "תשואות",
     "performanceRiskAnnualizedReturn": "תשואה שנתית",
@@ -4997,6 +4998,8 @@
     "sectionLinked": "מקושר להחזרים",
     "sectionNet": "נספר בדוחות כ-{{amount}}",
     "sectionLeft": "{{amount}} עדיין לא מקושר",
+    "disabledTransfer": "לא זמין כי תנועה זו היא העברה. בטלו את קישור ההעברה כדי לקשר החזרים.",
+    "disabledTransferLinked": "תנועה זו היא העברה, ולכן קישורי ההחזר שלה אינם נספרים. בטלו את קישור ההעברה כדי להשתמש בהם שוב.",
     "errors": {
       "transfer": "לא ניתן לקשר העברה כהחזר.",
       "excluded": "לא ניתן לקשר כהחזר עסקה שאינה נכללת בדוחות.",
@@ -5009,7 +5012,8 @@
       "beyondAmount": "לא ניתן לקשר החזר ביותר מהסכום שלו.",
       "shrink": "הסכום לא יכול להיות קטן ממה שכבר קושר ממנו.",
       "unlinkFirstDirection": "יש לבטל את קישור ההחזרים לפני שינוי הכיוון.",
-      "unlinkFirstGroupSplit": "יש לבטל את קישור ההחזרים לפני חלוקה בין אנשים."
+      "unlinkFirstGroupSplit": "יש לבטל את קישור ההחזרים לפני חלוקה בין אנשים.",
+      "unlinkFirstTransfer": "יש לבטל את קישור ההחזרים לפני קישור כהעברה."
     }
   },
   "notifications": {

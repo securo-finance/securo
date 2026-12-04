@@ -14,6 +14,8 @@ again:
 `test_category_lines_reports_postgres.py` runs the same tests on PostgreSQL.
 """
 
+import csv
+import io
 import itertools
 import random
 import uuid
@@ -419,6 +421,112 @@ async def test_a_foreign_currency_split_sums_to_its_primary_amount(scene):
     assert food_part + transport_part == primary
     assert abs(food_part - primary * Decimal("0.3")) <= Decimal("0.01")
     assert snap["expenses_primary"] == _r(Decimal("450") + primary)
+
+
+async def test_a_converted_split_is_in_cents_and_every_view_agrees(scene):
+    """10.00 in primary split three equal ways is 3.33 + 3.34 + 3.33, not
+    3.333... per part: the budget returns cents, and the Statement (which
+    rounds per category) adds up to the dashboard (which rounds the month)."""
+    leisure = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Lazer",
+        icon="music", color="#A855F7",
+    )
+    scene["session"].add(leisure)
+    await scene["session"].commit()
+    resp = await scene["client"].post(
+        "/api/accounts", headers=scene["headers"],
+        json={"name": "Euro", "type": "checking", "balance": 0, "currency": "EUR"},
+    )
+    assert resp.status_code in (200, 201), resp.text
+    euro = resp.json()
+    resp = await scene["client"].post(
+        "/api/transactions", headers=scene["headers"],
+        json={
+            "account_id": euro["id"], "description": "Dinner", "amount": 3,
+            "date": scene["day"].isoformat(), "type": "debit", "currency": "EUR",
+            "amount_primary": 10, "category_lines": {"share_type": "exact", "lines": [
+                {"category_id": str(scene["food"].id), "amount": 1},
+                {"category_id": str(scene["transport"].id), "amount": 1},
+                {"category_id": str(leisure.id), "amount": 1},
+            ]},
+        },
+    )
+    assert resp.status_code == 201, resp.text
+
+    month = scene["day"].isoformat()
+    budgets = await _get(scene, "/api/budgets/comparison", month=month)
+    actual = {
+        row["category_name"]: Decimal(str(row["actual_amount"]))
+        for row in budgets if row["actual_amount"]
+    }
+    for value in actual.values():
+        assert value == value.quantize(Decimal("0.01")), actual
+    parts = (
+        actual["Alimentação"] - 150, actual["Transporte"] - 100, actual["Lazer"],
+    )
+    assert sorted(parts) == [Decimal("3.33"), Decimal("3.33"), Decimal("3.34")]
+
+    summary = await _get(scene, "/api/dashboard/summary", month=month)
+    statement = await _get(
+        scene, "/api/reports/category-statement", month=scene["day"].strftime("%Y-%m"), months=1,
+    )
+    assert _r(summary["monthly_expenses_primary"]) == 460.0
+    assert -statement["expenses"]["totals"][0] == 460.0
+    # The scene's 200 uncategorized expense has no budget row.
+    assert sum(actual.values()) + 200 == Decimal("460.00")
+
+
+async def test_the_csv_export_gives_each_converted_part_the_reports_cents(scene):
+    """EUR 3.00 stamped BRL 10.00 in parts of 0.73, 0.73, 0.77 and 0.77: the
+    reports give 2.43, 2.44, 2.56 and 2.57 (running totals rounded), and the
+    export writes the same cents, not its own largest-remainder 2.43, 2.43,
+    2.57, 2.57, so a spreadsheet of the export matches the budget."""
+    extra = [
+        Category(
+            id=uuid.uuid4(), user_id=scene["user"].id, name=name,
+            icon="music", color="#A855F7",
+        )
+        for name in ("Lazer", "Casa")
+    ]
+    scene["session"].add_all(extra)
+    await scene["session"].commit()
+    resp = await scene["client"].post(
+        "/api/accounts", headers=scene["headers"],
+        json={"name": "Euro", "type": "checking", "balance": 0, "currency": "EUR"},
+    )
+    assert resp.status_code in (200, 201), resp.text
+    categories = [scene["food"], scene["transport"], *extra]
+    resp = await scene["client"].post(
+        "/api/transactions", headers=scene["headers"],
+        json={
+            "account_id": resp.json()["id"], "description": "Dinner", "amount": 3,
+            "date": scene["day"].isoformat(), "type": "debit", "currency": "EUR",
+            "amount_primary": 10, "category_lines": {"share_type": "exact", "lines": [
+                {"category_id": str(c.id), "amount": a}
+                for c, a in zip(categories, ("0.73", "0.73", "0.77", "0.77"))
+            ]},
+        },
+    )
+    assert resp.status_code == 201, resp.text
+
+    budgets = await _get(scene, "/api/budgets/comparison", month=scene["day"].isoformat())
+    actual = {
+        row["category_name"]: Decimal(str(row["actual_amount"]))
+        for row in budgets if row["actual_amount"]
+    }
+    in_reports = [
+        actual["Alimentação"] - 150, actual["Transporte"] - 100, actual["Lazer"], actual["Casa"],
+    ]
+    assert in_reports == [Decimal(v) for v in ("2.43", "2.44", "2.56", "2.57")]
+
+    resp = await scene["client"].get("/api/transactions/export", headers=scene["headers"])
+    assert resp.status_code == 200, resp.text
+    rows = csv.DictReader(io.StringIO(resp.text.lstrip("﻿")))
+    exported = [
+        abs(Decimal(r["amount_primary"])) for r in rows
+        if r["description"] == "Dinner" and r["split_group"]
+    ]
+    assert exported == in_reports
 
 
 async def test_a_forecast_split_projects_part_by_part(scene):

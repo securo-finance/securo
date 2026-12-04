@@ -2465,6 +2465,7 @@
     "performanceRisk": "リスク",
     "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
     "performanceRiskHintLimited": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskComparable": "ポートフォリオとベンチマークは同じ観測日を使用します。",
     "performanceRiskSeries": "系列",
     "performanceRiskObservations": "リターン",
     "performanceRiskAnnualizedReturn": "年率リターン",
@@ -4957,6 +4958,8 @@
     "sectionLinked": "精算に紐付け済み",
     "sectionNet": "レポートでは {{amount}} として計上",
     "sectionLeft": "未紐付け {{amount}}",
+    "disabledTransfer": "この取引は振替のため利用できません。精算を紐付けるには振替のリンクを解除してください。",
+    "disabledTransferLinked": "この取引は振替のため、精算の紐付けは反映されません。再び反映するには振替のリンクを解除してください。",
     "errors": {
       "transfer": "振替は精算として紐付けできません。",
       "excluded": "レポートから除外された取引は精算として紐付けできません。",
@@ -4969,7 +4972,8 @@
       "beyondAmount": "精算はその金額を超えて紐付けできません。",
       "shrink": "金額は、すでに紐付けられている額より小さくできません。",
       "unlinkFirstDirection": "方向を変更する前に精算の紐付けを解除してください。",
-      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。"
+      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。",
+      "unlinkFirstTransfer": "振替としてリンクする前に精算の紐付けを解除してください。"
     }
   },
   "notifications": {

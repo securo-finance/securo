@@ -2470,6 +2470,7 @@
     "performanceRisk": "Risque",
     "performanceRiskHint": "Observé du {{start}} au {{end}} ({{observations}} rendements). Sharpe, Sortino et Calmar exigent au moins 60 rendements.",
     "performanceRiskHintLimited": "Observé du {{start}} au {{end}} ({{observations}} rendements). La période est limitée par les valorisations disponibles ; Sharpe, Sortino et Calmar exigent au moins 60 rendements.",
+    "performanceRiskComparable": "Le portefeuille et les indices de référence utilisent les mêmes dates d’observation.",
     "performanceRiskSeries": "Série",
     "performanceRiskObservations": "Rendements",
     "performanceRiskAnnualizedReturn": "Rendement annualisé",
@@ -4972,6 +4973,8 @@
     "sectionLinked": "Lié à des remboursements",
     "sectionNet": "Compte pour {{amount}} dans les rapports",
     "sectionLeft": "{{amount}} pas encore lié",
+    "disabledTransfer": "Indisponible, car cette transaction est un virement. Déliez le virement pour lier des remboursements.",
+    "disabledTransferLinked": "Cette transaction est un virement, ses remboursements liés ne comptent donc pas. Déliez le virement pour les réutiliser.",
     "errors": {
       "transfer": "Un virement ne peut pas être lié comme remboursement.",
       "excluded": "Une transaction exclue des rapports ne peut pas être liée comme remboursement.",
@@ -4984,7 +4987,8 @@
       "beyondAmount": "Un remboursement ne peut pas être lié pour plus que son montant.",
       "shrink": "Le montant ne peut pas être inférieur à ce qui en est déjà lié.",
       "unlinkFirstDirection": "Déliez les remboursements avant de changer le sens.",
-      "unlinkFirstGroupSplit": "Déliez les remboursements avant de partager entre personnes."
+      "unlinkFirstGroupSplit": "Déliez les remboursements avant de partager entre personnes.",
+      "unlinkFirstTransfer": "Déliez les remboursements avant de la lier comme virement."
     }
   },
   "notifications": {

@@ -2470,6 +2470,7 @@
     "performanceRisk": "Risco",
     "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). Sharpe, Sortino e Calmar exigem ao menos 60 retornos.",
     "performanceRiskHintLimited": "Observado de {{start}} a {{end}} ({{observations}} retornos). O período é limitado pelas avaliações disponíveis; Sharpe, Sortino e Calmar exigem ao menos 60 retornos.",
+    "performanceRiskComparable": "A carteira e os benchmarks usam as mesmas datas de observação.",
     "performanceRiskSeries": "Série",
     "performanceRiskObservations": "Retornos",
     "performanceRiskAnnualizedReturn": "Retorno anualizado",
@@ -4972,6 +4973,8 @@
     "sectionLinked": "Vinculado a reembolsos",
     "sectionNet": "Conta como {{amount}} nos relatórios",
     "sectionLeft": "{{amount}} ainda sem vínculo",
+    "disabledTransfer": "Indisponível porque esta transação é uma transferência. Desvincule a transferência para vincular reembolsos.",
+    "disabledTransferLinked": "Esta transação é uma transferência, então os reembolsos vinculados não contam. Desvincule a transferência para usá-los novamente.",
     "errors": {
       "transfer": "Uma transferência não pode ser vinculada como reembolso.",
       "excluded": "Uma transação fora dos relatórios não pode ser vinculada como reembolso.",
@@ -4984,7 +4987,8 @@
       "beyondAmount": "Um reembolso não pode ser vinculado por mais do que o seu valor.",
       "shrink": "O valor não pode ser menor do que o já vinculado a partir dele.",
       "unlinkFirstDirection": "Desvincule os reembolsos antes de mudar a direção.",
-      "unlinkFirstGroupSplit": "Desvincule os reembolsos antes de dividir entre pessoas."
+      "unlinkFirstGroupSplit": "Desvincule os reembolsos antes de dividir entre pessoas.",
+      "unlinkFirstTransfer": "Desvincule os reembolsos antes de vincular como transferência."
     }
   },
   "notifications": {

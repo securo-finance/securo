@@ -1585,6 +1585,9 @@ export function PortfolioPerformance({
                 end: formatDate(data.end_date),
                 observations: riskWindow.observations,
               })}
+              {riskRows.length > 1 && (
+                <span className="block">{t('assets.performanceRiskComparable')}</span>
+              )}
             </span>
           </div>
           <div className="mt-3 overflow-x-auto">
