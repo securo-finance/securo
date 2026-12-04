@@ -2303,6 +2303,8 @@
     "colAvgPrice": "מחיר ממוצע",
     "colCurrentPrice": "נוכחי",
     "colReturn": "תשואה",
+    "colTotalReturn": "תשואה כוללת",
+    "unrealized": "לא ממומש",
     "colBalance": "סה\"כ",
     "colPortfolioPct": "% מהתיק",
     "colDates": "תקופה",

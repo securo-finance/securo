@@ -1204,6 +1204,11 @@ export default function AssetsPage() {
     const isMarketPriced = asset.valuation_method === 'market_price'
     const hasCost = asset.average_price != null && asset.total_invested != null
     const profit = getAssetProfit(asset)
+    const showUnrealized =
+      !asset.is_sold &&
+      asset.gain_loss != null &&
+      asset.realized_gain != null &&
+      asset.realized_gain !== 0
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
@@ -1359,6 +1364,18 @@ export default function AssetsPage() {
                     {profit.percentage >= 0 ? '+' : ''}{profit.percentage.toFixed(1)}%
                   </span>
                 )}
+                {showUnrealized && (
+                  <span
+                    className="block text-[9px] text-muted-foreground"
+                    data-testid="holding-unrealized"
+                  >
+                    {t('assets.unrealized')}{' '}
+                    <span dir="ltr">
+                      {asset.gain_loss! >= 0 ? '+' : ''}
+                      {mask(formatCurrency(asset.gain_loss!, asset.currency, locale))}
+                    </span>
+                  </span>
+                )}
               </span>
             ) : <span className="text-muted-foreground">—</span>}
           </div>
@@ -1455,7 +1472,7 @@ export default function AssetsPage() {
         <div className="text-end">{t('assets.colQuantity')}</div>
         <div className="text-end">{t('assets.colAvgPrice')}</div>
         <div className="text-end">{t('assets.colCurrentPrice')}</div>
-        <div className="text-end">{t('assets.colReturn')}</div>
+        <div className="text-end">{t('assets.colTotalReturn')}</div>
         <div className="text-end">{t('assets.colBalance')}</div>
         <div className="text-end">{t('assets.colPortfolioPct')}</div>
         <div />

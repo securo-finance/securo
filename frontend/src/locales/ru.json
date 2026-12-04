@@ -2316,6 +2316,8 @@
     "colAvgPrice": "Средняя цена",
     "colCurrentPrice": "Текущая",
     "colReturn": "Доходность",
+    "colTotalReturn": "Общая доходность",
+    "unrealized": "Нереализованный",
     "colBalance": "Итого",
     "colPortfolioPct": "% порт.",
     "colDates": "Период",

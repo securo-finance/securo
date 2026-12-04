@@ -2283,6 +2283,8 @@
     "colAvgPrice": "Μέση τιμή",
     "colCurrentPrice": "Τρέχουσα",
     "colReturn": "Απόδοση",
+    "colTotalReturn": "Συνολική απόδοση",
+    "unrealized": "Μη πραγματοποιημένο",
     "colBalance": "Σύνολο",
     "colPortfolioPct": "% χαρτοφ.",
     "colDates": "Περίοδος",

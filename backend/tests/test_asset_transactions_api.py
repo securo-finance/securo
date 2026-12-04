@@ -606,11 +606,11 @@ async def test_closed_position_adds_up_with_prices_past_six_decimals(
 
 
 @pytest.mark.asyncio
-async def test_held_ledger_holding_has_no_closed_position(
+async def test_held_ledger_holding_carries_its_partial_sale_result(
     client: AsyncClient, auth_headers: dict, market_asset_api: Asset
 ):
     await _seed_buy(client, auth_headers, market_asset_api)
-    # A partial sale: realized, but the position is still open.
+    # A partial sale: realized, and the open position still has a cost basis.
     r = await client.post(
         f"/api/assets/{market_asset_api.id}/transactions",
         headers=auth_headers,
@@ -618,8 +618,13 @@ async def test_held_ledger_holding_has_no_closed_position(
     )
     assert r.status_code == 201
     body = (await client.get(f"/api/assets/{market_asset_api.id}", headers=auth_headers)).json()
-    for key in ("sold_cost", "sale_proceeds", "average_buy_price", "average_sell_price"):
-        assert body[key] is None
+    assert body["is_sold"] is False
+    assert body["total_invested"] == 2400.0
+    assert body["sold_cost"] == 2400.0
+    assert body["sale_proceeds"] == 2500.0
+    assert body["average_buy_price"] == 480.0
+    assert body["average_sell_price"] == 500.0
+    assert body["realized_gain"] == 100.0
 
 
 @pytest.mark.asyncio
