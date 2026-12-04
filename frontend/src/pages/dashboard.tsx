@@ -2127,6 +2127,7 @@ export default function DashboardPage() {
           onCategorize: (tx, categoryId) =>
             quickCategorizeMutation.mutateAsync({ tx, categoryId }),
         } : undefined}
+        accounts={accountsList}
       />
 
       <TransactionDialog
