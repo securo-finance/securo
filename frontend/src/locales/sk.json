@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Nikdy"
   },
   "dashboard": {
+    "uncategorized": "Bez kategórie",
     "title": "Prehľad",
     "greetingMorning": "Dobré ráno",
     "greetingAfternoon": "Dobrý deň",

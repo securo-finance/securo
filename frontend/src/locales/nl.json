@@ -835,6 +835,7 @@
     "noAuthMethodConfigured": "Er is geen authenticatiemethode geconfigureerd. Neem contact op met de beheerder en controleer de OIDC-instellingen."
   },
   "dashboard": {
+    "uncategorized": "Niet gecategoriseerd",
     "title": "Dashboard",
     "greetingMorning": "Goedemorgen",
     "greetingAfternoon": "Goedemiddag",

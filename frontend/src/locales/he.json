@@ -847,6 +847,7 @@
     "passkeyNeverUsed": "אף פעם"
   },
   "dashboard": {
+    "uncategorized": "ללא קטגוריה",
     "title": "לוח בקרה",
     "greetingMorning": "בוקר טוב",
     "greetingAfternoon": "צהריים טובים",

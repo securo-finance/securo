@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "未使用"
   },
   "dashboard": {
+    "uncategorized": "未分類",
     "title": "ダッシュボード",
     "greetingMorning": "おはようございます",
     "greetingAfternoon": "こんにちは",

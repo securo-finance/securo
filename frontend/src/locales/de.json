@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Nie"
   },
   "dashboard": {
+    "uncategorized": "Nicht kategorisiert",
     "title": "Dashboard",
     "greetingMorning": "Guten Morgen",
     "greetingAfternoon": "Guten Tag",
