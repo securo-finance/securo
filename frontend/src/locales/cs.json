@@ -3620,7 +3620,9 @@
         "delete_budget": "Smazat rozpočet",
         "update_transaction_notes": "Upravit poznámku transakce",
         "create_category_group": "Vytvořit skupinu kategorií",
-        "create_routine": "Nová rutina"
+        "create_routine": "Nová rutina",
+        "update_routine": "Změnit rutinu",
+        "delete_routine": "Odebrat rutinu"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -3651,7 +3653,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "Žádné změny",
-        "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}"
+        "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Rutina „{{name}}“: {{changes}}",
+        "deleteRoutine": "Odebrat rutinu „{{name}}“ i s jejími zprávami"
+      },
+      "routineChange": {
+        "pause": "pozastavit",
+        "resume": "znovu zapnout",
+        "name": "přejmenovat na „{{name}}“",
+        "instructions": "nové pokyny: {{instructions}}"
       }
     },
     "conversation": {
@@ -3895,10 +3905,10 @@
       "schedule": {
         "hourly": "Každých {{count}} h",
         "daily": "Každý den v {{time}}",
-        "weekly": "Každé {{days}} v {{time}}",
-        "weekdaysOnly": "pracovní den",
+        "weekly": "Každý týden ({{days}}) v {{time}}",
         "monthly": "Každý měsíc {{day}}. dne v {{time}}",
-        "once": "Jednou, {{when}}"
+        "once": "Jednou, {{when}}",
+        "weekdays": "Každý pracovní den v {{time}}"
       },
       "frequency": {
         "hourly": "Každých pár hodin",

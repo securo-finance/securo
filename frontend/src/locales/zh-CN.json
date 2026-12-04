@@ -3434,7 +3434,9 @@
         "delete_budget": "删除预算",
         "update_transaction_notes": "编辑交易备注",
         "create_category_group": "创建分类组",
-        "create_routine": "新建例行任务"
+        "create_routine": "新建例行任务",
+        "update_routine": "更改例行任务",
+        "delete_routine": "移除例行任务"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3461,7 +3463,15 @@
         "manualAccountDate": "{{label}}：{{date}}",
         "manualAccountChange": "{{field}}：{{before}} → {{after}}",
         "manualAccountNoChanges": "无变更",
-        "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}"
+        "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}",
+        "updateRoutine": "例行任务“{{name}}”：{{changes}}",
+        "deleteRoutine": "移除例行任务“{{name}}”及其报告"
+      },
+      "routineChange": {
+        "pause": "暂停",
+        "resume": "重新开启",
+        "name": "重命名为“{{name}}”",
+        "instructions": "新的说明：{{instructions}}"
       }
     },
     "conversation": {
@@ -3705,10 +3715,10 @@
       "schedule": {
         "hourly": "每 {{count}} 小时",
         "daily": "每天 {{time}}",
-        "weekly": "每周{{days}} {{time}}",
-        "weekdaysOnly": "工作日",
+        "weekly": "每周（{{days}}）{{time}}",
         "monthly": "每月 {{day}} 日 {{time}}",
-        "once": "一次，{{when}}"
+        "once": "一次，{{when}}",
+        "weekdays": "每个工作日 {{time}}"
       },
       "frequency": {
         "hourly": "每隔几小时",

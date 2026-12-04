@@ -3436,7 +3436,9 @@
         "delete_budget": "Begroting verwijderen",
         "update_transaction_notes": "Opmerkingen van transactie bewerken",
         "create_category_group": "Categoriegroep aanmaken",
-        "create_routine": "Nieuwe routine"
+        "create_routine": "Nieuwe routine",
+        "update_routine": "Routine wijzigen",
+        "delete_routine": "Routine verwijderen"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3463,7 +3465,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "Geen wijzigingen",
-        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}"
+        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "Routine \"{{name}}\": {{changes}}",
+        "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen"
+      },
+      "routineChange": {
+        "pause": "pauzeren",
+        "resume": "weer aanzetten",
+        "name": "hernoemen naar \"{{name}}\"",
+        "instructions": "nieuwe instructies: {{instructions}}"
       }
     },
     "conversation": {
@@ -3707,10 +3717,10 @@
       "schedule": {
         "hourly": "Elke {{count}} u",
         "daily": "Elke dag om {{time}}",
-        "weekly": "Elke {{days}} om {{time}}",
-        "weekdaysOnly": "werkdag",
+        "weekly": "Elke week ({{days}}) om {{time}}",
         "monthly": "Elke maand op dag {{day}} om {{time}}",
-        "once": "Eenmalig, {{when}}"
+        "once": "Eenmalig, {{when}}",
+        "weekdays": "Elke werkdag om {{time}}"
       },
       "frequency": {
         "hourly": "Om de paar uur",

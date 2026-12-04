@@ -295,6 +295,19 @@ function renderSummary(
       return t(d.mode === 'delete' ? 'agents.proposal.summary.deleteRecurring' : 'agents.proposal.summary.deactivateRecurring', {
         description: String(tgt.description ?? '?'),
       })
+    case 'update_routine': {
+      const c = (d.changes || {}) as Record<string, unknown>
+      const parts: string[] = []
+      if (c.active === false) parts.push(t('agents.proposal.routineChange.pause'))
+      if (c.active === true) parts.push(t('agents.proposal.routineChange.resume'))
+      if (c.name) parts.push(t('agents.proposal.routineChange.name', { name: String(c.name) }))
+      if (c.schedule) parts.push(describeSchedule(c.schedule as RoutineSchedule, t, dateLocale))
+      if (c.notify) parts.push(t(`agents.routines.notify.${String(c.notify)}`))
+      if (c.instructions) parts.push(t('agents.proposal.routineChange.instructions', { instructions: String(c.instructions) }))
+      return t('agents.proposal.summary.updateRoutine', { name: String(tgt.name ?? '?'), changes: parts.join('; ') })
+    }
+    case 'delete_routine':
+      return t('agents.proposal.summary.deleteRoutine', { name: String(tgt.name ?? '?') })
     case 'create_routine':
       return t('agents.proposal.summary.createRoutine', {
         name: String(p.name ?? '?'),
@@ -592,6 +605,16 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       } else {
         await recurring.update(id, { is_active: false } as Parameters<typeof recurring.update>[1])
       }
+      return id
+    }
+    case 'update_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.update(id, (data.changes || {}) as Parameters<typeof agents.routines.update>[1])
+      return id
+    }
+    case 'delete_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.remove(id)
       return id
     }
     case 'create_routine': {

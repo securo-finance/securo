@@ -3449,7 +3449,9 @@
         "delete_budget": "Supprimer un budget",
         "update_transaction_notes": "Modifier les notes de la transaction",
         "create_category_group": "Créer un groupe de catégories",
-        "create_routine": "Nouvelle routine"
+        "create_routine": "Nouvelle routine",
+        "update_routine": "Modifier la routine",
+        "delete_routine": "Retirer la routine"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3476,7 +3478,15 @@
         "manualAccountDate": "{{label}} : {{date}}",
         "manualAccountChange": "{{field}} : {{before}} → {{after}}",
         "manualAccountNoChanges": "Aucune modification",
-        "createRoutine": "Routine « {{name}} » : {{when}}. {{instructions}}"
+        "createRoutine": "Routine « {{name}} » : {{when}}. {{instructions}}",
+        "updateRoutine": "Routine « {{name}} » : {{changes}}",
+        "deleteRoutine": "Retirer la routine « {{name}} » et ses rapports"
+      },
+      "routineChange": {
+        "pause": "la mettre en pause",
+        "resume": "la réactiver",
+        "name": "la renommer « {{name}} »",
+        "instructions": "nouvelles instructions : {{instructions}}"
       }
     },
     "conversation": {
@@ -3720,10 +3730,10 @@
       "schedule": {
         "hourly": "Toutes les {{count}} h",
         "daily": "Tous les jours à {{time}}",
-        "weekly": "Chaque {{days}} à {{time}}",
-        "weekdaysOnly": "jour ouvré",
+        "weekly": "Chaque semaine ({{days}}) à {{time}}",
         "monthly": "Chaque mois le {{day}} à {{time}}",
-        "once": "Une fois, {{when}}"
+        "once": "Une fois, {{when}}",
+        "weekdays": "Chaque jour ouvré à {{time}}"
       },
       "frequency": {
         "hourly": "Toutes les quelques heures",

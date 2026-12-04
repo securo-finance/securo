@@ -3463,7 +3463,9 @@
         "delete_budget": "מחיקת תקציב",
         "update_transaction_notes": "עריכת הערות התנועה",
         "create_category_group": "יצירת קבוצת קטגוריות",
-        "create_routine": "שגרה חדשה"
+        "create_routine": "שגרה חדשה",
+        "update_routine": "שינוי שגרה",
+        "delete_routine": "הסרת שגרה"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3490,7 +3492,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} ← {{after}}",
         "manualAccountNoChanges": "אין שינויים",
-        "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}"
+        "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
+        "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה"
+      },
+      "routineChange": {
+        "pause": "השהיה",
+        "resume": "הפעלה מחדש",
+        "name": "שינוי שם ל-\"{{name}}\"",
+        "instructions": "הוראות חדשות: {{instructions}}"
       }
     },
     "conversation": {
@@ -3734,10 +3744,10 @@
       "schedule": {
         "hourly": "כל {{count}} שעות",
         "daily": "כל יום ב-{{time}}",
-        "weekly": "כל {{days}} ב-{{time}}",
-        "weekdaysOnly": "יום עבודה",
+        "weekly": "כל שבוע ({{days}}) ב-{{time}}",
         "monthly": "כל חודש ב-{{day}} ב-{{time}}",
-        "once": "פעם אחת, {{when}}"
+        "once": "פעם אחת, {{when}}",
+        "weekdays": "כל יום עבודה ב-{{time}}"
       },
       "frequency": {
         "hourly": "כל כמה שעות",

@@ -1474,8 +1474,9 @@ async def propose_cancel_recurring_transaction(
         "write them so they make sense without this chat, say what to check, with what "
         "goal, and when it is worth telling the user. `schedule` is structured, in the "
         "workspace's timezone: {frequency: 'hourly', every: N} (1 to 24 hours), "
-        "{frequency: 'daily', time: 'HH:MM'}, {frequency: 'weekly', weekdays: [0..6] "
-        "(0 = Monday), time: 'HH:MM'}, {frequency: 'monthly', day: 1..31, time: 'HH:MM'} "
+        "{frequency: 'daily', time: 'HH:MM'}, {frequency: 'weekly', weekdays: ['mon'..'sun'] "
+        "(e.g. ['fri'] for Fridays, ['mon','tue','wed','thu','fri'] for weekdays), time: 'HH:MM'}, "
+        "{frequency: 'monthly', day: 1..31, time: 'HH:MM'} "
         "or {frequency: 'once', at: 'YYYY-MM-DDTHH:MM'}. Ask the user when the time is "
         "unclear. `notify`: 'new' (default, report only when there is news) or 'always'."
     ),
@@ -1490,7 +1491,10 @@ async def propose_cancel_recurring_transaction(
                     "frequency": {"type": "string", "enum": ["hourly", "daily", "weekly", "monthly", "once"]},
                     "every": {"type": "integer", "minimum": 1, "maximum": 24},
                     "time": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
-                    "weekdays": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 6}},
+                    "weekdays": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+                    },
                     "day": {"type": "integer", "minimum": 1, "maximum": 31},
                     "at": {"type": "string"},
                 },
@@ -1562,6 +1566,150 @@ async def propose_create_routine(
         except routine_service.RoutineError as exc:
             return {**preview, "error": str(exc)}
         return {**preview, "applied": True, "id": str(routine.id)}
+    return preview
+
+
+async def _routine_target(session: AsyncSession, ctx: CallContext, routine_id: str):
+    import uuid as _uuid
+
+    from app.agents.services import routine_service
+
+    ws_id = await resolve_workspace_id(session, ctx)
+    try:
+        routine = await routine_service.get(session, ws_id, _uuid.UUID(routine_id))
+    except ValueError:
+        return ws_id, None
+    return ws_id, routine
+
+
+def _routine_shown(routine: Any) -> dict[str, Any]:
+    return {
+        "id": str(routine.id), "name": routine.name, "instructions": routine.instructions,
+        "schedule": routine.schedule, "notify": routine.notify, "active": routine.active,
+    }
+
+
+@tool(
+    name="propose_update_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for changing a routine (ADR 0070): pause it (active=false), switch it back "
+        "on, rename it, rewrite its instructions, change when it runs or when it reports. Find its "
+        "id with list_routines first. `schedule` takes the same shape as in propose_create_routine; "
+        "pass only what changes."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "routine_id": {"type": "string", "format": "uuid"},
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "instructions": {"type": "string", "minLength": 1, "maxLength": 4000},
+            "schedule": {"type": "object"},
+            "notify": {"type": "string", "enum": ["new", "always"]},
+            "active": {"type": "boolean"},
+            "apply": _APPLY_FIELD,
+        },
+        "required": ["routine_id"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_update_routine(
+    *,
+    session: AsyncSession,
+    ctx: CallContext,
+    routine_id: str,
+    name: str | None = None,
+    instructions: str | None = None,
+    schedule: dict[str, Any] | None = None,
+    notify: str | None = None,
+    active: bool | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    from app.agents.services import routine_schedule, routine_service
+    from app.core.app_clock import workspace_timezone
+    from app.models.workspace import Workspace
+
+    ws_id, routine = await _routine_target(session, ctx, routine_id)
+    if routine is None:
+        return {"error": "no such routine; list them with list_routines"}
+    changes: dict[str, Any] = {}
+    if name is not None:
+        changes["name"] = name.strip()
+    if instructions is not None:
+        changes["instructions"] = instructions.strip()
+    if notify is not None:
+        changes["notify"] = notify
+    if active is not None:
+        changes["active"] = active
+    if schedule is not None:
+        tz_name = workspace_timezone(
+            await session.scalar(select(Workspace.timezone).where(Workspace.id == ws_id))
+        ).key
+        now = datetime.now(timezone.utc)
+        try:
+            changes["schedule"] = routine_schedule.normalize(schedule, tz=tz_name, now=now)
+        except routine_schedule.ScheduleError as exc:
+            local = now.astimezone(workspace_timezone(tz_name)).strftime("%Y-%m-%d %H:%M")
+            return {"error": f"{exc}. It is now {local} in {tz_name}."}
+    if not changes:
+        return {"error": "nothing to change"}
+    preview = {
+        "kind": "update_routine",
+        "target": _routine_shown(routine),
+        "changes": changes,
+        "apply_endpoint": f"PATCH /api/agents/routines/{routine.id}",
+    }
+    if _can_apply(ctx, apply):
+        if routine.user_id != ctx.user_id and ctx.role not in ("owner", "manager"):
+            return {**preview, "error": "only who set it up, or the owner, changes it"}
+        if "instructions" in changes or "schedule" in changes:
+            routine.user_id = ctx.user_id
+        try:
+            await routine_service.update_routine(session, routine, **changes)
+        except routine_service.RoutineError as exc:
+            return {**preview, "error": str(exc)}
+        return {**preview, "applied": True}
+    return preview
+
+
+@tool(
+    name="propose_delete_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for removing a routine (ADR 0070); its past reports go with it. To stop it "
+        "for a while, propose_update_routine with active=false instead. Find its id with list_routines."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"routine_id": {"type": "string", "format": "uuid"}, "apply": _APPLY_FIELD},
+        "required": ["routine_id"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_delete_routine(
+    *, session: AsyncSession, ctx: CallContext, routine_id: str, apply: bool = False
+) -> dict[str, Any]:
+    from app.agents.services import routine_service
+
+    _, routine = await _routine_target(session, ctx, routine_id)
+    if routine is None:
+        return {"error": "no such routine; list them with list_routines"}
+    preview = {
+        "kind": "delete_routine",
+        "target": _routine_shown(routine),
+        "apply_endpoint": f"DELETE /api/agents/routines/{routine.id}",
+    }
+    if _can_apply(ctx, apply):
+        if routine.user_id != ctx.user_id and ctx.role not in ("owner", "manager"):
+            return {**preview, "error": "only who set it up, or the owner, removes it"}
+        await routine_service.delete(session, routine)
+        return {**preview, "applied": True}
     return preview
 
 

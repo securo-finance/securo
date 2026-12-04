@@ -21,6 +21,26 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 FREQUENCIES = ("hourly", "daily", "weekly", "monthly", "once")
+#: Weekdays by name, as an agent may write them (less room for an off-by-one
+#: than numbers): Monday is 0.
+WEEKDAY_NAMES = {
+    name: index
+    for index, names in enumerate((
+        ("mon", "monday"), ("tue", "tuesday"), ("wed", "wednesday"), ("thu", "thursday"),
+        ("fri", "friday"), ("sat", "saturday"), ("sun", "sunday"),
+    ))
+    for name in names
+}
+
+
+def _weekday(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= 6 else None
+    if isinstance(value, str):
+        return WEEKDAY_NAMES.get(value.strip().lower())
+    return None
 MIN_EVERY_HOURS = 1
 MAX_EVERY_HOURS = 24
 _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -79,13 +99,10 @@ def normalize(rule: Any, *, tz: str, now: Optional[datetime] = None) -> dict[str
     out: dict[str, Any] = {"frequency": frequency, "time": clock.strftime("%H:%M")}
     if frequency == "weekly":
         days = rule.get("weekdays")
-        if (
-            not isinstance(days, list)
-            or not days
-            or any(not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 6 for d in days)
-        ):
-            raise ScheduleError("Pick at least one weekday (0 is Monday, 6 is Sunday)")
-        out["weekdays"] = sorted(set(days))
+        picked = [_weekday(d) for d in days] if isinstance(days, list) else []
+        if not picked or any(d is None for d in picked):
+            raise ScheduleError("Pick at least one weekday: mon, tue, wed, thu, fri, sat or sun")
+        out["weekdays"] = sorted({d for d in picked if d is not None})
     if frequency == "monthly":
         day = rule.get("day")
         if not isinstance(day, int) or isinstance(day, bool) or not 1 <= day <= 31:

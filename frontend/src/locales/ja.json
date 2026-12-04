@@ -3434,7 +3434,9 @@
         "delete_budget": "予算を削除",
         "update_transaction_notes": "取引のメモを編集",
         "create_category_group": "カテゴリグループを作成",
-        "create_routine": "新しいルーティン"
+        "create_routine": "新しいルーティン",
+        "update_routine": "ルーティンを変更",
+        "delete_routine": "ルーティンを削除"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3461,7 +3463,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "変更なし",
-        "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}"
+        "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}",
+        "updateRoutine": "ルーティン「{{name}}」: {{changes}}",
+        "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除"
+      },
+      "routineChange": {
+        "pause": "一時停止",
+        "resume": "再開",
+        "name": "名前を「{{name}}」に変更",
+        "instructions": "新しい指示: {{instructions}}"
       }
     },
     "conversation": {
@@ -3705,10 +3715,10 @@
       "schedule": {
         "hourly": "{{count}} 時間ごと",
         "daily": "毎日 {{time}}",
-        "weekly": "毎週 {{days}} {{time}}",
-        "weekdaysOnly": "平日",
+        "weekly": "毎週 ({{days}}) {{time}}",
         "monthly": "毎月 {{day}} 日 {{time}}",
-        "once": "1 回のみ、{{when}}"
+        "once": "1 回のみ、{{when}}",
+        "weekdays": "平日毎日 {{time}}"
       },
       "frequency": {
         "hourly": "数時間ごと",

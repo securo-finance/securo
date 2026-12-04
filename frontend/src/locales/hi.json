@@ -3434,7 +3434,9 @@
         "delete_budget": "बजट हटाएँ",
         "update_transaction_notes": "लेन-देन के नोट्स संपादित करें",
         "create_category_group": "श्रेणी समूह बनाएँ",
-        "create_routine": "नया रूटीन"
+        "create_routine": "नया रूटीन",
+        "update_routine": "रूटीन बदलें",
+        "delete_routine": "रूटीन हटाएँ"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3461,7 +3463,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "कोई बदलाव नहीं",
-        "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}"
+        "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "रूटीन \"{{name}}\": {{changes}}",
+        "deleteRoutine": "रूटीन \"{{name}}\" और उसकी रिपोर्टें हटाएँ"
+      },
+      "routineChange": {
+        "pause": "रोकें",
+        "resume": "फिर से चालू करें",
+        "name": "नाम बदलकर \"{{name}}\"",
+        "instructions": "नए निर्देश: {{instructions}}"
       }
     },
     "conversation": {
@@ -3705,10 +3715,10 @@
       "schedule": {
         "hourly": "हर {{count}} घंटे",
         "daily": "हर दिन {{time}} बजे",
-        "weekly": "हर {{days}} {{time}} बजे",
-        "weekdaysOnly": "कार्यदिवस",
+        "weekly": "हर हफ़्ते ({{days}}) {{time}} बजे",
         "monthly": "हर महीने {{day}} तारीख को {{time}} बजे",
-        "once": "एक बार, {{when}}"
+        "once": "एक बार, {{when}}",
+        "weekdays": "हर कार्यदिवस {{time}} बजे"
       },
       "frequency": {
         "hourly": "हर कुछ घंटे",

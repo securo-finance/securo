@@ -18,10 +18,10 @@ export function describeSchedule(rule: RoutineSchedule, t: TFunction, lang: stri
     case 'daily':
       return t('agents.routines.schedule.daily', { time: rule.time })
     case 'weekly': {
-      const weekdays = rule.weekdays.length === 5 && rule.weekdays.every((d) => d < 5)
-      const days = weekdays
-        ? t('agents.routines.schedule.weekdaysOnly')
-        : rule.weekdays.map((d) => weekdayName(d, lang)).join(', ')
+      if (rule.weekdays.length === 5 && rule.weekdays.every((d) => d < 5)) {
+        return t('agents.routines.schedule.weekdays', { time: rule.time })
+      }
+      const days = rule.weekdays.map((d) => weekdayName(d, lang)).join(', ')
       return t('agents.routines.schedule.weekly', { days, time: rule.time })
     }
     case 'monthly':

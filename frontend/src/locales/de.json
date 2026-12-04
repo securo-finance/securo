@@ -3435,7 +3435,9 @@
         "delete_budget": "Budget löschen",
         "update_transaction_notes": "Notizen der Transaktion bearbeiten",
         "create_category_group": "Kategoriegruppe erstellen",
-        "create_routine": "Neue Routine"
+        "create_routine": "Neue Routine",
+        "update_routine": "Routine ändern",
+        "delete_routine": "Routine entfernen"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3462,7 +3464,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "Keine Änderungen",
-        "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}"
+        "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Routine „{{name}}“: {{changes}}",
+        "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen"
+      },
+      "routineChange": {
+        "pause": "pausieren",
+        "resume": "wieder einschalten",
+        "name": "umbenennen in „{{name}}“",
+        "instructions": "neue Anweisungen: {{instructions}}"
       }
     },
     "conversation": {
@@ -3706,10 +3716,10 @@
       "schedule": {
         "hourly": "Alle {{count}} h",
         "daily": "Jeden Tag um {{time}}",
-        "weekly": "Jeden {{days}} um {{time}}",
-        "weekdaysOnly": "Werktag",
+        "weekly": "Jede Woche ({{days}}) um {{time}}",
         "monthly": "Jeden Monat am {{day}}. um {{time}}",
-        "once": "Einmal, {{when}}"
+        "once": "Einmal, {{when}}",
+        "weekdays": "Jeden Werktag um {{time}}"
       },
       "frequency": {
         "hourly": "Alle paar Stunden",

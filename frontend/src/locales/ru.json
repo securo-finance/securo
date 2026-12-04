@@ -3485,7 +3485,9 @@
         "delete_budget": "Удалить бюджет",
         "update_transaction_notes": "Изменить примечания к транзакции",
         "create_category_group": "Создать группу категорий",
-        "create_routine": "Новая рутина"
+        "create_routine": "Новая рутина",
+        "update_routine": "Изменить рутину",
+        "delete_routine": "Удалить рутину"
       },
       "summary": {
         "categorize": "{{count}} транзакций → {{category}}",
@@ -3512,7 +3514,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "Нет изменений",
-        "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}"
+        "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}",
+        "updateRoutine": "Рутина «{{name}}»: {{changes}}",
+        "deleteRoutine": "Удалить рутину «{{name}}» и её отчёты"
+      },
+      "routineChange": {
+        "pause": "приостановить",
+        "resume": "снова включить",
+        "name": "переименовать в «{{name}}»",
+        "instructions": "новые инструкции: {{instructions}}"
       }
     },
     "conversation": {
@@ -3756,10 +3766,10 @@
       "schedule": {
         "hourly": "Каждые {{count}} ч",
         "daily": "Каждый день в {{time}}",
-        "weekly": "Каждый {{days}} в {{time}}",
-        "weekdaysOnly": "будний день",
+        "weekly": "Каждую неделю ({{days}}) в {{time}}",
         "monthly": "Каждый месяц {{day}}-го в {{time}}",
-        "once": "Один раз, {{when}}"
+        "once": "Один раз, {{when}}",
+        "weekdays": "Каждый будний день в {{time}}"
       },
       "frequency": {
         "hourly": "Каждые несколько часов",

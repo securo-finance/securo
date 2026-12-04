@@ -33,6 +33,7 @@ SP = "America/Sao_Paulo"
         ({"frequency": "hourly", "every": 48}, "Every 1 to 24"),
         ({"frequency": "weekly", "time": "08:00", "weekdays": []}, "weekday"),
         ({"frequency": "weekly", "time": "08:00", "weekdays": [7]}, "weekday"),
+        ({"frequency": "weekly", "time": "08:00", "weekdays": ["friyay"]}, "weekday"),
         ({"frequency": "monthly", "time": "08:00", "day": 32}, "day of the month"),
         ({"frequency": "once", "at": "2020-01-01T08:00"}, "passed"),
     ],
@@ -511,3 +512,54 @@ async def test_a_one_off_still_runs_after_a_lost_manual_run(session, test_worksp
     assert len(await routine_service.fire_due(session)) == 1  # the one-off's own run
     await session.refresh(routine)
     assert routine.failures_in_row == 1 and routine.paused_reason is None
+
+
+
+# --- managing routines from the chat ----------------------------------------------
+
+
+async def test_the_agent_lists_routines_and_reads_their_reports(session, test_workspace, test_user, test_agent, monkeypatch):
+    from mcp_server.auth import CallContext
+    from mcp_server.registry import REGISTRY
+
+    _agent_answers(monkeypatch, "# Rent is due\nPay it by Friday.")
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    run = await routine_service.execute(session, await _claimed(session, routine))
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, agent_id=test_agent.id)
+    listed = await REGISTRY["list_routines"].handler(session=session, ctx=ctx)
+    assert listed["total"] == 1
+    item = listed["items"][0]
+    assert item["name"] == "Morning check" and item["last_run"]["report_title"] == "Rent is due"
+    one = await REGISTRY["read_routine_report"].handler(session=session, ctx=ctx, run_id=str(run.id))
+    assert one["report"] == "Pay it by Friday."
+    latest = await REGISTRY["read_routine_report"].handler(session=session, ctx=ctx, routine_id=str(routine.id))
+    assert [r["title"] for r in latest["reports"]] == ["Rent is due"]
+
+
+async def test_the_agent_proposes_changing_and_removing_a_routine(session, test_workspace, test_user, test_agent):
+    from mcp_server.auth import CallContext
+    from mcp_server.registry import REGISTRY
+
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, agent_id=test_agent.id)
+    change = await REGISTRY["propose_update_routine"].handler(
+        session=session, ctx=ctx, routine_id=str(routine.id), active=False,
+        schedule={"frequency": "weekly", "weekdays": [4], "time": "18:00"},
+    )
+    assert change["kind"] == "update_routine" and change["target"]["name"] == "Morning check"
+    assert change["changes"] == {"active": False, "schedule": {"frequency": "weekly", "time": "18:00", "weekdays": [4]}}
+    gone = await REGISTRY["propose_delete_routine"].handler(session=session, ctx=ctx, routine_id=str(routine.id))
+    assert gone["kind"] == "delete_routine"
+    # Proposals: nothing changed until the person applies them.
+    await session.refresh(routine)
+    assert routine.active is True and routine.schedule == DAILY
+    bad = await REGISTRY["propose_update_routine"].handler(session=session, ctx=ctx, routine_id=str(uuid.uuid4()), active=False)
+    assert "list_routines" in bad["error"]
+
+
+
+def test_weekdays_by_name_mean_what_they_say():
+    rule = routine_schedule.normalize({"frequency": "weekly", "weekdays": ["fri"], "time": "18:00"}, tz=SP)
+    assert rule["weekdays"] == [4]  # Friday
+    rule = routine_schedule.normalize({"frequency": "weekly", "weekdays": ["Monday", "wed", 4], "time": "08:00"}, tz=SP)
+    assert rule["weekdays"] == [0, 2, 4]

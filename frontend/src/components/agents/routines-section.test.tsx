@@ -43,7 +43,7 @@ describe('RoutinesSection', () => {
     render()
     const row = await screen.findByTestId('routine-r1')
     expect(row).toHaveTextContent('Cheaper subscriptions')
-    expect(row).toHaveTextContent(/Every Mon at 09:00/)
+    expect(row).toHaveTextContent(/Every week \(Mon\) at 09:00/)
     expect(within(row).getByTestId('routine-last-run')).toHaveTextContent('Reported')
     expect(within(row).getByRole('button', { name: 'Found a cheaper internet plan' })).toBeInTheDocument()
   })

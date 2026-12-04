@@ -3434,7 +3434,9 @@
         "delete_budget": "Διαγραφή προϋπολογισμού",
         "update_transaction_notes": "Επεξεργασία σημειώσεων συναλλαγής",
         "create_category_group": "Δημιουργία ομάδας κατηγοριών",
-        "create_routine": "Νέα ρουτίνα"
+        "create_routine": "Νέα ρουτίνα",
+        "update_routine": "Αλλαγή ρουτίνας",
+        "delete_routine": "Αφαίρεση ρουτίνας"
       },
       "summary": {
         "categorize": "{{count}} συναλλαγή(ές) → {{category}}",
@@ -3461,7 +3463,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "Καμία αλλαγή",
-        "createRoutine": "Ρουτίνα «{{name}}»: {{when}}. {{instructions}}"
+        "createRoutine": "Ρουτίνα «{{name}}»: {{when}}. {{instructions}}",
+        "updateRoutine": "Ρουτίνα «{{name}}»: {{changes}}",
+        "deleteRoutine": "Αφαίρεση της ρουτίνας «{{name}}» και των αναφορών της"
+      },
+      "routineChange": {
+        "pause": "παύση",
+        "resume": "ενεργοποίηση ξανά",
+        "name": "μετονομασία σε «{{name}}»",
+        "instructions": "νέες οδηγίες: {{instructions}}"
       }
     },
     "conversation": {
@@ -3705,10 +3715,10 @@
       "schedule": {
         "hourly": "Κάθε {{count}} ώρες",
         "daily": "Κάθε μέρα στις {{time}}",
-        "weekly": "Κάθε {{days}} στις {{time}}",
-        "weekdaysOnly": "εργάσιμη",
+        "weekly": "Κάθε εβδομάδα ({{days}}) στις {{time}}",
         "monthly": "Κάθε μήνα στις {{day}} στις {{time}}",
-        "once": "Μία φορά, {{when}}"
+        "once": "Μία φορά, {{when}}",
+        "weekdays": "Κάθε εργάσιμη στις {{time}}"
       },
       "frequency": {
         "hourly": "Κάθε λίγες ώρες",

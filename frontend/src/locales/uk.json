@@ -3485,7 +3485,9 @@
         "delete_budget": "Видалити бюджет",
         "update_transaction_notes": "Змінити примітки до транзакції",
         "create_category_group": "Створити групу категорій",
-        "create_routine": "Нова рутина"
+        "create_routine": "Нова рутина",
+        "update_routine": "Змінити рутину",
+        "delete_routine": "Видалити рутину"
       },
       "summary": {
         "categorize": "{{count}} транзакцій → {{category}}",
@@ -3512,7 +3514,15 @@
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
         "manualAccountNoChanges": "Немає змін",
-        "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}"
+        "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}",
+        "updateRoutine": "Рутина «{{name}}»: {{changes}}",
+        "deleteRoutine": "Видалити рутину «{{name}}» та її звіти"
+      },
+      "routineChange": {
+        "pause": "призупинити",
+        "resume": "знову ввімкнути",
+        "name": "перейменувати на «{{name}}»",
+        "instructions": "нові інструкції: {{instructions}}"
       }
     },
     "conversation": {
@@ -3756,10 +3766,10 @@
       "schedule": {
         "hourly": "Кожні {{count}} год",
         "daily": "Щодня о {{time}}",
-        "weekly": "Щотижня: {{days}} о {{time}}",
-        "weekdaysOnly": "робочий день",
+        "weekly": "Щотижня ({{days}}) о {{time}}",
         "monthly": "Щомісяця {{day}}-го о {{time}}",
-        "once": "Один раз, {{when}}"
+        "once": "Один раз, {{when}}",
+        "weekdays": "Щобудня о {{time}}"
       },
       "frequency": {
         "hourly": "Кожні кілька годин",
