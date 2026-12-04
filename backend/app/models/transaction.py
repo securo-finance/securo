@@ -21,26 +21,11 @@ if TYPE_CHECKING:
     from app.models.transaction_category_line import TransactionCategoryLine
 
 
-#: Key a synced row carries in `raw_data` once the user edited a user-managed
-#: field (description, category, payee, type, exclude_from_pnl, is_paid).
-#: The bank sync reads it before expiring a hold or deleting an explicitly
-#: removed row: the edit is the user's work even when the value later matches
-#: what the sync sent.
+#: Key a pending synced row carries in `raw_data` once the user edited its
+#: category or payee. The bank sync reads it before expiring a hold it
+#: dropped: the edit is the user's work even when the value later went back
+#: to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
-
-#: Key a synced row carries in `raw_data` once the user (or a hold merge carrying
-#: a user-edited hold direction) explicitly overrode `type`. Kept separate from
-#: `SYNCED_TEXT` so a later provider update that temporarily agrees with the
-#: user's direction does not cause a subsequent provider update to overwrite it,
-#: while rows without this flag continue to accept provider direction updates.
-USER_EDITED_TYPE_KEY = "securo_user_edited_type"
-
-#: Key a synced row carries in `raw_data` when the user explicitly cleared
-#: `payee_id` to None. Pending->posted settlement reads it so neither provider
-#: payee linking nor `set_payee` rules refill an explicitly cleared payee,
-#: while leaving untouched empty payees and newly linked provider payees open
-#: to rules.
-USER_CLEARED_PAYEE_KEY = "securo_user_cleared_payee"
 
 #: Sources whose rows are money that already moved: a bank statement, a
 #: statement file the user imported, a group settle-up (which records money

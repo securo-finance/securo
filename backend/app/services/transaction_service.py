@@ -39,12 +39,7 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import (
-    USER_CLEARED_PAYEE_KEY,
-    USER_EDITED_KEY,
-    USER_EDITED_TYPE_KEY,
-    Transaction,
-)
+from app.models.transaction import USER_EDITED_KEY, Transaction
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -2824,36 +2819,19 @@ def _check_category_lines_update(
 
 
 def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
-    """Note on a synced row that the user changed a user-managed field, so
+    """Note on a synced row that the user changed its category or payee, so
     neither pending-hold expiry nor incremental removal drops that work (#1232).
     Recorded at the edit because the final value alone cannot show it: the
     user may clear it, or change it and change it back."""
     if row.source != "sync":
         return
-    changed_fields = [
-        field
-        for field in (
-            "category_id",
-            "payee_id",
-            "description",
-            "type",
-            "exclude_from_pnl",
-            "is_paid",
-        )
-        if field in row_update and row_update[field] != getattr(row, field)
-    ]
-    if not changed_fields:
+    if not any(
+        field in row_update and row_update[field] != getattr(row, field)
+        for field in ("category_id", "payee_id")
+    ):
         return
-    raw = dict(row.raw_data) if isinstance(row.raw_data, dict) else {}
-    raw[USER_EDITED_KEY] = True
-    if "type" in changed_fields:
-        raw[USER_EDITED_TYPE_KEY] = True
-    if "payee_id" in row_update and row_update["payee_id"] != row.payee_id:
-        if row_update["payee_id"] is None:
-            raw[USER_CLEARED_PAYEE_KEY] = True
-        else:
-            raw.pop(USER_CLEARED_PAYEE_KEY, None)
-    row.raw_data = raw
+    raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+    row.raw_data = {**raw, USER_EDITED_KEY: True}
 
 
 async def update_transaction(

@@ -798,7 +798,6 @@ async def apply_rules_to_settled_transaction(
     *,
     manual_description: bool,
     synced_payee_id: uuid.UUID | None = None,
-    skip_payee: bool = False,
 ) -> None:
     """Run the rules again on a row whose pending entry just posted.
 
@@ -839,11 +838,8 @@ async def apply_rules_to_settled_transaction(
         skip_category_rules=transaction.has_category_lines,
         skip_description=manual_description,
         skip_payee=(
-            skip_payee
-            or (
-                transaction.payee_id is not None
-                and transaction.payee_id != synced_payee_id
-            )
+            transaction.payee_id is not None
+            and transaction.payee_id != synced_payee_id
         ),
     )
     transaction.category_id = preview.category_id
