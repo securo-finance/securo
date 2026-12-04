@@ -25,6 +25,7 @@ from app.models.workspace import WorkspaceKind, WorkspaceStatus
 from app.schemas.invoice import IssuerTaxIdInput
 from app.services import (
     account_closing_service,
+    admin_service,
     email_service,
     module_limit_service,
     notification_service,
@@ -105,6 +106,23 @@ class QuotaRead(QuotaValues):
     source: LimitsSource
     #: After this moment an excess has an effect (ADR 0055); null, never.
     excess_effective_at: Optional[datetime] = None
+
+
+class QuotaDefaultsWrite(QuotaValues):
+    """The defaults to set; at least one counter, explicit null for unbounded.
+
+    Every account without a row of its own follows them, so `{}` or a typo'd
+    key must not quietly set "a default with no limit". Clearing them is the
+    DELETE route.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _names_a_counter(self) -> "QuotaDefaultsWrite":
+        if not self.model_fields_set:
+            raise ValueError("name at least one limit; use null for no limit, or DELETE to clear the defaults")
+        return self
 
 
 class QuotaDefaultsRead(QuotaValues):
@@ -222,7 +240,7 @@ async def read_quota_defaults(session: AsyncSession = Depends(get_async_session)
 
 
 @router.put("/quota-defaults", response_model=QuotaDefaultsRead, dependencies=[Depends(operator_only)])
-async def write_quota_defaults(body: QuotaValues, session: AsyncSession = Depends(get_async_session)):
+async def write_quota_defaults(body: QuotaDefaultsWrite,session: AsyncSession = Depends(get_async_session)):
     """The limits every account without a row of its own is held to. Rewrites no account."""
     defaults = await quota_service.set_defaults(session, body.model_dump())
     await session.commit()
@@ -322,6 +340,9 @@ class OpenAccount(BaseModel):
     #: reference answers the account it already opened.
     external_reference: str = Field(min_length=1, max_length=255)
     language: str = Field(default="en", min_length=2, max_length=10)
+    #: How the person is called in the app (the greeting, the first-run
+    #: conversation). Left out, the conversation asks for it.
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     workspaces: list[OpenWorkspace] = Field(min_length=1, max_length=20)
     #: Left out, the account gets no limits of its own and follows the
     #: instance's defaults.
@@ -384,6 +405,7 @@ async def open_account(
             email=str(body.email),
             external_reference=body.external_reference,
             language=body.language,
+            name=body.name,
             workspaces=[
                 operator_account_service.WorkspaceRequest(
                     name=w.name,
@@ -408,7 +430,11 @@ async def open_account(
     # A retry answers the account it already opened and sends nothing again;
     # the resend route is there for that.
     access = operator_account_service.first_access(
-        user_manager, opened.user, body.first_access, send=opened.created
+        user_manager,
+        opened.user,
+        body.first_access,
+        send=opened.created,
+        templates=await admin_service.get_first_access_templates(session),
     )
     if access.message:
         background_tasks.add_task(email_service.deliver, access.message)
@@ -465,7 +491,12 @@ async def resend_first_access_link(
     _require_local_auth()
     if body.delivery == "email":
         _require_email()
-    access = operator_account_service.first_access(user_manager, user, body.delivery)
+    access = operator_account_service.first_access(
+        user_manager,
+        user,
+        body.delivery,
+        templates=await admin_service.get_first_access_templates(session),
+    )
     if body.delivery == "response" and access.password_set:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

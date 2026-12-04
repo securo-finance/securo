@@ -192,6 +192,22 @@ describe('AuthProvider session restore', () => {
     expect(auth.me).toHaveBeenCalledTimes(2)
   })
 
+  it('asks once when the tab becomes visible while the first check is still pending', async () => {
+    // A second request here held the whole shell for another round trip.
+    localStorage.setItem('token', 'stored-jwt')
+    let resolveFirst: (user: User) => void = () => {}
+    auth.me.mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+
+    const result = renderHook(() => useAuth(), { wrapper })
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await act(async () => { resolveFirst(USER) })
+
+    await waitFor(() => expect(result.result.current.user).toEqual(USER))
+    expect(result.result.current.isLoading).toBe(false)
+    expect(auth.me).toHaveBeenCalledTimes(1)
+  })
+
   it('stops listening for retries once the user is loaded', async () => {
     localStorage.setItem('token', 'stored-jwt')
     auth.me.mockResolvedValue(USER)

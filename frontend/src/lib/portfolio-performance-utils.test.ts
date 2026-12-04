@@ -11,6 +11,7 @@ import {
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
   timeAxisTicks,
   timestampToDate,
   withSavedViews,
@@ -162,6 +163,26 @@ describe('periodReturn', () => {
 
   it('has no defined return after a total loss', () => {
     expect(periodReturn(-100, 5)).toBeNull()
+  })
+})
+
+describe('requestedPeriodStart', () => {
+  it('counts months back from the end date, like the server', () => {
+    expect(requestedPeriodStart('3m', '2026-12-01')).toBe('2026-09-01')
+    expect(requestedPeriodStart('1y', '2026-09-29')).toBe('2025-09-29')
+    expect(requestedPeriodStart('3y', '2026-12-01')).toBe('2023-12-01')
+    expect(requestedPeriodStart('6m', '2026-03-15')).toBe('2025-09-15')
+  })
+
+  it('clamps to the last day of a shorter month', () => {
+    expect(requestedPeriodStart('3m', '2026-05-31')).toBe('2026-02-28')
+    expect(requestedPeriodStart('5y', '2029-02-28')).toBe('2024-02-28')
+    expect(requestedPeriodStart('1y', '2025-02-28')).toBe('2024-02-28')
+    expect(requestedPeriodStart('3m', '2024-05-31')).toBe('2024-02-29')
+  })
+
+  it('starts the year to date on January 1', () => {
+    expect(requestedPeriodStart('ytd', '2026-12-01')).toBe('2026-01-01')
   })
 })
 

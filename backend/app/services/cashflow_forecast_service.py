@@ -1,4 +1,5 @@
 import calendar
+import itertools
 import re
 import uuid
 from datetime import date, timedelta
@@ -86,13 +87,21 @@ _BURN_WINDOW_DAYS = 90
 
 
 def _names_match(detected_key: str, manual_key: str) -> bool:
-    """Same merchant when one normalized name is the other or holds it as whole words."""
+    """Same merchant when one normalized name is the other, also once spacing
+    and punctuation are dropped ("ebn spotify" and "ebnspotify"), or holds it
+    as whole words."""
     if not detected_key or not manual_key:
         return False
     if detected_key == manual_key:
         return True
+    if _compact(detected_key) == _compact(manual_key) != "":
+        return True
     shorter, longer = sorted((detected_key, manual_key), key=len)
     return len(shorter) >= 3 and re.search(rf"\b{re.escape(shorter)}\b", longer) is not None
+
+
+def _compact(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name)
 
 
 def _amount_near_rule(amount: Decimal, rule: dict) -> bool:
@@ -155,9 +164,9 @@ async def _semimonthly_payroll_duplicates(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     items: list[DetectedRecurringItem],
-    monthly_income_days: dict[tuple[uuid.UUID, str, Decimal], list[int]],
+    monthly_income_days: dict[tuple[uuid.UUID, str], list[tuple[int, Decimal]]],
 ) -> set[str]:
-    candidates: list[tuple[DetectedRecurringItem, int, int]] = []
+    candidates: list[tuple[DetectedRecurringItem, list[tuple[int, int]]]] = []
     for item in items:
         if (
             item.direction != FlowDirectionEnum.INFLOW
@@ -166,13 +175,26 @@ async def _semimonthly_payroll_duplicates(
             or len(item.sample_transaction_ids) < 4
         ):
             continue
-        days = monthly_income_days.get((item.account_id, item.normalized_key, item.average_amount), [])
-        if len(days) == 2 and days[0] != days[1]:
-            candidates.append((item, days[0], days[1]))
+        rules = monthly_income_days.get((item.account_id, item.normalized_key), [])
+        # The detector folds both halves into one item at about their mean, so
+        # a payroll split 600/400 shows up as 500: compare against the mean.
+        # Any pair of rules may be the halves; another rule of the same name
+        # (a monthly bonus) does not hide them.
+        pairs = [
+            (first_day, second_day)
+            for (first_day, first_amount), (second_day, second_amount)
+            in itertools.combinations(rules, 2)
+            if first_day != second_day
+            and _amount_near_rule(
+                item.average_amount, {"amount": (first_amount + second_amount) / 2}
+            )
+        ]
+        if pairs:
+            candidates.append((item, pairs))
 
     if not candidates:
         return set()
-    sample_ids = {tx_id for item, _, _ in candidates for tx_id in item.sample_transaction_ids}
+    sample_ids = {tx_id for item, _ in candidates for tx_id in item.sample_transaction_ids}
     rows = await session.execute(
         select(Transaction.id, Transaction.date, Transaction.account_id).where(
             Transaction.workspace_id == workspace_id, Transaction.id.in_(sample_ids),
@@ -181,25 +203,32 @@ async def _semimonthly_payroll_duplicates(
     samples = {tx_id: (tx_date, account_id) for tx_id, tx_date, account_id in rows}
 
     duplicates: set[str] = set()
-    for item, first_day, second_day in candidates:
+    for item, pairs in candidates:
         dates = {
             samples[tx_id][0] for tx_id in item.sample_transaction_ids
             if tx_id in samples and samples[tx_id][1] == item.account_id
         }
         if len(dates) != len(item.sample_transaction_ids):
             continue
-        # A real biweekly schedule drifts around the month. Require every
-        # sampled deposit to land on exactly one of the two fixed monthly days,
-        # or on the business day next to one that fell on a weekend.
-        first = second = 0
-        for tx_date in dates:
-            on_first = _paid_on_day(tx_date, first_day)
-            on_second = _paid_on_day(tx_date, second_day)
-            first += int(on_first and not on_second)
-            second += int(on_second and not on_first)
-        if first >= 2 and second >= 2 and first + second == len(dates):
+        if any(_lands_on_days(dates, first_day, second_day) for first_day, second_day in pairs):
             duplicates.add(item.normalized_key)
     return duplicates
+
+
+def _lands_on_days(dates: set[date], first_day: int, second_day: int) -> bool:
+    """Whether deposits follow two fixed monthly days rather than a biweekly beat.
+
+    A real biweekly schedule drifts around the month. Every deposit must land
+    on exactly one of the two days, or on the business day next to one that
+    fell on a weekend, and each day must be seen at least twice.
+    """
+    first = second = 0
+    for tx_date in dates:
+        on_first = _paid_on_day(tx_date, first_day)
+        on_second = _paid_on_day(tx_date, second_day)
+        first += int(on_first and not on_second)
+        second += int(on_second and not on_first)
+    return first >= 2 and second >= 2 and first + second == len(dates)
 
 
 def _is_manual_bill_payment(name_key: str, amount: Decimal, rule: dict) -> bool:
@@ -301,7 +330,7 @@ async def generate_cashflow_forecast(
     # What each manual rule looks like to the detector, to drop detected
     # patterns that are the same bill under another payee name.
     manual_rules: list[dict] = []
-    monthly_income_days: dict[tuple[uuid.UUID, str, Decimal], list[int]] = {}
+    monthly_income_days: dict[tuple[uuid.UUID, str], list[tuple[int, Decimal]]] = {}
     for r in manual_recurrings:
         direction = FlowDirectionEnum.INFLOW if r.type == "credit" else FlowDirectionEnum.OUTFLOW
         amount, _ = await convert_or_none(
@@ -332,8 +361,8 @@ async def generate_cashflow_forecast(
             and (r.end_date is None or r.end_date > today)
             and r.next_occurrence <= today + timedelta(days=31)
         ):
-            monthly_income_days.setdefault((r.account_id, name_key, amount), []).append(
-                r.day_of_month or r.start_date.day
+            monthly_income_days.setdefault((r.account_id, name_key), []).append(
+                (r.day_of_month or r.start_date.day, amount)
             )
         occurrences = get_occurrences_in_range(
             start=r.next_occurrence,
@@ -405,8 +434,11 @@ async def generate_cashflow_forecast(
         hist_txs = hist_result.all()
 
         # Filter out recurring items from discretionary calculation
+        # merchant_key of the raw name on both sides: a detected merchant's other
+        # spellings ("EBN*SPOTIFY", "EBN *SPOTIFY") are the same recurring charge.
+        # normalized_key is already normalized; normalizing it again strips more.
         detected_outflow_keys = {
-            item.normalized_key.lower()
+            recurring_detector_service.merchant_key(item.merchant_name)
             for item in detected_res.items
             if item.direction == FlowDirectionEnum.OUTFLOW
         }
@@ -414,9 +446,11 @@ async def generate_cashflow_forecast(
         for t, pnl_amount in hist_txs:
             if t.recurring_transaction_id in manual_recurring_ids:
                 continue
-            name_key = recurring_detector_service.normalize_merchant_name(t.payee or t.description).lower()
-            if name_key in detected_outflow_keys:
+            raw_name = t.payee or t.description
+            if recurring_detector_service.merchant_key(raw_name) in detected_outflow_keys:
                 continue
+            # Manual rules match on whole words, so keep the spaced form here.
+            name_key = recurring_detector_service.normalize_merchant_name(raw_name).lower()
             amount = await recurring_detector_service.amount_in_currency(
                 session, t, base_currency, Decimal(str(pnl_amount))
             )

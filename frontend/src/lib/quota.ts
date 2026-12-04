@@ -62,12 +62,20 @@ export function quotaMessageKey(counter: string, ownedByOther: boolean, maximum?
   return owners && !ONE_REACHED_SENTENCE.has(counter) ? `quota.ownerReached.${counter}` : `quota.reached.${counter}`
 }
 
-/** The values every quota sentence reads, the counter's translated name included. */
+/**
+ * The values every quota sentence reads, the counter's translated name included.
+ * `count` is the maximum, so a limit of 1 reads in the singular.
+ */
 export function quotaMessageValues(
   t: (key: string) => string,
   usage: QuotaUsage,
-): { current: number; maximum: number; label: string } {
-  return { current: usage.current, maximum: usage.maximum, label: t(`quota.counters.${usage.counter}`) }
+): { current: number; maximum: number; count: number; label: string } {
+  return {
+    current: usage.current,
+    maximum: usage.maximum,
+    count: usage.maximum,
+    label: t(`quota.counters.${usage.counter}`),
+  }
 }
 
 /**
@@ -78,6 +86,17 @@ export function safeInfoUrl(url: string | null | undefined): string | null {
   const value = url?.trim()
   if (!value) return null
   return /^https?:\/\//i.test(value) || (value.startsWith('/') && !value.startsWith('//')) ? value : null
+}
+
+/**
+ * Whether the account may create no workspace of any kind: both workspace
+ * limits are 0, as for someone who only joined through an invitation on a
+ * managed instance. The action is then not offered at all.
+ */
+export function noWorkspaceAllowed(quotas: MyQuotas | undefined): boolean {
+  return ['max_personal_workspaces', 'max_business_workspaces'].every((counter) =>
+    quotas?.counters.some((c) => c.counter === counter && c.maximum === 0),
+  )
 }
 
 /** The counter when it is already at its maximum, so the action can stop before the attempt. */

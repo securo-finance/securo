@@ -55,6 +55,7 @@ import {
   readBenchmarkSelections,
   readLastSelection,
   readSavedViews,
+  requestedPeriodStart,
   timeAxisTicks,
   timestampToDate,
   withSavedViews,
@@ -397,6 +398,24 @@ export function PortfolioPerformance({
       }),
     [locale],
   )
+  // Volatility is never negative, so it carries no sign.
+  const volatilityFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        style: 'percent',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }),
+    [locale],
+  )
+  const ratioFormatter = useMemo(
+    () =>
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    [locale],
+  )
   const formatExcess = (value: number | null | undefined) =>
     value == null
       ? '—'
@@ -409,6 +428,12 @@ export function PortfolioPerformance({
     })
   const formatReturn = (value: number | null | undefined) =>
     value == null ? '—' : mask(percentFormatter.format(value / 100))
+  const formatRiskPercent = (value: number | null | undefined) =>
+    value == null ? '—' : mask(percentFormatter.format(value))
+  const formatVolatility = (value: number | null | undefined) =>
+    value == null ? '—' : mask(volatilityFormatter.format(value))
+  const formatRiskRatio = (value: number | null | undefined) =>
+    value == null ? '—' : ratioFormatter.format(value)
 
   const chooseBenchmark = (benchmark: BenchmarkMatch) => {
     if (selectedKeys.has(benchmarkKey(benchmark))) return
@@ -563,6 +588,21 @@ export function PortfolioPerformance({
     no_data: t('assets.performanceSourceNoData'),
     no_fx_rate: t('assets.performanceSourceNoFxRate'),
   }
+  const riskRows = [
+    ...(data?.risk
+      ? [{ key: 'portfolio', name: t('assets.performanceRiskPortfolio'), risk: data.risk }]
+      : []),
+    ...(data?.benchmarks ?? []).flatMap((item) =>
+      item.risk ? [{ key: item.key, name: item.symbol, risk: item.risk }] : [],
+    ),
+  ]
+  const riskWindow = riskRows[0]?.risk
+  // The window is cut short when the first valuation comes after the start
+  // of the period that was asked for.
+  const riskWindowLimited =
+    !!data && !!riskWindow && riskWindow.start_date > requestedPeriodStart(data.period, data.end_date)
+  const hasCurrentPerformanceSelection =
+    !emptyCollection && !emptyCustomScope && !inventoryFailed && !waitingForInputs
   const chartData = useMemo(
     () =>
       (data?.points ?? []).map((point) => {
@@ -1533,6 +1573,71 @@ export function PortfolioPerformance({
           </>
         )}
       </div>
+      {hasCurrentPerformanceSelection && data?.method === 'twr' && riskRows.length > 0 && (
+        <div className="border-t border-border px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('assets.performanceRisk')}
+            </h3>
+            <span className="text-xs text-muted-foreground">
+              {t(riskWindowLimited ? 'assets.performanceRiskHintLimited' : 'assets.performanceRiskHint', {
+                start: formatDate(riskWindow.start_date),
+                end: formatDate(data.end_date),
+                observations: riskWindow.observations,
+              })}
+            </span>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table
+              aria-label={t('assets.performanceRisk')}
+              className="w-full min-w-[36rem] text-sm"
+            >
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSeries')}</th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskObservations')}
+                  </th>
+                  <th className="py-1 pr-3 font-medium">
+                    {t('assets.performanceRiskAnnualizedReturn')}
+                  </th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskVolatility')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskMaxDrawdown')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSharpe')}</th>
+                  <th className="py-1 pr-3 font-medium">{t('assets.performanceRiskSortino')}</th>
+                  <th className="py-1 font-medium">{t('assets.performanceRiskCalmar')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {riskRows.map((row) => (
+                  <tr key={row.key} className="border-t border-border/60">
+                    <td className="py-1.5 pr-3 font-medium">{row.name}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{row.risk.observations}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.annualized_return)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatVolatility(row.risk.annualized_volatility)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskPercent(row.risk.max_drawdown)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskRatio(row.risk.sharpe)}
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">
+                      {formatRiskRatio(row.risk.sortino)}
+                    </td>
+                    <td className="py-1.5 tabular-nums">
+                      {formatRiskRatio(row.risk.calmar)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {canManage && tradeImport.data?.available && !tradeImport.data.enabled && (
         <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
           <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-muted-foreground">

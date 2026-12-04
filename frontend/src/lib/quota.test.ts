@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fullCounter, quotaMessageKey, readQuotaRefusal, readQuotaRefusalBody, safeInfoUrl } from './quota'
+import { fullCounter, noWorkspaceAllowed, quotaMessageKey, readQuotaRefusal, readQuotaRefusalBody, safeInfoUrl } from './quota'
 import type { MyQuotas } from '@/types'
 
 const refusal = (detail: unknown) => ({ isAxiosError: true, response: { status: 403, data: { detail } } })
@@ -100,5 +100,35 @@ describe('fullCounter', () => {
     expect(fullCounter(quotas, 'max_bank_connections')).toBeNull()
     expect(fullCounter(quotas, 'max_business_workspaces')).toBeNull()
     expect(fullCounter(undefined, 'max_personal_workspaces')).toBeNull()
+  })
+})
+
+describe('noWorkspaceAllowed', () => {
+  const base: MyQuotas = {
+    enforced: true,
+    info_url: null,
+    above: false,
+    effective_at: null,
+    in_effect: false,
+    sync_paused: false,
+    counters: [],
+  }
+  const at = (personal: number, business: number): MyQuotas => ({
+    ...base,
+    counters: [
+      { counter: 'max_personal_workspaces', current: 0, maximum: personal, excess: 0 },
+      { counter: 'max_business_workspaces', current: 0, maximum: business, excess: 0 },
+    ],
+  })
+
+  it('is true only when both workspace limits are 0', () => {
+    expect(noWorkspaceAllowed(at(0, 0))).toBe(true)
+    expect(noWorkspaceAllowed(at(0, 1))).toBe(false)
+    expect(noWorkspaceAllowed(at(1, 0))).toBe(false)
+  })
+
+  it('is false with no limits or no data', () => {
+    expect(noWorkspaceAllowed(base)).toBe(false)
+    expect(noWorkspaceAllowed(undefined)).toBe(false)
   })
 })

@@ -86,7 +86,7 @@ it('says the connection limit filled and what frees a place (#1972)', async () =
   const onClose = submit()
 
   await waitFor(() =>
-    expect(api.toastError).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2 }), undefined),
+    expect(api.toastError).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2, count: 2 }), undefined),
   )
   expect(api.toastError).toHaveBeenCalledTimes(1)
   expect(onClose).not.toHaveBeenCalled()

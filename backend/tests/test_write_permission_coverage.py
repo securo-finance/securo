@@ -37,6 +37,15 @@ WRITE_GATES = {"current_writable_workspace"}
 ALLOWLIST: dict[tuple[str, str], str] = {
     # Not workspace-scoped: the actor is the user, on their own account.
     ("PATCH", "/api/users/me"): "the requester's own user record",
+    # Marks that the requester saw a conversation (a read receipt, ADR 0068):
+    # it changes nothing of the workspace, and only the owner's counts.
+    ("POST", "/api/agents/conversations/{conversation_id}/read"): "the requester's own read receipt",
+    # What an agent remembers about the requester (ADR 0071) is theirs, viewers
+    # included; the routes check the write hold, and require write access for
+    # what the agent knows in general, themselves.
+    ("POST", "/api/agents/memory"): "the requester's own memory entries; general ones checked in the route",
+    ("PATCH", "/api/agents/memory/{memory_id}"): "the requester's own memory entries; general ones checked in the route",
+    ("DELETE", "/api/agents/memory/{memory_id}"): "the requester's own memory entries; general ones checked in the route",
     # An address an administrator asked for, applied or declined by the person
     # whose account it is. Account-level like the one above, never a workspace.
     ("POST", "/api/users/me/email-change"): "the requester's own account address",
@@ -73,7 +82,12 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/workspaces"): "creates the workspace there is no membership in yet",
     ("PATCH", "/api/workspaces/{workspace_id}"): "owner floor inside the handler",
     ("POST", "/api/workspaces/{workspace_id}/archive"): "owner floor inside the handler",
-    ("POST", "/api/workspaces/{workspace_id}/members"): "owner floor inside the handler",
+    ("POST", "/api/workspaces/{workspace_id}/invitations"): "owner floor inside the handler",
+    ("DELETE", "/api/workspaces/{workspace_id}/invitations/{invitation_id}"): "owner floor inside the handler",
+    # The invited person is not a member yet: the token names the workspace,
+    # and acceptance checks the address, the suspension and the member limit.
+    ("POST", "/api/invitations/accept"): "joins the workspace the token names; no membership yet",
+    ("POST", "/api/invitations/accept-new"): "creates the account the token was sent to; no session yet",
     ("PATCH", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     ("DELETE", "/api/workspaces/{workspace_id}/members/{member_user_id}"): "owner floor inside the handler",
     # Deliberate: a POST that persists nothing. See the comment on the route.
@@ -131,6 +145,11 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("PUT", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated scheduling of an account's closing (#1974)",
     ("DELETE", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated undo of an account's closing (#1974)",
     ("POST", "/api/operator/accounts/{user_id}/close"): "operator-token-gated closing of an account (#1974)",
+    # Pluggy's notification: no user and no session, checked by its HMAC
+    # signature over the raw body; it only queues a re-read of the item
+    # Pluggy names (#2210). Mounted when PLUGGY_WEBHOOK_SECRET is set, which
+    # the test process does.
+    ("POST", "/api/webhooks/pluggy"): "HMAC-signed provider webhook, no user session (#2210)",
 }
 
 # Gated by the operator's token instead of a user (ADR 0049).
@@ -157,6 +176,7 @@ PUBLIC_ROUTES = {
         "/login", "/logout", "/register", "/forgot-password", "/reset-password",
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
+        "/api/invitations/accept-new", "/api/webhooks/pluggy",
     )
 }
 WORKSPACE_READ_ROUTES = {

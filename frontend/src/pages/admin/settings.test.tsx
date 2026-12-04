@@ -76,6 +76,10 @@ beforeEach(() => {
       en: { subject: 'Reset your password', body: 'Hi,\n\n{link}\n' },
       pt: { subject: 'Redefinir sua senha', body: 'Olá,\n\n{link}\n' },
     },
+    first_access_templates: {
+      en: { subject: 'Your account is ready', body: 'Hi,\n\n{link}\n' },
+      pt: { subject: 'Sua conta está pronta', body: 'Olá,\n\n{link}\n' },
+    },
   })
 })
 

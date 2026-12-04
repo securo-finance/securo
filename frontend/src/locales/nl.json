@@ -19,7 +19,7 @@
     "members": "Leden",
     "addMember": "Lid toevoegen",
     "addMemberTitle": "Lid toevoegen",
-    "addMemberDescription": "Nodig een bestaande gebruiker uit via e-mail of maak een nieuw account aan door een wachtwoord op te geven.",
+    "addMemberDescription": "De uitnodiging geldt alleen voor dit adres. De persoon doet mee zodra die de uitnodiging accepteert.",
     "role": "Rol",
     "roleOwner": "Eigenaar",
     "roleEditor": "Redacteur",
@@ -29,8 +29,6 @@
     "roleEditorHint": "Kan alle financiële gegevens lezen en schrijven",
     "roleViewerHint": "Alleen-lezen toegang",
     "roleManagerHint": "Externe beheerder met effectieve eigenaarsrechten",
-    "passwordForNewUsers": "Wachtwoord (alleen voor nieuwe gebruikers)",
-    "passwordHint": "Als de e-mail nog niet is geregistreerd, wordt met dit wachtwoord het account aangemaakt. Ze kunnen dit wijzigen nadat ze zijn ingelogd.",
     "you": "uzelf",
     "remove": "Lid verwijderen",
     "removeConfirmTitle": "Lid verwijderen",
@@ -41,7 +39,6 @@
     "youManageThis": "U beheert deze workspace",
     "saveSuccess": "Workspace bijgewerkt",
     "saveError": "Kan de workspace niet updaten",
-    "addSuccess": "Lid toegevoegd",
     "removeSuccess": "Lid verwijderd",
     "roleUpdated": "Rol bijgewerkt",
     "switcherTitle": "Wissel van workspace",
@@ -61,7 +58,16 @@
     "archiveSuccess": "Workspace gearchiveerd",
     "archiveConfirmTitle": "Workspace archiveren?",
     "archiveConfirmDescription": "De workspace \"{{name}}\" wordt uit uw lijst verwijderd. Gegevens blijven behouden en een beheerder kan deze later herstellen.",
-    "addMemberDescriptionExistingOnly": "Nodig een bestaande gebruiker uit via e-mail."
+    "sendInvitation": "Uitnodiging versturen",
+    "invitationSent": "Uitnodiging verstuurd naar {{email}}",
+    "invitationLinkHint": "Deze server kan geen e-mail versturen. Stuur deze link zelf naar {{email}}: hij werkt één keer en verloopt over 7 dagen.",
+    "invitationLink": "Uitnodigingslink",
+    "copyInvitationLink": "Link kopiëren",
+    "invitationLinkCopied": "Link gekopieerd",
+    "pendingInvitations": "Openstaande uitnodigingen",
+    "invitationExpires": "Verloopt op {{date}}",
+    "revokeInvitation": "Uitnodiging intrekken",
+    "invitationRevoked": "Uitnodiging ingetrokken"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "Agents",
     "aiAgents": "AI-agents",
+    "assistant": "Assistent",
     "documentation": "Documentatie",
+    "mySubscription": "Mijn abonnement",
     "collapseSidebar": "Zijbalk inklappen",
     "expandSidebar": "Zijbalk uitklappen"
   },
@@ -798,6 +806,7 @@
     "passkeySecondFactorDescription": "Gebruik uw beveiligingssleutel of de passkey van uw apparaat om deze aanmelding goed te keuren.",
     "passkeySecondFactorPrompt": "Klik op de onderstaande knop en volg de prompt van de beveiligingssleutel van uw browser.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "Beveiliging en privacy",
     "passkeysDescription": "Gebruik beveiligingssleutels of passkeys van uw apparaat om in te loggen zonder uw wachtwoord in te voeren. Geregistreerde passkeys beschermen ook het inloggen met een wachtwoord als tweede factor; bij inloggen met alleen een passkey wordt de stap met de authenticatiecode overgeslagen, omdat de sleutel het bezit al verifieert.",
     "passkeysCleanupDescription": "Lokaal aanmelden is uitgeschakeld. U kunt opgeslagen passkeys verwijderen, maar geen nieuwe toevoegen.",
     "passkeyLoadError": "Kan de passkeys niet laden",
@@ -896,6 +905,7 @@
     "uncategorizedTotal": "{{amount}} in totaal",
     "categorizeNow": "Categoriseer nu",
     "drillDownQuickCategorize": "Kies een categorie",
+    "quickCategorized": "Categorie opgeslagen. Met een regel toepassen op vergelijkbare transacties?",
     "drillDownOpenTransaction": "Transactie openen",
     "allCategorized": "Alles in orde!",
     "allCategorizedDesc": "Alle transacties zijn gecategoriseerd",
@@ -1261,7 +1271,12 @@
     "suggestionBadge": "Vraag",
     "suggestionBadgeTooltip": "Een betaling kan deze factuur voldoen. Open de wachtrij om te antwoorden.",
     "clearGroupFilter": "Groepsfilter wissen",
-    "attachmentNoPreview": "Er is geen voorbeeld van dit bestand. Download het om het te openen."
+    "attachmentNoPreview": "Er is geen voorbeeld van dit bestand. Download het om het te openen.",
+    "reimbursementFilter": "Terugbetalingen",
+    "reimbursementLinked": "Gekoppeld aan terugbetalingen",
+    "reimbursementAnchor": "Heeft terugbetalingen",
+    "reimbursementCounterpart": "Is een terugbetaling",
+    "reimbursementUnlinked": "Niet gekoppeld"
   },
   "accounts": {
     "title": "Rekeningen",
@@ -1415,6 +1430,21 @@
     "connectorNotConfigured": "Deze connector vereist configuratie. Stel de vereiste inloggegevens in om dit in te schakelen.",
     "connectorAskAdmin": "Deze connector is niet ingesteld. Vraag een beheerder om deze te configureren.",
     "noConnectorsAvailable": "Geen bankconnectoren aanwezig",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "Braziliaanse banken",
+        "description": "Koppel je rekeningen bij banken in Brazilië en houd saldi en transacties up-to-date."
+      },
+      "enable_banking": {
+        "name": "Europese banken",
+        "description": "Banken in Europa."
+      },
+      "simplefin": {
+        "name": "Banken in de VS en Canada",
+        "description": "Banken in de Verenigde Staten en Canada."
+      },
+      "unavailable": "Momenteel niet beschikbaar. Probeer het later opnieuw."
+    },
     "selectCountry": "Selecteer land",
     "selectCountryDesc": "Kies het land waar uw bank gevestigd is",
     "selectBank": "Selecteer bank",
@@ -1533,7 +1563,9 @@
     "syncAssetsHint": "Indien uitgeschakeld, synchroniseert deze verbinding accounts en transacties, maar laat de investeringen van de provider onaangeroerd.",
     "initialSyncSettings": "Synchronisatie-opties",
     "initialSyncSettingsDesc": "Kies wat Securo moet importeren voordat u de connector opent.",
-    "continueToConnector": "Ga verder naar de connector"
+    "continueToConnector": "Ga verder naar de connector",
+    "providerFailed": "De bankprovider kon het verzoek niet afronden. Probeer het zo opnieuw.",
+    "syncFailed": "De synchronisatie is mislukt. Probeer het zo opnieuw."
   },
   "settings": {
     "rules": "Regels",
@@ -1673,7 +1705,12 @@
     "trackingWallet": "Portemonnee",
     "wallet": "Portemonnee",
     "selectWallet": "Portemonnee selecteren",
-    "walletHint": "Volg dit doel met de gecombineerde waarde van alle activa in de geselecteerde portemonnee."
+    "walletHint": "Volg dit doel met de gecombineerde waarde van alle activa in de geselecteerde portemonnee.",
+    "saveFailed": "Het doel kon niet worden opgeslagen. Probeer het opnieuw.",
+    "notFound": "Dit doel bestaat niet meer.",
+    "linkedAccountNotFound": "De gekoppelde rekening is niet gevonden.",
+    "linkedAssetNotFound": "Het gekoppelde bezit is niet gevonden.",
+    "linkedWalletNotFound": "De gekoppelde portefeuille is niet gevonden."
   },
   "recurring": {
     "makeFromTransaction": "Nieuwe terugkerende transactie van deze transactie",
@@ -2427,6 +2464,18 @@
     "performanceCustomAssets": "Wallets of activa",
     "performanceSelectAssets": "Wallets en activa selecteren",
     "performanceBenchmarks": "Vergelijkingsindices",
+    "performanceRisk": "Risico",
+    "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskHintLimited": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskSeries": "Reeks",
+    "performanceRiskObservations": "Rendementen",
+    "performanceRiskAnnualizedReturn": "Geannualiseerd rendement",
+    "performanceRiskPortfolio": "Portefeuille",
+    "performanceRiskVolatility": "Volatiliteit",
+    "performanceRiskMaxDrawdown": "Maximale daling",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "Zoek om nog een benchmark toe te voegen.",
     "performanceBenchmarkLimit": "U kunt maximaal vijf benchmarks tegelijk vergelijken.",
     "performanceNoSelection": "Selecteer ten minste één wallet of activum om het rendement te berekenen.",
@@ -2936,6 +2985,7 @@
   },
   "backup": {
     "button": "Back-up",
+    "exportMyData": "Mijn gegevens exporteren",
     "downloading": "Downloaden...",
     "success": "Back-up succesvol gedownload",
     "error": "Kan back-up niet downloaden",
@@ -3015,6 +3065,7 @@
     "retentionCount": "Nieuwste bewaren",
     "nextRun": "Volgende uitvoering",
     "secretNotice": "In back-ups worden bewust geen inloggegevens van gebruikers, passkeys, toegangsgegevens van providers of banktokens opgenomen.",
+    "readOnlyNotice": "Deze werkruimte is voor jou alleen-lezen: je kunt back-ups downloaden, maar niet maken, plannen of terugzetten.",
     "scheduleLabel": "Schema",
     "restoreError": "Kan back-up niet herstellen",
     "scheduleDescription": "Achtergrondprocessen controleren elk uur de ingeschakelde schema's. In je installatie moet permanente opslag van back-ups zijn ingeschakeld om geplande ZIP-bestanden blijvend te bewaren.",
@@ -3058,6 +3109,8 @@
       "senderMissing": "Niet ingesteld",
       "templatesTitle": "Herstelbericht",
       "templatesDescription": "Wat de persoon leest. Variabelen: {app_name}, {link} en {minutes}; {link} moet alleen op een eigen regel staan en niets anders mag een link zijn.",
+      "firstAccessTitle": "E-mail voor eerste toegang",
+      "firstAccessDescription": "Verstuurd wanneer voor iemand een account wordt geopend, zodat die persoon een eerste wachtwoord kiest. Variabelen: {app_name}, {link} en {lifetime}; {link} moet alleen op een eigen regel staan en niets anders mag een link zijn.",
       "subject": "Onderwerp",
       "body": "Tekst",
       "linkRequired": "De tekst moet {link} bevatten.",
@@ -3164,7 +3217,209 @@
     "skip": "Rondleiding overslaan",
     "next": "Volgende",
     "back": "Terug",
-    "finish": "Aan de slag"
+    "finish": "Aan de slag",
+    "gettingStarted": "Je eerste stappen",
+    "gettingStartedDesc": "Kom altijd terug naar deze lijst. Elke stap vinkt zichzelf af terwijl je verdergaat."
+  },
+  "onboardingChat": {
+    "hello": "Hoi! Ik ben Securo. Een paar snelle tikken en ik richt alles in rond wat u wilt.",
+    "askName": "Hoe mag ik u noemen?",
+    "namePlaceholder": "Uw voornaam",
+    "niceNamed": "Leuk u te ontmoeten, {{name}}.",
+    "niceAnon": "Geen probleem.",
+    "askAudience": "Voor wie is dit?",
+    "audiences": {
+      "personal": "Alleen voor mij",
+      "couple": "Voor mij en mijn partner of gezin",
+      "business": "Voor mijn bedrijf"
+    },
+    "askBusinessName": "Hoe heet het bedrijf? Ik open er een eigen werkruimte voor, los van uw privégeld.",
+    "businessNameLabel": "Bedrijfsnaam",
+    "defaultBusinessName": "Mijn bedrijf",
+    "askIntents": "Hoe hoopt u dat Securo u helpt?",
+    "askIntentsCouple": "Hoe hopen jullie dat Securo helpt?",
+    "askIntentsBusiness": "Hoe kan Securo het bedrijf helpen?",
+    "pickUpTo": "Kies er maximaal {{count}}",
+    "intents": {
+      "debt": "Van schulden en creditcardrente af",
+      "spending": "Zien waar mijn geld naartoe gaat",
+      "reserve": "Een noodbuffer opbouwen",
+      "dream": "Sparen voor een droom",
+      "investments": "Mijn beleggingen volgen en laten groeien",
+      "household": "Samen het huishoudgeld regelen",
+      "separate_money": "Zakelijk en privégeld gescheiden houden",
+      "cash_flow": "Mijn kaspositie voor de komende 30 dagen kennen",
+      "get_paid": "Factureren en op tijd betaald worden",
+      "expenses": "Bedrijfsuitgaven in de hand houden"
+    },
+    "questions": {
+      "weight": "Wat weegt het zwaarst?",
+      "cap": "Weet u al hoeveel u per maand wilt uitgeven?",
+      "months": "Hoeveel maanden zekerheid wilt u?",
+      "what": "Waarvoor spaart u?",
+      "when": "Wanneer wilt u zover zijn?",
+      "where": "Waar belegt u nu?",
+      "split": "Hoe verdelen jullie de kosten?",
+      "own_account": "Heeft het bedrijf een eigen bankrekening?",
+      "receive": "Hoe wordt u meestal betaald?",
+      "issue": "Verstuurt u facturen?",
+      "people": "Hoeveel mensen geven geld uit namens het bedrijf?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Creditcard",
+        "overdraft": "Rood staan",
+        "loan": "Een lening of financiering"
+      },
+      "cap": {
+        "yes": "Ja, ik heb een bedrag",
+        "not_yet": "Nog niet"
+      },
+      "months": {
+        "3": "3 maanden",
+        "6": "6 maanden",
+        "12": "12 maanden"
+      },
+      "what": {
+        "trip": "Een reis",
+        "home": "Een huis",
+        "car": "Een auto",
+        "other": "Iets anders"
+      },
+      "when": {
+        "6m": "Over 6 maanden",
+        "1y": "Over een jaar",
+        "2y": "Over 2 jaar of meer"
+      },
+      "where": {
+        "broker": "Een broker of bank",
+        "treasury": "Staatsobligaties",
+        "bank": "Sparen of deposito bij mijn bank",
+        "crypto": "Crypto of in het buitenland",
+        "none": "Ik beleg nog niet"
+      },
+      "split": {
+        "half": "Fifty-fifty",
+        "income": "Naar verhouding van inkomen",
+        "joint": "Eén gezamenlijke pot"
+      },
+      "own_account": {
+        "yes": "Ja",
+        "not_yet": "Ik gebruik nog mijn eigen rekening"
+      },
+      "receive": {
+        "transfer": "Overboeking",
+        "slip": "Betaalverzoek",
+        "card": "Kaart",
+        "invoice": "Facturen die ik verstuur"
+      },
+      "issue": {
+        "here": "Ja, ik doe het graag hier",
+        "elsewhere": "Ja, in een andere tool"
+      },
+      "people": {
+        "me": "Alleen ik",
+        "few": "2 tot 5",
+        "many": "Meer dan 5"
+      }
+    },
+    "freeTextLabel": "Vertel het in uw eigen woorden",
+    "freeTextPlaceholder": "Of vertel het in uw eigen woorden…",
+    "send": "Versturen",
+    "reading": "Lezen…",
+    "understood": "Begrepen: {{intents}}.",
+    "notUnderstood": "Dat kon ik niet plaatsen. Kies hierboven de optie die het dichtst in de buurt komt.",
+    "numbers": {
+      "debt": "Laten we uitzoeken wat de creditcard u echt kost. Waar komen uw cijfers vandaan?",
+      "spending": "Breng uw cijfers mee en ik laat zien waar het geld naartoe ging.",
+      "reserve": "Met uw cijfers erbij bereken ik hoe groot uw buffer moet zijn.",
+      "dream": "Breng uw cijfers mee en ik vertel hoeveel u elke maand opzij moet zetten.",
+      "investments": "Koppel of importeer en ik breng uw portefeuille op één plek samen.",
+      "household": "Breng jullie cijfers mee en ik help jullie zien wie wat betaald heeft.",
+      "separate_money": "Breng de rekeningen mee en ik help zakelijk en privé gescheiden te houden.",
+      "cash_flow": "Breng uw rekeningen mee en u ziet de komende 30 dagen in seconden.",
+      "get_paid": "Breng uw cijfers mee en ik laat zien wat er binnenkomt en wat te laat is.",
+      "expenses": "Breng de bedrijfsrekeningen mee en ik sorteer de uitgaven.",
+      "default": "Laatste stap: waar komen uw cijfers vandaan?"
+    },
+    "numbersChoice": {
+      "accounts": "Mijn bank koppelen",
+      "import": "Een afschrift importeren",
+      "dashboard": "Later"
+    },
+    "settingUp": "Uw Securo wordt ingericht…",
+    "skip": "Overslaan",
+    "continue": "Doorgaan",
+    "skipped": "Overslaan",
+    "skipAll": "Instellen overslaan",
+    "helloNamed": "Hallo, {{name}}! Ik ben Securo. Een paar tikken en ik richt alles in rond wat u wilt.",
+    "pickUpToOrWrite": "Kies er maximaal {{count}}, of schrijf het hieronder in uw eigen woorden",
+    "followUpPlaceholder": "Of antwoord in uw eigen woorden…",
+    "thinking": "Even nadenken…",
+    "signOff": "Wanneer u me nodig hebt, kunt u op me rekenen. U vindt me hier in de chat. Ik help u onderweg naar uw financiële doelen.",
+    "typing": "Securo typt",
+    "introWelcome": "Welkom",
+    "introWelcomeNamed": "Welkom, {{name}}",
+    "introTagline": "Uw geld, op uw manier.",
+    "introSkip": "Klik of druk op een toets om verder te gaan",
+    "loadFailed": "De vragen konden niet worden geladen."
+  },
+  "gettingStarted": {
+    "doneTitle": "Je bent klaar",
+    "doneDesc": "Het belangrijkste staat. Je dashboard vult zich naarmate je gegevens groeien.",
+    "close": "Sluiten",
+    "hide": "Eerste stappen verbergen",
+    "optional": "Optioneel",
+    "progress": "{{done}} van {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Voeg je rekeningen toe",
+        "desc": "Betaal-, spaarrekening, kaarten: begin elk met het saldo."
+      },
+      "transactions": {
+        "title": "Haal je transacties binnen",
+        "desc": "Importeer een afschrift van je bank of voer ze handmatig in."
+      },
+      "bank": {
+        "title": "Koppel je bank",
+        "desc": "Houd je rekeningen automatisch bij."
+      },
+      "budget": {
+        "title": "Stel een budget in",
+        "desc": "Kies hoeveel je per categorie per maand uitgeeft."
+      },
+      "goal": {
+        "title": "Maak een doel",
+        "desc": "Spaar voor een reis, een buffer of iets anders."
+      },
+      "share": {
+        "title": "Nodig iemand uit",
+        "desc": "Deel deze werkruimte met je partner of een familielid."
+      },
+      "sharePartner": {
+        "title": "Nodig uw partner uit",
+        "desc": "U ziet allebei dezelfde cijfers, elk met een eigen login."
+      },
+      "shareTeam": {
+        "title": "Nodig uw team uit",
+        "desc": "Iedereen die voor het bedrijf uitgeeft, elk met een eigen login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} kostte deze maand {{amount}}.",
+      "topCategoryVs": "{{category}} kostte deze maand {{amount}}, {{ratio}}x zoveel als {{next}}.",
+      "reserve": "U geeft in een gemiddelde maand {{average}} uit. {{months}} maanden zekerheid is {{target}}; uw saldo dekt daarvan {{covered}}%.",
+      "subscriptions": "Terugkerende afschrijvingen gevonden: {{count}}, samen {{amount}} per maand.",
+      "topCategoryPast": "{{category}} kostte {{amount}} in {{month}}.",
+      "topCategoryPastVs": "{{category}} kostte {{amount}} in {{month}}, {{ratio}}x wat naar {{next}} ging."
+    },
+    "welcomeNamed": "Welkom, {{name}}! Laten we uw Securo inrichten",
+    "welcome": "Welkom! Laten we uw Securo inrichten",
+    "startHere": "Begin met de gemarkeerde stap. Elke stap vinkt zichzelf af, en deze lijst blijft hier staan tot u klaar bent.",
+    "nextStep": "Volgende stap",
+    "start": "Beginnen",
+    "askAssistant": "Vraag het de assistent",
+    "askAssistantHint": "Weet u niet waar te beginnen? De assistent helpt u bij elke stap."
   },
   "agents": {
     "templates": {
@@ -3232,7 +3487,17 @@
       "empty": "Kies een makelaar en ga een gesprek aan met uw financiële gegevens.",
       "openAgents": "Ga naar Agents",
       "noConversations": "Nog geen gesprekken.",
-      "backToChat": "Terug naar chat"
+      "backToChat": "Terug naar chat",
+      "knowledge": "Kennisbank",
+      "managedUnavailable": "De assistent is nu niet beschikbaar. Probeer het zo meteen opnieuw.",
+      "notAvailable": "Dit is hier niet beschikbaar.",
+      "toolLimit": "De assistent stopte na te veel stappen. Vraag het in kleinere delen.",
+      "float": "Openen als zwevend venster",
+      "dock": "Aan de zijkant vastzetten",
+      "move": "Venster verplaatsen",
+      "unknownError": "Er ging iets mis bij het antwoorden. Probeer het opnieuw.",
+      "resize": "Sleep om het formaat te wijzigen. Dubbelklik om het formaat te herstellen.",
+      "moveHint": "Sleep om te verplaatsen. Pijltjestoetsen verplaatsen; Shift met pijltjes wijzigt het formaat."
     },
     "form": {
       "createTitle": "Nieuwe agent",
@@ -3255,14 +3520,14 @@
       "saveFailed": "Opslaan mislukt",
       "created": "Agent gemaakt",
       "updated": "Agent bijgewerkt",
-      "connection": "Verbinding",
-      "connectionRequired": "Kies een verbinding: agents hebben er een nodig om met een LLM te praten.",
-      "connectionPlaceholder": "Kies een verbinding",
-      "needConnectionTitle": "Voeg eerst een LLM-verbinding toe",
-      "needConnectionHint": "Een agent heeft een verbinding nodig (OpenAI, Anthropic, Ollama, …) om met een model te kunnen praten. Stel er een in en kom dan hier terug.",
-      "goToConnections": "Ga naar verbindingen",
+      "connection": "AI-provider",
+      "connectionRequired": "Kies een AI-provider: agents hebben er een nodig om met een model te praten.",
+      "connectionPlaceholder": "Kies een AI-provider",
+      "needConnectionTitle": "Voeg eerst een AI-provider toe",
+      "needConnectionHint": "Een agent heeft een AI-provider (OpenAI, Anthropic, Ollama, …) nodig om met een model te praten. Stel er een in en kom dan hier terug.",
+      "goToConnections": "Naar AI-providers",
       "manageConnections": "beheren",
-      "willUseConnectionDefault": "Zal de standaardinstelling van de verbinding gebruiken: {{model}}",
+      "willUseConnectionDefault": "Gebruikt het standaardmodel van de provider: {{model}}",
       "autoContext": "Accountcontext automatisch injecteren",
       "autoContextHint": "Plaats aan het begin van elk gesprek een kleine inleiding met uw naam, valuta, de datum van vandaag en uw accountlijst. Voorkomt dat de agent het hoeft te vragen. Schakel uit voor pure kennisbankagents.",
       "isDefault": "Standaardagent",
@@ -3277,7 +3542,8 @@
       "tabs": {
         "chat": "Chatten",
         "knowledge": "Kennis",
-        "tools": "Gereedschap"
+        "tools": "Gereedschap",
+        "routines": "Routines"
       },
       "conversations": "Gesprekken",
       "newConversation": "Nieuw gesprek",
@@ -3309,10 +3575,42 @@
       "proposeBadge": "voorstellen",
       "enabledCount": "{{enabled}} van {{total}} ingeschakeld",
       "enableAll": "Alles inschakelen",
-      "loading": "Gereedschappen laden…"
+      "loading": "Gereedschappen laden…",
+      "unreachable": "Deze servers antwoordden niet, dus hun tools ontbreken hieronder: {{servers}}"
     },
     "chat": {
-      "placeholder": "Praat met {{name}}..."
+      "placeholder": "Praat met {{name}}...",
+      "thinking": "Denkt na…",
+      "activity": {
+        "accounts": "Je rekeningen bekijken…",
+        "transactions": "Je transacties doornemen…",
+        "budgets": "Je budgetten bekijken…",
+        "categories": "Je categorieën bekijken…",
+        "goals": "Je doelen bekijken…",
+        "payees": "Je begunstigden bekijken…",
+        "rules": "Je regels bekijken…",
+        "recurring": "Je terugkerende transacties bekijken…",
+        "assets": "Je bezittingen bekijken…",
+        "groups": "Je gedeelde uitgaven bekijken…",
+        "reports": "Aan het rekenen…",
+        "transfers": "Overboekingen zoeken…",
+        "search": "Zoeken…",
+        "knowledge": "De kennisbank doorzoeken…",
+        "proposal": "Een voorstel voorbereiden…",
+        "other": "Een hulpmiddel gebruiken…"
+      },
+      "toolCalls": "Toolaanroepen ({{n}})",
+      "toolArguments": "Argumenten",
+      "toolResult": "Resultaat",
+      "toolEmpty": "(leeg)",
+      "toolResultCount": "Resultaten: {{n}}",
+      "send": "Versturen",
+      "stop": "Stoppen",
+      "stopped": "Gestopt.",
+      "interrupted": "Het antwoord werd onderbroken toen de server herstartte. Vraag het opnieuw om verder te gaan.",
+      "stillAnswering": "De agent antwoordt nog in dit gesprek. Wacht of stop het antwoord eerst.",
+      "connectionLost": "Verbinding met het antwoord verbroken. Het gaat door: open de chat opnieuw om het te volgen.",
+      "stopFailed": "Het antwoord kon niet worden gestopt. Probeer het opnieuw."
     },
     "chart": {
       "noData": "Geen gegevens om in kaart te brengen"
@@ -3340,7 +3638,11 @@
         "update_budget": "Begroting bijwerken",
         "delete_budget": "Begroting verwijderen",
         "update_transaction_notes": "Opmerkingen van transactie bewerken",
-        "create_category_group": "Categoriegroep aanmaken"
+        "create_category_group": "Categoriegroep aanmaken",
+        "create_routine": "Nieuwe routine",
+        "update_routine": "Routine wijzigen",
+        "delete_routine": "Routine verwijderen",
+        "run_routine": "Routine nu uitvoeren"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3366,7 +3668,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Geen wijzigingen"
+        "manualAccountNoChanges": "Geen wijzigingen",
+        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "Routine \"{{name}}\": {{changes}}",
+        "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen",
+        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding"
+      },
+      "routineChange": {
+        "pause": "pauzeren",
+        "resume": "weer aanzetten",
+        "name": "hernoemen naar \"{{name}}\"",
+        "instructions": "nieuwe instructies: {{instructions}}"
       }
     },
     "conversation": {
@@ -3402,12 +3714,12 @@
       }
     },
     "connections": {
-      "title": "LLM-verbindingen",
-      "subtitle": "Voeg de LLM-providers toe die u wilt gebruiken: lokaal Ollama, OpenAI, Anthropic of een ander OpenAI-compatibel endpoint. Kies er één per agent.",
-      "manage": "Beheer verbindingen",
-      "add": "Verbinding toevoegen",
-      "createTitle": "Nieuwe verbinding",
-      "editTitle": "Verbinding bewerken",
+      "title": "AI-providers",
+      "subtitle": "De AI-diensten die Securo kan gebruiken: lokale Ollama, OpenAI, Anthropic of elke OpenAI-compatibele server. Voeg elk één keer toe; agents, documenten lezen en spraakinvoer kiezen er hun model uit.",
+      "manage": "AI-providers beheren",
+      "add": "Provider toevoegen",
+      "createTitle": "Nieuwe AI-provider",
+      "editTitle": "AI-provider bewerken",
       "name": "Naam",
       "namePlaceholder": "Mijn Ollama (lokaal)",
       "kind": "Type aanbieder",
@@ -3431,17 +3743,272 @@
       "save": "Opslaan",
       "saving": "Opslaan…",
       "create": "Creëer",
-      "created": "Verbinding gemaakt",
-      "updated": "Verbinding bijgewerkt",
-      "deleted": "Verbinding verwijderd",
+      "created": "Provider toegevoegd",
+      "updated": "Provider bijgewerkt",
+      "deleted": "Provider verwijderd",
       "saveFailed": "Opslaan mislukt",
       "nameRequired": "Naam is vereist",
-      "deleteConfirm": "Verbinding \"{{name}}\" verwijderen? Agents die ernaar wijzen, vallen terug naar de standaardinstelling van de instantie.",
+      "deleteConfirm": "Provider \"{{name}}\" verwijderen? Agents die hem gebruiken vallen terug op de standaard van de instantie.",
       "optional": "optioneel",
       "empty": {
-        "title": "Nog geen verbindingen",
-        "subtitle": "Voeg een verbinding toe om Securo te richten op uw lokale Ollama, OpenAI, Anthropic of een ander OpenAI-compatibel endpoint."
+        "title": "Nog geen AI-providers",
+        "subtitle": "Voeg een provider toe om Securo te koppelen aan je lokale Ollama, OpenAI, Anthropic of een OpenAI-compatibele server."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Documenten",
+        "voice": "Spraak",
+        "inUse": "In gebruik in deze werkruimte",
+        "agentsUsing": "Agents die deze provider gebruiken: {{count}}"
       }
+    },
+    "voice": {
+      "start": "Spreek je bericht in",
+      "stop": "Stoppen en uitschrijven",
+      "cancel": "Opname verwijderen",
+      "listening": "Luistert…",
+      "transcribing": "Bezig met uitschrijven…",
+      "errors": {
+        "denied": "Microfoontoegang is geblokkeerd. Sta het toe in de site-instellingen van je browser.",
+        "noDevice": "Geen microfoon gevonden.",
+        "unsupported": "Deze browser kan geen audio opnemen.",
+        "empty": "Er is geen spraak opgevangen. Probeer het opnieuw.",
+        "failed": "De opname kon niet worden uitgeschreven. Probeer het opnieuw.",
+        "tooLong": "De opname is te lang. Blijf onder de twee minuten.",
+        "format": "Dit audioformaat wordt niet ondersteund.",
+        "service": "De transcriptiedienst is nu niet beschikbaar.",
+        "off": "Spraakinvoer is niet ingeschakeld in deze werkruimte."
+      },
+      "settings": {
+        "title": "Spraakinvoer",
+        "description": "Praat met de assistent in plaats van te typen. Een van je AI-providers zet de opname om in tekst, die in het berichtvak komt zodat je hem kunt nakijken voor het versturen.",
+        "connection": "AI-provider",
+        "off": "Uit",
+        "model": "Transcriptiemodel",
+        "modelHint": "whisper-1 bij OpenAI. Op je eigen server de modelnaam, bijvoorbeeld Systran/faster-whisper-small.",
+        "noConnections": "Spraakinvoer heeft een OpenAI- of OpenAI-compatibele provider nodig. Voeg er een toe onder Agents → AI-providers.",
+        "manageConnections": "AI-providers beheren",
+        "current": "Uitschrijven met {{connection}} · {{model}}",
+        "privacy": "Securo bewaart opnames nooit. Ze gaan naar de server van deze provider, die ze volgens zijn eigen beleid wel of niet bewaart; met een server op je eigen netwerk verlaten ze dat niet.",
+        "saved": "Instellingen voor spraakinvoer opgeslagen",
+        "saveError": "De instellingen konden niet worden opgeslagen",
+        "cannotTranscribe": "Deze provider kan geen audio uitschrijven. Kies een OpenAI- of OpenAI-compatibele.",
+        "loadError": "De instellingen voor spraakinvoer konden niet worden gelezen.",
+        "providersLoadError": "Je AI-providers konden niet worden gelezen."
+      },
+      "providers": {
+        "use": "Gebruiken voor spraakinvoer",
+        "stop": "Spraakinvoer stoppen",
+        "turnedOn": "{{name}} schrijft nu spraakinvoer uit in deze werkruimte",
+        "turnedOff": "Spraakinvoer uitgeschakeld",
+        "dialogTitle": "{{name}} gebruiken voor spraakinvoer",
+        "dialogDescription": "Welk transcriptiemodel moet het gebruiken? Het standaardmodel van de provider is een chatmodel, dus geef het spraak-naar-tekstmodel op.",
+        "confirm": "Gebruiken voor spraakinvoer"
+      }
+    },
+    "attachments": {
+      "attach": "Foto of PDF bijvoegen",
+      "list": "Bijgevoegde bestanden",
+      "remove": "{{name}} verwijderen",
+      "errors": {
+        "type": "Alleen foto's (PNG, JPEG, WebP) en pdf's kunnen worden bijgevoegd.",
+        "count": "Voeg maximaal 3 bestanden tegelijk toe.",
+        "size": "De bestanden zijn te groot. Blijf samen onder 10 MB.",
+        "encrypted": "Deze pdf is met een wachtwoord beveiligd.",
+        "unreadable": "Een bestand kon niet worden gelezen.",
+        "vision": "Het model van deze agent leest geen afbeeldingen. Kies er een die dat wel doet in de instellingen van de agent, of voeg een pdf met tekst toe."
+      },
+      "preview": "Voorbeeld van {{name}}"
+    },
+    "working": {
+      "title": "Nu aan het werk ({{count}})",
+      "buttonBusy": "Aan het werk: {{count}}",
+      "writing": "Schrijft het antwoord",
+      "thinking": "Denkt na",
+      "tool": "Gebruikt {{tool}}",
+      "untitled": "Zonder titel",
+      "hint": "Gaat door met de chat dicht. Klik om te openen."
+    },
+    "unread": {
+      "title": "Nieuwe antwoorden ({{count}})",
+      "count": "Ongelezen antwoorden: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP-servers",
+      "subtitle": "Tools die je agents naast die van Securo kunnen gebruiken. Voeg een server handmatig toe of installeer een plugin die er een meebrengt; kies daarna per agent welke tools hij mag gebruiken.",
+      "browsePlugins": "Plugins bekijken",
+      "add": "Server toevoegen",
+      "manage": "MCP-servers beheren",
+      "builtinHint": "Je rekeningen, transacties, budgetten en de rest van deze workspace.",
+      "check": "Controleren",
+      "setUp": "Instellen",
+      "edit": "Bewerken",
+      "remove": "Verwijderen",
+      "enabled": "{{name}} aan of uit",
+      "removed": "Server verwijderd",
+      "removeTitle": "{{name}} verwijderen?",
+      "removeHint": "De agents gebruiken zijn tools niet meer. Je kunt hem later opnieuw toevoegen.",
+      "saveFailed": "Kon de server niet opslaan",
+      "checkFailed": "Kon de server niet controleren",
+      "saved": "Opgeslagen",
+      "noTools": "Hij antwoordde, zonder tools.",
+      "source": {
+        "builtin": "Ingebouwd",
+        "instance": "Ingesteld door deze installatie",
+        "manual": "Handmatig toegevoegd",
+        "plugin": "Uit een plugin"
+      },
+      "status": {
+        "off": "Uit",
+        "needsSetup": "Instellen nodig",
+        "tools": "Tools: {{count}}",
+        "unchecked": "Nog niet gecontroleerd"
+      },
+      "editTitle": "MCP-server bewerken",
+      "addTitle": "Een MCP-server toevoegen",
+      "addHint": "Een MCP-server die via HTTP bereikbaar is. Hij krijgt wat de agents sturen, en alleen de header die je hier instelt.",
+      "fields": {
+        "label": "Naam",
+        "url": "Adres",
+        "header": "Header",
+        "headerValue": "Headerwaarde"
+      },
+      "keepUrl": "Laat leeg om het huidige adres te houden.",
+      "kept": "Ingevuld, blijft zo",
+      "headerHint": "Voor een sleutel die de server vraagt, zoals Authorization: Bearer <sleutel>. Versleuteld bewaard en nooit meer getoond.",
+      "save": "Opslaan",
+      "setUpTitle": "{{name}} instellen",
+      "setUpHint": "Wat je invult wordt versleuteld bewaard en alleen naar {{host}} gestuurd.",
+      "optional": "optioneel"
+    },
+    "routines": {
+      "title": "Routines",
+      "subtitle": "Werk dat deze agent zelf doet, volgens een schema. Vindt hij iets dat het vertellen waard is, dan krijg je zijn verslag als melding.",
+      "add": "Nieuwe routine",
+      "empty": "Nog geen routines. Maak er een of vraag de agent in de chat.",
+      "off": "Uit",
+      "next": "volgende {{when}}",
+      "history": "Geschiedenis",
+      "runNow": "Nu uitvoeren",
+      "edit": "Bewerken",
+      "remove": "Verwijderen",
+      "removeTitle": "{{name}} verwijderen?",
+      "removeHint": "Hij draait niet meer. Zijn verslagen gaan mee.",
+      "saveFailed": "Kon de routine niet opslaan",
+      "runFailed": "Kon de routine niet starten",
+      "started": "Gestart: het verslag verschijnt hier als hij klaar is",
+      "saved": "Opgeslagen",
+      "neverRan": "Nog niet gedraaid",
+      "openReport": "Verslag openen",
+      "report": "Verslag",
+      "reportMissing": "Dit verslag is niet meer leesbaar.",
+      "ask": "Hierover vragen",
+      "editTitle": "Routine bewerken",
+      "addTitle": "Nieuwe routine",
+      "formHint": "Zeg wat de agent zelf moet doen, hoe vaak en wanneer het de moeite is je te laten weten.",
+      "timezoneHint": "Tijden volgen de tijdzone van de workspace ({{tz}}).",
+      "save": "Opslaan",
+      "paused": {
+        "failing": "Gepauzeerd na meerdere mislukkingen",
+        "creator_left": "Gepauzeerd: wie hem maakte heeft de workspace verlaten"
+      },
+      "status": {
+        "queued": "Wacht",
+        "running": "Draait",
+        "reported": "Verslag gedaan",
+        "silent": "Niets nieuws",
+        "failed": "Mislukt"
+      },
+      "schedule": {
+        "hourly": "Elke {{count}} u",
+        "daily": "Elke dag om {{time}}",
+        "weekly": "Elke week ({{days}}) om {{time}}",
+        "monthly": "Elke maand op dag {{day}} om {{time}}",
+        "once": "Eenmalig, {{when}}",
+        "weekdays": "Elke werkdag om {{time}}"
+      },
+      "frequency": {
+        "hourly": "Om de paar uur",
+        "daily": "Elke dag",
+        "weekly": "Elke week",
+        "monthly": "Elke maand",
+        "once": "Eenmalig"
+      },
+      "fields": {
+        "name": "Naam",
+        "instructions": "Instructies",
+        "instructionsPlaceholder": "Bijv.: Bekijk de transacties van deze week en zoek op het web goedkopere alternatieven voor mijn grootste abonnementen. Laat het alleen weten als je minstens € 20 besparing vindt.",
+        "frequency": "Hoe vaak",
+        "weekdays": "Weekdagen",
+        "every": "Elke (uren)",
+        "at": "Wanneer",
+        "day": "Dag",
+        "time": "Tijd",
+        "notify": "Verslag"
+      },
+      "notify": {
+        "new": "Alleen als er iets nieuws is",
+        "always": "Elke keer"
+      },
+      "loadFailed": "Kon de routines niet laden.",
+      "retry": "Opnieuw",
+      "reason": {
+        "creator_left": "Wie haar aanmaakte heeft de workspace verlaten",
+        "cannot_write": "Wie haar aanmaakte kan deze workspace niet meer wijzigen",
+        "agent_gone": "Haar agent is verwijderd",
+        "timeout": "Duurde langer dan 10 minuten",
+        "stopped": "Reageerde niet meer",
+        "agent_error": "De agent kon niet antwoorden"
+      }
+    },
+    "memory": {
+      "title": "Geheugen",
+      "subtitle": "Wat je agents in gesprekken leren, gedeeld door allemaal tenzij het alleen voor deze is. Wordt zelf opgeslagen; je kunt alles bewerken of verwijderen.",
+      "on": "Aan",
+      "off": "Uit",
+      "toggle": "Onthouden tussen gesprekken",
+      "offHint": "Het geheugen staat uit: de agent leest het niet en slaat niets op.",
+      "usage": "{{count}} van {{max}}",
+      "add": "Toevoegen",
+      "edit": "Bewerken",
+      "editLabel": "Item bewerken",
+      "forget": "Vergeten",
+      "saveFailed": "Kon niet opslaan",
+      "undo": "Ongedaan maken",
+      "undone": "Ongedaan gemaakt",
+      "undoFailed": "Kon niet ongedaan maken",
+      "person": {
+        "title": "Over jou",
+        "hint": "Alleen jij ziet dit, en het wordt alleen in jouw gesprekken gebruikt.",
+        "empty": "Nog niets. Vertel de agent hoe je dingen graag hebt en hij onthoudt het.",
+        "placeholder": "bv. Ik krijg mijn salaris op de 5e"
+      },
+      "receipt": {
+        "add": "Onthouden:",
+        "update": "Bijgewerkt:",
+        "remove": "Vergeten:",
+        "everyone": "voor iedereen",
+        "full": "Het geheugen is vol, dus dit is niet opgeslagen. Open het tabblad Kennis om items samen te voegen of te verwijderen."
+      },
+      "general": {
+        "title": "Wat hij weet",
+        "hint": "Gebruikt in ieders gesprekken in deze workspace.",
+        "empty": "Nog niets. Algemene feiten over deze workspace komen hier.",
+        "placeholder": "bv. De categorie Wonen omvat huur en energie"
+      },
+      "allAgents": "Alle agents",
+      "thisAgent": "Deze agent",
+      "onlyThisAgent": "Alleen deze agent",
+      "moveToAll": "Delen met alle agents",
+      "moveToThis": "Alleen voor deze agent",
+      "loadFailed": "Kon het geheugen niet laden",
+      "retry": "Opnieuw proberen",
+      "changedSince": "Niet ongedaan gemaakt: je hebt dat item intussen gewijzigd.",
+      "usageOthers": "{{count}} van {{max}} · {{others}} bij andere agents"
+    },
+    "navigate": {
+      "open": "Openen",
+      "again": "Opnieuw openen"
     }
   },
   "reconciliation": {
@@ -3856,7 +4423,8 @@
       "type": {
         "data": "Gegevens",
         "interface": "Interface",
-        "code": "Code"
+        "code": "Code",
+        "agents": "Agents"
       },
       "status": {
         "installed": "Geïnstalleerd",
@@ -3914,7 +4482,8 @@
       "price_providers": "Prijsaanbieders",
       "agent_tools": "Agenttools",
       "integrations": "Integraties",
-      "themes": "Thema's"
+      "themes": "Thema's",
+      "mcp_servers": "MCP-servers"
     },
     "detail": {
       "overview": "Overzicht",
@@ -3990,7 +4559,19 @@
         "bills": "kaartafrekeningen",
         "holdings": "beleggingen",
         "trades": "aan- en verkopen"
-      }
+      },
+      "mcpOnly": "Deze plugin voert geen code uit. Hij voegt MCP-servers toe die je agents kunnen aanroepen: ze krijgen wat een agent stuurt, en alleen op de hosts hieronder.",
+      "mcpServers": "MCP-servers voor de agents",
+      "mcpServersHint": "Elke agent gebruikt hun tools pas als je ze aanzet in zijn tabblad Tools.",
+      "introMcp": {
+        "install": "Deze plugin brengt geen gegevens mee en voert geen code uit. Bekijk waar zijn MCP-servers staan:",
+        "update": "Bekijk waar de MCP-servers van de nieuwe versie staan:",
+        "remove": "Zijn MCP-servers verdwijnen uit de agents van deze workspace."
+      },
+      "removeMcp": "Niets ervan draait op je server: de agents roepen zijn servers gewoon niet meer aan.",
+      "mcpServersRemoved": "MCP-servers die verdwijnen",
+      "mcpServersRemovedHint": "De ingevulde waarden worden mee verwijderd.",
+      "introMcpGone": "De nieuwe versie brengt deze MCP-servers niet meer mee:"
     },
     "connections": {
       "title": "Koppelingen",
@@ -4270,7 +4851,7 @@
     "suggestedAccount": "De rekening is gekozen op basis van het laatste afschrift met deze opmaak.",
     "textOnlyModel": "{{model}} leest alleen tekst: PDF's met tekst werken, maar foto's en gescande PDF's hebben een model nodig dat afbeeldingen leest.",
     "errors": {
-      "not_configured": "Documenten lezen is niet ingesteld in deze workspace. Kies een LLM-verbinding in de workspace-instellingen, of onder Agents → Verbindingen.",
+      "not_configured": "Documenten lezen is niet ingesteld in deze werkruimte. Kies een AI-provider in de instellingen van de werkruimte of onder Agents → AI-providers.",
       "vision_required": "Dit document is een foto of een scan, en het model leest geen afbeeldingen. Kies er een die dat wel doet (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude) in de werkruimte-instellingen.",
       "unsupported_file": "Alleen PDF-, PNG-, JPEG- en WebP-bestanden kunnen worden gelezen.",
       "file_too_large": "Het bestand is te groot.",
@@ -4307,7 +4888,7 @@
     },
     "settings": {
       "title": "Documenten lezen",
-      "description": "De LLM-verbinding die afschriften, bonnen en bijlagen in deze workspace leest, gekozen uit je verbindingen onder Agents.",
+      "description": "De AI-provider die afschriften, bonnetjes en bijlagen in deze werkruimte leest, gekozen uit je providers onder Agents.",
       "current": "Leest met {{connection}} · {{model}}",
       "vision_yes": "Leest afbeeldingen: foto's en gescande PDF's werken.",
       "vision_no": "Leest alleen tekst: foto's en gescande PDF's hebben een model nodig dat afbeeldingen leest.",
@@ -4321,16 +4902,16 @@
       "visionYes": "Ja",
       "visionNo": "Nee, alleen tekst",
       "visionHint": "Detectie vraagt het aan Ollama, of herkent de naam van het model. Stel het handmatig in als een model verkeerd wordt herkend.",
-      "privacy": "Documenten worden naar de provider van deze verbinding gestuurd. Met Ollama op je eigen server verlaten ze die nooit.",
+      "privacy": "Documenten worden naar deze provider gestuurd. Met Ollama op je eigen server verlaten ze die niet.",
       "reset": "Standaarden van de instantie gebruiken",
       "saved": "Instellingen voor documenten lezen opgeslagen",
       "saveError": "De instellingen konden niet worden opgeslagen",
       "resetDone": "Terug naar de standaarden van de instantie",
-      "connection": "LLM-verbinding",
+      "connection": "AI-provider",
       "off": "Uit",
-      "modelPlaceholder": "Model van de verbinding ({{model}})",
-      "manageConnections": "Verbindingen beheren",
-      "noConnections": "Je hebt nog geen LLM-verbinding. Voeg er een toe onder Agents om documenten te lezen."
+      "modelPlaceholder": "Standaardmodel van de provider ({{model}})",
+      "manageConnections": "AI-providers beheren",
+      "noConnections": "Je hebt nog geen AI-provider. Voeg er een toe onder Agents om documenten te lezen."
     },
     "fill": {
       "read": "Invullen vanuit dit bestand",
@@ -4346,6 +4927,54 @@
       "turnedOff": "Documenten lezen uitgeschakeld"
     },
     "unreadPages": "Niet gelezen pagina's (scans, en het model leest geen afbeeldingen): {{pages}}. Hun regels ontbreken in deze controle."
+  },
+  "reimbursements": {
+    "title": "Terugbetalingen & retouren",
+    "manage": "Beheren",
+    "addReimbursements": "Terugbetalingen toevoegen…",
+    "linkAsReimbursement": "Koppelen als terugbetaling van…",
+    "linkAsTitle": "Koppelen als terugbetaling",
+    "counterpartsDescription": "Koppel de betalingen waarmee dit is terugbetaald, of een retour. Alleen het nettobedrag telt in rapporten en budgetten.",
+    "anchorsDescription": "Kies wat deze transactie terugbetaalt. Alleen het nettobedrag telt in rapporten en budgetten.",
+    "linked": "Gekoppeld",
+    "paysBack": "Betaalt terug",
+    "noLinks": "Nog niets gekoppeld",
+    "available": "{{amount}} beschikbaar",
+    "amountFor": "Bedrag voor {{description}}",
+    "remove": "{{description}} verwijderen",
+    "netPreview": "Meegeteld netto: {{amount}}",
+    "link": "Koppelen",
+    "searchPlaceholder": "Zoeken in alle transacties…",
+    "results": "Resultaten",
+    "suggestions": "Suggesties",
+    "noCandidates": "Geen overeenkomende transacties",
+    "overAllocated": "De bank heeft dit bedrag na het koppelen verlaagd; rapporten verkleinen de koppelingen naar verhouding.",
+    "saved": "Terugbetalingen opgeslagen",
+    "badge": "Terugbetaling",
+    "badgeTooltip": "Volledig gekoppeld aan wat het terugbetaalt",
+    "rowNet": "Netto {{amount}}",
+    "rowLeft": "{{amount}} niet gekoppeld",
+    "sectionEmpty": "Koppel betalingen waarmee dit is terugbetaald, of een retour, zodat alleen het netto telt.",
+    "sectionLinked": "Gekoppeld aan terugbetalingen",
+    "sectionNet": "Telt als {{amount}} in rapporten",
+    "sectionLeft": "{{amount}} nog niet gekoppeld",
+    "disabledTransfer": "Niet beschikbaar omdat deze transactie een overboeking is. Ontkoppel de overboeking om terugbetalingen te koppelen.",
+    "disabledTransferLinked": "Deze transactie is een overboeking, dus de gekoppelde terugbetalingen tellen niet mee. Ontkoppel de overboeking om ze weer te gebruiken.",
+    "errors": {
+      "transfer": "Een overboeking kan niet als terugbetaling worden gekoppeld.",
+      "excluded": "Een transactie die buiten rapporten valt, kan niet als terugbetaling worden gekoppeld.",
+      "notLinkable": "Deze transactie kan niet als terugbetaling worden gekoppeld.",
+      "noAmount": "Een transactie zonder bedrag kan niet als terugbetaling worden gekoppeld.",
+      "category": "Een transactie in een genegeerde of overboekingscategorie kan niet als terugbetaling worden gekoppeld.",
+      "groupSplit": "Een transactie die over personen is verdeeld, kan niet als terugbetaling worden gekoppeld.",
+      "chain": "Een terugbetaling kan geen eigen terugbetalingen hebben.",
+      "direction": "Een terugbetaling moet de andere kant op gaan.",
+      "beyondAmount": "Een terugbetaling kan niet voor meer dan haar bedrag worden gekoppeld.",
+      "shrink": "Het bedrag kan niet lager zijn dan wat er al van is gekoppeld.",
+      "unlinkFirstDirection": "Ontkoppel de terugbetalingen voordat je de richting wijzigt.",
+      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt.",
+      "unlinkFirstTransfer": "Ontkoppel de terugbetalingen voordat je haar als overboeking koppelt."
+    }
   },
   "notifications": {
     "title": "Meldingen",
@@ -4444,6 +5073,10 @@
       "account_closing": {
         "label": "Account sluiten",
         "hint": "De dag waarop je account sluit is vastgesteld of gewijzigd."
+      },
+      "agent_routine": {
+        "label": "Routines",
+        "hint": "De routine van een agent meldde iets."
       }
     },
     "group": {
@@ -4452,6 +5085,9 @@
       "batch": "{{actor}} heeft gedeelde uitgaven toegevoegd: {{number}}",
       "share": "Jouw deel in {{group}}: {{amount}}",
       "paid": "{{actor}} heeft een betaling vastgelegd"
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {
@@ -4511,15 +5147,22 @@
       "max_assistant_messages_per_month": "Berichten aan de assistent deze maand"
     },
     "reached": {
-      "max_personal_workspaces": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
-      "max_business_workspaces": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
-      "max_bank_connections": "Dit account heeft zijn limiet van {{maximum}} bankkoppelingen in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er minder dan {{maximum}} over zijn en voeg dan een nieuwe toe.",
-      "max_members_per_workspace": "Deze werkruimte heeft zijn limiet van {{maximum}} leden bereikt. Verwijder leden tot er minder dan {{maximum}} over zijn en voeg dan een nieuw lid toe.",
-      "max_assistant_messages_per_month": "De limiet van {{maximum}} berichten aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand."
+      "max_personal_workspaces_one": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimte bereikt. Archiveer werkruimtes tot er geen meer over is en maak dan een nieuwe aan.",
+      "max_personal_workspaces_other": "Dit account heeft zijn limiet van {{maximum}} persoonlijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_business_workspaces_one": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimte bereikt. Archiveer werkruimtes tot er geen meer over is en maak dan een nieuwe aan.",
+      "max_business_workspaces_other": "Dit account heeft zijn limiet van {{maximum}} zakelijke werkruimtes bereikt. Archiveer werkruimtes tot er minder dan {{maximum}} over zijn en maak dan een nieuwe aan.",
+      "max_bank_connections_one": "Dit account heeft zijn limiet van {{maximum}} bankkoppeling in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er geen meer over is en voeg dan een nieuwe toe.",
+      "max_bank_connections_other": "Dit account heeft zijn limiet van {{maximum}} bankkoppelingen in de werkruimtes die het heeft aangemaakt bereikt. Verwijder koppelingen tot er minder dan {{maximum}} over zijn en voeg dan een nieuwe toe.",
+      "max_members_per_workspace_one": "Deze werkruimte heeft zijn limiet van {{maximum}} lid bereikt. Verwijder leden tot er geen meer over is en voeg dan een nieuw lid toe.",
+      "max_members_per_workspace_other": "Deze werkruimte heeft zijn limiet van {{maximum}} leden bereikt. Verwijder leden tot er minder dan {{maximum}} over zijn en voeg dan een nieuw lid toe.",
+      "max_assistant_messages_per_month_one": "De limiet van {{maximum}} bericht aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand.",
+      "max_assistant_messages_per_month_other": "De limiet van {{maximum}} berichten aan de assistent voor deze maand is bereikt. Die begint opnieuw op de eerste dag van volgende maand."
     },
     "ownerReached": {
-      "max_bank_connections": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppelingen bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er minder dan {{maximum}} heeft.",
-      "max_members_per_workspace": "Deze werkruimte heeft de limiet van {{maximum}} leden van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er minder dan {{maximum}} over zijn."
+      "max_bank_connections_one": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppeling bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er geen meer heeft.",
+      "max_bank_connections_other": "De eigenaar van deze werkruimte heeft de limiet van {{maximum}} bankkoppelingen bereikt. Iedereen die deze werkruimte kan bewerken, kan de koppelingen verwijderen; een nieuwe past zodra de eigenaar er minder dan {{maximum}} heeft.",
+      "max_members_per_workspace_one": "Deze werkruimte heeft de limiet van {{maximum}} lid van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er geen meer over is.",
+      "max_members_per_workspace_other": "Deze werkruimte heeft de limiet van {{maximum}} leden van de eigenaar bereikt. Om een nieuw lid toe te voegen, moeten leden worden verwijderd tot er minder dan {{maximum}} over zijn."
     },
     "none": "{{label}}: de limiet van dit account op deze instantie is 0, dus er kan niets worden toegevoegd.",
     "ownerNone": "{{label}}: de eigenaar van deze werkruimte heeft op deze instantie een limiet van 0, dus er kan niets worden toegevoegd.",
@@ -4553,5 +5196,21 @@
     "range": "{{from}}–{{to}} van {{total}}",
     "updated": "Werkruimte bijgewerkt",
     "managedBy": "beheerd door {{email}}"
+  },
+  "invitation": {
+    "title": "Uitnodiging voor een workspace",
+    "summary": "{{inviter}} heeft je uitgenodigd om lid te worden van \"{{workspace}}\" als {{role}}.",
+    "summaryNoInviter": "Je bent uitgenodigd om lid te worden van \"{{workspace}}\" als {{role}}.",
+    "sentTo": "Verstuurd naar {{email}}. Geldig tot {{date}}.",
+    "accept": "Uitnodiging accepteren",
+    "joined": "Je bent lid geworden van {{workspace}}",
+    "signInToAccept": "Inloggen om te accepteren",
+    "createAccountHint": "Nog geen account voor {{email}}? Kies een wachtwoord om het aan te maken en mee te doen.",
+    "createAccount": "Account aanmaken en meedoen",
+    "otherAccount": "Je bent ingelogd als {{current}}, maar deze uitnodiging is verstuurd naar {{email}}. Log in met dat adres om haar te accepteren.",
+    "switchAccount": "Inloggen met een ander account",
+    "gone": "Deze uitnodiging is niet meer geldig. Vraag de afzender om een nieuwe.",
+    "missing": "Deze link is onvolledig. Open de link uit de uitnodiging opnieuw.",
+    "accountExists": "Er bestaat al een account met dit adres. Log in om de uitnodiging te accepteren."
   }
 }

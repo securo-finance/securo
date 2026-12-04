@@ -265,4 +265,31 @@ describe('IncomeExpenseStatement', () => {
 
     expect(screen.queryByText('-50%')).not.toBeInTheDocument()
   })
+
+  it('caps an extreme change without forming an arrow ligature', async () => {
+    api.reports.categoryStatement.mockResolvedValue({
+      ...statement,
+      income: {
+        totals: [100, 2000, 2000, 2000],
+        rows: [row({ key: 'salary', label: 'Salary', category_ids: ['salary'], values: [100, 2000, 2000, 2000] })],
+      },
+      expenses: {
+        totals: [-2100, -1999, -1900, -1900],
+        rows: [
+          row({ key: 'spike', label: 'Spike', category_ids: ['spike'], values: [-2000, -1, -100, -100] }),
+          row({ key: 'other', label: 'Other', category_ids: ['other'], values: [-100, -1998, -1800, -1800] }),
+        ],
+      },
+    })
+    renderWithProviders(<Statement />)
+    await screen.findByText('Spike')
+
+    // The net row swings from +1 to -2000, a -200100% change, capped at -999%.
+    // "<-999%" renders as an arrow with the default font's contextual
+    // alternates, so the cap uses a spaced U+2212 minus instead.
+    expect(screen.getByText('< \u2212999%')).toBeInTheDocument()
+    expect(screen.queryByText('<-999%')).not.toBeInTheDocument()
+    // The positive cap keeps its plain ">999%" form.
+    expect(screen.getByText('>999%')).toBeInTheDocument()
+  })
 })

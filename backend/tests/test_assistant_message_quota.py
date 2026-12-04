@@ -245,7 +245,7 @@ class _RecordingExecutor:
 @pytest.fixture
 def recorded():
     _RecordingExecutor.calls = []
-    with patch("app.agents.api.chat.AgentExecutor", _RecordingExecutor):
+    with patch("app.agents.runtime.runs.AgentExecutor", _RecordingExecutor):
         yield _RecordingExecutor.calls
 
 
@@ -262,6 +262,14 @@ async def _sent_this_month(session: AsyncSession, test_agent: Agent, test_user: 
 
 def _chat(test_agent: Agent) -> str:
     return f"/api/agents/{test_agent.id}/chat"
+
+
+@pytest.fixture
+async def assistant(session: AsyncSession, test_agent: Agent) -> Agent:
+    """The workspace's assistant: the only agent a managed instance runs (ADR 0064)."""
+    test_agent.is_managed = True
+    await session.commit()
+    return test_agent
 
 
 @pytest.mark.asyncio
@@ -283,13 +291,13 @@ async def test_off_with_the_agents_module_off(managed, monkeypatch, session, tes
 
 @pytest.mark.asyncio
 async def test_the_chat_refuses_past_the_limit(
-    managed, recorded, client: AsyncClient, session, test_user, test_agent, auth_headers
+    managed, recorded, client: AsyncClient, session, test_user, assistant, auth_headers
 ):
     await _limit(session, test_user.id, **{ASSISTANT: 2})
-    await _sent_this_month(session, test_agent, test_user, 2)
+    await _sent_this_month(session, assistant, test_user, 2)
     before = (await session.scalars(select(Conversation.id))).all()
 
-    resp = await client.post(_chat(test_agent), json={"content": "hi"}, headers=auth_headers)
+    resp = await client.post(_chat(assistant), json={"content": "hi"}, headers=auth_headers)
 
     assert resp.status_code == 403
     assert resp.json()["detail"] | {"message": None} == {
@@ -302,31 +310,33 @@ async def test_the_chat_refuses_past_the_limit(
 
 @pytest.mark.asyncio
 async def test_the_chat_passes_under_the_limit_and_marks_the_message(
-    managed, recorded, client: AsyncClient, session, test_user, test_agent, auth_headers
+    managed, recorded, client: AsyncClient, session, test_user, assistant, auth_headers
 ):
     await _limit(session, test_user.id, **{ASSISTANT: 2})
-    await _sent_this_month(session, test_agent, test_user, 1)
+    await _sent_this_month(session, assistant, test_user, 1)
 
-    resp = await client.post(_chat(test_agent), json={"content": "hi"}, headers=auth_headers)
+    resp = await client.post(_chat(assistant), json={"content": "hi"}, headers=auth_headers)
 
     assert resp.status_code == 200, resp.text
     assert recorded[0]["instance_llm"] is True
 
 
 @pytest.mark.asyncio
-async def test_an_agent_on_the_accounts_own_connection_is_never_refused(
-    managed, recorded, client: AsyncClient, session, test_user, test_agent, auth_headers
+async def test_a_saved_connection_does_not_spare_the_assistant_the_limit(
+    managed, recorded, client: AsyncClient, session, test_user, assistant, auth_headers
 ):
+    """The assistant runs on the instance's model whatever its creator saved, so it is counted."""
     session.add(LlmConnection(
         id=uuid.uuid4(), user_id=test_user.id, name="Mine", kind="openai", is_default=True, extra={},
     ))
     await session.commit()
     await _limit(session, test_user.id, **{ASSISTANT: 0})
 
-    resp = await client.post(_chat(test_agent), json={"content": "hi"}, headers=auth_headers)
+    resp = await client.post(_chat(assistant), json={"content": "hi"}, headers=auth_headers)
 
-    assert resp.status_code == 200, resp.text
-    assert recorded[0]["instance_llm"] is False
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "quota_exceeded"
+    assert recorded == []
 
 
 @pytest.mark.asyncio
@@ -337,7 +347,9 @@ async def test_a_member_spends_the_owners_number(
     owner = await _user(session, "owner@example.com")
     theirs = await _workspace(session, owner)
     session.add(WorkspaceMember(workspace_id=theirs.id, user_id=test_user.id, role="editor"))
-    agent = Agent(id=uuid.uuid4(), user_id=test_user.id, workspace_id=theirs.id, name="Theirs")
+    agent = Agent(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=theirs.id, name="Theirs", is_managed=True
+    )
     session.add(agent)
     await session.commit()
     await _limit(session, owner.id, **{ASSISTANT: 0})

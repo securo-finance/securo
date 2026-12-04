@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Optional
 
@@ -14,6 +15,10 @@ from app.core.workspace_context import (
 )
 from app.schemas.goal import GoalCreate, GoalRead, GoalSummary, GoalUpdate
 from app.services import goal_service
+
+logger = logging.getLogger(__name__)
+
+GOAL_SAVE_FAILED = "The goal could not be saved. Try again."
 
 router = APIRouter(
     prefix="/api/goals", tags=["goals"],
@@ -45,10 +50,19 @@ async def create_goal(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    # Read before the call: a failed write rolls the session back and expires
+    # the loaded workspace, so reading it in the handler would raise again.
+    workspace_id = ctx.workspace.id
     try:
-        return await goal_service.create_goal(session, ctx.workspace.id, ctx.user_id, data)
-    except Exception as e:
+        return await goal_service.create_goal(session, workspace_id, ctx.user_id, data)
+    except ValueError as e:
+        # The service's own refusals ("Linked account not found").
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception:
+        # A database error's text carries the SQL and its parameters: it goes
+        # to the log, and the client gets a fixed message (task 645).
+        logger.exception("Creating a goal failed in workspace %s", workspace_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GOAL_SAVE_FAILED)
 
 
 @router.get("/{goal_id}", response_model=GoalRead)
@@ -70,10 +84,16 @@ async def update_goal(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    # Same handling as create_goal: read the id first, log unexpected errors
+    # and answer them with the fixed message.
+    workspace_id = ctx.workspace.id
     try:
-        goal = await goal_service.update_goal(session, goal_id, ctx.workspace.id, ctx.user_id, data)
+        goal = await goal_service.update_goal(session, goal_id, workspace_id, ctx.user_id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception:
+        logger.exception("Updating goal %s failed in workspace %s", goal_id, workspace_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=GOAL_SAVE_FAILED)
     if not goal:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     return goal
