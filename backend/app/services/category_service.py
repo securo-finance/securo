@@ -712,7 +712,26 @@ async def delete_category(
     if transfer_to_id is not None:
         if transfer_to_id == category_id:
             raise CategoryTransferError("A category cannot be transferred into itself.")
-        destination = await get_category(session, transfer_to_id, workspace_id)
+        # Lock both source and destination rows in id order and refresh them
+        # from the database so concurrent merges of the same source (or
+        # opposite-direction merges) serialize cleanly and cannot double-stamp
+        # a canonical `source_key` (#466).
+        locked_result = await session.execute(
+            select(Category)
+            .where(
+                Category.workspace_id == workspace_id,
+                Category.id.in_((category_id, transfer_to_id)),
+            )
+            .order_by(Category.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        locked_rows = {row.id: row for row in locked_result.scalars().all()}
+        locked_source = locked_rows.get(category_id)
+        if locked_source is None:
+            raise CategoryTransferError("Source category no longer exists.")
+        category = locked_source
+        destination = locked_rows.get(transfer_to_id)
         if not destination:
             raise CategoryTransferError("Destination category not found.")
         if (destination.is_ignored or destination.is_hidden) and await _used_in_category_lines(

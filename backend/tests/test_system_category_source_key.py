@@ -15,8 +15,10 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete as sa_delete, select, update as sa_update
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Select
 
 from app.models.account import Account
 from app.models.budget import Budget
@@ -1634,3 +1636,226 @@ async def test_migration_152_backfills_system_categories_and_groups_idempotently
     assert await _group_key(group_ids["pt"]) is None
     assert await _cat_key(cat_ids["plugin"]) == "pets"
     assert await _group_key(group_ids["plugin"]) == "home"
+
+
+@pytest.mark.asyncio
+async def test_delete_category_merge_locks_source_for_update_before_holder_check(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Merging a duplicate default locks and refreshes the category rows before checking other holders."""
+    source = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Food & Dining",
+        is_system=True,
+        source=None,
+        source_key="food",
+        treat_as_transfer=False,
+    )
+    dest = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Alimentação",
+        is_system=True,
+        source=None,
+        source_key=None,
+        treat_as_transfer=False,
+    )
+    session.add_all([source, dest])
+    await session.commit()
+
+    workspace_id = test_workspace.id
+    source_id = source.id
+    dest_id = dest.id
+
+    recorded_selects: list[tuple[str, set[object], bool]] = []
+    real_execute = session.execute
+    real_scalar = session.scalar
+
+    def _record_select(statement: object) -> None:
+        if isinstance(statement, Select):
+            compiled = statement.compile(dialect=postgresql.dialect())
+            bound_values: set[object] = set()
+            for value in compiled.params.values():
+                if isinstance(value, (list, tuple, set)):
+                    bound_values.update(value)
+                else:
+                    bound_values.add(value)
+            populate_existing = bool(
+                statement.get_execution_options().get("populate_existing", False)
+            )
+            recorded_selects.append((str(compiled), bound_values, populate_existing))
+
+    async def recording_execute(statement, *args, **kwargs):
+        _record_select(statement)
+        return await real_execute(statement, *args, **kwargs)
+
+    async def recording_scalar(statement, *args, **kwargs):
+        _record_select(statement)
+        return await real_scalar(statement, *args, **kwargs)
+
+    monkeypatch.setattr(session, "execute", recording_execute)
+    monkeypatch.setattr(session, "scalar", recording_scalar)
+
+    deleted = await category_service.delete_category(
+        session,
+        source_id,
+        workspace_id,
+        transfer_to_id=dest_id,
+    )
+    assert deleted is True
+
+    lock_indices = [
+        idx
+        for idx, (sql, params, populate_existing) in enumerate(recorded_selects)
+        if "FROM categories" in sql
+        and "ORDER BY categories.id" in sql
+        and sql.rstrip().endswith("FOR UPDATE")
+        and populate_existing is True
+        and source_id in params
+        and dest_id in params
+    ]
+    other_holder_indices = [
+        idx
+        for idx, (sql, _params, _populate_existing) in enumerate(recorded_selects)
+        if "FROM categories" in sql
+        and "categories.source IS NULL" in sql
+        and "categories.source_key =" in sql
+        and "categories.id !=" in sql
+    ]
+    assert lock_indices, f"Expected a FOR UPDATE + populate_existing lock query; saw: {recorded_selects}"
+    assert other_holder_indices, f"Expected an other_holder query; saw: {recorded_selects}"
+    assert lock_indices[0] < other_holder_indices[0]
+
+    session.expire_all()
+    assert await session.get(Category, source_id) is None
+    kept = await session.get(Category, dest_id)
+    assert kept is not None and kept.source_key == "food"
+
+
+@pytest.mark.asyncio
+async def test_delete_category_merge_rejects_deleted_stale_source_without_stamping_destination(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """If the source row disappears concurrently after the initial read, fail with CategoryTransferError."""
+    source = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Food & Dining",
+        is_system=True,
+        source=None,
+        source_key="food",
+        treat_as_transfer=False,
+    )
+    dest = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Alimentação",
+        is_system=True,
+        source=None,
+        source_key=None,
+        treat_as_transfer=False,
+    )
+    session.add_all([source, dest])
+    await session.commit()
+
+    workspace_id = test_workspace.id
+    user_id = test_user.id
+    source_id = source.id
+    dest_id = dest.id
+
+    # Simulate a concurrent merge deleting `source` in the database right after
+    # the initial unlocked read, leaving a stale ORM instance in memory.
+    real_get_category = category_service.get_category
+
+    async def get_category_then_concurrent_delete(s: AsyncSession, cat_id: uuid.UUID, ws_id: uuid.UUID):
+        loaded = await real_get_category(s, cat_id, ws_id)
+        if cat_id == source_id and loaded is not None:
+            await s.execute(
+                sa_delete(Category)
+                .where(Category.id == source_id)
+                .execution_options(synchronize_session=False)
+            )
+            await s.commit()
+        return loaded
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(category_service, "get_category", get_category_then_concurrent_delete)
+        with pytest.raises(category_service.CategoryTransferError):
+            await category_service.delete_category(
+                session,
+                source_id,
+                workspace_id,
+                transfer_to_id=dest_id,
+            )
+
+    session.expire_all()
+    reloaded_dest = await session.get(Category, dest_id)
+    assert reloaded_dest is not None
+    assert reloaded_dest.source_key is None
+
+    # Also verify `populate_existing=True` refreshes a stale ORM source whose
+    # `source_key` was cleared concurrently after the initial read.
+    source2 = Category(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        workspace_id=workspace_id,
+        name="Groceries",
+        is_system=True,
+        source=None,
+        source_key="groceries",
+        treat_as_transfer=False,
+    )
+    dest2 = Category(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        workspace_id=workspace_id,
+        name="Mercado",
+        is_system=True,
+        source=None,
+        source_key=None,
+        treat_as_transfer=False,
+    )
+    session.add_all([source2, dest2])
+    await session.commit()
+
+    source2_id = source2.id
+    dest2_id = dest2.id
+
+    async def get_category_then_clear_source_key(s: AsyncSession, cat_id: uuid.UUID, ws_id: uuid.UUID):
+        loaded = await real_get_category(s, cat_id, ws_id)
+        if cat_id == source2_id and loaded is not None:
+            await s.execute(
+                sa_update(Category)
+                .where(Category.id == source2_id)
+                .values(source_key=None)
+                .execution_options(synchronize_session=False)
+            )
+            await s.commit()
+        return loaded
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(category_service, "get_category", get_category_then_clear_source_key)
+        deleted = await category_service.delete_category(
+            session,
+            source2_id,
+            workspace_id,
+            transfer_to_id=dest2_id,
+        )
+        assert deleted is True
+
+    session.expire_all()
+    assert await session.get(Category, source2_id) is None
+    reloaded_dest2 = await session.get(Category, dest2_id)
+    assert reloaded_dest2 is not None
+    assert reloaded_dest2.source_key is None
