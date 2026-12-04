@@ -51,8 +51,10 @@ DEDUPE_TTL_SECONDS = 86400
 PENDING_TTL_SECONDS = 60
 _PENDING = "pending"
 _DONE = "done"
-#: Where the connection keeps the `updatedAt` of the last item it followed.
+#: Where the connection keeps the `updatedAt` of the last item it followed,
+#: and which item that time belongs to: a reconnect to another item starts over.
 ITEM_SEEN_AT = "pluggy_item_seen_at"
+ITEM_SEEN_ID = "pluggy_item_seen_id"
 
 SYNC_TASK = "app.tasks.sync_tasks.sync_single_connection"
 STATUS_TASK = "app.tasks.sync_tasks.refresh_pluggy_item_status"
@@ -352,14 +354,17 @@ async def refresh_item_status(
 
     # Two tasks for the same item can read Pluggy in one order and get here in
     # the other: only an item newer than the last one followed is written.
+    # The time kept is compared only with the same item's: after a reconnect
+    # to another item, the old item's time says nothing about the new one.
     seen_at = item_updated_at(item)
     if seen_at is not None:
-        last_seen = _aware(connection.settings.get(ITEM_SEEN_AT)) if connection.settings else None
+        kept = connection.settings or {}
+        last_seen = _aware(kept.get(ITEM_SEEN_AT)) if kept.get(ITEM_SEEN_ID) == item_id else None
         if last_seen is not None and seen_at <= last_seen:
             logger.info("Pluggy item for connection %s is older than the last one followed", connection_id)
             await session.rollback()
             return None
-        connection.settings = {**(connection.settings or {}), ITEM_SEEN_AT: seen_at.isoformat()}
+        connection.settings = {**kept, ITEM_SEEN_AT: seen_at.isoformat(), ITEM_SEEN_ID: item_id}
 
     status = connection_status_for(item)
     current = connection.status

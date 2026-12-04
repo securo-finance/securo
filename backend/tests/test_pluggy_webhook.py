@@ -13,6 +13,7 @@ import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -24,6 +25,7 @@ from app.core.access_token_scopes import required_scope
 from app.core.config import get_settings
 from app.models.bank_connection import BankConnection
 from app.services import pluggy_webhook_service as webhook
+from app.services.connection_service import _reactivate_connection
 from app.tasks import sync_tasks
 
 URL = "/api/webhooks/pluggy"
@@ -474,10 +476,15 @@ async def test_an_older_item_read_never_overwrites_a_newer_one(session, pluggy_c
     await session.refresh(pluggy_connection)
     assert pluggy_connection.status == "active"
     assert pluggy_connection.settings[webhook.ITEM_SEEN_AT] == "2026-12-04T13:00:05+00:00"
+    assert pluggy_connection.settings[webhook.ITEM_SEEN_ID] == "item-1"
 
 
 async def test_a_newer_item_is_followed_and_its_time_kept(session, pluggy_connection):
-    pluggy_connection.settings = {"other": 1, webhook.ITEM_SEEN_AT: "2026-12-04T13:00:00+00:00"}
+    pluggy_connection.settings = {
+        "other": 1,
+        webhook.ITEM_SEEN_AT: "2026-12-04T13:00:00+00:00",
+        webhook.ITEM_SEEN_ID: "item-1",
+    }
     await session.commit()
     status = await webhook.refresh_item_status(
         session,
@@ -487,7 +494,44 @@ async def test_a_newer_item_is_followed_and_its_time_kept(session, pluggy_connec
     )
     assert status == "expired"
     await session.refresh(pluggy_connection)
-    assert pluggy_connection.settings == {"other": 1, webhook.ITEM_SEEN_AT: "2026-12-04T13:01:00+00:00"}
+    assert pluggy_connection.settings == {
+        "other": 1,
+        webhook.ITEM_SEEN_AT: "2026-12-04T13:01:00+00:00",
+        webhook.ITEM_SEEN_ID: "item-1",
+    }
+
+
+async def test_a_reconnect_to_another_item_follows_it_whatever_the_old_items_time(
+    session, pluggy_connection
+):
+    """The reconnect keeps the settings, and with them the old item's time:
+    the new item's status is written even though its updatedAt is older."""
+    pluggy_connection.settings = {
+        webhook.ITEM_SEEN_AT: "2026-12-04T13:00:00+00:00",
+        webhook.ITEM_SEEN_ID: "item-1",
+    }
+    await session.commit()
+    _reactivate_connection(
+        pluggy_connection,
+        SimpleNamespace(
+            external_id="item-2",
+            institution_name=None,
+            logo_url=None,
+            credentials={"item_id": "item-2"},
+        ),
+    )
+    await session.commit()
+
+    provider = _provider({"status": "LOGIN_ERROR", "updatedAt": "2026-12-04T12:00:00Z"})
+    status = await webhook.refresh_item_status(
+        session, pluggy_connection.id, "item/error", provider=provider
+    )
+    assert status == "expired"
+    provider.get_item.assert_awaited_once_with("item-2")
+    await session.refresh(pluggy_connection)
+    assert pluggy_connection.status == "expired"
+    assert pluggy_connection.settings[webhook.ITEM_SEEN_AT] == "2026-12-04T12:00:00+00:00"
+    assert pluggy_connection.settings[webhook.ITEM_SEEN_ID] == "item-2"
 
 
 async def test_a_reconnect_while_pluggy_answers_drops_the_old_items_result(
