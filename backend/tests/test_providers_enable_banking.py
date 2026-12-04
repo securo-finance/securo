@@ -2495,9 +2495,7 @@ async def test_get_accounts_uses_consistent_fallback_scope_for_fresh_and_cached_
     'Bank', both fresh accounts and the cached account_details must use the same
     resolved 'DE:commerzbank' scope so a later background sync keeps the
     fingerprint. When neither identifies a bank, both stay None."""
-    from app.providers.enable_banking import ACCOUNT_DETAILS_KEY
-
-    creds = {
+    creds: dict[str, Any] = {
         "session_id": "sess-scope",
         "aspsp": {"name": "Commerzbank", "country": "DE"},
     }
@@ -2549,7 +2547,10 @@ async def test_get_accounts_uses_consistent_fallback_scope_for_fresh_and_cached_
     assert cached_result[0].account_fingerprint == fresh[0].account_fingerprint
 
     # When neither credentials nor /sessions identifies a real bank, both stay None.
-    anon_creds = {"session_id": "sess-scope", "aspsp": {"name": "Bank", "country": "DE"}}
+    anon_creds: dict[str, Any] = {
+        "session_id": "sess-scope",
+        "aspsp": {"name": "Bank", "country": "DE"},
+    }
     anon_provider = EnableBankingProvider()
     with (
         _patch_client(anon_provider, handler),
