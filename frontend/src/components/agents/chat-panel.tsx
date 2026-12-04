@@ -141,6 +141,12 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     (url: string) => (onOpenPage ? onOpenPage(url) : routerNavigate(url)),
     [onOpenPage, routerNavigate],
   )
+  // A reply's stream handler was made when it started; the chat may have
+  // floated or docked since, and the page opens the way it is now.
+  const openPageNow = useRef(openPage)
+  useEffect(() => {
+    openPageNow.current = openPage
+  }, [openPage])
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { message: quotaMessage } = useQuotaNotice()
@@ -419,7 +425,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       const page = ev.tool_result?.data
       if (isNavigateResult(ev.tool_name, page)) {
         turn.pagesSeen = (turn.pagesSeen ?? 0) + 1
-        if (page.open && turn.pagesSeen > (turn.pagesAlreadyOpened ?? 0)) openPage(page.url)
+        if (page.open && turn.pagesSeen > (turn.pagesAlreadyOpened ?? 0)) openPageNow.current(page.url)
       }
     } else if (ev.kind === 'error') {
       turn.error = ev.quota ? quotaMessage(ev.quota) : chatErrorText(ev)

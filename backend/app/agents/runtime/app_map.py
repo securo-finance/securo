@@ -104,6 +104,8 @@ REPORT_RANGES = {
 }
 _DATE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_AMOUNT_MIN = Decimal("0.0001")
+_AMOUNT_MAX = Decimal("1000000000000")
 
 
 # Names models bring from other tools (the data tools say from_date), read as
@@ -155,10 +157,15 @@ def _value(param: Param, raw: Any) -> Optional[str]:
             number = Decimal(str(raw))
         except (InvalidOperation, ValueError) as exc:
             raise NavigationError(f"{param.name} is a number") from exc
-        # An amount, not 1E+1000000: past a trillion, or below a cent's
-        # hundredth, it is no amount anyone filters by.
-        if not number.is_finite() or not -6 <= number.adjusted() <= 12:
+        # An amount, not 1E+1000000: past a trillion, or (zero aside) below
+        # a hundredth of a cent, it is no amount anyone filters by.
+        if not number.is_finite():
             raise NavigationError(f"{param.name} is an amount")
+        if number.is_zero():
+            return "0"
+        # The exponent first: comparing 1E+1000000 itself overflows.
+        if not -5 <= number.adjusted() <= 12 or not _AMOUNT_MIN <= abs(number) <= _AMOUNT_MAX:
+            raise NavigationError(f"{param.name} is an amount between 0.0001 and 1000000000000")
         return format(number.normalize(), "f")
     if param.kind == "flag":
         return "1" if raw in (True, 1, "1", "true", "yes") else None

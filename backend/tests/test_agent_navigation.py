@@ -161,3 +161,16 @@ def test_an_account_given_as_a_list_of_one_opens():
     account = str(uuid.uuid4())
     _, url, _ = app_map.build("account", {"account_id": [account]})
     assert url == f"/accounts/{account}"
+
+
+
+@pytest.mark.parametrize("amount, shown", [
+    ("1000000000000", "1000000000000"), ("0.0001", "0.0001"), ("0.0000000", "0"), (0, "0"),
+    ("1000000000001", "error"), ("0.00001", "error"),
+])
+def test_amounts_stay_within_what_anyone_filters_by(amount, shown):
+    result = app_map.call({"page": "transactions", "filters": {"min_amount": amount}, "open": False})
+    if shown == "error":
+        assert not result["ok"] and "between" in result["data"]["error"]
+    else:
+        assert result["ok"] and result["data"]["filters"].get("min_amount") == shown

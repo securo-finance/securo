@@ -1053,12 +1053,17 @@ describe('GlobalChatPanel pages the assistant opens (ADR 0072)', () => {
       { id: 'a1', role: 'assistant', content: null, tool_calls: [{ id: 'c1', name: 'show_page', arguments: {} }] },
       { id: 't1', role: 'tool', content: '{}', tool_result: { tool_call_id: 'c1', name: 'show_page', data: page, ok: true } },
     ])
+    let replayed = false
     api.followRun.mockImplementation(({ onEvent }) => {
       onEvent({ kind: 'tool_call', tool_name: 'show_page', tool_args: {} })
       onEvent({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } })
+      replayed = true
       return new Promise<void>(() => {})
     })
     renderWithProviders(<><GlobalChatPanel open onOpenChange={() => {}} /><Where /></>, { route: '/budgets' })
+    // The replay ran (not only the saved history's card), and moved no one.
+    await waitFor(() => expect(replayed).toBe(true))
+    await act(async () => {})
     expect((await screen.findAllByTestId('navigate-card'))[0]).toHaveTextContent('Uncategorized')
     expect(screen.getByTestId('where')).toHaveTextContent('/budgets')
   })
