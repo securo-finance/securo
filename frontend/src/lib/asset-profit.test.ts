@@ -35,6 +35,18 @@ describe('getAssetProfit', () => {
     })).toEqual({ amount: -50, percentage: -5 })
   })
 
+  it('adds realized and unrealized gains against the full cost of a partially sold holding', () => {
+    expect(getAssetProfit({
+      ...baseAsset,
+      gain_loss: 100,
+      purchase_price: 2000,
+      realized_gain: 100,
+      sold_cost: 2000,
+      total_invested: 2000,
+      value_count: 1,
+    })).toEqual({ amount: 200, percentage: 5 })
+  })
+
   it('hides fallback zero profit until a manual valuation exists', () => {
     expect(getAssetProfit({
       ...baseAsset,

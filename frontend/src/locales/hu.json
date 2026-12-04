@@ -2424,6 +2424,8 @@
     "colAvgPrice": "Átlagár",
     "colCurrentPrice": "Aktuális",
     "colReturn": "Hozam",
+    "colTotalReturn": "Teljes hozam",
+    "unrealized": "Nem realizált",
     "colBalance": "Összesen",
     "colPortfolioPct": "% portf.",
     "colDates": "Időszak",

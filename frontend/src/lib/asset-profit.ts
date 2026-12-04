@@ -13,17 +13,30 @@ type ProfitAsset = Pick<
 >
 
 export function getAssetProfit(asset: ProfitAsset) {
-  const amount = asset.is_sold
-    ? asset.realized_gain ?? (
+  if (asset.is_sold) {
+    const amount = asset.realized_gain ?? (
       asset.sell_price != null && asset.purchase_price != null
         ? asset.sell_price - asset.purchase_price
         : null
     )
-    : asset.value_count > 0 ? asset.gain_loss : null
+    if (amount == null) return null
 
-  if (amount == null) return null
+    const cost = asset.sold_cost ?? asset.purchase_price
+    return {
+      amount,
+      percentage: cost ? (amount / cost) * 100 : null,
+    }
+  }
 
-  const cost = asset.total_invested ?? asset.sold_cost ?? asset.purchase_price
+  const unrealized = asset.value_count > 0 ? asset.gain_loss : null
+  if (unrealized == null && asset.realized_gain == null) return null
+
+  const amount = (unrealized ?? 0) + (asset.realized_gain ?? 0)
+  const heldCost = asset.total_invested ?? asset.purchase_price
+  const cost = heldCost != null
+    ? heldCost + (asset.sold_cost ?? 0)
+    : asset.sold_cost
+
   return {
     amount,
     percentage: cost ? (amount / cost) * 100 : null,

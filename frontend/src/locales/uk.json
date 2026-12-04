@@ -2455,6 +2455,8 @@
     "colAvgPrice": "Середня ціна",
     "colCurrentPrice": "Поточна",
     "colReturn": "Дохідність",
+    "colTotalReturn": "Загальна дохідність",
+    "unrealized": "Нереалізований",
     "colBalance": "Усього",
     "colPortfolioPct": "% порт.",
     "colDates": "Період",
