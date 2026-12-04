@@ -149,11 +149,18 @@ async def _in_primary(
     primary_currency: Optional[str],
     rates: dict,
 ) -> Optional[Decimal]:
-    """`amount`, in `tx`'s currency, at the rate the row's own totals use."""
+    """`amount`, in `tx`'s currency, at the rate the row's own totals use.
+
+    Left unrounded: the caller rounds each refund once and splits its cents
+    over the allocations. Cents per allocation would take 25.03 twice off a
+    USD 10.00 refund at 50.05 split 5 + 5, a cent more than the refund.
+    """
     from app.services._query_filters import _others_share_in_primary
 
     row = (tx.id, tx.category_id, tx.type, tx.currency, tx.amount, tx.amount_primary, tx.date, amount)
-    return await _others_share_in_primary(session, row, primary_currency, rates)
+    return await _others_share_in_primary(
+        session, row, primary_currency, rates, in_cents=False
+    )
 
 
 async def live_allocations_for(
