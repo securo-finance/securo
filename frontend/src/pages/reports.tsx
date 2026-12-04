@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/remembered-range'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -451,10 +451,13 @@ export default function ReportsPage() {
   const [searchParams] = useSearchParams()
   const urlTab = searchParams.get('tab')
   const urlRange = searchParams.get('range')
+  // Keyed on the navigation: the same link opened again restores its report
+  // after another was picked by hand.
+  const { key: navigationKey } = useLocation()
   const appliedLink = useRef<string | null>(null)
   useEffect(() => {
     if (!reportsLayout.ready || !pluginReportsSettled || (!urlTab && !urlRange)) return
-    const asked = `${urlTab ?? ''}|${urlRange ?? ''}`
+    const asked = navigationKey
     if (appliedLink.current === asked) return
     const tab = urlTab ? shownTabs.find((t) => t.key === urlTab) : allTabs.find((t) => t.key === activeTab)
     if (!tab) return
@@ -467,7 +470,7 @@ export default function ReportsPage() {
     }
     // handleSelectTab and the tab lists change each render; what matters is what the address asks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportsLayout.ready, pluginReportsSettled, urlTab, urlRange])
+  }, [reportsLayout.ready, pluginReportsSettled, urlTab, urlRange, navigationKey])
 
   // Year picker (issue #765): one entry per year the workspace's data
   // covers, from this year back to the oldest transaction. Hidden until the

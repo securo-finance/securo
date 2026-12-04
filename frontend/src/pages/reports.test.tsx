@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
@@ -992,5 +993,19 @@ it('opens on the report and period a link names (ADR 0072)', async () => {
   await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
   // Six months, as the link asked, not the tab's own default.
   await waitFor(() => expect(api.reports.incomeExpenses.mock.calls.at(-1)?.[0]).toBe(6))
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+})
+
+it('opening the same link again brings its report back after another was picked', async () => {
+  const { user } = renderWithProviders(
+    <><ReportsPage /><Link to="/reports?tab=income_expenses&range=6m">again</Link></>,
+    { route: '/reports?tab=income_expenses&range=6m' },
+  )
+  await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+  await user.click(screen.getByRole('button', { name: t('reports.netWorth') }))
+  await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+  const before = api.reports.incomeExpenses.mock.calls.length
+  await user.click(screen.getByRole('link', { name: 'again' }))
+  await waitFor(() => expect(api.reports.incomeExpenses.mock.calls.length).toBeGreaterThan(before))
   expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
 })

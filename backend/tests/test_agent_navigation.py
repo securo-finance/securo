@@ -60,6 +60,8 @@ def test_a_page_of_one_thing_takes_its_id():
     ("budgets", {"category_id": str(uuid.uuid4())}, "takes: month"),
     ("reports", {"tab": "taxes"}, "one of"),
     ("account", {}, "account_id"),
+    ("transactions", {"from": "2026-02-31"}, "not a day"),
+    ("account", {"account_id": [str(uuid.uuid4()), str(uuid.uuid4())]}, "single"),
     ("reports", {"tab": "income_expenses", "range": "3m"}, "shows: this_month"),
     ("reports", {"range": "6m"}, "needs tab"),
 ])
@@ -146,3 +148,15 @@ def test_the_tool_schema_names_every_filter():
     props = app_map.definition().parameters["properties"]["filters"]["properties"]
     assert {"from", "to", "category_id", "uncategorized", "tab", "range", "month", "account_id"} <= set(props)
     assert props["from"]["description"] == "first day shown (YYYY-MM-DD)"
+
+
+
+def test_a_leap_day_and_exact_amounts_go_through():
+    _, url, _ = app_map.build("transactions", {"from": "2028-02-29", "min_amount": 123456.78, "max_amount": "1E+3"})
+    assert url == "/transactions?from=2028-02-29&min_amount=123456.78&max_amount=1000"
+
+
+def test_an_account_given_as_a_list_of_one_opens():
+    account = str(uuid.uuid4())
+    _, url, _ = app_map.build("account", {"account_id": [account]})
+    assert url == f"/accounts/{account}"

@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 from urllib.parse import urlencode
 
@@ -132,6 +134,10 @@ def _value(param: Param, raw: Any) -> Optional[str]:
     if param.kind == "date":
         if not isinstance(raw, str) or not _DATE.match(raw):
             raise NavigationError(f"{param.name} is a date as YYYY-MM-DD")
+        try:
+            date.fromisoformat(raw)  # a real day: no February 31st
+        except ValueError as exc:
+            raise NavigationError(f"{param.name}: {raw} is not a day of the calendar") from exc
         return raw
     if param.kind == "month":
         if not isinstance(raw, str) or not _MONTH.match(raw):
@@ -145,10 +151,13 @@ def _value(param: Param, raw: Any) -> Optional[str]:
         return ",".join(ids) or None
     if param.kind == "number":
         try:
-            number = float(raw)
-        except (TypeError, ValueError) as exc:
+            # Exactly as given: 123456.78 stays 123456.78.
+            number = Decimal(str(raw))
+        except (InvalidOperation, ValueError) as exc:
             raise NavigationError(f"{param.name} is a number") from exc
-        return f"{number:g}"
+        if not number.is_finite():
+            raise NavigationError(f"{param.name} is a number")
+        return format(number.normalize(), "f")
     if param.kind == "flag":
         return "1" if raw in (True, 1, "1", "true", "yes") else None
     if param.kind == "choice":
@@ -167,7 +176,13 @@ def build(page_key: Any, filters: Any = None) -> tuple[Page, str, dict[str, str]
     given = {ALIASES.get(str(k), str(k)): v for k, v in (filters.items() if isinstance(filters, dict) else ())}
     path = page.path
     if page.id_param:
-        path = path.replace(":id", _id(given.pop(page.id_param, None), page.id_param))
+        target = given.pop(page.id_param, None)
+        # The filter of the same name elsewhere takes a list: one id in a list is that id.
+        if isinstance(target, list):
+            if len(target) != 1:
+                raise NavigationError(f"{page.title} shows one: give a single {page.id_param}")
+            target = target[0]
+        path = path.replace(":id", _id(target, page.id_param))
     known = {p.name: p for p in page.params}
     unknown = sorted(set(given) - set(known))
     if unknown:

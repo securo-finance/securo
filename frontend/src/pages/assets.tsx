@@ -397,16 +397,18 @@ export default function AssetsPage() {
   }
   // A link to another tab while the page is open (the assistant can send
   // one, ADR 0072) switches to it; the first render already read it.
+  // Keyed on the navigation, not the address: the same link opened again
+  // brings its tab back after a tab was picked by hand.
   const location = useLocation()
-  const firstSearch = useRef(location.search)
+  const firstNavigation = useRef(location.key)
   useEffect(() => {
-    if (location.search === firstSearch.current) return
-    firstSearch.current = location.search
+    if (location.key === firstNavigation.current) return
+    firstNavigation.current = location.key
     const linked = new URLSearchParams(location.search).get('tab')
     if (ASSETS_TABS.includes(linked as AssetsTab)) setActiveTab(linked as AssetsTab)
-    // setActiveTab changes each render; what matters is the address.
+    // setActiveTab changes each render; what matters is the navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search])
+  }, [location.key])
   // Holding id for the lightweight "add transaction to this holding" dialog,
   // opened from the holdings table ("+ add buys") and the inline ledger.
   const [addTxAssetId, setAddTxAssetId] = useState<string | null>(null)

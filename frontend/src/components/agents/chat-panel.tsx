@@ -111,6 +111,9 @@ interface TurnState {
   runId?: string | null
   lastEventId?: string
   ended?: boolean
+  // A run picked up when its conversation opened, read from its start:
+  // pages it opened before are shown, not opened again.
+  followed?: boolean
 }
 
 const RECONNECT_ATTEMPTS = 3
@@ -412,7 +415,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       // Asked to see a page: it opens as the answer arrives, once (a reply
       // read again later shows the card, it doesn't move anyone).
       const page = ev.tool_result?.data
-      if (isNavigateResult(ev.tool_name, page) && page.open) openPage(page.url)
+      if (isNavigateResult(ev.tool_name, page) && page.open && !turn.followed) openPage(page.url)
     } else if (ev.kind === 'error') {
       turn.error = ev.quota ? quotaMessage(ev.quota) : chatErrorText(ev)
       setDraft((d) => (d ? { ...d, error: turn.error || undefined } : d))
@@ -505,7 +508,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       setRunId(run_id)
       const draftId = 'draft-follow-' + run_id
       setDraft({ id: draftId, rounds: [], pending: true })
-      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id }
+      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id, followed: true }
       turnRef.current = turn
       newestTurnRef.current = turn
       try {

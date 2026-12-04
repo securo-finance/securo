@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 
@@ -996,5 +997,58 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     unmount()
     expect(signal?.aborted).toBe(true)
     expect(api.cancelRun).not.toHaveBeenCalled()
+  })
+})
+
+describe('GlobalChatPanel pages the assistant opens (ADR 0072)', () => {
+  const page = {
+    kind: 'navigate', page: 'transactions', title: 'Transactions', url: '/transactions?uncategorized=1',
+    filters: { uncategorized: '1' }, label: 'Uncategorized', open: true,
+  }
+
+  function Where() {
+    const location = useLocation()
+    return <p data-testid="where">{location.pathname + location.search}</p>
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([])
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.followRun.mockResolvedValue(undefined)
+    api.markRead.mockResolvedValue(undefined)
+    api.unread.mockResolvedValue({ count: 0, items: [] })
+  })
+
+  it('opens the page asked for as the reply arrives, and the side panel steps aside', async () => {
+    let emit: (ev: unknown) => void = () => {}
+    api.streamChat.mockImplementation((opts: { onEvent: (ev: unknown) => void }) => {
+      emit = opts.onEvent
+      return new Promise<void>(() => {})
+    })
+    const onOpenChange = vi.fn()
+    const { user } = renderWithProviders(<><GlobalChatPanel open onOpenChange={onOpenChange} /><Where /></>, { route: '/' })
+    await user.type(await screen.findByRole('textbox'), 'Take me to my uncategorized transactions{Enter}')
+    act(() => emit({ kind: 'tool_call', tool_name: 'show_page', tool_args: {} }))
+    act(() => emit({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/transactions?uncategorized=1')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('shows, but does not open again, a page a reply opened before the chat was reopened', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-1', status: 'running' })
+    api.followRun.mockImplementation(({ onEvent }) => {
+      onEvent({ kind: 'tool_call', tool_name: 'show_page', tool_args: {} })
+      onEvent({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } })
+      return new Promise<void>(() => {})
+    })
+    renderWithProviders(<><GlobalChatPanel open onOpenChange={() => {}} /><Where /></>, { route: '/budgets' })
+    expect(await screen.findByTestId('navigate-card')).toHaveTextContent('Uncategorized')
+    expect(screen.getByTestId('where')).toHaveTextContent('/budgets')
   })
 })
