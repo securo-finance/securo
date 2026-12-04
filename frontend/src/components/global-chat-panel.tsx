@@ -24,6 +24,7 @@
  * window, dragged by its header, that leaves the page usable behind it;
  * the mode and the window's spot are remembered. Phones keep the panel.
  */
+import { agentLabel } from '@/lib/agent-label'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
@@ -556,9 +557,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     aria-hidden
                   />
                   <span className="text-sm font-medium truncate">
-                    {activeAgent?.is_managed
-                      ? t('nav.assistant')
-                      : activeAgent?.name ?? t('agents.globalChat.title')}
+                    {activeAgent ? agentLabel(activeAgent, t) : t('agents.globalChat.title')}
                   </span>
                   {activeAgent?.is_default && !activeAgent.is_managed && (
                     <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 shrink-0">

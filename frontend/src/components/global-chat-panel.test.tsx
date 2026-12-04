@@ -30,6 +30,8 @@ vi.mock('@/hooks/use-feature-flags', () => ({
   useFeatureFlags: () => ({ isLoading: false, agentsEnabled: true, managedInstance: flags.managedInstance }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
+// Proposal cards format their dates in the viewer's locale, which needs a session.
+vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-GB', useDisplayLocale: () => 'en-GB' }))
 
 vi.mock('@/lib/api', () => ({
   agents: {
@@ -233,6 +235,32 @@ describe('GlobalChatPanel on a hosted instance', () => {
 
     expect(await screen.findByText(t('agents.globalChat.managedUnavailable'))).toBeInTheDocument()
     expect(screen.queryByText(t('agents.globalChat.openAgents'))).not.toBeInTheDocument()
+  })
+
+  it('names the assistant in the interface language and keeps the technical details out of sight', async () => {
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Goals?' },
+      { id: 'm2', role: 'assistant', content: 'Here is one.', tool_calls: [
+        { id: 'tc1', name: 'securo__list_goals', arguments: {} },
+        { id: 'tc2', name: 'securo__propose_create_goal', arguments: {} },
+      ] },
+      { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] } },
+      { id: 'm4', role: 'tool', content: '{}', tool_result: { tool_call_id: 'tc2', ok: true, data: {
+        kind: 'create_goal', proposed: { name: 'Trip', target_amount: 5000, currency: 'BRL', deadline: null, initial_amount: 0 },
+      } } },
+    ])
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'managed-1', conversationByAgent: { 'managed-1': 'conv-1' } }))
+    api.getDefault.mockResolvedValue({ ...assistant, name: 'Operator helper v2' })
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await screen.findByText('Here is one.')
+    // Its stored name is the operator's; the person reads the app's word for it.
+    expect(screen.getAllByText(t('nav.assistant')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Operator helper v2')).not.toBeInTheDocument()
+    // The proposal stays, without its raw payload; the tool lines go.
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeInTheDocument()
+    expect(screen.queryByText(t('agents.proposal.showRaw'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).not.toBeInTheDocument()
   })
 })
 

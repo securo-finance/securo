@@ -13,6 +13,8 @@ import { ACTIVE_RUNS_KEY, UNREAD_ANSWERS_KEY } from '@/hooks/use-active-runs'
 import { Markdown } from '@/components/agents/markdown'
 import { AssistantAside, AssistantBubble, ChatTime, UserBubble } from '@/components/agents/chat-bubbles'
 import { showsChatTime } from '@/lib/chat-time'
+import { agentLabel } from '@/lib/agent-label'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
 import { MemoryReceipt } from '@/components/agents/memory-receipt'
@@ -709,7 +711,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
                 ? t('agents.voice.listening')
                 : voiceState === 'transcribing'
                   ? t('agents.voice.transcribing')
-                  : t('agents.chat.placeholder', { name: agent.name })
+                  : t('agents.chat.placeholder', { name: agentLabel(agent, t) })
             }
             className="block w-full max-h-[200px] resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm leading-5 outline-none overflow-y-auto"
             onKeyDown={(e) => {
@@ -873,6 +875,10 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
   cursor?: boolean
   proposalId: (tool: Round['tools'][number]) => string
 }) {
+  const { t } = useTranslation()
+  // A managed instance is for people, not for who builds agents: what a
+  // tool was called with stays out of sight there.
+  const { managedInstance } = useFeatureFlags()
   const shown = coalesceRounds(rounds)
   // The avatar goes beside the reply's last message, its name above the first.
   const lastText = shown.reduce((at, round, i) => (round.text ? i : at), -1)
@@ -892,23 +898,28 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
         return (
           <div key={round.key} className="space-y-2">
             {round.text && r === firstText && (
-              <div className="ms-9 text-[11px] font-medium text-muted-foreground">{agent.name}</div>
+              <div className="ms-9 text-[11px] font-medium text-muted-foreground">{agentLabel(agent, t)}</div>
             )}
             {round.text && (
               <AssistantBubble avatar={r === lastText}>
                 <Markdown>{round.text + (cursor && isLast ? ' ▍' : '')}</Markdown>
               </AssistantBubble>
             )}
-            {(cards.length > 0 || calls.length > 0) && (
+            {(cards.length > 0 || (calls.length > 0 && !managedInstance)) && (
               <AssistantAside>
                 {cards.map((tool) =>
                   isProposalCall(tool.name, tool.result?.data) ? (
-                    <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
+                    <ProposalCard
+                      key={tool.key}
+                      toolCallId={proposalId(tool)}
+                      data={tool.result!.data as Record<string, unknown>}
+                      showRaw={!managedInstance}
+                    />
                   ) : isMemoryResult(tool.name, tool.result?.data) ? (
                     <MemoryReceipt key={tool.key} agentId={agent.id} changes={tool.result!.data.changes} full={tool.result!.data.full} />
                   ) : null,
                 )}
-                <ToolCallsGroup calls={calls} />
+                {!managedInstance && <ToolCallsGroup calls={calls} />}
               </AssistantAside>
             )}
           </div>
@@ -1003,7 +1014,7 @@ function ChatEmptyState({ agent, onPick }: { agent: Agent; onPick: (text: string
           as the agent's accent color. Transparent background. */}
       <ShellLogo size={56} className="text-primary opacity-90" />
       <div className="space-y-1 px-6">
-        <div className="text-base font-semibold">{agent.name}</div>
+        <div className="text-base font-semibold">{agentLabel(agent, t)}</div>
         {agent.description && (
           <p className="text-xs text-muted-foreground line-clamp-2">{agent.description}</p>
         )}

@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createTestQueryClient, i18n, renderWithProviders } from '@/test/utils'
+import { createTestQueryClient, i18n, renderWithProviders, t } from '@/test/utils'
 import { isProposalData } from '@/lib/agent-proposals'
 import { toast } from 'sonner'
 
@@ -480,5 +480,18 @@ describe('ProposalCard notes and category group kinds', () => {
     await waitFor(() =>
       expect(createBudget).toHaveBeenCalledWith({ category_id: 'cat-food', amount: 576, month: '2026-12-01', is_recurring: true }),
     )
+  })
+
+  it('hides the raw payload where the chat is for people only', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-raw"
+        data={{ kind: 'create_goal', proposed: { name: 'Trip', target_amount: 5000, currency: 'BRL' } }}
+        showRaw={false}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeInTheDocument()
+    expect(screen.queryByText(t('agents.proposal.showRaw'))).not.toBeInTheDocument()
   })
 })
