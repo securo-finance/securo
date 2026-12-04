@@ -404,7 +404,8 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         ...(audience === 'business' && !startsInBusiness ? { business_name: businessName } : {}),
       })
       if (saved.switched) {
-        await refresh()
+        // In the background: the list must not show as loading meanwhile.
+        await refresh({ background: true })
         await switchWorkspace(saved.workspace_id)
       }
       // The first steps read the answers just saved.

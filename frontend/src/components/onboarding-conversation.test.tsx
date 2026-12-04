@@ -147,7 +147,8 @@ describe('OnboardingConversation', () => {
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
       audience: 'business', intents: ['get_paid'], business_name: 'Atelier Lima',
     }))
-    expect(ws.refresh).toHaveBeenCalled()
+    // In the background, so the shell does not unmount the conversation meanwhile.
+    expect(ws.refresh).toHaveBeenCalledWith({ background: true })
     expect(ws.switchWorkspace).toHaveBeenCalledWith('ws-biz')
   })
 
