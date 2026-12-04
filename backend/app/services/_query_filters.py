@@ -15,6 +15,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
 from app.core import row_security
+from app.core.money import as_stored_amount
 from app.core.shared_scope import (
     bound_workspace_id,
     in_bound_workspace,
@@ -824,7 +825,7 @@ async def _others_share_in_primary(
         return others
     full = abs(Decimal(str(amount or 0)))
     if amount_primary is not None and full:
-        return others * abs(Decimal(str(amount_primary))) / full
+        return others_in_stamp(others, amount, amount_primary)
     if (currency or "").upper() == primary_currency.upper():
         return others
 
@@ -838,7 +839,25 @@ async def _others_share_in_primary(
     rate = rates[key]
     if rate is None:
         return None
-    return (others * rate).quantize(Decimal("0.01"))
+    return as_stored_amount(others * rate)
+
+
+def others_in_stamp(others, amount, stamp) -> Decimal:
+    """``others``, a part of a row in the row's own currency, at the rate
+    the row's ``stamp`` holds, rounded to cents (ADR 0008).
+
+    A converted part is usually a fraction of a cent. Every report takes it
+    off its totals through here, one row at a time, so each one subtracts
+    the same cents: summing exact parts let the statement, which rounds per
+    category, land a cent away from the dashboard, which rounds the total,
+    and left budgets with values like 208.36417.
+    """
+    full = abs(Decimal(str(amount or 0)))
+    if not full:
+        return Decimal("0")
+    return as_stored_amount(
+        Decimal(str(others or 0)) * abs(Decimal(str(stamp or 0))) / full
+    )
 
 
 async def owner_split_offset_pnl(
