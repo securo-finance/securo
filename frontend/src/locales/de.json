@@ -1709,7 +1709,17 @@
     "notFound": "Dieses Ziel existiert nicht mehr.",
     "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
     "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
-    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden."
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden.",
+    "debtPayoff": "Schuldenabbau",
+    "remainingDebt": "{{amount}} Restschuld",
+    "debtPaidOff": "Abbezahlt",
+    "debtTargetReached": "Ziel erreicht",
+    "paidOffProgress": "{{paid}} / {{total}} getilgt",
+    "targetAmountHint": "Gib 0 ein, um das Abbezahlen eines negativen Saldos zu verfolgen.",
+    "initialAmount": "Anfangssaldo",
+    "initialAmountHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den aktuellen Saldo zu verwenden.",
+    "initialAmountEditHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den bestehenden Anfangssaldo beizubehalten.",
+    "invalidTargetAmount": "Der Zielbetrag muss größer als null sein – oder bei Schuldenabbau-Zielen größer als ein negativer Anfangssaldo."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",

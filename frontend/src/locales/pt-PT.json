@@ -1713,7 +1713,17 @@
     "notFound": "Esta meta já não existe.",
     "linkedAccountNotFound": "A conta associada não foi encontrada.",
     "linkedAssetNotFound": "O ativo associado não foi encontrado.",
-    "linkedWalletNotFound": "A carteira associada não foi encontrada."
+    "linkedWalletNotFound": "A carteira associada não foi encontrada.",
+    "debtPayoff": "Liquidação de dívida",
+    "remainingDebt": "{{amount}} de dívida restante",
+    "debtPaidOff": "Liquidada",
+    "debtTargetReached": "Objetivo alcançado",
+    "paidOffProgress": "{{paid}} / {{total}} pagos",
+    "targetAmountHint": "Usa 0 para acompanhar a liquidação de uma dívida com saldo negativo.",
+    "initialAmount": "Saldo inicial",
+    "initialAmountHint": "Saldo negativo original (ex.: -10000). Deixa em branco para usar o saldo atual.",
+    "initialAmountEditHint": "Saldo negativo original (ex.: -10000). Deixa em branco para manter o saldo inicial existente.",
+    "invalidTargetAmount": "O valor-alvo deve ser superior a zero, ou superior a um saldo inicial negativo para objetivos de liquidação de dívida."
   },
   "recurring": {
     "makeFromTransaction": "Nova recorrente a partir desta transação",

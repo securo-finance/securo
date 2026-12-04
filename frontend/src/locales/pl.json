@@ -1769,7 +1769,17 @@
     "notFound": "Ten cel już nie istnieje.",
     "linkedAccountNotFound": "Nie znaleziono powiązanego konta.",
     "linkedAssetNotFound": "Nie znaleziono powiązanego aktywa.",
-    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela."
+    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela.",
+    "debtPayoff": "Spłata długu",
+    "remainingDebt": "Pozostały dług: {{amount}}",
+    "debtPaidOff": "Spłacono",
+    "debtTargetReached": "Cel osiągnięty",
+    "paidOffProgress": "Spłacono {{paid}} / {{total}}",
+    "targetAmountHint": "Wpisz 0, aby śledzić spłatę ujemnego salda.",
+    "initialAmount": "Saldo początkowe",
+    "initialAmountHint": "Pierwotne ujemne saldo (np. -10000). Zostaw puste, aby użyć bieżącego salda.",
+    "initialAmountEditHint": "Pierwotne ujemne saldo (np. -10000). Zostaw puste, aby zachować istniejące saldo początkowe.",
+    "invalidTargetAmount": "Kwota docelowa musi być większa od zera lub większa od ujemnego salda początkowego dla celów spłaty długu."
   },
   "recurring": {
     "makeFromTransaction": "Nowa cykliczna z tej transakcji",

@@ -1708,7 +1708,17 @@
     "notFound": "此目标已不存在。",
     "linkedAccountNotFound": "未找到关联的账户。",
     "linkedAssetNotFound": "未找到关联的资产。",
-    "linkedWalletNotFound": "未找到关联的钱包。"
+    "linkedWalletNotFound": "未找到关联的钱包。",
+    "debtPayoff": "还债目标",
+    "remainingDebt": "剩余债务 {{amount}}",
+    "debtPaidOff": "已还清",
+    "debtTargetReached": "目标已达成",
+    "paidOffProgress": "已还 {{paid}} / {{total}}",
+    "targetAmountHint": "输入 0 可追踪负余额债务的还清进度。",
+    "initialAmount": "初始余额",
+    "initialAmountHint": "原始负余额（如 -10000）。留空则使用当前余额。",
+    "initialAmountEditHint": "原始负余额（如 -10000）。留空则保留现有初始余额。",
+    "invalidTargetAmount": "目标金额必须大于 0，或对于还债目标大于负的初始余额。"
   },
   "recurring": {
     "makeFromTransaction": "基于此交易新建周期性交易",
