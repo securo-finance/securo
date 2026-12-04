@@ -361,6 +361,7 @@ describe('AccountsPage last sync failure', () => {
   it.each([
     [409, { message: 'Bank wants the PSU present', code: 'psu_present_required' }, 'accounts.syncFailure.psu_present_required'],
     [409, { message: 'Token revoked', code: 'credentials_invalid' }, 'accounts.syncFailure.consent_expired'],
+    [409, { message: 'Connection was reconnected during sync', code: 'connection_reconnected' }, 'accounts.connectionReconnected'],
     [409, { message: 'Bridge wants it reauthorized', code: 'some_new_code' }, 'accounts.syncFailure.provider_error'],
     [409, 'Connection was disconnected', 'accounts.connectionDisconnected'],
     [410, 'Session expired', 'accounts.syncFailure.consent_expired'],
@@ -639,6 +640,142 @@ describe('AccountsPage joint accounts & pending links', () => {
       expect(screen.queryByTestId('pending-account-links')).not.toBeInTheDocument()
     })
     expect(screen.queryByText(t('accounts.jointAccount'))).not.toBeInTheDocument()
+  })
+
+  it('resolves closed target account connection and omits unknown target connection instead of naming the incoming feed', async () => {
+    const closedTarget = {
+      ...makeAccount('conn-1'),
+      id: 'acc-closed',
+      name: 'Closed Joint',
+      masked_number: '9988',
+      institution_name: 'Primary Closed Bank',
+      is_closed: true,
+    }
+    const pendingClosed = {
+      id: 'link-closed',
+      account_id: 'acc-closed',
+      connection_id: 'conn-2',
+      institution_name: 'Incoming Partner Bank',
+      external_id: 'ext-closed',
+      is_primary_feed: false,
+      status: 'pending' as const,
+      created_at: '2026-10-02T00:00:00Z',
+    }
+    const pendingUnknown = {
+      id: 'link-unknown',
+      account_id: 'acc-missing',
+      account_name: 'Mystery Account',
+      account_masked_number: '7766',
+      connection_id: 'conn-2',
+      institution_name: 'Incoming Partner Bank',
+      external_id: 'ext-unknown',
+      is_primary_feed: false,
+      status: 'pending' as const,
+      created_at: '2026-10-03T00:00:00Z',
+    }
+
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(includeClosed ? [closedTarget] : []),
+    )
+    api.connectionsList.mockResolvedValue([
+      makeConnection({ id: 'conn-1', institution_name: 'Primary Closed Bank' }),
+      makeConnection({
+        id: 'conn-2',
+        institution_name: 'Incoming Partner Bank',
+        account_links: [pendingClosed, pendingUnknown],
+      }),
+    ])
+
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    const banner = await screen.findByTestId('pending-account-links')
+    expect(banner).toHaveTextContent(
+      t('accounts.pendingLinkCandidateDesc', {
+        account: 'Closed Joint •••• 9988',
+        connection: 'Primary Closed Bank',
+      }),
+    )
+    expect(banner).toHaveTextContent(
+      t('accounts.pendingLinkCandidateDescNoConnection', {
+        account: 'Mystery Account •••• 7766',
+      }),
+    )
+    expect(banner).not.toHaveTextContent('Incoming Partner Bank')
+  })
+
+  it('keeps each pending candidate row disabled independently while concurrent confirmations are in flight', async () => {
+    const linkA = {
+      id: 'link-a',
+      account_id: 'acc-a',
+      account_name: 'Account A',
+      connection_id: 'conn-2',
+      external_id: 'ext-a',
+      is_primary_feed: false,
+      status: 'pending' as const,
+      created_at: '2026-10-02T00:00:00Z',
+    }
+    const linkB = {
+      id: 'link-b',
+      account_id: 'acc-b',
+      account_name: 'Account B',
+      connection_id: 'conn-2',
+      external_id: 'ext-b',
+      is_primary_feed: false,
+      status: 'pending' as const,
+      created_at: '2026-10-03T00:00:00Z',
+    }
+
+    let resolveA!: (value: unknown) => void
+    let resolveB!: (value: unknown) => void
+    api.resolveAccountLink.mockImplementation((_connId: string, linkId: string) => {
+      if (linkId === 'link-a') {
+        return new Promise((resolve) => {
+          resolveA = resolve
+        })
+      }
+      return new Promise((resolve) => {
+        resolveB = resolve
+      })
+    })
+    api.accountsList.mockResolvedValue([])
+    api.connectionsList.mockResolvedValue([
+      makeConnection({
+        id: 'conn-2',
+        institution_name: 'Partner Bank',
+        account_links: [linkA, linkB],
+      }),
+    ])
+
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    const banner = await screen.findByTestId('pending-account-links')
+    const confirmButtons = within(banner).getAllByRole('button', {
+      name: t('accounts.confirmJointAccount'),
+    })
+    const rejectButtons = within(banner).getAllByRole('button', {
+      name: t('accounts.keepSeparateAccount'),
+    })
+    expect(confirmButtons).toHaveLength(2)
+
+    await user.click(confirmButtons[0])
+    expect(confirmButtons[0]).toBeDisabled()
+    expect(rejectButtons[0]).toBeDisabled()
+    expect(confirmButtons[1]).toBeEnabled()
+
+    // Confirming row B while row A is still in flight keeps BOTH rows disabled.
+    await user.click(confirmButtons[1])
+    expect(confirmButtons[0]).toBeDisabled()
+    expect(rejectButtons[0]).toBeDisabled()
+    expect(confirmButtons[1]).toBeDisabled()
+    expect(rejectButtons[1]).toBeDisabled()
+
+    // Finishing row B first must leave row A disabled until row A finishes.
+    resolveB({ ...linkB, status: 'active' })
+    await waitFor(() => expect(confirmButtons[1]).toBeEnabled())
+    expect(confirmButtons[0]).toBeDisabled()
+    expect(rejectButtons[0]).toBeDisabled()
+
+    resolveA({ ...linkA, status: 'active' })
+    await waitFor(() => expect(confirmButtons[0]).toBeEnabled())
   })
 })
 

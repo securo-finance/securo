@@ -882,3 +882,123 @@ async def test_plugin_payload_provider_server_hmacs_account_fingerprint(monkeypa
     finally:
         monkeypatch.delenv("SECRET_KEY", raising=False)
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_reconnected_returns_coded_409_distinct_from_disconnected(
+    client: AsyncClient, auth_headers, test_connection
+):
+    """Manual sync must return a coded 409 for ConnectionReconnectedError so the
+    UI never misreports a concurrent reconnect as a disconnected feed."""
+    from app.services import connection_service
+
+    with patch(
+        "app.api.connections.connection_service.sync_connection",
+        new_callable=AsyncMock,
+        side_effect=connection_service.ConnectionReconnectedError(
+            "Connection was reconnected during sync"
+        ),
+    ):
+        reconn_resp = await client.post(
+            f"/api/connections/{test_connection.id}/sync",
+            headers=auth_headers,
+        )
+    assert reconn_resp.status_code == 409
+    assert reconn_resp.json()["detail"] == {
+        "message": "Connection was reconnected during sync",
+        "code": "connection_reconnected",
+    }
+
+    with patch(
+        "app.api.connections.connection_service.sync_connection",
+        new_callable=AsyncMock,
+        side_effect=connection_service.ConnectionDisconnectedError(
+            "Connection was disconnected"
+        ),
+    ):
+        disc_resp = await client.post(
+            f"/api/connections/{test_connection.id}/sync",
+            headers=auth_headers,
+        )
+    assert disc_resp.status_code == 409
+    assert disc_resp.json()["detail"] == "Connection was disconnected"
+
+
+@pytest.mark.asyncio
+async def test_resolve_account_link_suspended_workspace_returns_403(
+    client: AsyncClient, auth_headers, session, test_user, test_workspace
+):
+    """resolve_account_link must recheck hold_active before committing and map
+    WorkspaceSuspendedError to 403 without activating the pending link."""
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from sqlalchemy import update as sa_update
+
+    from app.models.account import Account
+    from app.models.account_connection_link import AccountConnectionLink
+    from app.models.bank_connection import BankConnection
+    from app.models.workspace import Workspace
+    from app.services import connection_service
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="pluggy-susp-link",
+        institution_name="Bank",
+        credentials={"item_id": "item-sl"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.flush()
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id="acc-sl",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="USD",
+    )
+    session.add(acc)
+    await session.flush()
+    link = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        connection_id=conn.id,
+        external_id="ext-sl-pending",
+        is_primary_feed=False,
+        status="pending",
+    )
+    session.add(link)
+    await session.commit()
+    link_id = link.id
+    conn_id = conn.id
+    ws_id = test_workspace.id
+
+    real_hold_active = connection_service.hold_active
+
+    async def suspend_before_commit(sess, workspace_ids):
+        await sess.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return await real_hold_active(sess, workspace_ids)
+
+    with patch(
+        "app.services.connection_service.hold_active",
+        side_effect=suspend_before_commit,
+    ):
+        resp = await client.post(
+            f"/api/connections/{conn_id}/account-links/{link_id}",
+            headers=auth_headers,
+            json={"action": "confirm"},
+        )
+
+    assert resp.status_code == 403
+    session.expunge_all()
+    refreshed = await session.get(AccountConnectionLink, link_id)
+    assert refreshed is not None and refreshed.status == "pending"

@@ -4707,6 +4707,10 @@ def test_hash_account_identifier_rejects_short_masked_prefixes():
         "XX 1234 XX",
         "XX-1234-XX",
         "XXX 1234 XXX",
+        "1234-XX-5678",
+        "1234-XXX-5678",
+        "12XX3456",
+        "DE89XX0400440532013000",
         "** 1234",
         "•• 1234",
     ):
@@ -4720,6 +4724,7 @@ def test_hash_account_identifier_rejects_short_masked_prefixes():
         "DE89370400440532013000",
         "X123456",
         "12345-X",
+        "1234X5678",
     ):
         digest = hash_account_identifier("pluggy", valid, institution="connector:201")
         assert digest is not None and len(digest) == 64, f"Expected {valid!r} to hash"
@@ -5499,3 +5504,632 @@ async def test_sync_account_registration_respects_workspace_suspension(
             select(Transaction).where(Transaction.workspace_id == ws_id)
         )
     ).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_pending_feed_rekey_does_not_copy_fingerprint_onto_target_account(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Rekeying a pending feed link by fingerprint must update the pending link's
+    own metadata without copying its fingerprint onto an unconfirmed target account."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    fp = hash_account_identifier("pluggy", "1234567890", institution="connector:201")
+    assert fp is not None
+
+    conn_primary = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-pend-primary",
+        institution_name="Banco Joint",
+        credentials={"item_id": "item-pp", "connector_id": 201},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_pending = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-pend-secondary",
+        institution_name="Banco Joint",
+        credentials={"item_id": "item-ps", "connector_id": 201},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_primary, conn_pending])
+    await session.flush()
+
+    # Migrated target account has no account_fingerprint yet.
+    target = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_primary.id,
+        external_id="primary-ext-1",
+        account_fingerprint=None,
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="BRL",
+    )
+    session.add(target)
+    await session.flush()
+
+    primary_link = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=target.id,
+        connection_id=conn_primary.id,
+        external_id="primary-ext-1",
+        is_primary_feed=True,
+        status="active",
+    )
+    pending_link = AccountConnectionLink(
+        workspace_id=ws_id,
+        account_id=target.id,
+        connection_id=conn_pending.id,
+        external_id="pending-ext-old",
+        account_fingerprint=fp,
+        is_primary_feed=False,
+        status="pending",
+    )
+    session.add_all([primary_link, pending_link])
+    await session.commit()
+
+    rotated = AccountData(
+        external_id="pending-ext-new",
+        name="Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="BRL",
+        account_fingerprint=fp,
+    )
+    matched_acc, matched_link, status = await connection_service._resolve_sync_account(
+        session,
+        conn_pending,
+        rotated,
+        None,
+        {"pending-ext-new"},
+        frozenset(),
+        set(),
+    )
+    assert matched_acc is not None and matched_acc.id == target.id
+    assert matched_link is not None and matched_link.id == pending_link.id
+    assert status == "pending"
+    assert matched_link.external_id == "pending-ext-new"
+    assert matched_link.account_fingerprint == fp
+    assert matched_acc.account_fingerprint is None
+
+
+@pytest.mark.asyncio
+async def test_booked_rekey_resolves_omitted_currency_to_account_currency(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """On a EUR account, an incoming failover debit omitting currency must match
+    as EUR (not wildcard-match a stored USD debit with the same amount/date/desc)."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    t1 = datetime(2026, 10, 22, 9, 0, tzinfo=timezone.utc)
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-curr-failover",
+        institution_name="Euro Bank",
+        credentials={"item_id": "item-cf", "connector_id": 201},
+        status="active",
+        created_at=t1,
+    )
+    session.add(conn)
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id="acc-eur-1",
+        name="Euro Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="EUR",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn.id,
+            external_id="acc-eur-1",
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    conn.settings = {connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY: [str(acc.id)]}
+
+    stored_usd = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-usd-1",
+        description="Airport Shop",
+        original_description="Airport Shop",
+        amount=Decimal("50.00"),
+        currency="USD",
+        date=date(2026, 10, 22),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t1,
+    )
+    session.add(stored_usd)
+    await session.commit()
+
+    # Incoming debit omits currency -> resolves to account currency (EUR),
+    # so it must NOT rekey the stored USD row and must insert as EUR.
+    incoming_no_currency = TransactionData(
+        external_id="new-eur-1",
+        description="Airport Shop",
+        amount=Decimal("50.00"),
+        date=date(2026, 10, 22),
+        type="debit",
+        currency=None,
+        status="posted",
+    )
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-eur-1",
+                name="Euro Checking",
+                type="checking",
+                balance=Decimal("500.00"),
+                currency="EUR",
+            )
+        ]
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=[incoming_no_currency])
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn.id, ws_id, uid)
+
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    by_ext = {r.external_id: r for r in rows}
+    assert set(by_ext) == {"old-usd-1", "new-eur-1"}
+    assert by_ext["old-usd-1"].currency == "USD"
+    assert by_ext["new-eur-1"].currency == "EUR"
+
+
+@pytest.mark.asyncio
+async def test_booked_rekey_exact_matches_do_not_block_complete_assignment(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Exact-description edges must be chosen only among complete 1-to-1
+    assignments: in a 6-cycle where X-A and Y-C are both exact but taking both
+    leaves Z with no candidate, the resolver must still return a complete 1-to-1
+    assignment without inserting duplicate rows."""
+    ws_id = test_workspace.id
+    uid = test_user.id
+    t1 = datetime(2026, 10, 23, 9, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 10, 23, 10, 0, tzinfo=timezone.utc)
+    t3 = datetime(2026, 10, 23, 11, 0, tzinfo=timezone.utc)
+
+    prefix = "one two three four five six seven eight"
+    desc_a = f"{prefix} alpha x"
+    desc_b = f"{prefix} alpha y"
+    desc_c = f"{prefix} beta y"
+    desc_z = f"{prefix} beta x"
+
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="pluggy",
+        external_id="pluggy-cycle6",
+        institution_name="Banco Joint",
+        credentials={"item_id": "item-c6", "connector_id": 201},
+        status="active",
+        created_at=t1,
+    )
+    session.add(conn)
+    await session.flush()
+
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn.id,
+        external_id="acc-c6",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="BRL",
+    )
+    session.add(acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=ws_id,
+            account_id=acc.id,
+            connection_id=conn.id,
+            external_id="acc-c6",
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    conn.settings = {connection_service.FAILOVER_DEDUP_ACCOUNTS_KEY: [str(acc.id)]}
+
+    old_a = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-A",
+        description=desc_a,
+        original_description=desc_a,
+        amount=Decimal("42.00"),
+        currency="BRL",
+        date=date(2026, 10, 23),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t1,
+    )
+    old_b = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-B",
+        description=desc_b,
+        original_description=desc_b,
+        amount=Decimal("42.00"),
+        currency="BRL",
+        date=date(2026, 10, 23),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t2,
+    )
+    old_c = Transaction(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        account_id=acc.id,
+        external_id="old-C",
+        description=desc_c,
+        original_description=desc_c,
+        amount=Decimal("42.00"),
+        currency="BRL",
+        date=date(2026, 10, 23),
+        type="debit",
+        source="sync",
+        status="posted",
+        created_at=t3,
+    )
+    session.add_all([old_a, old_b, old_c])
+    await session.commit()
+
+    batch = [
+        TransactionData(
+            external_id="inc-X",
+            description=desc_a,
+            amount=Decimal("42.00"),
+            date=date(2026, 10, 23),
+            type="debit",
+            currency="BRL",
+            status="posted",
+        ),
+        TransactionData(
+            external_id="inc-Y",
+            description=desc_c,
+            amount=Decimal("42.00"),
+            date=date(2026, 10, 23),
+            type="debit",
+            currency="BRL",
+            status="posted",
+        ),
+        TransactionData(
+            external_id="inc-Z",
+            description=desc_z,
+            amount=Decimal("42.00"),
+            date=date(2026, 10, 23),
+            type="debit",
+            currency="BRL",
+            status="posted",
+        ),
+    ]
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value=conn.credentials)
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acc-c6",
+                name="Joint Checking",
+                type="checking",
+                balance=Decimal("500.00"),
+                currency="BRL",
+            )
+        ]
+    )
+    mock_provider.get_transactions = AsyncMock(return_value=batch)
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn.id, ws_id, uid)
+
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == acc.id,
+                Transaction.source == "sync",
+            )
+        )
+    ).scalars().all()
+    assert len(rows) == 3
+    by_id = {r.id: r.external_id for r in rows}
+    assert set(by_id.values()) == {"inc-X", "inc-Y", "inc-Z"}
+    # One of the two complete 1-exact-match solutions was chosen:
+    assert by_id in (
+        {old_a.id: "inc-X", old_b.id: "inc-Y", old_c.id: "inc-Z"},
+        {old_a.id: "inc-Z", old_b.id: "inc-X", old_c.id: "inc-Y"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_registration_cleanup_preserves_confirmed_link_and_aborted_sync_keeps_existing_external_ids(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """When workspace suspension aborts a sync after pre-import registration:
+    1) A pending link that a user confirmed before cleanup must NOT be deleted.
+    2) An existing primary link/account whose external_id rotated must retain
+       its prior external_id on abort and still match via stable_external_id
+       on the next sync after unsuspension."""
+    from sqlalchemy import update as sa_update
+    from app.models.workspace import Workspace
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+
+    # Other connection holds an account that will produce a Tier 3 pending candidate.
+    conn_other = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-other-conn",
+        institution_name="JointBank",
+        credentials={"session_id_enc": "enc-other"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    conn_main = BankConnection(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        provider="enable_banking",
+        external_id="eb-main-conn",
+        institution_name="JointBank",
+        credentials={"session_id_enc": "enc-main"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([conn_other, conn_main])
+    await session.flush()
+
+    other_acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_other.id,
+        external_id="other-ext-1",
+        masked_number="4321",
+        name="Household",
+        type="checking",
+        balance=Decimal("200.00"),
+        currency="EUR",
+    )
+    existing_acc = Account(
+        id=uuid.uuid4(),
+        user_id=uid,
+        workspace_id=ws_id,
+        connection_id=conn_main.id,
+        external_id="main-old-uid",
+        stable_external_id="stable-main-1",
+        name="Personal",
+        type="checking",
+        balance=Decimal("300.00"),
+        currency="EUR",
+    )
+    session.add_all([other_acc, existing_acc])
+    await session.flush()
+
+    session.add_all(
+        [
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=other_acc.id,
+                connection_id=conn_other.id,
+                external_id="other-ext-1",
+                is_primary_feed=True,
+                status="active",
+            ),
+            AccountConnectionLink(
+                workspace_id=ws_id,
+                account_id=existing_acc.id,
+                connection_id=conn_main.id,
+                external_id="main-old-uid",
+                stable_external_id="stable-main-1",
+                is_primary_feed=True,
+                status="active",
+            ),
+        ]
+    )
+    await session.commit()
+    conn_main_id = conn_main.id
+    existing_acc_id = existing_acc.id
+    other_acc_id = other_acc.id
+
+    accounts_payload = [
+        # Rotates existing link/account external_id via stable_external_id.
+        AccountData(
+            external_id="main-new-uid",
+            stable_external_id="stable-main-1",
+            name="Personal",
+            type="checking",
+            balance=Decimal("300.00"),
+            currency="EUR",
+        ),
+        # Matches other_acc via Tier 3 (masked_number + type + currency + institution) -> pending link.
+        AccountData(
+            external_id="main-pending-uid",
+            masked_number="4321",
+            name="Household",
+            type="checking",
+            balance=Decimal("200.00"),
+            currency="EUR",
+        ),
+        # Brand-new account that should be removed on abort.
+        AccountData(
+            external_id="main-brand-new-uid",
+            name="New Savings",
+            type="savings",
+            balance=Decimal("50.00"),
+            currency="EUR",
+        ),
+    ]
+
+    real_get_connection = connection_service.get_connection
+    for_update_calls = 0
+
+    async def confirm_pending_after_registration_commit(
+        sess, conn_id, workspace_id, *, for_update: bool = False
+    ):
+        nonlocal for_update_calls
+        if for_update and conn_id == conn_main_id:
+            for_update_calls += 1
+            if for_update_calls == 2:
+                # Simulate a user confirming the newly registered pending link
+                # in the window between the registration commit and sync's
+                # main loop (commits in its own transaction before suspension).
+                pending = (
+                    await sess.execute(
+                        select(AccountConnectionLink).where(
+                            AccountConnectionLink.connection_id == conn_main_id,
+                            AccountConnectionLink.account_id == other_acc_id,
+                            AccountConnectionLink.status == "pending",
+                        )
+                    )
+                ).scalar_one()
+                await connection_service.resolve_account_link(
+                    sess, ws_id, conn_main_id, pending.id, "confirm"
+                )
+        return await real_get_connection(sess, conn_id, workspace_id, for_update=for_update)
+
+    async def suspend_during_txns(*_args, **_kwargs):
+        await session.execute(
+            sa_update(Workspace).where(Workspace.id == ws_id).values(status="suspended")
+        )
+        return []
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"session_id_enc": "enc-main"})
+    mock_provider.get_institution_logo = AsyncMock(return_value=None)
+    mock_provider.get_holdings = AsyncMock(return_value=None)
+    mock_provider.get_accounts = AsyncMock(return_value=accounts_payload)
+    mock_provider.get_transactions = AsyncMock(side_effect=suspend_during_txns)
+    mock_provider.get_credit_card_bills = AsyncMock(return_value=[])
+    mock_provider.rereads_by_date = False
+    mock_provider.rate_limited_account_ids = set()
+    mock_provider.rate_limit_retry_after = None
+    mock_provider.presence_required_account_ids = set()
+    mock_provider.action_required_warnings = []
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with (
+        patch("app.services.connection_service.get_provider", return_value=mock_provider),
+        patch(
+            "app.services.connection_service.get_connection",
+            side_effect=confirm_pending_after_registration_commit,
+        ),
+        p1,
+        p2,
+        p3,
+    ):
+        with pytest.raises(connection_service.WorkspaceSuspendedError):
+            await connection_service.sync_connection(session, conn_main_id, ws_id, uid)
+
+    session.expunge_all()
+    # 1. Confirmed link survived registration cleanup.
+    confirmed = (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.connection_id == conn_main_id,
+                AccountConnectionLink.account_id == other_acc_id,
+            )
+        )
+    ).scalar_one_or_none()
+    assert confirmed is not None and confirmed.status == "active"
+
+    # 2. Brand-new account and its link were rolled back / cleaned up.
+    assert (
+        await session.execute(
+            select(Account).where(Account.external_id == "main-brand-new-uid")
+        )
+    ).scalar_one_or_none() is None
+
+    # 3. Existing primary account and link still hold their original external_id.
+    acc_after_abort = await session.get(Account, existing_acc_id)
+    assert acc_after_abort is not None and acc_after_abort.external_id == "main-old-uid"
+    link_after_abort = (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.connection_id == conn_main_id,
+                AccountConnectionLink.account_id == existing_acc_id,
+            )
+        )
+    ).scalar_one()
+    assert link_after_abort.external_id == "main-old-uid"
+
+    # 4. After unsuspension, the next sync still matches via stable_external_id and rebinds cleanly.
+    await session.execute(
+        sa_update(Workspace).where(Workspace.id == ws_id).values(status="active")
+    )
+    await session.commit()
+    mock_provider.get_transactions = AsyncMock(return_value=[])
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        await connection_service.sync_connection(session, conn_main_id, ws_id, uid)
+
+    session.expunge_all()
+    acc_after_retry = await session.get(Account, existing_acc_id)
+    assert acc_after_retry is not None and acc_after_retry.external_id == "main-new-uid"
+    link_after_retry = (
+        await session.execute(
+            select(AccountConnectionLink).where(
+                AccountConnectionLink.connection_id == conn_main_id,
+                AccountConnectionLink.account_id == existing_acc_id,
+            )
+        )
+    ).scalar_one()
+    assert link_after_retry.external_id == "main-new-uid"

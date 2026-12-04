@@ -551,15 +551,15 @@ ACCOUNT_DETAILS_KEY = "account_details"
 
 
 def _stable_account_id(raw: dict) -> Optional[str]:
-    """Session-independent account identifier from an Enable Banking payload."""
+    """Session-independent account identifier from an Enable Banking payload.
+
+    Only the primary ``identification_hash`` is accepted as a stable account ID:
+    secondary aliases in ``identification_hashes`` are not guaranteed unique
+    across distinct accounts at the same bank.
+    """
     ident = raw.get("identification_hash")
     if isinstance(ident, str) and ident.strip():
         return ident.strip()
-    hashes = raw.get("identification_hashes")
-    if isinstance(hashes, list):
-        for entry in hashes:
-            if isinstance(entry, str) and entry.strip():
-                return entry.strip()
     return None
 
 
@@ -1352,24 +1352,22 @@ class EnableBankingProvider(BankProvider):
         cred_aspsp: dict[str, Any] = (
             creds_aspsp_val if isinstance(creds_aspsp_val, dict) else {}
         )
-        raw_name = raw_aspsp.get("name")
-        cred_name = cred_aspsp.get("name")
-        raw_country = raw_aspsp.get("country")
-        cred_country = cred_aspsp.get("country")
-        institution_key = _aspsp_institution_key(
-            {
-                "name": (
-                    raw_name.strip()
-                    if isinstance(raw_name, str) and raw_name.strip()
-                    else cred_name
-                ),
-                "country": (
-                    raw_country.strip()
-                    if isinstance(raw_country, str) and raw_country.strip()
-                    else cred_country
-                ),
-            }
-        )
+        raw_aspsp_key = _aspsp_institution_key(raw_aspsp)
+        if raw_aspsp_key is not None:
+            raw_country = raw_aspsp.get("country")
+            cred_country = cred_aspsp.get("country")
+            institution_key = _aspsp_institution_key(
+                {
+                    "name": raw_aspsp.get("name"),
+                    "country": (
+                        raw_country.strip()
+                        if isinstance(raw_country, str) and raw_country.strip()
+                        else cred_country
+                    ),
+                }
+            )
+        else:
+            institution_key = _aspsp_institution_key(cred_aspsp) or self._institution_key
         # Present means the requests carry the user's headers: a user-present
         # sync that cannot send them reaches the bank as a background one.
         user_present = bool(self._present_psu_headers())

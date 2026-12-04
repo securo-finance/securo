@@ -255,7 +255,17 @@ export default function AccountsPage() {
         return
       }
       if (response?.status === 409) {
-        toast.error(t('accounts.connectionDisconnected'))
+        const detailCode =
+          detail && typeof detail === 'object' && 'code' in detail
+            ? (detail as { code?: unknown }).code
+            : undefined
+        toast.error(
+          t(
+            detailCode === 'connection_reconnected'
+              ? 'accounts.connectionReconnected'
+              : 'accounts.connectionDisconnected',
+          ),
+        )
         return
       }
       const message = typeof detail === 'string' ? detail : detail?.message
@@ -274,6 +284,7 @@ export default function AccountsPage() {
     },
   })
 
+  const [pendingResolveLinkIds, setPendingResolveLinkIds] = useState<Set<string>>(() => new Set())
   const resolveLinkMutation = useMutation({
     mutationFn: ({
       connectionId,
@@ -284,6 +295,13 @@ export default function AccountsPage() {
       linkId: string
       action: AccountConnectionLinkAction
     }) => connections.resolveAccountLink(connectionId, linkId, action),
+    onMutate: ({ linkId }) => {
+      setPendingResolveLinkIds((prev) => {
+        const next = new Set(prev)
+        next.add(linkId)
+        return next
+      })
+    },
     onSuccess: (_data, { action }) => {
       invalidateFinancialQueries(queryClient)
       queryClient.invalidateQueries({ queryKey: ['connections'] })
@@ -293,6 +311,14 @@ export default function AccountsPage() {
     },
     onError: (err) => {
       toast.error(extractApiError(err, t('common.error')))
+    },
+    onSettled: (_data, _error, { linkId }) => {
+      setPendingResolveLinkIds((prev) => {
+        if (!prev.has(linkId)) return prev
+        const next = new Set(prev)
+        next.delete(linkId)
+        return next
+      })
     },
   })
 
@@ -649,7 +675,9 @@ export default function AccountsPage() {
                           {t('accounts.pendingLinkCandidateTitle')}
                         </p>
                         {pendingLinks.map((link) => {
-                          const targetAcc = accountsList?.find((a) => a.id === link.account_id)
+                          const targetAcc =
+                            accountsList?.find((a) => a.id === link.account_id)
+                            ?? closedAccountsList?.find((a) => a.id === link.account_id)
                           const targetConn = connectionsList?.find((c) => c.id === targetAcc?.connection_id)
                           const fallbackMask = formatAccountMask({
                             masked_number: link.account_masked_number,
@@ -660,19 +688,22 @@ export default function AccountsPage() {
                             : (fallbackMask ? `${fallbackName} ${fallbackMask}` : fallbackName)
                           const connectionLabel = targetConn
                             ? getConnectionName(targetConn, t)
-                            : (targetAcc?.institution_name ?? link.institution_name ?? '')
-                          const linkBusy =
-                            resolveLinkMutation.isPending && resolveLinkMutation.variables?.linkId === link.id
+                            : (targetAcc?.institution_name ?? '')
+                          const linkBusy = pendingResolveLinkIds.has(link.id)
                           return (
                             <div
                               key={link.id}
                               className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-foreground"
                             >
                               <p className="text-muted-foreground">
-                                {t('accounts.pendingLinkCandidateDesc', {
-                                  account: accountLabel,
-                                  connection: connectionLabel,
-                                })}
+                                {connectionLabel
+                                  ? t('accounts.pendingLinkCandidateDesc', {
+                                      account: accountLabel,
+                                      connection: connectionLabel,
+                                    })
+                                  : t('accounts.pendingLinkCandidateDescNoConnection', {
+                                      account: accountLabel,
+                                    })}
                               </p>
                               {canWrite && (
                                 <div className="flex items-center gap-2 shrink-0">

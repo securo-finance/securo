@@ -288,11 +288,16 @@ async def sync_connection(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except quota_service.SyncPausedError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=e.detail())
-    except (
-        connection_service.ConnectionDisconnectedError,
-        connection_service.ConnectionReconnectedError,
-    ) as e:
+    except connection_service.ConnectionDisconnectedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except connection_service.ConnectionReconnectedError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": str(e),
+                "code": "connection_reconnected",
+            },
+        )
     except connection_service.WorkspaceSuspendedError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ProviderUserActionRequired as e:
@@ -385,6 +390,8 @@ async def resolve_account_link(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     return _serialize_link(link, connection=link.connection)
 
 

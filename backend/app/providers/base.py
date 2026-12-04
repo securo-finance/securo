@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -225,6 +226,9 @@ def fingerprints_conflict(
     return True
 
 
+_INTERIOR_X_MASK_RE = re.compile(r"[^X]X{2,}[^X]")
+
+
 def hash_account_identifier_with_fallbacks(
     provider: str,
     raw_id: Optional[str],
@@ -266,6 +270,7 @@ def hash_account_identifier_with_fallbacks(
     cleaned = "".join(ch for ch in stripped if ch.isalnum()).upper()
     if (
         "XXXX" in cleaned
+        or bool(_INTERIOR_X_MASK_RE.search(cleaned))
         or len(cleaned) < min_length
         or len(set(cleaned)) <= 1
         or (cleaned.startswith("XX") and len(cleaned.lstrip("X")) < min_length)

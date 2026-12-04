@@ -49,9 +49,11 @@ export function syncFailureCodeFromResponse(
       detail && typeof detail === 'object' && 'code' in detail
         ? (detail as { code?: unknown }).code
         : undefined
-    // A 409 without a code is the connection disconnected meanwhile, not a
-    // bank refusal: the caller says so itself.
+    // A 409 without a code is the connection disconnected meanwhile, and
+    // `connection_reconnected` means another request reconnected it mid-sync:
+    // neither is a bank refusal, so the caller picks the matching toast.
     if (typeof code !== 'string') return null
+    if (code === 'connection_reconnected') return null
     if (code === 'psu_present_required') return 'psu_present_required'
     if (RECONNECT_CODES.has(code)) return 'consent_expired'
     return 'provider_error'

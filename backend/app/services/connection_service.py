@@ -3402,6 +3402,8 @@ async def _find_existing_connected_account(
     institution: Optional[Institution],
     incoming_external_ids: set[str],
     incoming_institution_external_ids: frozenset[str] = frozenset(),
+    *,
+    rebind_existing: bool = True,
 ) -> Optional[Account]:
     """Find an existing account for incoming provider account data.
 
@@ -3443,7 +3445,8 @@ async def _find_existing_connected_account(
         ]
         picked_fp = _disambiguate_account_candidates(fp_rows, acc_data)
         if picked_fp is not None:
-            picked_fp.external_id = acc_data.external_id
+            if rebind_existing:
+                picked_fp.external_id = acc_data.external_id
             return picked_fp
 
     # The provider re-keyed this account. Enable Banking issues a `uid` scoped to
@@ -3467,7 +3470,8 @@ async def _find_existing_connected_account(
         if len(stable_rows) > 1:
             return None
         if len(stable_rows) == 1:
-            stable_rows[0].external_id = acc_data.external_id
+            if rebind_existing:
+                stable_rows[0].external_id = acc_data.external_id
             return stable_rows[0]
 
     # Last resort for rows that predate `stable_external_id` (added by migration
@@ -3490,7 +3494,8 @@ async def _find_existing_connected_account(
             row for row in masked_rows if row.external_id not in incoming_external_ids
         ]
         if len(masked_rows) == 1:
-            masked_rows[0].external_id = acc_data.external_id
+            if rebind_existing:
+                masked_rows[0].external_id = acc_data.external_id
             return masked_rows[0]
 
     if connection.provider != "simplefin":
@@ -3556,7 +3561,8 @@ async def _find_existing_connected_account(
         return None
 
     account = candidates[0]
-    account.external_id = acc_data.external_id
+    if rebind_existing:
+        account.external_id = acc_data.external_id
     return account
 
 
@@ -3568,6 +3574,8 @@ async def _resolve_sync_account(
     incoming_external_ids: set[str],
     incoming_institution_external_ids: frozenset[str],
     claimed_account_ids: set[uuid.UUID],
+    *,
+    rebind_existing: bool = True,
 ) -> tuple[
     Optional[Account],
     Optional[AccountConnectionLink],
@@ -3624,36 +3632,38 @@ async def _resolve_sync_account(
         )
         if picked_acc is not None:
             matched_link = next(link for link in fp_links if link.account_id == picked_acc.id)
-            matched_link.external_id = acc_data.external_id
-            if acc_data.account_fingerprint is not None:
-                matched_link.account_fingerprint = prefer_fingerprint(
-                    matched_link.account_fingerprint,
-                    acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
-                )
-            if matched_link.is_primary_feed:
-                picked_acc.external_id = acc_data.external_id
+            if rebind_existing:
+                matched_link.external_id = acc_data.external_id
                 if acc_data.account_fingerprint is not None:
+                    matched_link.account_fingerprint = prefer_fingerprint(
+                        matched_link.account_fingerprint,
+                        acc_data.account_fingerprint,
+                        fallback_fps=acc_data.fallback_account_fingerprints,
+                    )
+            if matched_link.status == "pending":
+                return picked_acc, matched_link, "pending"
+            if rebind_existing:
+                if matched_link.is_primary_feed:
+                    picked_acc.external_id = acc_data.external_id
+                    if acc_data.account_fingerprint is not None:
+                        picked_acc.account_fingerprint = prefer_fingerprint(
+                            picked_acc.account_fingerprint,
+                            acc_data.account_fingerprint,
+                            fallback_fps=acc_data.fallback_account_fingerprints,
+                        )
+                elif acc_data.account_fingerprint is not None and (
+                    picked_acc.account_fingerprint is None
+                    or fingerprints_match(
+                        picked_acc.account_fingerprint,
+                        acc_data.account_fingerprint,
+                        fallback_fps=acc_data.fallback_account_fingerprints,
+                    )
+                ):
                     picked_acc.account_fingerprint = prefer_fingerprint(
                         picked_acc.account_fingerprint,
                         acc_data.account_fingerprint,
                         fallback_fps=acc_data.fallback_account_fingerprints,
                     )
-            elif acc_data.account_fingerprint is not None and (
-                picked_acc.account_fingerprint is None
-                or fingerprints_match(
-                    picked_acc.account_fingerprint,
-                    acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
-                )
-            ):
-                picked_acc.account_fingerprint = prefer_fingerprint(
-                    picked_acc.account_fingerprint,
-                    acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
-                )
-            if matched_link.status == "pending":
-                return picked_acc, matched_link, "pending"
             return (
                 picked_acc,
                 matched_link,
@@ -3672,11 +3682,12 @@ async def _resolve_sync_account(
             matched_link = stable_links[0]
             picked_acc = matched_link.account
             if picked_acc is not None:
-                matched_link.external_id = acc_data.external_id
-                if matched_link.is_primary_feed:
-                    picked_acc.external_id = acc_data.external_id
+                if rebind_existing:
+                    matched_link.external_id = acc_data.external_id
                 if matched_link.status == "pending":
                     return picked_acc, matched_link, "pending"
+                if rebind_existing and matched_link.is_primary_feed:
+                    picked_acc.external_id = acc_data.external_id
                 return (
                     picked_acc,
                     matched_link,
@@ -3690,6 +3701,7 @@ async def _resolve_sync_account(
         institution,
         incoming_external_ids,
         incoming_institution_external_ids,
+        rebind_existing=rebind_existing,
     )
     if existing is not None and existing.id not in claimed_account_ids:
         link = await _ensure_account_link(
@@ -3710,7 +3722,8 @@ async def _resolve_sync_account(
     if cross_match is not None:
         matched_account, link_status = cross_match
         if (
-            link_status == "active"
+            rebind_existing
+            and link_status == "active"
             and acc_data.account_fingerprint is not None
             and (
                 matched_account.account_fingerprint is None
@@ -3846,15 +3859,16 @@ async def _resolve_sync_account(
             matched_link = next(
                 link for link in fallback_links if link.account_id == matched_fallback_acc.id
             )
-            matched_link.external_id = acc_data.external_id
-            if acc_data.stable_external_id is not None:
-                matched_link.stable_external_id = acc_data.stable_external_id
-            if acc_data.account_fingerprint is not None:
-                matched_link.account_fingerprint = acc_data.account_fingerprint
-            if matched_link.is_primary_feed:
-                matched_fallback_acc.external_id = acc_data.external_id
+            if rebind_existing:
+                matched_link.external_id = acc_data.external_id
+                if acc_data.stable_external_id is not None:
+                    matched_link.stable_external_id = acc_data.stable_external_id
+                if acc_data.account_fingerprint is not None:
+                    matched_link.account_fingerprint = acc_data.account_fingerprint
             if matched_link.status == "pending":
                 return matched_fallback_acc, matched_link, "pending"
+            if rebind_existing and matched_link.is_primary_feed:
+                matched_fallback_acc.external_id = acc_data.external_id
             return (
                 matched_fallback_acc,
                 matched_link,
@@ -4601,6 +4615,7 @@ def _booked_rekey_matches_candidate(
     txn_data,
     *,
     provider: Optional[str],
+    default_currency: Optional[str] = None,
 ) -> bool:
     """Whether stored booked sync row ``candidate`` matches incoming ``txn_data``
     for Path 4b booked↔booked re-keying (ignoring external_id)."""
@@ -4612,7 +4627,8 @@ def _booked_rekey_matches_candidate(
         return False
     if candidate.amount != txn_data.amount or candidate.type != txn_data.type:
         return False
-    if txn_data.currency is not None and candidate.currency != txn_data.currency:
+    resolved_currency = txn_data.currency or default_currency
+    if resolved_currency is not None and candidate.currency != resolved_currency:
         return False
     raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
     is_eb = provider == "enable_banking"
@@ -4686,6 +4702,90 @@ def _exact_booked_rekey_description(candidate: Transaction, txn_data) -> bool:
     return bool(stored) and stored == incoming
 
 
+def _min_cost_perfect_matching(
+    items_list: Sequence[TransactionData],
+    cands_list: Sequence[Transaction],
+    edges: dict[str, set[uuid.UUID]],
+    exact_edges: dict[str, set[uuid.UUID]],
+) -> Optional[dict[str, Transaction]]:
+    """Find a complete 1-to-1 assignment maximizing exact-description matches.
+
+    Returns ``None`` if no complete assignment exists under ``edges``.
+    Uses 1-indexed Kuhn-Munkres (shortest augmenting path), O(n^3), keeping
+    deterministic ``(batch_order, created_at, id)`` tie-breaking among equal-cost
+    complete assignments.
+    """
+    n = len(items_list)
+    if n == 0:
+        return {}
+    # Every valid complete matching has cost <= n; any matching using a
+    # forbidden edge has cost >= inf.
+    inf = n + 2
+    cost: list[list[int]] = [[0] * (n + 1)]
+    for item in items_list:
+        allowed = edges[item.external_id]
+        exact = exact_edges[item.external_id]
+        row = [0]
+        for cand in cands_list:
+            if cand.id in exact:
+                row.append(0)
+            elif cand.id in allowed:
+                row.append(1)
+            else:
+                row.append(inf)
+        cost.append(row)
+
+    u = [0] * (n + 1)
+    v = [0] * (n + 1)
+    p = [0] * (n + 1)
+    way = [0] * (n + 1)
+    big = inf * (n + 1)
+
+    for i in range(1, n + 1):
+        p[0] = i
+        j0 = 0
+        minv = [big] * (n + 1)
+        used = [False] * (n + 1)
+        while True:
+            used[j0] = True
+            i0 = p[j0]
+            delta = big
+            j1 = 0
+            row_i0 = cost[i0]
+            for j in range(1, n + 1):
+                if not used[j]:
+                    cur = row_i0[j] - u[i0] - v[j]
+                    if cur < minv[j]:
+                        minv[j] = cur
+                        way[j] = j0
+                    if minv[j] < delta:
+                        delta = minv[j]
+                        j1 = j
+            for j in range(n + 1):
+                if used[j]:
+                    u[p[j]] += delta
+                    v[j] -= delta
+                else:
+                    minv[j] -= delta
+            j0 = j1
+            if p[j0] == 0:
+                break
+        while True:
+            j1 = way[j0]
+            p[j0] = p[j1]
+            j0 = j1
+            if j0 == 0:
+                break
+
+    assigned: dict[str, Transaction] = {}
+    for j in range(1, n + 1):
+        i = p[j]
+        if cost[i][j] >= inf:
+            return None
+        assigned[items_list[i - 1].external_id] = cands_list[j - 1]
+    return assigned
+
+
 async def _resolve_booked_rekey_component(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -4696,6 +4796,7 @@ async def _resolve_booked_rekey_component(
     *,
     provider: Optional[str],
     claimed_booked_ids: Optional[set[uuid.UUID]],
+    default_currency: Optional[str] = None,
 ) -> Optional[Transaction]:
     """Resolve one-to-one Path 4b booked rekey pairings for the connected
     component containing ``target_txn``.
@@ -4703,12 +4804,14 @@ async def _resolve_booked_rekey_component(
     Expands the bipartite component across compatible unmatched batch entries
     and unclaimed stored candidates, fails closed if an unresolved Enable
     Banking reference-bearing entry competes for any candidate or if component
-    sizes disagree, prioritizes unique exact description matches, iteratively
-    peels forced unique edges (handling asymmetric missing-payee pairs), and
-    falls back to deterministic ``(created_at, id)`` order only for remaining
-    indistinguishable complete-bipartite groups.
+    sizes disagree, and finds a complete 1-to-1 assignment whenever one exists
+    while maximizing exact-description matches among complete assignments.
     """
     is_eb = provider == "enable_banking"
+    if default_currency is None:
+        default_currency = await session.scalar(
+            select(Account.currency).where(Account.id == account_id)
+        )
     eligible_items: list[TransactionData] = []
     eb_ref_items: list[TransactionData] = []
     for item in unmatched_batch:
@@ -4736,7 +4839,12 @@ async def _resolve_booked_rekey_component(
             if item.external_id in comp_items:
                 continue
             if any(
-                _booked_rekey_matches_candidate(cand, item, provider=provider)
+                _booked_rekey_matches_candidate(
+                    cand,
+                    item,
+                    provider=provider,
+                    default_currency=default_currency,
+                )
                 for cand in cands_snapshot
             ):
                 comp_items[item.external_id] = item
@@ -4752,6 +4860,7 @@ async def _resolve_booked_rekey_component(
                 incoming_external_ids,
                 provider=provider,
                 claimed_ids=claimed_booked_ids,
+                default_currency=default_currency,
             )
             for cand in item_cands:
                 if cand.id not in comp_cands:
@@ -4764,7 +4873,12 @@ async def _resolve_booked_rekey_component(
     if is_eb and eb_ref_items:
         for ref_item in eb_ref_items:
             if any(
-                _booked_rekey_matches_candidate(cand, ref_item, provider=provider)
+                _booked_rekey_matches_candidate(
+                    cand,
+                    ref_item,
+                    provider=provider,
+                    default_currency=default_currency,
+                )
                 for cand in cands_list
             ):
                 return None
@@ -4779,7 +4893,12 @@ async def _resolve_booked_rekey_component(
         item.external_id: {
             cand.id
             for cand in cands_list
-            if _booked_rekey_matches_candidate(cand, item, provider=provider)
+            if _booked_rekey_matches_candidate(
+                cand,
+                item,
+                provider=provider,
+                default_currency=default_currency,
+            )
         }
         for item in items_list
     }
@@ -4792,101 +4911,9 @@ async def _resolve_booked_rekey_component(
         for item in items_list
     }
 
-    assigned: dict[str, Transaction] = {}
-    rem_items = list(items_list)
-    rem_cands = list(cands_list)
-
-    while rem_items:
-        rem_cand_ids = {c.id for c in rem_cands}
-
-        # Priority 1: peel forced degree-1 edges on either side of the bipartite
-        # component (required in every valid 1-to-1 matching; handles asymmetric
-        # missing-payee / partial-evidence pairs without stealing sole targets).
-        adj_i = {
-            item.external_id: [
-                c for c in rem_cands if c.id in edges[item.external_id]
-            ]
-            for item in rem_items
-        }
-        adj_c = {
-            c.id: [
-                item for item in rem_items if c.id in edges[item.external_id]
-            ]
-            for c in rem_cands
-        }
-        if any(not adj_i[i.external_id] for i in rem_items) or any(
-            not adj_c[c.id] for c in rem_cands
-        ):
-            return None
-
-        forced_pairs: dict[str, Transaction] = {}
-        used_cands: set[uuid.UUID] = set()
-        for item in rem_items:
-            if len(adj_i[item.external_id]) == 1:
-                cand = adj_i[item.external_id][0]
-                if cand.id in used_cands:
-                    return None
-                forced_pairs[item.external_id] = cand
-                used_cands.add(cand.id)
-        for cand in rem_cands:
-            if len(adj_c[cand.id]) == 1:
-                item = adj_c[cand.id][0]
-                existing_cand = forced_pairs.get(item.external_id)
-                if existing_cand is not None:
-                    if existing_cand.id != cand.id:
-                        return None
-                    continue
-                if cand.id in used_cands:
-                    return None
-                forced_pairs[item.external_id] = cand
-                used_cands.add(cand.id)
-        if forced_pairs:
-            assigned.update(forced_pairs)
-            rem_items = [i for i in rem_items if i.external_id not in forced_pairs]
-            rem_cands = [c for c in rem_cands if c.id not in used_cands]
-            continue
-
-        # Priority 2: among remaining degree >= 2 rows, reserve unique 1-to-1
-        # exact description matches before falling back to creation order.
-        exact_by_item = {
-            item.external_id: [
-                c for c in rem_cands if c.id in exact_edges[item.external_id]
-            ]
-            for item in rem_items
-        }
-        exact_by_cand: dict[uuid.UUID, list[TransactionData]] = {
-            c.id: [
-                item for item in rem_items if c.id in exact_edges[item.external_id]
-            ]
-            for c in rem_cands
-        }
-        forced_exact: dict[str, Transaction] = {}
-        claimed_exact_cands: set[uuid.UUID] = set()
-        for item in rem_items:
-            cands = exact_by_item[item.external_id]
-            if (
-                len(cands) == 1
-                and len(exact_by_cand[cands[0].id]) == 1
-                and cands[0].id not in claimed_exact_cands
-            ):
-                forced_exact[item.external_id] = cands[0]
-                claimed_exact_cands.add(cands[0].id)
-        if forced_exact:
-            assigned.update(forced_exact)
-            rem_items = [i for i in rem_items if i.external_id not in forced_exact]
-            rem_cands = [c for c in rem_cands if c.id not in claimed_exact_cands]
-            continue
-
-        # Priority 3: remaining rows are completely indistinguishable under the
-        # matching predicate — pair deterministically by (created_at, id).
-        if all(edges[i.external_id] >= rem_cand_ids for i in rem_items):
-            for item, cand in zip(rem_items, rem_cands):
-                assigned[item.external_id] = cand
-            break
-
-        # Non-peelable partial ambiguity: fail closed.
+    assigned = _min_cost_perfect_matching(items_list, cands_list, edges, exact_edges)
+    if assigned is None:
         return None
-
     return assigned.get(target_txn.external_id)
 
 
@@ -4898,9 +4925,15 @@ async def _find_booked_rekey_candidates(
     *,
     provider: Optional[str],
     claimed_ids: Optional[set[uuid.UUID]] = None,
+    default_currency: Optional[str] = None,
 ) -> list[Transaction]:
     """Find stored posted sync transactions that match ``txn_data`` under another external_id."""
     is_eb = provider == "enable_banking"
+    if default_currency is None and txn_data.currency is None:
+        default_currency = await session.scalar(
+            select(Account.currency).where(Account.id == account_id)
+        )
+    resolved_currency = txn_data.currency or default_currency
     date_lower = (
         txn_data.date - timedelta(days=1 + _EB_HOLD_SETTLE_DAYS)
         if is_eb
@@ -4917,8 +4950,8 @@ async def _find_booked_rekey_candidates(
         Transaction.type == txn_data.type,
         Transaction.external_id != txn_data.external_id,
     )
-    if txn_data.currency is not None:
-        stmt = stmt.where(Transaction.currency == txn_data.currency)
+    if resolved_currency is not None:
+        stmt = stmt.where(Transaction.currency == resolved_currency)
     stmt = stmt.order_by(Transaction.created_at, Transaction.id)
     result = await session.execute(stmt)
     booked_matches: list[Transaction] = []
@@ -4928,7 +4961,10 @@ async def _find_booked_rekey_candidates(
         if candidate.external_id in incoming_external_ids:
             continue
         if not _booked_rekey_matches_candidate(
-            candidate, txn_data, provider=provider
+            candidate,
+            txn_data,
+            provider=provider,
+            default_currency=default_currency,
         ):
             continue
         booked_matches.append(candidate)
@@ -4940,6 +4976,8 @@ async def _should_defer_partial_eb_failover_booked(
     account_id: uuid.UUID,
     txn_data,
     incoming_external_ids: set[str],
+    *,
+    default_currency: Optional[str] = None,
 ) -> bool:
     """True when a partial Enable Banking failover feed returns a reference-less
     booked transaction that matches an already-stored booked row under another
@@ -4961,6 +4999,7 @@ async def _should_defer_partial_eb_failover_booked(
             txn_data,
             incoming_external_ids,
             provider="enable_banking",
+            default_currency=default_currency,
         )
     )
 
@@ -4978,6 +5017,7 @@ async def _find_synced_duplicate(
     allow_booked_dedup: bool = False,
     claimed_booked_ids: Optional[set[uuid.UUID]] = None,
     matched_incoming_external_ids: Optional[set[str]] = None,
+    default_currency: Optional[str] = None,
 ) -> Optional[Transaction]:
     """Find an existing row that the incoming `txn_data` is a twin of.
 
@@ -5290,6 +5330,7 @@ async def _find_synced_duplicate(
             incoming_external_ids,
             provider=provider,
             claimed_ids=claimed_booked_ids,
+            default_currency=default_currency,
         )
         if booked_matches:
             seen_batch_ids: set[str] = set()
@@ -5317,6 +5358,7 @@ async def _find_synced_duplicate(
                 incoming_external_ids,
                 provider=provider,
                 claimed_booked_ids=claimed_booked_ids,
+                default_currency=default_currency,
             )
             if matched_cand is not None:
                 return matched_cand
@@ -6515,7 +6557,7 @@ async def _sync_connection(
     # Rows committed by pre-import account registration (so a later workspace
     # suspension can undo them and leave nothing written per ADR 0052).
     reg_committed_account_ids: list[uuid.UUID] = []
-    reg_committed_link_ids: list[uuid.UUID] = []
+    reg_committed_links: list[tuple[uuid.UUID, str]] = []
     reg_committed_institution_ids: list[uuid.UUID] = []
     try:
         # Refresh credentials if needed
@@ -6695,6 +6737,7 @@ async def _sync_connection(
                     incoming_external_ids,
                     incoming_institution_external_ids,
                     reg_claimed_ids,
+                    rebind_existing=False,
                 )
                 if reg_acc is not None:
                     reg_claimed_ids.add(reg_acc.id)
@@ -6748,68 +6791,68 @@ async def _sync_connection(
                 )
                 reg_claimed_ids.add(new_account.id)
             await session.flush()
-            all_link_ids_after_reg = set(
-                (
-                    await session.scalars(
-                        select(AccountConnectionLink.id).where(
+            reg_created_links: list[tuple[uuid.UUID, str]] = [
+                (link_id, link_status)
+                for link_id, link_status in (
+                    await session.execute(
+                        select(AccountConnectionLink.id, AccountConnectionLink.status).where(
                             AccountConnectionLink.connection_id == connection.id
                         )
                     )
                 ).all()
-            )
-            reg_created_link_ids = list(
-                all_link_ids_after_reg - existing_link_ids_before_reg
-            )
+                if link_id not in existing_link_ids_before_reg
+            ]
             reg_created_institution_ids = [
                 inst.id
                 for inst in reg_institution_cache.values()
                 if inst.id not in existing_inst_ids_before_reg
             ]
-            connection.credentials = credentials
-            flag_modified(connection, "credentials")
-            expected_external_id = connection.external_id
-            expected_credentials_json = json.dumps(
-                credentials or {}, sort_keys=True, default=str
-            )
-            expected_reconnect_generation = (connection.settings or {}).get(
-                RECONNECT_GENERATION_KEY
-            )
-            expected_last_sync_at = connection.last_sync_at
-            # Hold the workspace active through the registration commit so a
-            # concurrent suspension either lands first (stopping with nothing
-            # written) or waits for this commit (ADR 0052).
-            if workspace_id not in await hold_active(session, [workspace_id]):
-                raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
-            await session.commit()
-            reg_committed_account_ids = reg_created_account_ids
-            reg_committed_link_ids = reg_created_link_ids
-            reg_committed_institution_ids = reg_created_institution_ids
-            reloaded = await get_connection(
-                session, connection_id, workspace_id, for_update=True
-            )
-            if not reloaded or reloaded.status == DISCONNECTED_STATUS:
-                raise ConnectionDisconnectedError("Connection was removed during sync")
-            reloaded_settings = reloaded.settings or {}
-            reloaded_credentials_json = json.dumps(
-                reloaded.credentials or {}, sort_keys=True, default=str
-            )
-            if (
-                reloaded.external_id != expected_external_id
-                or reloaded_credentials_json != expected_credentials_json
-                or reloaded_settings.get(RECONNECT_GENERATION_KEY)
-                != expected_reconnect_generation
-                or (
-                    expected_last_sync_at is not None
-                    and reloaded.last_sync_at is None
+            if reg_created_account_ids or reg_created_links:
+                connection.credentials = credentials
+                flag_modified(connection, "credentials")
+                expected_external_id = connection.external_id
+                expected_credentials_json = json.dumps(
+                    credentials or {}, sort_keys=True, default=str
                 )
-            ):
-                raise ConnectionReconnectedError(
-                    "Connection was reconnected during sync"
+                expected_reconnect_generation = (connection.settings or {}).get(
+                    RECONNECT_GENERATION_KEY
                 )
-            connection = reloaded
-            conn_settings = reloaded_settings
-            failover_dedup_ids = _failover_dedup_account_ids(conn_settings)
-            connection_had_links = True
+                expected_last_sync_at = connection.last_sync_at
+                # Hold the workspace active through the registration commit so a
+                # concurrent suspension either lands first (stopping with nothing
+                # written) or waits for this commit (ADR 0052).
+                if workspace_id not in await hold_active(session, [workspace_id]):
+                    raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+                await session.commit()
+                reg_committed_account_ids = reg_created_account_ids
+                reg_committed_links = reg_created_links
+                reg_committed_institution_ids = reg_created_institution_ids
+                reloaded = await get_connection(
+                    session, connection_id, workspace_id, for_update=True
+                )
+                if not reloaded or reloaded.status == DISCONNECTED_STATUS:
+                    raise ConnectionDisconnectedError("Connection was removed during sync")
+                reloaded_settings = reloaded.settings or {}
+                reloaded_credentials_json = json.dumps(
+                    reloaded.credentials or {}, sort_keys=True, default=str
+                )
+                if (
+                    reloaded.external_id != expected_external_id
+                    or reloaded_credentials_json != expected_credentials_json
+                    or reloaded_settings.get(RECONNECT_GENERATION_KEY)
+                    != expected_reconnect_generation
+                    or (
+                        expected_last_sync_at is not None
+                        and reloaded.last_sync_at is None
+                    )
+                ):
+                    raise ConnectionReconnectedError(
+                        "Connection was reconnected during sync"
+                    )
+                connection = reloaded
+                conn_settings = reloaded_settings
+                failover_dedup_ids = _failover_dedup_account_ids(conn_settings)
+                connection_had_links = True
         for acc_data in accounts_data:
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
@@ -6879,6 +6922,8 @@ async def _sync_connection(
                     continue
 
             if account is not None:
+                if match_status == "primary" and account.external_id != acc_data.external_id:
+                    account.external_id = acc_data.external_id
                 is_joint_or_failover = (
                     promoted
                     or str(account.id) in failover_dedup_ids
@@ -7215,7 +7260,9 @@ async def _sync_connection(
                     ).scalars()
                     if ext_id is not None
                 }
+            acct_currency = acc_data.currency or user_currency
             for txn_data in _order_sync_batch(transactions_data, connection.provider):
+                incoming_currency = txn_data.currency or acct_currency
                 await _remember_linked_card(
                     session, account, txn_data.card_masked_number, known_linked_card_numbers
                 )
@@ -7308,6 +7355,7 @@ async def _sync_connection(
                     allow_booked_dedup=account_failover_dedup,
                     claimed_booked_ids=claimed_booked_ids,
                     matched_incoming_external_ids=matched_incoming_external_ids,
+                    default_currency=acct_currency,
                 )
                 if synced_dup:
                     matched_incoming_external_ids.add(txn_data.external_id)
@@ -7383,15 +7431,15 @@ async def _sync_connection(
                     and account_failover_dedup
                     and partial_feed
                     and await _should_defer_partial_eb_failover_booked(
-                        session, account.id, txn_data, incoming_txn_external_ids
+                        session,
+                        account.id,
+                        txn_data,
+                        incoming_txn_external_ids,
+                        default_currency=acct_currency,
                     )
                 ):
                     continue
 
-                incoming_currency = (
-                    txn_data.currency or acc_data.currency or user_currency
-                )
-                acct_currency = acc_data.currency or user_currency
                 converted = _bank_converted_amount(
                     txn_data, acct_currency, user_currency
                 )
@@ -7953,7 +8001,7 @@ async def _sync_connection(
         # connection is not marked failed, since nothing is wrong with it.
         await session.rollback()
         if (
-            reg_committed_link_ids
+            reg_committed_links
             or reg_committed_account_ids
             or reg_committed_institution_ids
         ):
@@ -7961,7 +8009,7 @@ async def _sync_connection(
                 session,
                 connection_id,
                 workspace_id,
-                link_ids=reg_committed_link_ids,
+                created_links=reg_committed_links,
                 account_ids=reg_committed_account_ids,
                 institution_ids=reg_committed_institution_ids,
             )
@@ -8071,22 +8119,32 @@ async def _undo_committed_account_registration(
     connection_id: uuid.UUID,
     workspace_id: uuid.UUID,
     *,
-    link_ids: Sequence[uuid.UUID],
+    created_links: Sequence[tuple[uuid.UUID, str]],
     account_ids: Sequence[uuid.UUID],
     institution_ids: Sequence[uuid.UUID],
 ) -> None:
     """Remove accounts, links, and institutions committed by pre-import
     registration when a workspace suspension aborts the sync before its
-    main commit (ADR 0052)."""
+    main commit (ADR 0052).
+
+    Each created link is deleted only if its status still matches the status
+    written by registration, preserving any link a user confirmed or rejected
+    in the meantime.
+    """
     async with session.begin():
-        if link_ids:
-            await session.execute(
-                delete(AccountConnectionLink).where(
-                    AccountConnectionLink.id.in_(list(link_ids)),
-                    AccountConnectionLink.connection_id == connection_id,
-                    AccountConnectionLink.workspace_id == workspace_id,
+        if created_links:
+            ids_by_status: dict[str, list[uuid.UUID]] = {}
+            for link_id, recorded_status in created_links:
+                ids_by_status.setdefault(recorded_status, []).append(link_id)
+            for recorded_status, ids in ids_by_status.items():
+                await session.execute(
+                    delete(AccountConnectionLink).where(
+                        AccountConnectionLink.id.in_(ids),
+                        AccountConnectionLink.connection_id == connection_id,
+                        AccountConnectionLink.workspace_id == workspace_id,
+                        AccountConnectionLink.status == recorded_status,
+                    )
                 )
-            )
         if account_ids:
             await session.execute(
                 delete(Account).where(
@@ -8450,6 +8508,8 @@ async def resolve_account_link(
         raise LookupError("Account link not found")
     if link.status != "pending":
         raise ValueError("Account link is not pending")
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
 
     if action == "confirm":
         link_connection = locked_connection or link.connection
