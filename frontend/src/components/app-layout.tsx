@@ -22,7 +22,7 @@ import { auth as authApi } from '@/lib/api'
 import { resolveSupportedLang } from '@/lib/i18n'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { OnboardingTour } from '@/components/onboarding-tour'
-import { FirstAccessPreferences } from '@/components/first-access-preferences'
+import { OnboardingConversation, type OnboardingResult } from '@/components/onboarding-conversation'
 import { accounts as accountsApi, transactions as transactionsApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -214,11 +214,15 @@ export function AppLayout() {
     user &&
     !user.preferences?.onboarding_completed &&
     !localStorage.getItem('onboarding_completed')
-  // Before the tour, a first access confirms its language and theme. Kept on
-  // the screen too, so a failed save does not ask again.
+  // A first access opens on the conversation (ADR 0071). Kept on the screen
+  // too, so a failed save does not ask again.
   const [firstAccessDone, setFirstAccessDone] = useState(false)
-  const showFirstAccess =
-    showTour && !firstAccessDone && !user.preferences?.first_access_confirmed
+  // The conversation saves the confirmation before it hands over, so once it
+  // opens it stays until it calls back, whatever the account says meanwhile.
+  const [welcomeOpened, setWelcomeOpened] = useState(false)
+  const needsWelcome = !!showTour && !user.preferences?.first_access_confirmed
+  if (needsWelcome && !welcomeOpened && !firstAccessDone) setWelcomeOpened(true)
+  const showFirstAccess = !!showTour && !firstAccessDone && (needsWelcome || welcomeOpened)
 
   const handleTourComplete = useCallback(async () => {
     localStorage.setItem('onboarding_completed', 'true')
@@ -249,6 +253,19 @@ export function AppLayout() {
   // The agents pages send here, asking for the chat, on a managed instance
   // (ADR 0064): its one assistant lives in the chat, not in a builder.
   const navigateTo = useNavigate()
+  // The conversation saved everything it learned; take the person where
+  // their numbers come from, and let the assistant speak first if it did.
+  const handleOnboardingDone = useCallback(
+    (result: OnboardingResult) => {
+      setFirstAccessDone(true)
+      navigateTo(result.destination === 'dashboard' ? '/' : `/${result.destination}`)
+      if (result.greeting) {
+        setChatFocus({ agentId: result.greeting.agentId, conversationId: result.greeting.conversationId, nonce: Date.now() })
+        setChatOpen(true)
+      }
+    },
+    [navigateTo],
+  )
   const openAssistantRequested =
     Boolean((location.state as { openAssistant?: boolean } | null)?.openAssistant) && !workspaceLoading
   // Opened once per request (keyed by the history entry), while rendering.
@@ -301,6 +318,12 @@ export function AppLayout() {
         <ConnectionLost onRetry={() => { void refreshWorkspaces() }} />
       </div>
     )
+  }
+
+  // The first sign-in starts on an empty page with the conversation alone;
+  // the app appears once it ends (or is skipped).
+  if (showFirstAccess) {
+    return <OnboardingConversation onDone={handleOnboardingDone} />
   }
 
   return (
@@ -754,11 +777,7 @@ export function AppLayout() {
         </main>
       </div>
 
-      {showFirstAccess ? (
-        <FirstAccessPreferences onDone={() => setFirstAccessDone(true)} />
-      ) : (
-        showTour && <OnboardingTour onComplete={handleTourComplete} />
-      )}
+      {showTour && <OnboardingTour onComplete={handleTourComplete} />}
       {localAuthEnabled && (
         <ChangePasswordDialog
           open={changePasswordOpen}

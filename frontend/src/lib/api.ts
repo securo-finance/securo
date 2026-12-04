@@ -120,6 +120,10 @@ import type {
   Goal,
   GoalSummary,
   DashboardSummary,
+  GettingStartedProgress,
+  OnboardingAnswers,
+  OnboardingDiscovery,
+  OnboardingState,
   SpendingByCategory,
   MonthlyTrend,
   BalanceHistory,
@@ -1705,7 +1709,28 @@ const acctIdsParam = (accountIds?: string[]) =>
     ? { params: { account_ids: accountIds }, paramsSerializer: { indexes: null as null } }
     : {}
 
+export const onboarding = {
+  get: async (): Promise<OnboardingState> => (await api.get('/onboarding')).data,
+  save: async (
+    body: OnboardingAnswers & { business_name?: string; source?: 'chips' | 'assistant' },
+  ): Promise<{ workspace_id: string; switched: boolean }> => (await api.post('/onboarding', body)).data,
+  skip: async (): Promise<void> => {
+    await api.post('/onboarding/skip')
+  },
+  discovery: async (): Promise<OnboardingDiscovery> => (await api.get('/onboarding/discovery')).data,
+  /** The assistant reads a sentence into the tree's ids (agents on only). */
+  interpret: async (text: string, audience?: string): Promise<Partial<OnboardingAnswers>> =>
+    (await api.post('/agents/onboarding/interpret', { text, audience })).data,
+  /** The assistant's opening message, saved as a new chat (agents on only). */
+  greeting: async (): Promise<{ agent_id: string; conversation_id: string }> =>
+    (await api.post('/agents/onboarding/greeting')).data,
+}
+
 export const dashboard = {
+  gettingStarted: async (): Promise<GettingStartedProgress> => {
+    const { data } = await api.get('/dashboard/getting-started')
+    return data
+  },
   summary: async (month?: string, balanceDate?: string, accountIds?: string[], assetGroupIds?: string[]): Promise<DashboardSummary> => {
     const hasFilter = (accountIds && accountIds.length > 0) || (assetGroupIds && assetGroupIds.length > 0)
     const { data } = await api.get('/dashboard/summary', {

@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+
+import { GettingStartedCard } from '@/components/getting-started-card'
+import { renderWithProviders } from '@/test/utils'
+import type { GettingStartedProgress, User } from '@/types'
+
+const api = vi.hoisted(() => ({
+  auth: { updateMe: vi.fn() },
+  connections: { getProviders: vi.fn() },
+  dashboard: { gettingStarted: vi.fn() },
+  onboarding: { get: vi.fn(), discovery: vi.fn() },
+}))
+vi.mock('@/lib/api', () => api)
+
+const ACCOUNT: User = {
+  id: 'u-1',
+  email: 'ana@example.com',
+  is_active: true,
+  is_superuser: false,
+  is_verified: true,
+  is_2fa_enabled: false,
+  preferences: { language: 'en', getting_started: 'active' },
+}
+const auth = vi.hoisted(() => ({ user: null as User | null, updateUser: vi.fn() }))
+vi.mock('@/contexts/auth-context', () => ({ useAuth: () => auth }))
+const ws = vi.hoisted(() => ({ canWrite: true, canManage: true, hasModule: () => true }))
+vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ws }))
+
+const NONE: GettingStartedProgress = {
+  accounts: false,
+  transactions: false,
+  bank_connection: false,
+  budget: false,
+  goal: false,
+  shared: false,
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  auth.user = ACCOUNT
+  ws.canWrite = true
+  ws.canManage = true
+  api.dashboard.gettingStarted.mockResolvedValue(NONE)
+  api.connections.getProviders.mockResolvedValue([])
+  api.onboarding.get.mockResolvedValue({ answers: null })
+  api.onboarding.discovery.mockResolvedValue({ intent: null, state: 'no_data', finding: null })
+  api.auth.updateMe.mockImplementation(async (body: Partial<User>) => ({ ...ACCOUNT, ...body }))
+})
+
+describe('GettingStartedCard', () => {
+  it('lists the steps with links and the progress', async () => {
+    api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true })
+    renderWithProviders(<GettingStartedCard />)
+
+    expect(await screen.findByText('Get started with Securo')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Bring in your transactions/ })).toHaveAttribute('href', '/import')
+    // Five steps without a configured bank provider; one is done.
+    expect(screen.getAllByText('1 of 5')).not.toHaveLength(0)
+    expect(screen.queryByText('Connect your bank')).not.toBeInTheDocument()
+  })
+
+  it('offers bank sync as optional when a provider is configured', async () => {
+    api.connections.getProviders.mockResolvedValue([{ name: 'p', display_name: 'P', description: '', flow_type: 'oauth', configured: true }])
+    renderWithProviders(<GettingStartedCard />)
+
+    expect(await screen.findByText('Connect your bank')).toBeInTheDocument()
+    expect(screen.getAllByText('Optional')).toHaveLength(2)
+  })
+
+  it('shows nothing for an account that did not go through the welcome', async () => {
+    auth.user = { ...ACCOUNT, preferences: { language: 'en' } }
+    const { container } = renderWithProviders(<GettingStartedCard />)
+
+    await new Promise((r) => setTimeout(r, 0))
+    expect(container).toBeEmptyDOMElement()
+    expect(api.dashboard.gettingStarted).not.toHaveBeenCalled()
+  })
+
+  it('shows nothing to someone who cannot write in the workspace', async () => {
+    ws.canWrite = false
+    const { container } = renderWithProviders(<GettingStartedCard />)
+
+    await new Promise((r) => setTimeout(r, 0))
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('hides itself for good from the close button', async () => {
+    const { user } = renderWithProviders(<GettingStartedCard />)
+
+    await user.click(await screen.findByRole('button', { name: 'Hide first steps' }))
+
+    await waitFor(() =>
+      expect(api.auth.updateMe).toHaveBeenCalledWith({
+        preferences: { language: 'en', getting_started: 'hidden' },
+      }),
+    )
+    expect(auth.updateUser).toHaveBeenCalledWith(
+      expect.objectContaining({ preferences: expect.objectContaining({ getting_started: 'hidden' }) }),
+    )
+  })
+
+  it('celebrates once every required step is done, leaving the optional ones', async () => {
+    api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true, transactions: true, budget: true, goal: true })
+    const { user } = renderWithProviders(<GettingStartedCard />)
+
+    expect(await screen.findByText("You're set up")).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() =>
+      expect(api.auth.updateMe).toHaveBeenCalledWith({
+        preferences: { language: 'en', getting_started: 'done' },
+      }),
+    )
+  })
+
+  it('shows the first finding of their own once there is data', async () => {
+    api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true, transactions: true })
+    api.onboarding.get.mockResolvedValue({ answers: { intents: ['spending'] } })
+    api.onboarding.discovery.mockResolvedValue({
+      intent: 'spending',
+      state: 'with_data',
+      finding: { kind: 'top_category', month: '2026-12', category: 'Delivery', amount: 420, share: 40, next_category: 'Groceries', ratio: 2.1, currency: 'USD' },
+    })
+    renderWithProviders(<GettingStartedCard />)
+
+    expect(await screen.findByText('Delivery took $420.00 this month, 2.1x what went to Groceries.')).toBeInTheDocument()
+    // Spending brings the budget forward, right after the data steps.
+    const titles = screen.getAllByRole('link').map((a) => a.textContent ?? '')
+    expect(titles[2]).toContain('Set a budget')
+  })
+})

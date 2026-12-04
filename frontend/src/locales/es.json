@@ -3227,9 +3227,182 @@
     "next": "Siguiente",
     "back": "Atrás",
     "finish": "Empezar",
-    "firstAccessTitle": "Antes de empezar",
-    "firstAccessDesc": "Elige el idioma y el tema de Securo. Puedes cambiar ambos más tarde desde el menú de la cuenta.",
-    "firstAccessContinue": "Continuar"
+    "gettingStarted": "Tus primeros pasos",
+    "gettingStartedDesc": "Vuelve a esta lista cuando quieras. Cada paso se marca solo a medida que avanzas."
+  },
+  "onboardingChat": {
+    "hello": "¡Hola! Soy Securo. Unos toques rápidos y lo dejo todo listo según lo que quieras.",
+    "askName": "¿Cómo te llamo?",
+    "namePlaceholder": "Tu nombre",
+    "niceNamed": "Encantado, {{name}}.",
+    "niceAnon": "Sin problema.",
+    "askAudience": "¿Para quién es?",
+    "audiences": {
+      "personal": "Solo para mí",
+      "couple": "Para mí y mi pareja o familia",
+      "business": "Para mi negocio"
+    },
+    "askBusinessName": "¿Cómo se llama el negocio? Le abriré un espacio de trabajo propio, separado de tu dinero personal.",
+    "businessNameLabel": "Nombre del negocio",
+    "defaultBusinessName": "Mi negocio",
+    "askIntents": "¿Qué quieres resolver primero?",
+    "askIntentsCouple": "¿Qué queréis resolver primero?",
+    "askIntentsBusiness": "¿Qué necesita primero el negocio?",
+    "pickUpTo": "Elige hasta {{count}}",
+    "intents": {
+      "debt": "Salir de las deudas y los intereses de la tarjeta",
+      "spending": "Ver a dónde va mi dinero",
+      "reserve": "Crear un fondo de emergencia",
+      "dream": "Ahorrar para un sueño",
+      "investments": "Seguir y hacer crecer mis inversiones",
+      "household": "Llevar juntos el dinero de casa",
+      "separate_money": "Separar el dinero del negocio del personal",
+      "cash_flow": "Saber mi liquidez de los próximos 30 días",
+      "get_paid": "Facturar y cobrar a tiempo",
+      "expenses": "Controlar los gastos del negocio"
+    },
+    "questions": {
+      "weight": "¿Qué pesa más?",
+      "cap": "¿Ya sabes cuánto quieres gastar al mes?",
+      "months": "¿Cuántos meses de colchón quieres?",
+      "what": "¿Para qué estás ahorrando?",
+      "when": "¿Cuándo te gustaría conseguirlo?",
+      "where": "¿Dónde inviertes hoy?",
+      "split": "¿Cómo os repartís los gastos?",
+      "own_account": "¿El negocio tiene su propia cuenta bancaria?",
+      "receive": "¿Cómo sueles cobrar?",
+      "issue": "¿Emites facturas?",
+      "people": "¿Cuántas personas gastan en nombre del negocio?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Tarjeta de crédito",
+        "overdraft": "Descubierto",
+        "loan": "Un préstamo o financiación"
+      },
+      "cap": {
+        "yes": "Sí, tengo una cifra",
+        "not_yet": "Todavía no"
+      },
+      "months": {
+        "3": "3 meses",
+        "6": "6 meses",
+        "12": "12 meses"
+      },
+      "what": {
+        "trip": "Un viaje",
+        "home": "Una casa",
+        "car": "Un coche",
+        "other": "Otra cosa"
+      },
+      "when": {
+        "6m": "En 6 meses",
+        "1y": "En un año",
+        "2y": "En 2 años o más"
+      },
+      "where": {
+        "broker": "Un bróker o un banco",
+        "treasury": "Letras y bonos del Tesoro",
+        "bank": "Cuentas de ahorro o depósitos en mi banco",
+        "crypto": "Cripto o en el extranjero",
+        "none": "Aún no invierto"
+      },
+      "split": {
+        "half": "A medias",
+        "income": "Según los ingresos",
+        "joint": "Un bote común"
+      },
+      "own_account": {
+        "yes": "Sí",
+        "not_yet": "Aún uso la mía"
+      },
+      "receive": {
+        "transfer": "Transferencia o Bizum",
+        "slip": "Recibo bancario",
+        "card": "Tarjeta",
+        "invoice": "Facturas que emito"
+      },
+      "issue": {
+        "here": "Sí, me gustaría hacerlo aquí",
+        "elsewhere": "Sí, en otra herramienta"
+      },
+      "people": {
+        "me": "Solo yo",
+        "few": "De 2 a 5",
+        "many": "Más de 5"
+      }
+    },
+    "freeTextLabel": "Cuéntamelo con tus palabras",
+    "freeTextPlaceholder": "O cuéntamelo con tus palabras…",
+    "send": "Enviar",
+    "reading": "Leyendo…",
+    "understood": "Entendido: {{intents}}.",
+    "notUnderstood": "No he sabido ubicar eso. Elige la opción más parecida de arriba.",
+    "numbers": {
+      "debt": "Veamos cuánto te cuesta de verdad la tarjeta. ¿De dónde salen tus números?",
+      "spending": "Trae tus números y te enseño a dónde fue el dinero.",
+      "reserve": "Con tus números, calculo de qué tamaño debería ser tu colchón.",
+      "dream": "Trae tus números y te digo cuánto apartar cada mes.",
+      "investments": "Conecta o importa y reúno tu cartera en un solo lugar.",
+      "household": "Traed vuestros números y os ayudo a ver quién pagó qué.",
+      "separate_money": "Trae las cuentas y te ayudo a separar el negocio de lo personal.",
+      "cash_flow": "Trae tus cuentas y verás los próximos 30 días en segundos.",
+      "get_paid": "Trae tus números y te muestro lo que va a entrar y lo que va con retraso.",
+      "expenses": "Trae las cuentas del negocio y ordeno los gastos.",
+      "default": "Último paso: ¿de dónde salen tus números?"
+    },
+    "numbersChoice": {
+      "accounts": "Conectar mi banco",
+      "import": "Importar un extracto",
+      "dashboard": "Más tarde"
+    },
+    "settingUp": "Preparando tu Securo…",
+    "skip": "Saltar",
+    "continue": "Continuar",
+    "skipped": "Saltar",
+    "skipAll": "Saltar la configuración"
+  },
+  "gettingStarted": {
+    "title": "Empieza con Securo",
+    "desc": "Unos pasos para ver aquí tus propios números. Cada uno se marca solo a medida que avanzas.",
+    "doneTitle": "Todo configurado",
+    "doneDesc": "Lo esencial está listo. Tu panel se completa a medida que crecen tus datos.",
+    "close": "Cerrar",
+    "hide": "Ocultar primeros pasos",
+    "optional": "Opcional",
+    "progress": "{{done}} de {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Añade tus cuentas",
+        "desc": "Corriente, ahorro, tarjetas: empieza cada una con su saldo."
+      },
+      "transactions": {
+        "title": "Trae tus transacciones",
+        "desc": "Importa un extracto de tu banco o añádelas a mano."
+      },
+      "bank": {
+        "title": "Conecta tu banco",
+        "desc": "Mantén tus cuentas sincronizadas automáticamente."
+      },
+      "budget": {
+        "title": "Define un presupuesto",
+        "desc": "Elige cuánto gastar por categoría cada mes."
+      },
+      "goal": {
+        "title": "Crea una meta",
+        "desc": "Ahorra para un viaje, un fondo de reserva o lo que quieras."
+      },
+      "share": {
+        "title": "Invita a alguien",
+        "desc": "Comparte este espacio con tu pareja o un familiar."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} se llevó {{amount}} este mes.",
+      "topCategoryVs": "{{category}} se llevó {{amount}} este mes, {{ratio}}x lo que fue a {{next}}.",
+      "reserve": "Gastas {{average}} en un mes normal. {{months}} meses de colchón son {{target}}; tu saldo cubre el {{covered}}%.",
+      "subscriptions": "Cargos recurrentes encontrados: {{count}}, que suman {{amount}} al mes."
+    }
   },
   "agents": {
     "templates": {

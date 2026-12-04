@@ -1,0 +1,287 @@
+"""The first-run conversation: the tree, its answers and the first finding."""
+
+import uuid
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from app.core.app_clock import app_today
+from app.models.account import Account
+from app.models.category import Category
+from app.models.transaction import Transaction
+from app.models.workspace import Workspace, WorkspaceMember
+from app.services import onboarding_discovery_service, onboarding_service
+
+URL = "/api/onboarding"
+
+
+@pytest.mark.asyncio
+async def test_reads_the_tree_and_no_answers_yet(client, auth_headers):
+    r = await client.get(URL, headers=auth_headers)
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answers"] is None
+    assert body["can_open_business"] is True
+    assert body["assistant"] is True
+    assert body["catalog"]["intents"]["couple"][-1] == "household"
+    assert body["catalog"]["branches"]["dream"] == {
+        "what": ["trip", "home", "car", "other"],
+        "when": ["6m", "1y", "2y"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_keeps_the_answers_on_the_workspace(client, session, test_workspace, auth_headers):
+    r = await client.post(
+        URL,
+        headers=auth_headers,
+        json={"audience": "personal", "intents": ["reserve", "dream"], "branch": {"months": "6"}},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"workspace_id": str(test_workspace.id), "switched": False}
+    await session.refresh(test_workspace)
+    record = test_workspace.onboarding
+    assert record["audience"] == "personal"
+    assert record["intents"] == ["reserve", "dream"]
+    assert record["branch"] == {"months": "6"}
+    assert record["source"] == "chips"
+    assert record["skipped"] is False
+
+
+@pytest.mark.parametrize(
+    "body, code",
+    [
+        ({"audience": "pets", "intents": []}, "unknown_audience"),
+        ({"audience": "personal", "intents": ["get_paid"]}, "unknown_intent"),
+        ({"audience": "personal", "intents": ["reserve"], "branch": {"months": "48"}}, "unknown_answer"),
+        # The follow-up belongs to the first intent only.
+        ({"audience": "personal", "intents": ["reserve", "dream"], "branch": {"what": "trip"}}, "unknown_answer"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_refuses_what_the_tree_does_not_offer(client, auth_headers, body, code):
+    r = await client.post(URL, headers=auth_headers, json=body)
+
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == code
+
+
+@pytest.mark.asyncio
+async def test_refuses_more_than_two_intents(client, auth_headers):
+    r = await client.post(
+        URL, headers=auth_headers, json={"audience": "personal", "intents": ["debt", "reserve", "dream"]}
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_skipping_marks_it_answered(client, session, test_workspace, auth_headers):
+    r = await client.post(f"{URL}/skip", headers=auth_headers)
+
+    assert r.status_code == 204
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding["skipped"] is True
+    assert onboarding_service.describe_for_assistant(test_workspace) is None
+
+
+@pytest.mark.asyncio
+async def test_a_viewer_cannot_answer(client, viewer_auth_headers):
+    r = await client.post(URL, headers=viewer_auth_headers, json={"audience": "personal", "intents": []})
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_business_from_a_personal_workspace_opens_one(client, session, test_user, test_workspace, auth_headers):
+    r = await client.post(
+        URL,
+        headers=auth_headers,
+        json={
+            "audience": "business",
+            "intents": ["cash_flow"],
+            "branch": {"receive": "invoice"},
+            "business_name": "Atelier Lima",
+        },
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["switched"] is True
+    new = await session.get(Workspace, uuid.UUID(body["workspace_id"]))
+    assert new.kind == "business"
+    assert new.name == "Atelier Lima"
+    assert new.default_currency == test_workspace.default_currency
+    assert new.onboarding["intents"] == ["cash_flow"]
+    member = await session.scalar(
+        select(WorkspaceMember).where(WorkspaceMember.workspace_id == new.id, WorkspaceMember.user_id == test_user.id)
+    )
+    assert member is not None and member.role == "owner"
+    # The personal one does not ask again, and points at where the answers went.
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding["moved_to"] == str(new.id)
+
+
+@pytest.mark.asyncio
+async def test_business_is_not_offered_past_the_accounts_limit(client, auth_headers):
+    refuse = HTTPException(status_code=403, detail={"code": "quota_exceeded"})
+    with patch("app.services.quota_service.check_new_workspace", side_effect=refuse):
+        state = await client.get(URL, headers=auth_headers)
+        r = await client.post(URL, headers=auth_headers, json={"audience": "business", "intents": []})
+
+    assert state.json()["can_open_business"] is False
+    assert r.status_code == 403
+
+
+def test_the_assistant_reads_what_was_said():
+    workspace = Workspace(
+        name="Home",
+        kind="personal",
+        onboarding={"audience": "couple", "intents": ["household", "reserve"], "branch": {"split": "income"}},
+    )
+    line = onboarding_service.describe_for_assistant(workspace)
+    assert line is not None
+    assert "couple" in line and "household, reserve" in line and "split=income" in line
+    assert onboarding_service.describe_for_assistant(Workspace(name="x", kind="personal")) is None
+
+
+# --- The first finding ------------------------------------------------------------
+
+
+async def _spend(session, user, workspace, account, category, amount, on):
+    session.add(
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            workspace_id=workspace.id,
+            account_id=account.id,
+            category_id=category.id,
+            description=category.name,
+            amount=Decimal(amount),
+            date=on,
+            type="debit",
+            source="manual",
+            currency="BRL",
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_finding_without_transactions(client, session, test_workspace, auth_headers):
+    test_workspace.onboarding = {"audience": "personal", "intents": ["spending"], "branch": {}}
+    await session.commit()
+
+    r = await client.get(f"{URL}/discovery", headers=auth_headers)
+
+    assert r.status_code == 200
+    assert r.json() == {"intent": "spending", "state": "no_data", "finding": None}
+
+
+@pytest.mark.asyncio
+async def test_where_the_money_goes_names_the_top_category(session, test_user, test_workspace):
+    account = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+                      type="checking", balance=Decimal("0"), currency="BRL")
+    delivery = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Delivery",
+                        icon="pizza", color="#F00")
+    market = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Mercado",
+                      icon="cart", color="#0F0")
+    session.add_all([account, delivery, market])
+    await session.flush()
+    today = app_today()
+    await _spend(session, test_user, test_workspace, account, delivery, "420.00", today.replace(day=1))
+    await _spend(session, test_user, test_workspace, account, market, "200.00", today.replace(day=1))
+    test_workspace.onboarding = {"audience": "personal", "intents": ["spending"], "branch": {}}
+    await session.commit()
+
+    result = await onboarding_discovery_service.discover(session, test_workspace, test_user.id)
+
+    assert result["state"] == "with_data"
+    finding = result["finding"]
+    assert finding["kind"] == "top_category"
+    assert finding["category"] == "Delivery"
+    assert finding["amount"] == 420.0
+    assert finding["next_category"] == "Mercado"
+    assert finding["ratio"] == 2.1
+
+    proposals = onboarding_discovery_service.proposals(result, "pt-BR")
+    assert len(proposals) == 1
+    budget = proposals[0]
+    assert budget["kind"] == "create_budget"
+    assert budget["proposed"]["category_id"] == str(delivery.id)
+    assert budget["proposed"]["amount"] == 378.0
+    assert budget["proposed"]["is_recurring"] is True
+
+
+def test_a_reserve_finding_proposes_the_goal():
+    discovery = {
+        "intent": "reserve",
+        "state": "with_data",
+        "finding": {"kind": "reserve", "average_expenses": 3000.0, "months": 6, "target": 18000.0,
+                    "covered": 25, "currency": "BRL"},
+    }
+    [goal] = onboarding_discovery_service.proposals(discovery, "pt-BR")
+    assert goal["kind"] == "create_goal"
+    assert goal["proposed"]["name"] == "Reserva de emergência"
+    assert goal["proposed"]["target_amount"] == 18000.0
+    assert goal["proposed"]["currency"] == "BRL"
+    assert onboarding_discovery_service.proposals(discovery, "de")[0]["proposed"]["name"] == "Emergency fund"
+    assert onboarding_discovery_service.proposals({"finding": None}, "en") == []
+
+
+@pytest.mark.asyncio
+async def test_a_reserve_reads_the_full_months(session, test_user, test_workspace):
+    account = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+                      type="checking", balance=Decimal("1500"), currency="BRL")
+    rent = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Aluguel",
+                    icon="home", color="#00F")
+    session.add_all([account, rent])
+    await session.flush()
+    first = app_today().replace(day=1)
+    for back in (1, 2, 3):
+        month = date(first.year, first.month, 1)
+        for _ in range(back):
+            month = (month.replace(day=1) - __import__("datetime").timedelta(days=1)).replace(day=1)
+        await _spend(session, test_user, test_workspace, account, rent, "1000.00", month.replace(day=5))
+    test_workspace.onboarding = {"audience": "personal", "intents": ["reserve"], "branch": {"months": "3"}}
+    await session.commit()
+
+    result = await onboarding_discovery_service.discover(session, test_workspace, test_user.id)
+
+    finding = result["finding"]
+    assert finding["kind"] == "reserve"
+    assert finding["average_expenses"] == 1000.0
+    assert finding["target"] == 3000.0
+    assert finding["months"] == 3
+
+
+@pytest.mark.asyncio
+async def test_business_answers_go_to_the_business_workspace_already_owned(
+    client, session, test_user, test_workspace, auth_headers
+):
+    # An account the operator opened with a business workspace next to the personal one.
+    studio = Workspace(id=uuid.uuid4(), name="Studio", kind="business", created_by_user_id=test_user.id,
+                       default_currency="EUR")
+    session.add(studio)
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=studio.id, user_id=test_user.id, role="owner"))
+    await session.commit()
+
+    refuse = HTTPException(status_code=403, detail={"code": "quota_exceeded"})
+    with patch("app.services.quota_service.check_new_workspace", side_effect=refuse):
+        # Offered even at the limit: nothing new would open.
+        assert (await client.get(URL, headers=auth_headers)).json()["can_open_business"] is True
+        r = await client.post(
+            URL, headers=auth_headers, json={"audience": "business", "intents": ["get_paid"], "business_name": "X"}
+        )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"workspace_id": str(studio.id), "switched": True}
+    await session.refresh(studio)
+    assert studio.name == "Studio"
+    assert studio.onboarding is not None
+    assert studio.onboarding["intents"] == ["get_paid"]

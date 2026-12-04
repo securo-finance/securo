@@ -1,0 +1,204 @@
+/**
+ * The first-run conversation: taps through the tree, a sentence read by the
+ * assistant, and what is saved at the end.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+
+import { OnboardingConversation } from '@/components/onboarding-conversation'
+import { renderWithProviders } from '@/test/utils'
+import type { OnboardingState, User, Workspace } from '@/types'
+
+const CATALOG: OnboardingState['catalog'] = {
+  audiences: ['personal', 'couple', 'business'],
+  intents: {
+    personal: ['debt', 'spending', 'reserve', 'dream', 'investments'],
+    couple: ['debt', 'spending', 'reserve', 'dream', 'investments', 'household'],
+    business: ['separate_money', 'cash_flow', 'get_paid', 'expenses'],
+  },
+  branches: {
+    reserve: { months: ['3', '6', '12'] },
+    dream: { what: ['trip', 'home', 'car', 'other'], when: ['6m', '1y', '2y'] },
+  },
+  max_intents: 2,
+}
+
+const api = vi.hoisted(() => ({
+  auth: { updateMe: vi.fn() },
+  connections: { getProviders: vi.fn() },
+  onboarding: {
+    get: vi.fn(),
+    save: vi.fn(),
+    skip: vi.fn(),
+    interpret: vi.fn(),
+    greeting: vi.fn(),
+  },
+}))
+vi.mock('@/lib/api', () => api)
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+
+const ACCOUNT: User = {
+  id: 'u-1', email: 'ana@example.com', is_active: true, is_superuser: false, is_verified: true,
+  is_2fa_enabled: false, preferences: { language: 'en' },
+}
+const auth = vi.hoisted(() => ({ user: null as User | null, updateUser: vi.fn() }))
+vi.mock('@/contexts/auth-context', () => ({ useAuth: () => auth }))
+
+const personal = { id: 'ws-1', name: 'Personal', kind: 'personal', role: 'owner', is_archived: false } as Workspace
+const ws = vi.hoisted(() => ({
+  current: null as Workspace | null,
+  workspaces: [] as Workspace[],
+  hasModule: () => true,
+  refresh: vi.fn(async () => {}),
+  switchWorkspace: vi.fn(async () => {}),
+}))
+vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ws }))
+
+function state(overrides: Partial<OnboardingState> = {}): OnboardingState {
+  return { catalog: CATALOG, answers: null, can_open_business: true, assistant: false, ...overrides }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  localStorage.setItem('token', 'jwt')
+  auth.user = ACCOUNT
+  ws.current = personal
+  ws.workspaces = [personal]
+  api.onboarding.get.mockResolvedValue(state())
+  api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-1', switched: false })
+  api.connections.getProviders.mockResolvedValue([])
+  api.auth.updateMe.mockImplementation(async (body: Partial<User>) => ({ ...ACCOUNT, ...body }))
+})
+
+describe('OnboardingConversation', () => {
+  it('goes through the tree with taps and saves what it learned', async () => {
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    expect(screen.getByText("Hi! I'm Securo. A few quick taps and I'll set things up around what you want.")).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Your first name'), 'Ana')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText('Nice to meet you, Ana.')).toBeInTheDocument()
+
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(screen.getByRole('button', { name: 'Build an emergency fund' }))
+    await user.click(screen.getByRole('button', { name: /Save for a dream/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    // The follow-up question is the first intent's.
+    expect(screen.getByText('How many months of safety do you want?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '6 months' }))
+    expect(screen.getByText("With your numbers in, I'll work out how big your reserve should be.")).toBeInTheDocument()
+    // No bank provider configured: importing leads.
+    expect(screen.queryByRole('button', { name: 'Connect my bank' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
+    expect(api.onboarding.save).toHaveBeenCalledWith({
+      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, source: 'chips',
+    })
+    expect(api.auth.updateMe).toHaveBeenCalledWith({
+      preferences: expect.objectContaining({
+        display_name: 'Ana', first_access_confirmed: true, onboarding_completed: true, getting_started: 'active',
+      }),
+    })
+    expect(api.onboarding.greeting).not.toHaveBeenCalled()
+  })
+
+  it('does not offer a business past the account limit', async () => {
+    api.onboarding.get.mockResolvedValue(state({ can_open_business: false }))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+
+    expect(await screen.findByRole('button', { name: 'Just me' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'My business' })).not.toBeInTheDocument()
+  })
+
+  it('opens a business with the name given, and switches to it', async () => {
+    api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-biz', switched: true })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'My business' }))
+    const nameField = screen.getByLabelText('Business name')
+    await user.clear(nameField)
+    await user.type(nameField, 'Atelier Lima')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Bill and get paid on time' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Import a statement' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'import', greeting: undefined }))
+    expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
+      audience: 'business', intents: ['get_paid'], business_name: 'Atelier Lima',
+    }))
+    expect(ws.refresh).toHaveBeenCalled()
+    expect(ws.switchWorkspace).toHaveBeenCalledWith('ws-biz')
+  })
+
+  it('reads a sentence with the assistant, skips what it answered, and lets it speak first', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.interpret.mockResolvedValue({ audience: 'personal', intents: ['dream'], branch: { what: 'trip', when: '1y' } })
+    api.onboarding.greeting.mockResolvedValue({ agent_id: 'ag-1', conversation_id: 'cv-1' })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'a trip to Japan next year{Enter}')
+
+    expect(await screen.findByText('Got it: Save for a dream · A trip · In a year.')).toBeInTheDocument()
+    expect(api.onboarding.interpret).toHaveBeenCalledWith('a trip to Japan next year', 'personal')
+    // Both follow-up questions were answered: straight to the numbers.
+    expect(screen.queryByText('What are you saving for?')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: { agentId: 'ag-1', conversationId: 'cv-1' } }),
+    )
+    expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({ source: 'assistant', intents: ['dream'] }))
+  })
+
+  it('asks again with taps when the sentence maps to nothing or the assistant fails', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.interpret.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ intents: [] })
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'hmm{Enter}')
+    await user.type(await screen.findByLabelText('Tell me in your own words'), 'something{Enter}')
+
+    await waitFor(() => expect(screen.getAllByText("I couldn't place that. Pick the closest option above.")).toHaveLength(2))
+    expect(screen.getByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
+  })
+
+  it('a greeting that fails still ends the conversation', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.greeting.mockRejectedValue(new Error('502'))
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(screen.getByRole('button', { name: 'See where my money goes' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
+  })
+
+  it('skips everything from the header', async () => {
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip setup' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard' }))
+    expect(api.onboarding.skip).toHaveBeenCalled()
+    expect(api.onboarding.save).not.toHaveBeenCalled()
+  })
+})

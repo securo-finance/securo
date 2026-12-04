@@ -1,0 +1,76 @@
+import type { LucideIcon } from 'lucide-react'
+import { Landmark, PiggyBank, Target, Upload, Users, Wallet } from 'lucide-react'
+import type { ModuleId } from '@/lib/modules'
+import type { GettingStartedProgress } from '@/types'
+
+export interface GettingStartedStep {
+  key: string
+  icon: LucideIcon
+  to: string
+  done: boolean
+  /** Not counted to finish: a bank connection or a second person is a choice. */
+  optional?: boolean
+}
+
+export interface GettingStartedContext {
+  progress: GettingStartedProgress
+  /** What the person said they want first; brings the matching steps forward. */
+  intents?: string[]
+  hasModule: (id: ModuleId) => boolean
+  canManage: boolean
+  bankProviders: boolean
+}
+
+/** The steps that apply to this workspace, in the order they make sense. */
+export function gettingStartedSteps({
+  progress,
+  hasModule,
+  canManage,
+  bankProviders,
+  intents = [],
+}: GettingStartedContext): GettingStartedStep[] {
+  const steps: GettingStartedStep[] = []
+  if (hasModule('accounts')) {
+    steps.push({ key: 'accounts', icon: Wallet, to: '/accounts', done: progress.accounts })
+  }
+  if (hasModule('import') || hasModule('transactions')) {
+    steps.push({
+      key: 'transactions',
+      icon: Upload,
+      to: hasModule('import') ? '/import' : '/transactions',
+      done: progress.transactions,
+    })
+  }
+  if (hasModule('accounts') && bankProviders) {
+    steps.push({ key: 'bank', icon: Landmark, to: '/accounts', done: progress.bank_connection, optional: true })
+  }
+  if (hasModule('budgets')) {
+    steps.push({ key: 'budget', icon: PiggyBank, to: '/budgets', done: progress.budget })
+  }
+  if (hasModule('goals')) {
+    steps.push({ key: 'goal', icon: Target, to: '/goals', done: progress.goal })
+  }
+  if (canManage) {
+    steps.push({ key: 'share', icon: Users, to: '/workspace/settings', done: progress.shared, optional: true })
+  }
+  // The data steps stay first: nothing else shows a number of theirs. After
+  // them, what the person asked for comes before the rest.
+  const wanted = new Set(intents.flatMap((i) => INTENT_STEPS[i] ?? []))
+  const lead = steps.filter((s) => s.key === 'accounts' || s.key === 'transactions')
+  const rest = steps.filter((s) => !lead.includes(s))
+  return [...lead, ...rest.filter((s) => wanted.has(s.key)), ...rest.filter((s) => !wanted.has(s.key))]
+}
+
+/** The steps each intent of the first-run conversation brings forward. */
+const INTENT_STEPS: Record<string, string[]> = {
+  debt: ['budget'],
+  spending: ['budget'],
+  reserve: ['goal'],
+  dream: ['goal'],
+  investments: ['goal'],
+  household: ['share'],
+  separate_money: ['bank'],
+  cash_flow: ['bank'],
+  get_paid: ['bank'],
+  expenses: ['share', 'budget'],
+}

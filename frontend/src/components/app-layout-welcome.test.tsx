@@ -1,0 +1,119 @@
+/**
+ * The first sign-in: an empty page with the conversation alone, then the app,
+ * where the person chose to go, with the assistant's opening if it spoke.
+ */
+import { screen } from '@testing-library/react'
+import { Route, Routes } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { AppLayout } from './app-layout'
+import { renderWithProviders } from '@/test/utils'
+import type { User } from '@/types'
+
+const workspace = {
+  id: 'synthetic', name: 'Synthetic workspace', kind: 'personal', role: 'owner',
+  default_currency: 'USD', is_archived: false, created_by_user_id: 'u-1',
+}
+const state = vi.hoisted(() => ({ user: null as unknown as User }))
+const updateUser = vi.hoisted(() => vi.fn())
+const updateMe = vi.hoisted(() => vi.fn())
+
+vi.mock('@/contexts/auth-context', async () => {
+  const { useSyncExternalStore } = await import('react')
+  const listeners = new Set<() => void>()
+  const subscribe = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) }
+  const setUser = (next: User) => { updateUser(next); state.user = next; listeners.forEach((fn) => fn()) }
+  return {
+    // One user for every caller that re-renders them all when saved, like the real context.
+    useAuth: () => ({
+      user: useSyncExternalStore(subscribe, () => state.user),
+      logout: vi.fn(),
+      updateUser: setUser,
+    }),
+  }
+})
+vi.mock('@/contexts/workspace-context', () => ({
+  useWorkspace: () => ({
+    current: workspace,
+    workspaces: [workspace],
+    switchWorkspace: vi.fn(),
+    refresh: vi.fn(),
+    hasModule: () => false,
+    canWrite: true,
+    isLoading: false,
+  }),
+}))
+vi.mock('@/contexts/collection-filter-context', () => ({
+  useCollectionFilter: () => ({ activeAccountIds: null }),
+}))
+vi.mock('@/lib/api', () => ({
+  auth: { oidcConfig: async () => ({ enabled: false, local_auth_enabled: true }), updateMe },
+  admin: {
+    defaultColors: async () => ({ light: null, dark: null }),
+    numberFormat: async () => ({ format: 'auto' }),
+  },
+  accounts: { list: async () => [] },
+  quotas: { mine: async () => ({ enforced: false, info_url: null, counters: [] }) },
+  workspaces: { create: vi.fn() },
+  info: { get: async () => ({ features: {} }) },
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))
+vi.mock('@/components/command-palette', () => ({ CommandPalette: () => null }))
+vi.mock('@/components/notification-bell', () => ({ NotificationBell: () => null }))
+vi.mock('@/components/global-chat-panel', () => ({ GlobalChatPanel: () => null }))
+vi.mock('@/components/update-available-banner', () => ({ UpdateAvailableBanner: () => null }))
+vi.mock('@/components/update-available-dialog', () => ({ UpdateAvailableDialog: () => null }))
+vi.mock('@/components/backup-dialog', () => ({ BackupDialog: () => null }))
+// The conversation is covered on its own; here it only ends.
+vi.mock('@/components/onboarding-conversation', () => ({
+  OnboardingConversation: ({ onDone }: { onDone: (r: unknown) => void }) => (
+    <div role="dialog" aria-label="First-run conversation">
+      <button onClick={() => onDone({ destination: 'import' })}>Finish</button>
+    </div>
+  ),
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  localStorage.setItem('token', 'jwt')
+  state.user = {
+    id: 'u-1', email: 'synthetic@example.com', is_active: true, is_superuser: false,
+    is_verified: true, is_2fa_enabled: false, preferences: { language: 'en' },
+  }
+  updateMe.mockImplementation(async (body: Partial<User>) => ({ ...state.user, ...body }))
+})
+
+function renderShell() {
+  return renderWithProviders(
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<p>Dashboard page</p>} />
+        <Route path="/import" element={<p>Import page</p>} />
+      </Route>
+    </Routes>,
+    { route: '/' },
+  )
+}
+
+it('starts on an empty page with the conversation, then opens the app where the person chose', async () => {
+  const { user } = renderShell()
+
+  expect(await screen.findByRole('dialog', { name: 'First-run conversation' })).toBeInTheDocument()
+  // Nothing of the app behind it: no sidebar, no page.
+  expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Synthetic workspace/ })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Finish' }))
+
+  expect(await screen.findByText('Import page')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'First-run conversation' })).not.toBeInTheDocument()
+})
+
+it('keeps the tour for an account that confirmed its first access before the conversation existed', async () => {
+  state.user = { ...state.user, preferences: { language: 'en', first_access_confirmed: true } }
+  renderShell()
+
+  expect(await screen.findByRole('button', { name: 'Skip tour' })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'First-run conversation' })).not.toBeInTheDocument()
+})
