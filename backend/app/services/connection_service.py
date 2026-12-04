@@ -21,6 +21,7 @@ from app.core.money import (
     CENTS,
     MAX_MONEY_AMOUNT,
     MoneyOutOfRange,
+    as_stored_amount,
     bounded_asset_value,
     bounded_fx_rate,
     quantize_bounded_conversion,
@@ -6434,8 +6435,12 @@ async def _sync_connection(
                     # charged currency.
                     currency_changed = placeholder.currency != incoming_currency
                     placeholder.currency = incoming_currency
+                    amount_changed = (
+                        as_stored_amount(Decimal(str(placeholder.amount)))
+                        != as_stored_amount(Decimal(str(txn_data.amount)))
+                    )
                     if (
-                        placeholder.amount != txn_data.amount
+                        amount_changed
                         or converted is not None
                         or txn_data.amount_in_account_currency is not None
                         or currency_changed
@@ -6446,6 +6451,12 @@ async def _sync_connection(
                         # the bill expected.
                         expected_amount = placeholder.amount
                         placeholder.amount = txn_data.amount
+                        # A conversion typed for the placeholder's expected
+                        # charge no longer holds once the synced charge
+                        # replaces the amount, currency, or bank conversion
+                        # (ADR 0031, #1796).
+                        placeholder.amount_primary_typed = None
+                        placeholder.amount_primary_typed_currency = None
                         if currency_changed:
                             # The stamp on the row was made from the bill's
                             # currency. Keeping it through a rate lookup that

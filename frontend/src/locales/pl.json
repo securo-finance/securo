@@ -917,6 +917,7 @@
     "uncategorizedTotal": "łącznie {{amount}}",
     "categorizeNow": "Skategoryzuj teraz",
     "drillDownQuickCategorize": "Wybierz kategorię",
+    "quickCategorized": "Kategoria zapisana. Zastosować ją regułą do podobnych transakcji?",
     "drillDownOpenTransaction": "Otwórz transakcję",
     "allCategorized": "Wszystko ogarnięte!",
     "allCategorizedDesc": "Wszystkie transakcje są skategoryzowane",
@@ -1764,7 +1765,11 @@
     "wallet": "Portfel",
     "selectWallet": "Wybierz portfel",
     "walletHint": "Śledź ten cel według łącznej wartości wszystkich aktywów w wybranym portfelu.",
-    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie."
+    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie.",
+    "notFound": "Ten cel już nie istnieje.",
+    "linkedAccountNotFound": "Nie znaleziono powiązanego konta.",
+    "linkedAssetNotFound": "Nie znaleziono powiązanego aktywa.",
+    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela."
   },
   "recurring": {
     "makeFromTransaction": "Nowa cykliczna z tej transakcji",
@@ -3345,9 +3350,208 @@
     "next": "Dalej",
     "back": "Wstecz",
     "finish": "Zaczynamy",
-    "firstAccessTitle": "Zanim zaczniesz",
-    "firstAccessDesc": "Wybierz język i motyw Securo. Oba możesz później zmienić w menu konta.",
-    "firstAccessContinue": "Dalej"
+    "gettingStarted": "Twoje pierwsze kroki",
+    "gettingStartedDesc": "Wracaj do tej listy, kiedy chcesz. Każdy krok odhacza się sam."
+  },
+  "onboardingChat": {
+    "hello": "Cześć! Jestem Securo. Kilka szybkich kliknięć i ustawię wszystko pod to, czego chcesz.",
+    "askName": "Jak mam się do ciebie zwracać?",
+    "namePlaceholder": "Twoje imię",
+    "niceNamed": "Miło cię poznać, {{name}}.",
+    "niceAnon": "Nie ma sprawy.",
+    "askAudience": "Dla kogo to jest?",
+    "audiences": {
+      "personal": "Tylko dla mnie",
+      "couple": "Dla mnie i partnera lub rodziny",
+      "business": "Dla mojej firmy"
+    },
+    "askBusinessName": "Jak nazywa się firma? Otworzę dla niej osobną przestrzeń roboczą, oddzieloną od twoich prywatnych pieniędzy.",
+    "businessNameLabel": "Nazwa firmy",
+    "defaultBusinessName": "Moja firma",
+    "askIntents": "W czym Securo ma Ci pomóc?",
+    "askIntentsCouple": "W czym Securo ma Wam pomóc?",
+    "askIntentsBusiness": "W czym Securo ma pomóc firmie?",
+    "pickUpTo": "Wybierz maksymalnie {{count}}",
+    "intents": {
+      "debt": "Wyjść z długów i odsetek na karcie",
+      "spending": "Zobaczyć, na co idą moje pieniądze",
+      "reserve": "Zbudować poduszkę finansową",
+      "dream": "Oszczędzać na marzenie",
+      "investments": "Śledzić i pomnażać moje inwestycje",
+      "household": "Wspólnie ogarniać domowy budżet",
+      "separate_money": "Oddzielić pieniądze firmowe od prywatnych",
+      "cash_flow": "Znać stan gotówki na najbliższe 30 dni",
+      "get_paid": "Wystawiać faktury i dostawać zapłatę na czas",
+      "expenses": "Trzymać w ryzach wydatki firmy"
+    },
+    "questions": {
+      "weight": "Co najbardziej ci ciąży?",
+      "cap": "Wiesz już, ile chcesz wydawać miesięcznie?",
+      "months": "Na ile miesięcy chcesz mieć zabezpieczenie?",
+      "what": "Na co oszczędzasz?",
+      "when": "Kiedy chcesz to osiągnąć?",
+      "where": "Gdzie dziś inwestujesz?",
+      "split": "Jak dzielicie wydatki?",
+      "own_account": "Czy firma ma własne konto bankowe?",
+      "receive": "Jak zwykle dostajesz zapłatę?",
+      "issue": "Czy wystawiasz faktury?",
+      "people": "Ile osób wydaje pieniądze w imieniu firmy?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Karta kredytowa",
+        "overdraft": "Debet na koncie",
+        "loan": "Kredyt lub pożyczka"
+      },
+      "cap": {
+        "yes": "Tak, mam kwotę",
+        "not_yet": "Jeszcze nie"
+      },
+      "months": {
+        "3": "3 miesiące",
+        "6": "6 miesięcy",
+        "12": "12 miesięcy"
+      },
+      "what": {
+        "trip": "Podróż",
+        "home": "Mieszkanie lub dom",
+        "car": "Samochód",
+        "other": "Coś innego"
+      },
+      "when": {
+        "6m": "Za 6 miesięcy",
+        "1y": "Za rok",
+        "2y": "Za 2 lata lub później"
+      },
+      "where": {
+        "broker": "Dom maklerski lub bank",
+        "treasury": "Obligacje skarbowe",
+        "bank": "Konto oszczędnościowe lub lokata w banku",
+        "crypto": "Krypto lub za granicą",
+        "none": "Jeszcze nie inwestuję"
+      },
+      "split": {
+        "half": "Po połowie",
+        "income": "Proporcjonalnie do dochodów",
+        "joint": "Wspólna pula"
+      },
+      "own_account": {
+        "yes": "Tak",
+        "not_yet": "Wciąż używam swojego"
+      },
+      "receive": {
+        "transfer": "Przelew lub BLIK",
+        "slip": "Blankiet wpłaty",
+        "card": "Karta",
+        "invoice": "Faktury, które wystawiam"
+      },
+      "issue": {
+        "here": "Tak, chcę to robić tutaj",
+        "elsewhere": "Tak, w innym narzędziu"
+      },
+      "people": {
+        "me": "Tylko ja",
+        "few": "Od 2 do 5",
+        "many": "Więcej niż 5"
+      }
+    },
+    "freeTextLabel": "Opisz to własnymi słowami",
+    "freeTextPlaceholder": "Albo opisz to własnymi słowami…",
+    "send": "Wyślij",
+    "reading": "Czytam…",
+    "understood": "Rozumiem: {{intents}}.",
+    "notUnderstood": "Nie udało mi się tego dopasować. Wybierz najbliższą opcję powyżej.",
+    "numbers": {
+      "debt": "Sprawdźmy, ile naprawdę kosztuje cię karta. Skąd pochodzą twoje liczby?",
+      "spending": "Dodaj swoje liczby, a pokażę ci, gdzie poszły pieniądze.",
+      "reserve": "Z twoimi liczbami policzę, jak duża powinna być twoja poduszka.",
+      "dream": "Dodaj swoje liczby, a powiem ci, ile odkładać co miesiąc.",
+      "investments": "Połącz lub zaimportuj, a zbiorę twój portfel w jednym miejscu.",
+      "household": "Dodajcie swoje liczby, a pomogę wam zobaczyć, kto za co zapłacił.",
+      "separate_money": "Dodaj konta, a pomogę oddzielić firmę od spraw prywatnych.",
+      "cash_flow": "Dodaj swoje konta, a w kilka sekund zobaczysz najbliższe 30 dni.",
+      "get_paid": "Dodaj swoje liczby, a pokażę, co wpłynie i co jest zaległe.",
+      "expenses": "Dodaj konta firmowe, a uporządkuję wydatki.",
+      "default": "Ostatni krok: skąd pochodzą twoje liczby?"
+    },
+    "numbersChoice": {
+      "accounts": "Połącz mój bank",
+      "import": "Zaimportuj wyciąg",
+      "dashboard": "Później"
+    },
+    "settingUp": "Konfiguruję twoje Securo…",
+    "skip": "Pomiń",
+    "continue": "Dalej",
+    "skipped": "Pomiń",
+    "skipAll": "Pomiń konfigurację",
+    "helloNamed": "Cześć, {{name}}! Jestem Securo. Kilka szybkich kliknięć i ustawię wszystko pod to, czego chcesz.",
+    "pickUpToOrWrite": "Wybierz do {{count}} lub napisz to po swojemu poniżej",
+    "followUpPlaceholder": "Albo odpowiedz własnymi słowami…",
+    "thinking": "Myślę…",
+    "signOff": "Zawsze, gdy będziesz potrzebować, możesz na mnie liczyć. Znajdziesz mnie tutaj, na czacie. Będę Ci towarzyszyć w drodze do Twoich celów finansowych.",
+    "typing": "Securo pisze",
+    "introWelcome": "Witaj",
+    "introWelcomeNamed": "Witaj, {{name}}",
+    "introTagline": "Twoje pieniądze, na Twoich zasadach.",
+    "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować",
+    "loadFailed": "Nie udało się wczytać pytań."
+  },
+  "gettingStarted": {
+    "doneTitle": "Wszystko skonfigurowane",
+    "doneDesc": "Najważniejsze jest gotowe. Pulpit wypełni się wraz z Twoimi danymi.",
+    "close": "Zamknij",
+    "hide": "Ukryj pierwsze kroki",
+    "optional": "Opcjonalnie",
+    "progress": "{{done}} z {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Dodaj swoje konta",
+        "desc": "Osobiste, oszczędnościowe, karty: zacznij każde od salda."
+      },
+      "transactions": {
+        "title": "Wprowadź transakcje",
+        "desc": "Zaimportuj wyciąg z banku lub dodaj je ręcznie."
+      },
+      "bank": {
+        "title": "Połącz bank",
+        "desc": "Synchronizuj konta automatycznie."
+      },
+      "budget": {
+        "title": "Ustal budżet",
+        "desc": "Wybierz, ile wydawać na kategorię co miesiąc."
+      },
+      "goal": {
+        "title": "Utwórz cel",
+        "desc": "Oszczędzaj na podróż, poduszkę finansową lub coś innego."
+      },
+      "share": {
+        "title": "Zaproś kogoś",
+        "desc": "Udostępnij tę przestrzeń partnerowi lub komuś z rodziny."
+      },
+      "sharePartner": {
+        "title": "Zaproś partnera",
+        "desc": "Oboje zobaczycie te same liczby, każde z własnym logowaniem."
+      },
+      "shareTeam": {
+        "title": "Zaproś zespół",
+        "desc": "Osoby wydające w imieniu firmy, każda z własnym logowaniem."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} pochłonęła w tym miesiącu {{amount}}.",
+      "topCategoryVs": "{{category}} pochłonęła w tym miesiącu {{amount}}, {{ratio}}x więcej niż {{next}}.",
+      "reserve": "W przeciętnym miesiącu wydajesz {{average}}. {{months}} mies. zabezpieczenia to {{target}}; twoje saldo pokrywa {{covered}}% tej kwoty.",
+      "subscriptions": "Znalezione płatności cykliczne: {{count}}, łącznie {{amount}} miesięcznie.",
+      "topCategoryPast": "{{category}}: {{amount}} w miesiącu {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} w miesiącu {{month}}, {{ratio}}x tyle co {{next}}."
+    },
+    "welcomeNamed": "Witaj, {{name}}! Przygotujmy Twoje Securo",
+    "welcome": "Witaj! Przygotujmy Twoje Securo",
+    "startHere": "Zacznij od wyróżnionego kroku. Każdy odhacza się sam, a ta lista zostanie tutaj, aż skończysz.",
+    "nextStep": "Następny krok",
+    "start": "Zacznij",
+    "askAssistant": "Zapytaj asystenta",
+    "askAssistantHint": "Nie wiesz, od czego zacząć? Asystent przeprowadzi Cię przez każdy krok."
   },
   "agents": {
     "templates": {
@@ -3422,14 +3626,14 @@
       "saveFailed": "Zapis nie powiódł się",
       "created": "Utworzono agenta",
       "updated": "Zaktualizowano agenta",
-      "connection": "Połączenie",
-      "connectionRequired": "Wybierz połączenie — agent potrzebuje go, aby komunikować się z LLM.",
-      "connectionPlaceholder": "Wybierz połączenie",
-      "needConnectionTitle": "Najpierw dodaj połączenie z LLM",
-      "needConnectionHint": "Agent potrzebuje połączenia (OpenAI, Anthropic, Ollama, …), aby komunikować się z modelem. Skonfiguruj je, a potem wróć tutaj.",
-      "goToConnections": "Przejdź do połączeń",
+      "connection": "Dostawca AI",
+      "connectionRequired": "Wybierz dostawcę AI: agenci potrzebują go, by rozmawiać z modelem.",
+      "connectionPlaceholder": "Wybierz dostawcę AI",
+      "needConnectionTitle": "Najpierw dodaj dostawcę AI",
+      "needConnectionHint": "Agent potrzebuje dostawcy AI (OpenAI, Anthropic, Ollama, …), by rozmawiać z modelem. Skonfiguruj go i wróć tutaj.",
+      "goToConnections": "Przejdź do dostawców AI",
       "manageConnections": "zarządzaj",
-      "willUseConnectionDefault": "Zostanie użyty domyślny model połączenia: {{model}}",
+      "willUseConnectionDefault": "Użyje domyślnego modelu dostawcy: {{model}}",
       "autoContext": "Automatycznie dołączaj kontekst kont",
       "autoContextHint": "Dołącza na początku każdej rozmowy krótkie wprowadzenie z Twoim imieniem, walutą, dzisiejszą datą i listą kont. Oszczędza agentowi konieczności dopytywania. Wyłącz dla agentów działających wyłącznie na bazie wiedzy.",
       "isDefault": "Domyślny agent",
@@ -3444,7 +3648,8 @@
       "tabs": {
         "chat": "Czat",
         "knowledge": "Wiedza",
-        "tools": "Narzędzia"
+        "tools": "Narzędzia",
+        "routines": "Rutyny"
       },
       "conversations": "Rozmowy",
       "newConversation": "Nowa rozmowa",
@@ -3479,7 +3684,8 @@
       "proposeBadge": "propozycja",
       "enabledCount": "Włączone: {{enabled}} z {{total}}",
       "enableAll": "Włącz wszystkie",
-      "loading": "Wczytywanie narzędzi…"
+      "loading": "Wczytywanie narzędzi…",
+      "unreachable": "Te serwery nie odpowiedziały, więc ich narzędzi brakuje poniżej: {{servers}}"
     },
     "chat": {
       "placeholder": "Napisz do {{name}}...",
@@ -3506,7 +3712,14 @@
       "toolArguments": "Argumenty",
       "toolResult": "Wynik",
       "toolEmpty": "(pusto)",
-      "toolResultCount": "Wyniki: {{n}}"
+      "toolResultCount": "Wyniki: {{n}}",
+      "send": "Wyślij",
+      "stop": "Zatrzymaj",
+      "stopped": "Zatrzymano.",
+      "interrupted": "Odpowiedź została przerwana przy ponownym uruchomieniu serwera. Zapytaj ponownie, aby kontynuować.",
+      "stillAnswering": "Agent wciąż odpowiada w tej rozmowie. Poczekaj lub najpierw zatrzymaj odpowiedź.",
+      "connectionLost": "Utracono połączenie z odpowiedzią. Trwa dalej: otwórz czat ponownie, aby ją śledzić.",
+      "stopFailed": "Nie udało się zatrzymać odpowiedzi. Spróbuj ponownie."
     },
     "chart": {
       "noData": "Brak danych do wykresu"
@@ -3534,7 +3747,11 @@
         "update_budget": "Zaktualizuj budżet",
         "delete_budget": "Usuń budżet",
         "update_transaction_notes": "Edytuj notatki transakcji",
-        "create_category_group": "Utwórz grupę kategorii"
+        "create_category_group": "Utwórz grupę kategorii",
+        "create_routine": "Nowa rutyna",
+        "update_routine": "Zmień rutynę",
+        "delete_routine": "Usuń rutynę",
+        "run_routine": "Uruchom rutynę teraz"
       },
       "summary": {
         "categorize_one": "{{count}} transakcja → {{category}}",
@@ -3563,7 +3780,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Brak zmian"
+        "manualAccountNoChanges": "Brak zmian",
+        "createRoutine": "Rutyna „{{name}}”: {{when}}. {{instructions}}",
+        "updateRoutine": "Rutyna „{{name}}”: {{changes}}",
+        "deleteRoutine": "Usuń rutynę „{{name}}” i jej raporty",
+        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie"
+      },
+      "routineChange": {
+        "pause": "wstrzymaj",
+        "resume": "włącz ponownie",
+        "name": "zmień nazwę na „{{name}}”",
+        "instructions": "nowe instrukcje: {{instructions}}"
       }
     },
     "conversation": {
@@ -3577,12 +3804,12 @@
       "deleteConfirm": "Usunąć „{{name}}”? Spowoduje to również usunięcie wszystkich wiadomości."
     },
     "connections": {
-      "title": "Połączenia LLM",
-      "subtitle": "Dodaj dostawców LLM, z których chcesz korzystać — lokalny Ollama, OpenAI, Anthropic lub dowolny endpoint zgodny z OpenAI. Wybierz jednego na agenta.",
-      "manage": "Zarządzaj połączeniami",
-      "add": "Dodaj połączenie",
-      "createTitle": "Nowe połączenie",
-      "editTitle": "Edytuj połączenie",
+      "title": "Dostawcy AI",
+      "subtitle": "Usługi AI, z których może korzystać Securo: lokalna Ollama, OpenAI, Anthropic lub dowolny serwer zgodny z OpenAI. Dodaj każdego raz; agenci, czytanie dokumentów i wprowadzanie głosowe wybierają z niego swój model.",
+      "manage": "Zarządzaj dostawcami AI",
+      "add": "Dodaj dostawcę",
+      "createTitle": "Nowy dostawca AI",
+      "editTitle": "Edytuj dostawcę AI",
       "name": "Nazwa",
       "namePlaceholder": "Mój Ollama (lokalny)",
       "kind": "Typ dostawcy",
@@ -3606,16 +3833,23 @@
       "save": "Zapisz",
       "saving": "Zapisywanie…",
       "create": "Utwórz",
-      "created": "Utworzono połączenie",
-      "updated": "Zaktualizowano połączenie",
-      "deleted": "Usunięto połączenie",
+      "created": "Dostawca dodany",
+      "updated": "Dostawca zaktualizowany",
+      "deleted": "Dostawca usunięty",
       "saveFailed": "Zapis nie powiódł się",
       "nameRequired": "Nazwa jest wymagana",
-      "deleteConfirm": "Usunąć połączenie „{{name}}”? Agenci wskazujący na nie przejdą na domyślne połączenie instancji.",
+      "deleteConfirm": "Usunąć dostawcę \"{{name}}\"? Agenci, którzy go używają, wrócą do domyślnego ustawienia instancji.",
       "optional": "opcjonalnie",
       "empty": {
-        "title": "Brak połączeń",
-        "subtitle": "Dodaj połączenie, aby skierować Securo do swojego lokalnego Ollamy, OpenAI, Anthropic lub dowolnego endpointu zgodnego z OpenAI."
+        "title": "Brak dostawców AI",
+        "subtitle": "Dodaj dostawcę, aby połączyć Securo z lokalną Ollamą, OpenAI, Anthropic lub dowolnym serwerem zgodnym z OpenAI."
+      },
+      "capabilities": {
+        "chat": "Czat",
+        "documents": "Dokumenty",
+        "voice": "Głos",
+        "inUse": "W użyciu w tym obszarze roboczym",
+        "agentsUsing": "Agenci korzystający z tego dostawcy: {{count}}"
       }
     },
     "newConversation": "Nowa rozmowa",
@@ -3640,7 +3874,9 @@
       "float": "Otwórz jako pływające okno",
       "dock": "Przypnij z boku",
       "move": "Przesuń okno",
-      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie."
+      "unknownError": "Coś poszło nie tak podczas odpowiadania. Spróbuj ponownie.",
+      "resize": "Przeciągnij, aby zmienić rozmiar. Kliknij dwukrotnie, aby przywrócić rozmiar.",
+      "moveHint": "Przeciągnij, aby przesunąć. Strzałki przesuwają okno; Shift ze strzałkami zmienia rozmiar."
     },
     "mcpExternal": {
       "title": "Zewnętrzny dostęp MCP",
@@ -3663,6 +3899,254 @@
         "claude": "Claude Desktop / Code / Cursor",
         "openai": "OpenAI Responses API"
       }
+    },
+    "attachments": {
+      "attach": "Załącz zdjęcie lub PDF",
+      "list": "Załączone pliki",
+      "remove": "Usuń {{name}}",
+      "errors": {
+        "type": "Można załączać tylko zdjęcia (PNG, JPEG, WebP) i pliki PDF.",
+        "count": "Załącz maksymalnie 3 pliki naraz.",
+        "size": "Pliki są za duże. Łącznie nie mogą przekraczać 10 MB.",
+        "encrypted": "Ten PDF jest chroniony hasłem.",
+        "unreadable": "Nie udało się odczytać jednego z plików.",
+        "vision": "Model tego agenta nie czyta obrazów. Wybierz w ustawieniach agenta model, który to potrafi, lub załącz PDF z tekstem."
+      },
+      "preview": "Podgląd {{name}}"
+    },
+    "voice": {
+      "start": "Podyktuj wiadomość",
+      "stop": "Zatrzymaj i przepisz",
+      "cancel": "Odrzuć nagranie",
+      "listening": "Słucham…",
+      "transcribing": "Przepisywanie…",
+      "errors": {
+        "denied": "Dostęp do mikrofonu jest zablokowany. Zezwól na niego w ustawieniach witryny w przeglądarce.",
+        "noDevice": "Nie znaleziono mikrofonu.",
+        "unsupported": "Ta przeglądarka nie może nagrywać dźwięku.",
+        "empty": "Nie wykryto mowy. Spróbuj ponownie.",
+        "failed": "Nie udało się przepisać nagrania. Spróbuj ponownie.",
+        "tooLong": "Nagranie jest za długie. Zmieść się w dwóch minutach.",
+        "format": "Ten format audio nie jest obsługiwany.",
+        "service": "Usługa transkrypcji jest teraz niedostępna.",
+        "off": "Wprowadzanie głosowe nie jest włączone w tym obszarze roboczym."
+      },
+      "settings": {
+        "title": "Wprowadzanie głosowe",
+        "description": "Mów do asystenta zamiast pisać. Jeden z Twoich dostawców AI zamienia nagranie na tekst, który trafia do pola wiadomości, abyś mógł go sprawdzić przed wysłaniem.",
+        "connection": "Dostawca AI",
+        "off": "Wyłączone",
+        "model": "Model transkrypcji",
+        "modelHint": "whisper-1 w OpenAI. Na własnym serwerze nazwa modelu, na przykład Systran/faster-whisper-small.",
+        "noConnections": "Wprowadzanie głosowe wymaga dostawcy OpenAI lub zgodnego z OpenAI. Dodaj go w Agenci → Dostawcy AI.",
+        "manageConnections": "Zarządzaj dostawcami AI",
+        "current": "Transkrypcja przez {{connection}} · {{model}}",
+        "privacy": "Securo nigdy nie przechowuje nagrań. Trafiają na serwer tego dostawcy, który przechowuje je lub nie zgodnie z własną polityką; z serwerem we własnej sieci nie opuszczają jej.",
+        "saved": "Ustawienia wprowadzania głosowego zapisane",
+        "saveError": "Nie udało się zapisać ustawień",
+        "cannotTranscribe": "Ten dostawca nie transkrybuje dźwięku. Wybierz OpenAI lub zgodnego z OpenAI.",
+        "loadError": "Nie udało się odczytać ustawień wprowadzania głosowego.",
+        "providersLoadError": "Nie udało się odczytać Twoich dostawców AI."
+      },
+      "providers": {
+        "use": "Użyj do wprowadzania głosowego",
+        "stop": "Wyłącz wprowadzanie głosowe",
+        "turnedOn": "{{name}} transkrybuje teraz wprowadzanie głosowe w tym obszarze roboczym",
+        "turnedOff": "Wprowadzanie głosowe wyłączone",
+        "dialogTitle": "Użyj {{name}} do wprowadzania głosowego",
+        "dialogDescription": "Jakiego modelu transkrypcji ma używać? Domyślny model dostawcy to model czatu, więc podaj model mowy na tekst.",
+        "confirm": "Użyj do wprowadzania głosowego"
+      }
+    },
+    "working": {
+      "title": "Pracuje teraz ({{count}})",
+      "buttonBusy": "Pracuje: {{count}}",
+      "writing": "Pisze odpowiedź",
+      "thinking": "Myśli",
+      "tool": "Używa: {{tool}}",
+      "untitled": "Bez tytułu",
+      "hint": "Działa dalej przy zamkniętym czacie. Kliknij, aby otworzyć."
+    },
+    "unread": {
+      "title": "Nowe odpowiedzi ({{count}})",
+      "count": "Nieprzeczytane odpowiedzi: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Serwery MCP",
+      "subtitle": "Narzędzia, których Twoi agenci mogą używać poza narzędziami Securo. Dodaj serwer ręcznie lub zainstaluj wtyczkę, która go dostarcza; potem wybierz w każdym agencie, których narzędzi może używać.",
+      "browsePlugins": "Przeglądaj wtyczki",
+      "add": "Dodaj serwer",
+      "manage": "Zarządzaj serwerami MCP",
+      "builtinHint": "Twoje konta, transakcje, budżety i reszta tego obszaru roboczego.",
+      "check": "Sprawdź",
+      "setUp": "Skonfiguruj",
+      "edit": "Edytuj",
+      "remove": "Usuń",
+      "enabled": "Włącz lub wyłącz {{name}}",
+      "removed": "Serwer usunięty",
+      "removeTitle": "Usunąć {{name}}?",
+      "removeHint": "Agenci przestaną używać jego narzędzi. Możesz dodać go ponownie później.",
+      "saveFailed": "Nie udało się zapisać serwera",
+      "checkFailed": "Nie udało się sprawdzić serwera",
+      "saved": "Zapisano",
+      "noTools": "Odpowiedział, bez narzędzi.",
+      "source": {
+        "builtin": "Wbudowany",
+        "instance": "Ustawiony przez tę instancję",
+        "manual": "Dodany ręcznie",
+        "plugin": "Z wtyczki"
+      },
+      "status": {
+        "off": "Wyłączony",
+        "needsSetup": "Wymaga konfiguracji",
+        "tools": "Narzędzia: {{count}}",
+        "unchecked": "Jeszcze nie sprawdzony"
+      },
+      "editTitle": "Edytuj serwer MCP",
+      "addTitle": "Dodaj serwer MCP",
+      "addHint": "Serwer MCP dostępny przez HTTP. Otrzymuje to, co wysyłają agenci, i tylko nagłówek ustawiony tutaj.",
+      "fields": {
+        "label": "Nazwa",
+        "url": "Adres",
+        "header": "Nagłówek",
+        "headerValue": "Wartość nagłówka"
+      },
+      "keepUrl": "Zostaw puste, aby zachować obecny adres.",
+      "kept": "Wypełnione, bez zmian",
+      "headerHint": "Dla klucza, którego wymaga serwer, np. Authorization: Bearer <klucz>. Przechowywany w postaci zaszyfrowanej, nigdy więcej nie wyświetlany.",
+      "save": "Zapisz",
+      "setUpTitle": "Skonfiguruj {{name}}",
+      "setUpHint": "To, co wpiszesz, jest szyfrowane i wysyłane tylko do {{host}}.",
+      "optional": "opcjonalne"
+    },
+    "routines": {
+      "title": "Rutyny",
+      "subtitle": "Praca, którą ten agent wykonuje sam, według harmonogramu. Gdy znajdzie coś wartego uwagi, dostaniesz jego raport jako powiadomienie.",
+      "add": "Nowa rutyna",
+      "empty": "Brak rutyn. Utwórz jedną albo poproś agenta na czacie.",
+      "off": "Wyłączona",
+      "next": "następna {{when}}",
+      "history": "Historia",
+      "runNow": "Uruchom teraz",
+      "edit": "Edytuj",
+      "remove": "Usuń",
+      "removeTitle": "Usunąć {{name}}?",
+      "removeHint": "Przestanie działać. Jej raporty znikną razem z nią.",
+      "saveFailed": "Nie udało się zapisać rutyny",
+      "runFailed": "Nie udało się uruchomić rutyny",
+      "started": "Uruchomiona: raport pojawi się tutaj po zakończeniu",
+      "saved": "Zapisano",
+      "neverRan": "Jeszcze nie działała",
+      "openReport": "Otwórz raport",
+      "report": "Raport",
+      "reportMissing": "Tego raportu nie można już odczytać.",
+      "ask": "Zapytaj o to",
+      "editTitle": "Edytuj rutynę",
+      "addTitle": "Nowa rutyna",
+      "formHint": "Napisz, co agent ma robić sam, jak często i kiedy warto cię powiadomić.",
+      "timezoneHint": "Godziny są w strefie czasowej obszaru roboczego ({{tz}}).",
+      "save": "Zapisz",
+      "paused": {
+        "failing": "Wstrzymana po kilku nieudanych próbach",
+        "creator_left": "Wstrzymana: osoba, która ją utworzyła, opuściła obszar roboczy"
+      },
+      "status": {
+        "queued": "Czeka",
+        "running": "Działa",
+        "reported": "Zaraportowała",
+        "silent": "Nic nowego",
+        "failed": "Nieudana"
+      },
+      "schedule": {
+        "hourly": "Co {{count}} h",
+        "daily": "Codziennie o {{time}}",
+        "weekly": "Co tydzień ({{days}}) o {{time}}",
+        "monthly": "Co miesiąc {{day}}. dnia o {{time}}",
+        "once": "Jednorazowo, {{when}}",
+        "weekdays": "W każdy dzień roboczy o {{time}}"
+      },
+      "frequency": {
+        "hourly": "Co kilka godzin",
+        "daily": "Codziennie",
+        "weekly": "Co tydzień",
+        "monthly": "Co miesiąc",
+        "once": "Jednorazowo"
+      },
+      "fields": {
+        "name": "Nazwa",
+        "instructions": "Instrukcje",
+        "instructionsPlaceholder": "Np.: Przejrzyj transakcje z tego tygodnia i poszukaj w sieci tańszych alternatyw dla moich największych subskrypcji. Daj znać tylko, jeśli znajdziesz oszczędność co najmniej 20 zł.",
+        "frequency": "Jak często",
+        "weekdays": "Dni tygodnia",
+        "every": "Co (godzin)",
+        "at": "Kiedy",
+        "day": "Dzień",
+        "time": "Godzina",
+        "notify": "Raport"
+      },
+      "notify": {
+        "new": "Tylko gdy jest coś nowego",
+        "always": "Za każdym razem"
+      },
+      "loadFailed": "Nie udało się wczytać rutyn.",
+      "retry": "Spróbuj ponownie",
+      "reason": {
+        "creator_left": "Twórca opuścił workspace",
+        "cannot_write": "Twórca nie może już zmieniać tego workspace",
+        "agent_gone": "Jej agent został usunięty",
+        "timeout": "Trwało dłużej niż 10 minut",
+        "stopped": "Przestała odpowiadać",
+        "agent_error": "Agent nie mógł odpowiedzieć"
+      }
+    },
+    "memory": {
+      "title": "Pamięć",
+      "subtitle": "Czego twoi agenci uczą się w rozmowach, wspólne dla wszystkich, chyba że tylko dla tego. Zapisuje się samo; możesz wszystko edytować lub usunąć.",
+      "on": "Włączona",
+      "off": "Wyłączona",
+      "toggle": "Pamiętaj między rozmowami",
+      "offHint": "Pamięć jest wyłączona: agent jej nie czyta i niczego nie zapisuje.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Dodaj",
+      "edit": "Edytuj",
+      "editLabel": "Edytuj wpis",
+      "forget": "Zapomnij",
+      "saveFailed": "Nie udało się zapisać",
+      "undo": "Cofnij",
+      "undone": "Cofnięto",
+      "undoFailed": "Nie udało się cofnąć",
+      "person": {
+        "title": "O tobie",
+        "hint": "Widzisz to tylko ty i jest używane tylko w twoich rozmowach.",
+        "empty": "Na razie nic. Powiedz agentowi, jak lubisz, a zapamięta.",
+        "placeholder": "np. Wypłatę dostaję 5. dnia miesiąca"
+      },
+      "receipt": {
+        "add": "Zapamiętano:",
+        "update": "Zaktualizowano:",
+        "remove": "Zapomniano:",
+        "everyone": "dla wszystkich",
+        "full": "Pamięć jest pełna, więc tego nie zapisano. Otwórz kartę Wiedza, aby połączyć lub usunąć wpisy."
+      },
+      "general": {
+        "title": "Co wie",
+        "hint": "Używane w rozmowach wszystkich w tym workspace.",
+        "empty": "Na razie nic. Tu trafiają ogólne fakty o tym workspace.",
+        "placeholder": "np. Kategoria Dom obejmuje czynsz i rachunki"
+      },
+      "allAgents": "Wszyscy agenci",
+      "thisAgent": "Ten agent",
+      "onlyThisAgent": "Tylko ten agent",
+      "moveToAll": "Udostępnij wszystkim agentom",
+      "moveToThis": "Zostaw tylko dla tego agenta",
+      "loadFailed": "Nie udało się wczytać pamięci",
+      "retry": "Spróbuj ponownie",
+      "changedSince": "Nie cofnięto: zmieniłeś ten wpis w międzyczasie.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u innych agentów"
+    },
+    "navigate": {
+      "open": "Otwórz",
+      "again": "Otwórz ponownie"
     }
   },
   "reconciliation": {
@@ -4089,7 +4573,8 @@
       "type": {
         "data": "Dane",
         "interface": "Interfejs",
-        "code": "Kod"
+        "code": "Kod",
+        "agents": "Agenci"
       },
       "status": {
         "installed": "Zainstalowane",
@@ -4153,7 +4638,8 @@
       "price_providers": "Dostawcy cen",
       "agent_tools": "Narzędzia agenta",
       "integrations": "Integracje",
-      "themes": "Motywy"
+      "themes": "Motywy",
+      "mcp_servers": "Serwery MCP"
     },
     "detail": {
       "overview": "Przegląd",
@@ -4229,7 +4715,19 @@
         "bills": "rachunki kart",
         "holdings": "inwestycje",
         "trades": "kupno i sprzedaż"
-      }
+      },
+      "mcpOnly": "Ta wtyczka nie uruchamia kodu. Dodaje serwery MCP, które mogą wywoływać Twoi agenci: otrzymują to, co agent wyśle, i tylko na hostach poniżej.",
+      "mcpServers": "Serwery MCP dla agentów",
+      "mcpServersHint": "Każdy agent używa ich narzędzi dopiero po włączeniu ich w karcie Tools.",
+      "introMcp": {
+        "install": "Ta wtyczka nie dodaje danych i nie uruchamia kodu. Sprawdź, gdzie są jej serwery MCP:",
+        "update": "Sprawdź, gdzie są serwery MCP nowej wersji:",
+        "remove": "Jej serwery MCP znikną z agentów tego obszaru roboczego."
+      },
+      "removeMcp": "Nic z niej nie działa na Twoim serwerze: agenci po prostu przestają wywoływać jej serwery.",
+      "mcpServersRemoved": "Serwery MCP, które znikną",
+      "mcpServersRemovedHint": "Wpisane w nich wartości zostaną usunięte.",
+      "introMcpGone": "Nowa wersja nie dostarcza już tych serwerów MCP:"
     },
     "connections": {
       "title": "Połączenia",
@@ -4512,7 +5010,7 @@
     "suggestedAccount": "Konto wybrano na podstawie ostatniego wyciągu o tym układzie.",
     "textOnlyModel": "{{model}} odczytuje tylko tekst: pliki PDF z tekstem działają, ale zdjęcia i zeskanowane pliki PDF wymagają modelu, który odczytuje obrazy.",
     "errors": {
-      "not_configured": "Odczyt dokumentów nie jest skonfigurowany w tym obszarze roboczym. Wybierz połączenie LLM w jego ustawieniach lub w Agenci → Połączenia.",
+      "not_configured": "Czytanie dokumentów nie jest skonfigurowane w tym obszarze roboczym. Wybierz dostawcę AI w ustawieniach obszaru roboczego lub w Agenci → Dostawcy AI.",
       "vision_required": "Ten dokument jest zdjęciem lub skanem, a model nie odczytuje obrazów. Wybierz taki, który to potrafi (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude), w ustawieniach przestrzeni roboczej.",
       "unsupported_file": "Można odczytać tylko pliki PDF, PNG, JPEG i WebP.",
       "file_too_large": "Plik jest za duży.",
@@ -4551,7 +5049,7 @@
     },
     "settings": {
       "title": "Odczyt dokumentów",
-      "description": "Połączenie LLM, które odczytuje wyciągi, paragony i załączniki w tym obszarze roboczym, wybrane spośród Twoich połączeń w Agentach.",
+      "description": "Dostawca AI, który czyta wyciągi, paragony i załączniki w tym obszarze roboczym, wybrany spośród Twoich dostawców w sekcji Agenci.",
       "current": "Odczyt przez {{connection}} · {{model}}",
       "vision_yes": "Odczytuje obrazy: zdjęcia i zeskanowane pliki PDF działają.",
       "vision_no": "Odczytuje tylko tekst: zdjęcia i zeskanowane pliki PDF wymagają modelu, który odczytuje obrazy.",
@@ -4565,16 +5063,16 @@
       "visionYes": "Tak",
       "visionNo": "Nie, tylko tekst",
       "visionHint": "Wykrywanie pyta Ollama lub rozpoznaje nazwę modelu. Ustaw ręcznie, jeśli źle oceni model.",
-      "privacy": "Dokumenty są wysyłane do dostawcy tego połączenia. Z Ollamą na własnym serwerze nigdy go nie opuszczają.",
+      "privacy": "Dokumenty są wysyłane do tego dostawcy. Z Ollamą na własnym serwerze nie opuszczają go.",
       "reset": "Użyj ustawień domyślnych instancji",
       "saved": "Zapisano ustawienia odczytu dokumentów",
       "saveError": "Nie udało się zapisać ustawień",
       "resetDone": "Przywrócono ustawienia domyślne instancji",
-      "connection": "Połączenie LLM",
+      "connection": "Dostawca AI",
       "off": "Wyłączone",
-      "modelPlaceholder": "Model połączenia ({{model}})",
-      "manageConnections": "Zarządzaj połączeniami",
-      "noConnections": "Nie masz jeszcze połączenia LLM. Dodaj je w Agentach, aby odczytywać dokumenty."
+      "modelPlaceholder": "Domyślny model dostawcy ({{model}})",
+      "manageConnections": "Zarządzaj dostawcami AI",
+      "noConnections": "Nie masz jeszcze dostawcy AI. Dodaj go w sekcji Agenci, aby czytać dokumenty."
     },
     "fill": {
       "read": "Uzupełnij z tego pliku",
@@ -4733,6 +5231,10 @@
       "account_closing": {
         "label": "Zamknięcie konta",
         "hint": "Ustalono lub zmieniono dzień zamknięcia Twojego konta."
+      },
+      "agent_routine": {
+        "label": "Rutyny",
+        "hint": "Rutyna agenta coś zaraportowała."
       }
     },
     "group": {
@@ -4741,6 +5243,9 @@
       "batch": "{{actor}}: dodano wspólne wydatki: {{number}}",
       "share": "Twoja część w {{group}}: {{amount}}",
       "paid": "{{actor}}: zapisano płatność"
+    },
+    "routine": {
+      "detail": "Rutyna: {{name}}"
     }
   },
   "accessLog": {

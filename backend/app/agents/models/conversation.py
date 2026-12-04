@@ -27,6 +27,10 @@ class Conversation(Base):
     # channel-agnostic; this column lets us segment conversations later.
     channel: Mapped[str] = mapped_column(String(40), default="web")
     title: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    # The last message (its ordinal) the person who started it saw in the
+    # chat: an answer after it is unread (ADR 0068). A position, not a time,
+    # so two messages written in the same instant are still told apart.
+    last_read_ordinal: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -56,6 +60,9 @@ class Message(Base):
     tool_result: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # Citations attached to this message (RAG hits, transactions, etc.).
     citations: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # What the person attached to this message: name, kind and size of each
+    # file. The files themselves are read for the one request and never kept.
+    attachments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
     input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

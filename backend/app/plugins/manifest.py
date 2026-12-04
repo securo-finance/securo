@@ -38,7 +38,9 @@ DATA_KINDS = frozenset({"category_groups", "categories", "rules"})
 CODE_KINDS = frozenset({"integrations"})
 #: Contributions to the interface, drawn by Securo's own components (a code report computes its view in the runner).
 UI_KINDS = frozenset({"themes", "reports", "widgets"})
-ALL_KINDS = DATA_KINDS | CODE_KINDS | UI_KINDS
+#: Contributions the agents use: described, never run (ADR 0069).
+AGENT_KINDS = frozenset({"mcp_servers"})
+ALL_KINDS = DATA_KINDS | CODE_KINDS | UI_KINDS | AGENT_KINDS
 #: Design tokens a theme may color; the same list as the frontend's THEME_TOKENS.
 THEME_TOKENS = frozenset(
     {"background", "foreground", "card", "primary", "primary-foreground", "muted", "muted-foreground", "border"}
@@ -340,6 +342,69 @@ class Integration(_Model):
         return self.sync_minutes is not None or self.is_provider or not self.routines
 
 
+#: `{{field}}` in an MCP server's address or headers: one of its fields' values.
+PLACEHOLDER = re.compile(r"\{\{([a-z0-9][a-z0-9_-]{0,63})\}\}")
+HEADER_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$"
+#: Headers Securo sets itself for the protocol, or that would change where a request goes.
+RESERVED_HEADERS = frozenset({
+    "host", "content-type", "content-length", "accept", "connection", "transfer-encoding",
+    "mcp-protocol-version", "mcp-method", "mcp-name", "mcp-session-id", "cookie",
+})
+
+
+class McpServer(_Model):
+    """An MCP server the workspace's agents may use (ADR 0069).
+
+    Nothing of the plugin runs: the manifest says where the server is
+    (`url`, on a host the plugin declares in `network`) and what to send it
+    (`headers`). `{{field}}` in either is replaced by what the person fills
+    in that field, kept encrypted. The server never gets Securo's tokens.
+    """
+
+    key: str = Field(pattern=KEY_PATTERN, max_length=40)
+    name: Text
+    description: Text | None = None
+    url: str = Field(max_length=2000)
+    headers: dict[Annotated[str, Field(pattern=HEADER_NAME_PATTERN)], Annotated[str, Field(max_length=500)]] = Field(
+        default={}, max_length=10
+    )
+    fields: list[FormField] = Field(default=[], max_length=10)
+
+    @property
+    def host(self) -> str:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(PLACEHOLDER.sub("x", self.url))
+        return parts.netloc.lower()
+
+    @model_validator(mode="after")
+    def _well_formed(self) -> McpServer:
+        from urllib.parse import urlsplit
+
+        # Its key names it in tool calls (`<name>__<tool>`), split at the first "__".
+        if "__" in self.key or self.key.endswith("_"):
+            raise ValueError(f"mcp server {self.key}: the key can't contain '__' or end with '_'")
+        if not self.url.startswith("https://"):
+            raise ValueError(f"mcp server {self.key}: the url must use https")
+        netloc = urlsplit(self.url).netloc
+        if PLACEHOLDER.search(netloc) or "@" in netloc:
+            # The host is fixed by the manifest: a field can't move the server elsewhere.
+            raise ValueError(f"mcp server {self.key}: the host can't hold a field or credentials")
+        known = {f.key for f in self.fields}
+        for field in self.fields:
+            if field.type != "text":
+                raise ValueError(f"mcp server {self.key}: fields must be text")
+        used = set(PLACEHOLDER.findall(self.url))
+        for name, value in self.headers.items():
+            if name.lower() in RESERVED_HEADERS:
+                raise ValueError(f"mcp server {self.key}: Securo sets the {name} header itself")
+            used |= set(PLACEHOLDER.findall(value))
+        missing = used - known
+        if missing:
+            raise ValueError(f"mcp server {self.key}: unknown field {', '.join(sorted(missing))}")
+        return self
+
+
 class Runtime(_Model):
     entrypoint: str = Field(pattern=ENTRYPOINT_PATTERN, max_length=200)
     lockfile: str | None = Field(default=None, pattern=PATH_PATTERN)
@@ -541,10 +606,13 @@ class Contributes(_Model):
     themes: list[Theme] = Field(default=[], max_length=50)
     reports: list[Report] = Field(default=[], max_length=20)
     widgets: list[Widget] = Field(default=[], max_length=20)
+    mcp_servers: list[McpServer] = Field(default=[], max_length=10)
 
     @model_validator(mode="after")
     def _well_formed(self) -> Contributes:
         if not (
+            self.mcp_servers
+            or
             self.category_groups
             or self.categories
             or self.rules
@@ -554,7 +622,9 @@ class Contributes(_Model):
             or self.widgets
         ):
             raise ValueError("contributes nothing")
-        for kind in ("category_groups", "categories", "rules", "integrations", "themes", "reports", "widgets"):
+        for kind in (
+            "category_groups", "categories", "rules", "integrations", "themes", "reports", "widgets", "mcp_servers",
+        ):
             keys = [item.key for item in getattr(self, kind)]
             if len(keys) != len(set(keys)):
                 raise ValueError(f"{kind}: keys must be unique")
@@ -607,12 +677,23 @@ class Manifest(_Model):
     def has_code(self) -> bool:
         return self.runtime is not None
 
+    @property
+    def reaches_out(self) -> bool:
+        """It talks to hosts outside Securo: code that runs, or MCP servers the agents call."""
+        return self.has_code or bool(self.contributes.mcp_servers)
+
     @model_validator(mode="after")
     def _code_is_declared(self) -> Manifest:
         if self.contributes.integrations and self.runtime is None:
             raise ValueError("integrations need a runtime")
-        if self.runtime is None and (self.network or self.api_scopes or self.logos):
-            raise ValueError("network, api_scopes and logos are only for plugins with a runtime")
+        if self.runtime is None and (self.api_scopes or self.logos):
+            raise ValueError("api_scopes and logos are only for plugins with a runtime")
+        if self.network and not self.reaches_out:
+            raise ValueError("network is only for plugins with a runtime or MCP servers")
+        declared = {h.host for h in self.network}
+        for server in self.contributes.mcp_servers:
+            if server.host not in declared:
+                raise ValueError(f"mcp server {server.key}: its host {server.host} must be declared in network")
         if any(".." in path.split("/") for path in self.logos.values()):
             raise ValueError("logos must be paths inside the package")
         code_reports = [r for r in [*self.contributes.reports, *self.contributes.widgets] if r.code]

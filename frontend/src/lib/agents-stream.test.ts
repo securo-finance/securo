@@ -77,6 +77,13 @@ describe('chat refusals in the reader language', () => {
       .toBe("This isn't available here.")
   })
 
+  it('shows a known message alone even when English reads the same', async () => {
+    await i18n.changeLanguage('en')
+    expect(chatErrorText({ error_code: 'cancelled', error_message: 'Stopped.' })).toBe('Stopped.')
+    await i18n.changeLanguage('pt-BR')
+    expect(chatErrorText({ error_code: 'cancelled', error_message: 'Stopped.' })).toBe('Parado.')
+  })
+
   it('keeps the code in front of a message it cannot translate', () => {
     expect(chatErrorText({ error_code: '404', error_message: '{"detail":"agent not found"}' }))
       .toBe('404: agent not found')

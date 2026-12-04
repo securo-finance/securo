@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, Edit2, Trash2, Plus, MessageSquare } from 'lucide-react'
@@ -11,7 +11,9 @@ import { agents } from '@/lib/api'
 import { AgentFormDialog } from '@/components/agents/agent-form-dialog'
 import { ChatPanel } from '@/components/agents/chat-panel'
 import { KnowledgeSection } from '@/components/agents/knowledge-section'
+import { MemorySection } from '@/components/agents/memory-section'
 import { ToolsSection } from '@/components/agents/tools-section'
+import { RoutinesSection } from '@/components/agents/routines-section'
 import { useWorkspace } from '@/contexts/workspace-context'
 
 export default function AgentDetailPage() {
@@ -22,6 +24,18 @@ export default function AgentDetailPage() {
   const { canWrite } = useWorkspace()
   const [editOpen, setEditOpen] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
+  // The conversation a page opens from, read when it opens: a reply that
+  // started a new conversation opens its page after the id came in, and a
+  // handler made before that would still hold none.
+  const openingConversation = useRef<string | null>(null)
+  useEffect(() => {
+    openingConversation.current = conversationId
+  }, [conversationId])
+  // The tab lives in the URL, so a link (a routine's report notification
+  // opens ?tab=routines&run=...) selects it even with the page already open.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = searchParams.get('tab') ?? 'chat'
+  const setTab = (next: string) => setSearchParams(next === 'chat' ? {} : { tab: next }, { replace: true })
   // Increments on every sidebar click so the chat input refocuses even
   // when the conversation id didn't actually change (e.g. clicking "+"
   // while already on a null conversation).
@@ -94,30 +108,32 @@ export default function AgentDetailPage() {
         </div>
         {canWrite && (
           <>
-            <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
-              <Edit2 className="h-3.5 w-3.5 me-1.5" /> {t('agents.detail.edit')}
+            <Button size="sm" variant="outline" onClick={() => setEditOpen(true)} aria-label={t('agents.detail.edit')}>
+              <Edit2 className="h-3.5 w-3.5 sm:me-1.5" /> <span className="hidden sm:inline">{t('agents.detail.edit')}</span>
             </Button>
             <Button
               size="sm"
               variant="outline"
+              aria-label={t('agents.detail.delete')}
               onClick={() => {
                 if (confirm(t('agents.detail.deleteConfirm'))) {
                   removeMut.mutate()
                 }
               }}
             >
-              <Trash2 className="h-3.5 w-3.5 me-1.5" /> {t('agents.detail.delete')}
+              <Trash2 className="h-3.5 w-3.5 sm:me-1.5" /> <span className="hidden sm:inline">{t('agents.detail.delete')}</span>
             </Button>
           </>
         )}
       </div>
 
-      <Tabs defaultValue="chat" className="flex-1 flex flex-col min-h-0">
-        <div className="px-4 pt-3">
-          <TabsList>
-            <TabsTrigger value="chat">{t('agents.detail.tabs.chat')}</TabsTrigger>
-            <TabsTrigger value="knowledge">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
-            <TabsTrigger value="tools">{t('agents.detail.tabs.tools')}</TabsTrigger>
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col min-h-0">
+        <div className="px-4 pt-3 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+          <TabsList className="w-max">
+            <TabsTrigger value="chat" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.chat')}</TabsTrigger>
+            <TabsTrigger value="knowledge" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
+            <TabsTrigger value="tools" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.tools')}</TabsTrigger>
+            <TabsTrigger value="routines" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.routines')}</TabsTrigger>
           </TabsList>
         </div>
 
@@ -163,19 +179,40 @@ export default function AgentDetailPage() {
               conversationId={conversationId}
               focusSignal={focusSignal}
               onConversationCreated={(cid) => {
+                openingConversation.current = cid
                 setConversationId(cid)
                 qc.invalidateQueries({ queryKey: ['agent-conversations', id] })
+              }}
+              // Leaving this page for one the assistant opens (ADR 0073): the
+              // conversation goes on in the side panel, behind the agent button.
+              onOpenPage={(url) => {
+                const handed = openingConversation.current
+                navigate(url, { state: handed ? { assistantFocus: { agentId: id, conversationId: handed } } : undefined })
               }}
             />
           </div>
         </TabsContent>
 
         <TabsContent value="knowledge" className="flex-1 overflow-y-auto px-4 py-3">
-          <KnowledgeSection agentId={id} />
+          <div className="space-y-8">
+            <MemorySection agentId={id} canEditAgent={canWrite} />
+            <KnowledgeSection agentId={id} />
+          </div>
         </TabsContent>
 
         <TabsContent value="tools" className="flex-1 overflow-y-auto px-4 py-3">
           <ToolsSection agentId={id} />
+        </TabsContent>
+
+        <TabsContent value="routines" className="flex-1 overflow-y-auto px-4 py-3">
+          <RoutinesSection
+            agentId={id}
+            onAsk={(conversation) => {
+              // "Ask about this": the report's conversation, in the chat.
+              setConversationId(conversation)
+              setTab('chat')
+            }}
+          />
         </TabsContent>
       </Tabs>
 

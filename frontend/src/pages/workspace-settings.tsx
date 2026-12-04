@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { IconPicker } from '@/components/icon-picker'
 import { PluginsSection } from '@/components/plugins-section'
 import { DocumentAiSettingsSection } from '@/components/document-ai-settings-section'
+import { VoiceInputSettingsSection } from '@/components/voice-input-settings-section'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { CategoryIcon } from '@/components/category-icon'
 import {
@@ -93,7 +94,7 @@ export default function WorkspaceSettingsPage() {
   // removal and archiving stay open in both, as the server allows them.
   const canEdit = canManage && canWrite
   const canChangeRoles = canManage && current?.status !== 'suspended'
-  const { pluginsEnabled, documentAiEnabled } = useFeatureFlags()
+  const { pluginsEnabled, documentAiEnabled, voiceInputEnabled } = useFeatureFlags()
   const { user: currentUser, updateUser } = useAuth()
   const queryClient = useQueryClient()
 
@@ -707,6 +708,8 @@ export default function WorkspaceSettingsPage() {
       {pluginsEnabled && <PluginsSection />}
 
       {documentAiEnabled && canManage && <DocumentAiSettingsSection />}
+
+      {voiceInputEnabled && canManage && <VoiceInputSettingsSection />}
 
       {/* Danger zone — owners only */}
       {canManage && (

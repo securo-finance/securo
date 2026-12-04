@@ -12,6 +12,23 @@ import { quotaMessageKey } from '@/lib/quota'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
+  'Stopped.': 'agents.chat.stopped',
+  'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',
+  'The agent is still answering in this conversation': 'agents.chat.stillAnswering',
+  'The recording is empty.': 'agents.voice.errors.empty',
+  'The recording is too long.': 'agents.voice.errors.tooLong',
+  'This audio format is not supported.': 'agents.voice.errors.format',
+  'The transcription service could not be reached.': 'agents.voice.errors.service',
+  'The transcription service refused the recording.': 'agents.voice.errors.service',
+  'The transcription service returned an invalid answer.': 'agents.voice.errors.service',
+  'Voice input is not enabled in this workspace': 'agents.voice.errors.off',
+  'This connection cannot transcribe audio': 'agents.voice.settings.cannotTranscribe',
+  'Only photos (PNG, JPEG, WebP) and PDFs can be attached.': 'agents.attachments.errors.type',
+  'Attach up to 3 files at a time.': 'agents.attachments.errors.count',
+  'The attached files are too large. Keep them under 10 MB together.': 'agents.attachments.errors.size',
+  'A PDF is password protected.': 'agents.attachments.errors.encrypted',
+  'An attached file could not be read.': 'agents.attachments.errors.unreadable',
+  "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text.": 'agents.attachments.errors.vision',
   'Cannot change amount or date on a synchronized transaction': 'transactions.syncedAmountDateError',
   'A category split needs at least two lines': 'categoryLines.errors.tooFewLines',
   'Each category can appear only once in a split': 'categoryLines.errors.duplicateCategory',
@@ -98,6 +115,11 @@ const KNOWN_MESSAGES: Record<string, string> = {
   // Fixed answers to an unexpected error, whose own text stays in the server
   // log because it can carry SQL and its parameters (task 645).
   'The goal could not be saved. Try again.': 'goals.saveFailed',
+  // The goal routes' own refusals (issue #763).
+  'Goal not found': 'goals.notFound',
+  'Linked account not found': 'goals.linkedAccountNotFound',
+  'Linked asset not found': 'goals.linkedAssetNotFound',
+  'Linked wallet not found': 'goals.linkedWalletNotFound',
   'The bank provider could not complete the request. Try again in a moment.':
     'connections.providerFailed',
   'The sync failed. Try again in a moment.': 'connections.syncFailed',
@@ -148,6 +170,12 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_oversell: 'import.undoOversell',
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
+}
+
+/** Whether the API message is one the app knows and translates, even when
+ *  its English translation reads the same as the message. */
+export function isKnownApiMessage(message: string): boolean {
+  return Boolean(knownKey(message))
 }
 
 export function translateApiMessage(message: string): string {
