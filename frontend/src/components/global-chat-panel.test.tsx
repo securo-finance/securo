@@ -32,6 +32,8 @@ vi.mock('@/hooks/use-feature-flags', () => ({
   useFeatureFlags: () => ({ isLoading: false, agentsEnabled: true, managedInstance: flags.managedInstance }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
+// Proposal cards format their dates in the viewer's locale, which needs a session.
+vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-GB', useDisplayLocale: () => 'en-GB' }))
 
 vi.mock('@/lib/api', () => ({
   agents: {
@@ -235,6 +237,32 @@ describe('GlobalChatPanel on a hosted instance', () => {
 
     expect(await screen.findByText(t('agents.globalChat.managedUnavailable'))).toBeInTheDocument()
     expect(screen.queryByText(t('agents.globalChat.openAgents'))).not.toBeInTheDocument()
+  })
+
+  it('names the assistant in the interface language and keeps the technical details out of sight', async () => {
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Goals?' },
+      { id: 'm2', role: 'assistant', content: 'Here is one.', tool_calls: [
+        { id: 'tc1', name: 'securo__list_goals', arguments: {} },
+        { id: 'tc2', name: 'securo__propose_create_goal', arguments: {} },
+      ] },
+      { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] } },
+      { id: 'm4', role: 'tool', content: '{}', tool_result: { tool_call_id: 'tc2', ok: true, data: {
+        kind: 'create_goal', proposed: { name: 'Trip', target_amount: 5000, currency: 'BRL', deadline: null, initial_amount: 0 },
+      } } },
+    ])
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'managed-1', conversationByAgent: { 'managed-1': 'conv-1' } }))
+    api.getDefault.mockResolvedValue({ ...assistant, name: 'Operator helper v2' })
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await screen.findByText('Here is one.')
+    // Its stored name is the operator's; the person reads the app's word for it.
+    expect(screen.getAllByText(t('nav.assistant')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Operator helper v2')).not.toBeInTheDocument()
+    // The proposal stays, without its raw payload; the tool lines go.
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeInTheDocument()
+    expect(screen.queryByText(t('agents.proposal.showRaw'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).not.toBeInTheDocument()
   })
 })
 
@@ -616,6 +644,67 @@ describe('GlobalChatPanel agent activity', () => {
     await user.click(screen.getByRole('button', { name: /get_accounts/ }))
     expect(screen.getByText(t('agents.chat.toolResult'))).toBeInTheDocument()
     expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
+  })
+
+  it('shows when messages were sent, once per stretch of conversation', async () => {
+    const today = new Date()
+    const at = (h: number, m: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Weekend spending?', created_at: at(9, 0) },
+      { id: 'm2', role: 'assistant', content: 'Mostly food.', created_at: at(9, 1) },
+      // Over an hour later: the time again.
+      { id: 'm3', role: 'user', content: 'And now?', created_at: at(10, 30) },
+      { id: 'm4', role: 'assistant', content: 'Still food.', created_at: at(10, 31) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await screen.findByText('Still food.')
+    const times = Array.from(document.querySelectorAll('time')).map((el) => el.textContent)
+    expect(times).toHaveLength(2)
+    const first = screen.getByText('Weekend spending?')
+    const firstTime = document.querySelectorAll('time')[0]
+    // Above the message it dates.
+    expect(firstTime.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows the time again inside a reply that runs past midnight', async () => {
+    const day = new Date()
+    const at = (offsetDays: number, h: number, m: number) =>
+      new Date(day.getFullYear(), day.getMonth(), day.getDate() + offsetDays, h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Long question', created_at: at(-1, 23, 58) },
+      { id: 'm2', role: 'assistant', content: 'Looking.', tool_calls: [{ id: 'tc1', name: 'securo__aggregate', arguments: {} }], created_at: at(-1, 23, 59) },
+      { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] }, created_at: at(0, 0, 0) },
+      { id: 'm4', role: 'assistant', content: 'Here it is.', created_at: at(0, 0, 1) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    const answer = await screen.findByText('Here it is.')
+    const times = document.querySelectorAll('time')
+    // Yesterday's above the question, today's above the part after midnight.
+    expect(times).toHaveLength(2)
+    expect(times[1].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('Looking.').compareDocumentPosition(times[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('compares across a tool-only round folded into the message before it', async () => {
+    const day = new Date()
+    const at = (offsetDays: number, h: number, m: number) =>
+      new Date(day.getFullYear(), day.getMonth(), day.getDate() + offsetDays, h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Long question', created_at: at(-1, 23, 58) },
+      { id: 'm2', role: 'assistant', content: 'Looking.', created_at: at(-1, 23, 59) },
+      // Tools only, after midnight: folded into "Looking.", never shown alone.
+      { id: 'm3', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'securo__aggregate', arguments: {} }], created_at: at(0, 0, 1) },
+      { id: 'm4', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] }, created_at: at(0, 0, 1) },
+      { id: 'm5', role: 'assistant', content: 'Here it is.', created_at: at(0, 0, 2) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    const answer = await screen.findByText('Here it is.')
+    const times = document.querySelectorAll('time')
+    expect(times).toHaveLength(2)
+    expect(times[1].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('shows each round of a reply as its own message, in order, with the tools it called', async () => {
