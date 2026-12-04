@@ -97,6 +97,9 @@ def _parse_servers() -> list[_ServerSpec]:
 
 
 MODERN_PROTOCOL_VERSION = "2026-07-28"
+# What a legacy server is offered in a handshake (`initialize`), for the
+# ones that keep a session (Streamable HTTP with `Mcp-Session-Id`).
+LEGACY_PROTOCOL_VERSION = "2025-06-18"
 CLIENT_INFO = {"name": "securo-agent-runtime", "version": "0.2.0"}
 # `_meta` key the built-in server puts its per-tool extras under. Mirrors
 # mcp_server.protocol.TOOL_META_KEY; not imported, because this module also
@@ -252,6 +255,11 @@ class MCPClient:
         # None until the first exchange settles which protocol era the
         # server speaks; then "modern" or "legacy".
         self._era: Optional[str] = None
+        # A legacy server that wants a handshake: its session and the
+        # protocol version it agreed to. Set by `_handshake`, on demand.
+        self._session_id: Optional[str] = None
+        self._legacy_version: Optional[str] = None
+        self._handshaken = False
 
     @property
     def safe_url(self) -> str:
@@ -315,15 +323,83 @@ class MCPClient:
             return resp.status_code, data
 
     async def _send_legacy(self, method: str, params: dict[str, Any], *, token: str) -> Any:
-        payload = {"jsonrpc": "2.0", "id": self._id(), "method": method, "params": params}
-        headers = {**self._auth(token), "Content-Type": "application/json"}
-        async with self._http() as client:
-            resp = await client.post(self.url, json=payload, headers=headers)
-            if resp.status_code >= 400:
-                # Not raise_for_status: its message carries the address, key and all.
-                raise RuntimeError(f"MCP {self.name} HTTP {resp.status_code}")
-            data = resp.json()
+        """A request in the plain shape. Sent as is first: plain servers need
+        nothing more. A server that refuses it may want a handshake first
+        (`initialize`, then its `Mcp-Session-Id` on every request): done
+        once, then the request goes again. An expired session (404) gets a
+        new handshake, once."""
+        status, data = await self._legacy_exchange(method, params, token=token)
+        if not self._handshaken and self._wants_handshake(status, data):
+            if await self._handshake(token=token):
+                status, data = await self._legacy_exchange(method, params, token=token)
+        elif status == 404 and self._session_id is not None:
+            self._session_id, self._handshaken = None, False
+            if await self._handshake(token=token):
+                status, data = await self._legacy_exchange(method, params, token=token)
+        if status >= 400:
+            # Not raise_for_status: its message carries the address, key and all.
+            raise RuntimeError(f"MCP {self.name} HTTP {status}")
         return self._unwrap(data, modern=False)
+
+    def _legacy_headers(self, token: str) -> dict[str, str]:
+        headers = {
+            **self._auth(token),
+            "Content-Type": "application/json",
+            # Streamable HTTP servers answer in JSON or as an event stream.
+            "Accept": "application/json, text/event-stream",
+        }
+        if self._session_id is not None:
+            headers["Mcp-Session-Id"] = self._session_id
+        if self._legacy_version is not None:
+            headers["MCP-Protocol-Version"] = self._legacy_version
+        return headers
+
+    async def _legacy_exchange(
+        self, method: str, params: dict[str, Any], *, token: str, notification: bool = False,
+    ) -> tuple[int, Any]:
+        request_id = None if notification else self._id()
+        payload: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+        if request_id is not None:
+            payload["id"] = request_id
+        async with self._http() as client:
+            resp = await client.post(self.url, json=payload, headers=self._legacy_headers(token))
+            headers = getattr(resp, "headers", None) or {}
+            if method == "initialize" and headers.get("mcp-session-id"):
+                self._session_id = str(headers.get("mcp-session-id"))
+            if notification:
+                return resp.status_code, None
+            if "text/event-stream" in headers.get("content-type", ""):
+                return resp.status_code, _parse_sse(resp.text, request_id)
+            try:
+                return resp.status_code, resp.json()
+            except ValueError:
+                return resp.status_code, None
+
+    @staticmethod
+    def _wants_handshake(status: int, data: Any) -> bool:
+        """The refusal of a server that expects `initialize` first: a 4xx
+        that isn't about credentials, or a JSON-RPC error."""
+        if status in (400, 404, 405, 406):
+            return True
+        return status < 400 and isinstance(data, dict) and bool(data.get("error"))
+
+    async def _handshake(self, *, token: str) -> bool:
+        """`initialize`, then `notifications/initialized`. False when the
+        server doesn't take it either: the original refusal then stands."""
+        self._handshaken = True
+        status, data = await self._legacy_exchange(
+            "initialize",
+            {"protocolVersion": LEGACY_PROTOCOL_VERSION, "capabilities": {}, "clientInfo": CLIENT_INFO},
+            token=token,
+        )
+        result = data.get("result") if isinstance(data, dict) else None
+        if status >= 400 or not isinstance(result, dict):
+            self._session_id = None
+            return False
+        version = result.get("protocolVersion")
+        self._legacy_version = version if isinstance(version, str) and _HEADER_SAFE.match(version) else None
+        await self._legacy_exchange("notifications/initialized", {}, token=token, notification=True)
+        return True
 
     def _http(self) -> httpx.AsyncClient:
         timeout = httpx.Timeout(60.0, connect=10.0)
