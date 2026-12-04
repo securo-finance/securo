@@ -23,6 +23,15 @@ from app.providers.base import (
 
 #: A bank connection whose provider starts with this is synced by a plugin.
 PLUGIN_PROVIDER_PREFIX = "plugin:"
+#: `BankConnection.settings` key mapping closed incremental account `external_id`
+#: -> `{"seq": int, "state": dict}` captured before deltas for that closed account
+#: were skipped, so reopening the account replays its missed deltas (ADR 0058).
+CLOSED_ACCOUNT_REPLAY_STATES_KEY = "_securo_closed_account_replay_states"
+#: Monotonic sequence counter for `CLOSED_ACCOUNT_REPLAY_STATES_KEY` entries.
+CLOSED_ACCOUNT_REPLAY_SEQ_KEY = "_securo_closed_account_replay_seq"
+#: `BankConnection.settings` key holding the earliest `{"seq": int, "state": dict}`
+#: queued by `account_service.reopen_account` for the next plugin sync to restore.
+PENDING_REPLAY_STATE_KEY = "_securo_pending_replay_state"
 
 
 def provider_name(plugin_id: str) -> str:
@@ -70,6 +79,17 @@ class PluginPayloadProvider(BankProvider):
         self.incremental_account_ids: set[str] = {
             account.external_id for account in self._accounts if account.incremental
         }
+        # Populated by `connection_service.sync_connection` when an incremental
+        # payload carried deltas for a closed account that sync intentionally left
+        # untouched, so the plugin wrapper can retain a replay checkpoint.
+        self.skipped_closed_incremental_accounts: set[str] = set()
+
+    def has_incremental_changes(self, account_external_id: str) -> bool:
+        """Whether the payload carries incremental additions/modifications/removals for this account."""
+        account = self._by_id.get(account_external_id)
+        if account is None or not account.incremental:
+            return False
+        return bool(account.transactions) or bool(account.removed_transaction_ids)
 
     @property
     def name(self) -> str:

@@ -328,7 +328,7 @@ async def delete_connection(
 ):
     """Remove the connection, its secrets and its access token."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
-    await connections.delete(session, connection)
+    await _connection_guarded(connections.delete(session, connection))
 
 
 def _queue_sync(connection_id: uuid.UUID) -> None:

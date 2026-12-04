@@ -343,7 +343,10 @@ async def delete_connection(
     plugin_connection = await _plugin_connection(session, connection_id, ctx.workspace.id)
     if plugin_connection is not None:
         # The plugin's connection goes with it: nothing would sync into it anymore.
-        await plugin_connections.delete(session, plugin_connection)
+        try:
+            await plugin_connections.delete(session, plugin_connection)
+        except plugin_connections.ConnectionBusy as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
         return
     deleted = await connection_service.delete_connection(
         session, connection_id, ctx.workspace.id, keep_accounts=keep_accounts

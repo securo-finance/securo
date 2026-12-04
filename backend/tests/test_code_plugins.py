@@ -1368,13 +1368,15 @@ async def test_api_oauth_callback_returns_409_when_busy_and_preserves_state(
 
 @pytest.mark.asyncio
 async def test_disconnect_hook_invoked_on_delete_delete_all_and_follow_manifest(
-    session: AsyncSession, ids, monkeypatch
+    session: AsyncSession, ids, sync_locks, monkeypatch, caplog
 ):
     """Deleting a connection, removing a plugin (`delete_all`), or dropping an
-    integration in `follow_manifest` calls optional `disconnect` with
-    `reinstall=False` before local removal, skips cleanly on `LookupError`,
-    never fails local deletion on errors (with secrets masked), and is skipped
-    during `notify_plugin=False` failed initial OAuth rollback."""
+    integration in `follow_manifest` runs optional `disconnect` AFTER commit
+    with `reinstall=False` semantics, logs unconfirmed `removed=False` without
+    credentials, keeps `LookupError` and `skipped=True` quiet, serializes with
+    `plugin-sync:{id}`, and uses the previous commit on retired integrations."""
+    import logging
+
     workspace_id, user_id = ids
     session.add(
         WorkspacePlugin(
@@ -1406,70 +1408,166 @@ async def test_disconnect_hook_invoked_on_delete_delete_all_and_follow_manifest(
         session.add(conn)
         return conn
 
-    c_delete = _make_conn("del-one")
-    c_lookup = _make_conn("del-lookup")
-    c_error = _make_conn("del-error")
+    c_delete = _make_conn("del-one", token="tok_secret_one")
+    c_lookup = _make_conn("del-lookup", token="tok_secret_lookup")
+    c_skipped = _make_conn("del-skipped", token="tok_secret_skipped")
+    c_unconfirmed = _make_conn("del-unconfirmed", token="tok_secret_429_value")
+    c_error = _make_conn("del-error", token="tok_secret_boom_value")
     c_broken = _make_conn("del-broken")
     c_broken.secrets = "not-valid-sealed-data"
     c_rollback = _make_conn("del-rollback")
-    c_all = _make_conn("del-all")
-    c_follow = _make_conn("del-follow", integration="keys")
+    c_busy = _make_conn("del-busy", token="tok_secret_busy")
+    c_commit_fail = _make_conn("del-commit-fail", token="tok_secret_commit_fail")
+    c_all = _make_conn("del-all", token="tok_secret_all")
+    c_follow = _make_conn("del-follow", integration="keys", token="tok_secret_follow")
     await session.commit()
 
     monkeypatch.setattr(runner, "configured", lambda: True)
-    seen: list[tuple[str, str, dict[str, Any], bool]] = []
+    seen: list[tuple[str, str, dict[str, Any], str, str]] = []
+    conn_by_token = {
+        "tok_secret_one": c_delete,
+        "tok_secret_lookup": c_lookup,
+        "tok_secret_skipped": c_skipped,
+        "tok_secret_429_value": c_unconfirmed,
+        "tok_secret_boom_value": c_error,
+        "tok_secret_busy": c_busy,
+        "tok_secret_commit_fail": c_commit_fail,
+        "tok_secret_all": c_all,
+        "tok_secret_follow": c_follow,
+    }
 
-    async def fake_call(_session, conn, method, params, _record=None, *, timeout=None, reinstall=True):
-        seen.append((conn.name, method, dict(params), reinstall))
-        assert timeout == connections._DISCONNECT_TIMEOUT
-        if conn.name == "del-lookup":
-            raise runner.PluginCallFailed("LookupError", "the plugin has no method 'disconnect'")
-        if conn.name == "del-error":
-            raise runner.PluginCallFailed("RuntimeError", "provider unreachable")
-        return {"removed": True}, {}
+    class RecordingRunnerClient:
+        async def __aenter__(self):
+            return self
 
-    monkeypatch.setattr(connections, "_call", fake_call)
+        async def __aexit__(self, *exc):
+            return None
 
-    # 1. Standard `delete` calls `disconnect` with `reinstall=False`.
+        async def call(
+            self,
+            plugin_id,
+            method,
+            params,
+            *,
+            secrets,
+            config,
+            securo,
+            commit,
+            timeout=None,
+        ):
+            assert timeout == connections._DISCONNECT_TIMEOUT
+            tok = secrets["access_token"]
+            conn = conn_by_token[tok]
+            # Local removal MUST already be committed before remote disconnect runs.
+            assert await session.get(PluginConnection, conn.id, populate_existing=True) is None
+            seen.append((conn.name, method, dict(params), commit, tok))
+            if conn.name == "del-lookup":
+                raise runner.PluginCallFailed("LookupError", "the plugin has no method 'disconnect'")
+            if conn.name == "del-skipped":
+                return {"removed": False, "skipped": True}
+            if conn.name == "del-unconfirmed":
+                return {"removed": False}
+            if conn.name == "del-error":
+                raise runner.PluginCallFailed("RuntimeError", f"provider failed for {tok}")
+            return {"removed": True}
+
+    monkeypatch.setattr(runner, "RunnerClient", RecordingRunnerClient)
+
+    caplog.set_level(logging.WARNING, logger="app.plugins.connections")
+    # 1. Standard `delete` commits first, then runs `disconnect`.
     await connections.delete(session, c_delete)
-    # 2. Missing `disconnect` method (`LookupError`) is silently ignored.
+    assert caplog.records == []
+    # 2. Missing `disconnect` method (`LookupError`) is silently ignored (no warning).
     await connections.delete(session, c_lookup)
-    # 3. Runtime error in `disconnect` does NOT block local deletion.
+    assert caplog.records == []
+    # 3. Connection without an Item (`skipped: True`) stays quiet (no warning).
+    await connections.delete(session, c_skipped)
+    assert caplog.records == []
+    # 4. Unconfirmed `{"removed": False}` logs a warning without leaking credentials.
+    await connections.delete(session, c_unconfirmed)
+    assert len(caplog.records) == 1
+    assert "did not confirm remote removal" in caplog.records[-1].getMessage()
+    assert "tok_secret_429_value" not in caplog.records[-1].getMessage()
+    # 5. Runtime error in `disconnect` logs with secret masked and keeps local deletion.
     await connections.delete(session, c_error)
-    # 4. Unreadable/broken secrets skip the hook without failing deletion.
+    assert len(caplog.records) == 2
+    assert "tok_secret_boom_value" not in caplog.records[-1].getMessage()
+    # 6. Unreadable/broken secrets and `notify_plugin=False` rollback skip the hook.
     await connections.delete(session, c_broken)
-    # 5. Failed initial OAuth rollback (`notify_plugin=False`) skips the hook.
     await connections.delete(session, c_rollback, notify_plugin=False)
 
-    assert await session.get(PluginConnection, c_delete.id) is None
-    assert await session.get(PluginConnection, c_lookup.id) is None
-    assert await session.get(PluginConnection, c_error.id) is None
-    assert await session.get(PluginConnection, c_broken.id) is None
-    assert await session.get(PluginConnection, c_rollback.id) is None
+    # 7. Concurrent `plugin-sync:{id}` lock blocks `delete` with ConnectionBusy, and
+    #    after lock release `delete` re-reads updated credentials stored under the lock.
+    c_busy_id = c_busy.id
+    sync_locks.add(f"plugin-sync:{c_busy_id}")
+    with pytest.raises(connections.ConnectionBusy):
+        await connections.delete(session, c_busy)
+    assert await session.get(PluginConnection, c_busy_id) is not None
+    # Simulate `finish_oauth` replacing credentials while holding the lock.
+    c_busy.secrets = vault.seal({"access_token": "tok_secret_busy_new"})
+    conn_by_token["tok_secret_busy_new"] = c_busy
+    await session.commit()
+    sync_locks.discard(f"plugin-sync:{c_busy_id}")
+    await connections.delete(session, c_busy)
+    assert await session.get(PluginConnection, c_busy_id) is None
 
-    # 6. `follow_manifest` dropping an integration calls `disconnect` before removal.
+    # 8. If `session.commit()` fails, `disconnect` MUST NOT run (keeps remote Item valid).
+    c_commit_fail_id = c_commit_fail.id
+    real_commit = session.commit
+
+    async def fail_commit():
+        raise RuntimeError("db commit failed")
+
+    monkeypatch.setattr(session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="db commit failed"):
+        await connections.delete(session, c_commit_fail)
+    monkeypatch.setattr(session, "commit", real_commit)
+    await session.rollback()
+    still_there = await session.get(PluginConnection, c_commit_fail_id)
+    assert still_there is not None
+    assert all(entry[0] != "del-commit-fail" for entry in seen)
+    # Clean up `c_commit_fail` without invoking hook so `delete_all` only sees `c_all`.
+    await connections.delete(session, still_there, notify_plugin=False)
+
+    # 9. `follow_manifest` captures `previous_commit` and defers `disconnect` until caller commits.
     trimmed_manifest = copy.deepcopy(MANIFEST)
     trimmed_manifest["contributes"]["integrations"] = [
         i for i in trimmed_manifest["contributes"]["integrations"] if i["key"] != "keys"
     ]
+    pending_follow: list[connections.DisconnectTarget] = []
     await connections.follow_manifest(
-        session, workspace_id, parse_manifest(trimmed_manifest), lang="en"
+        session,
+        workspace_id,
+        parse_manifest(trimmed_manifest),
+        lang="en",
+        previous_commit=V1,
+        pending_disconnects=pending_follow,
     )
+    assert all(entry[0] != "del-follow" for entry in seen)
     await session.commit()
+    await connections.notify_disconnect_targets(pending_follow)
     assert await session.get(PluginConnection, c_follow.id) is None
 
-    # 7. `delete_all` calls `disconnect` before removing remaining connections.
-    removed_count = await connections.delete_all(session, workspace_id, PLUGIN)
-    await session.commit()
+    # 10. `delete_all` captures targets and defers `disconnect` until caller commits.
+    pending_all: list[connections.DisconnectTarget] = []
+    removed_count = await connections.delete_all(
+        session, workspace_id, PLUGIN, commit=V1, pending_disconnects=pending_all
+    )
     assert removed_count == 1
+    assert all(entry[0] != "del-all" for entry in seen)
+    await session.commit()
+    await connections.notify_disconnect_targets(pending_all)
     assert await session.get(PluginConnection, c_all.id) is None
 
     assert seen == [
-        ("del-one", "disconnect", {"state": {"cursor": "cur-del-one"}}, False),
-        ("del-lookup", "disconnect", {"state": {"cursor": "cur-del-lookup"}}, False),
-        ("del-error", "disconnect", {"state": {"cursor": "cur-del-error"}}, False),
-        ("del-follow", "disconnect", {"state": {"cursor": "cur-del-follow"}}, False),
-        ("del-all", "disconnect", {"state": {"cursor": "cur-del-all"}}, False),
+        ("del-one", "disconnect", {"state": {"cursor": "cur-del-one"}}, V1, "tok_secret_one"),
+        ("del-lookup", "disconnect", {"state": {"cursor": "cur-del-lookup"}}, V1, "tok_secret_lookup"),
+        ("del-skipped", "disconnect", {"state": {"cursor": "cur-del-skipped"}}, V1, "tok_secret_skipped"),
+        ("del-unconfirmed", "disconnect", {"state": {"cursor": "cur-del-unconfirmed"}}, V1, "tok_secret_429_value"),
+        ("del-error", "disconnect", {"state": {"cursor": "cur-del-error"}}, V1, "tok_secret_boom_value"),
+        ("del-busy", "disconnect", {"state": {"cursor": "cur-del-busy"}}, V1, "tok_secret_busy_new"),
+        ("del-follow", "disconnect", {"state": {"cursor": "cur-del-follow"}}, V1, "tok_secret_follow"),
+        ("del-all", "disconnect", {"state": {"cursor": "cur-del-all"}}, V1, "tok_secret_all"),
     ]
 
 
@@ -1524,8 +1622,8 @@ async def test_create_with_oauth_rollback_skips_disconnect_hook(
 async def test_disconnect_hook_never_reinstalls_from_catalog_on_runner_404(
     session: AsyncSession, ids, monkeypatch
 ):
-    """`_call(..., reinstall=False)` during `_notify_disconnect` must never
-    contact the catalog when the runner returns 404."""
+    """Post-commit disconnect must invoke the runner's `disconnect` method and
+    never contact the catalog when the runner returns 404."""
     workspace_id, user_id = ids
     session.add(
         WorkspacePlugin(
@@ -1556,6 +1654,7 @@ async def test_disconnect_hook_never_reinstalls_from_catalog_on_runner_404(
 
     monkeypatch.setattr(runner, "configured", lambda: True)
     reinstall_called = False
+    runner_calls: list[tuple[str, str, str | None]] = []
 
     async def fail_reinstall(_record):
         nonlocal reinstall_called
@@ -1569,12 +1668,215 @@ async def test_disconnect_hook_never_reinstalls_from_catalog_on_runner_404(
         async def __aexit__(self, *exc):
             return None
 
-        async def call(self, *_args, **_kwargs):
+        async def call(self, plugin_id, method, _params, *, commit=None, **_kwargs):
+            runner_calls.append((plugin_id, method, commit))
             raise runner.RunnerRefused("not installed", status=404)
 
     monkeypatch.setattr(connections, "_reinstall", fail_reinstall)
     monkeypatch.setattr(runner, "RunnerClient", MissingRunnerClient)
 
     await connections.delete(session, conn)
+    assert runner_calls == [(PLUGIN, "disconnect", V1)]
     assert reinstall_called is False
     assert await session.get(PluginConnection, conn.id) is None
+
+
+@pytest.mark.asyncio
+async def test_service_update_retires_integration_with_previous_commit_after_commit(
+    session: AsyncSession, ids, catalog, monkeypatch
+):
+    """Updating a plugin to V2 that drops an integration must run `disconnect`
+    using V1 AFTER `session.commit()` and BEFORE `_release_code(..., V1)`."""
+    workspace_id, user_id = ids
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    events: list[tuple[str, str | None]] = []
+
+    async def fake_install(_entry, _manifest):
+        return True
+
+    async def fake_release(_session, _plugin_id, commit):
+        events.append(("release", commit))
+
+    class TrackingRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, _plugin_id, method, _params, *, commit=None, **_kwargs):
+            # V1 record must already be updated to V2 in the DB (post-commit)
+            # AND V1 must not have been released from the runner yet.
+            rec = (await service.installed_plugins(session, workspace_id)).get(PLUGIN)
+            assert rec is not None and rec.commit == V2
+            events.append((method, commit))
+            return {"removed": True}
+
+    async def fake_reachable():
+        return True
+
+    monkeypatch.setattr(runner, "reachable", fake_reachable)
+    monkeypatch.setattr(service, "_install_code", fake_install)
+    monkeypatch.setattr(service, "_release_code", fake_release)
+    monkeypatch.setattr(runner, "RunnerClient", TrackingRunnerClient)
+
+    install_plan = await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+    await service.apply(
+        session,
+        workspace_id,
+        user_id,
+        PLUGIN,
+        "install",
+        commit=install_plan.commit,
+        token=install_plan.sync.token,
+        lang="en",
+        is_owner=True,
+    )
+    conn = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="keys",
+        name="RetiredKeys",
+        status="active",
+        config={},
+        secrets=vault.seal({"api_key": "old-key-v1"}),
+        state={"cursor": "v1-cur"},
+        sync_minutes=60,
+        failures=0,
+        created_by=user_id,
+    )
+    conn_id = conn.id
+    session.add(conn)
+    await session.commit()
+
+    # Publish V2 dropping the `keys` integration.
+    def _drop_keys(manifest: dict[str, Any]) -> None:
+        manifest["version"] = "2.0.0"
+        manifest["contributes"]["integrations"] = [
+            i for i in manifest["contributes"]["integrations"] if i["key"] != "keys"
+        ]
+
+    catalog.publish(V2, _drop_keys)
+    update_plan = await service.plan(session, workspace_id, PLUGIN, "update", lang="en")
+    await service.apply(
+        session,
+        workspace_id,
+        user_id,
+        PLUGIN,
+        "update",
+        commit=update_plan.commit,
+        token=update_plan.sync.token,
+        lang="en",
+        is_owner=True,
+    )
+    assert events == [("disconnect", V1), ("release", V1)]
+    assert await session.get(PluginConnection, conn_id) is None
+
+
+@pytest.mark.asyncio
+async def test_finish_oauth_retires_previous_item_only_after_commit(
+    session: AsyncSession, ids, states, sync_locks, monkeypatch
+):
+    """When `oauth_exchange` returns `retire_previous=True`, `finish_oauth`
+    must keep the previous token usable if `session.commit()` fails, and call
+    `disconnect` with the previous token only after commit succeeds."""
+    workspace_id, user_id = ids
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=MANIFEST["name"],
+            version=MANIFEST["version"],
+            commit=V1,
+            manifest=copy.deepcopy(MANIFEST),
+        )
+    )
+    conn = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="signin",
+        name="ReplaceItem",
+        status="active",
+        config={"client": "c1"},
+        secrets=vault.seal({"access_token": "tok_A"}),
+        state={"transactions_cursor": "cur_A"},
+        sync_minutes=30,
+        failures=0,
+        created_by=user_id,
+    )
+    conn_id = conn.id
+    session.add(conn)
+    await session.commit()
+
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    disconnect_calls: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, _plugin_id, method, params, *, secrets, **_kwargs):
+            if method == "oauth_exchange":
+                return {
+                    "secrets": {"access_token": "tok_B"},
+                    "state": {},
+                    "retire_previous": True,
+                }
+            if method == "disconnect":
+                # DB must already hold tok_B when disconnect runs on tok_A.
+                stored = await session.get(PluginConnection, conn_id, populate_existing=True)
+                assert stored is not None
+                assert vault.unseal(stored.secrets)["access_token"] == "tok_B"
+                disconnect_calls.append((secrets["access_token"], dict(params["state"])))
+                return {"removed": True}
+            raise AssertionError(f"unexpected method {method}")
+
+    monkeypatch.setattr(runner, "RunnerClient", FakeRunnerClient)
+
+    # 1. If commit fails, tok_A stays stored and `disconnect` is NOT called.
+    state_fail = await oauth_state.store_state(
+        {
+            "kind": "plugin",
+            "connection_id": str(conn_id),
+            "user_id": str(user_id),
+            "workspace_id": str(workspace_id),
+        }
+    )
+    real_commit = session.commit
+
+    async def boom_commit():
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(session, "commit", boom_commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await connections.finish_oauth(
+            session, workspace_id=workspace_id, user_id=user_id, code="c1", state=state_fail
+        )
+    monkeypatch.setattr(session, "commit", real_commit)
+    await session.rollback()
+    assert disconnect_calls == []
+    reloaded = await session.get(PluginConnection, conn_id, populate_existing=True)
+    assert reloaded is not None
+    assert vault.unseal(reloaded.secrets)["access_token"] == "tok_A"
+
+    # 2. When commit succeeds, `disconnect` runs post-commit with tok_A and old state.
+    state_ok = await oauth_state.store_state(
+        {
+            "kind": "plugin",
+            "connection_id": str(conn_id),
+            "user_id": str(user_id),
+            "workspace_id": str(workspace_id),
+        }
+    )
+    await connections.finish_oauth(
+        session, workspace_id=workspace_id, user_id=user_id, code="c2", state=state_ok
+    )
+    assert disconnect_calls == [("tok_A", {"transactions_cursor": "cur_A"})]
+    updated = await session.get(PluginConnection, conn_id, populate_existing=True)
+    assert updated is not None
+    assert vault.unseal(updated.secrets)["access_token"] == "tok_B"

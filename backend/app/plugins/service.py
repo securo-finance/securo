@@ -410,9 +410,16 @@ async def apply(
         ) if current else set()
         await _release_themes(session, workspace_id, plugin_id, gone_themes)
         drops_code = current is not None and current.has_code and not (manifest and manifest.has_code)
+        pending_disconnects: list[connections.DisconnectTarget] = []
         if drops_code:
             # A version without code (or removing): its connections and their tokens go too.
-            await connections.delete_all(session, workspace_id, plugin_id)
+            await connections.delete_all(
+                session,
+                workspace_id,
+                plugin_id,
+                commit=previous_commit,
+                pending_disconnects=pending_disconnects,
+            )
         if manifest is None or target_commit is None:  # removing
             if record is not None:
                 await session.delete(record)
@@ -425,13 +432,24 @@ async def apply(
             # library the themes, and neither should depend on the catalog.
             record.manifest = manifest.model_dump(mode="json")
             if action == "update" and manifest.has_code:
-                await connections.follow_manifest(session, workspace_id, manifest, lang=lang)
+                await connections.follow_manifest(
+                    session,
+                    workspace_id,
+                    manifest,
+                    lang=lang,
+                    previous_commit=previous_commit,
+                    pending_disconnects=pending_disconnects,
+                )
         await session.commit()
     except BaseException:
         if installed_now and target_commit is not None:
             await session.rollback()
             await _release_code(session, plugin_id, target_commit)
         raise
+    # Run post-commit remote disconnect hooks using the previous plugin commit
+    # BEFORE releasing that commit from the runner (ADR 0058).
+    if pending_disconnects:
+        await connections.notify_disconnect_targets(pending_disconnects)
     if current is not None and current.has_code and previous_commit and previous_commit != target_commit:
         await _release_code(session, plugin_id, previous_commit)
     return PluginPlan(action, plugin_id, target_commit, result.plan, consent, None)

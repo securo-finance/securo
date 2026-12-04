@@ -2183,7 +2183,8 @@ def test_plaid_hosted_link_url_validation_update_fallback_timestamps_and_cursor_
             }
         ),
     )
-    assert removed_on_replace == ["access-sandbox-dead"]
+    assert removed_on_replace == []
+    assert exchanged["retire_previous"] is True
     assert exchanged["secrets"] == {
         "access_token": "access-sandbox-new-item",
         "item_id": "item-new",
@@ -3262,11 +3263,10 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
         "access_token": "access-sandbox-tok-1",
     }
 
-    # 2. Idempotent codes (Item already gone/revoked) are treated as removed=True.
+    # 2. Idempotent codes (Item definitively gone/revoked) are treated as removed=True.
     for code in (
         "ITEM_NOT_FOUND",
         "ITEM_CONCURRENTLY_DELETED",
-        "INVALID_ACCESS_TOKEN",
         "USER_PERMISSION_REVOKED",
     ):
         def _idempotent_err(url: str, payload: dict[str, Any], err_code: str = code) -> dict[str, Any]:
@@ -3282,6 +3282,21 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
             _ctx({"secret": "sec-1234", "access_token": "access-sandbox-gone"}),
         )
         assert res == {"removed": True}, code
+
+    # INVALID_ACCESS_TOKEN can indicate a wrong-environment token rather than a removed Item,
+    # so it must NOT be treated as confirmed removal.
+    def _invalid_token_err(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        raise mod.PlaidAPIError(
+            "INVALID_ACCESS_TOKEN: wrong environment",
+            status_code=400,
+            error_type="INVALID_INPUT",
+            error_code="INVALID_ACCESS_TOKEN",
+        )
+
+    assert mod.PlaidPlugin(requester=_invalid_token_err).disconnect(
+        {"state": {}},
+        _ctx({"secret": "sec-1234", "access_token": "access-production-tok"}),
+    ) == {"removed": False}
 
     # 3. Non-fatal failures (500, 429, network, invalid API keys, bad config, missing creds)
     #    return removed=False without raising.
@@ -3324,13 +3339,13 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
         called.append(url)
         raise AssertionError("Should not call Plaid")
 
-    # Missing access_token, missing secret, missing client_id, invalid environment -> removed=False.
+    # Missing/blank access_token skips quietly (`skipped=True`); missing secret/client_id/bad env -> removed=False.
     assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
         {"state": {}}, _ctx({"secret": "sec-1234"})
-    ) == {"removed": False}
+    ) == {"removed": False, "skipped": True}
     assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
         {"state": {}}, _ctx({"secret": "sec-1234", "access_token": "   "})
-    ) == {"removed": False}
+    ) == {"removed": False, "skipped": True}
     assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
         {"state": {}}, _ctx({"access_token": "access-sandbox-1"})
     ) == {"removed": False}
@@ -3344,11 +3359,12 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
     ) == {"removed": False}
     assert called == []
 
-    # 4. oauth_exchange() replacing an Item calls /item/remove on the old access_token
-    #    AFTER /item/public_token/exchange succeeds, and never fails the exchange if /item/remove errors.
+    # 4. oauth_exchange() replacing an Item must NOT call /item/remove prematurely before
+    #    Securo commits the new secrets; instead it returns `retire_previous=True` so
+    #    `finish_oauth` runs `disconnect` on the old credentials after commit.
     call_order: list[tuple[str, str]] = []
 
-    def _replace_with_failing_remove(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def _replace_exchange(url: str, payload: dict[str, Any]) -> dict[str, Any]:
         endpoint = "/" + url.split("://", 1)[1].split("/", 1)[1]
         if endpoint == "/link/token/get":
             call_order.append((endpoint, str(payload.get("link_token"))))
@@ -3370,12 +3386,9 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
         if endpoint == "/item/public_token/exchange":
             call_order.append((endpoint, str(payload.get("public_token"))))
             return {"access_token": "access-sandbox-new", "item_id": "item-new"}
-        if endpoint == "/item/remove":
-            call_order.append((endpoint, str(payload.get("access_token"))))
-            raise RuntimeError("Plaid /item/remove timed out")
         raise AssertionError(f"Unexpected endpoint {endpoint}")
 
-    exchanged = mod.PlaidPlugin(requester=_replace_with_failing_remove).oauth_exchange(
+    exchanged = mod.PlaidPlugin(requester=_replace_exchange).oauth_exchange(
         {
             "params": {},
             "connection_state": {
@@ -3396,15 +3409,15 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
     assert call_order == [
         ("/link/token/get", "link-sandbox-replace"),
         ("/item/public_token/exchange", "public-sandbox-replacement"),
-        ("/item/remove", "access-sandbox-old"),
     ]
     assert exchanged["secrets"]["access_token"] == "access-sandbox-new"
     assert exchanged["secrets"]["item_id"] == "item-new"
+    assert exchanged.get("retire_previous") is True
     assert "transactions_cursor" not in exchanged["state"]
     assert "credit_card_balances" not in exchanged["state"]
 
     # 5. If Plaid somehow returns the exact same access_token with a different item_id,
-    #    /item/remove must NOT be called on the active token.
+    #    retire_previous must NOT be set and /item/remove must NOT be called.
     same_token_calls: list[str] = []
 
     def _same_token_exchange(url: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -3425,7 +3438,7 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
             return {"access_token": "access-sandbox-same", "item_id": "item-2"}
         raise AssertionError(f"Must not call {endpoint}")
 
-    mod.PlaidPlugin(requester=_same_token_exchange).oauth_exchange(
+    same_res = mod.PlaidPlugin(requester=_same_token_exchange).oauth_exchange(
         {"params": {}},
         _ctx(
             {
@@ -3437,6 +3450,7 @@ def test_plaid_disconnect_and_item_replacement_remove_old_item():
         ),
     )
     assert "/item/remove" not in same_token_calls
+    assert same_res.get("retire_previous") is not True
 
 
 def test_plaid_user_permission_revoked_removes_item_and_falls_back_to_create():

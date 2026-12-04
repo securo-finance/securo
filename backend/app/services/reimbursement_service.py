@@ -289,12 +289,20 @@ async def cap_counterpart_allocations(
 async def unlink_same_direction_allocations(
     session: AsyncSession,
     tx_ids: Iterable[uuid.UUID],
+    *,
+    skip_tx_ids: Iterable[uuid.UUID] = (),
 ) -> None:
     """Drop reimbursement allocations whose anchor and counterpart ended up
-    with the same direction after settlement flipped one side without the other."""
+    with the same direction after settlement flipped one side without the other.
+
+    Allocations touching any ID in ``skip_tx_ids`` (such as superseded holds
+    queued for deferred transfer to a destination posting) are left intact so a
+    following retry pass can validate them against their final destination.
+    """
     ids = list(set(tx_ids))
     if not ids:
         return
+    skip_ids = set(skip_tx_ids)
     await session.flush()
     allocations = list(
         (
@@ -326,6 +334,10 @@ async def unlink_same_direction_allocations(
     }
     removed = False
     for allocation in allocations:
+        if skip_ids and (
+            allocation.anchor_id in skip_ids or allocation.counterpart_id in skip_ids
+        ):
+            continue
         anchor_type = type_by_id.get(allocation.anchor_id)
         counterpart_type = type_by_id.get(allocation.counterpart_id)
         if anchor_type is None or counterpart_type is None or anchor_type == counterpart_type:

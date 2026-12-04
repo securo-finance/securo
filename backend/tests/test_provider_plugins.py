@@ -6244,7 +6244,55 @@ async def test_merged_direction_override_survives_provider_convergence_and_rever
     await _pipeline(session, bank_connection, fifth, test_user)
     final = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
     assert final["dir-override-posted"].type == "credit"
+    assert final["dir-override-posted"].amount == Decimal("24.00")
     assert final["dir-no-override-posted"].type == "debit"
+
+    # Sync 6: provider corrects the amount to $30.00 debit. Because the user
+    # only overrode direction (not amount), `dir-override-posted` keeps its
+    # `credit` direction AND accepts the $30.00 provider correction. A row
+    # whose stored amount differs from the previous provider amount preserves
+    # both its direction override and its custom amount.
+    await transaction_service.update_transaction(
+        session,
+        final["dir-no-override-posted"].id,
+        ws_id,
+        test_user.id,
+        TransactionUpdate(type="credit"),
+    )
+    edited_row = await session.get(Transaction, final["dir-no-override-posted"].id)
+    assert edited_row is not None
+    edited_row.amount = Decimal("22.00")
+    await session.commit()
+    sixth = payload_data(
+        transactions=[
+            {
+                "external_id": "dir-override-posted",
+                "description": "Override Diner",
+                "amount": "30.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "dir-no-override-posted",
+                "description": "No Override Diner",
+                "amount": "30.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    sixth["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, sixth, test_user)
+    corrected = {
+        r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    assert corrected["dir-override-posted"].type == "credit"
+    assert corrected["dir-override-posted"].amount == Decimal("30.00")
+    assert corrected["dir-no-override-posted"].type == "credit"
+    assert corrected["dir-no-override-posted"].amount == Decimal("22.00")
 
 
 @pytest.mark.asyncio
@@ -6480,3 +6528,371 @@ async def test_invoice_allocation_for_update_targets_only_invoice_allocations_on
     assert all(
         "FOR UPDATE OF invoice_allocations" in sql for sql in for_update_queries
     ), for_update_queries
+
+
+@pytest.mark.asyncio
+async def test_deferred_reimbursement_preserved_when_anchor_and_target_counterpart_both_reverse(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Debit A -> credit hold H and debit posting P -> credit B: when one sync
+    merges H into P and reverses BOTH A (debit -> credit) and B (credit -> debit),
+    first-pass direction cleanup drops P -> B while sparing deferred source H so
+    retry validates credit A against debit P, moves A -> P, caps it to P's amount,
+    and retires H. If B does NOT reverse (P -> B stays valid), the role guard
+    keeps P -> B intact and post-retry cleanup unlinks same-direction A -> H."""
+    from app.models.reimbursement_allocation import ReimbursementAllocation
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    # --- Case 1: Both A and B reverse -> A -> P is preserved and capped to $60 ---
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "both-rev-A",
+                "description": "Anchor A",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-13",
+                "type": "debit",
+                "status": "pending",
+            },
+            {
+                "external_id": "both-rev-H",
+                "description": "Hold H",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "both-rev-B",
+                "description": "Counterpart B",
+                "amount": "50.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "both-rev-P",
+                "description": "Hold H",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    rows = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    tx_A, tx_H, tx_P, tx_B = (
+        rows["both-rev-A"],
+        rows["both-rev-H"],
+        rows["both-rev-P"],
+        rows["both-rev-B"],
+    )
+    tx_A_id, tx_H_id, tx_P_id, tx_B_id = tx_A.id, tx_H.id, tx_P.id, tx_B.id
+    await reimbursement_service.replace_allocations(
+        session,
+        tx_A,
+        [ReimbursementAllocationInput(counterpart_id=tx_H_id, amount=Decimal("100.00"))],
+    )
+    await reimbursement_service.replace_allocations(
+        session,
+        tx_P,
+        [ReimbursementAllocationInput(counterpart_id=tx_B_id, amount=Decimal("50.00"))],
+    )
+    await session.commit()
+
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "both-rev-P",
+                "replaces_external_id": "both-rev-H",
+                "description": "Hold H",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "both-rev-A",
+                "description": "Anchor A",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-13",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "both-rev-B",
+                "description": "Counterpart B",
+                "amount": "50.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    second["accounts"][0]["removed_transaction_ids"] = ["both-rev-H"]
+    await _pipeline(session, bank_connection, second, test_user)
+
+    after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert "both-rev-H" not in after
+    assert after["both-rev-A"].type == "credit"
+    assert after["both-rev-P"].type == "debit"
+    assert after["both-rev-B"].type == "debit"
+    assert await _rows(session, ReimbursementAllocation, anchor_id=tx_P_id) == []
+    assert await _rows(session, ReimbursementAllocation, counterpart_id=tx_B_id) == []
+    p_allocs = await _rows(session, ReimbursementAllocation, counterpart_id=tx_P_id)
+    assert [(a.anchor_id, a.amount) for a in p_allocs] == [(tx_A_id, Decimal("60.00"))]
+    assert await _rows(session, ReimbursementAllocation, counterpart_id=tx_H_id) == []
+
+    # --- Case 2: Only A reverses while P -> B stays valid -> role guard holds ---
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "guard-A",
+                "description": "Guard A",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-13",
+                "type": "debit",
+                "status": "pending",
+            },
+            {
+                "external_id": "guard-H",
+                "description": "Guard H",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "guard-B",
+                "description": "Guard B",
+                "amount": "50.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "guard-P",
+                "description": "Guard H",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, third, test_user)
+    g_rows = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    gA, gH, gP, gB = (
+        g_rows["guard-A"],
+        g_rows["guard-H"],
+        g_rows["guard-P"],
+        g_rows["guard-B"],
+    )
+    gA_id, gH_id, gP_id, gB_id = gA.id, gH.id, gP.id, gB.id
+    await reimbursement_service.replace_allocations(
+        session,
+        gA,
+        [ReimbursementAllocationInput(counterpart_id=gH_id, amount=Decimal("100.00"))],
+    )
+    await reimbursement_service.replace_allocations(
+        session,
+        gP,
+        [ReimbursementAllocationInput(counterpart_id=gB_id, amount=Decimal("50.00"))],
+    )
+    await session.commit()
+
+    fourth = payload_data(
+        transactions=[
+            {
+                "external_id": "guard-P",
+                "replaces_external_id": "guard-H",
+                "description": "Guard H",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "guard-A",
+                "description": "Guard A",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-13",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    fourth["accounts"][0]["incremental"] = True
+    fourth["accounts"][0]["removed_transaction_ids"] = ["guard-H"]
+    await _pipeline(session, bank_connection, fourth, test_user)
+
+    g_after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    # P -> B stayed valid, so role guard kept it intact and blocked A -> P.
+    gp_anchor_allocs = await _rows(session, ReimbursementAllocation, anchor_id=gP_id)
+    assert [(a.counterpart_id, a.amount) for a in gp_anchor_allocs] == [(gB_id, Decimal("50.00"))]
+    assert await _rows(session, ReimbursementAllocation, counterpart_id=gP_id) == []
+    # Same-direction A (credit) -> H (credit) was unlinked and empty ignored H retired.
+    assert await _rows(session, ReimbursementAllocation, anchor_id=gA_id) == []
+    assert await _rows(session, ReimbursementAllocation, counterpart_id=gH_id) == []
+    assert "guard-H" not in g_after
+
+
+@pytest.mark.asyncio
+async def test_closed_incremental_account_replays_skipped_deltas_on_reopen(
+    session: AsyncSession, ids, catalog, plugin_runner
+):
+    """Skipping incremental deltas on a closed account leaves the closed account
+    untouched and lets open accounts advance the Item cursor; reopening replays
+    from the earliest pre-skip cursor so missed deltas land without duplicating
+    open-account rows."""
+    from app.plugins.provider import (
+        CLOSED_ACCOUNT_REPLAY_STATES_KEY,
+        PENDING_REPLAY_STATE_KEY,
+    )
+
+    incremental_source = '''
+class Plugin:
+    def sync(self, params, context):
+        cursor = params["state"].get("cursor")
+        seen = list(params["state"].get("seen", []))
+        seen.append(cursor)
+        # Incremental delta stream keyed by cursor:
+        # None -> c1: initial seed for both accounts
+        # c1   -> c2: delta 2 for both open and closed accounts
+        # c2   -> c3: delta 3 for both open and closed accounts
+        # When replaying from c1 while stream head is c3, return both c1->c2 and c2->c3.
+        head = context.config.get("account") or "c1"
+        steps = ["c1", "c2", "c3"]
+        start_idx = 0 if cursor is None else steps.index(cursor) + 1
+        end_idx = steps.index(head) + 1
+        open_txns = []
+        closed_txns = []
+        for step in steps[start_idx:end_idx]:
+            if step == "c1":
+                open_txns.append({"external_id": "open-1", "description": "Open 1", "amount": "10.00", "date": "2026-11-10", "type": "debit"})
+                closed_txns.append({"external_id": "closed-1", "description": "Closed 1", "amount": "20.00", "date": "2026-11-10", "type": "debit"})
+            elif step == "c2":
+                open_txns.append({"external_id": "open-2", "description": "Open 2", "amount": "15.00", "date": "2026-11-12", "type": "debit"})
+                closed_txns.append({"external_id": "closed-2", "description": "Closed 2", "amount": "25.00", "date": "2026-11-12", "type": "debit"})
+            elif step == "c3":
+                open_txns.append({"external_id": "open-3", "description": "Open 3", "amount": "18.00", "date": "2026-11-14", "type": "debit"})
+                closed_txns.append({"external_id": "closed-3", "description": "Closed 3", "amount": "28.00", "date": "2026-11-14", "type": "debit"})
+        return {
+            "state": {"cursor": head, "seen": seen},
+            "data": {
+                "contract": 1,
+                "accounts": [
+                    {
+                        "external_id": "acc-open",
+                        "name": "Open Checking",
+                        "type": "checking",
+                        "balance": "100.00",
+                        "currency": "USD",
+                        "incremental": True,
+                        "transactions": open_txns,
+                    },
+                    {
+                        "external_id": "acc-closed",
+                        "name": "Closed Checking",
+                        "type": "checking",
+                        "balance": "200.00",
+                        "currency": "USD",
+                        "incremental": True,
+                        "transactions": closed_txns,
+                    },
+                ],
+            },
+        }
+
+plugin = Plugin()
+'''
+    catalog.manifests[V1] = _provider_manifest()
+    catalog.archives[V1] = _tarball(incremental_source)
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id, api_key="sk_live_1", account="c1")
+
+    # Sync 1 (cursor None -> c1): both accounts created with their initial transaction.
+    await connections.sync(session, connection)
+    assert connection.state["cursor"] == "c1"
+    bank = await _bank(session, connection)
+    by_acc = {a.external_id: a for a in await _rows(session, Account, connection_id=bank.id)}
+    open_acc_id = by_acc["acc-open"].id
+    closed_acc_id = by_acc["acc-closed"].id
+    assert {t.external_id for t in await _rows(session, Transaction, account_id=open_acc_id)} == {"open-1"}
+    assert {t.external_id for t in await _rows(session, Transaction, account_id=closed_acc_id)} == {"closed-1"}
+
+    # Close `acc-closed`.
+    closed_acc = await account_service.close_account(session, closed_acc_id, workspace_id)
+    assert closed_acc is not None and closed_acc.is_closed is True
+
+    # Sync 2 (c1 -> c2): open account receives `open-2`, closed account stays untouched,
+    # cursor advances to `c2`, and `c1` is saved as the pre-skip replay checkpoint.
+    connection.config = {"account": "c2"}
+    await session.commit()
+    await connections.sync(session, connection)
+    assert connection.state["cursor"] == "c2"
+    assert {t.external_id for t in await _rows(session, Transaction, account_id=open_acc_id)} == {"open-1", "open-2"}
+    assert {t.external_id for t in await _rows(session, Transaction, account_id=closed_acc_id)} == {"closed-1"}
+    bank = await _bank(session, connection)
+    replay_states = bank.settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY]
+    assert replay_states["acc-closed"]["state"]["cursor"] == "c1"
+
+    # Sync 3 (c2 -> c3): open account receives `open-3`, closed account still untouched,
+    # and the earliest pre-skip checkpoint (`c1`, NOT `c2`) is preserved.
+    connection.config = {"account": "c3"}
+    await session.commit()
+    await connections.sync(session, connection)
+    assert connection.state["cursor"] == "c3"
+    assert {t.external_id for t in await _rows(session, Transaction, account_id=open_acc_id)} == {
+        "open-1",
+        "open-2",
+        "open-3",
+    }
+    assert {t.external_id for t in await _rows(session, Transaction, account_id=closed_acc_id)} == {"closed-1"}
+    bank = await _bank(session, connection)
+    assert bank.settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-closed"]["state"]["cursor"] == "c1"
+
+    # Reopen `acc-closed`: queues pending replay from `c1`.
+    reopened = await account_service.reopen_account(session, closed_acc_id, workspace_id)
+    assert reopened is not None and reopened.is_closed is False
+    bank = await _bank(session, connection)
+    assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in (bank.settings or {})
+    assert bank.settings[PENDING_REPLAY_STATE_KEY]["state"]["cursor"] == "c1"
+
+    # Sync 4: starts from queued replay state `c1`, replays `closed-2` and `closed-3`,
+    # does not duplicate `open-1..3`, advances back to `c3`, and clears pending replay.
+    await connections.sync(session, connection)
+    assert connection.state["cursor"] == "c3"
+    assert connection.state["seen"][-1] == "c1"
+    open_rows = await _rows(session, Transaction, account_id=open_acc_id)
+    closed_rows = await _rows(session, Transaction, account_id=closed_acc_id)
+    assert sorted(t.external_id for t in open_rows) == ["open-1", "open-2", "open-3"]
+    assert sorted(t.external_id for t in closed_rows) == ["closed-1", "closed-2", "closed-3"]
+    bank = await _bank(session, connection)
+    assert PENDING_REPLAY_STATE_KEY not in (bank.settings or {})
+    assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in (bank.settings or {})

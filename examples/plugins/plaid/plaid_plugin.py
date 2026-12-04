@@ -90,12 +90,13 @@ _UPDATE_MODE_RESET_CODES = frozenset({
     "USER_PERMISSION_REVOKED",
 })
 
-# Plaid error codes returned by /item/remove when the Item is already gone or
-# its access_token is no longer valid — treat as already removed (idempotent).
+# Plaid error codes returned by /item/remove when the Item is definitively gone
+# or revoked — treat as already removed (idempotent). INVALID_ACCESS_TOKEN is
+# intentionally excluded because Plaid also returns it when a token is sent to
+# the wrong environment (e.g. a production token sent to sandbox).
 _REMOVED_OK_CODES = frozenset({
     "ITEM_NOT_FOUND",
     "ITEM_CONCURRENTLY_DELETED",
-    "INVALID_ACCESS_TOKEN",
     "USER_PERMISSION_REVOKED",
 })
 
@@ -770,7 +771,7 @@ class PlaidPlugin:
         _ = params
         access_token = str(context.secrets.get("access_token") or "").strip()
         if not access_token:
-            return {"removed": False}
+            return {"removed": False, "skipped": True}
         return {"removed": self._remove_item_best_effort(context, access_token)}
 
     # ------------------------------------------------------------------
@@ -1058,11 +1059,13 @@ class PlaidPlugin:
             (existing_access_token and access_token != existing_access_token)
             or (existing_item_id and item_id and item_id != existing_item_id)
         )
+        retire_previous = False
         if item_replaced:
-            # Best-effort cleanup of the previous Item now that the replacement
-            # access_token is secured, so orphaned Items do not keep billing.
+            # Ask Securo to invoke `disconnect` on the previous Item AFTER the
+            # replacement secrets commit, so a commit failure keeps the old Item
+            # usable instead of revoking it prematurely.
             if existing_access_token and existing_access_token != access_token:
-                self._remove_item_best_effort(context, existing_access_token)
+                retire_previous = True
             # A /transactions/sync cursor and cached card balances belong strictly to the previous Item.
             next_state.pop("transactions_cursor", None)
             next_state.pop("credit_card_balances", None)
@@ -1081,10 +1084,13 @@ class PlaidPlugin:
         if has_pending_mode:
             secrets_out["pending_link_mode"] = None
 
-        return {
+        response: dict[str, Any] = {
             "secrets": secrets_out,
             "state": next_state,
         }
+        if retire_previous:
+            response["retire_previous"] = True
+        return response
 
     # ------------------------------------------------------------------
     # Sync pipeline

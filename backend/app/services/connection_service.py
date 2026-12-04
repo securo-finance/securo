@@ -3184,36 +3184,42 @@ async def _refresh_provider_values(
     # Compare at the column's scale: a plugin may send more decimals than
     # `Numeric(15, 2)` keeps, and an unrounded side never matches (or, the
     # other way round, rewrites the amount on every sync).
-    stored = (column_amount(Decimal(str(transaction.amount))), transaction.type)
-    incoming = (column_amount(txn_data.amount), txn_data.type)
+    stored_amount = column_amount(Decimal(str(transaction.amount)))
+    incoming_amount = column_amount(txn_data.amount)
     user_type_override = (
         isinstance(transaction.raw_data, dict)
         and bool(transaction.raw_data.get(USER_EDITED_TYPE_KEY))
     )
+    # Evaluate direction and amount independently so a user's direction override
+    # does not block subsequent provider amount corrections, while a user-edited
+    # amount still stays protected.
+    if (
+        not user_type_override
+        and transaction.type == previous.type
+        and txn_data.type != transaction.type
+    ):
+        transaction.type = txn_data.type
     amount_updated = False
-    if stored == (previous.amount, previous.type) and incoming != stored:
+    if stored_amount == previous.amount and incoming_amount != stored_amount:
         old_amount = transaction.amount
-        if not user_type_override:
-            transaction.type = txn_data.type
-        if incoming[0] != stored[0]:
-            transaction.amount = txn_data.amount
-            # Prior conversions and account charges belonged to the old amount;
-            # clear them so a missing bank charge or FX rate leaves the row
-            # unconverted (ADR 0027, ADR 0031, #353) rather than retaining stale
-            # figures for the new amount.
-            transaction.amount_primary = None
-            transaction.fx_rate_used = None
-            transaction.amount_primary_typed = None
-            transaction.amount_primary_typed_currency = None
-            transaction.amount_account = None
-            transaction.amount_account_source = None
-            converted = _bank_converted_amount(txn_data, account_currency, user_currency)
-            await _stamp_synced_primary_amount(
-                session, transaction.user_id, transaction, converted,
-                txn_data.amount_in_account_currency, restamp_account=True,
-            )
-            await category_line_service.rescale_lines(session, transaction, old_amount)
-            amount_updated = True
+        transaction.amount = txn_data.amount
+        # Prior conversions and account charges belonged to the old amount;
+        # clear them so a missing bank charge or FX rate leaves the row
+        # unconverted (ADR 0027, ADR 0031, #353) rather than retaining stale
+        # figures for the new amount.
+        transaction.amount_primary = None
+        transaction.fx_rate_used = None
+        transaction.amount_primary_typed = None
+        transaction.amount_primary_typed_currency = None
+        transaction.amount_account = None
+        transaction.amount_account_source = None
+        converted = _bank_converted_amount(txn_data, account_currency, user_currency)
+        await _stamp_synced_primary_amount(
+            session, transaction.user_id, transaction, converted,
+            txn_data.amount_in_account_currency, restamp_account=True,
+        )
+        await category_line_service.rescale_lines(session, transaction, old_amount)
+        amount_updated = True
     if not amount_updated:
         await _refresh_account_charge(
             session, transaction, txn_data,
@@ -4523,10 +4529,13 @@ async def _retry_deferred_reimbursement_moves(
 ) -> None:
     """Retry reimbursement transfers from superseded holds that were blocked
     during the sync loop by a link on the posted row that post-loop direction
-    cleanup just removed."""
+    cleanup just removed. Any unmoved source allocations that ended up
+    same-direction after retry are unlinked before retiring empty holds."""
     if not moves:
         return
+    deferred_sources: list[uuid.UUID] = []
     for source_id, target_id in dict.fromkeys(moves):
+        deferred_sources.append(source_id)
         source_tx = await session.get(Transaction, source_id)
         target_tx = await session.get(Transaction, target_id)
         if source_tx is None or target_tx is None:
@@ -4540,6 +4549,15 @@ async def _retry_deferred_reimbursement_moves(
         )
         if result.moved_counterpart:
             reimbursement_cap_tx_ids.append(target_tx.id)
+    # Clean up any source allocations that remained blocked (e.g. role guard
+    # kept an active link on target) AND ended up same-direction on the hold.
+    await reimbursement_service.unlink_same_direction_allocations(
+        session, deferred_sources
+    )
+    for source_id in dict.fromkeys(deferred_sources):
+        source_tx = await session.get(Transaction, source_id)
+        if source_tx is None:
+            continue
         remaining_links = await _rows_with_links(session, [source_tx.id])
         if (
             source_tx.is_ignored
@@ -6677,6 +6695,14 @@ async def _sync_connection(
             if account and account.is_closed:
                 if institution is not None and account.institution_id != institution.id:
                     account.institution_id = institution.id
+                has_inc_changes = getattr(provider, "has_incremental_changes", None)
+                skipped_closed = getattr(provider, "skipped_closed_incremental_accounts", None)
+                if (
+                    callable(has_inc_changes)
+                    and isinstance(skipped_closed, set)
+                    and has_inc_changes(acc_data.external_id)
+                ):
+                    skipped_closed.add(acc_data.external_id)
                 continue
 
             if account:
@@ -7423,8 +7449,13 @@ async def _sync_connection(
             await sync_opening_balance_for_connected_account(session, account)
 
         await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
+        deferred_reimbursement_sources = {
+            source_id for source_id, _ in deferred_reimbursement_moves
+        }
         await reimbursement_service.unlink_same_direction_allocations(
-            session, type_flipped_tx_ids
+            session,
+            type_flipped_tx_ids,
+            skip_tx_ids=deferred_reimbursement_sources,
         )
         await _retry_deferred_reimbursement_moves(
             session,
