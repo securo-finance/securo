@@ -1712,7 +1712,11 @@ const acctIdsParam = (accountIds?: string[]) =>
 export const onboarding = {
   get: async (): Promise<OnboardingState> => (await api.get('/onboarding')).data,
   save: async (
-    body: OnboardingAnswers & { business_name?: string; source?: 'chips' | 'assistant' },
+    body: OnboardingAnswers & {
+      business_name?: string
+      source?: 'chips' | 'assistant'
+      notes?: { question: string; answer: string }[]
+    },
   ): Promise<{ workspace_id: string; switched: boolean }> => (await api.post('/onboarding', body)).data,
   skip: async (): Promise<void> => {
     await api.post('/onboarding/skip')
@@ -1721,6 +1725,9 @@ export const onboarding = {
   /** The assistant reads a sentence into the tree's ids (agents on only). */
   interpret: async (text: string, audience?: string): Promise<Partial<OnboardingAnswers>> =>
     (await api.post('/agents/onboarding/interpret', { text, audience })).data,
+  /** At most one question of the assistant's own, with answers to tap (agents on only). */
+  followUp: async (body: OnboardingAnswers): Promise<{ question: string | null; suggestions: string[] }> =>
+    (await api.post('/agents/onboarding/follow-up', body)).data,
   /** The assistant's opening message, saved as a new chat (agents on only). */
   greeting: async (): Promise<{ agent_id: string; conversation_id: string }> =>
     (await api.post('/agents/onboarding/greeting')).data,

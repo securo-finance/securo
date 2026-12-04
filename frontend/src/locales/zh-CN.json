@@ -3230,9 +3230,9 @@
     "askBusinessName": "你的生意叫什么名字？我会为它单独开一个工作区，和你的个人资金分开。",
     "businessNameLabel": "生意名称",
     "defaultBusinessName": "我的生意",
-    "askIntents": "你想先解决什么？",
-    "askIntentsCouple": "你们俩想先解决什么？",
-    "askIntentsBusiness": "生意最先需要什么？",
+    "askIntents": "你希望 Securo 怎样帮助你？",
+    "askIntentsCouple": "你们希望 Securo 怎样帮助你们？",
+    "askIntentsBusiness": "Securo 可以怎样帮助你的生意？",
     "pickUpTo": "最多选 {{count}} 项",
     "intents": {
       "debt": "摆脱债务和信用卡利息",
@@ -3345,7 +3345,11 @@
     "skip": "跳过",
     "continue": "继续",
     "skipped": "跳过",
-    "skipAll": "跳过设置"
+    "skipAll": "跳过设置",
+    "helloNamed": "你好，{{name}}！我是 Securo。轻点几下，我就按你的需要把一切准备好。",
+    "pickUpToOrWrite": "最多选 {{count}} 项，或在下方用自己的话写出来",
+    "followUpPlaceholder": "或者用自己的话回答…",
+    "thinking": "思考中…"
   },
   "gettingStarted": {
     "title": "开始使用 Securo",

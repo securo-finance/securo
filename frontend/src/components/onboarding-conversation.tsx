@@ -20,12 +20,12 @@ import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { OnboardingAudience, OnboardingCatalog, UserPreferences } from '@/types'
 
-type Stage = 'name' | 'audience' | 'businessName' | 'intents' | 'branch' | 'numbers' | 'finishing'
+type Stage = 'name' | 'audience' | 'businessName' | 'intents' | 'branch' | 'thinking' | 'followUp' | 'numbers' | 'finishing'
 
 /** A line of the conversation. Kept as keys, so a language picked midway
  *  rewrites the whole transcript. */
 type Line =
-  | { from: 'securo'; key: string; params?: Record<string, string> }
+  | { from: 'securo'; key?: string; text?: string; params?: Record<string, string> }
   | { from: 'me'; key?: string; text?: string; params?: Record<string, string> }
 
 export type OnboardingDestination = 'dashboard' | 'accounts' | 'import'
@@ -68,13 +68,23 @@ export function OnboardingConversation({ onDone }: Props) {
   const catalog: OnboardingCatalog | undefined = state?.catalog
   const assistant = Boolean(state?.assistant)
   const startsInBusiness = current?.kind === 'business'
+  const audiences = (catalog?.audiences ?? []).filter((a) => a !== 'business' || state?.can_open_business)
 
-  const [lines, setLines] = useState<Line[]>([
-    { from: 'securo', key: 'hello' },
-    { from: 'securo', key: 'askName' },
-  ])
-  const [stage, setStage] = useState<Stage>('name')
-  const [name, setName] = useState(user?.preferences?.display_name ?? '')
+  // A name the account already has (an operator sends it) is not asked again.
+  const knownName = (user?.preferences?.display_name ?? '').trim()
+  const [lines, setLines] = useState<Line[]>(() =>
+    knownName
+      ? [
+          { from: 'securo', key: 'helloNamed', params: { name: knownName.split(/\s+/)[0] } },
+          { from: 'securo', key: startsInBusiness ? 'askIntentsBusiness' : 'askAudience' },
+        ]
+      : [
+          { from: 'securo', key: 'hello' },
+          { from: 'securo', key: 'askName' },
+        ],
+  )
+  const [stage, setStage] = useState<Stage>(knownName ? (startsInBusiness ? 'intents' : 'audience') : 'name')
+  const [name, setName] = useState(knownName)
   const [audience, setAudience] = useState<OnboardingAudience | null>(startsInBusiness ? 'business' : null)
   const [businessName, setBusinessName] = useState('')
   const [intents, setIntents] = useState<string[]>([])
@@ -82,6 +92,10 @@ export function OnboardingConversation({ onDone }: Props) {
   const [source, setSource] = useState<'chips' | 'assistant'>('chips')
   const [freeText, setFreeText] = useState('')
   const [reading, setReading] = useState(false)
+  const [followUp, setFollowUp] = useState<{ question: string; suggestions: string[] } | null>(null)
+  const [notes, setNotes] = useState<{ question: string; answer: string }[]>([])
+  // What a sentence answered before the business name was asked.
+  const pendingRead = useRef<{ intents: string[]; branch: Record<string, string> } | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   // Set once the conversation starts ending: an answer from the assistant
   // that lands after it must not bring the questions back.
@@ -114,8 +128,42 @@ export function OnboardingConversation({ onDone }: Props) {
       say({ from: 'securo', key: `questions.${question}` })
       setStage('branch')
     } else {
-      goToNumbers(chosen)
+      void afterQuestions(chosen, given)
     }
+  }
+
+  /** With the assistant, at most one question of its own before the numbers,
+   *  only when it thinks one would help. */
+  const afterQuestions = async (chosen: string[], given: Record<string, string>) => {
+    if (!assistant || chosen.length === 0 || !audience) {
+      goToNumbers(chosen)
+      return
+    }
+    setStage('thinking')
+    try {
+      const asked = await onboardingApi.followUp({ audience, intents: chosen, branch: given })
+      if (endingRef.current) return
+      if (asked.question) {
+        setFollowUp({ question: asked.question, suggestions: asked.suggestions })
+        say({ from: 'securo', text: asked.question })
+        setStage('followUp')
+        return
+      }
+    } catch {
+      // A follow-up is a bonus: without one the conversation goes on.
+    }
+    if (!endingRef.current) goToNumbers(chosen)
+  }
+
+  const answerFollowUp = (answer: string | null) => {
+    if (answer && followUp) {
+      setNotes((prev) => [...prev, { question: followUp.question, answer }])
+      say({ from: 'me', text: answer })
+    } else {
+      say({ from: 'me', key: 'skipped' })
+    }
+    setFollowUp(null)
+    goToNumbers(intents)
   }
 
   const goToNumbers = (chosen: string[]) => {
@@ -146,8 +194,7 @@ export function OnboardingConversation({ onDone }: Props) {
       (w) => w.kind === 'business' && (w.role === 'owner' || w.role === 'manager') && !w.is_archived,
     )
     if (chosen === 'business' && hasBusiness) {
-      say({ from: 'securo', key: 'askIntentsBusiness' })
-      setStage('intents')
+      continueAfterAudience('business')
       return
     }
     if (chosen === 'business') {
@@ -156,15 +203,27 @@ export function OnboardingConversation({ onDone }: Props) {
       setStage('businessName')
       return
     }
-    say({ from: 'securo', key: chosen === 'couple' ? 'askIntentsCouple' : 'askIntents' })
+    continueAfterAudience(chosen)
+  }
+
+  /** On to the intents, unless a sentence already gave them. */
+  const continueAfterAudience = (chosen: OnboardingAudience) => {
+    const read = pendingRead.current
+    pendingRead.current = null
+    if (read && read.intents.length > 0) {
+      goToBranch(read.intents, read.branch)
+      return
+    }
+    const key = chosen === 'business' ? 'askIntentsBusiness' : chosen === 'couple' ? 'askIntentsCouple' : 'askIntents'
+    say({ from: 'securo', key })
     setStage('intents')
   }
 
   const answerBusinessName = () => {
     const typed = businessName.trim() || t(`${K}.defaultBusinessName`)
     setBusinessName(typed)
-    say({ from: 'me', text: typed }, { from: 'securo', key: 'askIntentsBusiness' })
-    setStage('intents')
+    say({ from: 'me', text: typed })
+    continueAfterAudience('business')
   }
 
   const toggleIntent = (id: string) => {
@@ -201,15 +260,26 @@ export function OnboardingConversation({ onDone }: Props) {
    *  questions it answers. Anything it cannot place stays a question. */
   const readFreeText = async () => {
     const text = freeText.trim()
-    if (!text || reading || !audience) return
+    if (!text || reading) return
     setFreeText('')
     say({ from: 'me', text })
+    if (stage === 'followUp') {
+      answerFollowUp(text)
+      return
+    }
     setReading(true)
     try {
-      const read = await onboardingApi.interpret(text, audience)
+      const read = await onboardingApi.interpret(text, audience ?? undefined)
       if (endingRef.current) return
-      const chosen = (read.intents ?? []).filter((i) => catalog?.intents[audience]?.includes(i))
-      if (chosen.length === 0) {
+      // Who it is for comes from the sentence when not asked yet; a business
+      // only where one may be opened.
+      const readAudience =
+        audience ??
+        (read.audience && audiences.includes(read.audience) ? read.audience : null)
+      const chosen = readAudience
+        ? (read.intents ?? []).filter((i) => catalog?.intents[readAudience]?.includes(i))
+        : []
+      if (!readAudience || (audience && chosen.length === 0)) {
         say({ from: 'securo', key: 'notUnderstood' })
         return
       }
@@ -219,10 +289,27 @@ export function OnboardingConversation({ onDone }: Props) {
       setSource('assistant')
       // Repeat what was read, answers included, so a wrong guess shows.
       const heard = [
+        ...(audience ? [] : [t(`${K}.audiences.${readAudience}`)]),
         ...chosen.map(intentLabel),
         ...Object.entries(given).map(([q, a]) => answerLabel(q, a)),
       ]
       say({ from: 'securo', key: 'understood', params: { intents: heard.join(' · ') } })
+      if (!audience) {
+        // Answered "who is it for" in passing: go on from there.
+        pendingRead.current = { intents: chosen, branch: given }
+        setAudience(readAudience)
+        const hasBusiness = workspaces.some(
+          (w) => w.kind === 'business' && (w.role === 'owner' || w.role === 'manager') && !w.is_archived,
+        )
+        if (readAudience === 'business' && !hasBusiness) {
+          say({ from: 'securo', key: 'askBusinessName' })
+          setBusinessName(t(`${K}.defaultBusinessName`))
+          setStage('businessName')
+          return
+        }
+        continueAfterAudience(readAudience)
+        return
+      }
       goToBranch(chosen, given)
     } catch {
       if (!endingRef.current) say({ from: 'securo', key: 'notUnderstood' })
@@ -250,6 +337,7 @@ export function OnboardingConversation({ onDone }: Props) {
         audience: audience ?? 'personal',
         intents,
         branch,
+        notes,
         source,
         ...(audience === 'business' && !startsInBusiness ? { business_name: businessName } : {}),
       })
@@ -288,12 +376,42 @@ export function OnboardingConversation({ onDone }: Props) {
 
   // --- Rendering -------------------------------------------------------------
 
-  const audiences = (catalog?.audiences ?? []).filter((a) => a !== 'business' || state?.can_open_business)
   const offered = audience && catalog ? catalog.intents[audience] : []
   const [openQuestion] = questionsOf(intents[0], branch)
   const bankProviders = hasModule('accounts') && (providers ?? []).some((p) => p.configured)
   const canImport = hasModule('import')
   const busy = stage === 'finishing'
+
+  // With the assistant, any open question also takes a sentence.
+  const freeTextForm = assistant ? (
+    <form
+                  className="relative"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void readFreeText()
+                  }}
+                >
+                  <Sparkles size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-primary" />
+                  <Input
+                    value={freeText}
+                    maxLength={500}
+                    disabled={reading}
+                    aria-label={t(`${K}.freeTextLabel`)}
+                    placeholder={t(stage === 'followUp' ? `${K}.followUpPlaceholder` : `${K}.freeTextPlaceholder`)}
+                    className="ps-9 pe-11"
+                    onChange={(e) => setFreeText(e.target.value)}
+                  />
+                  <Button
+                    type="submit"
+                    size="icon"
+                    className="absolute end-1 top-1/2 size-7 -translate-y-1/2"
+                    aria-label={t(`${K}.send`)}
+                    disabled={!freeText.trim() || reading}
+                  >
+                    <ArrowUp size={14} />
+                  </Button>
+                </form>
+  ) : null
 
   return (
     <div
@@ -340,7 +458,7 @@ export function OnboardingConversation({ onDone }: Props) {
                     <ShellLogo size={14} />
                   </span>
                   <p className="rounded-2xl rounded-bl-md bg-muted px-4 py-2.5 text-[15px] leading-relaxed">
-                    {t(`${K}.${line.key}`, line.params)}
+                    {line.text ?? t(`${K}.${line.key}`, line.params)}
                   </p>
                 </div>
               ) : (
@@ -350,10 +468,10 @@ export function OnboardingConversation({ onDone }: Props) {
               )}
             </li>
           ))}
-          {(reading || busy) && (
+          {(reading || busy || stage === 'thinking') && (
             <li className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 size={14} className="animate-spin" />
-              {t(busy ? `${K}.settingUp` : `${K}.reading`)}
+              {t(busy ? `${K}.settingUp` : stage === 'thinking' ? `${K}.thinking` : `${K}.reading`)}
             </li>
           )}
           <div ref={bottomRef} />
@@ -386,11 +504,14 @@ export function OnboardingConversation({ onDone }: Props) {
           )}
 
           {stage === 'audience' && (
-            <Chips>
-              {audiences.map((a) => (
-                <Chip key={a} onClick={() => answerAudience(a)}>{t(`${K}.audiences.${a}`)}</Chip>
-              ))}
-            </Chips>
+            <>
+              <Chips>
+                {audiences.map((a) => (
+                  <Chip key={a} onClick={() => answerAudience(a)}>{t(`${K}.audiences.${a}`)}</Chip>
+                ))}
+              </Chips>
+              {freeTextForm}
+            </>
           )}
 
           {stage === 'businessName' && (
@@ -423,41 +544,15 @@ export function OnboardingConversation({ onDone }: Props) {
                 ))}
               </Chips>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">{t(`${K}.pickUpTo`, { count: catalog?.max_intents ?? 2 })}</span>
+                <span className="text-xs text-muted-foreground">
+                  {t(assistant ? `${K}.pickUpToOrWrite` : `${K}.pickUpTo`, { count: catalog?.max_intents ?? 2 })}
+                </span>
                 <div className="flex gap-2">
                   <Button variant="ghost" size="sm" onClick={() => { setIntents([]); confirmIntents([]) }}>{t(`${K}.skip`)}</Button>
                   <Button size="sm" disabled={intents.length === 0} onClick={() => confirmIntents()}>{t(`${K}.continue`)}</Button>
                 </div>
               </div>
-              {assistant && (
-                <form
-                  className="relative"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    void readFreeText()
-                  }}
-                >
-                  <Sparkles size={14} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-primary" />
-                  <Input
-                    value={freeText}
-                    maxLength={500}
-                    disabled={reading}
-                    aria-label={t(`${K}.freeTextLabel`)}
-                    placeholder={t(`${K}.freeTextPlaceholder`)}
-                    className="ps-9 pe-11"
-                    onChange={(e) => setFreeText(e.target.value)}
-                  />
-                  <Button
-                    type="submit"
-                    size="icon"
-                    className="absolute end-1 top-1/2 size-7 -translate-y-1/2"
-                    aria-label={t(`${K}.send`)}
-                    disabled={!freeText.trim() || reading}
-                  >
-                    <ArrowUp size={14} />
-                  </Button>
-                </form>
-              )}
+              {freeTextForm}
             </>
           )}
 
@@ -472,6 +567,20 @@ export function OnboardingConversation({ onDone }: Props) {
               </Chips>
               <Button variant="ghost" size="sm" onClick={skipBranch}>{t(`${K}.skip`)}</Button>
             </div>
+          )}
+
+          {stage === 'followUp' && followUp && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Chips>
+                  {followUp.suggestions.map((suggestion) => (
+                    <Chip key={suggestion} onClick={() => answerFollowUp(suggestion)}>{suggestion}</Chip>
+                  ))}
+                </Chips>
+                <Button variant="ghost" size="sm" onClick={() => answerFollowUp(null)}>{t(`${K}.skip`)}</Button>
+              </div>
+              {freeTextForm}
+            </>
           )}
 
           {stage === 'numbers' && (

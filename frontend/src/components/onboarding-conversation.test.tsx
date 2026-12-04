@@ -19,6 +19,7 @@ const CATALOG: OnboardingState['catalog'] = {
   branches: {
     reserve: { months: ['3', '6', '12'] },
     dream: { what: ['trip', 'home', 'car', 'other'], when: ['6m', '1y', '2y'] },
+    household: { split: ['half', 'income', 'joint'] },
   },
   max_intents: 2,
 }
@@ -31,6 +32,7 @@ const api = vi.hoisted(() => ({
     save: vi.fn(),
     skip: vi.fn(),
     interpret: vi.fn(),
+    followUp: vi.fn(),
     greeting: vi.fn(),
   },
 }))
@@ -71,6 +73,8 @@ beforeEach(() => {
   api.onboarding.skip.mockResolvedValue(undefined)
   api.onboarding.interpret.mockReset()
   api.onboarding.greeting.mockReset()
+  api.onboarding.followUp.mockReset()
+  api.onboarding.followUp.mockResolvedValue({ question: null, suggestions: [] })
   api.connections.getProviders.mockResolvedValue([])
   api.auth.updateMe.mockImplementation(async (body: Partial<User>) => ({ ...ACCOUNT, ...body }))
 })
@@ -100,7 +104,7 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith({
-      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, source: 'chips',
+      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips',
     })
     expect(api.auth.updateMe).toHaveBeenCalledWith({
       preferences: expect.objectContaining({
@@ -230,5 +234,78 @@ describe('OnboardingConversation', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard' }))
     expect(api.onboarding.skip).toHaveBeenCalled()
     expect(api.onboarding.save).not.toHaveBeenCalled()
+  })
+
+  it('does not ask a name the account already has', async () => {
+    auth.user = { ...ACCOUNT, preferences: { language: 'en', display_name: 'Leo Martins' } }
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    expect(screen.getByText(/^Hi, Leo! I'm Securo\./)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Your first name')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(screen.getByRole('button', { name: 'See where my money goes' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    // Kept as it was, not overwritten by an empty answer.
+    expect(api.auth.updateMe).toHaveBeenCalledWith({
+      preferences: expect.objectContaining({ display_name: 'Leo Martins' }),
+    })
+  })
+
+  it('reads who it is for and what they want from one sentence', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.interpret.mockResolvedValue({ audience: 'couple', intents: ['household'], branch: {} })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await screen.findByRole('button', { name: 'Just me' })
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'my wife and I want to split the bills{Enter}')
+
+    expect(await screen.findByText('Got it: Me and my partner or family · Run the household money together.')).toBeInTheDocument()
+    expect(api.onboarding.interpret).toHaveBeenCalledWith('my wife and I want to split the bills', undefined)
+    // Straight to the follow-up of household: how they split.
+    expect(screen.getByText('How do you split expenses?')).toBeInTheDocument()
+  })
+
+  it('asks the assistant one follow-up, offers its answers and keeps the reply', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.followUp.mockResolvedValue({ question: 'Roughly how much will the trip cost?', suggestions: ['Under $3k', '$3k to $8k'] })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(screen.getByRole('button', { name: 'Save for a dream' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'A trip' }))
+    await user.click(screen.getByRole('button', { name: 'In a year' }))
+
+    expect(await screen.findByText('Roughly how much will the trip cost?')).toBeInTheDocument()
+    expect(api.onboarding.followUp).toHaveBeenCalledWith({ audience: 'personal', intents: ['dream'], branch: { what: 'trip', when: '1y' } })
+    await user.click(screen.getByRole('button', { name: '$3k to $8k' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
+      notes: [{ question: 'Roughly how much will the trip cost?', answer: '$3k to $8k' }],
+    }))
+  })
+
+  it('goes straight to the numbers when the assistant has nothing to ask', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(screen.getByRole('button', { name: 'Build an emergency fund' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: '6 months' }))
+
+    expect(await screen.findByRole('button', { name: 'Later' })).toBeInTheDocument()
+    expect(api.onboarding.followUp).toHaveBeenCalledTimes(1)
   })
 })

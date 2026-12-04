@@ -179,3 +179,72 @@ async def test_intents_that_are_not_strings_are_dropped(client, session, test_us
 
     assert r.status_code == 200
     assert r.json() == {"audience": "personal", "intents": ["dream"], "branch": {}}
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_comes_with_answers_to_tap(client, session, test_user, test_workspace, auth_headers):
+    await _agent(session, test_user, test_workspace)
+    provider = _Scripted('{"question": "Quanto custa a viagem, mais ou menos?", "suggestions": ["Até R$ 5 mil", "R$ 5 a 15 mil", 7, "Mais de R$ 15 mil", "Não sei", "extra"]}')
+    with _with(provider):
+        r = await client.post(
+            "/api/agents/onboarding/follow-up",
+            headers=auth_headers,
+            json={"audience": "personal", "intents": ["dream"], "branch": {"what": "trip"}},
+        )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "question": "Quanto custa a viagem, mais ou menos?",
+        "suggestions": ["Até R$ 5 mil", "R$ 5 a 15 mil", "Mais de R$ 15 mil", "Não sei"],
+    }
+    assert '"pt-BR"' in provider.prompts[0][0].content
+
+
+@pytest.mark.parametrize("reply", ['{"question": null, "suggestions": []}', "not json", None])
+@pytest.mark.asyncio
+async def test_no_follow_up_when_enough_was_said_or_the_model_fails(
+    client, session, test_user, test_workspace, auth_headers, reply
+):
+    await _agent(session, test_user, test_workspace)
+    with _with(_Scripted(reply or "", fail=reply is None)):
+        r = await client.post(
+            "/api/agents/onboarding/follow-up",
+            headers=auth_headers,
+            json={"audience": "personal", "intents": ["reserve"], "branch": {"months": "6"}},
+        )
+
+    assert r.status_code == 200
+    assert r.json() == {"question": None, "suggestions": []}
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_checks_the_answers_against_the_tree(client, session, test_user, test_workspace, auth_headers):
+    await _agent(session, test_user, test_workspace)
+    r = await client.post(
+        "/api/agents/onboarding/follow-up", headers=auth_headers, json={"audience": "pets", "intents": ["dream"]}
+    )
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_follow_up_answers_reach_the_opening_and_the_context(
+    client, session, test_user, test_workspace, auth_headers
+):
+    from app.agents.services.context_service import build_context_primer
+
+    await _agent(session, test_user, test_workspace)
+    r = await client.post(
+        "/api/onboarding",
+        headers=auth_headers,
+        json={"audience": "personal", "intents": ["dream"], "branch": {"what": "trip"},
+              "notes": [{"question": "How much will it cost?", "answer": "About 12k"}]},
+    )
+    assert r.status_code == 200, r.text
+    provider = _Scripted("Nice.")
+    with _with(provider):
+        await client.post("/api/agents/onboarding/greeting", headers=auth_headers)
+
+    assert "About 12k" in provider.prompts[0][0].content
+    await session.refresh(test_workspace)
+    primer = await build_context_primer(session, test_user, workspace_id=test_workspace.id)
+    assert 'Asked "How much will it cost?", they answered: "About 12k".' in primer

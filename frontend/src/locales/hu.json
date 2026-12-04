@@ -3230,9 +3230,9 @@
     "askBusinessName": "Mi a vállalkozás neve? Nyitok neki egy külön munkaterületet, elválasztva a saját pénzedtől.",
     "businessNameLabel": "Vállalkozás neve",
     "defaultBusinessName": "A vállalkozásom",
-    "askIntents": "Mit szeretnél először rendbe tenni?",
-    "askIntentsCouple": "Mit szeretnétek először rendbe tenni?",
-    "askIntentsBusiness": "Mire van először szüksége a vállalkozásnak?",
+    "askIntents": "Miben segítsen neked a Securo?",
+    "askIntentsCouple": "Miben segítsen nektek a Securo?",
+    "askIntentsBusiness": "Miben segítsen a Securo a vállalkozásnak?",
     "pickUpTo": "Válassz legfeljebb {{count}} lehetőséget",
     "intents": {
       "debt": "Megszabadulni az adósságtól és a kártyakamatoktól",
@@ -3345,7 +3345,11 @@
     "skip": "Kihagyás",
     "continue": "Tovább",
     "skipped": "Kihagyás",
-    "skipAll": "Beállítás kihagyása"
+    "skipAll": "Beállítás kihagyása",
+    "helloNamed": "Szia, {{name}}! Securo vagyok. Pár gyors koppintás, és mindent ahhoz igazítok, amit szeretnél.",
+    "pickUpToOrWrite": "Válassz legfeljebb {{count}}-t, vagy írd le a saját szavaiddal lent",
+    "followUpPlaceholder": "Vagy válaszolj a saját szavaiddal…",
+    "thinking": "Gondolkodom…"
   },
   "gettingStarted": {
     "title": "Kezdj bele a Securóba",

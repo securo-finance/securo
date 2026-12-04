@@ -3232,9 +3232,9 @@
     "askBusinessName": "Hoe heet het bedrijf? Ik open er een eigen werkruimte voor, los van uw privégeld.",
     "businessNameLabel": "Bedrijfsnaam",
     "defaultBusinessName": "Mijn bedrijf",
-    "askIntents": "Wat wilt u als eerste regelen?",
-    "askIntentsCouple": "Wat willen jullie als eerste regelen?",
-    "askIntentsBusiness": "Wat heeft het bedrijf als eerste nodig?",
+    "askIntents": "Hoe hoopt u dat Securo u helpt?",
+    "askIntentsCouple": "Hoe hopen jullie dat Securo helpt?",
+    "askIntentsBusiness": "Hoe kan Securo het bedrijf helpen?",
     "pickUpTo": "Kies er maximaal {{count}}",
     "intents": {
       "debt": "Van schulden en creditcardrente af",
@@ -3347,7 +3347,11 @@
     "skip": "Overslaan",
     "continue": "Doorgaan",
     "skipped": "Overslaan",
-    "skipAll": "Instellen overslaan"
+    "skipAll": "Instellen overslaan",
+    "helloNamed": "Hallo, {{name}}! Ik ben Securo. Een paar tikken en ik richt alles in rond wat u wilt.",
+    "pickUpToOrWrite": "Kies er maximaal {{count}}, of schrijf het hieronder in uw eigen woorden",
+    "followUpPlaceholder": "Of antwoord in uw eigen woorden…",
+    "thinking": "Even nadenken…"
   },
   "gettingStarted": {
     "title": "Aan de slag met Securo",

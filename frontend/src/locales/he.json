@@ -3259,9 +3259,9 @@
     "askBusinessName": "איך קוראים לעסק? אפתח לו סביבת עבודה נפרדת, בנפרד מהכסף הפרטי שלכם.",
     "businessNameLabel": "שם העסק",
     "defaultBusinessName": "העסק שלי",
-    "askIntents": "מה תרצו לסדר קודם?",
-    "askIntentsCouple": "מה שניכם רוצים לסדר קודם?",
-    "askIntentsBusiness": "מה העסק צריך קודם?",
+    "askIntents": "איך אתם מקווים ש-Securo יעזור לכם?",
+    "askIntentsCouple": "איך אתם מקווים ש-Securo יעזור לשניכם?",
+    "askIntentsBusiness": "איך Securo יכול לעזור לעסק?",
     "pickUpTo": "בחרו עד {{count}}",
     "intents": {
       "debt": "לצאת מחובות ומריבית של כרטיס האשראי",
@@ -3374,7 +3374,11 @@
     "skip": "דילוג",
     "continue": "המשך",
     "skipped": "דילוג",
-    "skipAll": "דילוג על ההגדרה"
+    "skipAll": "דילוג על ההגדרה",
+    "helloNamed": "שלום, {{name}}! אני Securo. כמה נגיעות מהירות ואכין הכול סביב מה שאתם רוצים.",
+    "pickUpToOrWrite": "בחרו עד {{count}}, או כתבו בדרך שלכם למטה",
+    "followUpPlaceholder": "או ענו במילים שלכם…",
+    "thinking": "חושב…"
   },
   "gettingStarted": {
     "title": "מתחילים עם Securo",

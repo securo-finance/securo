@@ -149,6 +149,65 @@ async def interpret(
     return _clean(raw if isinstance(raw, dict) else {}, fixed)
 
 
+# --- One follow-up question ----------------------------------------------------
+
+
+class FollowUpRequest(BaseModel):
+    audience: str = Field(max_length=20)
+    intents: list[str] = Field(default_factory=list, max_length=onboarding_service.MAX_INTENTS)
+    branch: dict[str, str] = Field(default_factory=dict, max_length=3)
+
+
+class FollowUpRead(BaseModel):
+    #: Null when the answers already say enough: no question then.
+    question: Optional[str] = None
+    #: Short answers to offer as taps; the person may also write their own.
+    suggestions: list[str] = Field(default_factory=list)
+
+
+_FOLLOW_UP_PROMPT = """You help set up a personal finance app for someone who just said what they want.
+Decide whether ONE more short question would clearly help tailor their setup (an amount, a date, what matters most). If what they said is enough, do not ask.
+Reply with ONE JSON object and nothing else, in the language "{language}":
+{{"question": <one short question, or null>, "suggestions": [<2 to 4 short answers they could tap, each under 40 characters>]}}
+Never ask for passwords, bank details, documents or anyone else's data. Never ask something already answered.
+What they said: {said}"""
+
+
+@router.post("/follow-up", response_model=FollowUpRead, dependencies=[Depends(agents_chat_rate_limit)])
+async def follow_up(
+    body: FollowUpRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    user: User = Depends(current_active_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """At most one question the assistant would ask next, with answers to tap.
+
+    Never required: an empty answer (no question) when the answers say enough,
+    when the model's reply is not usable, or when it fails.
+    """
+    answers = onboarding_service.validate(body.audience, body.intents, body.branch)
+    if not answers.intents:
+        return FollowUpRead()
+    agent = await _assistant(session, ctx)
+    if agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "no_assistant"})
+    said = {"audience": answers.audience, "intents": list(answers.intents), "answers": answers.branch}
+    system = _FOLLOW_UP_PROMPT.format(language=_language(user), said=json.dumps(said))
+    try:
+        raw = parse_json_object(await _ask(session, agent, system, "Your JSON:", max_tokens=200))
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 (a follow-up is optional: any failure means none)
+        logger.warning("onboarding follow-up failed: %s", exc)
+        return FollowUpRead()
+    question = raw.get("question") if isinstance(raw, dict) else None
+    if not isinstance(question, str) or not question.strip():
+        return FollowUpRead()
+    given = raw.get("suggestions") if isinstance(raw, dict) else None
+    suggestions = [s.strip()[:60] for s in given if isinstance(s, str) and s.strip()][:4] if isinstance(given, list) else []
+    return FollowUpRead(question=question.strip()[:200], suggestions=suggestions)
+
+
 # --- Speaking first -------------------------------------------------------------
 
 
@@ -187,12 +246,15 @@ async def greeting(
     language = _language(user)
     discovery = await onboarding_discovery_service.discover(session, ctx.workspace, ctx.user_id)
     proposals = onboarding_discovery_service.proposals(discovery, language)
-    facts = {
+    facts: dict = {
         "state": discovery["state"],
         "finding": {k: v for k, v in (discovery.get("finding") or {}).items() if k != "category_id"} or None,
         "proposals": [p["proposed"] | {"kind": p["kind"]} for p in proposals],
     }
     branch = record.get("branch") or {}
+    notes = [n for n in record.get("notes") or [] if isinstance(n, dict)]
+    if notes:
+        facts["they_also_said"] = [{"question": n.get("question"), "answer": n.get("answer")} for n in notes]
     system = _GREETING_PROMPT.format(
         language=language,
         intents=", ".join(record["intents"]),

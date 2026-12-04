@@ -3281,9 +3281,9 @@
     "askBusinessName": "Как называется бизнес? Я открою для него отдельное пространство, отдельно от ваших личных денег.",
     "businessNameLabel": "Название бизнеса",
     "defaultBusinessName": "Мой бизнес",
-    "askIntents": "С чего хотите начать?",
-    "askIntentsCouple": "С чего вы вдвоём хотите начать?",
-    "askIntentsBusiness": "Что бизнесу нужно в первую очередь?",
+    "askIntents": "Чем, по-вашему, Securo может вам помочь?",
+    "askIntentsCouple": "Чем Securo может помочь вам обоим?",
+    "askIntentsBusiness": "Чем Securo может помочь бизнесу?",
     "pickUpTo": "Выберите до {{count}}",
     "intents": {
       "debt": "Выбраться из долгов и процентов по карте",
@@ -3396,7 +3396,11 @@
     "skip": "Пропустить",
     "continue": "Продолжить",
     "skipped": "Пропустить",
-    "skipAll": "Пропустить настройку"
+    "skipAll": "Пропустить настройку",
+    "helloNamed": "Здравствуйте, {{name}}! Я Securo. Пара касаний, и я всё настрою под то, что вам нужно.",
+    "pickUpToOrWrite": "Выберите до {{count}} или напишите своими словами ниже",
+    "followUpPlaceholder": "Или ответьте своими словами…",
+    "thinking": "Думаю…"
   },
   "gettingStarted": {
     "title": "Начните работу с Securo",

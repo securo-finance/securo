@@ -3230,9 +3230,9 @@
     "askBusinessName": "What's the business called? I'll open a workspace for it, apart from your personal money.",
     "businessNameLabel": "Business name",
     "defaultBusinessName": "My business",
-    "askIntents": "What do you want to sort out first?",
-    "askIntentsCouple": "What do you two want to sort out first?",
-    "askIntentsBusiness": "What does the business need first?",
+    "askIntents": "How do you hope Securo will help you?",
+    "askIntentsCouple": "How do you two hope Securo will help?",
+    "askIntentsBusiness": "How should Securo help the business?",
     "pickUpTo": "Pick up to {{count}}",
     "intents": {
       "debt": "Get out of debt and card interest",
@@ -3345,7 +3345,11 @@
     "skip": "Skip",
     "continue": "Continue",
     "skipped": "Skip",
-    "skipAll": "Skip setup"
+    "skipAll": "Skip setup",
+    "helloNamed": "Hi, {{name}}! I'm Securo. A few quick taps and I'll set things up around what you want.",
+    "pickUpToOrWrite": "Pick up to {{count}}, or write it your way below",
+    "followUpPlaceholder": "Or answer in your own words…",
+    "thinking": "Thinking…"
   },
   "gettingStarted": {
     "title": "Get started with Securo",

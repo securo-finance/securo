@@ -3230,9 +3230,9 @@
     "askBusinessName": "事業の名前は何ですか？個人のお金とは別に、専用のワークスペースを作ります。",
     "businessNameLabel": "事業名",
     "defaultBusinessName": "自分の事業",
-    "askIntents": "まず何を整えたいですか？",
-    "askIntentsCouple": "おふたりでまず何を整えたいですか？",
-    "askIntentsBusiness": "事業でまず必要なことは何ですか？",
+    "askIntents": "Securo にどんなことを手伝ってほしいですか？",
+    "askIntentsCouple": "お二人は Securo にどんなことを手伝ってほしいですか？",
+    "askIntentsBusiness": "Securo は事業をどう手伝えばよいですか？",
     "pickUpTo": "{{count}} つまで選択",
     "intents": {
       "debt": "借金とカードの利息から抜け出す",
@@ -3345,7 +3345,11 @@
     "skip": "スキップ",
     "continue": "続ける",
     "skipped": "スキップ",
-    "skipAll": "設定をスキップ"
+    "skipAll": "設定をスキップ",
+    "helloNamed": "こんにちは、{{name}}さん。Securo です。数回タップするだけで、あなたの目的に合わせて準備します。",
+    "pickUpToOrWrite": "{{count}} つまで選ぶか、下に自分の言葉で書いてください",
+    "followUpPlaceholder": "または自分の言葉で答えてください…",
+    "thinking": "考え中…"
   },
   "gettingStarted": {
     "title": "Securo を始めましょう",

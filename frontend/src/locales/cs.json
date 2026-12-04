@@ -3412,9 +3412,9 @@
     "askBusinessName": "Jak se firma jmenuje? Otevřu pro ni samostatný pracovní prostor, oddělený od vašich osobních peněz.",
     "businessNameLabel": "Název firmy",
     "defaultBusinessName": "Moje firma",
-    "askIntents": "Co chcete vyřešit jako první?",
-    "askIntentsCouple": "Co chcete vy dva vyřešit jako první?",
-    "askIntentsBusiness": "Co firma potřebuje nejdřív?",
+    "askIntents": "S čím by vám Securo mělo pomoci?",
+    "askIntentsCouple": "S čím by vám oběma mělo Securo pomoci?",
+    "askIntentsBusiness": "S čím má Securo pomoci firmě?",
     "pickUpTo": "Vyberte až {{count}}",
     "intents": {
       "debt": "Zbavit se dluhů a úroků z karty",
@@ -3527,7 +3527,11 @@
     "skip": "Přeskočit",
     "continue": "Pokračovat",
     "skipped": "Přeskočit",
-    "skipAll": "Přeskočit nastavení"
+    "skipAll": "Přeskočit nastavení",
+    "helloNamed": "Dobrý den, {{name}}! Jsem Securo. Pár rychlých klepnutí a vše připravím podle toho, co chcete.",
+    "pickUpToOrWrite": "Vyberte až {{count}}, nebo to napište po svém níže",
+    "followUpPlaceholder": "Nebo odpovězte vlastními slovy…",
+    "thinking": "Přemýšlím…"
   },
   "gettingStarted": {
     "title": "Začněte se Securo",

@@ -3244,9 +3244,9 @@
     "askBusinessName": "Como se chama o negócio? Vou abrir um espaço de trabalho para ele, separado do teu dinheiro pessoal.",
     "businessNameLabel": "Nome do negócio",
     "defaultBusinessName": "O meu negócio",
-    "askIntents": "O que queres resolver primeiro?",
-    "askIntentsCouple": "O que querem resolver primeiro?",
-    "askIntentsBusiness": "Do que precisa o negócio primeiro?",
+    "askIntents": "Como esperas que o Securo te ajude?",
+    "askIntentsCouple": "Como esperam que o Securo vos ajude?",
+    "askIntentsBusiness": "Como pode o Securo ajudar o negócio?",
     "pickUpTo": "Escolhe até {{count}}",
     "intents": {
       "debt": "Sair das dívidas e dos juros do cartão",
@@ -3359,7 +3359,11 @@
     "skip": "Saltar",
     "continue": "Continuar",
     "skipped": "Saltar",
-    "skipAll": "Saltar configuração"
+    "skipAll": "Saltar configuração",
+    "helloNamed": "Olá, {{name}}! Sou o Securo. Alguns toques rápidos e deixo tudo preparado à volta do que queres.",
+    "pickUpToOrWrite": "Escolhe até {{count}}, ou escreve à tua maneira abaixo",
+    "followUpPlaceholder": "Ou responde por palavras tuas…",
+    "thinking": "A pensar…"
   },
   "gettingStarted": {
     "title": "Comece a usar o Securo",

@@ -28,10 +28,17 @@ class OnboardingState(BaseModel):
     assistant: bool
 
 
+class OnboardingNote(BaseModel):
+    question: str = Field(min_length=1, max_length=onboarding_service.MAX_NOTE_LENGTH)
+    answer: str = Field(min_length=1, max_length=onboarding_service.MAX_NOTE_LENGTH)
+
+
 class OnboardingAnswers(BaseModel):
     audience: str = Field(max_length=20)
     intents: list[str] = Field(default_factory=list, max_length=onboarding_service.MAX_INTENTS)
     branch: dict[str, str] = Field(default_factory=dict, max_length=3)
+    #: The assistant's follow-up questions and the person's answers.
+    notes: list[OnboardingNote] = Field(default_factory=list, max_length=onboarding_service.MAX_NOTES)
     #: For "business" from a personal workspace: the new workspace's name.
     business_name: Optional[str] = Field(default=None, max_length=100)
     source: Literal["chips", "assistant"] = "chips"
@@ -64,7 +71,9 @@ async def save_onboarding(
     user: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    answers = onboarding_service.validate(body.audience, body.intents, body.branch)
+    answers = onboarding_service.validate(
+        body.audience, body.intents, body.branch, [(n.question, n.answer) for n in body.notes]
+    )
     target = await onboarding_service.save(
         session, ctx.workspace, user, answers, source=body.source, business_name=body.business_name
     )

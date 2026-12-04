@@ -3364,9 +3364,9 @@
     "askBusinessName": "Jak nazywa się firma? Otworzę dla niej osobną przestrzeń roboczą, oddzieloną od twoich prywatnych pieniędzy.",
     "businessNameLabel": "Nazwa firmy",
     "defaultBusinessName": "Moja firma",
-    "askIntents": "Co chcesz ogarnąć najpierw?",
-    "askIntentsCouple": "Co chcecie ogarnąć najpierw?",
-    "askIntentsBusiness": "Czego firma potrzebuje najpierw?",
+    "askIntents": "W czym Securo ma Ci pomóc?",
+    "askIntentsCouple": "W czym Securo ma Wam pomóc?",
+    "askIntentsBusiness": "W czym Securo ma pomóc firmie?",
     "pickUpTo": "Wybierz maksymalnie {{count}}",
     "intents": {
       "debt": "Wyjść z długów i odsetek na karcie",
@@ -3479,7 +3479,11 @@
     "skip": "Pomiń",
     "continue": "Dalej",
     "skipped": "Pomiń",
-    "skipAll": "Pomiń konfigurację"
+    "skipAll": "Pomiń konfigurację",
+    "helloNamed": "Cześć, {{name}}! Jestem Securo. Kilka szybkich kliknięć i ustawię wszystko pod to, czego chcesz.",
+    "pickUpToOrWrite": "Wybierz do {{count}} lub napisz to po swojemu poniżej",
+    "followUpPlaceholder": "Albo odpowiedz własnymi słowami…",
+    "thinking": "Myślę…"
   },
   "gettingStarted": {
     "title": "Zacznij korzystać z Securo",

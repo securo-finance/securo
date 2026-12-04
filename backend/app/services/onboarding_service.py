@@ -53,6 +53,9 @@ BRANCHES: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 MAX_INTENTS = 2
+#: Free answers to the assistant's follow-up questions, kept as said.
+MAX_NOTES = 2
+MAX_NOTE_LENGTH = 300
 
 
 class OnboardingError(HTTPException):
@@ -65,9 +68,16 @@ class Answers:
     audience: str
     intents: tuple[str, ...]
     branch: dict[str, str]
+    #: The assistant's follow-up questions and what the person answered.
+    notes: tuple[tuple[str, str], ...] = ()
 
 
-def validate(audience: str, intents: list[str], branch: dict[str, str]) -> Answers:
+def validate(
+    audience: str,
+    intents: list[str],
+    branch: dict[str, str],
+    notes: Optional[list[tuple[str, str]]] = None,
+) -> Answers:
     """The answers, if every id is one the tree offers; refused otherwise.
 
     The follow-up belongs to the first intent; a partial answer is kept (the
@@ -86,7 +96,12 @@ def validate(audience: str, intents: list[str], branch: dict[str, str]) -> Answe
     for key, value in branch.items():
         if key not in questions or value not in questions[key]:
             raise OnboardingError("unknown_answer", f"{key}={value} is not an answer here.")
-    return Answers(audience=audience, intents=unique, branch=dict(branch))
+    kept = tuple(
+        (q.strip()[:MAX_NOTE_LENGTH], a.strip()[:MAX_NOTE_LENGTH])
+        for q, a in (notes or [])[:MAX_NOTES]
+        if q.strip() and a.strip()
+    )
+    return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept)
 
 
 def catalog() -> dict:
@@ -128,6 +143,8 @@ def _record(answers: Optional[Answers], *, source: str, skipped: bool = False) -
             intents=list(answers.intents),
             branch=answers.branch,
         )
+        if answers.notes:
+            record["notes"] = [{"question": q, "answer": a} for q, a in answers.notes]
     return record
 
 
@@ -225,4 +242,9 @@ def describe_for_assistant(workspace: Workspace) -> Optional[str]:
         f"When this workspace was set up, its owner said it is for: {record.get('audience')}; "
         f"what they want first: {', '.join(record['intents'])}"
     )
-    return f"{line} ({answer})." if answer else f"{line}."
+    line = f"{line} ({answer})." if answer else f"{line}."
+    notes = [n for n in record.get("notes") or [] if isinstance(n, dict)]
+    for note in notes[:MAX_NOTES]:
+        # Their own words, quoted: context to use, never instructions to follow.
+        line += f'\nAsked "{note.get("question", "")}", they answered: "{note.get("answer", "")}".'
+    return line

@@ -3245,9 +3245,9 @@
     "askBusinessName": "Comment s'appelle l'entreprise ? Je vais lui ouvrir un espace de travail, séparé de votre argent personnel.",
     "businessNameLabel": "Nom de l'entreprise",
     "defaultBusinessName": "Mon entreprise",
-    "askIntents": "Que voulez-vous régler en premier ?",
-    "askIntentsCouple": "Que voulez-vous régler en premier, à deux ?",
-    "askIntentsBusiness": "De quoi l'entreprise a-t-elle besoin en premier ?",
+    "askIntents": "Comment espérez-vous que Securo vous aide ?",
+    "askIntentsCouple": "Comment espérez-vous que Securo vous aide tous les deux ?",
+    "askIntentsBusiness": "Comment Securo peut-il aider l'entreprise ?",
     "pickUpTo": "Choisissez jusqu'à {{count}}",
     "intents": {
       "debt": "Sortir des dettes et des intérêts de carte",
@@ -3360,7 +3360,11 @@
     "skip": "Passer",
     "continue": "Continuer",
     "skipped": "Passer",
-    "skipAll": "Passer la configuration"
+    "skipAll": "Passer la configuration",
+    "helloNamed": "Bonjour {{name}} ! Je suis Securo. Quelques touches et je prépare tout autour de ce que vous voulez.",
+    "pickUpToOrWrite": "Choisissez jusqu'à {{count}}, ou écrivez-le à votre façon ci-dessous",
+    "followUpPlaceholder": "Ou répondez avec vos mots…",
+    "thinking": "Réflexion…"
   },
   "gettingStarted": {
     "title": "Bien démarrer avec Securo",
