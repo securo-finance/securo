@@ -304,3 +304,41 @@ async def test_a_first_tool_error_that_is_not_about_the_session_is_not_replayed(
     with pytest.raises(RuntimeError):
         await client.call_tool(name="create_note", arguments={}, token="")
     assert [c["json"]["method"] for c in _FakeHttp.calls] == ["tools/call", "tools/call"]
+
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_cut_off_by_the_network_is_tried_again_next_time():
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={})
+    client._era, client._handshaken, client._session_id = "legacy", True, "old"
+
+    class Boom(Exception):
+        pass
+
+    def boom():
+        raise Boom("connection dropped")
+
+    _FakeHttp.queue = [_Resp(404, {"message": "Session not found"})]
+    original_post = _FakeHttp.post
+
+    async def post(self, url, *, json=None, headers=None):  # noqa: A002
+        if not _FakeHttp.queue:
+            boom()
+        return await original_post(self, url, json=json, headers=headers)
+
+    _FakeHttp.post = post
+    try:
+        with pytest.raises(Boom):
+            await client.list_tools(token="")
+    finally:
+        _FakeHttp.post = original_post
+    assert client._handshaken is False and client._session_id is None
+
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, _ok({"protocolVersion": "2025-06-18"}), headers={"mcp-session-id": "new"}),
+        _Resp(202, None),
+        _Resp(200, _ok({"tools": [{"name": "a"}]})),
+    ]
+    assert [t.name for t in await client.list_tools(token="")] == ["a"]
+    assert _FakeHttp.calls[-1]["headers"]["Mcp-Session-Id"] == "new"

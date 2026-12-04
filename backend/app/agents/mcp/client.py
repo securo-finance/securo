@@ -412,12 +412,14 @@ class MCPClient:
     async def _handshake(self, *, token: str) -> bool:
         """`initialize`, then `notifications/initialized`. False when the
         server doesn't take it either: the original refusal then stands."""
-        self._handshaken = True
         status, data = await self._legacy_exchange(
             "initialize",
             {"protocolVersion": LEGACY_PROTOCOL_VERSION, "capabilities": {}, "clientInfo": CLIENT_INFO},
             token=token,
         )
+        # Settled only once the server answered: a timeout or a dropped
+        # connection leaves the next request free to shake hands again.
+        self._handshaken = True
         result = data.get("result") if isinstance(data, dict) else None
         if status >= 400 or not isinstance(result, dict):
             self._session_id = None
