@@ -86,3 +86,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0070](0070-agent-routines.md) | Routines: an agent works on its own, on a schedule, and reports |
 | [0071](0071-agent-memory.md) | Agent memory: what an agent learns, about each person and in general |
 | [0072](0072-first-run-conversation.md) | The first sign-in is a short conversation; the assistant is a layer over a fixed tree |
+| [0073](0073-agents-open-pages.md) | The assistant opens Securo's pages for the person |

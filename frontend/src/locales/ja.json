@@ -3999,6 +3999,10 @@
       "retry": "再試行",
       "changedSince": "元に戻せません: その項目はその後変更されています。",
       "usageOthers": "{{count}} / {{max}} ・ 他のエージェントに {{others}}"
+    },
+    "navigate": {
+      "open": "開く",
+      "again": "もう一度開く"
     }
   },
   "reconciliation": {

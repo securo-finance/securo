@@ -4189,6 +4189,10 @@
       "retry": "Zkusit znovu",
       "changedSince": "Nevráceno: záznam jste mezitím změnili.",
       "usageOthers": "{{count}} z {{max}} · {{others}} u jiných agentů"
+    },
+    "navigate": {
+      "open": "Otevřít",
+      "again": "Otevřít znovu"
     }
   },
   "reconciliation": {

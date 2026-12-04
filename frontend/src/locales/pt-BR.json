@@ -4014,6 +4014,10 @@
       "retry": "Tentar de novo",
       "changedSince": "Não desfeito: você alterou esse item depois.",
       "usageOthers": "{{count}} de {{max}} · {{others}} com outros agentes"
+    },
+    "navigate": {
+      "open": "Abrir",
+      "again": "Abrir de novo"
     }
   },
   "reconciliation": {

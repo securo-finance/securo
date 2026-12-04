@@ -25,12 +25,12 @@
  * the mode and the window's spot are remembered. Phones keep the panel.
  */
 import { agentLabel } from '@/lib/agent-label'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, BookOpen, GripVertical, History, Loader2, PanelRight, PictureInPicture2, Plus, Settings, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -301,6 +301,17 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
   const qc = useQueryClient()
   const chatWindow = useChatWindow(open)
   const { floating } = chatWindow
+  const navigate = useNavigate()
+  // A page the assistant opens (ADR 0073): a floating window stays beside
+  // it; the side panel, which covers the page, steps aside (the
+  // conversation is kept, and the agent button brings it back).
+  const openPage = useCallback(
+    (url: string) => {
+      navigate(url)
+      if (!floating) onOpenChange(false)
+    },
+    [navigate, floating, onOpenChange],
+  )
   // On a managed instance the workspace has one assistant, created by the
   // default lookup; there is no list to pick from and no builder (ADR 0064).
   const { managedInstance } = useFeatureFlags()
@@ -699,6 +710,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                 getPageContext={() => getEffectivePageChatContext()}
                 initialMessage={agentSettled ? initialMessage : null}
                 onInitialMessageSent={onInitialMessageSent}
+                onOpenPage={openPage}
               />
             )}
             {activeAgent && view === 'history' && (

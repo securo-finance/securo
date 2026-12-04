@@ -4001,6 +4001,10 @@
       "retry": "Opnieuw proberen",
       "changedSince": "Niet ongedaan gemaakt: je hebt dat item intussen gewijzigd.",
       "usageOthers": "{{count}} van {{max}} · {{others}} bij andere agents"
+    },
+    "navigate": {
+      "open": "Openen",
+      "again": "Opnieuw openen"
     }
   },
   "reconciliation": {

@@ -4050,6 +4050,10 @@
       "retry": "Повторить",
       "changedSince": "Не отменено: вы изменили эту запись после этого.",
       "usageOthers": "{{count}} из {{max}} · {{others}} у других агентов"
+    },
+    "navigate": {
+      "open": "Открыть",
+      "again": "Открыть снова"
     }
   },
   "reconciliation": {
