@@ -150,3 +150,11 @@ it('shows the app behind the conversation while it hands over, without remountin
   // The same conversation, still on top while it moves.
   expect(screen.getByRole('dialog', { name: 'First-run conversation' })).toBe(before)
 })
+
+it('still opens for a new account on a browser where someone else already went through it', async () => {
+  localStorage.setItem('onboarding_completed', 'true')
+  localStorage.setItem('onboarding_completed:someone-else', 'true')
+  renderShell()
+
+  expect(await screen.findByRole('dialog', { name: 'First-run conversation' })).toBeInTheDocument()
+})

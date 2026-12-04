@@ -22,6 +22,7 @@ import { auth as authApi } from '@/lib/api'
 import { resolveSupportedLang } from '@/lib/i18n'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { OnboardingTour } from '@/components/onboarding-tour'
+import { markOnboardingDoneHere, onboardingDoneHere } from '@/lib/onboarding-done'
 import { OnboardingConversation, type OnboardingResult } from '@/components/onboarding-conversation'
 import { accounts as accountsApi, transactions as transactionsApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -213,7 +214,7 @@ export function AppLayout() {
   const showTour =
     user &&
     !user.preferences?.onboarding_completed &&
-    !localStorage.getItem('onboarding_completed')
+    !onboardingDoneHere(user.id)
   // A first access opens on the conversation (ADR 0071). Kept on the screen
   // too, so a failed save does not ask again.
   const [firstAccessDone, setFirstAccessDone] = useState(false)
@@ -227,7 +228,7 @@ export function AppLayout() {
   const showFirstAccess = !firstAccessDone && (needsWelcome || welcomeOpened)
 
   const handleTourComplete = useCallback(async () => {
-    localStorage.setItem('onboarding_completed', 'true')
+    if (user) markOnboardingDoneHere(user.id)
     try {
       const prefs = {
         ...(user?.preferences || {}),

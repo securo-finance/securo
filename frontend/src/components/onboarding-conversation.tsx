@@ -17,6 +17,7 @@ import { useWorkspace } from '@/contexts/workspace-context'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { connections, onboarding as onboardingApi } from '@/lib/api'
 import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
+import { markOnboardingDoneHere } from '@/lib/onboarding-done'
 import { cn } from '@/lib/utils'
 import type { OnboardingAudience, OnboardingCatalog, UserPreferences } from '@/types'
 
@@ -362,7 +363,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     }
     // The language is kept on the account with the rest, in one save.
     await chooseLanguage(language, extra)
-    localStorage.setItem('onboarding_completed', 'true')
+    if (user) markOnboardingDoneHere(user.id)
     let greeting: OnboardingResult['greeting']
     try {
       const saved = await onboardingApi.save({
@@ -413,7 +414,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     endingRef.current = true
     setStage('finishing')
     await chooseLanguage(language, { first_access_confirmed: true, onboarding_completed: true, getting_started: 'active' })
-    localStorage.setItem('onboarding_completed', 'true')
+    if (user) markOnboardingDoneHere(user.id)
     try {
       await onboardingApi.skip()
     } catch {
