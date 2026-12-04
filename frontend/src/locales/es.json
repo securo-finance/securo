@@ -3370,7 +3370,19 @@
     "introWelcome": "Bienvenida",
     "introWelcomeNamed": "Te damos la bienvenida, {{name}}",
     "introTagline": "Tu dinero, a tu manera.",
-    "introSkip": "Haz clic o pulsa cualquier tecla para continuar"
+    "introSkip": "Haz clic o pulsa cualquier tecla para continuar",
+    "invitePartner": "¿Quieres invitar a tu pareja ahora? Los dos veréis este espacio, cada uno con su propio acceso.",
+    "inviteTeam": "¿Quieres invitar a quienes gastan por la empresa? Cada persona entra con su propio acceso.",
+    "inviteNow": "Invitar ahora",
+    "inviteLater": "Más tarde",
+    "inviteAskEmail": "¿Cuál es su correo? Le envío la invitación.",
+    "inviteEmailLabel": "Su correo",
+    "inviteSend": "Enviar invitación",
+    "invited": "Invitación enviada a {{email}}. Cuando acepte, veréis los mismos números juntos.",
+    "inviteLink": "Listo. Envía este enlace a {{email}} para que entre:",
+    "copyLink": "Copiar enlace",
+    "copied": "Copiado",
+    "inviteFailed": "No pude enviar la invitación: {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "Todo configurado",

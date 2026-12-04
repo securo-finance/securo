@@ -420,3 +420,63 @@ async def test_a_picked_amount_is_kept_with_the_answer(client, session, test_wor
         {"question": "Quanto custa?", "answer": "R$ 10 a 25 mil", "value": "17500.00"},
         {"question": "Outra?", "answer": "algo que escrevi"},
     ]
+
+
+@pytest.mark.asyncio
+async def test_every_intent_gets_its_own_proposal(session, test_user, test_workspace):
+    from datetime import timedelta
+
+    account = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+                      type="checking", balance=Decimal("0"), currency="BRL")
+    food = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Alimentação",
+                    icon="pizza", color="#F00")
+    session.add_all([account, food])
+    await session.flush()
+    m = app_today().replace(day=1)
+    for _ in range(3):
+        m = (m - timedelta(days=1)).replace(day=1)
+        await _spend(session, test_user, test_workspace, account, food, "1000.00", m.replace(day=5))
+    await _spend(session, test_user, test_workspace, account, food, "500.00", app_today().replace(day=1))
+    # Debt first, a reserve second, a priced dream is not among them.
+    test_workspace.onboarding = {"audience": "personal", "intents": ["debt", "reserve"], "branch": {"weight": "card"}}
+    await session.commit()
+
+    discovery = await onboarding_discovery_service.discover(session, test_workspace, test_user.id)
+    found = onboarding_discovery_service.proposals(discovery, "pt-BR", test_workspace.onboarding, "BRL")
+
+    assert [(p["kind"], p["proposed"].get("name") or p["proposed"].get("category_name")) for p in found] == [
+        ("create_budget", "Alimentação"),
+        # The second intent, at the default six months of the average.
+        ("create_goal", "Reserva de emergência"),
+    ]
+    assert found[1]["proposed"]["target_amount"] == 6000.0
+
+
+def test_a_priced_dream_is_proposed_even_with_no_transactions():
+    record = {"audience": "couple", "intents": ["household", "dream"], "branch": {"split": "half"},
+              "notes": [{"question": "Quanto?", "answer": "R$ 30 mil", "value": "30000"}]}
+    found = onboarding_discovery_service.proposals(
+        {"intent": "household", "state": "no_data", "finding": None}, "pt-BR", record, "BRL"
+    )
+    assert [p["proposed"]["name"] for p in found] == ["Meu sonho"]
+
+
+@pytest.mark.asyncio
+async def test_the_owner_may_invite_while_a_seat_is_left(client, auth_headers, viewer_auth_headers):
+    assert (await client.get(URL, headers=auth_headers)).json()["can_invite"] is True
+    assert (await client.get(URL, headers=viewer_auth_headers)).json()["can_invite"] is False
+
+    refuse = HTTPException(status_code=403, detail={"code": "quota_exceeded"})
+    with patch("app.services.quota_service.check_new_member", side_effect=refuse):
+        assert (await client.get(URL, headers=auth_headers)).json()["can_invite"] is False
+
+
+@pytest.mark.asyncio
+async def test_the_invitations_made_are_kept_with_the_answers(client, session, test_workspace, auth_headers):
+    r = await client.post(
+        URL, headers=auth_headers, json={"audience": "couple", "intents": ["household"], "branch": {}, "invited": 1}
+    )
+    assert r.status_code == 200, r.text
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding is not None
+    assert test_workspace.onboarding["invited"] == 1

@@ -20,12 +20,14 @@ const CATALOG: OnboardingState['catalog'] = {
     reserve: { months: ['3', '6', '12'] },
     dream: { what: ['trip', 'home', 'car', 'other'], when: ['6m', '1y', '2y'] },
     household: { split: ['half', 'income', 'joint'] },
+    expenses: { people: ['me', 'few', 'many'] },
   },
   max_intents: 2,
 }
 
 const api = vi.hoisted(() => ({
   auth: { updateMe: vi.fn() },
+  workspaces: { invite: vi.fn() },
   connections: { getProviders: vi.fn() },
   onboarding: {
     get: vi.fn(),
@@ -57,7 +59,7 @@ const ws = vi.hoisted(() => ({
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ws }))
 
 function state(overrides: Partial<OnboardingState> = {}): OnboardingState {
-  return { catalog: CATALOG, answers: null, can_open_business: true, assistant: false, ...overrides }
+  return { catalog: CATALOG, answers: null, can_open_business: true, can_invite: false, assistant: false, ...overrides }
 }
 
 beforeEach(() => {
@@ -108,7 +110,7 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith({
-      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips',
+      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], invited: 0, source: 'chips',
     })
     expect(api.auth.updateMe).toHaveBeenCalledWith({
       preferences: expect.objectContaining({
@@ -363,5 +365,68 @@ describe('OnboardingConversation', () => {
     renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
     expect(screen.queryByRole('dialog', { name: 'Welcome' })).not.toBeInTheDocument()
     expect(screen.getByText('What should I call you?')).toBeInTheDocument()
+  })
+
+  it('offers a couple to invite the partner, and sends it', async () => {
+    api.onboarding.get.mockResolvedValue(state({ can_invite: true }))
+    api.workspaces.invite.mockResolvedValue({ id: 'inv-1', email: 'leo@example.com', role: 'editor', link: null })
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Me and my partner or family' }))
+    await user.click(await screen.findByRole('button', { name: 'Run the household money together' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Half and half' }))
+
+    expect(await screen.findByText(/^Want to invite your partner now\?/)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Invite now' }))
+    await user.type(await screen.findByLabelText('Their email'), 'leo@example.com')
+    await user.click(screen.getByRole('button', { name: 'Send invite' }))
+
+    expect(api.workspaces.invite).toHaveBeenCalledWith('ws-1', { email: 'leo@example.com', role: 'editor' })
+    expect(await screen.findByText(/^Invite sent to leo@example\.com\./)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
+    await waitFor(() => expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({ audience: 'couple', invited: 1 })))
+  })
+
+  it('hands over the link to pass on when the instance sends no email', async () => {
+    api.onboarding.get.mockResolvedValue(state({ can_invite: true }))
+    api.workspaces.invite.mockResolvedValue({ id: 'inv-1', email: 'leo@example.com', role: 'editor', link: 'http://x/invitation?token=abc' })
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Me and my partner or family' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Invite now' }))
+    await user.type(await screen.findByLabelText('Their email'), 'leo@example.com{Enter}')
+
+    expect(await screen.findByText('http://x/invitation?token=abc')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument()
+  })
+
+  it('does not offer an invite the account cannot make', async () => {
+    api.onboarding.get.mockResolvedValue(state({ can_invite: false }))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Me and my partner or family' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+
+    expect(await screen.findByRole('button', { name: 'Later' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Invite now' })).not.toBeInTheDocument()
+  })
+
+  it('offers a business where more people spend to invite them', async () => {
+    ws.current = { ...personal, kind: 'business' } as Workspace
+    ws.workspaces = [ws.current]
+    api.onboarding.get.mockResolvedValue(state({ can_invite: true }))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Keep business expenses in check' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: '2 to 5' }))
+
+    expect(await screen.findByText(/^Want to invite the people who spend for the business\?/)).toBeInTheDocument()
   })
 })

@@ -151,7 +151,19 @@ async def discover(session: AsyncSession, workspace: Workspace, user_id: uuid.UU
     if finding is not None and "currency" not in finding:
         summary = await dashboard_service.get_summary(session, workspace.id, user_id)
         finding["currency"] = summary.primary_currency
-    return {"intent": main, "state": "with_data", "finding": finding}
+    # What every other intent needs for its own proposal, not only the first.
+    extra: dict = {}
+    if "reserve" in intents and (finding or {}).get("kind") != "reserve":
+        record = workspace.onboarding if isinstance(workspace.onboarding, dict) else {}
+        months = int((record.get("branch") or {}).get("months", "6")) if main == "reserve" else 6
+        extra["reserve"] = await _reserve(session, workspace, user_id, months)
+    if set(intents) & {"spending", "debt", "expenses"} and (finding or {}).get("kind") != "top_category":
+        top = await _top_category(session, workspace, user_id)
+        if top is not None:
+            summary = await dashboard_service.get_summary(session, workspace.id, user_id)
+            top["currency"] = summary.primary_currency
+        extra["top_category"] = top
+    return {"intent": main, "state": "with_data", "finding": finding, "extra": {k: v for k, v in extra.items() if v}}
 
 
 #: Names for a proposed goal, in the languages the defaults are seeded in;
@@ -215,49 +227,62 @@ def proposals(
 ) -> list[dict]:
     """One-click proposals for what the person asked, never applied here.
 
-    One per intent that has the numbers for it: the reserve their average
-    month calls for, the dream at the price they gave, a budget on the
-    flexible category that took the most. Same payloads the assistant's
-    propose tools return, so the chat renders them with its own cards and
-    creates them only when the person confirms.
+    One for each intent that has what it needs, in the order they were
+    picked: the reserve their average month calls for, the dream at the price
+    they gave, a budget on the flexible category that took the most. Same
+    payloads the assistant's propose tools return, so the chat renders them
+    with its own cards and creates them only when the person confirms.
     """
     finding = discovery.get("finding") or {}
+    extra = discovery.get("extra") or {}
     record = record or {}
-    intents = record.get("intents") or []
+    by_kind = {f["kind"]: f for f in [finding, *extra.values()] if f and f.get("kind")}
+    intents = list(record.get("intents") or []) or [discovery.get("intent")]
     out: list[dict] = []
-    dream = _dream_goal(record, language, finding.get("currency") or currency)
-    if dream and intents and intents[0] == "dream":
-        out.append(dream)
-    if finding.get("kind") == "reserve" and finding.get("target"):
-        name = _name(_RESERVE_NAME, language)
-        out.append({
-            "kind": "create_goal",
-            "proposed": {
-                "name": name,
-                "target_amount": float(finding["target"]),
-                "currency": finding.get("currency"),
-                "deadline": None,
-                "initial_amount": 0.0,
-                "icon": "shield",
-                "color": "#10B981",
-            },
-            "apply_endpoint": "POST /api/goals",
-        })
-    if finding.get("kind") == "top_category" and finding.get("category_id") and finding.get("amount"):
-        # A tenth below what went there this month, rounded to a whole amount.
-        amount = max(Decimal(1), (_money(finding["amount"]) * Decimal("0.9")).quantize(Decimal(1), rounding=ROUND_DOWN))
-        out.append({
-            "kind": "create_budget",
-            "proposed": {
-                "category_id": finding["category_id"],
-                "category_name": finding["category"],
-                "month": app_today().replace(day=1).isoformat(),
-                "amount": float(amount),
-                "currency": finding.get("currency"),
-                "is_recurring": True,
-            },
-            "apply_endpoint": "POST /api/budgets",
-        })
-    if dream and dream not in out:
-        out.append(dream)
+    budget_done = False
+    for intent in intents:
+        if intent == "reserve" and by_kind.get("reserve", {}).get("target"):
+            out.append(_reserve_goal(by_kind["reserve"], language))
+        elif intent == "dream":
+            dream = _dream_goal(record, language, finding.get("currency") or currency)
+            if dream:
+                out.append(dream)
+        elif intent in ("spending", "debt", "expenses") and not budget_done:
+            top = by_kind.get("top_category")
+            if top and top.get("category_id") and top.get("amount"):
+                out.append(_budget(top))
+                budget_done = True
     return out
+
+
+def _reserve_goal(reserve: dict, language: Optional[str]) -> dict:
+    return {
+        "kind": "create_goal",
+        "proposed": {
+            "name": _name(_RESERVE_NAME, language),
+            "target_amount": float(reserve["target"]),
+            "currency": reserve.get("currency"),
+            "deadline": None,
+            "initial_amount": 0.0,
+            "icon": "shield",
+            "color": "#10B981",
+        },
+        "apply_endpoint": "POST /api/goals",
+    }
+
+
+def _budget(top: dict) -> dict:
+    # A tenth below what went there this month, rounded to a whole amount.
+    amount = max(Decimal(1), (_money(top["amount"]) * Decimal("0.9")).quantize(Decimal(1), rounding=ROUND_DOWN))
+    return {
+        "kind": "create_budget",
+        "proposed": {
+            "category_id": top["category_id"],
+            "category_name": top["category"],
+            "month": app_today().replace(day=1).isoformat(),
+            "amount": float(amount),
+            "currency": top.get("currency"),
+            "is_recurring": True,
+        },
+        "apply_endpoint": "POST /api/budgets",
+    }

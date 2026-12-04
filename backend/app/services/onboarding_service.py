@@ -72,6 +72,8 @@ class Answers:
     #: The assistant's follow-up questions, what the person answered and,
     #: for an amount picked from its suggestions, that amount.
     notes: tuple[tuple[str, str, Optional[Decimal]], ...] = ()
+    #: How many people the conversation invited to the workspace.
+    invited: int = 0
 
 
 def validate(
@@ -79,6 +81,7 @@ def validate(
     intents: list[str],
     branch: dict[str, str],
     notes: Optional[list[tuple[str, str, Optional[Decimal]]]] = None,
+    invited: int = 0,
 ) -> Answers:
     """The answers, if every id is one the tree offers; refused otherwise.
 
@@ -103,7 +106,9 @@ def validate(
         for q, a, v in (notes or [])[:MAX_NOTES]
         if q.strip() and a.strip()
     )
-    return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept)
+    return Answers(
+        audience=audience, intents=unique, branch=dict(branch), notes=kept, invited=max(0, min(invited, 20))
+    )
 
 
 def catalog() -> dict:
@@ -133,6 +138,21 @@ async def can_open_business(session: AsyncSession, user: User) -> bool:
     return True
 
 
+async def can_invite(session: AsyncSession, workspace: Workspace, user: User) -> bool:
+    """Whether the conversation may offer to invite someone here: the owner,
+    while the workspace has a seat left (always, on a self-hosted instance)."""
+    from app.services.workspace_service import get_membership
+
+    member = await get_membership(session, workspace.id, user.id)
+    if member is None or member.role not in ("owner", "manager"):
+        return False
+    try:
+        await quota_service.check_new_member(session, workspace.id, None)
+    except HTTPException:
+        return False
+    return True
+
+
 def _record(answers: Optional[Answers], *, source: str, skipped: bool = False) -> dict:
     record: dict = {
         "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -145,6 +165,8 @@ def _record(answers: Optional[Answers], *, source: str, skipped: bool = False) -
             intents=list(answers.intents),
             branch=answers.branch,
         )
+        if answers.invited:
+            record["invited"] = answers.invited
         if answers.notes:
             record["notes"] = [
                 {"question": q, "answer": a, **({"value": str(v)} if v is not None else {})}

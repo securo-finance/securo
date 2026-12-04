@@ -337,3 +337,18 @@ async def test_a_dream_priced_in_the_follow_up_is_proposed_as_a_goal(
     assert goal["target_amount"] == 17500.0
     assert goal["currency"] == "BRL"
     assert goal["deadline"] == date(today.year + 1, today.month, 1).isoformat()
+
+
+@pytest.mark.asyncio
+async def test_the_opening_speaks_to_the_couple(client, session, test_user, test_workspace, auth_headers):
+    await _agent(session, test_user, test_workspace)
+    test_workspace.onboarding = {"audience": "couple", "intents": ["household"], "branch": {"split": "half"}, "invited": 1}
+    await session.commit()
+    provider = _Scripted("Oi, vocês dois.")
+    with _with(provider):
+        r = await client.post("/api/agents/onboarding/greeting", headers=auth_headers)
+
+    assert r.status_code == 200
+    system = provider.prompts[0][0].content
+    assert "couple (invited: 1)" in system
+    assert "speak to both of them" in system

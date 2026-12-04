@@ -62,6 +62,7 @@ export function GettingStartedCard() {
     canManage,
     bankProviders: (providers ?? []).some((p) => p.configured),
     intents: answered?.answers?.intents ?? [],
+    audience: answered?.answers?.audience,
   })
   if (steps.length === 0) return null
   const doneCount = steps.filter((s) => s.done).length

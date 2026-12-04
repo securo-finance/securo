@@ -3370,7 +3370,19 @@
     "introWelcome": "Boas-vindas",
     "introWelcomeNamed": "Boas-vindas, {{name}}",
     "introTagline": "Seu dinheiro, do seu jeito.",
-    "introSkip": "Clique ou aperte qualquer tecla para continuar"
+    "introSkip": "Clique ou aperte qualquer tecla para continuar",
+    "invitePartner": "Quer convidar seu par agora? Vocês dois vão ver este workspace, cada um com o próprio login.",
+    "inviteTeam": "Quer convidar quem gasta pela empresa? Cada pessoa entra com o próprio login.",
+    "inviteNow": "Convidar agora",
+    "inviteLater": "Depois",
+    "inviteAskEmail": "Qual o e-mail? Eu mando o convite.",
+    "inviteEmailLabel": "E-mail da pessoa",
+    "inviteSend": "Enviar convite",
+    "invited": "Convite enviado para {{email}}. Assim que aceitar, vocês veem os mesmos números juntos.",
+    "inviteLink": "Pronto. Envie este link para {{email}} entrar:",
+    "copyLink": "Copiar link",
+    "copied": "Copiado",
+    "inviteFailed": "Não consegui enviar o convite: {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "Tudo configurado",

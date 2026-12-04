@@ -3355,7 +3355,19 @@
     "introWelcome": "Welcome",
     "introWelcomeNamed": "Welcome, {{name}}",
     "introTagline": "Your money, on your terms.",
-    "introSkip": "Click or press any key to continue"
+    "introSkip": "Click or press any key to continue",
+    "invitePartner": "Want to invite your partner now? You'll both see this workspace, each with your own login.",
+    "inviteTeam": "Want to invite the people who spend for the business? Each one signs in with their own login.",
+    "inviteNow": "Invite now",
+    "inviteLater": "Later",
+    "inviteAskEmail": "What's their email? I'll send them an invite.",
+    "inviteEmailLabel": "Their email",
+    "inviteSend": "Send invite",
+    "invited": "Invite sent to {{email}}. Once they accept, you'll see the same numbers together.",
+    "inviteLink": "Done. Send this link to {{email}} so they can join:",
+    "copyLink": "Copy link",
+    "copied": "Copied",
+    "inviteFailed": "I couldn't send the invite: {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "You're set up",

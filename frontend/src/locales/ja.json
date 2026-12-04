@@ -3355,7 +3355,19 @@
     "introWelcome": "ようこそ",
     "introWelcomeNamed": "ようこそ、{{name}}さん",
     "introTagline": "あなたのお金を、あなたのやり方で。",
-    "introSkip": "クリックするか任意のキーを押して続ける"
+    "introSkip": "クリックするか任意のキーを押して続ける",
+    "invitePartner": "パートナーを今招待しますか？二人ともこのワークスペースを、それぞれのログインで見られます。",
+    "inviteTeam": "事業のために支出する人を招待しますか？それぞれ自分のログインで入ります。",
+    "inviteNow": "今すぐ招待",
+    "inviteLater": "あとで",
+    "inviteAskEmail": "メールアドレスは？招待を送ります。",
+    "inviteEmailLabel": "相手のメールアドレス",
+    "inviteSend": "招待を送る",
+    "invited": "{{email}} に招待を送りました。承認されると、同じ数字を一緒に見られます。",
+    "inviteLink": "完了です。参加用にこのリンクを {{email}} に送ってください：",
+    "copyLink": "リンクをコピー",
+    "copied": "コピーしました",
+    "inviteFailed": "招待を送れませんでした：{{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "設定が完了しました",

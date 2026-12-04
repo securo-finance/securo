@@ -3521,7 +3521,19 @@
     "introWelcome": "Vitaj",
     "introWelcomeNamed": "Vitaj, {{name}}",
     "introTagline": "Tvoje peniaze, po tvojom.",
-    "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom"
+    "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom",
+    "invitePartner": "Chceš teraz pozvať partnera? Obaja uvidíte tento priestor, každý s vlastným prihlásením.",
+    "inviteTeam": "Chceš pozvať ľudí, ktorí míňajú za firmu? Každý sa prihlási vlastným účtom.",
+    "inviteNow": "Pozvať teraz",
+    "inviteLater": "Neskôr",
+    "inviteAskEmail": "Aký je e-mail? Pošlem pozvánku.",
+    "inviteEmailLabel": "E-mail",
+    "inviteSend": "Poslať pozvánku",
+    "invited": "Pozvánka odoslaná na {{email}}. Po prijatí uvidíte spolu rovnaké čísla.",
+    "inviteLink": "Hotovo. Pošli tento odkaz na {{email}}:",
+    "copyLink": "Kopírovať odkaz",
+    "copied": "Skopírované",
+    "inviteFailed": "Pozvánku sa nepodarilo odoslať: {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "Máte nastavené",

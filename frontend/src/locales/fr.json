@@ -3370,7 +3370,19 @@
     "introWelcome": "Bienvenue",
     "introWelcomeNamed": "Bienvenue, {{name}}",
     "introTagline": "Votre argent, à votre façon.",
-    "introSkip": "Cliquez ou appuyez sur une touche pour continuer"
+    "introSkip": "Cliquez ou appuyez sur une touche pour continuer",
+    "invitePartner": "Voulez-vous inviter votre partenaire maintenant ? Vous verrez tous les deux cet espace, chacun avec son propre accès.",
+    "inviteTeam": "Voulez-vous inviter les personnes qui dépensent pour l'entreprise ? Chacune se connecte avec son propre accès.",
+    "inviteNow": "Inviter maintenant",
+    "inviteLater": "Plus tard",
+    "inviteAskEmail": "Quelle est son adresse e-mail ? J'envoie l'invitation.",
+    "inviteEmailLabel": "Son adresse e-mail",
+    "inviteSend": "Envoyer l'invitation",
+    "invited": "Invitation envoyée à {{email}}. Une fois acceptée, vous verrez les mêmes chiffres ensemble.",
+    "inviteLink": "C'est fait. Envoyez ce lien à {{email}} pour rejoindre l'espace :",
+    "copyLink": "Copier le lien",
+    "copied": "Copié",
+    "inviteFailed": "Je n'ai pas pu envoyer l'invitation : {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "Vous êtes prêt",

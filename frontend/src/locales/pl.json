@@ -3489,7 +3489,19 @@
     "introWelcome": "Witaj",
     "introWelcomeNamed": "Witaj, {{name}}",
     "introTagline": "Twoje pieniądze, na Twoich zasadach.",
-    "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować"
+    "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować",
+    "invitePartner": "Chcesz teraz zaprosić partnera? Oboje zobaczycie tę przestrzeń, każde z własnym logowaniem.",
+    "inviteTeam": "Chcesz zaprosić osoby wydające w imieniu firmy? Każda loguje się na własne konto.",
+    "inviteNow": "Zaproś teraz",
+    "inviteLater": "Później",
+    "inviteAskEmail": "Jaki jest adres e-mail? Wyślę zaproszenie.",
+    "inviteEmailLabel": "Adres e-mail",
+    "inviteSend": "Wyślij zaproszenie",
+    "invited": "Zaproszenie wysłane do {{email}}. Po akceptacji zobaczycie razem te same liczby.",
+    "inviteLink": "Gotowe. Wyślij ten link do {{email}}, aby dołączyć:",
+    "copyLink": "Kopiuj link",
+    "copied": "Skopiowano",
+    "inviteFailed": "Nie udało się wysłać zaproszenia: {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "Wszystko skonfigurowane",

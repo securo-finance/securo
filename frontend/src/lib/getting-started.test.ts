@@ -49,4 +49,9 @@ describe('gettingStartedSteps', () => {
     expect(keys(['dream', 'debt'])).toEqual(['accounts', 'transactions', 'budget', 'goal', 'bank', 'share'])
     expect(keys([])).toEqual(['accounts', 'transactions', 'bank', 'budget', 'goal', 'share'])
   })
+
+  it('brings the invite forward for a couple', () => {
+    const keys = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false, intents: ['reserve'], audience: 'couple' }).map((s) => s.key)
+    expect(keys).toEqual(['accounts', 'transactions', 'goal', 'share', 'budget'])
+  })
 })

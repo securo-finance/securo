@@ -1716,6 +1716,7 @@ export const onboarding = {
       business_name?: string
       source?: 'chips' | 'assistant'
       notes?: { question: string; answer: string; value?: string }[]
+      invited?: number
     },
   ): Promise<{ workspace_id: string; switched: boolean }> => (await api.post('/onboarding', body)).data,
   skip: async (): Promise<void> => {

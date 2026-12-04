@@ -16,6 +16,8 @@ export interface GettingStartedContext {
   progress: GettingStartedProgress
   /** What the person said they want first; brings the matching steps forward. */
   intents?: string[]
+  /** Who the workspace is for: a couple or family gets the invite early. */
+  audience?: string
   hasModule: (id: ModuleId) => boolean
   canManage: boolean
   bankProviders: boolean
@@ -28,6 +30,7 @@ export function gettingStartedSteps({
   canManage,
   bankProviders,
   intents = [],
+  audience,
 }: GettingStartedContext): GettingStartedStep[] {
   const steps: GettingStartedStep[] = []
   if (hasModule('accounts')) {
@@ -55,7 +58,7 @@ export function gettingStartedSteps({
   }
   // The data steps stay first: nothing else shows a number of theirs. After
   // them, what the person asked for comes before the rest.
-  const wanted = new Set(intents.flatMap((i) => INTENT_STEPS[i] ?? []))
+  const wanted = new Set([...intents.flatMap((i) => INTENT_STEPS[i] ?? []), ...(audience === 'couple' ? ['share'] : [])])
   const lead = steps.filter((s) => s.key === 'accounts' || s.key === 'transactions')
   const rest = steps.filter((s) => !lead.includes(s))
   return [...lead, ...rest.filter((s) => wanted.has(s.key)), ...rest.filter((s) => !wanted.has(s.key))]

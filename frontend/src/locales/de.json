@@ -3356,7 +3356,19 @@
     "introWelcome": "Willkommen",
     "introWelcomeNamed": "Willkommen, {{name}}",
     "introTagline": "Dein Geld, nach deinen Regeln.",
-    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren"
+    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren",
+    "invitePartner": "Möchtest du deinen Partner jetzt einladen? Ihr seht beide diesen Arbeitsbereich, jeder mit eigenem Login.",
+    "inviteTeam": "Möchtest du die Leute einladen, die für das Unternehmen ausgeben? Jede Person meldet sich mit eigenem Login an.",
+    "inviteNow": "Jetzt einladen",
+    "inviteLater": "Später",
+    "inviteAskEmail": "Wie lautet die E-Mail? Ich schicke die Einladung.",
+    "inviteEmailLabel": "E-Mail der Person",
+    "inviteSend": "Einladung senden",
+    "invited": "Einladung an {{email}} gesendet. Sobald sie angenommen ist, seht ihr dieselben Zahlen.",
+    "inviteLink": "Fertig. Schick diesen Link an {{email}}, um beizutreten:",
+    "copyLink": "Link kopieren",
+    "copied": "Kopiert",
+    "inviteFailed": "Die Einladung konnte nicht gesendet werden: {{reason}}"
   },
   "gettingStarted": {
     "doneTitle": "Alles eingerichtet",
