@@ -283,6 +283,64 @@ async def test_a_broker_failure_forgets_the_event_for_the_retry(
     assert (await _post(client, body, _sign(body))).status_code == 202
 
 
+async def test_the_event_id_is_kept_for_a_day_only_once_its_work_is_queued(
+    client, settings, send_task, pluggy_connection, _mock_redis
+):
+    body = _body("item/updated")
+    key = webhook.dedupe_key(json.loads(body)["eventId"])
+    assert (await _post(client, body, _sign(body))).status_code == 202
+    calls = [c for c in _mock_redis.set.await_args_list if c.args[0] == key]
+    assert [(c.args[1], c.kwargs) for c in calls] == [
+        ("pending", {"nx": True, "ex": webhook.PENDING_TTL_SECONDS}),
+        ("done", {"ex": webhook.DEDUPE_TTL_SECONDS}),
+    ]
+
+
+async def test_a_broker_and_redis_failure_together_lose_no_event(
+    client, settings, send_task, pluggy_connection, _mock_redis
+):
+    """The broker is the same Redis, so both fail together: the event is held
+    as pending for a minute only, and a retry meanwhile is asked to come back
+    instead of being answered as a duplicate."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    forget = _mock_redis.delete.side_effect
+    send_task.side_effect = RuntimeError("broker down")
+    _mock_redis.delete.side_effect = RedisConnectionError("down")
+    body = _body("item/updated")
+    key = webhook.dedupe_key(json.loads(body)["eventId"])
+    assert (await _post(client, body, _sign(body))).status_code == 503
+    held = [c for c in _mock_redis.set.await_args_list if c.args[0] == key]
+    assert [c.kwargs.get("ex") for c in held] == [webhook.PENDING_TTL_SECONDS]
+
+    send_task.side_effect = None
+    _mock_redis.delete.side_effect = forget
+    assert (await _post(client, body, _sign(body))).status_code == 503
+    assert send_task.call_count == 1  # only the attempt that failed
+
+    await forget(key)  # the pending key expired
+    assert (await _post(client, body, _sign(body))).status_code == 202
+    assert send_task.call_count == 2
+
+
+async def test_a_queued_event_whose_key_cannot_be_kept_is_still_accepted(
+    client, settings, send_task, pluggy_connection, _mock_redis
+):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    store_set = _mock_redis.set.side_effect
+
+    async def keep_fails(key, value, **kwargs):
+        if value == "done":
+            raise RedisConnectionError("down")
+        return await store_set(key, value, **kwargs)
+
+    _mock_redis.set.side_effect = keep_fails
+    body = _body("item/updated")
+    assert (await _post(client, body, _sign(body))).status_code == 202
+    send_task.assert_called_once()
+
+
 # --- The status task ----------------------------------------------------------
 
 def _provider(item: dict | None):

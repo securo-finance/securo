@@ -17,11 +17,15 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, cast
 
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import redis as redis_core
 from app.core import row_security
 from app.core.config import Settings
 from app.models.bank_connection import BankConnection
@@ -37,8 +41,15 @@ SIGNATURE_HEADER = "X-Pluggy-Signature"
 #: How far the signature's time may be from ours: a captured request can't be
 #: replayed after that, and `eventId` covers a replay inside it.
 TOLERANCE_SECONDS = 300
-#: How long an `eventId` is remembered. Pluggy's retries end well before.
+#: How long an `eventId` is remembered once its work is queued. Pluggy's
+#: retries end well before.
 DEDUPE_TTL_SECONDS = 86400
+#: How long an `eventId` is held while its work is being queued. Short, so an
+#: event whose queueing failed, and whose key could not be removed either (the
+#: broker and this key live in the same Redis), comes back with Pluggy's retry.
+PENDING_TTL_SECONDS = 60
+_PENDING = "pending"
+_DONE = "done"
 
 SYNC_TASK = "app.tasks.sync_tasks.sync_single_connection"
 STATUS_TASK = "app.tasks.sync_tasks.refresh_pluggy_item_status"
@@ -148,6 +159,58 @@ class Work:
 
     task: str
     args: list[str]
+
+
+class Delivery(Enum):
+    QUEUED = "queued"
+    DUPLICATE = "duplicate"
+    NOTHING_TO_DO = "nothing_to_do"
+
+
+class TryAgainLater(Exception):
+    """Ours and temporary: Pluggy should send the notification again."""
+
+
+async def deliver(
+    notification: Notification, work: list[Work], send: Callable[..., Any]
+) -> Delivery:
+    """Queue the notification's work once per `eventId`.
+
+    The id is first held as pending for a minute, and kept for a day only once
+    `send` has queued everything. A retry that finds it still pending is asked
+    to come back later (the first attempt is in flight, or failed and couldn't
+    clean up), so no event is answered as a duplicate before its work is queued.
+    """
+    key = dedupe_key(notification.event_id)
+    try:
+        redis = await redis_core.get_redis()
+        first = await redis.set(key, _PENDING, nx=True, ex=PENDING_TTL_SECONDS)
+        if not first:
+            if await redis.get(key) == _PENDING:
+                raise TryAgainLater(f"event {notification.event_id} is still being queued")
+            return Delivery.DUPLICATE
+    except RedisError as exc:
+        raise TryAgainLater(f"could not record event {notification.event_id}") from exc
+
+    try:
+        for item in work:
+            send(item.task, args=item.args)
+    except Exception as exc:
+        # The broker is down: forget the event so Pluggy's retry is not taken
+        # for a duplicate. If Redis is down too, the pending key expires soon.
+        try:
+            await redis.delete(key)
+        except RedisError:
+            logger.exception("Pluggy webhook could not forget event %s", notification.event_id)
+        raise TryAgainLater(f"could not queue event {notification.event_id}") from exc
+
+    try:
+        await redis.set(key, _DONE, ex=DEDUPE_TTL_SECONDS)
+    except RedisError:
+        # Queued already: at worst a retry after a minute queues the same
+        # work again, and a second sync or re-read changes nothing.
+        logger.exception("Pluggy webhook could not keep event %s", notification.event_id)
+    return Delivery.QUEUED if work else Delivery.NOTHING_TO_DO
 
 
 async def work_for(session: AsyncSession, notification: Notification) -> list[Work]:

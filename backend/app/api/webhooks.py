@@ -5,11 +5,9 @@ Imported and mounted only when PLUGGY_WEBHOOK_SECRET is set (ADR 0004).
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import redis as redis_core
 from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.rate_limit import RateLimiter
@@ -64,28 +62,11 @@ async def pluggy_webhook(
         logger.exception("Pluggy webhook could not read the connections")
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_TRY_AGAIN) from exc
 
-    key = webhook.dedupe_key(notification.event_id)
     try:
-        redis = await redis_core.get_redis()
-        first = await redis.set(key, "1", nx=True, ex=webhook.DEDUPE_TTL_SECONDS)
-    except RedisError as exc:
-        logger.exception("Pluggy webhook could not record event %s", notification.event_id)
+        delivery = await webhook.deliver(notification, work, celery_app.send_task)
+    except webhook.TryAgainLater as exc:
+        logger.exception("Pluggy webhook will be retried (event %s)", notification.event_id)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_TRY_AGAIN) from exc
-    if not first:
-        return Response(status_code=status.HTTP_200_OK)
-    if not work:
-        return Response(status_code=status.HTTP_200_OK)
-
-    try:
-        for item in work:
-            celery_app.send_task(item.task, args=item.args)
-    except Exception as exc:
-        # The broker is down: forget the event so Pluggy's retry is not taken
-        # for a duplicate.
-        logger.exception("Pluggy webhook could not queue event %s", notification.event_id)
-        try:
-            await redis.delete(key)
-        except RedisError:
-            logger.exception("Pluggy webhook could not forget event %s", notification.event_id)
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_TRY_AGAIN) from exc
-    return Response(status_code=status.HTTP_202_ACCEPTED)
+    if delivery is webhook.Delivery.QUEUED:
+        return Response(status_code=status.HTTP_202_ACCEPTED)
+    return Response(status_code=status.HTTP_200_OK)
