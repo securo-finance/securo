@@ -837,6 +837,7 @@
     "passkeyNeverUsed": "Jamais"
   },
   "dashboard": {
+    "uncategorized": "Non catégorisé",
     "title": "Tableau de bord",
     "greetingMorning": "Bonjour",
     "greetingAfternoon": "Bon après-midi",

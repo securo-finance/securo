@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Ποτέ"
   },
   "dashboard": {
+    "uncategorized": "Χωρίς κατηγορία",
     "title": "Πίνακας ελέγχου",
     "greetingMorning": "Καλημέρα",
     "greetingAfternoon": "Καλό απόγευμα",

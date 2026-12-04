@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "从未"
   },
   "dashboard": {
+    "uncategorized": "未分类",
     "title": "仪表盘",
     "greetingMorning": "早上好",
     "greetingAfternoon": "下午好",

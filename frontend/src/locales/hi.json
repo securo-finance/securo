@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "कभी नहीं"
   },
   "dashboard": {
+    "uncategorized": "अवर्गीकृत",
     "title": "डैशबोर्ड",
     "greetingMorning": "सुप्रभात",
     "greetingAfternoon": "नमस्कार",

@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Никогда"
   },
   "dashboard": {
+    "uncategorized": "Без категории",
     "title": "Панель",
     "greetingMorning": "Доброе утро",
     "greetingAfternoon": "Добрый день",

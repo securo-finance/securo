@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Soha"
   },
   "dashboard": {
+    "uncategorized": "Kategorizálatlan",
     "title": "Áttekintés",
     "greetingMorning": "Jó reggelt",
     "greetingAfternoon": "Jó napot",
