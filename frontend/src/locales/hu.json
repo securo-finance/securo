@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Soha"
   },
   "dashboard": {
+    "uncategorized": "Kategorizálatlan",
     "title": "Áttekintés",
     "greetingMorning": "Jó reggelt",
     "greetingAfternoon": "Jó napot",
@@ -2406,6 +2407,7 @@
     "sourcePurchase": "Vásárlás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",
+    "valueTooLarge": "{{field}}: az érték túl nagy. A legnagyobb megengedett érték {{max}}.",
     "sold": "Eladva",
     "synced": "Szinkronizálva",
     "syncedFrom": "Szinkronizálva innen: {{source}}",
@@ -2463,6 +2465,7 @@
     "performanceRisk": "Kockázat",
     "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). A Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
     "performanceRiskHintLimited": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskComparable": "A portfólió és a benchmarkok ugyanazokat a megfigyelési dátumokat használják.",
     "performanceRiskSeries": "Sorozat",
     "performanceRiskObservations": "Hozamok",
     "performanceRiskAnnualizedReturn": "Évesített hozam",

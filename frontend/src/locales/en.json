@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Never"
   },
   "dashboard": {
+    "uncategorized": "Uncategorized",
     "title": "Dashboard",
     "greetingMorning": "Good morning",
     "greetingAfternoon": "Good afternoon",
@@ -2404,6 +2405,7 @@
     "sourcePurchase": "Purchase",
     "valueAdded": "Value added",
     "valueDeleted": "Value deleted",
+    "valueTooLarge": "{{field}} is too large. The most it can be is {{max}}.",
     "sold": "Sold",
     "synced": "Synced",
     "syncedFrom": "Synced from {{source}}",
@@ -2461,6 +2463,7 @@
     "performanceRisk": "Risk",
     "performanceRiskHint": "Observed from {{start}} to {{end}} ({{observations}} returns). Sharpe, Sortino and Calmar need at least 60 returns.",
     "performanceRiskHintLimited": "Observed from {{start}} to {{end}} ({{observations}} returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.",
+    "performanceRiskComparable": "Portfolio and benchmarks use the same observation dates.",
     "performanceRiskSeries": "Series",
     "performanceRiskObservations": "Returns",
     "performanceRiskAnnualizedReturn": "Annualized return",

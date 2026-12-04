@@ -859,6 +859,7 @@
     "passkeyNeverUsed": "Nikdy"
   },
   "dashboard": {
+    "uncategorized": "Bez kategorie",
     "title": "Přehled",
     "greetingMorning": "Dobré ráno",
     "greetingAfternoon": "Dobré odpoledne",
@@ -2556,6 +2557,7 @@
     "sourcePurchase": "Nákup",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",
+    "valueTooLarge": "{{field}}: hodnota je příliš vysoká. Maximum je {{max}}.",
     "sold": "Prodáno",
     "synced": "Synchronizováno",
     "syncedFrom": "Synchronizováno z {{source}}",
@@ -2613,6 +2615,7 @@
     "performanceRisk": "Riziko",
     "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
     "performanceRiskHintLimited": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskComparable": "Portfolio a benchmarky používají stejná data pozorování.",
     "performanceRiskSeries": "Řada",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Roční výnos",

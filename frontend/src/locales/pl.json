@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Nigdy"
   },
   "dashboard": {
+    "uncategorized": "Nieskategoryzowane",
     "title": "Pulpit",
     "greetingMorning": "Dzień dobry",
     "greetingAfternoon": "Dzień dobry",
@@ -2511,6 +2512,7 @@
     "sourcePurchase": "Zakup",
     "valueAdded": "Dodano wartość",
     "valueDeleted": "Usunięto wartość",
+    "valueTooLarge": "{{field}}: wartość jest za duża. Maksimum to {{max}}.",
     "sold": "Sprzedane",
     "synced": "Zsynchronizowane",
     "syncedFrom": "Zsynchronizowane z {{source}}",
@@ -2568,6 +2570,7 @@
     "performanceRisk": "Ryzyko",
     "performanceRiskHint": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
     "performanceRiskHintLimited": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Okres ograniczają dostępne wyceny; Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
+    "performanceRiskComparable": "Portfel i benchmarki używają tych samych dat obserwacji.",
     "performanceRiskSeries": "Szereg",
     "performanceRiskObservations": "Zwroty",
     "performanceRiskAnnualizedReturn": "Roczna stopa zwrotu",

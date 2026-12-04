@@ -835,6 +835,7 @@
     "noAuthMethodConfigured": "Er is geen authenticatiemethode geconfigureerd. Neem contact op met de beheerder en controleer de OIDC-instellingen."
   },
   "dashboard": {
+    "uncategorized": "Niet gecategoriseerd",
     "title": "Dashboard",
     "greetingMorning": "Goedemorgen",
     "greetingAfternoon": "Goedemiddag",
@@ -2406,6 +2407,7 @@
     "sourcePurchase": "Aankoop",
     "valueAdded": "Toegevoegde waarde",
     "valueDeleted": "Waarde verwijderd",
+    "valueTooLarge": "{{field}} is te groot. Het maximum is {{max}}.",
     "sold": "Verkocht",
     "synced": "Gesynchroniseerd",
     "syncedFrom": "Gesynchroniseerd vanaf {{source}}",
@@ -2467,6 +2469,7 @@
     "performanceRisk": "Risico",
     "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
     "performanceRiskHintLimited": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskComparable": "Portefeuille en benchmarks gebruiken dezelfde observatiedatums.",
     "performanceRiskSeries": "Reeks",
     "performanceRiskObservations": "Rendementen",
     "performanceRiskAnnualizedReturn": "Geannualiseerd rendement",

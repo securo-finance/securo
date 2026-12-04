@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Ніколи"
   },
   "dashboard": {
+    "uncategorized": "Без категорії",
     "title": "Панель",
     "greetingMorning": "Доброго ранку",
     "greetingAfternoon": "Добрий день",
@@ -2443,6 +2444,7 @@
     "sourcePurchase": "Купівля",
     "valueAdded": "Вартість додано",
     "valueDeleted": "Вартість видалено",
+    "valueTooLarge": "{{field}}: завелике значення. Максимум {{max}}.",
     "sold": "Продано",
     "synced": "Синхронізовано",
     "syncedFrom": "Синхронізовано з {{source}}",
@@ -2500,6 +2502,7 @@
     "performanceRisk": "Ризик",
     "performanceRiskHint": "Спостереження з {{start}} до {{end}} ({{observations}} дохідностей). Sharpe, Sortino і Calmar потребують щонайменше 60 дохідностей.",
     "performanceRiskHintLimited": "Спостереження з {{start}} до {{end}} ({{observations}} дохідностей). Період обмежений доступними оцінками; Sharpe, Sortino і Calmar потребують щонайменше 60 дохідностей.",
+    "performanceRiskComparable": "Портфель і бенчмарки використовують ті самі дати спостережень.",
     "performanceRiskSeries": "Ряд",
     "performanceRiskObservations": "Дохідності",
     "performanceRiskAnnualizedReturn": "Річна дохідність",

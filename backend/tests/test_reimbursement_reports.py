@@ -400,6 +400,7 @@ async def test_a_converted_refund_over_two_expenses_comes_off_once_in_cents(
     own would take 50.06 and leave 149.94."""
     from app.services.category_statement_service import get_category_statement
 
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "BRL"}
     food = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Food", icon="x", color="#000000")
     refunds = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Refunds", icon="x", color="#000000")
     session.add_all([food, refunds])
@@ -427,6 +428,23 @@ async def test_a_converted_refund_over_two_expenses_comes_off_once_in_cents(
 
     assert statement.expenses.totals[0] == pytest.approx(-149.95)
     assert statement.income.totals[0] == pytest.approx(0.0)
+
+    # Every other view takes the same 50.05 off (#799).
+    summary = await dashboard_service.get_summary(session, test_workspace.id, test_user.id)
+    spending = await dashboard_service.get_spending_by_category(
+        session, test_workspace.id, test_user.id
+    )
+    budget = {
+        row.category_id: row.actual_amount
+        for row in await budget_service.get_budget_vs_actual(session, test_workspace.id, test_user.id)
+    }
+    assert summary.monthly_expenses_primary == pytest.approx(149.95)
+    assert summary.monthly_income_primary == pytest.approx(0.0)
+    assert {row.category_id: row.total for row in spending} == {
+        str(food.id): pytest.approx(149.95)
+    }
+    assert Decimal(str(budget[food.id])) == Decimal("149.95")
+    assert not budget.get(refunds.id)
 
 
 @pytest.mark.asyncio

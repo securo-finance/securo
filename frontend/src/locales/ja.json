@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "未使用"
   },
   "dashboard": {
+    "uncategorized": "未分類",
     "title": "ダッシュボード",
     "greetingMorning": "おはようございます",
     "greetingAfternoon": "こんにちは",
@@ -2404,6 +2405,7 @@
     "sourcePurchase": "取得",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
+    "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
     "sold": "売却済み",
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",
@@ -2465,6 +2467,7 @@
     "performanceRisk": "リスク",
     "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
     "performanceRiskHintLimited": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskComparable": "ポートフォリオとベンチマークは同じ観測日を使用します。",
     "performanceRiskSeries": "系列",
     "performanceRiskObservations": "リターン",
     "performanceRiskAnnualizedReturn": "年率リターン",

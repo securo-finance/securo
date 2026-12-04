@@ -837,6 +837,7 @@
     "passkeyNeverUsed": "Nunca"
   },
   "dashboard": {
+    "uncategorized": "Sin categorizar",
     "title": "Inicio",
     "greetingMorning": "Buenos días",
     "greetingAfternoon": "Buenas tardes",
@@ -2413,6 +2414,7 @@
     "sourcePurchase": "Compra",
     "valueAdded": "Valor agregado",
     "valueDeleted": "Valor eliminado",
+    "valueTooLarge": "{{field}} es demasiado grande. El máximo permitido es {{max}}.",
     "sold": "Vendido",
     "synced": "Sincronizado",
     "syncedFrom": "Sincronizado desde {{source}}",
@@ -2470,6 +2472,7 @@
     "performanceRisk": "Riesgo",
     "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
     "performanceRiskHintLimited": "Observado de {{start}} a {{end}} ({{observations}} retornos). El período está limitado por las valoraciones disponibles; Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
+    "performanceRiskComparable": "La cartera y los índices de referencia usan las mismas fechas de observación.",
     "performanceRiskSeries": "Serie",
     "performanceRiskObservations": "Rendimientos",
     "performanceRiskAnnualizedReturn": "Rentabilidad anualizada",

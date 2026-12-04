@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "从未"
   },
   "dashboard": {
+    "uncategorized": "未分类",
     "title": "仪表盘",
     "greetingMorning": "早上好",
     "greetingAfternoon": "下午好",
@@ -2404,6 +2405,7 @@
     "sourcePurchase": "买入",
     "valueAdded": "估值已添加",
     "valueDeleted": "估值已删除",
+    "valueTooLarge": "{{field}}过大，最大值为 {{max}}。",
     "sold": "已卖出",
     "synced": "已同步",
     "syncedFrom": "同步自 {{source}}",
@@ -2499,6 +2501,7 @@
     "performanceRisk": "风险",
     "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
     "performanceRiskHintLimited": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskComparable": "投资组合和基准使用相同的观察日期。",
     "performanceRiskSeries": "序列",
     "performanceRiskObservations": "收益率",
     "performanceRiskAnnualizedReturn": "年化收益率",
