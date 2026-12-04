@@ -3358,7 +3358,8 @@
       "proposeBadge": "proponer",
       "enabledCount": "{{enabled}} de {{total}} activadas",
       "enableAll": "Activar todas",
-      "loading": "Cargando herramientas…"
+      "loading": "Cargando herramientas…",
+      "unreachable": "Estos servidores no respondieron, así que sus herramientas no aparecen abajo: {{servers}}"
     },
     "chat": {
       "placeholder": "Habla con {{name}}...",
@@ -3626,6 +3627,54 @@
     "unread": {
       "title": "Respuestas nuevas ({{count}})",
       "count": "Respuestas sin leer: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Servidores MCP",
+      "subtitle": "Herramientas que tus agentes pueden usar además de las de Securo. Añade un servidor a mano o instala un plugin que traiga uno; luego elige, en cada agente, qué herramientas puede llamar.",
+      "browsePlugins": "Ver plugins",
+      "add": "Añadir servidor",
+      "manage": "Gestionar servidores MCP",
+      "builtinHint": "Tus cuentas, transacciones, presupuestos y el resto de este workspace.",
+      "check": "Probar",
+      "setUp": "Configurar",
+      "edit": "Editar",
+      "remove": "Quitar",
+      "enabled": "Activar o desactivar {{name}}",
+      "removed": "Servidor quitado",
+      "removeTitle": "¿Quitar {{name}}?",
+      "removeHint": "Los agentes dejan de usar sus herramientas. Puedes añadirlo de nuevo más tarde.",
+      "saveFailed": "No se pudo guardar el servidor",
+      "checkFailed": "No se pudo probar el servidor",
+      "saved": "Guardado",
+      "noTools": "Respondió, sin herramientas.",
+      "source": {
+        "builtin": "Integrado",
+        "instance": "Definido en esta instancia",
+        "manual": "Añadido a mano",
+        "plugin": "De un plugin"
+      },
+      "status": {
+        "off": "Desactivado",
+        "needsSetup": "Falta configurar",
+        "tools": "Herramientas: {{count}}",
+        "unchecked": "Sin probar"
+      },
+      "editTitle": "Editar servidor MCP",
+      "addTitle": "Añadir un servidor MCP",
+      "addHint": "Un servidor MCP accesible por HTTP. Recibe lo que envían los agentes, y solo el header que definas aquí.",
+      "fields": {
+        "label": "Nombre",
+        "url": "Dirección",
+        "header": "Header",
+        "headerValue": "Valor del header"
+      },
+      "keepUrl": "Déjalo en blanco para mantener la dirección actual.",
+      "kept": "Rellenado, se mantiene",
+      "headerHint": "Para una clave que pide el servidor, como Authorization: Bearer <clave>. Se guarda cifrado y no se vuelve a mostrar.",
+      "save": "Guardar",
+      "setUpTitle": "Configurar {{name}}",
+      "setUpHint": "Lo que rellenes se guarda cifrado y solo se envía a {{host}}.",
+      "optional": "opcional"
     }
   },
   "reconciliation": {
@@ -4040,7 +4089,8 @@
       "type": {
         "data": "Datos",
         "interface": "Interfaz",
-        "code": "Código"
+        "code": "Código",
+        "agents": "Agentes"
       },
       "status": {
         "installed": "Instalados",
@@ -4098,7 +4148,8 @@
       "price_providers": "Proveedores de precios",
       "agent_tools": "Herramientas del agente",
       "integrations": "Integraciones",
-      "themes": "Temas"
+      "themes": "Temas",
+      "mcp_servers": "Servidores MCP"
     },
     "detail": {
       "overview": "Resumen",
@@ -4174,7 +4225,19 @@
         "bills": "facturas de tarjeta",
         "holdings": "inversiones",
         "trades": "compras y ventas"
-      }
+      },
+      "mcpOnly": "Este plugin no ejecuta código. Añade servidores MCP que tus agentes pueden llamar: reciben lo que un agente les envía, y solo en los hosts de abajo.",
+      "mcpServers": "Servidores MCP para los agentes",
+      "mcpServersHint": "Cada agente solo usa sus herramientas cuando las activas en su pestaña Tools.",
+      "introMcp": {
+        "install": "Este plugin no trae datos ni ejecuta código. Revisa dónde están sus servidores MCP:",
+        "update": "Revisa dónde están los servidores MCP de la nueva versión:",
+        "remove": "Sus servidores MCP dejan de estar en los agentes de este workspace."
+      },
+      "removeMcp": "Nada de él se ejecuta en tu servidor: los agentes solo dejan de llamar a sus servidores.",
+      "mcpServersRemoved": "Servidores MCP que se van",
+      "mcpServersRemovedHint": "Los valores rellenados se borran con ellos.",
+      "introMcpGone": "La nueva versión ya no trae estos servidores MCP:"
     },
     "connections": {
       "title": "Conexiones",

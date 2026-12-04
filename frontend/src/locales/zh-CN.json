@@ -3369,7 +3369,8 @@
       "proposeBadge": "提议",
       "enabledCount": "已启用 {{enabled}} / {{total}} 项",
       "enableAll": "全部启用",
-      "loading": "正在加载工具…"
+      "loading": "正在加载工具…",
+      "unreachable": "这些服务器没有响应，所以下方缺少它们的工具：{{servers}}"
     },
     "chat": {
       "placeholder": "与 {{name}} 对话…",
@@ -3611,6 +3612,54 @@
     "unread": {
       "title": "新回答 ({{count}})",
       "count": "未读回答：{{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP 服务器",
+      "subtitle": "除 Securo 自带工具外，你的智能体还能使用的工具。可以手动添加服务器，或安装带有服务器的插件；然后在每个智能体中选择它可以调用哪些工具。",
+      "browsePlugins": "浏览插件",
+      "add": "添加服务器",
+      "manage": "管理 MCP 服务器",
+      "builtinHint": "你的账户、交易、预算以及此工作区的其他内容。",
+      "check": "检查",
+      "setUp": "设置",
+      "edit": "编辑",
+      "remove": "移除",
+      "enabled": "开启或关闭 {{name}}",
+      "removed": "服务器已移除",
+      "removeTitle": "移除 {{name}}？",
+      "removeHint": "智能体将不再使用它的工具。之后可以重新添加。",
+      "saveFailed": "无法保存服务器",
+      "checkFailed": "无法检查服务器",
+      "saved": "已保存",
+      "noTools": "它有响应，但没有任何工具。",
+      "source": {
+        "builtin": "内置",
+        "instance": "由此实例设置",
+        "manual": "手动添加",
+        "plugin": "来自插件"
+      },
+      "status": {
+        "off": "已关闭",
+        "needsSetup": "需要设置",
+        "tools": "工具：{{count}}",
+        "unchecked": "尚未检查"
+      },
+      "editTitle": "编辑 MCP 服务器",
+      "addTitle": "添加 MCP 服务器",
+      "addHint": "可通过 HTTP 访问的 MCP 服务器。它会收到智能体发送的内容，以及你在这里设置的请求头。",
+      "fields": {
+        "label": "名称",
+        "url": "地址",
+        "header": "请求头",
+        "headerValue": "请求头的值"
+      },
+      "keepUrl": "留空以保留当前地址。",
+      "kept": "已填写，保持不变",
+      "headerHint": "用于服务器要求的密钥，例如 Authorization: Bearer <密钥>。加密保存，不会再次显示。",
+      "save": "保存",
+      "setUpTitle": "设置 {{name}}",
+      "setUpHint": "你填写的内容会加密保存，并且只发送到 {{host}}。",
+      "optional": "可选"
     }
   },
   "reconciliation": {
@@ -4025,7 +4074,8 @@
       "type": {
         "data": "数据",
         "interface": "界面",
-        "code": "代码"
+        "code": "代码",
+        "agents": "智能体"
       },
       "status": {
         "installed": "已安装",
@@ -4083,7 +4133,8 @@
       "price_providers": "行情数据源",
       "agent_tools": "智能体工具",
       "integrations": "集成",
-      "themes": "主题"
+      "themes": "主题",
+      "mcp_servers": "MCP 服务器"
     },
     "detail": {
       "overview": "概览",
@@ -4159,7 +4210,19 @@
         "bills": "信用卡账单",
         "holdings": "投资持仓",
         "trades": "买卖记录"
-      }
+      },
+      "mcpOnly": "此插件不运行任何代码。它添加智能体可以调用的 MCP 服务器：服务器只在下列主机上接收智能体发送的内容。",
+      "mcpServers": "供智能体使用的 MCP 服务器",
+      "mcpServersHint": "每个智能体只有在其 Tools 标签页中开启后才会使用这些工具。",
+      "introMcp": {
+        "install": "此插件不带来数据，也不运行代码。请查看它的 MCP 服务器所在位置：",
+        "update": "请查看新版本的 MCP 服务器所在位置：",
+        "remove": "它的 MCP 服务器将从此工作区的智能体中移除。"
+      },
+      "removeMcp": "它不会在你的服务器上运行任何内容：智能体只是不再调用它的服务器。",
+      "mcpServersRemoved": "将移除的 MCP 服务器",
+      "mcpServersRemovedHint": "其中填写的值会一并删除。",
+      "introMcpGone": "新版本不再包含以下 MCP 服务器："
     },
     "connections": {
       "title": "连接",

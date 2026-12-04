@@ -3480,7 +3480,8 @@
       "proposeBadge": "propozycja",
       "enabledCount": "Włączone: {{enabled}} z {{total}}",
       "enableAll": "Włącz wszystkie",
-      "loading": "Wczytywanie narzędzi…"
+      "loading": "Wczytywanie narzędzi…",
+      "unreachable": "Te serwery nie odpowiedziały, więc ich narzędzi brakuje poniżej: {{servers}}"
     },
     "chat": {
       "placeholder": "Napisz do {{name}}...",
@@ -3751,6 +3752,54 @@
     "unread": {
       "title": "Nowe odpowiedzi ({{count}})",
       "count": "Nieprzeczytane odpowiedzi: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Serwery MCP",
+      "subtitle": "Narzędzia, których Twoi agenci mogą używać poza narzędziami Securo. Dodaj serwer ręcznie lub zainstaluj wtyczkę, która go dostarcza; potem wybierz w każdym agencie, których narzędzi może używać.",
+      "browsePlugins": "Przeglądaj wtyczki",
+      "add": "Dodaj serwer",
+      "manage": "Zarządzaj serwerami MCP",
+      "builtinHint": "Twoje konta, transakcje, budżety i reszta tego obszaru roboczego.",
+      "check": "Sprawdź",
+      "setUp": "Skonfiguruj",
+      "edit": "Edytuj",
+      "remove": "Usuń",
+      "enabled": "Włącz lub wyłącz {{name}}",
+      "removed": "Serwer usunięty",
+      "removeTitle": "Usunąć {{name}}?",
+      "removeHint": "Agenci przestaną używać jego narzędzi. Możesz dodać go ponownie później.",
+      "saveFailed": "Nie udało się zapisać serwera",
+      "checkFailed": "Nie udało się sprawdzić serwera",
+      "saved": "Zapisano",
+      "noTools": "Odpowiedział, bez narzędzi.",
+      "source": {
+        "builtin": "Wbudowany",
+        "instance": "Ustawiony przez tę instancję",
+        "manual": "Dodany ręcznie",
+        "plugin": "Z wtyczki"
+      },
+      "status": {
+        "off": "Wyłączony",
+        "needsSetup": "Wymaga konfiguracji",
+        "tools": "Narzędzia: {{count}}",
+        "unchecked": "Jeszcze nie sprawdzony"
+      },
+      "editTitle": "Edytuj serwer MCP",
+      "addTitle": "Dodaj serwer MCP",
+      "addHint": "Serwer MCP dostępny przez HTTP. Otrzymuje to, co wysyłają agenci, i tylko nagłówek ustawiony tutaj.",
+      "fields": {
+        "label": "Nazwa",
+        "url": "Adres",
+        "header": "Nagłówek",
+        "headerValue": "Wartość nagłówka"
+      },
+      "keepUrl": "Zostaw puste, aby zachować obecny adres.",
+      "kept": "Wypełnione, bez zmian",
+      "headerHint": "Dla klucza, którego wymaga serwer, np. Authorization: Bearer <klucz>. Przechowywany w postaci zaszyfrowanej, nigdy więcej nie wyświetlany.",
+      "save": "Zapisz",
+      "setUpTitle": "Skonfiguruj {{name}}",
+      "setUpHint": "To, co wpiszesz, jest szyfrowane i wysyłane tylko do {{host}}.",
+      "optional": "opcjonalne"
     }
   },
   "reconciliation": {
@@ -4177,7 +4226,8 @@
       "type": {
         "data": "Dane",
         "interface": "Interfejs",
-        "code": "Kod"
+        "code": "Kod",
+        "agents": "Agenci"
       },
       "status": {
         "installed": "Zainstalowane",
@@ -4241,7 +4291,8 @@
       "price_providers": "Dostawcy cen",
       "agent_tools": "Narzędzia agenta",
       "integrations": "Integracje",
-      "themes": "Motywy"
+      "themes": "Motywy",
+      "mcp_servers": "Serwery MCP"
     },
     "detail": {
       "overview": "Przegląd",
@@ -4317,7 +4368,19 @@
         "bills": "rachunki kart",
         "holdings": "inwestycje",
         "trades": "kupno i sprzedaż"
-      }
+      },
+      "mcpOnly": "Ta wtyczka nie uruchamia kodu. Dodaje serwery MCP, które mogą wywoływać Twoi agenci: otrzymują to, co agent wyśle, i tylko na hostach poniżej.",
+      "mcpServers": "Serwery MCP dla agentów",
+      "mcpServersHint": "Każdy agent używa ich narzędzi dopiero po włączeniu ich w karcie Tools.",
+      "introMcp": {
+        "install": "Ta wtyczka nie dodaje danych i nie uruchamia kodu. Sprawdź, gdzie są jej serwery MCP:",
+        "update": "Sprawdź, gdzie są serwery MCP nowej wersji:",
+        "remove": "Jej serwery MCP znikną z agentów tego obszaru roboczego."
+      },
+      "removeMcp": "Nic z niej nie działa na Twoim serwerze: agenci po prostu przestają wywoływać jej serwery.",
+      "mcpServersRemoved": "Serwery MCP, które znikną",
+      "mcpServersRemovedHint": "Wpisane w nich wartości zostaną usunięte.",
+      "introMcpGone": "Nowa wersja nie dostarcza już tych serwerów MCP:"
     },
     "connections": {
       "title": "Połączenia",

@@ -3369,7 +3369,8 @@
       "proposeBadge": "提案",
       "enabledCount": "{{total}} 件中 {{enabled}} 件が有効",
       "enableAll": "すべて有効にする",
-      "loading": "ツールを読み込み中…"
+      "loading": "ツールを読み込み中…",
+      "unreachable": "次のサーバーが応答しなかったため、そのツールは下に表示されていません: {{servers}}"
     },
     "chat": {
       "placeholder": "{{name}}に話しかける...",
@@ -3611,6 +3612,54 @@
     "unread": {
       "title": "新しい回答 ({{count}})",
       "count": "未読の回答: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP サーバー",
+      "subtitle": "Securo 自身のツールに加えて、エージェントが使えるツールです。サーバーを手動で追加するか、サーバーを含むプラグインをインストールし、エージェントごとに呼び出せるツールを選びます。",
+      "browsePlugins": "プラグインを見る",
+      "add": "サーバーを追加",
+      "manage": "MCP サーバーを管理",
+      "builtinHint": "このワークスペースの口座、取引、予算などすべて。",
+      "check": "確認",
+      "setUp": "設定",
+      "edit": "編集",
+      "remove": "削除",
+      "enabled": "{{name}} のオン/オフ",
+      "removed": "サーバーを削除しました",
+      "removeTitle": "{{name}} を削除しますか?",
+      "removeHint": "エージェントはこのサーバーのツールを使わなくなります。あとで追加し直せます。",
+      "saveFailed": "サーバーを保存できませんでした",
+      "checkFailed": "サーバーを確認できませんでした",
+      "saved": "保存しました",
+      "noTools": "応答はありましたが、ツールはありません。",
+      "source": {
+        "builtin": "組み込み",
+        "instance": "このインスタンスで設定",
+        "manual": "手動で追加",
+        "plugin": "プラグインから"
+      },
+      "status": {
+        "off": "オフ",
+        "needsSetup": "設定が必要",
+        "tools": "ツール: {{count}}",
+        "unchecked": "未確認"
+      },
+      "editTitle": "MCP サーバーを編集",
+      "addTitle": "MCP サーバーを追加",
+      "addHint": "HTTP で到達できる MCP サーバーです。エージェントが送る内容と、ここで設定したヘッダーだけを受け取ります。",
+      "fields": {
+        "label": "名前",
+        "url": "アドレス",
+        "header": "ヘッダー",
+        "headerValue": "ヘッダーの値"
+      },
+      "keepUrl": "現在のアドレスのままにするには空欄にします。",
+      "kept": "入力済み、そのまま保持",
+      "headerHint": "サーバーが求めるキー用です (例: Authorization: Bearer <キー>)。暗号化して保存され、再表示されません。",
+      "save": "保存",
+      "setUpTitle": "{{name}} を設定",
+      "setUpHint": "入力した内容は暗号化して保存され、{{host}} にのみ送信されます。",
+      "optional": "任意"
     }
   },
   "reconciliation": {
@@ -4025,7 +4074,8 @@
       "type": {
         "data": "データ",
         "interface": "インターフェース",
-        "code": "コード"
+        "code": "コード",
+        "agents": "エージェント"
       },
       "status": {
         "installed": "インストール済み",
@@ -4083,7 +4133,8 @@
       "price_providers": "価格プロバイダー",
       "agent_tools": "エージェントツール",
       "integrations": "連携",
-      "themes": "テーマ"
+      "themes": "テーマ",
+      "mcp_servers": "MCP サーバー"
     },
     "detail": {
       "overview": "概要",
@@ -4159,7 +4210,19 @@
         "bills": "カードの請求",
         "holdings": "投資",
         "trades": "売買"
-      }
+      },
+      "mcpOnly": "このプラグインはコードを実行しません。エージェントが呼び出せる MCP サーバーを追加します。サーバーはエージェントが送る内容を、下記のホストでのみ受け取ります。",
+      "mcpServers": "エージェント用の MCP サーバー",
+      "mcpServersHint": "各エージェントは、Tools タブでオンにしたツールだけを使います。",
+      "introMcp": {
+        "install": "このプラグインはデータを追加せず、コードも実行しません。MCP サーバーの場所を確認してください:",
+        "update": "新しいバージョンの MCP サーバーの場所を確認してください:",
+        "remove": "この MCP サーバーは、このワークスペースのエージェントから外れます。"
+      },
+      "removeMcp": "サーバー上では何も実行されません。エージェントがそのサーバーを呼ばなくなるだけです。",
+      "mcpServersRemoved": "削除される MCP サーバー",
+      "mcpServersRemovedHint": "入力した値も一緒に削除されます。",
+      "introMcpGone": "新しいバージョンには、次の MCP サーバーが含まれなくなります:"
     },
     "connections": {
       "title": "接続",

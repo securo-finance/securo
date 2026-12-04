@@ -3539,7 +3539,8 @@
       "proposeBadge": "navrhuje",
       "enabledCount": "Zapnuté {{enabled}} z {{total}}",
       "enableAll": "Zapnúť všetko",
-      "loading": "Načítavajú sa nástroje…"
+      "loading": "Načítavajú sa nástroje…",
+      "unreachable": "Tieto servery neodpovedali, preto ich nástroje nižšie chýbajú: {{servers}}"
     },
     "chat": {
       "placeholder": "Napíš agentovi {{name}}...",
@@ -3785,6 +3786,54 @@
     "unread": {
       "title": "Nové odpovede ({{count}})",
       "count": "Neprečítané odpovede: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Servery MCP",
+      "subtitle": "Nástroje, ktoré vaši agenti môžu používať okrem nástrojov Securo. Pridajte server ručne alebo nainštalujte plugin, ktorý ho prinesie; potom pri každom agentovi vyberte, ktoré nástroje smie volať.",
+      "browsePlugins": "Prehliadať pluginy",
+      "add": "Pridať server",
+      "manage": "Spravovať servery MCP",
+      "builtinHint": "Vaše účty, transakcie, rozpočty a zvyšok tohto workspace.",
+      "check": "Skontrolovať",
+      "setUp": "Nastaviť",
+      "edit": "Upraviť",
+      "remove": "Odobrať",
+      "enabled": "Zapnúť alebo vypnúť {{name}}",
+      "removed": "Server odobraný",
+      "removeTitle": "Odobrať {{name}}?",
+      "removeHint": "Agenti prestanú používať jeho nástroje. Neskôr ho môžete pridať znova.",
+      "saveFailed": "Server sa nepodarilo uložiť",
+      "checkFailed": "Server sa nepodarilo skontrolovať",
+      "saved": "Uložené",
+      "noTools": "Odpovedal, bez nástrojov.",
+      "source": {
+        "builtin": "Vstavaný",
+        "instance": "Nastavený touto inštanciou",
+        "manual": "Pridaný ručne",
+        "plugin": "Z pluginu"
+      },
+      "status": {
+        "off": "Vypnutý",
+        "needsSetup": "Treba nastaviť",
+        "tools": "Nástroje: {{count}}",
+        "unchecked": "Zatiaľ neskontrolované"
+      },
+      "editTitle": "Upraviť server MCP",
+      "addTitle": "Pridať server MCP",
+      "addHint": "Server MCP dostupný cez HTTP. Dostáva to, čo agenti posielajú, a iba hlavičku nastavenú tu.",
+      "fields": {
+        "label": "Názov",
+        "url": "Adresa",
+        "header": "Hlavička",
+        "headerValue": "Hodnota hlavičky"
+      },
+      "keepUrl": "Nechajte prázdne, ak chcete zachovať súčasnú adresu.",
+      "kept": "Vyplnené, ponechané",
+      "headerHint": "Pre kľúč, ktorý server vyžaduje, napr. Authorization: Bearer <kľúč>. Uložený šifrovane, už nikdy nezobrazený.",
+      "save": "Uložiť",
+      "setUpTitle": "Nastaviť {{name}}",
+      "setUpHint": "Čo vyplníte, je uložené šifrovane a posielané iba na {{host}}.",
+      "optional": "voliteľné"
     }
   },
   "reconciliation": {
@@ -4211,7 +4260,8 @@
       "type": {
         "data": "Údaje",
         "interface": "Rozhranie",
-        "code": "Kód"
+        "code": "Kód",
+        "agents": "Agenti"
       },
       "status": {
         "installed": "Nainštalované",
@@ -4275,7 +4325,8 @@
       "price_providers": "Poskytovatelia cien",
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrácie",
-      "themes": "Motívy"
+      "themes": "Motívy",
+      "mcp_servers": "Servery MCP"
     },
     "detail": {
       "overview": "Prehľad",
@@ -4351,7 +4402,19 @@
         "bills": "vyúčtovania kariet",
         "holdings": "investície",
         "trades": "nákupy a predaje"
-      }
+      },
+      "mcpOnly": "Tento plugin nespúšťa žiadny kód. Pridáva servery MCP, ktoré môžu volať vaši agenti: dostávajú, čo agent pošle, a iba na hostiteľoch nižšie.",
+      "mcpServers": "Servery MCP pre agentov",
+      "mcpServersHint": "Každý agent ich nástroje používa, až keď ich zapnete na karte Tools.",
+      "introMcp": {
+        "install": "Tento plugin neprináša dáta ani nespúšťa kód. Skontrolujte, kde sú jeho servery MCP:",
+        "update": "Skontrolujte, kde sú servery MCP novej verzie:",
+        "remove": "Jeho servery MCP zmiznú z agentov tohto workspace."
+      },
+      "removeMcp": "Nič z neho nebeží na vašom serveri: agenti len prestanú volať jeho servery.",
+      "mcpServersRemoved": "Servery MCP, ktoré zmiznú",
+      "mcpServersRemovedHint": "Vyplnené hodnoty sa zmažú s nimi.",
+      "introMcpGone": "Nová verzia už tieto servery MCP neprináša:"
     },
     "connections": {
       "title": "Pripojenia",

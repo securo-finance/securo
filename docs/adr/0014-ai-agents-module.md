@@ -18,6 +18,7 @@ Talking to your finances through an LLM is useful to some people and unwanted by
 - Agents reach financial data through the same services and the same workspace and scope checks as the API (ADR 0002, 0011, 0012).
 
 - Extended by [0037](0037-document-reading.md): document reading uses the same LLM connections, one picked per workspace.
+- Extended by [0069](0069-mcp-servers-for-the-agents.md): a workspace adds MCP servers of its own, by hand or through a plugin, sent only what was configured for them.
 
 ## Consequences
 

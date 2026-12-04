@@ -32,6 +32,7 @@ from app.core.app_version import securo_version
 from app.core.config import get_settings
 from app.plugins.logos import content_type as image_type
 from app.plugins.manifest import (
+    AGENT_KINDS,
     CODE_KINDS,
     DATA_KINDS,
     UI_KINDS,
@@ -68,6 +69,11 @@ def supported_contributions(runner_ready: bool | None = None) -> frozenset[str]:
 
         runner_ready = runner.configured()
     base = DATA_KINDS | UI_KINDS
+    from app.agents.config import get_agent_settings
+
+    if get_agent_settings().enabled:
+        # MCP servers are used by the agents: with agents off they'd do nothing.
+        base = base | AGENT_KINDS
     return base | CODE_KINDS if runner_ready else base
 
 
