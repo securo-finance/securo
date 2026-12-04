@@ -87,7 +87,39 @@ _UPDATE_MODE_RESET_CODES = frozenset({
     "INVALID_ACCESS_TOKEN",
     "ITEM_NOT_FOUND",
     "ITEM_CONCURRENTLY_DELETED",
+    "USER_PERMISSION_REVOKED",
 })
+
+# Plaid error codes returned by /item/remove when the Item is already gone or
+# its access_token is no longer valid — treat as already removed (idempotent).
+_REMOVED_OK_CODES = frozenset({
+    "ITEM_NOT_FOUND",
+    "ITEM_CONCURRENTLY_DELETED",
+    "INVALID_ACCESS_TOKEN",
+    "USER_PERMISSION_REVOKED",
+})
+
+# Plaid error codes when Update Mode rejects additional_consented_products
+# (e.g. unsupported region or non-DTM institution); retry Update Mode without it.
+_UPDATE_CONSENT_REJECT_CODES = frozenset({
+    "INVALID_PRODUCT",
+    "INVALID_FIELD",
+    "PRODUCTS_NOT_SUPPORTED",
+    "PRODUCT_NOT_ENABLED",
+})
+
+# Priority order when picking a payee from Plaid's `counterparties` array
+# (lower wins; ties preserve Plaid's returned order; unknown types rank last).
+_COUNTERPARTY_PRIORITY: dict[str, int] = {
+    "merchant": 0,
+    "income_source": 1,
+    "marketplace": 2,
+    "payment_app": 3,
+    "payment_terminal": 4,
+    "financial_institution": 5,
+    "delivery_service": 6,
+    "other": 7,
+}
 
 _EXPIRED_LINK_CODES = frozenset({
     "INVALID_LINK_TOKEN",
@@ -574,6 +606,27 @@ def _format_provider_category(txn: dict[str, Any]) -> str | None:
     return None
 
 
+def _pick_counterparty_name(counterparties: Any) -> str:
+    if not isinstance(counterparties, list):
+        return ""
+    best_name = ""
+    best_rank = len(_COUNTERPARTY_PRIORITY) + 1
+    for cp in counterparties:
+        if not isinstance(cp, dict):
+            continue
+        cp_name = str(cp.get("name") or "").strip()
+        if not cp_name:
+            continue
+        cp_type = str(cp.get("type") or "").strip().lower()
+        rank = _COUNTERPARTY_PRIORITY.get(cp_type, len(_COUNTERPARTY_PRIORITY))
+        if rank < best_rank:
+            best_rank = rank
+            best_name = cp_name
+            if rank == 0:
+                break
+    return best_name
+
+
 def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
     ext_id = str(txn.get("transaction_id") or "").strip()[:255]
     if not ext_id:
@@ -595,13 +648,7 @@ def _build_transaction(txn: dict[str, Any]) -> dict[str, Any] | None:
     original = str(txn.get("original_description") or "").strip()
     description = ((merchant or name or original or "Transaction")[:500]).strip() or "Transaction"
 
-    counterparties = txn.get("counterparties")
-    counterparty_name = ""
-    if isinstance(counterparties, list):
-        for cp in counterparties:
-            if isinstance(cp, dict) and str(cp.get("name") or "").strip():
-                counterparty_name = str(cp["name"]).strip()
-                break
+    counterparty_name = _pick_counterparty_name(txn.get("counterparties"))
     payee = (merchant or counterparty_name or None)
     if payee:
         payee = payee[:200].strip() or None
@@ -699,6 +746,33 @@ class PlaidPlugin:
                 raise RuntimeError(redacted) from None
             raise
 
+    def _remove_item_best_effort(self, context: Any, access_token: str) -> bool:
+        """Best-effort `POST /item/remove` so disconnected or replaced Items stop billing.
+
+        Returns True when Plaid confirms removal or reports the Item is already
+        gone/revoked; returns False on transient/auth/network errors without raising.
+        """
+        token = access_token.strip()
+        if not token:
+            return False
+        try:
+            self._call_plaid(context, "/item/remove", {"access_token": token})
+            return True
+        except NeedsAuth as exc:
+            return exc.error_code in _REMOVED_OK_CODES
+        except PlaidAPIError as exc:
+            return exc.error_code in _REMOVED_OK_CODES
+        except (RateLimited, RuntimeError, ValueError):
+            return False
+
+    def disconnect(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
+        """Remove the Plaid Item best-effort when a connection is deleted in Securo."""
+        _ = params
+        access_token = str(context.secrets.get("access_token") or "").strip()
+        if not access_token:
+            return {"removed": False}
+        return {"removed": self._remove_item_best_effort(context, access_token)}
+
     # ------------------------------------------------------------------
     # Hosted Link sign-in & Update Mode
     # ------------------------------------------------------------------
@@ -749,6 +823,26 @@ class PlaidPlugin:
             extra["transactions"] = {"days_requested": _days_requested(config)}
         return extra
 
+    @classmethod
+    def _update_additional_consented_products(cls, config: Any) -> list[str]:
+        primary_products = cls._primary_products(config)
+        enable_investments = cls._product_enabled(
+            config, "enable_investments", "investments", primary_products
+        )
+        enable_liabilities = cls._product_enabled(
+            config, "enable_liabilities", "liabilities", primary_products
+        )
+        if "investments" in primary_products and not enable_investments:
+            raise ValueError("products includes 'investments' while enable_investments is false")
+        if "liabilities" in primary_products and not enable_liabilities:
+            raise ValueError("products includes 'liabilities' while enable_liabilities is false")
+        consented: list[str] = []
+        if enable_investments:
+            consented.append("investments")
+        if enable_liabilities:
+            consented.append("liabilities")
+        return consented
+
     def oauth_url(self, params: dict[str, Any], context: Any) -> dict[str, Any]:
         """Create a Plaid Hosted Link session (new item or Update Mode reconnect)."""
         redirect_uri = str(params.get("redirect_uri") or "").strip()
@@ -768,13 +862,36 @@ class PlaidPlugin:
         fell_back_to_create = False
         if existing_access_token:
             # Update Mode: fixes ITEM_LOGIN_REQUIRED without creating a new Item.
-            update_body = {**base_body, "access_token": existing_access_token}
+            # When optional add-ons are opted in, request consent via
+            # additional_consented_products so existing Items can unlock them on
+            # reconnect without passing `products` (which Plaid rejects in Update Mode).
+            additional_consented = self._update_additional_consented_products(context.config)
+            update_body: dict[str, Any] = {
+                **base_body,
+                "access_token": existing_access_token,
+            }
+            if additional_consented:
+                update_body["additional_consented_products"] = additional_consented
             try:
-                response = self._call_plaid(context, "/link/token/create", update_body) or {}
+                try:
+                    response = self._call_plaid(context, "/link/token/create", update_body) or {}
+                except PlaidAPIError as exc:
+                    if (
+                        "additional_consented_products" not in update_body
+                        or exc.error_code not in _UPDATE_CONSENT_REJECT_CODES
+                    ):
+                        raise
+                    plain_update_body = {**base_body, "access_token": existing_access_token}
+                    response = (
+                        self._call_plaid(context, "/link/token/create", plain_update_body) or {}
+                    )
             except NeedsAuth as exc:
                 if exc.error_code not in _UPDATE_MODE_RESET_CODES:
                     raise
-                # The stored access_token is gone or from a different Plaid environment;
+                if exc.error_code == "USER_PERMISSION_REVOKED":
+                    # Per Plaid docs, delete a revoked Item best-effort before a fresh Link flow.
+                    self._remove_item_best_effort(context, existing_access_token)
+                # The stored access_token is gone, revoked, or from a different Plaid environment;
                 # fall back to a fresh Hosted Link session so reconnect isn't deadlocked.
                 fell_back_to_create = True
                 create_body = {**base_body, **self._create_products_body(context.config)}
@@ -942,6 +1059,10 @@ class PlaidPlugin:
             or (existing_item_id and item_id and item_id != existing_item_id)
         )
         if item_replaced:
+            # Best-effort cleanup of the previous Item now that the replacement
+            # access_token is secured, so orphaned Items do not keep billing.
+            if existing_access_token and existing_access_token != access_token:
+                self._remove_item_best_effort(context, existing_access_token)
             # A /transactions/sync cursor and cached card balances belong strictly to the previous Item.
             next_state.pop("transactions_cursor", None)
             next_state.pop("credit_card_balances", None)

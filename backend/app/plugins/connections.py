@@ -222,7 +222,7 @@ async def create_with_oauth(
             await session.rollback()
             stale = await session.get(PluginConnection, connection_id)
             if stale is not None:
-                await delete(session, stale)
+                await delete(session, stale, notify_plugin=False)
             raise
     return connection, link, state
 
@@ -425,6 +425,7 @@ async def _call(
     record: WorkspacePlugin | None = None,
     *,
     timeout: int | None = None,
+    reinstall: bool = True,
 ) -> tuple[Any, dict[str, Any]]:
     """Call the connection's plugin; returns the result and the opened secrets.
 
@@ -458,7 +459,7 @@ async def _call(
         except runner.RunnerRefused as exc:
             # The runner lost this commit (a new volume, a race with a removal):
             # put it back from the catalog when the catalog still pins it, once.
-            if exc.status != 404 or not await _reinstall(record):
+            if not reinstall or exc.status != 404 or not await _reinstall(record):
                 raise
             result = await run()
     except runner.PluginCallFailed as exc:
@@ -1141,7 +1142,58 @@ def _routine_failed(routine: PluginConnectionRoutine, message: str) -> None:
     routine.last_run_at = _now()
 
 
-async def delete(session: AsyncSession, connection: PluginConnection) -> None:
+_DISCONNECT_TIMEOUT = 15
+
+
+async def _notify_disconnect(session: AsyncSession, connection: PluginConnection) -> None:
+    """Give a plugin a best-effort chance to revoke remote access (e.g. Plaid
+    `/item/remove`) before its local connection and secrets are removed (ADR 0058).
+
+    Never blocks local removal, never hits the plugin catalog (`reinstall=False`),
+    and never commits so callers (`delete_all`, `follow_manifest`) keep transaction
+    ownership. Plugins that do not implement `disconnect` are skipped silently.
+    """
+    if not runner.configured() or not connection.secrets:
+        return
+    try:
+        vault.unseal(connection.secrets)
+    except vault.SealBroken:
+        return
+    try:
+        await _call(
+            session,
+            connection,
+            "disconnect",
+            {"state": dict(connection.state or {})},
+            timeout=_DISCONNECT_TIMEOUT,
+            reinstall=False,
+        )
+    except runner.PluginCallFailed as exc:
+        if exc.kind == "LookupError":
+            return
+        logger.warning(
+            "Plugin disconnect hook failed for %s connection %s: %s",
+            connection.plugin_id,
+            connection.id,
+            exc,
+        )
+    except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
+        logger.warning(
+            "Couldn't run plugin disconnect hook for %s connection %s: %s",
+            connection.plugin_id,
+            connection.id,
+            exc,
+        )
+
+
+async def delete(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    notify_plugin: bool = True,
+) -> None:
+    if notify_plugin:
+        await _notify_disconnect(session, connection)
     await _drop_bank(session, connection, keep_records=False)
     await _revoke_token(session, connection)
     await _drop_routines(session, connection)
@@ -1159,6 +1211,7 @@ async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
     )
     count = 0
     for connection in rows.all():
+        await _notify_disconnect(session, connection)
         await _drop_bank(session, connection, keep_records=True)
         await _revoke_token(session, connection)
         await _drop_routines(session, connection)
@@ -1189,6 +1242,7 @@ async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, manife
         if integration is None or (connection.bank_connection_id is not None and not integration.is_provider):
             # The new version dropped this integration, or no longer syncs it
             # as a bank: nothing can run it as it was set up anymore.
+            await _notify_disconnect(session, connection)
             await _drop_bank(session, connection, keep_records=True)
             await _revoke_token(session, connection)
             await _drop_routines(session, connection)

@@ -28,6 +28,13 @@ if TYPE_CHECKING:
 #: what the sync sent.
 USER_EDITED_KEY = "securo_user_edited"
 
+#: Key a synced row carries in `raw_data` once the user (or a hold merge carrying
+#: a user-edited hold direction) explicitly overrode `type`. Kept separate from
+#: `SYNCED_TEXT` so a later provider update that temporarily agrees with the
+#: user's direction does not cause a subsequent provider update to overwrite it,
+#: while rows without this flag continue to accept provider direction updates.
+USER_EDITED_TYPE_KEY = "securo_user_edited_type"
+
 #: Key a synced row carries in `raw_data` when the user explicitly cleared
 #: `payee_id` to None. Pending->posted settlement reads it so neither provider
 #: payee linking nor `set_payee` rules refill an explicitly cleared payee,

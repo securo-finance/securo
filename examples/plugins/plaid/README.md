@@ -67,20 +67,27 @@ Clicking **Sign in** / **Reconnect** opens Plaid Hosted Link in **Update Mode**
 using the existing `access_token`, preserving the same Item ID, accounts, and
 transaction history without duplicates.
 
+If you later opt into `enable_investments` or `enable_liabilities` on an
+existing connection, Update Mode requests consent for those add-ons via
+`additional_consented_products` (falling back cleanly to plain Update Mode if
+the institution or region does not support it). If the Item was revoked
+(`USER_PERMISSION_REVOKED`) or replaced by a fresh Link session, the plugin
+calls `/item/remove` best-effort on the previous `access_token` so the old Item
+does not remain active.
+
 ## Disconnecting and Plaid billing
 
-Deleting a connection in Securo deletes the locally sealed `access_token` and
-secrets, and does **not** call Plaid's `/item/remove`. On paid Plaid Production
-plans, Plaid continues billing monthly per active Item for Transactions,
-Liabilities, and Investments while its `access_token` remains valid, even when
-Securo stops syncing.
+Deleting a connection (or uninstalling the plugin) in Securo invokes the
+plugin's `disconnect` hook before removing locally sealed secrets, calling
+Plaid's `/item/remove` best-effort when the plugin runner and Plaid API are
+reachable. On paid Plaid Production plans, removing the Item stops monthly
+per-Item billing automatically.
 
-To stop Plaid billing for an Item, remove it via `/item/remove` (or ask Plaid
-Support to remove it) **before** deleting the connection in Securo. Because
-Securo seals the `access_token` and never exposes it in the UI—and deletes its
-stored copy when the connection is removed—operators on paid Production plans
-who need the `access_token` for `/item/remove` can request a list of active
-`access_token`s for their `client_id` from Plaid Support.
+Because disconnect is best-effort and never blocks local deletion if the plugin
+runner is offline, Plaid is unreachable, or credentials are invalid, operators
+on paid Production plans who delete a connection while offline or after a
+network error should still verify and remove any orphaned Item in the Plaid
+Dashboard (or request cleanup from Plaid Support).
 
 ## Zero third-party dependencies
 

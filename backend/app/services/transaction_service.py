@@ -39,7 +39,12 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_CLEARED_PAYEE_KEY, USER_EDITED_KEY, Transaction
+from app.models.transaction import (
+    USER_CLEARED_PAYEE_KEY,
+    USER_EDITED_KEY,
+    USER_EDITED_TYPE_KEY,
+    Transaction,
+)
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -2825,8 +2830,8 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
     user may clear it, or change it and change it back."""
     if row.source != "sync":
         return
-    if not any(
-        field in row_update and row_update[field] != getattr(row, field)
+    changed_fields = [
+        field
         for field in (
             "category_id",
             "payee_id",
@@ -2835,10 +2840,14 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
             "exclude_from_pnl",
             "is_paid",
         )
-    ):
+        if field in row_update and row_update[field] != getattr(row, field)
+    ]
+    if not changed_fields:
         return
     raw = dict(row.raw_data) if isinstance(row.raw_data, dict) else {}
     raw[USER_EDITED_KEY] = True
+    if "type" in changed_fields:
+        raw[USER_EDITED_TYPE_KEY] = True
     if "payee_id" in row_update and row_update["payee_id"] != row.payee_id:
         if row_update["payee_id"] is None:
             raw[USER_CLEARED_PAYEE_KEY] = True

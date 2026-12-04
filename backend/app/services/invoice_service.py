@@ -1349,7 +1349,7 @@ async def reconcile_transaction_allocations(
                 select(InvoiceAllocation)
                 .where(InvoiceAllocation.transaction_id == tx.id)
                 .order_by(InvoiceAllocation.allocated_at, InvoiceAllocation.id)
-                .with_for_update()
+                .with_for_update(of=InvoiceAllocation)
             )
         )
         .scalars()
@@ -1432,7 +1432,7 @@ async def transfer_allocations(
                     InvoiceAllocation.allocated_at,
                     InvoiceAllocation.id,
                 )
-                .with_for_update()
+                .with_for_update(of=InvoiceAllocation)
             )
         )
         .scalars()

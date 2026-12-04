@@ -6089,3 +6089,394 @@ async def test_merge_hold_drops_invalid_same_direction_reimbursement_before_capp
     assert (
         await _rows(session, ReimbursementAllocation, anchor_id=direct_anchor_invalid_id) == []
     )
+
+
+@pytest.mark.asyncio
+async def test_merged_direction_override_survives_provider_convergence_and_reversion(
+    session: AsyncSession, bank_connection, test_user
+):
+    """After a hold's user-edited `credit` merges onto a posted `debit`, a later
+    provider sync reporting `credit` (causing `SYNCED_TEXT` to match) followed
+    by another sync reporting `debit` must STILL preserve the user's `credit`,
+    while an untouched-direction row with a non-direction user edit (e.g. note)
+    continues to accept provider direction corrections (`r4793651310`)."""
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    ws_id = bank_connection.workspace_id
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "dir-override-hold",
+                "description": "Override Diner",
+                "amount": "20.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            },
+            {
+                "external_id": "dir-no-override-posted",
+                "description": "No Override Diner",
+                "amount": "25.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    hold_id = by_ext["dir-override-hold"].id
+    no_override_id = by_ext["dir-no-override-posted"].id
+
+    # User flips hold `debit -> credit`, and edits ONLY notes on `dir-no-override-posted`.
+    await transaction_service.update_transaction(
+        session, hold_id, ws_id, test_user.id, TransactionUpdate(type="credit")
+    )
+    await transaction_service.update_transaction(
+        session, no_override_id, ws_id, test_user.id, TransactionUpdate(notes="Just a note")
+    )
+
+    # Sync 2: unlinked posted `debit` twin lands for the hold.
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "dir-override-posted",
+                "description": "Override Diner",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, second, test_user)
+    mid = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    posted_id = mid["dir-override-posted"].id
+    # Protect posted twin with a note so Sync 3 takes the dual-edited merge path.
+    await transaction_service.update_transaction(
+        session, posted_id, ws_id, test_user.id, TransactionUpdate(notes="Posted note")
+    )
+
+    # Sync 3: late-link hold into posted twin -> posted inherits `credit` + `"type"` override.
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "dir-override-posted",
+                "replaces_external_id": "dir-override-hold",
+                "description": "Override Diner",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["dir-override-hold"]
+    await _pipeline(session, bank_connection, third, test_user)
+    after_merge = {
+        r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    assert after_merge["dir-override-posted"].type == "credit"
+
+    # Sync 4: provider temporarily reports `credit` on BOTH rows (`SYNCED_TEXT` converges!).
+    fourth = payload_data(
+        transactions=[
+            {
+                "external_id": "dir-override-posted",
+                "description": "Override Diner",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "dir-no-override-posted",
+                "description": "No Override Diner",
+                "amount": "25.00",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    fourth["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, fourth, test_user)
+    after_converge = {
+        r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)
+    }
+    assert after_converge["dir-override-posted"].type == "credit"
+    # Row with NO direction override accepts provider direction correction `debit -> credit`.
+    assert after_converge["dir-no-override-posted"].type == "credit"
+
+    # Sync 5: provider reverts BOTH rows back to `debit`.
+    fifth = payload_data(
+        transactions=[
+            {
+                "external_id": "dir-override-posted",
+                "description": "Override Diner",
+                "amount": "24.00",
+                "date": "2026-11-16",
+                "type": "debit",
+                "status": "posted",
+            },
+            {
+                "external_id": "dir-no-override-posted",
+                "description": "No Override Diner",
+                "amount": "25.00",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    fifth["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, fifth, test_user)
+    final = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    assert final["dir-override-posted"].type == "credit"
+    assert final["dir-no-override-posted"].type == "debit"
+
+
+@pytest.mark.asyncio
+async def test_blocked_reimbursement_move_retried_after_post_loop_direction_cleanup(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Exact `r4793651321` scenario: credit hold `H` reimburses debit `A` (`A -> H`),
+    posted credit `P` anchors `P -> B` (`B` debit), and ONE sync both merges `H`
+    into `P` and flips `B` from `debit` to `credit`. Post-loop cleanup must
+    unlink `P -> B`, retry moving `A -> H` onto `P`, retire `H`, and then cap
+    `A -> P` against `abs(P.amount)`."""
+    from app.models.reimbursement_allocation import ReimbursementAllocation
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    ws_id = bank_connection.workspace_id
+    # Sync 1: credit hold `H` ($100) and debit pending `B` ($50).
+    first = payload_data(
+        transactions=[
+            {
+                "external_id": "retry-hold-H",
+                "description": "Refund H",
+                "amount": "100.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "credit",
+                "status": "pending",
+            },
+            {
+                "external_id": "retry-B",
+                "description": "Counterpart B",
+                "amount": "50.00",
+                "currency": "USD",
+                "date": "2026-11-14",
+                "type": "debit",
+                "status": "pending",
+            },
+        ],
+        holdings=None,
+    )
+    first["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, first, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    account_id = account.id
+
+    # Manual debit anchor `A` ($100).
+    anchor_A = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=account_id,
+        description="Debit Anchor A",
+        amount=Decimal("100.00"),
+        currency="USD",
+        date=date(2026, 11, 13),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    session.add(anchor_A)
+    await session.flush()
+    anchor_A_id = anchor_A.id
+
+    by_ext = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    hold_H_id = by_ext["retry-hold-H"].id
+    tx_B_id = by_ext["retry-B"].id
+    # Link `A -> H` ($100) and add a user note on `H`.
+    by_ext["retry-hold-H"].notes = "Hold H note"
+    await reimbursement_service.replace_allocations(
+        session,
+        anchor_A,
+        [ReimbursementAllocationInput(counterpart_id=hold_H_id, amount=Decimal("100.00"))],
+    )
+    await session.commit()
+
+    # Sync 2: unlinked posted credit `P` ($60, lower than hold's $100 to verify
+    # post-retry capping too!) lands; user links `P -> B` ($50).
+    second = payload_data(
+        transactions=[
+            {
+                "external_id": "retry-posted-P",
+                "description": "Refund H",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            }
+        ],
+        holdings=None,
+    )
+    second["accounts"][0]["incremental"] = True
+    await _pipeline(session, bank_connection, second, test_user)
+    mid = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    posted_P = mid["retry-posted-P"]
+    posted_P_id = posted_P.id
+    await reimbursement_service.replace_allocations(
+        session,
+        posted_P,
+        [ReimbursementAllocationInput(counterpart_id=tx_B_id, amount=Decimal("50.00"))],
+    )
+    await session.commit()
+
+    # Sync 3: in ONE sync, merge `H` into `P` AND flip `B` from `debit` -> `credit`.
+    # `P` comes BEFORE `B` so `P -> B` is definitely still blocking during `H -> P`.
+    third = payload_data(
+        transactions=[
+            {
+                "external_id": "retry-posted-P",
+                "replaces_external_id": "retry-hold-H",
+                "description": "Refund H",
+                "amount": "60.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+            {
+                "external_id": "retry-B",
+                "description": "Counterpart B",
+                "amount": "50.00",
+                "currency": "USD",
+                "date": "2026-11-16",
+                "type": "credit",
+                "status": "posted",
+            },
+        ],
+        holdings=None,
+    )
+    third["accounts"][0]["incremental"] = True
+    third["accounts"][0]["removed_transaction_ids"] = ["retry-hold-H"]
+    await _pipeline(session, bank_connection, third, test_user)
+
+    after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}
+    # `H` was cleanly retired once `A -> H` retried onto `P`.
+    assert "retry-hold-H" not in after
+    assert "retry-posted-P" in after
+    assert after["retry-B"].type == "credit"
+    # Invalid `P -> B` was unlinked.
+    assert await _rows(session, ReimbursementAllocation, anchor_id=posted_P_id) == []
+    assert await _rows(session, ReimbursementAllocation, counterpart_id=tx_B_id) == []
+    # `A -> H` moved onto `P` and was capped from $100.00 down to `abs(P.amount)` = $60.00.
+    p_allocs = await _rows(session, ReimbursementAllocation, counterpart_id=posted_P_id)
+    assert [(a.anchor_id, a.amount) for a in p_allocs] == [(anchor_A_id, Decimal("60.00"))]
+    assert await _rows(session, ReimbursementAllocation, counterpart_id=hold_H_id) == []
+
+
+@pytest.mark.asyncio
+async def test_invoice_allocation_for_update_targets_only_invoice_allocations_on_postgres_dialect(
+    session: AsyncSession, bank_connection, test_user
+):
+    """Sanity-check compiled PostgreSQL SQL for `invoice_service.reconcile_transaction_allocations`
+    and `transfer_allocations` uses `FOR UPDATE OF invoice_allocations` (never bare
+    `FOR UPDATE` over the `LEFT OUTER JOIN` on `InvoiceAllocation.transaction`)."""
+    from datetime import timedelta
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.core.app_clock import app_today
+    from app.models.invoice import Invoice
+    from app.services import invoice_service
+
+    ws_id = bank_connection.workspace_id
+    today = app_today()
+    acct = Account(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        name="PG Lock Check",
+        type="checking",
+        currency="USD",
+        balance=Decimal("0.00"),
+    )
+    session.add(acct)
+    await session.flush()
+    src = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=acct.id,
+        description="Src",
+        amount=Decimal("100.00"),
+        currency="USD",
+        date=today,
+        effective_date=today,
+        type="credit",
+        status="pending",
+        source="sync",
+    )
+    dst = Transaction(
+        user_id=test_user.id,
+        workspace_id=ws_id,
+        account_id=acct.id,
+        description="Dst",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=today,
+        effective_date=today,
+        type="credit",
+        status="posted",
+        source="sync",
+    )
+    inv = Invoice(
+        workspace_id=ws_id,
+        user_id=test_user.id,
+        status="open",
+        direction="receivable",
+        origin="local",
+        number=901,
+        series="PG",
+        issue_date=today,
+        due_date=today + timedelta(days=30),
+        currency="USD",
+        subtotal=Decimal("100.00"),
+        total=Decimal("100.00"),
+    )
+    session.add_all([src, dst, inv])
+    await session.flush()
+    await invoice_service.allocate(session, inv, src.id, Decimal("100.00"))
+
+    compiled_sql: list[str] = []
+    real_execute = session.execute
+
+    async def capture(statement, *args, **kwargs):
+        if hasattr(statement, "compile"):
+            compiled_sql.append(
+                str(statement.compile(dialect=postgresql.dialect())).strip()
+            )
+        return await real_execute(statement, *args, **kwargs)
+
+    with patch.object(session, "execute", side_effect=capture):
+        await invoice_service.transfer_allocations(session, src, dst)
+
+    for_update_queries = [sql for sql in compiled_sql if "FOR UPDATE" in sql]
+    assert len(for_update_queries) >= 2, compiled_sql
+    assert all(
+        "FOR UPDATE OF invoice_allocations" in sql for sql in for_update_queries
+    ), for_update_queries

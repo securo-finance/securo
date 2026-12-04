@@ -82,6 +82,7 @@ class FakePlaidServer:
     def __init__(self, mod: ModuleType) -> None:
         self.mod = mod
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.removed_access_tokens: list[str] = []
         self.link_token_counter = 0
         self.sync_round = 0
         self.require_reauth = False
@@ -148,6 +149,10 @@ class FakePlaidServer:
         if endpoint == "/item/public_token/exchange":
             assert payload["public_token"] == "public-sandbox-xyz"
             return {"access_token": "access-sandbox-token-1", "item_id": "item-sandbox-1"}
+
+        if endpoint == "/item/remove":
+            self.removed_access_tokens.append(str(payload.get("access_token") or ""))
+            return {"request_id": "req-remove-1"}
 
         if self.require_reauth:
             raise self.mod.PlaidAPIError(
@@ -706,6 +711,7 @@ async def test_plaid_full_hosted_link_sync_liabilities_investments_and_update_mo
     last_create = [p for u, p in fake.calls if u.endswith("/link/token/create")][-1]
     assert last_create["access_token"] == "access-sandbox-token-1"
     assert "products" not in last_create
+    assert last_create["additional_consented_products"] == ["investments", "liabilities"]
 
     fake.require_reauth = False
     await connections.finish_oauth(
@@ -2132,7 +2138,10 @@ def test_plaid_hosted_link_url_validation_update_fallback_timestamps_and_cursor_
             ),
         )
 
-    # Completing fresh create mode replaces access_token, clears pending_link_mode, and drops stale cursor!
+    # Completing fresh create mode replaces access_token, clears pending_link_mode,
+    # removes the replaced Item best-effort, and drops stale cursor!
+    removed_on_replace: list[str] = []
+
     def fresh_exchange(url: str, payload: dict[str, Any]) -> dict[str, Any]:
         if url.endswith("/link/token/get"):
             return {
@@ -2150,6 +2159,9 @@ def test_plaid_hosted_link_url_validation_update_fallback_timestamps_and_cursor_
                     }
                 ]
             }
+        if url.endswith("/item/remove"):
+            removed_on_replace.append(str(payload.get("access_token") or ""))
+            return {"request_id": "req-remove-replaced"}
         return {"access_token": "access-sandbox-new-item", "item_id": "item-new"}
 
     exchanged = mod.PlaidPlugin(requester=fresh_exchange).oauth_exchange(
@@ -2171,6 +2183,7 @@ def test_plaid_hosted_link_url_validation_update_fallback_timestamps_and_cursor_
             }
         ),
     )
+    assert removed_on_replace == ["access-sandbox-dead"]
     assert exchanged["secrets"] == {
         "access_token": "access-sandbox-new-item",
         "item_id": "item-new",
@@ -3206,5 +3219,652 @@ def test_plaid_bool_config_rejects_unrecognized_strings_before_api_calls():
             with pytest.raises(ValueError, match=key):
                 plugin.oauth_url({"redirect_uri": "https://securo.example/plugins/oauth/callback"}, create_ctx)
             with pytest.raises(ValueError, match=key):
+                plugin.oauth_url({"redirect_uri": "https://securo.example/plugins/oauth/callback"}, ctx)
+            with pytest.raises(ValueError, match=key):
                 plugin.sync({"state": {}}, ctx)
     assert calls == []
+
+
+def test_plaid_disconnect_and_item_replacement_remove_old_item():
+    """Verify disconnect() calls POST /item/remove best-effort (treating idempotent
+    Plaid codes as removed=True and never raising on errors) and oauth_exchange()
+    removes the replaced Item best-effort after securing the new access_token."""
+    mod = _module()
+
+    def _ctx(
+        secrets: dict[str, Any],
+        config: dict[str, Any] | None = None,
+    ) -> Any:
+        cfg = {"client_id": "cid-1234", "environment": "sandbox", **(config or {})}
+        return type(
+            "Context",
+            (),
+            {
+                "secrets": MappingProxyType(secrets),
+                "config": MappingProxyType(cfg),
+                "securo": MappingProxyType({"connection_id": "conn-1"}),
+            },
+        )()
+
+    # 1. disconnect() with 200 OK returns removed=True and sends exact /item/remove payload.
+    fake = FakePlaidServer(mod)
+    res_ok = mod.PlaidPlugin(requester=fake).disconnect(
+        {"state": {}},
+        _ctx({"secret": "sec-1234", "access_token": "access-sandbox-tok-1"}),
+    )
+    assert res_ok == {"removed": True}
+    assert fake.removed_access_tokens == ["access-sandbox-tok-1"]
+    remove_url, remove_payload = fake.calls[-1]
+    assert remove_url == "https://sandbox.plaid.com/item/remove"
+    assert remove_payload == {
+        "client_id": "cid-1234",
+        "secret": "sec-1234",
+        "access_token": "access-sandbox-tok-1",
+    }
+
+    # 2. Idempotent codes (Item already gone/revoked) are treated as removed=True.
+    for code in (
+        "ITEM_NOT_FOUND",
+        "ITEM_CONCURRENTLY_DELETED",
+        "INVALID_ACCESS_TOKEN",
+        "USER_PERMISSION_REVOKED",
+    ):
+        def _idempotent_err(url: str, payload: dict[str, Any], err_code: str = code) -> dict[str, Any]:
+            raise mod.PlaidAPIError(
+                f"{err_code}: already gone",
+                status_code=400,
+                error_type="INVALID_INPUT",
+                error_code=err_code,
+            )
+
+        res = mod.PlaidPlugin(requester=_idempotent_err).disconnect(
+            {"state": {}},
+            _ctx({"secret": "sec-1234", "access_token": "access-sandbox-gone"}),
+        )
+        assert res == {"removed": True}, code
+
+    # 3. Non-fatal failures (500, 429, network, invalid API keys, bad config, missing creds)
+    #    return removed=False without raising.
+    non_fatal_requesters: list[Any] = [
+        lambda u, p: (_ for _ in ()).throw(
+            mod.PlaidAPIError(
+                "INTERNAL_SERVER_ERROR: boom",
+                status_code=500,
+                error_type="API_ERROR",
+                error_code="INTERNAL_SERVER_ERROR",
+            )
+        ),
+        lambda u, p: (_ for _ in ()).throw(
+            mod.PlaidAPIError(
+                "RATE_LIMIT_EXCEEDED: slow down",
+                status_code=429,
+                error_type="RATE_LIMIT_EXCEEDED",
+                error_code="ITEM_REMOVE_LIMIT",
+            )
+        ),
+        lambda u, p: (_ for _ in ()).throw(
+            mod.PlaidAPIError(
+                "INVALID_API_KEYS: bad key",
+                status_code=400,
+                error_type="INVALID_INPUT",
+                error_code="INVALID_API_KEYS",
+            )
+        ),
+        lambda u, p: (_ for _ in ()).throw(RuntimeError("network unreachable")),
+    ]
+    for req in non_fatal_requesters:
+        assert mod.PlaidPlugin(requester=req).disconnect(
+            {"state": {}},
+            _ctx({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+        ) == {"removed": False}
+
+    called: list[str] = []
+
+    def _fail_if_called(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        called.append(url)
+        raise AssertionError("Should not call Plaid")
+
+    # Missing access_token, missing secret, missing client_id, invalid environment -> removed=False.
+    assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
+        {"state": {}}, _ctx({"secret": "sec-1234"})
+    ) == {"removed": False}
+    assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
+        {"state": {}}, _ctx({"secret": "sec-1234", "access_token": "   "})
+    ) == {"removed": False}
+    assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
+        {"state": {}}, _ctx({"access_token": "access-sandbox-1"})
+    ) == {"removed": False}
+    assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
+        {"state": {}},
+        _ctx({"secret": "sec-1234", "access_token": "access-sandbox-1"}, {"client_id": ""}),
+    ) == {"removed": False}
+    assert mod.PlaidPlugin(requester=_fail_if_called).disconnect(
+        {"state": {}},
+        _ctx({"secret": "sec-1234", "access_token": "access-sandbox-1"}, {"environment": "invalid"}),
+    ) == {"removed": False}
+    assert called == []
+
+    # 4. oauth_exchange() replacing an Item calls /item/remove on the old access_token
+    #    AFTER /item/public_token/exchange succeeds, and never fails the exchange if /item/remove errors.
+    call_order: list[tuple[str, str]] = []
+
+    def _replace_with_failing_remove(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        endpoint = "/" + url.split("://", 1)[1].split("/", 1)[1]
+        if endpoint == "/link/token/get":
+            call_order.append((endpoint, str(payload.get("link_token"))))
+            return {
+                "link_sessions": [
+                    {
+                        "finished_at": "2026-11-27T12:00:00Z",
+                        "results": {
+                            "item_add_results": [
+                                {
+                                    "public_token": "public-sandbox-replacement",
+                                    "institution": {"institution_id": "ins_2", "name": "Bank Two"},
+                                }
+                            ]
+                        },
+                    }
+                ]
+            }
+        if endpoint == "/item/public_token/exchange":
+            call_order.append((endpoint, str(payload.get("public_token"))))
+            return {"access_token": "access-sandbox-new", "item_id": "item-new"}
+        if endpoint == "/item/remove":
+            call_order.append((endpoint, str(payload.get("access_token"))))
+            raise RuntimeError("Plaid /item/remove timed out")
+        raise AssertionError(f"Unexpected endpoint {endpoint}")
+
+    exchanged = mod.PlaidPlugin(requester=_replace_with_failing_remove).oauth_exchange(
+        {
+            "params": {},
+            "connection_state": {
+                "transactions_cursor": "stale-cursor",
+                "credit_card_balances": {"acc-cc": "100.00"},
+            },
+        },
+        _ctx(
+            {
+                "secret": "sec-1234",
+                "access_token": "access-sandbox-old",
+                "item_id": "item-old",
+                "pending_link_token": "link-sandbox-replace",
+                "pending_link_mode": "create",
+            }
+        ),
+    )
+    assert call_order == [
+        ("/link/token/get", "link-sandbox-replace"),
+        ("/item/public_token/exchange", "public-sandbox-replacement"),
+        ("/item/remove", "access-sandbox-old"),
+    ]
+    assert exchanged["secrets"]["access_token"] == "access-sandbox-new"
+    assert exchanged["secrets"]["item_id"] == "item-new"
+    assert "transactions_cursor" not in exchanged["state"]
+    assert "credit_card_balances" not in exchanged["state"]
+
+    # 5. If Plaid somehow returns the exact same access_token with a different item_id,
+    #    /item/remove must NOT be called on the active token.
+    same_token_calls: list[str] = []
+
+    def _same_token_exchange(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        endpoint = "/" + url.split("://", 1)[1].split("/", 1)[1]
+        same_token_calls.append(endpoint)
+        if endpoint == "/link/token/get":
+            return {
+                "link_sessions": [
+                    {
+                        "finished_at": "2026-11-27T12:00:00Z",
+                        "results": {
+                            "item_add_results": [{"public_token": "public-sandbox-same"}]
+                        },
+                    }
+                ]
+            }
+        if endpoint == "/item/public_token/exchange":
+            return {"access_token": "access-sandbox-same", "item_id": "item-2"}
+        raise AssertionError(f"Must not call {endpoint}")
+
+    mod.PlaidPlugin(requester=_same_token_exchange).oauth_exchange(
+        {"params": {}},
+        _ctx(
+            {
+                "secret": "sec-1234",
+                "access_token": "access-sandbox-same",
+                "item_id": "item-1",
+                "pending_link_token": "link-sandbox-same",
+            }
+        ),
+    )
+    assert "/item/remove" not in same_token_calls
+
+
+def test_plaid_user_permission_revoked_removes_item_and_falls_back_to_create():
+    """When Update Mode /link/token/create fails with USER_PERMISSION_REVOKED,
+    Plaid docs require deleting the revoked Item best-effort via /item/remove
+    and launching a fresh create-mode Link session."""
+    mod = _module()
+
+    def _ctx() -> Any:
+        return type(
+            "Context",
+            (),
+            {
+                "secrets": MappingProxyType(
+                    {"secret": "sec-1234", "access_token": "access-sandbox-revoked"}
+                ),
+                "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox"}),
+                "securo": MappingProxyType({"connection_id": "conn-revoked"}),
+            },
+        )()
+
+    for remove_fails in (False, True):
+        events: list[tuple[str, dict[str, Any]]] = []
+
+        def _req(url: str, payload: dict[str, Any], fail_remove: bool = remove_fails) -> dict[str, Any]:
+            endpoint = "/" + url.split("://", 1)[1].split("/", 1)[1]
+            events.append((endpoint, dict(payload)))
+            if endpoint == "/link/token/create" and "access_token" in payload:
+                raise mod.PlaidAPIError(
+                    "USER_PERMISSION_REVOKED: user revoked access at institution",
+                    status_code=400,
+                    error_type="ITEM_ERROR",
+                    error_code="USER_PERMISSION_REVOKED",
+                )
+            if endpoint == "/item/remove":
+                if fail_remove:
+                    raise RuntimeError("transient network error during /item/remove")
+                return {"request_id": "req-rm-revoked"}
+            if endpoint == "/link/token/create":
+                return {
+                    "link_token": "link-sandbox-fresh-after-revoke",
+                    "hosted_link_url": "https://secure.plaid.com/hl/fresh-after-revoke",
+                }
+            raise AssertionError(f"Unexpected endpoint {endpoint}")
+
+        res = mod.PlaidPlugin(requester=_req).oauth_url(
+            {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+            _ctx(),
+        )
+        assert [ep for ep, _ in events] == [
+            "/link/token/create",
+            "/item/remove",
+            "/link/token/create",
+        ]
+        assert events[0][1]["access_token"] == "access-sandbox-revoked"
+        assert events[1][1]["access_token"] == "access-sandbox-revoked"
+        assert "access_token" not in events[2][1]
+        assert events[2][1]["products"] == ["transactions"]
+        assert res["url"] == "https://secure.plaid.com/hl/fresh-after-revoke"
+        assert res["secrets"] == {
+            "pending_link_token": "link-sandbox-fresh-after-revoke",
+            "pending_link_mode": "create",
+        }
+
+
+def test_plaid_update_mode_additional_consented_products_and_rejection_fallback():
+    """Update Mode omits additional_consented_products by default, passes opted-in
+    liabilities/investments when enabled, retries plain Update Mode if Plaid
+    rejects additional_consented_products, and still falls back to create mode
+    if the retry hits a reset code."""
+    mod = _module()
+
+    def _ctx(config: dict[str, Any] | None = None) -> Any:
+        cfg = {"client_id": "cid-1234", "environment": "sandbox", **(config or {})}
+        return type(
+            "Context",
+            (),
+            {
+                "secrets": MappingProxyType(
+                    {"secret": "sec-1234", "access_token": "access-sandbox-existing"}
+                ),
+                "config": MappingProxyType(cfg),
+                "securo": MappingProxyType({"connection_id": "conn-upd"}),
+            },
+        )()
+
+    # 1. Default config (add-ons off): no additional_consented_products sent.
+    default_calls: list[dict[str, Any]] = []
+
+    def _ok_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        default_calls.append(dict(payload))
+        return {
+            "link_token": "link-sandbox-upd-ok",
+            "hosted_link_url": "https://hosted.plaid.com/link/upd-ok",
+        }
+
+    mod.PlaidPlugin(requester=_ok_req).oauth_url(
+        {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+        _ctx(),
+    )
+    assert len(default_calls) == 1
+    assert default_calls[0]["access_token"] == "access-sandbox-existing"
+    assert "products" not in default_calls[0]
+    assert "additional_consented_products" not in default_calls[0]
+
+    # 2. Opting into liabilities only sends ["liabilities"]; both sends ["investments", "liabilities"].
+    for cfg, expected in (
+        ({"enable_liabilities": "true"}, ["liabilities"]),
+        ({"enable_investments": "true"}, ["investments"]),
+        ({"enable_investments": "true", "enable_liabilities": "true"}, ["investments", "liabilities"]),
+    ):
+        calls: list[dict[str, Any]] = []
+
+        def _rec(url: str, payload: dict[str, Any], bucket: list[dict[str, Any]] = calls) -> dict[str, Any]:
+            bucket.append(dict(payload))
+            return {
+                "link_token": "link-sandbox-upd-opt",
+                "hosted_link_url": "https://hosted.plaid.com/link/upd-opt",
+            }
+
+        mod.PlaidPlugin(requester=_rec).oauth_url(
+            {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+            _ctx(cfg),
+        )
+        assert len(calls) == 1
+        assert calls[0]["access_token"] == "access-sandbox-existing"
+        assert "products" not in calls[0]
+        assert calls[0]["additional_consented_products"] == expected
+
+    # 3. Plaid rejecting additional_consented_products with INVALID_PRODUCT / INVALID_FIELD
+    #    (or PRODUCTS_NOT_SUPPORTED / PRODUCT_NOT_ENABLED) retries plain Update Mode cleanly.
+    for reject_code in (
+        "INVALID_PRODUCT",
+        "INVALID_FIELD",
+        "PRODUCTS_NOT_SUPPORTED",
+        "PRODUCT_NOT_ENABLED",
+    ):
+        retry_calls: list[dict[str, Any]] = []
+
+        def _reject_consent(
+            url: str,
+            payload: dict[str, Any],
+            code: str = reject_code,
+            bucket: list[dict[str, Any]] = retry_calls,
+        ) -> dict[str, Any]:
+            bucket.append(dict(payload))
+            if "additional_consented_products" in payload:
+                raise mod.PlaidAPIError(
+                    f"{code}: additional_consented_products not supported",
+                    status_code=400,
+                    error_type="INVALID_REQUEST",
+                    error_code=code,
+                )
+            return {
+                "link_token": "link-sandbox-upd-plain",
+                "hosted_link_url": "https://hosted.plaid.com/link/upd-plain",
+            }
+
+        res = mod.PlaidPlugin(requester=_reject_consent).oauth_url(
+            {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+            _ctx({"enable_liabilities": "true"}),
+        )
+        assert len(retry_calls) == 2, reject_code
+        assert retry_calls[0]["additional_consented_products"] == ["liabilities"]
+        assert "additional_consented_products" not in retry_calls[1]
+        assert retry_calls[1]["access_token"] == "access-sandbox-existing"
+        assert res["url"] == "https://hosted.plaid.com/link/upd-plain"
+        assert res["secrets"] == {"pending_link_token": "link-sandbox-upd-plain"}
+
+    # 4. Without additional_consented_products, INVALID_FIELD raises immediately (no pointless retry).
+    single_call_count = 0
+
+    def _plain_invalid_field(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal single_call_count
+        single_call_count += 1
+        raise mod.PlaidAPIError(
+            "INVALID_FIELD: bad country_codes",
+            status_code=400,
+            error_type="INVALID_REQUEST",
+            error_code="INVALID_FIELD",
+        )
+
+    with pytest.raises(mod.PlaidAPIError, match="INVALID_FIELD"):
+        mod.PlaidPlugin(requester=_plain_invalid_field).oauth_url(
+            {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+            _ctx(),
+        )
+    assert single_call_count == 1
+
+    # 5. If plain Update Mode retry after INVALID_FIELD hits USER_PERMISSION_REVOKED,
+    #    we still call /item/remove best-effort and fall back to fresh create mode.
+    chained_events: list[tuple[str, dict[str, Any]]] = []
+
+    def _reject_then_revoked(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        endpoint = "/" + url.split("://", 1)[1].split("/", 1)[1]
+        chained_events.append((endpoint, dict(payload)))
+        if endpoint == "/link/token/create" and "additional_consented_products" in payload:
+            raise mod.PlaidAPIError(
+                "INVALID_FIELD: unsupported",
+                status_code=400,
+                error_type="INVALID_REQUEST",
+                error_code="INVALID_FIELD",
+            )
+        if endpoint == "/link/token/create" and "access_token" in payload:
+            raise mod.PlaidAPIError(
+                "USER_PERMISSION_REVOKED: revoked",
+                status_code=400,
+                error_type="ITEM_ERROR",
+                error_code="USER_PERMISSION_REVOKED",
+            )
+        if endpoint == "/item/remove":
+            return {"request_id": "req-rm-chained"}
+        return {
+            "link_token": "link-sandbox-chained-fresh",
+            "hosted_link_url": "https://hosted.plaid.com/link/chained-fresh",
+        }
+
+    chained_res = mod.PlaidPlugin(requester=_reject_then_revoked).oauth_url(
+        {"redirect_uri": "https://securo.example/plugins/oauth/callback"},
+        _ctx({"enable_investments": "true"}),
+    )
+    assert [ep for ep, _ in chained_events] == [
+        "/link/token/create",
+        "/link/token/create",
+        "/item/remove",
+        "/link/token/create",
+    ]
+    assert chained_res["secrets"] == {
+        "pending_link_token": "link-sandbox-chained-fresh",
+        "pending_link_mode": "create",
+    }
+
+
+def test_plaid_counterparties_payee_priority():
+    """When merchant_name is absent, payee selection prefers CounterpartyType priority
+    (merchant > income_source > marketplace > payment_app > payment_terminal >
+    financial_institution > delivery_service > other > unknown), preserving order on ties,
+    while merchant_name still wins when present."""
+    from app.plugins.contract import parse_payload
+
+    mod = _module()
+
+    # Direct unit assertions on _pick_counterparty_name
+    assert mod._pick_counterparty_name(None) == ""
+    assert mod._pick_counterparty_name("not-a-list") == ""
+    assert mod._pick_counterparty_name([{"name": "   ", "type": "merchant"}, "junk"]) == ""
+
+    # merchant beats every lower-priority type even when listed last
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Square", "type": "payment_terminal"},
+                {"name": "Chase", "type": "financial_institution"},
+                {"name": "Uber Eats", "type": "delivery_service"},
+                {"name": "Blue Bottle Coffee", "type": "merchant"},
+            ]
+        )
+        == "Blue Bottle Coffee"
+    )
+    # income_source beats financial_institution & marketplace
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Bank of America", "type": "financial_institution"},
+                {"name": "Stripe Market", "type": "marketplace"},
+                {"name": "Acme Payroll", "type": "income_source"},
+            ]
+        )
+        == "Acme Payroll"
+    )
+    # marketplace beats payment_app & payment_terminal
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Square", "type": "payment_terminal"},
+                {"name": "PayPal", "type": "payment_app"},
+                {"name": "Etsy", "type": "marketplace"},
+            ]
+        )
+        == "Etsy"
+    )
+    # payment_app beats payment_terminal & financial_institution
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Chase", "type": "financial_institution"},
+                {"name": "Toast POS", "type": "payment_terminal"},
+                {"name": "Venmo", "type": "payment_app"},
+            ]
+        )
+        == "Venmo"
+    )
+    # payment_terminal > financial_institution > delivery_service > other > unknown
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Misc", "type": "other"},
+                {"name": "DoorDash", "type": "delivery_service"},
+                {"name": "Wells Fargo", "type": "financial_institution"},
+                {"name": "Clover", "type": "payment_terminal"},
+            ]
+        )
+        == "Clover"
+    )
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Future Corp", "type": "brand_new_type"},
+                {"name": "DoorDash", "type": "delivery_service"},
+                {"name": "Wells Fargo", "type": "financial_institution"},
+            ]
+        )
+        == "Wells Fargo"
+    )
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Unknown Co"},
+                {"name": "Generic Other", "type": "other"},
+                {"name": "DoorDash", "type": "delivery_service"},
+            ]
+        )
+        == "DoorDash"
+    )
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "Unknown Co"},
+                {"name": "Generic Other", "type": "other"},
+            ]
+        )
+        == "Generic Other"
+    )
+    # Ties preserve first non-empty entry in Plaid's order
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "   ", "type": "merchant"},
+                {"name": "First Merchant", "type": "merchant"},
+                {"name": "Second Merchant", "type": "merchant"},
+            ]
+        )
+        == "First Merchant"
+    )
+    assert (
+        mod._pick_counterparty_name(
+            [
+                {"name": "First Unknown"},
+                {"name": "Second Unknown"},
+            ]
+        )
+        == "First Unknown"
+    )
+
+    # End-to-end sync + Securo contract check verifying merchant_name precedence & counterparty priority
+    ctx = type(
+        "Context",
+        (),
+        {
+            "secrets": MappingProxyType({"secret": "sec-1234", "access_token": "access-sandbox-1"}),
+            "config": MappingProxyType({"client_id": "cid-1234", "environment": "sandbox"}),
+            "securo": MappingProxyType({}),
+        },
+    )()
+
+    def _sync_req(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "item": {},
+                "accounts": [
+                    {
+                        "account_id": "acc-1",
+                        "name": "Checking",
+                        "type": "depository",
+                        "subtype": "checking",
+                        "balances": {"current": 500, "iso_currency_code": "USD"},
+                    }
+                ],
+            }
+        return {
+            "added": [
+                {
+                    "transaction_id": "tx-merchant-name-wins",
+                    "account_id": "acc-1",
+                    "amount": 12.50,
+                    "date": "2026-11-20",
+                    "name": "SQ *BLUE BOTTLE",
+                    "merchant_name": "Blue Bottle",
+                    "counterparties": [
+                        {"name": "Square", "type": "payment_terminal"},
+                        {"name": "Other Merchant", "type": "merchant"},
+                    ],
+                },
+                {
+                    "transaction_id": "tx-cp-priority",
+                    "account_id": "acc-1",
+                    "amount": 25.00,
+                    "date": "2026-11-20",
+                    "name": "UBER EATS CHIPOTLE",
+                    "merchant_name": None,
+                    "counterparties": [
+                        {"name": "Uber Eats", "type": "delivery_service"},
+                        {"name": "Chipotle", "type": "merchant"},
+                    ],
+                },
+                {
+                    "transaction_id": "tx-payroll",
+                    "account_id": "acc-1",
+                    "amount": -3000.00,
+                    "date": "2026-11-20",
+                    "name": "DIRECT DEP ACME",
+                    "merchant_name": None,
+                    "counterparties": [
+                        {"name": "Chase", "type": "financial_institution"},
+                        {"name": "Acme Corp", "type": "income_source"},
+                    ],
+                },
+            ],
+            "modified": [],
+            "removed": [],
+            "next_cursor": "cur-cp-1",
+            "has_more": False,
+        }
+
+    res = mod.PlaidPlugin(requester=_sync_req).sync({"state": {}}, ctx)
+    parsed = parse_payload(res["data"], ["accounts", "transactions"])
+    assert parsed is not None and parsed.accounts is not None
+    by_id = {t.external_id: t for t in (parsed.accounts[0].transactions or [])}
+    assert by_id["tx-merchant-name-wins"].payee == "Blue Bottle"
+    assert by_id["tx-cp-priority"].payee == "Chipotle"
+    assert by_id["tx-payroll"].payee == "Acme Corp"

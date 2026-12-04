@@ -1364,3 +1364,217 @@ async def test_api_oauth_callback_returns_409_when_busy_and_preserves_state(
     assert retried.status_code == 200
     assert retried.json()["status"] == "pending"
     assert state not in states
+
+
+@pytest.mark.asyncio
+async def test_disconnect_hook_invoked_on_delete_delete_all_and_follow_manifest(
+    session: AsyncSession, ids, monkeypatch
+):
+    """Deleting a connection, removing a plugin (`delete_all`), or dropping an
+    integration in `follow_manifest` calls optional `disconnect` with
+    `reinstall=False` before local removal, skips cleanly on `LookupError`,
+    never fails local deletion on errors (with secrets masked), and is skipped
+    during `notify_plugin=False` failed initial OAuth rollback."""
+    workspace_id, user_id = ids
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=MANIFEST["name"],
+            version=MANIFEST["version"],
+            commit=V1,
+            manifest=copy.deepcopy(MANIFEST),
+        )
+    )
+    await session.flush()
+
+    def _make_conn(name: str, *, integration: str = "signin", token: str = "tok_secret_123"):
+        conn = PluginConnection(
+            id=uuid.uuid4(),
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            integration=integration,
+            name=name,
+            status="active",
+            config={"client": "c1"},
+            secrets=vault.seal({"access_token": token}),
+            state={"cursor": f"cur-{name}"},
+            sync_minutes=30,
+            failures=0,
+            created_by=user_id,
+        )
+        session.add(conn)
+        return conn
+
+    c_delete = _make_conn("del-one")
+    c_lookup = _make_conn("del-lookup")
+    c_error = _make_conn("del-error")
+    c_broken = _make_conn("del-broken")
+    c_broken.secrets = "not-valid-sealed-data"
+    c_rollback = _make_conn("del-rollback")
+    c_all = _make_conn("del-all")
+    c_follow = _make_conn("del-follow", integration="keys")
+    await session.commit()
+
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    seen: list[tuple[str, str, dict[str, Any], bool]] = []
+
+    async def fake_call(_session, conn, method, params, _record=None, *, timeout=None, reinstall=True):
+        seen.append((conn.name, method, dict(params), reinstall))
+        assert timeout == connections._DISCONNECT_TIMEOUT
+        if conn.name == "del-lookup":
+            raise runner.PluginCallFailed("LookupError", "the plugin has no method 'disconnect'")
+        if conn.name == "del-error":
+            raise runner.PluginCallFailed("RuntimeError", "provider unreachable")
+        return {"removed": True}, {}
+
+    monkeypatch.setattr(connections, "_call", fake_call)
+
+    # 1. Standard `delete` calls `disconnect` with `reinstall=False`.
+    await connections.delete(session, c_delete)
+    # 2. Missing `disconnect` method (`LookupError`) is silently ignored.
+    await connections.delete(session, c_lookup)
+    # 3. Runtime error in `disconnect` does NOT block local deletion.
+    await connections.delete(session, c_error)
+    # 4. Unreadable/broken secrets skip the hook without failing deletion.
+    await connections.delete(session, c_broken)
+    # 5. Failed initial OAuth rollback (`notify_plugin=False`) skips the hook.
+    await connections.delete(session, c_rollback, notify_plugin=False)
+
+    assert await session.get(PluginConnection, c_delete.id) is None
+    assert await session.get(PluginConnection, c_lookup.id) is None
+    assert await session.get(PluginConnection, c_error.id) is None
+    assert await session.get(PluginConnection, c_broken.id) is None
+    assert await session.get(PluginConnection, c_rollback.id) is None
+
+    # 6. `follow_manifest` dropping an integration calls `disconnect` before removal.
+    trimmed_manifest = copy.deepcopy(MANIFEST)
+    trimmed_manifest["contributes"]["integrations"] = [
+        i for i in trimmed_manifest["contributes"]["integrations"] if i["key"] != "keys"
+    ]
+    await connections.follow_manifest(
+        session, workspace_id, parse_manifest(trimmed_manifest), lang="en"
+    )
+    await session.commit()
+    assert await session.get(PluginConnection, c_follow.id) is None
+
+    # 7. `delete_all` calls `disconnect` before removing remaining connections.
+    removed_count = await connections.delete_all(session, workspace_id, PLUGIN)
+    await session.commit()
+    assert removed_count == 1
+    assert await session.get(PluginConnection, c_all.id) is None
+
+    assert seen == [
+        ("del-one", "disconnect", {"state": {"cursor": "cur-del-one"}}, False),
+        ("del-lookup", "disconnect", {"state": {"cursor": "cur-del-lookup"}}, False),
+        ("del-error", "disconnect", {"state": {"cursor": "cur-del-error"}}, False),
+        ("del-follow", "disconnect", {"state": {"cursor": "cur-del-follow"}}, False),
+        ("del-all", "disconnect", {"state": {"cursor": "cur-del-all"}}, False),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_create_with_oauth_rollback_skips_disconnect_hook(
+    session: AsyncSession, ids, states, sync_locks, monkeypatch
+):
+    """When `start_oauth` fails during `create_with_oauth`, rolling back the
+    brand-new connection must NOT invoke the plugin's `disconnect` hook."""
+    workspace_id, user_id = ids
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=MANIFEST["name"],
+            version=MANIFEST["version"],
+            commit=V1,
+            manifest=copy.deepcopy(MANIFEST),
+        )
+    )
+    await session.commit()
+
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    methods: list[str] = []
+
+    async def fake_call(_session, _conn, method, _params, _record=None, **_kw):
+        methods.append(method)
+        if method == "oauth_url":
+            raise runner.PluginCallFailed("RuntimeError", "hosted link failed")
+        raise AssertionError(f"unexpected call to {method}")
+
+    monkeypatch.setattr(connections, "_call", fake_call)
+
+    with pytest.raises(runner.PluginCallFailed, match="hosted link failed"):
+        await connections.create_with_oauth(
+            session,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            can_write=True,
+            plugin_id=PLUGIN,
+            integration_key="signin",
+            name="FailedOAuth",
+            values={"client": "c1"},
+            lang="en",
+        )
+
+    assert methods == ["oauth_url"]
+    assert await session.scalar(select(PluginConnection.id)) is None
+
+
+@pytest.mark.asyncio
+async def test_disconnect_hook_never_reinstalls_from_catalog_on_runner_404(
+    session: AsyncSession, ids, monkeypatch
+):
+    """`_call(..., reinstall=False)` during `_notify_disconnect` must never
+    contact the catalog when the runner returns 404."""
+    workspace_id, user_id = ids
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=MANIFEST["name"],
+            version=MANIFEST["version"],
+            commit=V1,
+            manifest=copy.deepcopy(MANIFEST),
+        )
+    )
+    conn = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="signin",
+        name="OfflineDelete",
+        status="active",
+        config={"client": "c1"},
+        secrets=vault.seal({"access_token": "tok_offline"}),
+        state={},
+        sync_minutes=30,
+        failures=0,
+        created_by=user_id,
+    )
+    session.add(conn)
+    await session.commit()
+
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    reinstall_called = False
+
+    async def fail_reinstall(_record):
+        nonlocal reinstall_called
+        reinstall_called = True
+        return True
+
+    class MissingRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, *_args, **_kwargs):
+            raise runner.RunnerRefused("not installed", status=404)
+
+    monkeypatch.setattr(connections, "_reinstall", fail_reinstall)
+    monkeypatch.setattr(runner, "RunnerClient", MissingRunnerClient)
+
+    await connections.delete(session, conn)
+    assert reinstall_called is False
+    assert await session.get(PluginConnection, conn.id) is None
