@@ -333,3 +333,15 @@ async def test_currencies_include_uyu_with_metadata(client: AsyncClient):
     assert uyu["symbol"] == "$U"
     assert uyu["name"] == "Peso Uruguayo"
     assert uyu["flag"] == "🇺🇾"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_tzs_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    tzs = next((currency for currency in data if currency["code"] == "TZS"), None)
+
+    assert tzs is not None
+    assert tzs["symbol"] == "TSh"
+    assert tzs["name"] == "Tanzanian Shilling"
+    assert tzs["flag"] == "🇹🇿"

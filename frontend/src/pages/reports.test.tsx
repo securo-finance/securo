@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import ReportsPage from '@/pages/reports'
 import { saveReportsRange } from '@/lib/remembered-range'
@@ -985,4 +986,39 @@ describe('Reports page: a plugin\'s report', () => {
     expect(layouts.saves).toEqual([])
     expect(layouts.saved.reports?.map((item) => item.id)).toContain('plugin:maria/casa:pets')
   })
+})
+
+it('opens on the report and period a link names (ADR 0073)', async () => {
+  renderWithProviders(<ReportsPage />, { route: '/reports?tab=income_expenses&range=6m' })
+  await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+  // Six months, as the link asked, not the tab's own default.
+  await waitFor(() => expect(api.reports.incomeExpenses.mock.calls.at(-1)?.[0]).toBe(6))
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+})
+
+it('opening the same link again brings its report back after another was picked', async () => {
+  const { user } = renderWithProviders(
+    <><ReportsPage /><Link to="/reports?tab=income_expenses&range=6m">again</Link></>,
+    { route: '/reports?tab=income_expenses&range=6m' },
+  )
+  await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+  await user.click(screen.getByRole('button', { name: t('reports.netWorth') }))
+  await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+  await user.click(screen.getByRole('link', { name: 'again' }))
+  expect(await screen.findByRole('heading', { name: t('reports.incomeExpenses') })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+})
+
+
+it('a link to the default report wins over a saved layout that starts elsewhere', async () => {
+  layouts.saved = { reports: [{ id: 'cash_flow' }, { id: 'net_worth' }] }
+  renderWithProviders(<ReportsPage />, { route: '/reports?tab=net_worth&range=6m' })
+  // The first render shows Net Worth before the layout is known: wait for the
+  // page to settle on the saved layout, then check the link still won.
+  await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+  expect(screen.getByRole('heading', { name: t('reports.netWorth') })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: t('reports.cashFlow') })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+  layouts.saved = {}
 })

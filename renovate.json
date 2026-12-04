@@ -28,6 +28,12 @@
       "allowedVersions": "<7.1.0"
     },
     {
+      "description": "typescript-eslint 8.73 declares an optional peer `@typescript/native` limited to TypeScript 7.1 nightlies and betas. frontend/package.json already aliases `@typescript/native` to typescript 7.0.2, so npm nests a 7.1 nightly under each @typescript-eslint package and the lock goes out of sync for `npm ci`. Held at 8.72.2 with an exact pin in frontend/package.json until a release accepts 7.0.x or we move to 7.1.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript-eslint", "@typescript-eslint/*"],
+      "allowedVersions": "<8.73.0"
+    },
+    {
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "GitHub Actions (non-major)"

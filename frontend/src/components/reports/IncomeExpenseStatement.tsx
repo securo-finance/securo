@@ -49,7 +49,11 @@ function ChangeBadge({ change }: { change: { percent: number; good: boolean } })
       : change.good
         ? 'text-emerald-600 dark:text-emerald-400'
         : 'text-rose-600 dark:text-rose-400'
-  const label = Math.abs(rounded) > 999 ? `${rounded > 0 ? '>' : '<-'}999%` : `${rounded}%`
+  // A capped negative change reads "< −999%": "<-999%" renders as a left
+  // arrow with the default font's contextual alternates on, so the cap uses
+  // a spaced U+2212 minus instead of the "<-" pair.
+  const label =
+    Math.abs(rounded) > 999 ? (rounded > 0 ? '>999%' : '< −999%') : `${rounded}%`
   return (
     <span className={cn('inline-flex items-center gap-0.5 text-xs font-medium tabular-nums', tone)}>
       <Arrow size={13} aria-hidden="true" />

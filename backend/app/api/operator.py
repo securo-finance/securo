@@ -8,7 +8,7 @@ if they did not exist. The account lookup also needs MANAGED_INSTANCE on.
 import hmac
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response, status
@@ -24,6 +24,8 @@ from app.models.user import User
 from app.models.workspace import WorkspaceKind, WorkspaceStatus
 from app.schemas.invoice import IssuerTaxIdInput
 from app.services import (
+    account_closing_service,
+    admin_service,
     email_service,
     module_limit_service,
     notification_service,
@@ -104,6 +106,23 @@ class QuotaRead(QuotaValues):
     source: LimitsSource
     #: After this moment an excess has an effect (ADR 0055); null, never.
     excess_effective_at: Optional[datetime] = None
+
+
+class QuotaDefaultsWrite(QuotaValues):
+    """The defaults to set; at least one counter, explicit null for unbounded.
+
+    Every account without a row of its own follows them, so `{}` or a typo'd
+    key must not quietly set "a default with no limit". Clearing them is the
+    DELETE route.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _names_a_counter(self) -> "QuotaDefaultsWrite":
+        if not self.model_fields_set:
+            raise ValueError("name at least one limit; use null for no limit, or DELETE to clear the defaults")
+        return self
 
 
 class QuotaDefaultsRead(QuotaValues):
@@ -221,7 +240,7 @@ async def read_quota_defaults(session: AsyncSession = Depends(get_async_session)
 
 
 @router.put("/quota-defaults", response_model=QuotaDefaultsRead, dependencies=[Depends(operator_only)])
-async def write_quota_defaults(body: QuotaValues, session: AsyncSession = Depends(get_async_session)):
+async def write_quota_defaults(body: QuotaDefaultsWrite,session: AsyncSession = Depends(get_async_session)):
     """The limits every account without a row of its own is held to. Rewrites no account."""
     defaults = await quota_service.set_defaults(session, body.model_dump())
     await session.commit()
@@ -321,6 +340,9 @@ class OpenAccount(BaseModel):
     #: reference answers the account it already opened.
     external_reference: str = Field(min_length=1, max_length=255)
     language: str = Field(default="en", min_length=2, max_length=10)
+    #: How the person is called in the app (the greeting, the first-run
+    #: conversation). Left out, the conversation asks for it.
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     workspaces: list[OpenWorkspace] = Field(min_length=1, max_length=20)
     #: Left out, the account gets no limits of its own and follows the
     #: instance's defaults.
@@ -383,6 +405,7 @@ async def open_account(
             email=str(body.email),
             external_reference=body.external_reference,
             language=body.language,
+            name=body.name,
             workspaces=[
                 operator_account_service.WorkspaceRequest(
                     name=w.name,
@@ -407,7 +430,11 @@ async def open_account(
     # A retry answers the account it already opened and sends nothing again;
     # the resend route is there for that.
     access = operator_account_service.first_access(
-        user_manager, opened.user, body.first_access, send=opened.created
+        user_manager,
+        opened.user,
+        body.first_access,
+        send=opened.created,
+        templates=await admin_service.get_first_access_templates(session),
     )
     if access.message:
         background_tasks.add_task(email_service.deliver, access.message)
@@ -464,7 +491,12 @@ async def resend_first_access_link(
     _require_local_auth()
     if body.delivery == "email":
         _require_email()
-    access = operator_account_service.first_access(user_manager, user, body.delivery)
+    access = operator_account_service.first_access(
+        user_manager,
+        user,
+        body.delivery,
+        templates=await admin_service.get_first_access_templates(session),
+    )
     if body.delivery == "response" and access.password_set:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -473,6 +505,113 @@ async def resend_first_access_link(
     if access.message:
         background_tasks.add_task(email_service.deliver, access.message)
     return FirstAccessLinkRead(link=access.link)
+
+
+# --- Closing an account (#1974, ADR 0059) ---------------------------------------
+
+
+class ClosingReason(BaseModel):
+    """Required at each step, and kept in the record (ADR 0042)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ScheduleClosing(ClosingReason):
+    #: The day the account closes on; today or later.
+    closing_on: date
+
+
+class WorkspaceToSettle(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class ClosingRead(BaseModel):
+    user_id: uuid.UUID
+    closing_on: Optional[date] = None
+    #: What would refuse the closing today: other members and no other owner.
+    workspaces_to_settle: list[WorkspaceToSettle] = Field(default_factory=list)
+
+
+class ClosedRead(BaseModel):
+    user_id: uuid.UUID
+    deleted_workspaces: list[uuid.UUID]
+    files_removed: int
+    #: Files the storage refused to remove; logged on the server.
+    files_failed: int
+    backups_removed: int
+
+
+def _closing_refused(exc: account_closing_service.ClosingError) -> HTTPException:
+    detail: dict = {"code": exc.code, "message": exc.message}
+    if exc.workspaces:
+        detail["workspaces"] = [{"id": str(w.id), "name": w.name} for w in exc.workspaces]
+    return HTTPException(status_code=exc.status_code, detail=detail)
+
+
+def _settle(workspaces) -> list[WorkspaceToSettle]:
+    return [WorkspaceToSettle(id=w.id, name=w.name) for w in workspaces]
+
+
+@router.put(
+    "/accounts/{user_id}/closing",
+    response_model=ClosingRead,
+    dependencies=[Depends(managed_only), Depends(operator_only)],
+)
+async def schedule_closing(
+    user_id: uuid.UUID,
+    body: ScheduleClosing,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Schedule, or move, the day the account closes on. Until then it writes nothing."""
+    try:
+        done = await account_closing_service.schedule(
+            session, user_id, body.closing_on, reason=body.reason, ip=client_ip(request)
+        )
+    except account_closing_service.ClosingError as exc:
+        raise _closing_refused(exc) from exc
+    return ClosingRead(user_id=user_id, closing_on=done.closing_on, workspaces_to_settle=_settle(done.to_settle))
+
+
+@router.delete(
+    "/accounts/{user_id}/closing",
+    response_model=ClosingRead,
+    dependencies=[Depends(managed_only), Depends(operator_only)],
+)
+async def cancel_closing(
+    user_id: uuid.UUID,
+    body: ClosingReason,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Undo the scheduling, until the account is closed: it writes again."""
+    try:
+        await account_closing_service.cancel(session, user_id, reason=body.reason, ip=client_ip(request))
+    except account_closing_service.ClosingError as exc:
+        raise _closing_refused(exc) from exc
+    return ClosingRead(user_id=user_id)
+
+
+@router.post(
+    "/accounts/{user_id}/close",
+    response_model=ClosedRead,
+    dependencies=[Depends(managed_only), Depends(operator_only)],
+)
+async def close_account(
+    user_id: uuid.UUID,
+    body: ClosingReason,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Delete the account as ADR 0047 says, on or after its closing day. Cannot be undone."""
+    try:
+        closed = await account_closing_service.close(session, user_id, reason=body.reason, ip=client_ip(request))
+    except account_closing_service.ClosingError as exc:
+        raise _closing_refused(exc) from exc
+    return ClosedRead(**vars(closed))
 
 
 # --- Looking an account up (#1966) ---------------------------------------------

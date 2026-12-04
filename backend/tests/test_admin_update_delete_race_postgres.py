@@ -26,6 +26,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
+from starlette.responses import Response
 
 from app.api.users_me import update_me
 from app.core.auth import UserManager, _AccountLookupUserDatabase
@@ -269,6 +270,7 @@ async def test_a_profile_edit_arriving_while_the_account_is_deleted_says_so(
             manager = UserManager(_AccountLookupUserDatabase(owner_session, User))
             return await update_me(
                 request=_request(),
+                response=Response(),
                 user_update=UserUpdate(theme="ocean"),
                 user=owner,
                 session=owner_session,

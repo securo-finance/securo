@@ -18,6 +18,7 @@ from app.agents.providers.base import (
     ToolDefinition,
     Usage,
 )
+from app.agents.providers.dsml import DsmlTextFilter
 
 
 def normalize_openai_base_url(url: str) -> str:
@@ -207,6 +208,9 @@ class OpenAIProvider(LLMProvider):
                     last_key: Optional[tuple[str, object]] = None
                     finish_reason: Optional[str] = None
                     usage: Optional[Usage] = None
+                    # DeepSeek may write its tool calls into the text as DSML
+                    # markup; never show it, run the calls it names.
+                    text_filter = DsmlTextFilter()
                     async for raw in resp.aiter_lines():
                         if not raw.startswith("data:"):
                             continue
@@ -223,7 +227,9 @@ class OpenAIProvider(LLMProvider):
                         for choice in chunk.get("choices", []):
                             delta = choice.get("delta") or {}
                             if delta.get("content"):
-                                yield ChatChunk(type="text_delta", text=delta["content"])
+                                visible = text_filter.feed(delta["content"])
+                                if visible:
+                                    yield ChatChunk(type="text_delta", text=visible)
                             for tc in delta.get("tool_calls") or []:
                                 last_key = _tool_call_key(tc, last_key)
                                 fn = tc.get("function") or {}
@@ -247,6 +253,13 @@ class OpenAIProvider(LLMProvider):
                                     state["args"] += fn["arguments"]
                             if choice.get("finish_reason"):
                                 finish_reason = choice["finish_reason"]
+                    tail = text_filter.finish()
+                    if tail:
+                        yield ChatChunk(type="text_delta", text=tail)
+                    for call in text_filter.calls:
+                        calls[("dsml", len(calls))] = {"id": None, "name": call.name, "args": call.arguments}
+                    if text_filter.calls:
+                        finish_reason = "tool_calls"
                     for position, state in enumerate(calls.values()):
                         # A call with no name cannot be dispatched.
                         if not state["name"]:

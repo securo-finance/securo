@@ -86,13 +86,46 @@ class MemberRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class MemberInvite(BaseModel):
+class InvitationCreate(BaseModel):
     email: EmailStr
     role: str = "editor"
-    # Optional password — only used when inviting a brand-new user. If
-    # omitted, the endpoint rejects the invite when the target user
-    # doesn't exist. (Email-based magic-link onboarding can come later.)
-    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
+
+
+class InvitationRead(BaseModel):
+    """A pending invitation, as its workspace's owner sees it (ADR 0062).
+
+    Says nothing about the account behind the address, if there is one: the
+    answer is the same for a known and an unknown address. `link` is only
+    filled when the instance cannot send email, so the owner can pass it on.
+    """
+
+    id: uuid.UUID
+    email: str
+    role: str
+    created_at: datetime
+    expires_at: datetime
+    link: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class InvitationPreview(BaseModel):
+    """What the holder of an invitation link sees before accepting."""
+
+    workspace_name: str
+    invited_by: Optional[str] = None
+    email: str
+    role: str
+    expires_at: datetime
+
+
+class InvitationToken(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+
+
+class InvitationAcceptWithNewAccount(InvitationToken):
+    password: str = Field(min_length=8, max_length=128)
+    language: Optional[str] = Field(default=None, max_length=16)
 
 
 class MemberRoleUpdate(BaseModel):

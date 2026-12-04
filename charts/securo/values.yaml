@@ -29,6 +29,10 @@ secret:
   # Pluggy
   pluggyClientId: ""
   pluggyClientSecret: ""
+  # Optional webhook signing secret (whsec_...); empty leaves the route off.
+  # The previous one is set only while rotating (see .env.example).
+  pluggyWebhookSecret: ""
+  pluggyWebhookSecretPrevious: ""
 
   # Enable Banking
   enableBankingAppId: ""
@@ -57,6 +61,9 @@ config:
   localAuthEnabled: "true"
   # Leave empty to auto-compute from global.domain (e.g. http://securo.local/oauth/callback)
   pluggyOauthRedirectUri: ""
+  # true while rotating the webhook secret: a bad signature answers 503,
+  # which Pluggy retries, instead of 401 (see .env.example).
+  pluggyWebhookRotating: "false"
   enableBankingApiUrl: "https://api.enablebanking.com"
   # Leave empty to auto-compute from global.domain
   enableBankingOauthRedirectUri: ""
@@ -90,6 +97,11 @@ config:
   # catalog is fetched only when someone opens it.
   pluginsEnabled: "false"
   pluginsIndexUrl: "https://plugins.usesecuro.com/v1/index.json"
+
+  # Hosted instances only (MANAGED_INSTANCE on): the page where an account's
+  # holder manages their subscription, linked from the user menu with their
+  # email as ?email=. Empty shows no link.
+  accountManagementUrl: ""
 
   # Redis configuration
   # If redis.enabled is true, the internal redis will be deployed.

@@ -16,6 +16,7 @@ The workspace boundary (ADR 0002) is a filter each query has to remember. Tests 
 - The workspace lives on the session and is sent each time a transaction begins, so it survives a commit inside a request and never stays on a pooled connection. `current_workspace`, the MCP `call_tool` and workspace creation bind it.
 - A job never reads across workspaces. `workspace_makers` gives a job that covers all of them one session maker per workspace, and `maker_for_row` finds the workspace of a row given by id through a function that answers only that.
 - A transaction shared with a person from another workspace is readable, never writable, through a second policy that repeats `viewer_member_predicate`. An access token gets none.
+- Its category and category lines stay hidden; how its owner classifies it does not. `securo_shared_classification` answers, per shared row with a transfer-like or ignored category or with category lines (ADR 0017), the row category's two flags, whether any line counts, and how much of the lines is transfer-like and how much is out of income and expense: flags and amounts, no category ids or names, executable by the restricted role only. With the switch on, `counts_as_pnl`, `is_transfer_row`, `counts_as_user_pnl_row` and the list's ignored filter read it as `id = ANY(ARRAY(...))`, and the transactions list summary reads the lines' amounts over the same rows as its parts, except when filtered by category.
 
 ## Not covered yet
 

@@ -25,7 +25,7 @@ import logging
 import uuid
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Optional
 
 from fastapi import HTTPException, status
@@ -49,7 +49,7 @@ from app.schemas.asset_import import (
     AssetImportWarning,
     AssetOrderImport,
 )
-from app.services import asset_transaction_service, fx_rate_service
+from app.services import asset_service, asset_transaction_service, fx_rate_service
 from app.services.asset_group_service import ensure_group_in_workspace
 from app.services.import_service import (
     DATE_FORMAT_MAP,
@@ -650,11 +650,18 @@ def _fingerprints(rows: list[AssetTransaction]) -> dict[tuple, set[Optional[str]
         base = _order_key(tx.asset_id, tx)
         if ext:
             add(('external', tx.asset_id, ext), ext)
-        add(_row_key(tx.asset_id, tx), ext)
+        row_key = _row_key(tx.asset_id, tx)
+        add(row_key, ext)
         if tx.source_currency and tx.source_price is not None:
-            add(('source', *base, tx.source_currency, tx.source_price), ext)
+            source_key = ('source', *base, tx.source_currency, tx.source_price)
+            add(source_key, ext)
+            if tx.legacy_quantity_precision:
+                add(('legacy', *source_key), ext)
         else:
-            add(('plain', *base, tx.price), ext)
+            plain_key = ('plain', *base, tx.price)
+            add(plain_key, ext)
+            if tx.legacy_quantity_precision:
+                add(('legacy', *plain_key), ext)
     return seen
 
 
@@ -697,12 +704,35 @@ def _appearance_keys(
     return keys
 
 
+def _matches_legacy_quantity(
+    seen: dict[tuple, set[Optional[str]]],
+    asset_id: uuid.UUID,
+    order: AssetOrderImport,
+    source_currency: Optional[str],
+    raw_quantity: Decimal,
+) -> bool:
+    # An old import may be this same order with a rounded quantity. Without
+    # a matching broker ID that is ambiguous, so report it as a possible duplicate.
+    if order.kind == 'split':
+        return False
+    rounded = raw_quantity.quantize(asset_service.LEGACY_UNIT_STEP, rounding=ROUND_HALF_UP)
+    if rounded == order.quantity:
+        return False
+    legacy = order.model_copy(update={'quantity': rounded})
+    ext = order.external_id or None
+    base = _order_key(asset_id, legacy)
+    return _same_order(seen, ('legacy', 'plain', *base, legacy.price), ext) or (
+        source_currency is not None
+        and _same_order(seen, ('legacy', 'source', *base, source_currency, legacy.price), ext)
+    )
+
+
 def _stored_order(order: AssetOrderImport) -> AssetOrderImport:
     """The order with the quantity the ledger will store.
 
     Duplicate matching compares a file row with the stored one by quantity, so
-    both have to hold the same number: the column keeps six decimals and a
-    file may state more, and a re-upload would otherwise look like a new order.
+    both have to hold the same number: a file may state more decimals than
+    the column keeps, and a re-upload would otherwise look like a new order.
     A split's zero is left alone, as is a quantity too large to round, which
     the replay reports as a row of its own.
     """
@@ -908,6 +938,7 @@ async def _recheck_before_write(
     errors: list[AssetImportRowError],
     group_id: Optional[uuid.UUID],
     *,
+    raw_orders: dict[int, AssetOrderImport],
     seen_before_lock: dict[tuple, set[Optional[str]]],
     origin: dict[int, tuple[str, Decimal]],
 ) -> tuple[list[tuple[AssetOrderImport, AssetTransaction]], list[AssetImportRowError], list[int]]:
@@ -990,6 +1021,17 @@ async def _recheck_before_write(
                 # Somebody wrote this very order between the replay and the lock.
                 settled_rows.append(order.row)
                 continue
+            raw = raw_orders[order.row]
+            stated = _order_currency(raw.currency)
+            if _matches_legacy_quantity(
+                appeared, asset.id, _stored_order(raw), stated[0] if stated else None, raw.quantity,
+            ) or (order.row in origin and _matches_legacy_quantity(
+                appeared, asset.id, order, None, raw.quantity,
+            )):
+                errors.append(AssetImportRowError(
+                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
+                ))
+                continue
             if origin.get(order.row) is not None and _same_order(
                 appeared, ('plain', *_order_key(asset.id, entry), entry.price), ext,
             ):
@@ -1036,12 +1078,7 @@ async def import_orders(
     # before that day's trades, then the file's own order. Checking the rows in
     # any other order would measure a same-day sell against a split the file
     # states on a later line, and the stored ledger would replay it otherwise.
-    # The quantity the ledger stores, before anything is matched against the
-    # ledger: the same order uploaded again has to look the same both times.
-    ordered = [
-        _stored_order(o)
-        for o in sorted(orders, key=lambda o: (o.date, 0 if o.kind == 'split' else 1, o.row))
-    ]
+    ordered = sorted(orders, key=lambda o: (o.date, 0 if o.kind == 'split' else 1, o.row))
     tickers = [o.ticker for o in ordered]
     if not dry_run:
         # Before anything is read: a second import of the same ticker has to
@@ -1060,7 +1097,7 @@ async def import_orders(
             # Same orders already on the other holding is the strong signal:
             # this is the same position about to be counted twice.
             duplicated = any(
-                _row_key(other.id, o) in seen_elsewhere
+                _row_key(other.id, _stored_order(o)) in seen_elsewhere
                 for o in ordered if o.ticker == ticker
             )
             warnings.append(AssetImportWarning(
@@ -1115,7 +1152,8 @@ async def import_orders(
     entered_at = datetime.now(timezone.utc)
     today = app_today()
 
-    for order in ordered:
+    for raw_order in ordered:
+        order = _stored_order(raw_order)
         if order.ticker not in holdings and not resolvable.get(order.ticker, False):
             errors.append(AssetImportRowError(row=order.row, reason='unknown_ticker', ticker=order.ticker))
             continue
@@ -1131,7 +1169,7 @@ async def import_orders(
             continue
 
         if order.kind != 'split' and order.quantity == 0:
-            # Fewer units than the column keeps (0.0000004) round to none: the
+            # Fewer units than the column keeps can round to zero: the
             # row would book its fee and move no units, and its fingerprint
             # would match any other trade that rounds away.
             errors.append(AssetImportRowError(row=order.row, reason='invalid_quantity', ticker=order.ticker))
@@ -1158,6 +1196,13 @@ async def import_orders(
                 or (not converts and _same_order(seen, _row_key(asset.id, order), ext))
             ):
                 skipped_rows.append(order.row)
+                continue
+            if _matches_legacy_quantity(
+                seen, asset.id, order, stated[0] if stated else None, raw_order.quantity,
+            ):
+                errors.append(AssetImportRowError(
+                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
+                ))
                 continue
             if converts and _same_order(seen, ('plain', *fingerprint, order.price), ext):
                 # A row stored at this very number in the holding's currency:
@@ -1193,8 +1238,9 @@ async def import_orders(
             # another order, even when both convert to the same number. Only
             # a row stored at the converted price without a recorded origin
             # could be this order, or another one: it is named, not dropped.
-            if asset is not None and _same_order(
-                seen, ('plain', *_order_key(asset.id, order), order.price), order.external_id or None,
+            if asset is not None and (
+                _same_order(seen, ('plain', *_order_key(asset.id, order), order.price), order.external_id or None)
+                or _matches_legacy_quantity(seen, asset.id, order, None, raw_order.quantity)
             ):
                 errors.append(AssetImportRowError(
                     row=order.row, reason='possible_duplicate', ticker=order.ticker,
@@ -1274,7 +1320,7 @@ async def import_orders(
 
     accepted, errors, settled_rows = await _recheck_before_write(
         session, accepted, holdings, quotes, errors, group_id,
-        seen_before_lock=seen, origin=origin,
+        raw_orders={raw.row: raw for raw in orders}, seen_before_lock=seen, origin=origin,
     )
     skipped_rows.extend(settled_rows)
     to_create = sorted({o.ticker for o, _ in accepted if o.ticker not in holdings})

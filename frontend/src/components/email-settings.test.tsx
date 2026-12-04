@@ -10,6 +10,9 @@ vi.mock('@/lib/api', () => ({
   admin: { emailState: vi.fn(), updateEmailTemplates: vi.fn() },
 }))
 
+const RECOVERY = 'Recovery message'
+const FIRST_ACCESS = 'First-access message'
+
 const state: EmailState = {
   enabled: true,
   provider: 'smtp',
@@ -24,6 +27,28 @@ const state: EmailState = {
       body: 'Olá,\n\n{link}\n\nVale {minutes} minutos.',
     },
   },
+  first_access_templates: {
+    en: {
+      subject: 'Your {app_name} account is ready',
+      body: 'Hi,\n\n{link}\n\nThe link lasts {lifetime}.',
+    },
+    pt: {
+      subject: 'Sua conta no {app_name} está pronta',
+      body: 'Olá,\n\n{link}\n\nO link vale por {lifetime}.',
+    },
+  },
+}
+
+/** The fields of one language in one of the two messages. */
+function language(region: HTMLElement, message: string, name: 'English' | 'Portuguese') {
+  const section = within(region).getByRole('group', { name: message })
+  return within(section).getByRole('group', { name })
+}
+
+async function emailRegion() {
+  const region = await screen.findByRole('region', { name: 'Email' })
+  await within(region).findByRole('group', { name: RECOVERY })
+  return region
 }
 
 beforeEach(() => {
@@ -33,23 +58,27 @@ beforeEach(() => {
 })
 
 describe('email settings', () => {
-  it('shows the provider, the sender and the template of each language', async () => {
+  it('shows the provider, the sender and the template of each message and language', async () => {
     renderWithProviders(<EmailSettings />)
 
-    const region = await screen.findByRole('region', { name: 'Email' })
+    const region = await emailRegion()
     expect(await within(region).findByText('Email is on')).toBeVisible()
     expect(within(region).getByText('SMTP relay')).toBeVisible()
     expect(within(region).getByText('Securo <no-reply@example.com>')).toBeVisible()
 
-    const english = within(region).getByRole('group', { name: 'English' })
+    const english = language(region, RECOVERY, 'English')
     expect(within(english).getByLabelText('Subject')).toHaveValue('Reset your {app_name} password')
     expect(within(english).getByLabelText('Body')).toHaveValue('Hi,\n\n{link}\n\nIt lasts {minutes} minutes.')
 
-    const portuguese = within(region).getByRole('group', { name: 'Portuguese' })
+    const portuguese = language(region, RECOVERY, 'Portuguese')
     expect(within(portuguese).getByLabelText('Subject')).toHaveValue('Redefinir sua senha do {app_name}')
+
+    const firstAccess = language(region, FIRST_ACCESS, 'Portuguese')
+    expect(within(firstAccess).getByLabelText('Subject')).toHaveValue('Sua conta no {app_name} está pronta')
+    expect(within(firstAccess).getByLabelText('Body')).toHaveValue('Olá,\n\n{link}\n\nO link vale por {lifetime}.')
   })
 
-  it('saves the edited template with the other language as it was', async () => {
+  it('saves the edited template with everything else as it was', async () => {
     // The server answers something the draft did not say, so a field that
     // ignores the response keeps the typed text and the test says so.
     const saved: EmailState = {
@@ -58,10 +87,9 @@ describe('email settings', () => {
     }
     vi.mocked(admin.updateEmailTemplates).mockResolvedValue(saved)
     const { user } = renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
+    const region = await emailRegion()
 
-    const subject = within(english).getByLabelText('Subject')
+    const subject = within(language(region, RECOVERY, 'English')).getByLabelText('Subject')
     expect(within(region).getByRole('button', { name: 'Save templates' })).toBeDisabled()
     await user.clear(subject)
     await user.type(subject, 'New password')
@@ -70,8 +98,11 @@ describe('email settings', () => {
 
     await waitFor(() =>
       expect(admin.updateEmailTemplates).toHaveBeenCalledWith({
-        en: { ...state.templates.en, subject: 'New password' },
-        pt: state.templates.pt,
+        templates: {
+          en: { ...state.templates.en, subject: 'New password' },
+          pt: state.templates.pt,
+        },
+        first_access_templates: state.first_access_templates,
       }),
     )
     // What the server saved is what the fields show, and there is nothing
@@ -80,10 +111,48 @@ describe('email settings', () => {
     expect(within(region).getByRole('button', { name: 'Save templates' })).toBeDisabled()
   })
 
+  it('saves an edited first-access template with the recovery one as it was', async () => {
+    renderWithProviders(<EmailSettings />)
+    const region = await emailRegion()
+    const english = language(region, FIRST_ACCESS, 'English')
+
+    fireEvent.change(within(english).getByLabelText('Body'), {
+      target: { value: 'Welcome.\n\n{link}\n\nValid for {lifetime}.' },
+    })
+    expect(within(english).queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(within(region).getByRole('button', { name: 'Save templates' }))
+
+    await waitFor(() =>
+      expect(admin.updateEmailTemplates).toHaveBeenCalledWith({
+        templates: state.templates,
+        first_access_templates: {
+          en: { ...state.first_access_templates.en, body: 'Welcome.\n\n{link}\n\nValid for {lifetime}.' },
+          pt: state.first_access_templates.pt,
+        },
+      }),
+    )
+  })
+
+  it('refuses a first-access body without the link and says where', async () => {
+    const { user } = renderWithProviders(<EmailSettings />)
+    const region = await emailRegion()
+    const english = language(region, FIRST_ACCESS, 'English')
+
+    const body = within(english).getByLabelText('Body')
+    await user.clear(body)
+    await user.type(body, 'Open the app.')
+
+    expect(within(english).getByRole('alert')).toHaveTextContent('must contain {link}')
+    // The recovery message is untouched, so nothing is said there.
+    expect(within(language(region, RECOVERY, 'English')).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(region).getByRole('button', { name: 'Save templates' })).toBeDisabled()
+    expect(admin.updateEmailTemplates).not.toHaveBeenCalled()
+  })
+
   it('refuses a body without the link and says why', async () => {
     const { user } = renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
+    const region = await emailRegion()
+    const english = language(region, RECOVERY, 'English')
 
     const body = within(english).getByLabelText('Body')
     await user.clear(body)
@@ -96,8 +165,8 @@ describe('email settings', () => {
 
   it('refuses a body that wraps the link in another address and says why', async () => {
     renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
+    const region = await emailRegion()
+    const english = language(region, RECOVERY, 'English')
 
     // Typed straight in, because user-event reads `{` as the start of a key
     // name and cannot write the placeholder unchanged.
@@ -112,8 +181,8 @@ describe('email settings', () => {
 
   it('saves a body whose braces are the escaped literal, not a second field', async () => {
     renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
+    const region = await emailRegion()
+    const english = language(region, RECOVERY, 'English')
 
     // `{{link}}` is the literal text `{link}` the server's formatter leaves
     // alone, so it is not a second field.
@@ -127,8 +196,8 @@ describe('email settings', () => {
 
   it('refuses a body that builds an address out of the values', async () => {
     renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
+    const region = await emailRegion()
+    const english = language(region, RECOVERY, 'English')
 
     // No address in the template; `reset60.com` is one once {minutes} is filled.
     fireEvent.change(within(english).getByLabelText('Body'), {
@@ -142,8 +211,8 @@ describe('email settings', () => {
 
   it('refuses an address typed into the body beside the placeholder', async () => {
     renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
+    const region = await emailRegion()
+    const english = language(region, RECOVERY, 'English')
 
     // The address the check itself puts in place of {link}: written out by
     // hand it is a second link the reader is sent to, so it is not the
@@ -157,35 +226,41 @@ describe('email settings', () => {
     expect(admin.updateEmailTemplates).not.toHaveBeenCalled()
   })
 
-  it('restores the built-in text by saving no template', async () => {
+  it('restores the built-in text of both messages by saving no template', async () => {
     const builtIn: EmailState = {
       ...state,
       templates: {
         en: { subject: 'Reset your {app_name} password', body: 'Open the app:\n\n{link}' },
         pt: { subject: 'Redefinir sua senha do {app_name}', body: 'Abra o app:\n\n{link}' },
       },
+      first_access_templates: {
+        en: { subject: 'Your {app_name} account is ready', body: 'Choose a password:\n\n{link}' },
+        pt: { subject: 'Sua conta no {app_name} está pronta', body: 'Escolha uma senha:\n\n{link}' },
+      },
     }
     vi.mocked(admin.updateEmailTemplates).mockResolvedValue(builtIn)
     const { user } = renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
-    const body = within(english).getByLabelText('Body')
+    const region = await emailRegion()
+    const body = within(language(region, RECOVERY, 'English')).getByLabelText('Body')
+    const firstAccessBody = within(language(region, FIRST_ACCESS, 'English')).getByLabelText('Body')
     // Built-in text the saved template did not have, so the field turning
     // into it proves the response was applied.
     expect(body).toHaveValue('Hi,\n\n{link}\n\nIt lasts {minutes} minutes.')
 
     await user.click(await within(region).findByRole('button', { name: 'Restore default text' }))
 
-    await waitFor(() => expect(admin.updateEmailTemplates).toHaveBeenCalledWith({}))
+    await waitFor(() =>
+      expect(admin.updateEmailTemplates).toHaveBeenCalledWith({ templates: {}, first_access_templates: {} }),
+    )
     await waitFor(() => expect(body).toHaveValue('Open the app:\n\n{link}'))
+    expect(firstAccessBody).toHaveValue('Choose a password:\n\n{link}')
     expect(within(region).getByRole('button', { name: 'Save templates' })).toBeDisabled()
   })
 
   it('drops an unsaved edit when the restore brings back the text already loaded', async () => {
     const { user } = renderWithProviders(<EmailSettings />)
-    const region = await screen.findByRole('region', { name: 'Email' })
-    const english = await within(region).findByRole('group', { name: 'English' })
-    const subject = within(english).getByLabelText('Subject')
+    const region = await emailRegion()
+    const subject = within(language(region, RECOVERY, 'English')).getByLabelText('Subject')
 
     await user.clear(subject)
     await user.type(subject, 'Half written')
@@ -214,17 +289,21 @@ describe('email settings', () => {
     expect(await within(region).findByText('Resend')).toBeVisible()
   })
 
-  it('shows the templates without the controls on a managed instance', async () => {
+  it('shows both messages without the controls on a managed instance', async () => {
     renderWithProviders(<EmailSettings readOnly />)
 
     const region = await screen.findByRole('region', { name: 'Email' })
     expect(await within(region).findByTestId('email-managed')).toHaveTextContent('Configured by Securo')
 
     // The text in force stays readable; nothing can be typed or saved over it.
-    const english = within(region).getByRole('group', { name: 'English' })
-    expect(within(english).getByLabelText('Subject')).toBeDisabled()
-    expect(within(english).getByLabelText('Subject')).toHaveValue(state.templates.en.subject)
-    expect(within(english).getByLabelText('Body')).toHaveAttribute('readonly')
+    for (const message of [RECOVERY, FIRST_ACCESS]) {
+      const english = language(region, message, 'English')
+      expect(within(english).getByLabelText('Subject')).toBeDisabled()
+      expect(within(english).getByLabelText('Body')).toHaveAttribute('readonly')
+    }
+    expect(within(language(region, FIRST_ACCESS, 'English')).getByLabelText('Subject')).toHaveValue(
+      state.first_access_templates.en.subject,
+    )
     expect(within(region).queryByRole('button', { name: 'Save templates' })).not.toBeInTheDocument()
     expect(within(region).queryByRole('button', { name: 'Restore default text' })).not.toBeInTheDocument()
   })

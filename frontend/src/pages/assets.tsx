@@ -81,7 +81,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
@@ -106,7 +106,7 @@ import {
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatUnits, unitsInputValue } from '@/lib/format'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
 
@@ -395,6 +395,20 @@ export default function AssetsPage() {
       // Storage unavailable: the tab just isn't remembered.
     }
   }
+  // A link to another tab while the page is open (the assistant can send
+  // one, ADR 0073) switches to it; the first render already read it.
+  // Keyed on the navigation, not the address: the same link opened again
+  // brings its tab back after a tab was picked by hand.
+  const location = useLocation()
+  const firstNavigation = useRef(location.key)
+  useEffect(() => {
+    if (location.key === firstNavigation.current) return
+    firstNavigation.current = location.key
+    const linked = new URLSearchParams(location.search).get('tab')
+    if (ASSETS_TABS.includes(linked as AssetsTab)) setActiveTab(linked as AssetsTab)
+    // setActiveTab changes each render; what matters is the navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
   // Holding id for the lightweight "add transaction to this holding" dialog,
   // opened from the holdings table ("+ add buys") and the inline ledger.
   const [addTxAssetId, setAddTxAssetId] = useState<string | null>(null)
@@ -1006,7 +1020,7 @@ export default function AssetsPage() {
     resetMarketPriceForm()
     if (asset.valuation_method === 'market_price' && asset.ticker) {
       setFormTickerQuery(asset.ticker)
-      setFormUnits(asset.units?.toString() ?? '')
+      setFormUnits(unitsInputValue(asset.units))
       // Synthesize a quote from the cached fields so the preview shows
       // immediately — we skip a round-trip to yfinance on edit open.
       if (asset.last_price != null) {
@@ -1327,7 +1341,7 @@ export default function AssetsPage() {
             <>
           {/* Quant. */}
           <div className="text-end tabular-nums text-muted-foreground">
-            {asset.units != null ? mask(`${asset.units}`) : '—'}
+            {asset.units != null ? mask(formatUnits(asset.units, locale)) : '—'}
           </div>
           {/* Preço Médio */}
           <div className="text-end tabular-nums">
@@ -3198,7 +3212,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                           </div>
                         ) : (
                           <div key={tx.id} style={{ marginTop: 3, fontSize: 11, fontWeight: 500, color: tx.kind === 'buy' ? '#10B981' : '#F43F5E' }}>
-                            {tx.kind === 'buy' ? t('assets.txBuy') : t('assets.txSell')} {mask(`${tx.quantity}`)} × {mask(formatCurrency(tx.price, currency, loc))}
+                            {tx.kind === 'buy' ? t('assets.txBuy') : t('assets.txSell')} {mask(formatUnits(tx.quantity, loc))} × {mask(formatCurrency(tx.price, currency, loc))}
                           </div>
                         ))}
                       </div>
@@ -3446,7 +3460,7 @@ function AssetTransactionsTab({
     setEditingTx(tx)
     setFormKind(tx.kind)
     setFormHolding(tx.asset_id)
-    setFormQuantity(`${tx.quantity}`)
+    setFormQuantity(unitsInputValue(tx.quantity))
     setFormPrice(`${tx.price}`)
     setFormFee(tx.fee ? `${tx.fee}` : '')
     setFormOldUnits(`${tx.old_units ?? ''}`)
@@ -3567,7 +3581,7 @@ function AssetTransactionsTab({
                     {new Date(tx.date + 'T00:00:00').toLocaleDateString(dateLocale)} ·{' '}
                     {tx.kind === 'split'
                       ? splitRatio(tx, locale)
-                      : <>{mask(`${tx.quantity}`)} × {mask(formatCurrency(tx.price, cur, locale))}</>}
+                      : <>{mask(formatUnits(tx.quantity, locale))} × {mask(formatCurrency(tx.price, cur, locale))}</>}
                   </p>
                 </div>
                 {tx.kind !== 'split' && (
@@ -3727,7 +3741,7 @@ function AssetTransactionsTab({
                 {oversell && (
                   <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
                     <AlertTriangle size={13} className="shrink-0" />
-                    {t('assets.oversellWarning', { available: selectedHeldUnits })}
+                    {t('assets.oversellWarning', { available: formatUnits(selectedHeldUnits, locale) })}
                   </p>
                 )}
                 {formQuantity && formPrice && parseFloat(formQuantity) > 0 && (
@@ -3840,7 +3854,7 @@ export function HoldingLedger({
                 {new Date(tx.date + 'T00:00:00').toLocaleDateString(dateLocale)} ·{' '}
                 {tx.kind === 'split'
                   ? splitRatio(tx, locale)
-                  : <>{mask(`${tx.quantity}`)} × {mask(formatCurrency(tx.price, asset.currency, locale))}</>}
+                  : <>{mask(formatUnits(tx.quantity, locale))} × {mask(formatCurrency(tx.price, asset.currency, locale))}</>}
               </span>
               {tx.kind !== 'split' && (
                 <span className="text-xs font-semibold tabular-nums text-foreground">
@@ -4066,7 +4080,7 @@ export function AddHoldingTransactionDialog({
               {oversell && (
                 <p className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={13} className="shrink-0" />
-                  {t('assets.oversellWarning', { available: heldUnits })}
+                  {t('assets.oversellWarning', { available: formatUnits(heldUnits, locale) })}
                 </p>
               )}
               {quantity && price && parseFloat(quantity) > 0 && (

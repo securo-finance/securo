@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional, cast
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
@@ -56,6 +56,8 @@ class Agent(Base):
     # message before each turn — user name, currency, today's date,
     # account list. Saves the user from having to repeat themselves.
     auto_context: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # The agent remembers lasting facts across conversations (ADR 0071).
+    memory_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # At most one agent per user has is_default=True (enforced by partial
@@ -66,12 +68,26 @@ class Agent(Base):
     # enabled; after that, only rows grant access and a tool that shows up
     # later starts disabled.
     tools_initialized: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The workspace's assistant on a managed instance (ADR 0064): created by
+    # the app, not by a person, with its prompt, temperature and LLM fixed in
+    # code. At most one per workspace, enforced by the partial unique index.
+    is_managed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     tools: Mapped[list["AgentTool"]] = relationship(back_populates="agent", cascade="all, delete-orphan")
     conversations: Mapped[list["Conversation"]] = relationship(back_populates="agent", cascade="all, delete-orphan")
     knowledge_docs: Mapped[list["KnowledgeDoc"]] = relationship(back_populates="agent", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        Index(
+            "uq_agents_one_managed_per_workspace",
+            "workspace_id",
+            unique=True,
+            postgresql_where=text("is_managed"),
+            sqlite_where=text("is_managed"),
+        ),
+    )
 
     # Virtual attributes populated by agent_service queries (not DB columns).
     conversation_count = cast(int, 0)

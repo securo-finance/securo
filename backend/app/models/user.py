@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
 
 from fastapi_users.db import SQLAlchemyBaseUserTableUUID
-from sqlalchemy import JSON, Boolean, DateTime, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -64,6 +64,10 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
         DateTime(timezone=True), nullable=True, default=None
     )
 
+    # The day a managed instance's operator closes this account on (#1974,
+    # ADR 0059). While set the account reads and exports and writes nothing.
+    closing_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True, default=None)
+
     # When the operator of a managed instance suspended this account (#1970).
     # Every workspace it created carries the same mark, and one it creates
     # meanwhile is born with it.
@@ -93,6 +97,13 @@ class User(SQLAlchemyBaseUserTableUUID, Base):
     category_groups: Mapped[list["CategoryGroup"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     bank_connections: Mapped[list["BankConnection"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     passkeys: Mapped[list["UserPasskey"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def is_account_holder(self) -> bool:
+        """Whether the operator of a managed instance opened this account
+        (#2093), as opposed to a person only invited to a workspace. Says so
+        without handing out the reference itself."""
+        return self.external_reference is not None
 
     @property
     def display_name(self) -> Optional[str]:

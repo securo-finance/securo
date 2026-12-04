@@ -82,6 +82,7 @@ const CURRENCY_LOCALE: Record<string, string> = {
   ZAR: 'en-ZA',
   GEL: 'en-GE',
   ILS: 'en-IL',
+  TZS: 'en-TZ',
 }
 
 /**
@@ -229,6 +230,27 @@ export function formatCurrency(
   // residue that summed balances and FX conversions leave behind.
   const factor = 10 ** (formatter.resolvedOptions().maximumFractionDigits ?? 2)
   return ltrAmount(formatter.format(Math.round(value * factor) === 0 ? 0 : value))
+}
+
+/**
+ * An asset quantity in the account's language, up to the 8 decimals the
+ * backend keeps: "0,00000001" in pt-BR, "0.00000001" in en. Interpolating the
+ * number raw gave "1e-8" below 0.000001 and always used a dot. No thousands
+ * grouping, so whole and two-decimal quantities read as they did before.
+ */
+export function formatUnits(value: number, locale = 'en-US'): string {
+  return ltrAmount(
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 8, useGrouping: false }).format(value),
+  )
+}
+
+/**
+ * An asset quantity as a number input's value: dot decimal, no exponent.
+ * `String(1e-8)` is "1e-8", which a number input accepts and shows as is.
+ */
+export function unitsInputValue(value: number | null | undefined): string {
+  if (value == null) return ''
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 8, useGrouping: false }).format(value)
 }
 
 /**
