@@ -139,6 +139,11 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("PUT", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated scheduling of an account's closing (#1974)",
     ("DELETE", "/api/operator/accounts/{user_id}/closing"): "operator-token-gated undo of an account's closing (#1974)",
     ("POST", "/api/operator/accounts/{user_id}/close"): "operator-token-gated closing of an account (#1974)",
+    # Pluggy's notification: no user and no session, checked by its HMAC
+    # signature over the raw body; it only queues a re-read of the item
+    # Pluggy names (#2210). Mounted when PLUGGY_WEBHOOK_SECRET is set, which
+    # the test process does.
+    ("POST", "/api/webhooks/pluggy"): "HMAC-signed provider webhook, no user session (#2210)",
 }
 
 # Gated by the operator's token instead of a user (ADR 0049).
@@ -165,7 +170,7 @@ PUBLIC_ROUTES = {
         "/login", "/logout", "/register", "/forgot-password", "/reset-password",
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
-        "/api/invitations/accept-new",
+        "/api/invitations/accept-new", "/api/webhooks/pluggy",
     )
 }
 WORKSPACE_READ_ROUTES = {
