@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import ReportsPage from '@/pages/reports'
 import { saveReportsRange } from '@/lib/remembered-range'
@@ -1013,7 +1013,12 @@ it('opening the same link again brings its report back after another was picked'
 it('a link to the default report wins over a saved layout that starts elsewhere', async () => {
   layouts.saved = { reports: [{ id: 'cash_flow' }, { id: 'net_worth' }] }
   renderWithProviders(<ReportsPage />, { route: '/reports?tab=net_worth&range=6m' })
-  expect(await screen.findByRole('heading', { name: t('reports.netWorth') })).toBeInTheDocument()
-  await waitFor(() => expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary'))
+  // The first render shows Net Worth before the layout is known: wait for the
+  // page to settle on the saved layout, then check the link still won.
+  await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+  expect(screen.getByRole('heading', { name: t('reports.netWorth') })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: t('reports.cashFlow') })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
   layouts.saved = {}
 })
