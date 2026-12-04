@@ -3812,7 +3812,9 @@
       "moveToAll": "Compartilhar com todos os agentes",
       "moveToThis": "Deixar só com este agente",
       "loadFailed": "Não foi possível carregar a memória",
-      "retry": "Tentar de novo"
+      "retry": "Tentar de novo",
+      "changedSince": "Não desfeito: você alterou esse item depois.",
+      "usageOthers": "{{count}} de {{max}} · {{others}} com outros agentes"
     }
   },
   "reconciliation": {

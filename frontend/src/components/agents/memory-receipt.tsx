@@ -33,11 +33,17 @@ export function MemoryReceipt({ agentId, changes, full = false }: { agentId: str
       for (const c of [...changes].reverse()) {
         try {
           if (c.op === 'add') await agents.memory.remove(c.id)
-          else if (c.op === 'update' && c.previous) await agents.memory.edit(c.id, { content: c.previous })
+          // Only if it still says what this change wrote: a later edit stays.
+          else if (c.op === 'update' && c.previous) await agents.memory.edit(c.id, { content: c.previous, expected: c.content })
           else if (c.op === 'remove' && c.previous) await agents.memory.add(agentId, c.scope, c.previous, c.agent_only)
         } catch (err) {
           // Gone already (undone before, or forgotten on the agent's page): nothing to undo.
-          if (!notFound(err)) throw err
+          if (notFound(err)) continue
+          if ((err as { response?: { status?: number } })?.response?.status === 409) {
+            toast.error(t('agents.memory.changedSince'))
+            continue
+          }
+          throw err
         }
       }
     },

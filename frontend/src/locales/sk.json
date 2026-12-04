@@ -3971,7 +3971,9 @@
       "moveToAll": "Zdieľať so všetkými agentmi",
       "moveToThis": "Nechať len pre tohto agenta",
       "loadFailed": "Pamäť sa nepodarilo načítať",
-      "retry": "Skúsiť znova"
+      "retry": "Skúsiť znova",
+      "changedSince": "Nevrátené: záznam ste medzitým zmenili.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u iných agentov"
     }
   },
   "reconciliation": {

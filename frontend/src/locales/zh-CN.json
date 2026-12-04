@@ -3797,7 +3797,9 @@
       "moveToAll": "与所有智能体共享",
       "moveToThis": "仅留给此智能体",
       "loadFailed": "无法加载记忆",
-      "retry": "重试"
+      "retry": "重试",
+      "changedSince": "未撤销：该条目之后已被修改。",
+      "usageOthers": "{{count}} / {{max}} · {{others}} 条在其他智能体"
     }
   },
   "reconciliation": {

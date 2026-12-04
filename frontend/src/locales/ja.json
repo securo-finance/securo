@@ -3797,7 +3797,9 @@
       "moveToAll": "全エージェントと共有",
       "moveToThis": "このエージェント専用にする",
       "loadFailed": "メモリーを読み込めませんでした",
-      "retry": "再試行"
+      "retry": "再試行",
+      "changedSince": "元に戻せません: その項目はその後変更されています。",
+      "usageOthers": "{{count}} / {{max}} ・ 他のエージェントに {{others}}"
     }
   },
   "reconciliation": {

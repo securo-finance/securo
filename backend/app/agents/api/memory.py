@@ -45,6 +45,10 @@ class MemoryList(BaseModel):
     general: list[MemoryEntry]
     mine: list[MemoryEntry]
     can_edit_general: bool
+    #: Entries stored of each kind, other agents' own included: what the
+    #: limit counts, so it can read more than this agent's list.
+    mine_used: int = 0
+    general_used: int = 0
     max_entries: int = memory_service.MAX_ENTRIES
     max_chars: int = memory_service.KIND_MAX_CHARS
 
@@ -61,6 +65,8 @@ class MemoryUpdate(BaseModel):
     agent_only: Optional[bool] = None
     #: The agent whose page the entry is kept for, when moved to one agent.
     agent_id: Optional[uuid.UUID] = None
+    #: The text the caller last saw (Undo): refused with 409 if it changed since.
+    expected: Optional[str] = Field(default=None, max_length=memory_service.ENTRY_MAX)
 
 
 def _read(entry: AgentMemory) -> MemoryEntry:
@@ -101,6 +107,8 @@ async def list_memory(
         general=[_read(r) for r in rows if r.user_id is None],
         mine=[_read(r) for r in rows if r.user_id is not None],
         can_edit_general=ctx.can_write,
+        mine_used=await memory_service.stored_count(session, ctx.workspace.id, ctx.user_id),
+        general_used=await memory_service.stored_count(session, ctx.workspace.id, None),
     )
 
 
@@ -147,7 +155,10 @@ async def edit_memory(
     try:
         return _read(await memory_service.edit(
             session, entry, body.content, agent_id=body.agent_id, agent_only=body.agent_only,
+            expected=body.expected,
         ))
+    except memory_service.MemoryChanged as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except memory_service.MemoryRefused as exc:
         raise _refused(exc) from exc
 

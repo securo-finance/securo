@@ -3937,7 +3937,9 @@
       "moveToAll": "Udostępnij wszystkim agentom",
       "moveToThis": "Zostaw tylko dla tego agenta",
       "loadFailed": "Nie udało się wczytać pamięci",
-      "retry": "Spróbuj ponownie"
+      "retry": "Spróbuj ponownie",
+      "changedSince": "Nie cofnięto: zmieniłeś ten wpis w międzyczasie.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u innych agentów"
     }
   },
   "reconciliation": {

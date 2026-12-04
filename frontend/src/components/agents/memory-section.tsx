@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Bot, Brain, Check, Edit2, Layers, Lock, Plus, Trash2, Users, X } from 'lucide-react'
@@ -83,19 +83,26 @@ function Entry({ agentId, entry, editable, onChanged }: { agentId: string; entry
 }
 
 function Group({
-  agentId, scope, entries, editable, max, onChanged,
+  agentId, scope, entries, used, editable, max, onChanged,
 }: {
-  agentId: string; scope: MemoryScope; entries: AgentMemoryEntry[]; editable: boolean; max: number; onChanged: () => void
+  agentId: string; scope: MemoryScope; entries: AgentMemoryEntry[]; used: number; editable: boolean; max: number
+  onChanged: () => void
 }) {
   const { t } = useTranslation()
-  const [text, setText] = useState('')
-  const [agentOnly, setAgentOnly] = useState(false)
+  const [text, setTextState] = useState('')
+  const [agentOnly, setAgentOnlyState] = useState(false)
+  // The draft as it is now, read when a save that started earlier ends.
+  const draft = useRef({ text: '', agentOnly: false })
+  const setText = (value: string) => { draft.current.text = value; setTextState(value) }
+  const setAgentOnly = (value: boolean) => { draft.current.agentOnly = value; setAgentOnlyState(value) }
   const add = useMutation({
-    mutationFn: (content: string) => agents.memory.add(agentId, scope, content, agentOnly),
-    onSuccess: (_entry, submitted) => {
-      // Clear what was sent, not what was typed since.
-      setText((current) => (current.trim() === submitted ? '' : current))
-      setAgentOnly(false)
+    mutationFn: (sent: { content: string; agentOnly: boolean }) => agents.memory.add(agentId, scope, sent.content, sent.agentOnly),
+    onSuccess: (_entry, sent) => {
+      // Clear what was sent, not a draft started meanwhile (its text and its choice of agents stay).
+      if (draft.current.text.trim() === sent.content) {
+        setText('')
+        setAgentOnly(false)
+      }
       onChanged()
     },
     onError: (err) => toast.error(errorText(err, t('agents.memory.saveFailed'))),
@@ -111,7 +118,9 @@ function Group({
           </h4>
           <p className="text-xs text-muted-foreground">{t(`agents.memory.${scope}.hint`)}</p>
         </div>
-        <span className="shrink-0 text-xs text-muted-foreground">{t('agents.memory.usage', { count: entries.length, max })}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{used > entries.length
+            ? t('agents.memory.usageOthers', { count: used, max, others: used - entries.length })
+            : t('agents.memory.usage', { count: used, max })}</span>
       </div>
       {entries.length === 0 ? (
         <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">{t(`agents.memory.${scope}.empty`)}</p>
@@ -121,7 +130,7 @@ function Group({
         </ul>
       )}
       {editable && (
-        <form className="flex flex-wrap items-center gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate(text.trim()) }}>
+        <form className="flex flex-wrap items-center gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate({ content: text.trim(), agentOnly }) }}>
           <Input
             value={text} maxLength={300} className="h-8 min-w-0 flex-1 text-sm"
             placeholder={t(`agents.memory.${scope}.placeholder`)} aria-label={t(`agents.memory.${scope}.placeholder`)}
@@ -190,9 +199,10 @@ export function MemorySection({ agentId, canEditAgent }: { agentId: string; canE
       ) : (
         <div className={data.enabled ? 'space-y-5' : 'space-y-5 opacity-60'}>
           {!data.enabled && <p className="text-xs text-muted-foreground">{t('agents.memory.offHint')}</p>}
-          <Group agentId={agentId} scope="person" entries={data.mine} editable max={data.max_entries} onChanged={refresh} />
-          <Group agentId={agentId} scope="general" entries={data.general} editable={data.can_edit_general}
+          <Group agentId={agentId} scope="person" entries={data.mine} used={data.mine_used} editable
             max={data.max_entries} onChanged={refresh} />
+          <Group agentId={agentId} scope="general" entries={data.general} used={data.general_used}
+            editable={data.can_edit_general} max={data.max_entries} onChanged={refresh} />
         </div>
       )}
     </div>

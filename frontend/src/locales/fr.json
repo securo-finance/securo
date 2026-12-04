@@ -3812,7 +3812,9 @@
       "moveToAll": "Partager avec tous les agents",
       "moveToThis": "Réserver à cet agent",
       "loadFailed": "Impossible de charger la mémoire",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "changedSince": "Non annulé : vous avez modifié cette entrée depuis.",
+      "usageOthers": "{{count}} sur {{max}} · {{others}} chez d'autres agents"
     }
   },
   "reconciliation": {

@@ -17,7 +17,7 @@ const list = (over: Partial<AgentMemoryList> = {}): AgentMemoryList => ({
   enabled: true,
   mine: [{ id: 'm1', scope: 'person', agent_only: false, content: 'Prefers short answers', source: 'agent', created_at: null, updated_at: null }],
   general: [{ id: 'g1', scope: 'general', agent_only: false, content: 'Home covers rent and bills', source: 'person', created_at: null, updated_at: null }],
-  can_edit_general: true, max_entries: 40, max_chars: 4000, ...over,
+  can_edit_general: true, mine_used: 1, general_used: 1, max_entries: 40, max_chars: 4000, ...over,
 })
 
 describe('MemorySection', () => {
@@ -45,7 +45,7 @@ describe('MemorySection', () => {
     const mine = await screen.findByTestId('memory-person')
 
     memory.add.mockImplementation(async () => {
-      memory.list.mockResolvedValue(list({ mine: [entry('m1', 'Prefers short answers'), entry('m2', 'Has two kids')] }))
+      memory.list.mockResolvedValue(list({ mine: [entry('m1', 'Prefers short answers'), entry('m2', 'Has two kids')], mine_used: 2 }))
     })
     fireEvent.change(within(mine).getByLabelText(/I get paid on the 5th/), { target: { value: 'Has two kids' } })
     fireEvent.click(within(mine).getByRole('button', { name: 'Add' }))
@@ -63,7 +63,7 @@ describe('MemorySection', () => {
     expect(memory.edit).toHaveBeenCalledWith('m1', { content: 'Prefers very short answers' })
 
     memory.remove.mockImplementation(async () => {
-      memory.list.mockResolvedValue(list({ mine: [entry('m2', 'Has two kids')] }))
+      memory.list.mockResolvedValue(list({ mine: [entry('m2', 'Has two kids')], mine_used: 1 }))
     })
     fireEvent.click(within(mine).getAllByRole('button', { name: 'Forget' })[0])
     await waitFor(() => expect(within(mine).queryByText('Prefers very short answers')).toBeNull())
@@ -142,7 +142,7 @@ describe('MemoryReceipt', () => {
     fireEvent.click(within(receipt).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(screen.getByText('Undone')).toBeInTheDocument())
     expect(memory.add).toHaveBeenCalledWith('a1', 'general', 'Old fact', undefined)
-    expect(memory.edit).toHaveBeenCalledWith('m1', { content: 'Prefers lists' })
+    expect(memory.edit).toHaveBeenCalledWith('m1', { content: 'Prefers lists', expected: 'Prefers tables' })
     expect(memory.remove).toHaveBeenCalledWith('n1')
     expect(memory.add.mock.invocationCallOrder[0]).toBeLessThan(memory.remove.mock.invocationCallOrder[0])
   })
@@ -169,20 +169,62 @@ describe('MemorySection agents', () => {
   })
 
   it('shows which agents read an entry and moves it between all and this one', async () => {
-    memory.edit.mockResolvedValue({})
+    memory.edit.mockImplementation(async () => {
+      memory.list.mockResolvedValue(list({ mine: [{ ...list().mine[0], agent_only: true }] }))
+    })
     renderWithProviders(<MemorySection agentId="a1" canEditAgent />)
     const mine = await screen.findByTestId('memory-person')
     fireEvent.click(within(mine).getByRole('button', { name: 'All agents' }))
-    await waitFor(() => expect(memory.edit).toHaveBeenCalledWith('m1', { agent_only: true, agent_id: 'a1' }))
+    expect(await within(mine).findByRole('button', { name: 'This agent' })).toBeInTheDocument()
+    expect(memory.edit).toHaveBeenCalledWith('m1', { agent_only: true, agent_id: 'a1' })
   })
 
   it('adds an entry for this agent only', async () => {
-    memory.add.mockResolvedValue({})
+    memory.add.mockImplementation(async () => {
+      memory.list.mockResolvedValue(list({ mine: [...list().mine, {
+        id: 'm9', scope: 'person', agent_only: true, content: 'Be blunt with me', source: 'person', created_at: null, updated_at: null,
+      }], mine_used: 2 }))
+    })
     renderWithProviders(<MemorySection agentId="a1" canEditAgent />)
     const mine = await screen.findByTestId('memory-person')
     fireEvent.change(within(mine).getByLabelText(/I get paid on the 5th/), { target: { value: 'Be blunt with me' } })
     fireEvent.click(within(mine).getByLabelText('Only this agent'))
     fireEvent.click(within(mine).getByRole('button', { name: 'Add' }))
-    await waitFor(() => expect(memory.add).toHaveBeenCalledWith('a1', 'person', 'Be blunt with me', true))
+    const row = (await within(mine).findByText('Be blunt with me')).closest('li')!
+    expect(within(row).getByRole('button', { name: 'This agent' })).toBeInTheDocument()
+    expect(within(mine).getByLabelText('Only this agent')).not.toBeChecked()
+    expect(memory.add).toHaveBeenCalledWith('a1', 'person', 'Be blunt with me', true)
+  })
+
+  it('keeps the choice of agents made for a draft typed while saving', async () => {
+    let finish: () => void = () => {}
+    memory.add.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+    renderWithProviders(<MemorySection agentId="a1" canEditAgent />)
+    const mine = await screen.findByTestId('memory-person')
+    const input = within(mine).getByLabelText(/I get paid on the 5th/)
+    fireEvent.change(input, { target: { value: 'Has two kids' } })
+    fireEvent.click(within(mine).getByRole('button', { name: 'Add' }))
+    fireEvent.change(input, { target: { value: 'Be blunt with me' } })
+    fireEvent.click(within(mine).getByLabelText('Only this agent'))
+    finish()
+    await waitFor(() => expect(memory.add).toHaveBeenCalled())
+    await waitFor(() => expect(input).toHaveValue('Be blunt with me'))
+    expect(within(mine).getByLabelText('Only this agent')).toBeChecked()
+  })
+
+  it('counts every agent\'s entries against the limit', async () => {
+    memory.list.mockResolvedValue(list({ mine_used: 12 }))
+    renderWithProviders(<MemorySection agentId="a1" canEditAgent />)
+    expect(await screen.findByTestId('memory-person')).toHaveTextContent('12 of 40 · 11 kept by other agents')
+  })
+
+  it('leaves an entry edited since alone and says so', async () => {
+    const { toast } = await import('sonner')
+    memory.edit.mockRejectedValue({ response: { status: 409 } })
+    renderWithProviders(
+      <MemoryReceipt agentId="a1" changes={[{ op: 'update', scope: 'person', id: 'm1', content: 'Prefers tables', previous: 'Prefers lists' }]} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Not undone: you changed that entry since.'))
   })
 })

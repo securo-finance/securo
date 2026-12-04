@@ -551,3 +551,58 @@ async def test_a_stopped_run_stops_its_learning_call(session, test_user, test_wo
         await started.wait()
         await run.aclose()  # what a Stop does to the run
     await asyncio.wait_for(cancelled.wait(), 2)
+
+
+async def test_a_shared_entry_is_not_merged_into_one_agent_keeps(session, test_user, test_workspace, test_agent):
+    other = await _other_agent(session, test_user, test_workspace)
+    common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id)
+    await memory_service.apply(session, **common, operations=[
+        {"op": "add", "scope": "person", "content": "Prefers bullets"},
+        {"op": "add", "scope": "person", "agent_only": True, "content": "Prefers tables"},
+    ])
+    shared = next(r for r in await _rows(session, test_agent) if r.agent_id is None)
+    await memory_service.apply(session, **common, operations=[
+        {"op": "update", "scope": "person", "id": memory_service.short_id(shared), "content": "Prefers tables"},
+    ])
+    # The other agent still reads it: the shared entry wasn't dropped for one kept by this agent.
+    seen = [r.content for r in await memory_service.entries(session, test_workspace.id, other.id, test_user.id)]
+    assert seen == ["Prefers tables"]
+
+
+async def test_the_limit_counts_every_agents_entries(session, test_user, test_workspace, test_agent):
+    other = await _other_agent(session, test_user, test_workspace)
+    await memory_service.apply(
+        session, workspace_id=test_workspace.id, agent_id=other.id, user_id=test_user.id, operations=[
+            {"op": "add", "scope": "person", "agent_only": True, "content": f"Kept by the other agent {i}"}
+            for i in range(memory_service.MAX_ENTRIES)
+        ],
+    )
+    # This agent's own list is empty, but a shared entry would make the other read 41.
+    with pytest.raises(memory_service.MemoryRefused, match="full"):
+        await memory_service.apply(
+            session, workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id,
+            operations=[{"op": "add", "scope": "person", "content": "Gets paid on the 5th"}],
+        )
+
+
+async def test_editing_a_shared_entry_respects_the_limits(session, test_user, test_workspace):
+    long = "x" * 99
+    for i in range(memory_service.MAX_ENTRIES):
+        session.add(AgentMemory(workspace_id=test_workspace.id, agent_id=None, user_id=None, content=f"{i:02d}{long}"))
+    await session.commit()
+    first = (await session.scalars(select(AgentMemory).where(AgentMemory.workspace_id == test_workspace.id))).first()
+    with pytest.raises(memory_service.MemoryRefused, match="full"):
+        await memory_service.edit(session, first, first.content + " and a bit more")
+
+
+async def test_undo_never_overwrites_a_later_edit(client, auth_headers, test_agent):
+    made = (await client.post("/api/agents/memory", headers=auth_headers, json={
+        "agent_id": str(test_agent.id), "content": "Prefers lists",
+    })).json()
+    # Edited on the Knowledge tab after the chat changed it.
+    await client.patch(f"/api/agents/memory/{made['id']}", headers=auth_headers, json={"content": "Prefers tables"})
+    undo = await client.patch(f"/api/agents/memory/{made['id']}", headers=auth_headers,
+                              json={"content": "Prefers bullets", "expected": "Prefers lists"})
+    assert undo.status_code == 409
+    listed = (await client.get(f"/api/agents/memory?agent_id={test_agent.id}", headers=auth_headers)).json()
+    assert [e["content"] for e in listed["mine"]] == ["Prefers tables"] and listed["mine_used"] == 1

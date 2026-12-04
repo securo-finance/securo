@@ -3826,7 +3826,9 @@
       "moveToAll": "שיתוף עם כל הסוכנים",
       "moveToThis": "לשמור רק לסוכן הזה",
       "loadFailed": "לא ניתן לטעון את הזיכרון",
-      "retry": "לנסות שוב"
+      "retry": "לנסות שוב",
+      "changedSince": "לא בוטל: שינית את הפריט מאז.",
+      "usageOthers": "{{count}} מתוך {{max}} · {{others}} אצל סוכנים אחרים"
     }
   },
   "reconciliation": {

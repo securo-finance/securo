@@ -3797,7 +3797,9 @@
       "moveToAll": "Share with all agents",
       "moveToThis": "Keep for this agent only",
       "loadFailed": "Couldn't load the memory",
-      "retry": "Try again"
+      "retry": "Try again",
+      "changedSince": "Not undone: you changed that entry since.",
+      "usageOthers": "{{count}} of {{max}} · {{others}} kept by other agents"
     }
   },
   "reconciliation": {

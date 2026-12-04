@@ -3797,7 +3797,9 @@
       "moveToAll": "Megosztás minden ügynökkel",
       "moveToThis": "Csak ennél az ügynöknél",
       "loadFailed": "Nem sikerült betölteni a memóriát",
-      "retry": "Újra"
+      "retry": "Újra",
+      "changedSince": "Nem vontuk vissza: azóta módosítottad a bejegyzést.",
+      "usageOthers": "{{count}} / {{max}} · {{others}} más ügynököknél"
     }
   },
   "reconciliation": {

@@ -57,6 +57,10 @@ _SECRET = re.compile(
 )
 
 
+class MemoryChanged(Exception):
+    """An entry no longer says what the caller expected (an Undo after an edit)."""
+
+
 class MemoryRefused(Exception):
     """A change memory refuses. ``code`` names the refusals a page or the chat
     words for the person ("full")."""
@@ -133,6 +137,22 @@ async def entries(
         )
         .order_by(AgentMemory.created_at, AgentMemory.id)
     )).all())
+
+
+async def _stored(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: Optional[uuid.UUID]
+) -> list[AgentMemory]:
+    """Every entry of one kind as stored: about ``user_id``, or general when
+    it is None, for every agent and each agent alone. The limits count these,
+    so no agent reads more than them however entries are shared or kept."""
+    whose = AgentMemory.user_id.is_(None) if user_id is None else AgentMemory.user_id == user_id
+    return list((await session.scalars(
+        select(AgentMemory).where(AgentMemory.workspace_id == workspace_id, whose)
+    )).all())
+
+
+async def stored_count(session: AsyncSession, workspace_id: uuid.UUID, user_id: Optional[uuid.UUID]) -> int:
+    return len(await _stored(session, workspace_id, user_id))
 
 
 def _usage(rows: Sequence[AgentMemory]) -> str:
@@ -257,7 +277,12 @@ async def apply(
             if _key(text) == _key(draft.content):
                 kept.append(draft.content)  # said again, not changed
                 continue
-            if any(d is not draft and d.scope == draft.scope and _key(d.content) == _key(text) for d in drafts):
+            if any(
+                d is not draft and d.scope == draft.scope and _key(d.content) == _key(text)
+                # The entry kept must reach every agent the redundant one did.
+                and (not d.agent_only or draft.agent_only)
+                for d in drafts
+            ):
                 # Another entry already says it: this one is redundant.
                 drafts.remove(draft)
                 changes.append(Change("remove", draft.scope, draft.id, draft.agent_only, previous=draft.content))
@@ -269,8 +294,12 @@ async def apply(
             changes.append(Change("remove", draft.scope, draft.id, draft.agent_only, previous=draft.content))
         else:
             raise MemoryRefused("op is 'add', 'update' or 'remove'")
+    seen = {r.id for r in rows}
     for scope in SCOPES:
-        _check_size([d.content for d in drafts if d.scope == scope])
+        # Other agents' own entries count too: the limit is on what is stored.
+        elsewhere = [r.content for r in await _stored(session, workspace_id, user_id if scope == PERSON else None)
+                     if r.id not in seen]
+        _check_size([*(d.content for d in drafts if d.scope == scope), *elsewhere])
     alive = {d.id for d in drafts}
     for row in rows:
         if row.id not in alive:
@@ -306,7 +335,8 @@ async def add(
     for row in rows:
         if _key(row.content) == _key(text):
             return row
-    _check_size([*(r.content for r in rows), text])
+    stored = await _stored(session, workspace_id, user_id if scope == PERSON else None)
+    _check_size([*(r.content for r in stored), text])
     entry = AgentMemory(
         workspace_id=workspace_id, agent_id=agent_id if agent_only else None,
         user_id=user_id if scope == PERSON else None, content=text, source="person", created_by=user_id,
@@ -332,17 +362,19 @@ async def get(
 async def edit(
     session: AsyncSession, entry: AgentMemory, content: Any = None, *,
     agent_id: Optional[uuid.UUID] = None, agent_only: Optional[bool] = None,
+    expected: Optional[str] = None,
 ) -> AgentMemory:
     """Rewrite an entry, and/or move it between every agent and one
-    (``agent_id``: the agent whose page it was moved from)."""
+    (``agent_id``: the agent whose page it was moved from). ``expected``: the
+    text the caller last saw; anything else means it changed since."""
+    if expected is not None and entry.content != expected:
+        raise MemoryChanged("The entry changed since")
     if content is not None:
         text = clean(content)
-        scope_agent = entry.agent_id or agent_id
-        if scope_agent is not None:
-            rows = await entries(session, entry.workspace_id, scope_agent, entry.user_id)
-            if any(r.id != entry.id and scope_of(r) == scope_of(entry) and _key(r.content) == _key(text) for r in rows):
-                raise MemoryRefused("Another entry already says that")
-            _check_size([text if r.id == entry.id else r.content for r in rows if scope_of(r) == scope_of(entry)])
+        stored = await _stored(session, entry.workspace_id, entry.user_id)
+        if any(r.id != entry.id and _key(r.content) == _key(text) for r in stored):
+            raise MemoryRefused("Another entry already says that")
+        _check_size([text if r.id == entry.id else r.content for r in stored])
         entry.content, entry.source = text, "person"
     if agent_only is not None:
         if agent_only and agent_id is None and entry.agent_id is None:

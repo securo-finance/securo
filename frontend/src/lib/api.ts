@@ -2918,6 +2918,9 @@ export interface AgentMemoryList {
   general: AgentMemoryEntry[]
   mine: AgentMemoryEntry[]
   can_edit_general: boolean
+  /** Entries stored of each kind, other agents' own included: what the limit counts. */
+  mine_used: number
+  general_used: number
   max_entries: number
   max_chars: number
 }
@@ -3003,7 +3006,9 @@ export const agents = {
       return data
     },
     /** Rewrite an entry, and/or keep it for every agent or for `agent_id` alone. */
-    edit: async (id: string, changes: { content?: string; agent_only?: boolean; agent_id?: string }): Promise<AgentMemoryEntry> => {
+    edit: async (
+      id: string, changes: { content?: string; agent_only?: boolean; agent_id?: string; expected?: string },
+    ): Promise<AgentMemoryEntry> => {
       const { data } = await api.patch(`/agents/memory/${id}`, changes)
       return data
     },

@@ -3987,7 +3987,9 @@
       "moveToAll": "Sdílet se všemi agenty",
       "moveToThis": "Nechat jen pro tohoto agenta",
       "loadFailed": "Paměť se nepodařilo načíst",
-      "retry": "Zkusit znovu"
+      "retry": "Zkusit znovu",
+      "changedSince": "Nevráceno: záznam jste mezitím změnili.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u jiných agentů"
     }
   },
   "reconciliation": {
