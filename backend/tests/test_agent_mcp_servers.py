@@ -611,3 +611,68 @@ async def test_consent_for_code_and_servers_becoming_data_only_lists_servers_onl
     assert consent is not None and consent.drops_code
     assert consent.mcp_servers == []
     assert [m["key"] for m in consent.removed_mcp_servers or []] == ["firecrawl"]
+
+
+
+async def test_an_unreachable_address_falls_back_to_the_next_checked_one(monkeypatch):
+    import asyncio
+
+    import httpcore
+    from httpcore._backends.anyio import AnyIOBackend
+
+    from app.agents.mcp.client import _PublicOnlyBackend
+
+    async def both(self, host, port, type=0):
+        return [(10, 1, 6, "", ("2606:4700::1111", port, 0, 0)), (2, 1, 6, "", ("93.184.216.34", port))]
+
+    tried: list[str] = []
+
+    async def connect(self, host, port, **kwargs):
+        tried.append(host)
+        if ":" in host:
+            raise httpcore.ConnectError("no route")
+        return "stream"
+
+    monkeypatch.setattr(type(asyncio.get_running_loop()), "getaddrinfo", both)
+    monkeypatch.setattr(AnyIOBackend, "connect_tcp", connect)
+    assert await _PublicOnlyBackend().connect_tcp("mcp.example", 443, timeout=5) == "stream"
+    assert tried == ["2606:4700::1111", "93.184.216.34"]
+
+
+async def test_resolving_counts_against_the_connect_timeout(monkeypatch):
+    import asyncio
+
+    import httpcore
+
+    from app.agents.mcp.client import _PublicOnlyBackend
+
+    async def slow(self, host, port, type=0):
+        await asyncio.sleep(5)
+        return []
+
+    monkeypatch.setattr(type(asyncio.get_running_loop()), "getaddrinfo", slow)
+    with pytest.raises(httpcore.ConnectTimeout):
+        await _PublicOnlyBackend().connect_tcp("mcp.example", 443, timeout=0.05)
+
+
+async def test_removing_the_plugin_names_its_servers(session, catalog, test_workspace, test_user):
+    await _apply(session, test_workspace.id, test_user.id)
+    plan = await plugin_service.plan(session, test_workspace.id, PLUGIN, "remove", lang="en")
+    assert plan.code is not None
+    assert [m["key"] for m in plan.code.removed_mcp_servers or []] == ["firecrawl"]
+
+
+async def test_runs_code_describes_the_incoming_version(session, test_workspace, test_user):
+    from app.models.workspace_plugin import WorkspacePlugin
+
+    both = copy.deepcopy(MANIFEST)
+    both["runtime"] = {"entrypoint": "fc:plugin"}
+    both["contributes"]["integrations"] = [{"key": "keys", "name": "Keys", "fields": [], "sync_minutes": 60}]
+    session.add(WorkspacePlugin(workspace_id=test_workspace.id, plugin_id=PLUGIN, name={"en": "Firecrawl"},
+                                version="1.0.0", commit=V1, manifest=parse_manifest(both).model_dump(mode="json")))
+    await session.commit()
+    data_only = copy.deepcopy(MANIFEST)
+    data_only["contributes"] = {"categories": [{"key": "web", "name": "Web"}]}
+    data_only["network"] = []
+    consent = await plugin_service._consent(session, test_workspace.id, PLUGIN, parse_manifest(data_only))
+    assert consent is not None and consent.runs_code is False

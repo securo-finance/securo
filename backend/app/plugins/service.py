@@ -330,9 +330,10 @@ async def _consent(
     shown = current if drops_code and not still_reaches else (manifest or current)
     # An update that drops MCP servers: named, as their filled-in values go with them.
     kept_keys = {m.key for m in manifest.contributes.mcp_servers} if manifest is not None else set()
+    # Removing (no incoming manifest) takes every installed server away.
     removed_servers = [
         {"key": m.key, "name": m.name, "host": m.host}
-        for m in (current.contributes.mcp_servers if current is not None and manifest is not None else [])
+        for m in (current.contributes.mcp_servers if current is not None else [])
         if m.key not in kept_keys
     ]
     if shown is None or not shown.reaches_out:
@@ -375,7 +376,8 @@ async def _consent(
             {"key": m.key, "name": m.name, "host": m.host}
             for m in (manifest or shown).contributes.mcp_servers
         ],
-        runs_code=shown.has_code,
+        # Whether what comes next runs code: the incoming version on an update.
+        runs_code=manifest.has_code if manifest is not None else shown.has_code,
         removed_mcp_servers=removed_servers,
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],

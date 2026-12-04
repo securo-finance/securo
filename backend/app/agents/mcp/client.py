@@ -163,6 +163,16 @@ class _PublicOnlyBackend(httpcore.AsyncNetworkBackend):
 
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         import asyncio
+
+        try:
+            # Resolving counts against the connect timeout too.
+            async with asyncio.timeout(timeout):
+                return await self._connect(host, port, timeout, local_address, socket_options)
+        except TimeoutError as exc:
+            raise httpcore.ConnectTimeout("timed out connecting") from exc
+
+    async def _connect(self, host, port, timeout, local_address, socket_options):
+        import asyncio
         import ipaddress
         import socket
 
@@ -170,14 +180,22 @@ class _PublicOnlyBackend(httpcore.AsyncNetworkBackend):
             infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except OSError as exc:
             raise httpcore.ConnectError(str(exc)) from exc
-        addresses = [str(info[4][0]) for info in infos]
+        addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
         if not addresses or any(
             not ipaddress.ip_address(a).is_global or ipaddress.ip_address(a).is_multicast for a in addresses
         ):
             raise httpcore.ConnectError("not a public address")
-        return await self._inner.connect_tcp(
-            addresses[0], port, timeout=timeout, local_address=local_address, socket_options=socket_options
-        )
+        # Every checked address in turn (an unreachable IPv6 one must not
+        # hide a working IPv4 one), and never one that wasn't checked.
+        last: Exception = httpcore.ConnectError("could not connect")
+        for address in addresses:
+            try:
+                return await self._inner.connect_tcp(
+                    address, port, timeout=timeout, local_address=local_address, socket_options=socket_options
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:
+                last = exc
+        raise last
 
     async def connect_unix_socket(self, path, timeout=None, socket_options=None):
         raise httpcore.ConnectError("not a public address")
