@@ -1263,8 +1263,10 @@ export default function DashboardPage() {
             ) : mergedCategories.length > 0 ? (
               <div className="space-y-1.5">
                 {mergedCategories.map((item) => {
-                  const hasBudget = item.base_budget_amount != null && item.base_budget_amount > 0
-                  const isExhausted = hasBudget && (item.budget_amount == null || item.budget_amount <= 0)
+                  const hasBaseBudget = item.base_budget_amount != null && item.base_budget_amount > 0
+                  const hasEffectiveBudget = item.budget_amount != null && item.budget_amount > 0
+                  const hasBudget = hasBaseBudget || hasEffectiveBudget
+                  const isExhausted = hasBaseBudget && !hasEffectiveBudget
                   const pct = item.percentage_used
 
                   return (

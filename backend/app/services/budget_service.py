@@ -696,17 +696,32 @@ async def get_budget_vs_actual(
                 )
             )
         raw_carryover = _q(carryover_map.get(cat_id, Decimal("0.00")))
-        carryover_amount = (
-            _clamp_carryover_in(raw_carryover, budget_amount)
-            if budget_amount is not None and rollover and not reset_rollover
-            else Decimal("0.00")
-        )
-        effective_budget_amount = (
-            _q(budget_amount + carryover_amount) if budget_amount is not None else None
-        )
+        if budget_amount is not None:
+            carryover_amount = (
+                _clamp_carryover_in(raw_carryover, budget_amount)
+                if rollover and not reset_rollover
+                else Decimal("0.00")
+            )
+            effective_budget_amount = _q(budget_amount + carryover_amount)
+        else:
+            # Unassigned month: positive surplus from a prior rollover-enabled
+            # month still carries forward until spent, reset, or opted out.
+            carryover_amount = _clamp_carryover_in(raw_carryover, Decimal("0.00"))
+            if carryover_amount > Decimal("0.00"):
+                rollover = True
+                effective_budget_amount = carryover_amount
+            else:
+                effective_budget_amount = None
 
-        # Skip categories with no spending in either month and no budget
-        if actual == 0 and projected == 0 and prev_actual == 0 and projected_prev == 0 and budget_amount is None:
+        # Skip categories with no spending in either month, no budget, and no carryover
+        if (
+            actual == 0
+            and projected == 0
+            and prev_actual == 0
+            and projected_prev == 0
+            and budget_amount is None
+            and carryover_amount == Decimal("0.00")
+        ):
             continue
 
         percentage = None
@@ -1033,18 +1048,43 @@ async def _compute_carryover_map(
 ) -> dict[str, Decimal]:
     """Compute carryover entering ``target_month`` for opt-in rollover categories.
 
-    Returns ``{}`` with zero extra queries when no category in ``target_budget_map``
-    has ``amount > 0``, ``rollover=True``, and ``reset_rollover=False``.
+    Includes categories with ``rollover=True`` and ``reset_rollover=False`` in
+    ``target_budget_map`` (including explicit ``0.00`` budgets) as well as
+    categories unassigned in ``target_month`` that had an earlier non-recurring
+    rollover budget in the lookback window.
+
+    Returns ``{}`` with no lookback/spending queries when no category qualifies.
     """
-    candidates = [
+    candidates_set: set[str] = {
         cat_id
-        for cat_id, (amt, _rec, _cur, rollover, reset) in target_budget_map.items()
-        if amt > 0 and rollover and not reset
-    ]
+        for cat_id, (_amt, _rec, _cur, rollover, reset) in target_budget_map.items()
+        if rollover and not reset and cat_id in category_by_id
+    }
+
+    lookback_start = _add_months(target_month, -MAX_ROLLOVER_LOOKBACK_MONTHS)
+    # Categories absent from target_budget_map have no recurring budget on or
+    # before target_month, so they can only carry over from a prior
+    # non-recurring rollover budget in the lookback window.
+    prior_rollover_result = await session.execute(
+        select(Budget.category_id)
+        .where(
+            Budget.workspace_id == workspace_id,
+            Budget.is_recurring == False,  # noqa: E712
+            Budget.rollover == True,  # noqa: E712
+            Budget.month >= lookback_start,
+            Budget.month < target_month,
+        )
+        .distinct()
+    )
+    for cat_uuid in prior_rollover_result.scalars().all():
+        cat_id = str(cat_uuid)
+        if cat_id in category_by_id and cat_id not in target_budget_map:
+            candidates_set.add(cat_id)
+
+    candidates = sorted(candidates_set)
     if not candidates:
         return {}
 
-    lookback_start = _add_months(target_month, -MAX_ROLLOVER_LOOKBACK_MONTHS)
     budget_maps = await _resolve_budget_maps_in_range(
         session, workspace_id, lookback_start, target_month
     )
@@ -1052,16 +1092,29 @@ async def _compute_carryover_map(
     chain_by_cat: dict[str, list[date]] = {}
     for cat_id in candidates:
         months_list: list[date] = []
+        pending_unassigned: list[date] = []
         for offset in range(1, MAX_ROLLOVER_LOOKBACK_MONTHS + 1):
             m = _add_months(target_month, -offset)
             entry = budget_maps.get(m, {}).get(cat_id)
             if entry is None:
+                pending_unassigned.append(m)
+                continue
+            _b_amt, _b_rec, _b_cur, b_rollover, b_reset = entry
+            if not b_rollover:
                 break
-            b_amt, _b_rec, _b_cur, b_rollover, b_reset = entry
-            if b_amt <= 0 or not b_rollover:
-                break
+            if pending_unassigned:
+                months_list.extend(pending_unassigned)
+                pending_unassigned.clear()
             months_list.append(m)
             if b_reset:
+                break
+        # Leading zero/unassigned months before the earliest positive budget
+        # cannot generate carryover (base=0, carry_in=0, spend>=0 -> 0.00).
+        while months_list:
+            earliest_entry = budget_maps.get(months_list[-1], {}).get(cat_id)
+            if earliest_entry is None or earliest_entry[0] <= 0:
+                months_list.pop()
+            else:
                 break
         if months_list:
             chain_by_cat[cat_id] = months_list
@@ -1086,17 +1139,25 @@ async def _compute_carryover_map(
         for cat_id, months_list in chain_by_cat.items():
             carry = Decimal("0.00")
             for m in reversed(months_list):
-                b_amt, _b_rec, b_cur, _b_rollover, _b_reset = budget_maps[m][cat_id]
-                base = _q(
-                    await amount_in_currency(
-                        session,
-                        b_amt,
-                        b_cur,
-                        primary_currency,
-                        m,
-                        allow_fetch=False,
+                entry = budget_maps.get(m, {}).get(cat_id)
+                if entry is not None:
+                    b_amt, _b_rec, b_cur, _b_rollover, _b_reset = entry
+                    base = (
+                        Decimal("0.00")
+                        if b_amt == 0
+                        else _q(
+                            await amount_in_currency(
+                                session,
+                                b_amt,
+                                b_cur,
+                                primary_currency,
+                                m,
+                                allow_fetch=False,
+                            )
+                        )
                     )
-                )
+                else:
+                    base = Decimal("0.00")
                 carry_in = _clamp_carryover_in(carry, base)
                 spend = _q(spending_by_month.get(m, {}).get(cat_id, Decimal("0.00")))
                 carry = _clamp_carryover_in(_q(base + carry_in - spend), base)
@@ -1487,9 +1548,9 @@ async def get_budget_rollover_summary(
     categories_summary = []
 
     for item in vs_actuals:
-        if item.budget_amount is None:
+        if item.budget_amount is None and item.carryover_amount == Decimal("0.00"):
             continue
-        budgeted = _q(item.budget_amount)
+        budgeted = _q(item.budget_amount) if item.budget_amount is not None else Decimal("0.00")
         carryover_in = _q(item.carryover_amount)
         effective_budget = _q(
             item.effective_budget_amount
@@ -1580,11 +1641,21 @@ async def get_multi_month_forecast(
         viewer=viewer,
     )
 
-    active_months = {
-        m
-        for m, bmap in horizon_budget_maps.items()
-        if any(cat_id in category_by_id for cat_id in bmap)
-    }
+    active_months: set[date] = set()
+    has_active_rollover = any(v > Decimal("0.00") for v in running_carryover.values())
+    m_cursor = start
+    for _ in range(num_months):
+        bmap = horizon_budget_maps.get(m_cursor, {})
+        has_budgeted = any(cat_id in category_by_id for cat_id in bmap)
+        if has_budgeted or has_active_rollover:
+            active_months.add(m_cursor)
+        if any(
+            cat_id in category_by_id and r_rollover
+            for cat_id, (_base, _rec, _cur, r_rollover, _reset) in bmap.items()
+        ):
+            has_active_rollover = True
+        m_cursor = _add_months(m_cursor, 1)
+
     with stored_rates_only():
         spending_by_month = await _compute_monthly_spending_map(
             db,
@@ -1611,19 +1682,23 @@ async def get_multi_month_forecast(
             for cat_id, (base, _rec, base_cur, r_rollover, r_reset) in bmap.items():
                 if cat_id not in category_by_id:
                     continue
-                base_q = _q(
-                    await amount_in_currency(
-                        db,
-                        base,
-                        base_cur,
-                        primary_currency,
-                        m_date,
-                        allow_fetch=False,
+                base_q = (
+                    Decimal("0.00")
+                    if base == 0
+                    else _q(
+                        await amount_in_currency(
+                            db,
+                            base,
+                            base_cur,
+                            primary_currency,
+                            m_date,
+                            allow_fetch=False,
+                        )
                     )
                 )
                 carry_in = (
                     Decimal("0.00")
-                    if (not r_rollover or r_reset or base_q <= 0)
+                    if (not r_rollover or r_reset)
                     else _clamp_carryover_in(
                         running_carryover.get(cat_id, Decimal("0.00")), base_q
                     )
@@ -1635,8 +1710,26 @@ async def get_multi_month_forecast(
                 total_carryover += carry_in
                 total_effective += eff
                 total_spend += spend
-                if r_rollover and base_q > 0:
+                if r_rollover:
                     next_carryover[cat_id] = _clamp_carryover_in(variance, base_q)
+
+            # Unassigned categories still carry forward any positive balance from
+            # earlier rollover-enabled months and draw it down as they spend.
+            for cat_id, prior_carry in running_carryover.items():
+                if cat_id in bmap or cat_id not in category_by_id:
+                    continue
+                carry_in = _clamp_carryover_in(prior_carry, Decimal("0.00"))
+                if carry_in <= Decimal("0.00"):
+                    continue
+                eff = carry_in
+                spend = _q(m_spend_map.get(cat_id, Decimal("0.00")))
+                variance = _q(eff - spend)
+                total_carryover += carry_in
+                total_effective += eff
+                total_spend += spend
+                remaining_carry = _clamp_carryover_in(variance, Decimal("0.00"))
+                if remaining_carry > Decimal("0.00"):
+                    next_carryover[cat_id] = remaining_carry
 
             running_carryover = next_carryover
             items.append({

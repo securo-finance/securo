@@ -690,10 +690,129 @@ async def test_budget_rollover_flags_and_comparison_and_forecast_endpoints(
     assert len(items) == 3
     assert float(items[0]["projected_budget"]) == 750.0
     assert float(items[0]["carryover_balance"]) == 0.0
-    # m2 has reset_rollover=True on cat -> carryover_balance=0
+    # m2 resets carryover on cat (0), while cat2's one-off 250 rollover carries forward
     assert float(items[1]["projected_budget"]) == 600.0
-    assert float(items[1]["carryover_balance"]) == 0.0
-    # m3 inherits m2's 600
+    assert float(items[1]["carryover_balance"]) == 250.0
+    assert float(items[1]["effective_budget"]) == 850.0
+    # m3 inherits cat's 600 (+600 carry from m2) plus cat2's unspent 250 carryover
     assert float(items[2]["projected_budget"]) == 600.0
-    assert float(items[2]["carryover_balance"]) == 600.0
-    assert float(items[2]["effective_budget"]) == 1200.0
+    assert float(items[2]["carryover_balance"]) == 850.0
+    assert float(items[2]["effective_budget"]) == 1450.0
+
+
+@pytest.mark.asyncio
+async def test_zero_and_unassigned_rollover_budget_api_flow(
+    client, auth_headers, test_categories
+):
+    """POST /api/budgets accepts amount=0 only when rollover or reset_rollover
+    is enabled, and both explicit $0 and unassigned months preserve carryover
+    across comparison, rollover-summary, and forecast."""
+    cat_zero = test_categories[0]
+    cat_unassigned = test_categories[1]
+    m1 = _month_str(1)
+    m2 = _month_str(2)
+    m3 = _month_str(3)
+
+    # Without rollover or reset_rollover, POST with amount=0 is still rejected.
+    rejected = await client.post(
+        "/api/budgets",
+        json={
+            "category_id": str(cat_zero.id),
+            "amount": 0,
+            "month": m1,
+            "rollover": False,
+            "reset_rollover": False,
+        },
+        headers=auth_headers,
+    )
+    _assert_readable_error(rejected, 422)
+    assert rejected.json()["detail"][0]["loc"] == ["body", "amount"]
+    assert rejected.json()["detail"][0]["type"] == "budget_amount_not_positive"
+
+    # cat_zero: m1 = 500 recurring rollover, m2 split to 0 with rollover=True
+    r1 = await client.post(
+        "/api/budgets",
+        json={
+            "category_id": str(cat_zero.id),
+            "amount": 500,
+            "month": m1,
+            "is_recurring": True,
+            "rollover": True,
+        },
+        headers=auth_headers,
+    )
+    assert r1.status_code == 201
+    r2 = await client.patch(
+        f"/api/budgets/{r1.json()['id']}",
+        json={"amount": 0, "effective_month": m2, "rollover": True},
+        headers=auth_headers,
+    )
+    assert r2.status_code == 200
+    assert float(r2.json()["amount"]) == 0.0
+    assert r2.json()["rollover"] is True
+
+    # cat_unassigned: m1 = 300 one-off rollover, nothing assigned in m2/m3
+    r3 = await client.post(
+        "/api/budgets",
+        json={
+            "category_id": str(cat_unassigned.id),
+            "amount": 300,
+            "month": m1,
+            "is_recurring": False,
+            "rollover": True,
+        },
+        headers=auth_headers,
+    )
+    assert r3.status_code == 201
+
+    # Comparison in m2 and m3 returns carried-over available balances for both
+    for target_m in (m2, m3):
+        comp = await client.get(
+            "/api/budgets/comparison", params={"month": target_m}, headers=auth_headers
+        )
+        assert comp.status_code == 200
+        by_cat = {c["category_id"]: c for c in comp.json()}
+        assert float(by_cat[str(cat_zero.id)]["budget_amount"]) == 0.0
+        assert by_cat[str(cat_zero.id)]["rollover"] is True
+        assert float(by_cat[str(cat_zero.id)]["carryover_amount"]) == 500.0
+        assert float(by_cat[str(cat_zero.id)]["effective_budget_amount"]) == 500.0
+
+        assert by_cat[str(cat_unassigned.id)]["budget_amount"] is None
+        assert by_cat[str(cat_unassigned.id)]["rollover"] is True
+        assert float(by_cat[str(cat_unassigned.id)]["carryover_amount"]) == 300.0
+        assert float(by_cat[str(cat_unassigned.id)]["effective_budget_amount"]) == 300.0
+
+    # Rollover summary in m2 includes both carried-over categories
+    summary = (
+        await client.get(
+            "/api/budgets/rollover-summary", params={"month": m2}, headers=auth_headers
+        )
+    ).json()
+    assert float(summary["total_budgeted"]) == 0.0
+    assert float(summary["total_carryover"]) == 800.0
+    assert float(summary["total_effective_budget"]) == 800.0
+
+    # POST with amount=0 and reset_rollover=True clears carryover on the unassigned month
+    reset_resp = await client.post(
+        "/api/budgets",
+        json={
+            "category_id": str(cat_unassigned.id),
+            "amount": 0,
+            "month": m3,
+            "is_recurring": False,
+            "rollover": True,
+            "reset_rollover": True,
+        },
+        headers=auth_headers,
+    )
+    assert reset_resp.status_code == 201
+    comp_m3 = {
+        c["category_id"]: c
+        for c in (
+            await client.get(
+                "/api/budgets/comparison", params={"month": m3}, headers=auth_headers
+            )
+        ).json()
+    }
+    assert float(comp_m3[str(cat_unassigned.id)]["carryover_amount"]) == 0.0
+    assert float(comp_m3[str(cat_unassigned.id)]["effective_budget_amount"]) == 0.0

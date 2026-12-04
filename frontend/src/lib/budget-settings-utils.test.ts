@@ -172,19 +172,89 @@ describe('planBudgetChange', () => {
     ])
   })
 
-  it('keeps zero tombstones and forces rollover: false when clearing one-off and recurring budgets', () => {
+  it('preserves rollover on zero rows when clearing rollover-enabled budgets and clears it when rollover is off', () => {
     expect(plan(0, true, budget({ id: 'o1', month, is_recurring: false, rollover: true }), true)).toEqual([
+      { type: 'update', id: 'o1', data: { amount: 0, rollover: true } },
+    ])
+    expect(plan(0, true, budget({ id: 'o1', month, is_recurring: false, rollover: true }), false)).toEqual([
       { type: 'update', id: 'o1', data: { amount: 0, rollover: false } },
     ])
     expect(plan(0, true, budget({ id: 'z1', amount: 0, is_recurring: false }))).toEqual([
       { type: 'update', id: 'z1', data: { amount: 0, rollover: false } },
     ])
     expect(plan(0, true, budget({ month, rollover: true }), true)).toEqual([
-      { type: 'update', id: 'b1', data: { amount: 0, effective_month: month, rollover: false } },
+      { type: 'update', id: 'b1', data: { amount: 0, effective_month: month, rollover: true } },
+    ])
+    expect(plan(0, true, budget({ month, rollover: true }), true, true)).toEqual([
+      { type: 'update', id: 'b1', data: { amount: 0, effective_month: month, rollover: true, reset_rollover: true } },
     ])
     expect(plan(0, true, budget({ id: 'zr', amount: 0, month }))).toEqual([
       { type: 'update', id: 'zr', data: { amount: 0, effective_month: month, rollover: false } },
     ])
+  })
+
+  it('preserves rollover on the next-month zero row when turning repetition off on a rollover budget', () => {
+    expect(plan(100, false, budget({ rollover: true }), true)).toEqual([
+      { type: 'create', data: { category_id: 'food', amount: 100, month, is_recurring: false, rollover: true } },
+      { type: 'update', id: 'b1', data: { amount: 0, effective_month: '2026-11-01', rollover: true } },
+    ])
+  })
+
+  it('creates a zero boundary row when resetting or disabling rollover on an unassigned carried-over month', () => {
+    expect(planBudgetChange({
+      categoryId: 'food',
+      amount: 0,
+      recurring: true,
+      rollover: true,
+      resetRollover: true,
+      hasInheritedCarryover: true,
+      current: undefined,
+      month,
+    })).toEqual([
+      {
+        type: 'create',
+        data: {
+          category_id: 'food',
+          amount: 0,
+          month,
+          is_recurring: false,
+          rollover: true,
+          reset_rollover: true,
+        },
+      },
+    ])
+    expect(planBudgetChange({
+      categoryId: 'food',
+      amount: 0,
+      recurring: true,
+      rollover: false,
+      resetRollover: false,
+      hasInheritedCarryover: true,
+      current: undefined,
+      month,
+    })).toEqual([
+      {
+        type: 'create',
+        data: {
+          category_id: 'food',
+          amount: 0,
+          month,
+          is_recurring: false,
+          rollover: false,
+          reset_rollover: true,
+        },
+      },
+    ])
+    expect(planBudgetChange({
+      categoryId: 'food',
+      amount: 0,
+      recurring: true,
+      rollover: true,
+      resetRollover: false,
+      hasInheritedCarryover: true,
+      current: undefined,
+      month,
+    })).toEqual([])
   })
 
   it('keeps a cleared month-only override as a zero tombstone and removes future segments', () => {

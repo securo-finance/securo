@@ -3,8 +3,8 @@ from datetime import date as _Date
 from decimal import Decimal
 from typing import Annotated, Optional
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from pydantic_core import PydanticCustomError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from app.core.money import MAX_MONEY_AMOUNT
 
@@ -61,11 +61,31 @@ BudgetUpdateAmount = Annotated[Decimal, AfterValidator(_validate_budget_update_a
 
 class BudgetCreate(BaseModel):
     category_id: uuid.UUID
-    amount: BudgetAmount
+    amount: BudgetUpdateAmount
     month: _Date  # First day of month
     is_recurring: bool = False
     rollover: bool = False
     reset_rollover: bool = False
+
+    @model_validator(mode="after")
+    def _enforce_positive_unless_rollover(self) -> "BudgetCreate":
+        if self.amount < MIN_BUDGET_AMOUNT and not (
+            self.amount == 0 and (self.rollover or self.reset_rollover)
+        ):
+            raise ValidationError.from_exception_data(
+                title=self.__class__.__name__,
+                line_errors=[
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "budget_amount_not_positive",
+                            "The budget limit must be at least 0.01",
+                        ),
+                        loc=("amount",),
+                        input=self.amount,
+                    )
+                ],
+            )
+        return self
 
 
 class BudgetUpdate(BaseModel):

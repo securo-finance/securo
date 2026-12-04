@@ -860,4 +860,83 @@ describe('Rollover controls and multi-month forecast panel', () => {
     await user.click(screen.getByRole('button', { name: t('common.cancel') }))
     expect(saveBar).not.toHaveClass('fixed')
   })
+
+  it('preserves carryover display, progress, and rollover=true when setting a rollover budget to zero', async () => {
+    api.budgets.list.mockResolvedValue([{ ...rent, amount: 500, rollover: true }])
+    api.budgets.comparison.mockImplementation(async (month: string) => {
+      if (month === '2026-10-01') {
+        return [
+          comparisonRow('rent', 100, {
+            budget_amount: 500,
+            rollover: true,
+            carryover_amount: 500,
+            effective_budget_amount: 1000,
+            percentage_used: 10,
+          }),
+        ]
+      }
+      return []
+    })
+    mockSpending(100)
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await screen.findByText('$100.00')
+    await user.clear(budgetInput())
+    await user.type(budgetInput(), '0')
+
+    // With $0 assigned this month and rollover still on, $500 carryover remains available (100 / 500 = 20%)
+    expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
+    expect(budgetRow().getByText(t('budgets.carryoverBreakdown', {
+      base: '$0.00',
+      carryover: '+$500.00',
+      available: '$500.00',
+    }))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() => expect(api.budgets.update).toHaveBeenCalledWith('b-rent', {
+      amount: 0, effective_month: selectedMonth, rollover: true,
+    }))
+  })
+
+  it('displays carried-over balance on unassigned months and allows resetting carryover without assigning a new limit', async () => {
+    api.budgets.list.mockResolvedValue([])
+    api.budgets.comparison.mockImplementation(async (month: string) => {
+      if (month === '2026-10-01') {
+        return [
+          comparisonRow('rent', 100, {
+            budget_amount: null,
+            rollover: true,
+            carryover_amount: 500,
+            effective_budget_amount: 500,
+            percentage_used: 20,
+          }),
+        ]
+      }
+      return []
+    })
+    mockSpending(100)
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await screen.findByText('$100.00')
+    expect(budgetInput()).toHaveValue('')
+    expect(screen.getByRole('button', { name: t('budgets.rolloverFor', { category: 'Rent' }) })).toHaveAttribute('aria-pressed', 'true')
+    expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20')
+    expect(budgetRow().getByText(t('budgets.carryoverBreakdown', {
+      base: '$0.00',
+      carryover: '+$500.00',
+      available: '$500.00',
+    }))).toBeInTheDocument()
+
+    await user.click(budgetRow().getByRole('button', { name: t('budgets.resetCarryover') }))
+    expect(budgetRow().queryByRole('progressbar')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() => expect(api.budgets.create).toHaveBeenCalledWith({
+      category_id: 'rent',
+      amount: 0,
+      month: selectedMonth,
+      is_recurring: false,
+      rollover: true,
+      reset_rollover: true,
+    }))
+  })
 })

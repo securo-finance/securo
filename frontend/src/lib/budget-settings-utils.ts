@@ -221,6 +221,7 @@ export function planBudgetChange({
   recurring,
   rollover = false,
   resetRollover = false,
+  hasInheritedCarryover = false,
   current,
   series = current ? [current] : [],
   month,
@@ -230,6 +231,7 @@ export function planBudgetChange({
   recurring: boolean
   rollover?: boolean
   resetRollover?: boolean
+  hasInheritedCarryover?: boolean
   current: Budget | undefined
   series?: Budget[]
   month: string
@@ -247,23 +249,45 @@ export function planBudgetChange({
     return []
   }
 
+  const resetPayload = resetRollover ? { reset_rollover: true } : {}
+
   if (amount === 0) {
-    // Clearing means no budget from the selected month onward. Keep a zero
-    // row at the boundary to mask older recurring segments, and remove later
-    // segments/overrides so they cannot revive the series.
+    // Clearing means $0 assigned from the selected month onward. Keep a zero
+    // row at the boundary to mask older recurring segments, remove later
+    // segments/overrides so they cannot revive the series, and preserve the
+    // rollover flag so enabled categories keep carrying their balance forward.
     const operations: BudgetOperation[] = series
       .filter((budget) => budget.month > month && budget.id !== current?.id)
       .map((budget) => ({ type: 'delete', id: budget.id }))
-    if (!current) return operations
+    if (!current) {
+      if (hasInheritedCarryover && (resetRollover || !rollover)) {
+        operations.push({
+          type: 'create',
+          data: {
+            category_id: categoryId,
+            amount: 0,
+            month,
+            is_recurring: false,
+            rollover,
+            reset_rollover: true,
+          },
+        })
+      }
+      return operations
+    }
     if (current.is_recurring) {
       operations.push({
         type: 'update',
         id: current.id,
-        data: { amount: 0, effective_month: month, rollover: false },
+        data: { amount: 0, effective_month: month, rollover, ...resetPayload },
       })
     } else {
       // Deleting this override would reveal the older recurring amount.
-      operations.push({ type: 'update', id: current.id, data: { amount: 0, rollover: false } })
+      operations.push({
+        type: 'update',
+        id: current.id,
+        data: { amount: 0, rollover, ...resetPayload },
+      })
       const priorRecurring = series
         .filter((budget) => budget.is_recurring && budget.month <= month)
         .sort((left, right) => right.month.localeCompare(left.month))[0]
@@ -273,14 +297,12 @@ export function planBudgetChange({
         operations.push({
           type: 'update',
           id: priorRecurring.id,
-          data: { amount: 0, effective_month: nextMonth(month), rollover: false },
+          data: { amount: 0, effective_month: nextMonth(month), rollover },
         })
       }
     }
     return operations
   }
-
-  const resetPayload = resetRollover ? { reset_rollover: true } : {}
 
   if (recurring) {
     if (current?.is_recurring) {
@@ -305,7 +327,8 @@ export function planBudgetChange({
     return [{ type: 'update', id: current.id, data: { amount, rollover, ...resetPayload } }]
   }
   if (current?.is_recurring) {
-    // Keep this month's amount as a one-off, then stop the recurring series.
+    // Keep this month's amount as a one-off, then stop the recurring series
+    // while preserving rollover so remaining balance can still carry forward.
     return [
       {
         type: 'create',
@@ -314,7 +337,7 @@ export function planBudgetChange({
       {
         type: 'update',
         id: current.id,
-        data: { amount: 0, effective_month: nextMonth(month), rollover: false },
+        data: { amount: 0, effective_month: nextMonth(month), rollover },
       },
     ]
   }

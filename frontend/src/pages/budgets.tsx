@@ -221,19 +221,25 @@ export default function BudgetsPage() {
   const draftFor = (categoryId: string) => drafts[categoryId] ?? (savedAmount(categoryId) > 0 ? formatAmountInput(savedAmount(categoryId), locale) : '')
   // New budgets repeat every month unless switched off, like the old add dialog's default.
   const recurringFor = (categoryId: string) => current.recurring[categoryId] ?? budgetByCategory.get(categoryId)?.is_recurring ?? true
-  const rolloverFor = (categoryId: string) => current.rollover[categoryId] ?? budgetByCategory.get(categoryId)?.rollover ?? false
+  const savedRollover = (categoryId: string) =>
+    budgetByCategory.get(categoryId)?.rollover ?? comparisonByCategory.get(categoryId)?.rollover ?? false
+  const rolloverFor = (categoryId: string) => current.rollover[categoryId] ?? savedRollover(categoryId)
   const resetRolloverFor = (categoryId: string) => current.resetRollover[categoryId] ?? false
   const parsedDraftFor = (categoryId: string) => parseBudgetDraft(draftFor(categoryId), locale)
   const planFor = (categoryId: string) => {
     const amount = parsedDraftFor(categoryId)
     if (amount === null) return []
+    const currentBudget = budgetByCategory.get(categoryId)
+    const hasInheritedCarryover =
+      !currentBudget && (comparisonByCategory.get(categoryId)?.carryover_amount ?? 0) !== 0
     return planBudgetChange({
       categoryId,
       amount,
       recurring: recurringFor(categoryId),
       rollover: rolloverFor(categoryId),
       resetRollover: resetRolloverFor(categoryId),
-      current: budgetByCategory.get(categoryId),
+      hasInheritedCarryover,
+      current: currentBudget,
       series: (budgetSeries ?? []).filter((budget) => budget.category_id === categoryId),
       month: monthParam,
     })
@@ -429,7 +435,10 @@ export default function BudgetsPage() {
                   // No edit is persisted until the user presses Save.
                   const limit = parsedDraftFor(category.id)
                   const savedCarryover = comparisonByCategory.get(category.id)?.carryover_amount ?? 0
-                  const activeCarryover = rollover && limit !== null && limit > 0 && !resetPending ? savedCarryover : 0
+                  const activeCarryover =
+                    rollover && limit !== null && !resetPending
+                      ? Math.max(savedCarryover, limit > 0 ? -limit : 0)
+                      : 0
                   const available = limit !== null ? limit + activeCarryover : null
                   const percentage = available !== null && available > 0 ? Math.round(spent / available * 1000) / 10 : 0
                   return (
@@ -464,7 +473,7 @@ export default function BudgetsPage() {
                         {spendingAvailable && available !== null && available > 0 && (
                           <BudgetSpendingProgress categoryName={category.name} percentage={percentage} budgetAmount={available} currency={userCurrency} showBudgetLabel={false} />
                         )}
-                        {limit !== null && limit > 0 && (savedCarryover !== 0 || resetPending) && (
+                        {limit !== null && (savedCarryover !== 0 || resetPending) && (
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
                             <span>
                               {t('budgets.carryoverBreakdown', {

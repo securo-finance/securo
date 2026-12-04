@@ -1306,3 +1306,311 @@ async def test_negative_carryover_is_floored_and_get_never_fetches_fx_rates(
         assert date(2025, 2, 1) not in synced_dates
         assert date(2025, 3, 1) not in synced_dates
 
+
+@pytest.mark.asyncio
+async def test_rollover_preserves_carryover_across_explicit_zero_budget_months(
+    session: AsyncSession, test_user, test_workspace, test_categories, monkeypatch
+):
+    """When rollover is enabled, setting a month's budget to 0.00 keeps the
+    unspent balance carrying forward across subsequent months, subtracts
+    spending from it, floors exhaustion at 0.00, and adds to later budgets."""
+    from app.services.budget_service import (
+        get_budget_rollover_summary,
+        get_multi_month_forecast,
+    )
+
+    monkeypatch.setattr("app.services.budget_service.app_today", lambda: date(2025, 6, 15))
+    monkeypatch.setattr("app.services._query_filters.app_today", lambda: date(2025, 6, 15))
+
+    cat = test_categories[0]
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ZeroRolloverAcc",
+        type="checking",
+        balance=Decimal("5000"),
+        currency="BRL",
+    )
+    session.add(acc)
+    await session.flush()
+
+    # Jan: 500 recurring with rollover=True; Feb: split recurring to 0.00 with rollover=True;
+    # Apr: assign 200 with rollover=True.
+    b_jan = await create_budget(
+        session,
+        test_workspace.id,
+        test_user.id,
+        BudgetCreate(
+            category_id=cat.id,
+            amount=Decimal("500.00"),
+            month=date(2025, 1, 1),
+            is_recurring=True,
+            rollover=True,
+        ),
+    )
+    await update_budget(
+        session,
+        b_jan.id,
+        test_workspace.id,
+        BudgetUpdate(
+            amount=Decimal("0.00"),
+            effective_month=date(2025, 2, 1),
+            rollover=True,
+        ),
+    )
+    await create_budget(
+        session,
+        test_workspace.id,
+        test_user.id,
+        BudgetCreate(
+            category_id=cat.id,
+            amount=Decimal("200.00"),
+            month=date(2025, 4, 1),
+            is_recurring=False,
+            rollover=True,
+        ),
+    )
+
+    # Jan spend 0 -> +500 into Feb
+    # Feb spend 100 -> 500 - 100 = +400 into Mar (which also has $0 budget)
+    # Mar spend 0 -> +400 into Apr (base 200 + carry 400 = 600)
+    # Apr spend 0 -> +600 into May (base 0 + carry 600 = 600)
+    # May spend 750 (overspends $600 carryover) -> floors at 0.00 entering Jun
+    session.add_all([
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=acc.id,
+            category_id=cat.id,
+            description="Feb spend",
+            amount=Decimal("100.00"),
+            amount_primary=Decimal("100.00"),
+            date=date(2025, 2, 10),
+            type="debit",
+            source="manual",
+            currency="BRL",
+            status="posted",
+            created_at=datetime.now(timezone.utc),
+        ),
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=acc.id,
+            category_id=cat.id,
+            description="May overspend",
+            amount=Decimal("750.00"),
+            amount_primary=Decimal("750.00"),
+            date=date(2025, 5, 10),
+            type="debit",
+            source="manual",
+            currency="BRL",
+            status="posted",
+            created_at=datetime.now(timezone.utc),
+        ),
+    ])
+    await session.commit()
+
+    feb = next(c for c in await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 2, 1)) if c.category_id == cat.id)
+    assert feb.budget_amount == Decimal("0.00")
+    assert feb.rollover is True
+    assert feb.carryover_amount == Decimal("500.00")
+    assert feb.effective_budget_amount == Decimal("500.00")
+    assert feb.percentage_used == pytest.approx(20.0)
+
+    mar = next(c for c in await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 3, 1)) if c.category_id == cat.id)
+    assert mar.budget_amount == Decimal("0.00")
+    assert mar.carryover_amount == Decimal("400.00")
+    assert mar.effective_budget_amount == Decimal("400.00")
+    assert mar.percentage_used == pytest.approx(0.0)
+
+    apr = next(c for c in await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 4, 1)) if c.category_id == cat.id)
+    assert apr.budget_amount == Decimal("200.00")
+    assert apr.carryover_amount == Decimal("400.00")
+    assert apr.effective_budget_amount == Decimal("600.00")
+
+    jun = next(c for c in await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 6, 1)) if c.category_id == cat.id)
+    assert jun.budget_amount == Decimal("0.00")
+    assert jun.carryover_amount == Decimal("0.00")
+    assert jun.effective_budget_amount == Decimal("0.00")
+    assert jun.percentage_used is None
+
+    feb_summary = await get_budget_rollover_summary(session, test_workspace.id, test_user.id, date(2025, 2, 1))
+    assert feb_summary["total_budgeted"] == Decimal("0.00")
+    assert feb_summary["total_carryover"] == Decimal("500.00")
+    assert feb_summary["total_effective_budget"] == Decimal("500.00")
+    assert feb_summary["net_surplus"] == Decimal("400.00")
+
+    forecast = await get_multi_month_forecast(
+        session, test_workspace.id, test_user.id, start_month=date(2025, 2, 1), num_months=5
+    )
+    assert [
+        (i["month"], i["projected_budget"], i["carryover_balance"], i["effective_budget"], i["projected_spend"])
+        for i in forecast["items"]
+    ] == [
+        (date(2025, 2, 1), Decimal("0.00"), Decimal("500.00"), Decimal("500.00"), Decimal("100.00")),
+        (date(2025, 3, 1), Decimal("0.00"), Decimal("400.00"), Decimal("400.00"), Decimal("0.00")),
+        (date(2025, 4, 1), Decimal("200.00"), Decimal("400.00"), Decimal("600.00"), Decimal("0.00")),
+        (date(2025, 5, 1), Decimal("0.00"), Decimal("600.00"), Decimal("600.00"), Decimal("750.00")),
+        (date(2025, 6, 1), Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), Decimal("0.00")),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_rollover_preserves_carryover_across_unassigned_months(
+    session: AsyncSession, test_user, test_workspace, test_categories, monkeypatch
+):
+    """When a category has a one-off rollover budget in Month 1 and no budget
+    rows in Months 2-3, the remaining balance carries forward through unassigned
+    months, deducts spending, appears in comparison/summary/forecast, and stops
+    when rollover is disabled."""
+    from app.models.budget import Budget
+    from app.services.budget_service import (
+        get_budget_rollover_summary,
+        get_multi_month_forecast,
+    )
+
+    monkeypatch.setattr("app.services.budget_service.app_today", lambda: date(2025, 6, 15))
+    monkeypatch.setattr("app.services._query_filters.app_today", lambda: date(2025, 6, 15))
+
+    cat_on = test_categories[0]
+    cat_off = test_categories[1]
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="UnassignedRolloverAcc",
+        type="checking",
+        balance=Decimal("5000"),
+        currency="BRL",
+    )
+    session.add(acc)
+    await session.flush()
+
+    # cat_on: one-off 500 in Jan with rollover=True; Feb & Mar unassigned; Apr = 200 rollover=True
+    await create_budget(
+        session,
+        test_workspace.id,
+        test_user.id,
+        BudgetCreate(
+            category_id=cat_on.id,
+            amount=Decimal("500.00"),
+            month=date(2025, 1, 1),
+            is_recurring=False,
+            rollover=True,
+        ),
+    )
+    await create_budget(
+        session,
+        test_workspace.id,
+        test_user.id,
+        BudgetCreate(
+            category_id=cat_on.id,
+            amount=Decimal("200.00"),
+            month=date(2025, 4, 1),
+            is_recurring=False,
+            rollover=True,
+        ),
+    )
+    # cat_off: one-off 500 in Jan with rollover=False; Feb unassigned -> must have 0 carryover
+    await create_budget(
+        session,
+        test_workspace.id,
+        test_user.id,
+        BudgetCreate(
+            category_id=cat_off.id,
+            amount=Decimal("500.00"),
+            month=date(2025, 1, 1),
+            is_recurring=False,
+            rollover=False,
+        ),
+    )
+    # Feb spend 100 in cat_on -> remaining 400 carries into unassigned Mar and into Apr
+    session.add(
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=acc.id,
+            category_id=cat_on.id,
+            description="Feb unassigned spend",
+            amount=Decimal("100.00"),
+            amount_primary=Decimal("100.00"),
+            date=date(2025, 2, 12),
+            type="debit",
+            source="manual",
+            currency="BRL",
+            status="posted",
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+    await session.commit()
+
+    feb_rows = await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 2, 1))
+    feb_on = next(c for c in feb_rows if c.category_id == cat_on.id)
+    assert feb_on.budget_amount is None
+    assert feb_on.rollover is True
+    assert feb_on.carryover_amount == Decimal("500.00")
+    assert feb_on.effective_budget_amount == Decimal("500.00")
+    assert feb_on.percentage_used == pytest.approx(20.0)
+    assert all(c.category_id != cat_off.id for c in feb_rows)
+
+    mar_rows = await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 3, 1))
+    mar_on = next(c for c in mar_rows if c.category_id == cat_on.id)
+    assert mar_on.budget_amount is None
+    assert mar_on.rollover is True
+    assert mar_on.carryover_amount == Decimal("400.00")
+    assert mar_on.effective_budget_amount == Decimal("400.00")
+    assert mar_on.percentage_used == pytest.approx(0.0)
+
+    apr_rows = await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 4, 1))
+    apr_on = next(c for c in apr_rows if c.category_id == cat_on.id)
+    assert apr_on.budget_amount == Decimal("200.00")
+    assert apr_on.carryover_amount == Decimal("400.00")
+    assert apr_on.effective_budget_amount == Decimal("600.00")
+
+    mar_summary = await get_budget_rollover_summary(session, test_workspace.id, test_user.id, date(2025, 3, 1))
+    assert mar_summary["total_budgeted"] == Decimal("0.00")
+    assert mar_summary["total_carryover"] == Decimal("400.00")
+    assert mar_summary["total_effective_budget"] == Decimal("400.00")
+    assert mar_summary["net_surplus"] == Decimal("400.00")
+    assert [c["category_id"] for c in mar_summary["categories"]] == [cat_on.id]
+
+    forecast = await get_multi_month_forecast(
+        session, test_workspace.id, test_user.id, start_month=date(2025, 2, 1), num_months=3
+    )
+    assert [
+        (i["month"], i["projected_budget"], i["carryover_balance"], i["effective_budget"], i["projected_spend"])
+        for i in forecast["items"]
+    ] == [
+        (date(2025, 2, 1), Decimal("0.00"), Decimal("500.00"), Decimal("500.00"), Decimal("100.00")),
+        (date(2025, 3, 1), Decimal("0.00"), Decimal("400.00"), Decimal("400.00"), Decimal("0.00")),
+        (date(2025, 4, 1), Decimal("200.00"), Decimal("400.00"), Decimal("600.00"), Decimal("0.00")),
+    ]
+
+    # Explicit rollover=False tombstone in Feb breaks carryover for Mar+
+    session.add(
+        Budget(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            category_id=cat_on.id,
+            amount=Decimal("0.00"),
+            currency="BRL",
+            month=date(2025, 2, 1),
+            is_recurring=False,
+            rollover=False,
+        )
+    )
+    await session.commit()
+
+    mar_after_opt_out = await get_budget_vs_actual(session, test_workspace.id, test_user.id, date(2025, 3, 1))
+    mar_on_after = next((c for c in mar_after_opt_out if c.category_id == cat_on.id), None)
+    # Only appears because Feb had spending (prev_month_amount=100); carryover must be 0
+    assert mar_on_after is not None
+    assert mar_on_after.carryover_amount == Decimal("0.00")
+    assert mar_on_after.effective_budget_amount is None
+    assert mar_on_after.rollover is False
+
+
