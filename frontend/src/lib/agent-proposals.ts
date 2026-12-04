@@ -54,6 +54,7 @@ export interface ProposalData {
   }[]
   affected_count?: number
   asset_ids?: string[]
+  missing_ids?: string[]
   is_archived?: boolean
   regenerate_growth?: boolean
   value_entries?: { date: string; amount: number }[]

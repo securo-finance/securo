@@ -636,6 +636,50 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     expect(summary.textContent).toMatch(/\$100\.00\s*→\s*€120\.00/)
   })
 
+  it('localizes asset update field labels while preserving backend change_labels and unknown-key fallback', async () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-update-asset-labels"
+        data={{
+          kind: 'update_asset',
+          target: {
+            id: 'asset-lbl',
+            name: 'Watch',
+            currency: 'USD',
+            purchase_price: 100,
+            group_id: 'g-old',
+          },
+          changes: {
+            purchase_price: 150,
+            group_id: 'g-new',
+            custom_extra: 'v2',
+          },
+          change_labels: {
+            group_id: { before: 'Vault', after: 'Safe' },
+          },
+        }}
+      />,
+    )
+
+    const summary = screen.getByText(/Watch/)
+    expect(summary.textContent).toContain('Purchase Price:')
+    expect(summary.textContent).not.toContain('purchase_price:')
+    expect(summary.textContent).toContain('Wallet: Vault → Safe')
+    expect(summary.textContent).toContain('custom_extra: ∅ → v2')
+
+    await act(async () => {
+      await i18n.changeLanguage('pt-BR')
+    })
+    const ptSummary = screen.getByText(/Watch/)
+    expect(ptSummary.textContent).toContain(`${i18n.t('assets.purchasePrice')}:`)
+    expect(ptSummary.textContent).not.toContain('purchase_price:')
+    expect(ptSummary.textContent).toContain(`${i18n.t('assets.wallet')}: Vault → Safe`)
+
+    await act(async () => {
+      await i18n.changeLanguage('en')
+    })
+  })
+
   it('archives multiple assets atomically via assets.archiveBatch and tracks pending/retry/applied state', async () => {
     let resolveSecond!: (value: { updated_count: number }) => void
     archiveAssetsBatch
@@ -749,6 +793,38 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     )
     await second.user.click(second.getByRole('button', { name: /Apply/ }))
     await waitFor(() => expect(second.getAllByText('applied').length).toBeGreaterThan(0))
+  })
+
+  it('includes preview-time missing_ids in the stale archive result even when API returns none', async () => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: 1, missing_ids: [] })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-archive-preview-missing"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1'],
+          missing_ids: ['b-missing'],
+          affected_count: 1,
+          affected: [{ id: 'a1', name: 'Car' }],
+        }}
+      />,
+      { queryClient },
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    const expectedMsg =
+      '1 asset(s) updated, but 1 target asset(s) no longer exist — ask for a new proposal'
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expectedMsg))
+    expect(screen.queryAllByText('applied')).toHaveLength(0)
+    expect(screen.getAllByText('stale').length).toBeGreaterThan(0)
+    expect(screen.getByText(expectedMsg)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] })
   })
 
   it('applies asset_purchase_backfill atomically via assets.backfill and tracks pending/retry/applied state', async () => {

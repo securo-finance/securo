@@ -255,10 +255,47 @@ function formatAssetMoney(
   return formatCurrency(n, c, displayLocale)
 }
 
+function assetFieldLabel(
+  field: string,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  switch (field) {
+    case 'name':
+      return t('assets.name')
+    case 'type':
+      return t('assets.type')
+    case 'currency':
+      return t('assets.currency')
+    case 'units':
+      return t('assets.quantity')
+    case 'purchase_date':
+      return t('assets.purchaseDate')
+    case 'purchase_price':
+      return t('assets.purchasePrice')
+    case 'sell_date':
+      return t('assets.sellDate')
+    case 'sell_price':
+      return t('assets.sellPrice')
+    case 'growth_type':
+      return t('assets.growthType')
+    case 'growth_rate':
+      return t('assets.growthRate')
+    case 'growth_frequency':
+      return t('assets.growthFrequency')
+    case 'growth_start_date':
+      return t('assets.growthStartDate')
+    case 'group_id':
+      return t('assets.wallet')
+    default:
+      return field
+  }
+}
+
 function formatChangeEntries(
   changes: Record<string, unknown>,
   target: Record<string, unknown>,
   changeLabels: ProposalData['change_labels'],
+  t: ReturnType<typeof useTranslation>['t'],
   dateLocale: string,
   displayLocale: string,
   moneyFields: Set<string>,
@@ -268,9 +305,10 @@ function formatChangeEntries(
   const afterCurrency = changes.currency ?? target.currency
   return Object.entries(changes)
     .map(([k, v]) => {
+      const fieldLabel = assetFieldLabel(k, t)
       const labelPair = changeLabels?.[k]
       if (labelPair) {
-        return `${k}: ${String(labelPair.before ?? '∅')} → ${String(labelPair.after ?? '∅')}`
+        return `${fieldLabel}: ${String(labelPair.before ?? '∅')} → ${String(labelPair.after ?? '∅')}`
       }
       const rawBefore = target[k]
       const formatVal = (val: unknown, currency: unknown) => {
@@ -279,7 +317,7 @@ function formatChangeEntries(
         if (dateFields.has(k)) return formatDate(String(val), dateLocale)
         return String(val)
       }
-      return `${k}: ${formatVal(rawBefore, beforeCurrency)} → ${formatVal(v, afterCurrency)}`
+      return `${fieldLabel}: ${formatVal(rawBefore, beforeCurrency)} → ${formatVal(v, afterCurrency)}`
     })
     .join(', ')
 }
@@ -496,6 +534,7 @@ function renderSummary(
         changes,
         tgt,
         d.change_labels,
+        t,
         dateLocale,
         displayLocale,
         new Set(['purchase_price', 'sell_price']),
@@ -868,7 +907,9 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         : (data.affected ?? []).map((a) => a.id)
       const targetArchived = data.is_archived ?? true
       const result = await assets.archiveBatch(ids, targetArchived)
-      const missingIds = result.missing_ids ?? []
+      const missingIds = Array.from(
+        new Set([...(data.missing_ids ?? []), ...(result.missing_ids ?? [])]),
+      )
       if (missingIds.length > 0) {
         throw new StaleArchiveProposalError(missingIds, result.updated_count)
       }

@@ -1277,6 +1277,7 @@ async def test_propose_create_asset_manual_and_growth_and_refusals(
     from sqlalchemy import select
     from app.models.asset import Asset
     from app.models.asset_group import AssetGroup
+    from app.models.asset_value import AssetValue
     from app.models.workspace import Workspace
 
     other_ws = Workspace(id=uuid.uuid4(), name="OtherAsset", kind="personal", default_currency="USD", locale="en")
@@ -1311,7 +1312,44 @@ async def test_propose_create_asset_manual_and_growth_and_refusals(
         )
     )["error"]
 
-    # manual create preview + apply
+    # out-of-range units rejected before building a create preview
+    oversized_units = await handler(
+        session=session,
+        ctx=ext_ctx,
+        name="Huge Holding",
+        type="valuable",
+        currency="BRL",
+        units=1_000_000_000.0,
+    )
+    assert "error" in oversized_units
+    assert "units" in oversized_units["error"]
+    assert "kind" not in oversized_units
+
+    # valid create preview without apply writes neither asset nor initial snapshot
+    preview = await handler(
+        session=session,
+        ctx=ext_ctx,
+        name="Apartment",
+        type="real_estate",
+        currency="BRL",
+        current_value=500000.0,
+        units=1.0,
+        purchase_date="2025-01-15",
+        purchase_price=450000.0,
+        group_id=str(my_group.id),
+    )
+    assert "error" not in preview
+    assert preview.get("applied") is None
+    assert preview["kind"] == "create_asset"
+    assert preview["proposed"]["units"] == 1.0
+    assert (
+        await session.execute(select(Asset).where(Asset.workspace_id == test_workspace.id))
+    ).scalars().all() == []
+    assert (
+        await session.execute(select(AssetValue).where(AssetValue.workspace_id == test_workspace.id))
+    ).scalars().all() == []
+
+    # manual create apply writes the asset and initial snapshot
     created = await handler(
         session=session,
         ctx=ext_ctx,
@@ -1319,6 +1357,7 @@ async def test_propose_create_asset_manual_and_growth_and_refusals(
         type="real_estate",
         currency="BRL",
         current_value=500000.0,
+        units=1.0,
         purchase_date="2025-01-15",
         purchase_price=450000.0,
         group_id=str(my_group.id),
@@ -1328,8 +1367,14 @@ async def test_propose_create_asset_manual_and_growth_and_refusals(
     assert created["kind"] == "create_asset"
     asset_row = (await session.execute(select(Asset).where(Asset.id == uuid.UUID(created["id"])))).scalar_one()
     assert asset_row.name == "Apartment"
+    assert asset_row.units == Decimal("1.000000")
     assert asset_row.group_id == my_group.id
     assert asset_row.purchase_price == Decimal("450000.00")
+    created_values = (
+        await session.execute(select(AssetValue).where(AssetValue.asset_id == asset_row.id))
+    ).scalars().all()
+    assert len(created_values) == 1
+    assert created_values[0].amount == Decimal("500000.000000")
 
     # growth_rule apply + name_collision check
     growth = await handler(
@@ -1441,6 +1486,17 @@ async def test_propose_update_and_archive_assets_and_refusals(
     assert "error" in too_large_sell
     assert str(MAX_MONEY_AMOUNT) in too_large_sell["error"]
     assert "kind" not in too_large_sell
+
+    too_large_units = await update_h(
+        session=session,
+        ctx=ext_ctx,
+        asset_id=str(manual_asset.id),
+        units=1_000_000_000.0,
+        apply=False,
+    )
+    assert "error" in too_large_units
+    assert "units" in too_large_units["error"]
+    assert "kind" not in too_large_units
 
     zero_sell = await update_h(
         session=session,

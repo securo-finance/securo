@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import date as _date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Numeric, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -68,6 +68,27 @@ def _finite_decimal(
     elif not allow_zero and dec == 0:
         raise ValueError(f"{field} cannot be zero")
     return dec
+
+
+def _bounded_asset_numeric(
+    value: Decimal,
+    field: str,
+    column_name: str,
+    *,
+    allow_zero: bool = True,
+) -> Decimal:
+    col_type = Asset.__table__.c[column_name].type
+    if not isinstance(col_type, Numeric) or col_type.precision is None or col_type.scale is None:
+        return value
+    integer_digits = col_type.precision - col_type.scale
+    quantum = Decimal(1).scaleb(-col_type.scale)
+    ceiling = Decimal(10) ** integer_digits - quantum
+    rounded = value.quantize(quantum, rounding=ROUND_HALF_UP)
+    if abs(rounded) > ceiling:
+        raise ValueError(f"{field} must be at most {ceiling}")
+    if not allow_zero and rounded <= 0:
+        raise ValueError(f"{field} must be greater than zero")
+    return rounded
 
 
 async def _default_currency(session: AsyncSession, user_id: uuid.UUID) -> str:
@@ -217,22 +238,41 @@ async def propose_create_asset(
 
     try:
         dec_current = (
-            _finite_decimal(current_value, "current_value", allow_zero=True)
+            bounded_asset_value(
+                _finite_decimal(current_value, "current_value", allow_zero=True).quantize(
+                    Decimal("0.000001"), rounding=ROUND_HALF_UP
+                ),
+                "current_value",
+            )
             if current_value is not None
             else None
         )
         dec_units = (
-            _finite_decimal(units, "units", allow_zero=False)
+            _bounded_asset_numeric(
+                _finite_decimal(units, "units", allow_zero=False),
+                "units",
+                "units",
+                allow_zero=False,
+            )
             if units is not None
             else None
         )
         dec_purchase_price = (
-            _finite_decimal(purchase_price, "purchase_price", allow_zero=True)
+            bounded_money(
+                _finite_decimal(purchase_price, "purchase_price", allow_zero=True),
+                "purchase_price",
+                allow_zero=True,
+            )
             if purchase_price is not None
             else None
         )
         dec_growth_rate = (
-            _finite_decimal(growth_rate, "growth_rate", allow_zero=True, allow_negative=True)
+            _bounded_asset_numeric(
+                _finite_decimal(growth_rate, "growth_rate", allow_zero=True, allow_negative=True),
+                "growth_rate",
+                "growth_rate",
+                allow_zero=True,
+            )
             if growth_rate is not None
             else None
         )
@@ -468,7 +508,12 @@ async def propose_update_asset(
 
     try:
         if units is not None:
-            dec_units = _finite_decimal(units, "units", allow_zero=False)
+            dec_units = _bounded_asset_numeric(
+                _finite_decimal(units, "units", allow_zero=False),
+                "units",
+                "units",
+                allow_zero=False,
+            )
             if dec_units != asset.units:
                 update_kwargs["units"] = dec_units
                 changes["units"] = float(dec_units)
@@ -485,8 +530,13 @@ async def propose_update_asset(
                 update_kwargs["sell_price"] = dec_sp
                 changes["sell_price"] = float(dec_sp)
         if growth_rate is not None:
-            dec_gr = _finite_decimal(
-                growth_rate, "growth_rate", allow_zero=True, allow_negative=True
+            dec_gr = _bounded_asset_numeric(
+                _finite_decimal(
+                    growth_rate, "growth_rate", allow_zero=True, allow_negative=True
+                ),
+                "growth_rate",
+                "growth_rate",
+                allow_zero=True,
             )
             if dec_gr != asset.growth_rate:
                 update_kwargs["growth_rate"] = dec_gr
