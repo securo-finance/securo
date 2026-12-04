@@ -14,6 +14,13 @@ const api = vi.hoisted(() => ({
 const role = vi.hoisted(() => ({ canManage: true }))
 const flags = vi.hoisted(() => ({ pluginsEnabled: true }))
 vi.mock('@/hooks/use-feature-flags', () => ({ useFeatureFlags: () => flags }))
+const icons = vi.hoisted(() => ({ enabledWith: [] as boolean[] }))
+vi.mock('@/hooks/use-plugin-icons', () => ({
+  usePluginIcons: (enabled: boolean) => {
+    icons.enabledWith.push(enabled)
+    return new Map([['securo-finance/firecrawl', '/api/plugins/icons/abc.png']])
+  },
+}))
 vi.mock('@/lib/api', () => ({ agents: { mcpServers: api } }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canManage: role.canManage }) }))
@@ -126,6 +133,22 @@ describe('McpServersSection', () => {
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith('s3'))
     await waitFor(() => expect(screen.queryByTestId('mcp-server-web-tools')).not.toBeInTheDocument())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it("shows a plugin server with its plugin's icon, and a server added by hand without one", async () => {
+    const { container } = renderWithProviders(<McpServersSection />)
+    const plugin = await screen.findByTestId('mcp-server-firecrawl')
+    expect(plugin.querySelector('img')).toHaveAttribute('src', '/api/plugins/icons/abc.png')
+    expect(screen.getByTestId('mcp-server-web-tools').querySelector('img')).toBeNull()
+    expect(container).toBeTruthy()
+  })
+
+  it('reads the catalog for icons only when plugins are on and a plugin server is listed', async () => {
+    icons.enabledWith = []
+    api.list.mockResolvedValue([builtin, manual])
+    renderWithProviders(<McpServersSection />)
+    await screen.findByTestId('mcp-server-web-tools')
+    expect(icons.enabledWith.every((e) => e === false)).toBe(true)
   })
 
   it('names each switch after its server', async () => {

@@ -12,6 +12,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
+import { usePluginIcons } from '@/hooks/use-plugin-icons'
+import { PluginAvatar } from '@/components/plugin-avatar'
 import { agents } from '@/lib/api'
 import type { McpServer } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
@@ -32,6 +34,9 @@ export function McpServersSection() {
   // Plugins are optional: with them off, nothing here points at them.
   const { pluginsEnabled } = useFeatureFlags()
   const { data: servers, isLoading } = useQuery({ queryKey: MCP_SERVERS_KEY, queryFn: () => agents.mcpServers.list() })
+  // A plugin's server shows its plugin's icon, as the catalog lists it and
+  // Securo serves it; read only when such a server is on screen.
+  const pluginIcons = usePluginIcons(pluginsEnabled && (servers ?? []).some((s) => s.source === 'plugin'))
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<McpServer | null>(null)
   const [removing, setRemoving] = useState<McpServer | null>(null)
@@ -98,9 +103,18 @@ export function McpServersSection() {
             {(servers ?? []).map((s) => (
               <li key={s.name} className="px-4 py-3" data-testid={`mcp-server-${s.name}`}>
                 <div className="flex flex-wrap items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-                    {s.source === 'plugin' ? <Puzzle className="h-4 w-4 text-muted-foreground" /> : <Server className="h-4 w-4 text-muted-foreground" />}
-                  </div>
+                  {s.source === 'plugin' && s.plugin_id ? (
+                    <PluginAvatar
+                      seed={s.plugin_id}
+                      label={s.label}
+                      src={pluginIcons.get(s.plugin_id)}
+                      className="h-9 w-9 text-xs"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                      <Server className="h-4 w-4 text-muted-foreground" />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium" id={`mcp-server-label-${s.name}`}>{s.label}</span>
