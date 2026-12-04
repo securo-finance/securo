@@ -989,15 +989,20 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId, timesBefor
   )
 }
 
-/** Within one reply: the time above each message that comes after a pause
- *  or on another day than the one before it. */
+/** Within one reply: the time above each message shown on its own that comes
+ *  after a pause or on another day than the one shown before it. A round
+ *  with tools and no text folds into the one before it (`coalesceRounds`),
+ *  so it is not compared against: the next message is compared with what is
+ *  actually on screen above it. */
 function timesWithin(messages: AgentMessage[]): Record<string, string> {
   const times: Record<string, string> = {}
-  for (let i = 1; i < messages.length; i++) {
-    if (showsChatTime(new Date(messages[i - 1].created_at), new Date(messages[i].created_at))) {
-      times[messages[i].id] = messages[i].created_at
-    }
-  }
+  let shownAt: string | null = null
+  messages.forEach((m, i) => {
+    const shownOnItsOwn = i === 0 || Boolean(m.content?.trim())
+    if (!shownOnItsOwn) return
+    if (shownAt && showsChatTime(new Date(shownAt), new Date(m.created_at))) times[m.id] = m.created_at
+    shownAt = m.created_at
+  })
   return times
 }
 

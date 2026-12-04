@@ -687,6 +687,26 @@ describe('GlobalChatPanel agent activity', () => {
     expect(screen.getByText('Looking.').compareDocumentPosition(times[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('compares across a tool-only round folded into the message before it', async () => {
+    const day = new Date()
+    const at = (offsetDays: number, h: number, m: number) =>
+      new Date(day.getFullYear(), day.getMonth(), day.getDate() + offsetDays, h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Long question', created_at: at(-1, 23, 58) },
+      { id: 'm2', role: 'assistant', content: 'Looking.', created_at: at(-1, 23, 59) },
+      // Tools only, after midnight: folded into "Looking.", never shown alone.
+      { id: 'm3', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'securo__aggregate', arguments: {} }], created_at: at(0, 0, 1) },
+      { id: 'm4', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] }, created_at: at(0, 0, 1) },
+      { id: 'm5', role: 'assistant', content: 'Here it is.', created_at: at(0, 0, 2) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    const answer = await screen.findByText('Here it is.')
+    const times = document.querySelectorAll('time')
+    expect(times).toHaveLength(2)
+    expect(times[1].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('shows each round of a reply as its own message, in order, with the tools it called', async () => {
     // The backend saves one assistant message per model round.
     api.messages.mockResolvedValue([
