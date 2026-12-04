@@ -3932,7 +3932,7 @@
     },
     "memory": {
       "title": "Pamäť",
-      "subtitle": "Čo sa tento agent naučí v konverzáciách a uchová na nabudúce. Ukladá sám; čokoľvek môžete upraviť alebo zmazať.",
+      "subtitle": "Čo sa vaši agenti naučia v konverzáciách, zdieľané všetkými, ak to nie je len pre tohto. Ukladá sa samo; čokoľvek môžete upraviť alebo zmazať.",
       "on": "Zapnuté",
       "off": "Vypnuté",
       "toggle": "Pamätať si medzi konverzáciami",
@@ -3952,18 +3952,33 @@
         "empty": "Zatiaľ nič. Povedzte agentovi, ako to máte radi, a zapamätá si to.",
         "placeholder": "napr. Výplatu dostávam 5."
       },
-      "agent": {
-        "title": "Čo vie",
-        "hint": "Používa sa v konverzáciách všetkých s týmto agentom v tomto workspace.",
-        "empty": "Zatiaľ nič. Sem patria všeobecné fakty o tomto workspace.",
-        "placeholder": "napr. Kategória Bývanie zahŕňa nájom a energie"
-      },
       "receipt": {
         "add": "Zapamätané:",
         "update": "Aktualizované:",
         "remove": "Zabudnuté:",
-        "everyone": "pre všetkých"
-      }
+        "everyone": "pre všetkých",
+        "ask": "Nahradiť „{{previous}}“ za „{{content}}“?",
+        "replace": "Nahradiť",
+        "keepBoth": "Ponechať oboje",
+        "ignore": "Ignorovať",
+        "replaced": "Nahradené",
+        "keptBoth": "Ponechané oboje",
+        "ignored": "Ignorované",
+        "full": "Pamäť je plná, takže sa to neuložilo. Otvorte kartu Znalosti a zlúčte alebo zmažte záznamy."
+      },
+      "general": {
+        "title": "Čo vie",
+        "hint": "Používa sa v konverzáciách všetkých v tomto workspace.",
+        "empty": "Zatiaľ nič. Sem patria všeobecné fakty o tomto workspace.",
+        "placeholder": "napr. Kategória Bývanie zahŕňa nájom a energie"
+      },
+      "allAgents": "Všetci agenti",
+      "thisAgent": "Tento agent",
+      "onlyThisAgent": "Len tento agent",
+      "moveToAll": "Zdieľať so všetkými agentmi",
+      "moveToThis": "Nechať len pre tohto agenta",
+      "loadFailed": "Pamäť sa nepodarilo načítať",
+      "retry": "Skúsiť znova"
     }
   },
   "reconciliation": {

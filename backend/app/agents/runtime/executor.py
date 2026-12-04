@@ -598,197 +598,199 @@ class AgentExecutor:
                 logger.exception("could not start learning from the message")
 
         # 4. Tool-calling loop. Cap iterations to prevent runaway agents.
-        MAX_ITERS = 6
-        for iteration in range(MAX_ITERS):
-            text_buf: list[str] = []
-            open_calls: dict[str, dict] = {}
-            finish_reason = "stop"
-            usage_input = 0
-            usage_output = 0
-            iter_start = time.time()
-            try:
-                async for chunk in provider.chat_stream(
-                    messages,
-                    model=model,
-                    tools=tool_defs or None,
-                    temperature=managed_assistant.managed_temperature() if agent.is_managed else agent.temperature,
-                ):
-                    async for ev in _process_chunk(chunk, text_buf, open_calls):
-                        yield ev
-                    if chunk.type == "finish":
-                        finish_reason = chunk.finish_reason or "stop"
-                    elif chunk.type == "usage" and chunk.usage:
-                        usage_input = chunk.usage.input_tokens
-                        usage_output = chunk.usage.output_tokens
-            except LLMError as exc:
-                # Log the full chain — the user-facing string is short by
-                # design, but we want the traceback (and any wrapped
-                # httpx error) in the backend logs for debugging.
-                logger.exception("LLM provider call failed (kind=%s)", type(exc).__name__)
-                code, msg = _classify_error(exc)
-                if attached and attached.images and (
-                    isinstance(exc, LLMNotSupportedError) or looks_like_image_refusal(str(exc))
-                ):
-                    code, msg = "vision_required", VISION_REQUIRED
-                if learning is not None:
-                    learning.cancel()
-                yield ExecutorEvent(
-                    type="error", error_code=code,
-                    error_message=_MANAGED_UNAVAILABLE if agent.is_managed else msg,
-                )
-                yield ExecutorEvent(type="done", finish_reason="error")
-                return
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("provider stream failed")
-                if learning is not None:
-                    learning.cancel()
-                yield ExecutorEvent(
-                    type="error", error_code="unknown",
-                    error_message=_MANAGED_UNAVAILABLE if agent.is_managed else str(exc),
-                )
-                yield ExecutorEvent(type="done", finish_reason="error")
-                return
-
-            if instance_llm and iteration == 0 and (
-                text_buf or open_calls or usage_input or usage_output
-            ):
-                # The instance's model answered: the message counts, committed
-                # with the assistant turn below. An empty answer (the
-                # empty_response case further down) spends nothing.
-                user_msg.instance_llm = True
-
-            assistant_text = "".join(text_buf)
-            assembled_calls: list[ToolCall] = []
-            for tc in open_calls.values():
-                args, invalid = parse_tool_arguments(tc["args_buf"])
-                assembled_calls.append(ToolCall(
-                    id=tc["id"], name=tc["name"], arguments=args,
-                    thought_signature=tc.get("thought_signature"),
-                    invalid_arguments=invalid,
-                ))
-
-            if iteration == 0 and learning is not None:
-                async for ev in _settle_learning(
-                    session, learning, messages, provider=provider.name, model=model,
-                    agent=agent, user_id=user_id, workspace_id=cast(uuid.UUID, workspace_id),
-                    conversation_id=conversation_id,
-                ):
-                    yield ev
-                learning = None
-
-            # Persist assistant turn.
-            assistant_msg = await conversation_service.append_message(
-                session,
-                conversation_id=conversation_id,
-                role="assistant",
-                content=assistant_text or None,
-                tool_calls=[{
-                    "id": c.id, "name": c.name, "arguments": c.arguments,
-                    **({"thought_signature": c.thought_signature}
-                       if c.thought_signature is not None else {}),
-                } for c in assembled_calls] or None,
-                input_tokens=usage_input or None,
-                output_tokens=usage_output or None,
-            )
-            messages.append(ChatMessage(role="assistant", content=assistant_text or None, tool_calls=assembled_calls))
-
-            # Record one usage row per provider call. Best-effort: a logging
-            # failure should never break the user's chat.
-            try:
-                await usage_service.record_usage(
-                    session,
-                    user_id=user_id,
-                    agent_id=agent.id,
-                    conversation_id=conversation_id,
-                    message_id=assistant_msg.id,
-                    provider=provider.name,
-                    model=model,
-                    kind="chat",
-                    input_tokens=usage_input,
-                    output_tokens=usage_output,
-                    latency_ms=int((time.time() - iter_start) * 1000),
-                )
-            except Exception:  # noqa: BLE001
-                logger.exception("failed to record llm usage")
-
-            if not assembled_calls:
-                # If the model returned nothing at all (no text, no tool
-                # call, no usage), the endpoint probably isn't actually
-                # an LLM — surface that as a friendly error instead of a
-                # silent close that leaves the UI hanging. Most common
-                # cause: openai_compatible base_url missing the /v1 path.
-                if not assistant_text and not usage_input and not usage_output:
+        # The learning call never outlives the run: a Stop cancels the run
+        # with CancelledError, which no handler below catches.
+        try:
+            MAX_ITERS = 6
+            for iteration in range(MAX_ITERS):
+                text_buf: list[str] = []
+                open_calls: dict[str, dict] = {}
+                finish_reason = "stop"
+                usage_input = 0
+                usage_output = 0
+                iter_start = time.time()
+                try:
+                    async for chunk in provider.chat_stream(
+                        messages,
+                        model=model,
+                        tools=tool_defs or None,
+                        temperature=managed_assistant.managed_temperature() if agent.is_managed else agent.temperature,
+                    ):
+                        async for ev in _process_chunk(chunk, text_buf, open_calls):
+                            yield ev
+                        if chunk.type == "finish":
+                            finish_reason = chunk.finish_reason or "stop"
+                        elif chunk.type == "usage" and chunk.usage:
+                            usage_input = chunk.usage.input_tokens
+                            usage_output = chunk.usage.output_tokens
+                except LLMError as exc:
+                    # Log the full chain — the user-facing string is short by
+                    # design, but we want the traceback (and any wrapped
+                    # httpx error) in the backend logs for debugging.
+                    logger.exception("LLM provider call failed (kind=%s)", type(exc).__name__)
+                    code, msg = _classify_error(exc)
+                    if attached and attached.images and (
+                        isinstance(exc, LLMNotSupportedError) or looks_like_image_refusal(str(exc))
+                    ):
+                        code, msg = "vision_required", VISION_REQUIRED
                     yield ExecutorEvent(
-                        type="error",
-                        error_code="empty_response",
-                        error_message=_MANAGED_UNAVAILABLE if agent.is_managed else (
-                            f"The {provider.name} endpoint returned no content. "
-                            "Check that the connection's base URL is correct and points to an OpenAI-compatible /v1 root, "
-                            "and that the model name matches what's loaded on the server."
-                        ),
+                        type="error", error_code=code,
+                        error_message=_MANAGED_UNAVAILABLE if agent.is_managed else msg,
                     )
                     yield ExecutorEvent(type="done", finish_reason="error")
                     return
-                yield ExecutorEvent(type="done", finish_reason=finish_reason)
-                return
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("provider stream failed")
+                    yield ExecutorEvent(
+                        type="error", error_code="unknown",
+                        error_message=_MANAGED_UNAVAILABLE if agent.is_managed else str(exc),
+                    )
+                    yield ExecutorEvent(type="done", finish_reason="error")
+                    return
 
-            # 5. Run tool calls in parallel, persist + emit results, loop.
-            for ev in [ExecutorEvent(type="tool_call", tool_name=c.name, tool_args=c.arguments) for c in assembled_calls]:
-                yield ev
+                if instance_llm and iteration == 0 and (
+                    text_buf or open_calls or usage_input or usage_output
+                ):
+                    # The instance's model answered: the message counts, committed
+                    # with the assistant turn below. An empty answer (the
+                    # empty_response case further down) spends nothing.
+                    user_msg.instance_llm = True
 
-            results = await asyncio.gather(*[
-                _safe_call_tool(
-                    self.mcp, c, callable_names,
-                    user_id=user_id, workspace_id=workspace_id,
-                    conversation_id=conversation_id, agent_id=agent.id,
-                )
-                for c in assembled_calls
-            ])
-            for c, res in zip(assembled_calls, results):
-                # Two views of the same result:
-                #   - `summary` is a SHORT preview for the UI chip header
-                #     (e.g. "5 items returned"). Truncating this is fine.
-                #   - `llm_content` is the FULL JSON for the model to read.
-                #     Truncating this is what caused the model to think the
-                #     data was incomplete and report fake "truncated" rows.
-                summary = _summarize_result(res)
-                llm_content = _safe_json(res.get("data") if res.get("data") is not None else res.get("text"))
-                yield ExecutorEvent(type="tool_result", tool_name=c.name, tool_result=summary)
-                await conversation_service.append_message(
+                assistant_text = "".join(text_buf)
+                assembled_calls: list[ToolCall] = []
+                for tc in open_calls.values():
+                    args, invalid = parse_tool_arguments(tc["args_buf"])
+                    assembled_calls.append(ToolCall(
+                        id=tc["id"], name=tc["name"], arguments=args,
+                        thought_signature=tc.get("thought_signature"),
+                        invalid_arguments=invalid,
+                    ))
+
+                if iteration == 0 and learning is not None:
+                    async for ev in _settle_learning(
+                        session, learning, messages, provider=provider.name, model=model,
+                        agent=agent, user_id=user_id, workspace_id=cast(uuid.UUID, workspace_id),
+                        conversation_id=conversation_id,
+                    ):
+                        yield ev
+                    learning = None
+
+                # Persist assistant turn.
+                assistant_msg = await conversation_service.append_message(
                     session,
                     conversation_id=conversation_id,
-                    role="tool",
-                    content=llm_content,
-                    tool_result={
-                        "tool_call_id": c.id,
-                        "name": c.name,
-                        "data": summary.get("data"),
-                        "ok": summary.get("ok", False),
-                    },
+                    role="assistant",
+                    content=assistant_text or None,
+                    tool_calls=[{
+                        "id": c.id, "name": c.name, "arguments": c.arguments,
+                        **({"thought_signature": c.thought_signature}
+                           if c.thought_signature is not None else {}),
+                    } for c in assembled_calls] or None,
+                    input_tokens=usage_input or None,
+                    output_tokens=usage_output or None,
                 )
-                messages.append(ChatMessage(
-                    role="tool",
-                    content=llm_content,
-                    tool_call_id=c.id,
-                    name=c.name,
-                ))
+                messages.append(ChatMessage(role="assistant", content=assistant_text or None, tool_calls=assembled_calls))
 
-        # Reached the tool-call ceiling without the model producing a final
-        # answer. Emit a visible fallback so the UI doesn't show an empty
-        # assistant bubble, and persist it so the conversation has a
-        # readable transcript. The friendliest message reuses any text we
-        # accumulated mid-loop if there is some.
-        fallback = (
-            "Não consegui completar essa consulta — pedi muitas ferramentas em sequência "
-            "e o limite foi atingido. Reformule a pergunta de forma mais específica e eu tento "
-            "de novo (por exemplo, restrinja a um período ou a uma categoria)."
-        )
-        yield ExecutorEvent(type="text_delta", text=fallback)
-        await conversation_service.append_message(
-            session, conversation_id=conversation_id, role="assistant", content=fallback,
-        )
-        yield ExecutorEvent(type="error", error_code="max_iterations", error_message="Agent reached its tool-call limit.")
-        yield ExecutorEvent(type="done", finish_reason="max_iterations")
+                # Record one usage row per provider call. Best-effort: a logging
+                # failure should never break the user's chat.
+                try:
+                    await usage_service.record_usage(
+                        session,
+                        user_id=user_id,
+                        agent_id=agent.id,
+                        conversation_id=conversation_id,
+                        message_id=assistant_msg.id,
+                        provider=provider.name,
+                        model=model,
+                        kind="chat",
+                        input_tokens=usage_input,
+                        output_tokens=usage_output,
+                        latency_ms=int((time.time() - iter_start) * 1000),
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("failed to record llm usage")
+
+                if not assembled_calls:
+                    # If the model returned nothing at all (no text, no tool
+                    # call, no usage), the endpoint probably isn't actually
+                    # an LLM — surface that as a friendly error instead of a
+                    # silent close that leaves the UI hanging. Most common
+                    # cause: openai_compatible base_url missing the /v1 path.
+                    if not assistant_text and not usage_input and not usage_output:
+                        yield ExecutorEvent(
+                            type="error",
+                            error_code="empty_response",
+                            error_message=_MANAGED_UNAVAILABLE if agent.is_managed else (
+                                f"The {provider.name} endpoint returned no content. "
+                                "Check that the connection's base URL is correct and points to an OpenAI-compatible /v1 root, "
+                                "and that the model name matches what's loaded on the server."
+                            ),
+                        )
+                        yield ExecutorEvent(type="done", finish_reason="error")
+                        return
+                    yield ExecutorEvent(type="done", finish_reason=finish_reason)
+                    return
+
+                # 5. Run tool calls in parallel, persist + emit results, loop.
+                for ev in [ExecutorEvent(type="tool_call", tool_name=c.name, tool_args=c.arguments) for c in assembled_calls]:
+                    yield ev
+
+                results = await asyncio.gather(*[
+                    _safe_call_tool(
+                        self.mcp, c, callable_names,
+                        user_id=user_id, workspace_id=workspace_id,
+                        conversation_id=conversation_id, agent_id=agent.id,
+                    )
+                    for c in assembled_calls
+                ])
+                for c, res in zip(assembled_calls, results):
+                    # Two views of the same result:
+                    #   - `summary` is a SHORT preview for the UI chip header
+                    #     (e.g. "5 items returned"). Truncating this is fine.
+                    #   - `llm_content` is the FULL JSON for the model to read.
+                    #     Truncating this is what caused the model to think the
+                    #     data was incomplete and report fake "truncated" rows.
+                    summary = _summarize_result(res)
+                    llm_content = _safe_json(res.get("data") if res.get("data") is not None else res.get("text"))
+                    yield ExecutorEvent(type="tool_result", tool_name=c.name, tool_result=summary)
+                    await conversation_service.append_message(
+                        session,
+                        conversation_id=conversation_id,
+                        role="tool",
+                        content=llm_content,
+                        tool_result={
+                            "tool_call_id": c.id,
+                            "name": c.name,
+                            "data": summary.get("data"),
+                            "ok": summary.get("ok", False),
+                        },
+                    )
+                    messages.append(ChatMessage(
+                        role="tool",
+                        content=llm_content,
+                        tool_call_id=c.id,
+                        name=c.name,
+                    ))
+
+            # Reached the tool-call ceiling without the model producing a final
+            # answer. Emit a visible fallback so the UI doesn't show an empty
+            # assistant bubble, and persist it so the conversation has a
+            # readable transcript. The friendliest message reuses any text we
+            # accumulated mid-loop if there is some.
+            fallback = (
+                "Não consegui completar essa consulta — pedi muitas ferramentas em sequência "
+                "e o limite foi atingido. Reformule a pergunta de forma mais específica e eu tento "
+                "de novo (por exemplo, restrinja a um período ou a uma categoria)."
+            )
+            yield ExecutorEvent(type="text_delta", text=fallback)
+            await conversation_service.append_message(
+                session, conversation_id=conversation_id, role="assistant", content=fallback,
+            )
+            yield ExecutorEvent(type="error", error_code="max_iterations", error_message="Agent reached its tool-call limit.")
+            yield ExecutorEvent(type="done", finish_reason="max_iterations")
+        finally:
+            if learning is not None and not learning.done():
+                learning.cancel()
 
 
 async def _settle_learning(
@@ -826,7 +828,14 @@ async def _settle_learning(
         conversation_id=conversation_id,
     )
     data = result.get("data") or {}
-    if not result.get("ok") or not data.get("changes"):
+    if not result.get("ok"):
+        if data.get("code") != "full":
+            return
+        # A full memory is the one refusal the person can act on: say so,
+        # with nothing saved, so they can merge or remove entries.
+        arguments, data = {"operations": []}, {"kind": "memory", "changes": [], "full": True}
+        result = {"ok": True, "data": data}
+    elif not data.get("changes"):
         return
     call = ToolCall(id=f"learn_{uuid.uuid4().hex[:12]}", name=memory_tool.TOOL_NAME, arguments=arguments)
     await conversation_service.append_message(
@@ -886,7 +895,7 @@ async def _safe_call_tool(
     agent_id: Optional[uuid.UUID] = None,
 ) -> dict[str, Any]:
     started = time.time()
-    if call.name.split("__")[-1] == memory_tool.TOOL_NAME:
+    if call.name == memory_tool.TOOL_NAME:
         # Learning rounds in the history (ADR 0071) teach a model to "call"
         # remember too. Memory is saved from the person's words already:
         # answer that, and let the chat show nothing for it.

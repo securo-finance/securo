@@ -1,13 +1,14 @@
 """What an agent remembers, from its page (ADR 0071).
 
-GET    /api/agents/memory?agent_id=   what it knows in general, and about you
+GET    /api/agents/memory?agent_id=   what this agent reads: general, and about you
 POST   /api/agents/memory             add an entry (also Undo of a removal)
-PATCH  /api/agents/memory/{id}        rewrite an entry
+PATCH  /api/agents/memory/{id}        rewrite an entry, or keep it for every agent or one
 DELETE /api/agents/memory/{id}        forget an entry
 
 Entries about a person are theirs alone: no one else lists, edits or removes
-them. What the agent knows in general is read in everyone's conversations,
-so changing it takes someone who can change the workspace.
+them. General entries are read in everyone's conversations, so changing them
+takes someone who can change the workspace. Entries are read by every agent
+unless kept for one.
 """
 from __future__ import annotations
 
@@ -30,7 +31,9 @@ router = APIRouter(prefix="/api/agents/memory", tags=["agents"])
 
 class MemoryEntry(BaseModel):
     id: uuid.UUID
-    scope: Literal["person", "agent"]
+    scope: Literal["person", "general"]
+    #: Read by this agent only; otherwise by every agent of the workspace.
+    agent_only: bool
     content: str
     source: str
     created_at: Optional[datetime] = None
@@ -48,24 +51,28 @@ class MemoryList(BaseModel):
 
 class MemoryCreate(BaseModel):
     agent_id: uuid.UUID
-    scope: Literal["person", "agent"] = "person"
+    scope: Literal["person", "general"] = "person"
+    agent_only: bool = False
     content: str = Field(min_length=1, max_length=memory_service.ENTRY_MAX)
 
 
 class MemoryUpdate(BaseModel):
-    content: str = Field(min_length=1, max_length=memory_service.ENTRY_MAX)
+    content: Optional[str] = Field(default=None, min_length=1, max_length=memory_service.ENTRY_MAX)
+    agent_only: Optional[bool] = None
+    #: The agent whose page the entry is kept for, when moved to one agent.
+    agent_id: Optional[uuid.UUID] = None
 
 
 def _read(entry: AgentMemory) -> MemoryEntry:
     return MemoryEntry(
-        id=entry.id, scope="person" if entry.user_id is not None else "agent",
-        content=entry.content, source=entry.source,
+        id=entry.id, scope="person" if entry.user_id is not None else "general",
+        agent_only=entry.agent_id is not None, content=entry.content, source=entry.source,
         created_at=entry.created_at, updated_at=entry.updated_at,
     )
 
 
 async def _check_write(session: AsyncSession, ctx: WorkspaceContext, scope: str) -> None:
-    if scope == memory_service.AGENT and not ctx.can_write:
+    if scope == memory_service.GENERAL and not ctx.can_write:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="What the agent knows in general is changed by who can change the workspace",
@@ -110,7 +117,7 @@ async def add_memory(
     try:
         entry = await memory_service.add(
             session, workspace_id=ctx.workspace.id, agent_id=agent.id, user_id=ctx.user_id,
-            scope=body.scope, content=body.content,
+            scope=body.scope, content=body.content, agent_only=body.agent_only,
         )
     except memory_service.MemoryRefused as exc:
         raise _refused(exc) from exc
@@ -133,8 +140,14 @@ async def edit_memory(
     session: AsyncSession = Depends(get_async_session),
 ) -> MemoryEntry:
     entry = await _entry(session, ctx, memory_id)
+    if body.content is None and body.agent_only is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Nothing to change")
+    if body.agent_id is not None and await agent_service.get_agent(session, body.agent_id, ctx.workspace.id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
     try:
-        return _read(await memory_service.edit(session, entry, body.content))
+        return _read(await memory_service.edit(
+            session, entry, body.content, agent_id=body.agent_id, agent_only=body.agent_only,
+        ))
     except memory_service.MemoryRefused as exc:
         raise _refused(exc) from exc
 

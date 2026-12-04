@@ -3759,7 +3759,7 @@
     },
     "memory": {
       "title": "Gedächtnis",
-      "subtitle": "Was dieser Agent in Gesprächen lernt und für das nächste Mal behält. Er speichert selbst; du kannst alles bearbeiten oder löschen.",
+      "subtitle": "Was deine Agenten in Gesprächen lernen, von allen geteilt, außer es ist nur für diesen. Wird selbst gespeichert; du kannst alles bearbeiten oder löschen.",
       "on": "An",
       "off": "Aus",
       "toggle": "Über Gespräche hinweg merken",
@@ -3779,18 +3779,33 @@
         "empty": "Noch nichts. Sag dem Agenten, wie du es gern hast, und er merkt es sich.",
         "placeholder": "z. B. Ich bekomme mein Gehalt am 5."
       },
-      "agent": {
-        "title": "Was er weiß",
-        "hint": "Wird in allen Gesprächen mit diesem Agenten in diesem Workspace genutzt.",
-        "empty": "Noch nichts. Allgemeines über diesen Workspace steht hier.",
-        "placeholder": "z. B. Die Kategorie Wohnen umfasst Miete und Nebenkosten"
-      },
       "receipt": {
         "add": "Gemerkt:",
         "update": "Aktualisiert:",
         "remove": "Vergessen:",
-        "everyone": "für alle"
-      }
+        "everyone": "für alle",
+        "ask": "„{{previous}}“ durch „{{content}}“ ersetzen?",
+        "replace": "Ersetzen",
+        "keepBoth": "Beides behalten",
+        "ignore": "Ignorieren",
+        "replaced": "Ersetzt",
+        "keptBoth": "Beides behalten",
+        "ignored": "Ignoriert",
+        "full": "Das Gedächtnis ist voll, daher wurde das nicht gespeichert. Öffne den Tab Wissen, um Einträge zusammenzufassen oder zu löschen."
+      },
+      "general": {
+        "title": "Was er weiß",
+        "hint": "Wird in allen Gesprächen in diesem Workspace genutzt.",
+        "empty": "Noch nichts. Allgemeines über diesen Workspace steht hier.",
+        "placeholder": "z. B. Die Kategorie Wohnen umfasst Miete und Nebenkosten"
+      },
+      "allAgents": "Alle Agenten",
+      "thisAgent": "Dieser Agent",
+      "onlyThisAgent": "Nur dieser Agent",
+      "moveToAll": "Mit allen Agenten teilen",
+      "moveToThis": "Nur für diesen Agenten",
+      "loadFailed": "Gedächtnis konnte nicht geladen werden",
+      "retry": "Erneut versuchen"
     }
   },
   "reconciliation": {

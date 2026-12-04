@@ -3758,7 +3758,7 @@
     },
     "memory": {
       "title": "记忆",
-      "subtitle": "此智能体在对话中学到并留到下次使用的内容。它会自动保存；你可以随时编辑或删除。",
+      "subtitle": "你的智能体在对话中学到的内容，默认所有智能体共享，除非仅留给这个智能体。会自动保存；你可以随时编辑或删除。",
       "on": "开启",
       "off": "关闭",
       "toggle": "跨对话记住",
@@ -3778,18 +3778,33 @@
         "empty": "暂无内容。告诉智能体你的偏好，它会记住。",
         "placeholder": "例如：我每月 5 号发工资"
       },
-      "agent": {
-        "title": "它知道的",
-        "hint": "用于此工作区中所有人与此智能体的对话。",
-        "empty": "暂无内容。关于此工作区的一般信息放在这里。",
-        "placeholder": "例如：住房类别包括房租和水电费"
-      },
       "receipt": {
         "add": "已记住：",
         "update": "已更新：",
         "remove": "已忘记：",
-        "everyone": "所有人可见"
-      }
+        "everyone": "所有人可见",
+        "ask": "将“{{previous}}”替换为“{{content}}”？",
+        "replace": "替换",
+        "keepBoth": "两者都保留",
+        "ignore": "忽略",
+        "replaced": "已替换",
+        "keptBoth": "已保留两者",
+        "ignored": "已忽略",
+        "full": "记忆已满，因此未保存。打开“知识”标签页合并或删除条目。"
+      },
+      "general": {
+        "title": "它知道的",
+        "hint": "用于此工作区中所有人的对话。",
+        "empty": "暂无内容。关于此工作区的一般信息放在这里。",
+        "placeholder": "例如：住房类别包括房租和水电费"
+      },
+      "allAgents": "所有智能体",
+      "thisAgent": "此智能体",
+      "onlyThisAgent": "仅此智能体",
+      "moveToAll": "与所有智能体共享",
+      "moveToThis": "仅留给此智能体",
+      "loadFailed": "无法加载记忆",
+      "retry": "重试"
     }
   },
   "reconciliation": {

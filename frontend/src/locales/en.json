@@ -3758,7 +3758,7 @@
     },
     "memory": {
       "title": "Memory",
-      "subtitle": "What this agent learns in conversations and keeps for next time. It saves on its own; you can edit or remove anything.",
+      "subtitle": "What your agents learn in conversations, shared by all of them unless kept for this one. Saved on its own; you can edit or remove anything.",
       "on": "On",
       "off": "Off",
       "toggle": "Remember across conversations",
@@ -3778,18 +3778,33 @@
         "empty": "Nothing yet. Tell the agent how you like things done and it will remember.",
         "placeholder": "e.g. I get paid on the 5th"
       },
-      "agent": {
-        "title": "What it knows",
-        "hint": "Used in everyone's conversations with this agent in this workspace.",
-        "empty": "Nothing yet. General facts about this workspace go here.",
-        "placeholder": "e.g. The Home category covers rent and utilities"
-      },
       "receipt": {
         "add": "Remembered:",
         "update": "Updated:",
         "remove": "Forgot:",
-        "everyone": "for everyone"
-      }
+        "everyone": "for everyone",
+        "ask": "Replace “{{previous}}” with “{{content}}”?",
+        "replace": "Replace",
+        "keepBoth": "Keep both",
+        "ignore": "Ignore",
+        "replaced": "Replaced",
+        "keptBoth": "Kept both",
+        "ignored": "Ignored",
+        "full": "Memory is full, so this wasn't saved. Open the Knowledge tab to merge or remove entries."
+      },
+      "general": {
+        "title": "What it knows",
+        "hint": "Used in everyone's conversations in this workspace.",
+        "empty": "Nothing yet. General facts about this workspace go here.",
+        "placeholder": "e.g. The Home category covers rent and utilities"
+      },
+      "allAgents": "All agents",
+      "thisAgent": "This agent",
+      "onlyThisAgent": "Only this agent",
+      "moveToAll": "Share with all agents",
+      "moveToThis": "Keep for this agent only",
+      "loadFailed": "Couldn't load the memory",
+      "retry": "Try again"
     }
   },
   "reconciliation": {

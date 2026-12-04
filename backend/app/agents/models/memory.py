@@ -11,11 +11,11 @@ from app.core.database import Base
 
 
 class AgentMemory(Base):
-    """One lasting fact an agent remembers (ADR 0071).
+    """One lasting fact agents remember (ADR 0071).
 
-    ``user_id`` set: a fact about that person, read only in their own
-    conversations with the agent. ``user_id`` null: what the agent knows in
-    general, read in every conversation with it in the workspace.
+    ``user_id`` set: about that person, read only in their own conversations.
+    ``user_id`` null: general, read in everyone's. ``agent_id`` null: every
+    agent of the workspace reads it; set: only that agent.
     """
 
     __tablename__ = "agent_memories"
@@ -24,7 +24,10 @@ class AgentMemory(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
-    agent_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"))
+    # Null: every agent of the workspace reads it; set: only that agent.
+    agent_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agents.id", ondelete="CASCADE"), nullable=True
+    )
     user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True
     )
@@ -40,4 +43,4 @@ class AgentMemory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
-    __table_args__ = (Index("ix_agent_memories_agent_user", "agent_id", "user_id"),)
+    __table_args__ = (Index("ix_agent_memories_workspace_user", "workspace_id", "user_id"),)

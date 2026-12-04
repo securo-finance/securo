@@ -3948,7 +3948,7 @@
     },
     "memory": {
       "title": "Paměť",
-      "subtitle": "Co se tento agent naučí v konverzacích a uchová na příště. Ukládá sám; cokoli můžete upravit nebo smazat.",
+      "subtitle": "Co se vaši agenti naučí v konverzacích, sdílené všemi, pokud to není jen pro tohoto. Ukládá se samo; cokoli můžete upravit nebo smazat.",
       "on": "Zapnuto",
       "off": "Vypnuto",
       "toggle": "Pamatovat si mezi konverzacemi",
@@ -3968,18 +3968,33 @@
         "empty": "Zatím nic. Řekněte agentovi, jak to máte rádi, a zapamatuje si to.",
         "placeholder": "např. Výplatu dostávám 5."
       },
-      "agent": {
-        "title": "Co ví",
-        "hint": "Používá se v konverzacích všech s tímto agentem v tomto workspace.",
-        "empty": "Zatím nic. Sem patří obecná fakta o tomto workspace.",
-        "placeholder": "např. Kategorie Bydlení zahrnuje nájem a energie"
-      },
       "receipt": {
         "add": "Zapamatováno:",
         "update": "Aktualizováno:",
         "remove": "Zapomenuto:",
-        "everyone": "pro všechny"
-      }
+        "everyone": "pro všechny",
+        "ask": "Nahradit „{{previous}}“ za „{{content}}“?",
+        "replace": "Nahradit",
+        "keepBoth": "Ponechat obojí",
+        "ignore": "Ignorovat",
+        "replaced": "Nahrazeno",
+        "keptBoth": "Ponecháno obojí",
+        "ignored": "Ignorováno",
+        "full": "Paměť je plná, takže se to neuložilo. Otevřete kartu Znalosti a sloučte nebo smažte záznamy."
+      },
+      "general": {
+        "title": "Co ví",
+        "hint": "Používá se v konverzacích všech v tomto workspace.",
+        "empty": "Zatím nic. Sem patří obecná fakta o tomto workspace.",
+        "placeholder": "např. Kategorie Bydlení zahrnuje nájem a energie"
+      },
+      "allAgents": "Všichni agenti",
+      "thisAgent": "Tento agent",
+      "onlyThisAgent": "Jen tento agent",
+      "moveToAll": "Sdílet se všemi agenty",
+      "moveToThis": "Nechat jen pro tohoto agenta",
+      "loadFailed": "Paměť se nepodařilo načíst",
+      "retry": "Zkusit znovu"
     }
   },
   "reconciliation": {

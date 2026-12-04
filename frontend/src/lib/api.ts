@@ -2899,12 +2899,14 @@ export interface KnowledgeDoc {
   updated_at: string
 }
 
-/** "person": about whoever is talking, theirs alone; "agent": what it knows in general. */
-export type MemoryScope = 'person' | 'agent'
+/** "person": about whoever is talking, theirs alone; "general": read in everyone's conversations. */
+export type MemoryScope = 'person' | 'general'
 
 export interface AgentMemoryEntry {
   id: string
   scope: MemoryScope
+  /** Read by this agent only; otherwise by every agent of the workspace. */
+  agent_only: boolean
   content: string
   source: 'agent' | 'person'
   created_at: string | null
@@ -2920,10 +2922,11 @@ export interface AgentMemoryList {
   max_chars: number
 }
 
-/** What a `remember` call changed, as the chat shows it (with Undo). */
+/** What learning changed, as the chat shows it (with Undo). `ask`: written nowhere, the person decides. */
 export interface MemoryChange {
-  op: 'add' | 'update' | 'remove'
+  op: 'add' | 'update' | 'remove' | 'ask'
   scope: MemoryScope
+  agent_only?: boolean
   id: string
   content?: string
   previous?: string
@@ -2995,12 +2998,13 @@ export const agents = {
       const { data } = await api.get('/agents/memory', { params: { agent_id: agentId } })
       return data
     },
-    add: async (agentId: string, scope: MemoryScope, content: string): Promise<AgentMemoryEntry> => {
-      const { data } = await api.post('/agents/memory', { agent_id: agentId, scope, content })
+    add: async (agentId: string, scope: MemoryScope, content: string, agentOnly = false): Promise<AgentMemoryEntry> => {
+      const { data } = await api.post('/agents/memory', { agent_id: agentId, scope, content, agent_only: agentOnly })
       return data
     },
-    edit: async (id: string, content: string): Promise<AgentMemoryEntry> => {
-      const { data } = await api.patch(`/agents/memory/${id}`, { content })
+    /** Rewrite an entry, and/or keep it for every agent or for `agent_id` alone. */
+    edit: async (id: string, changes: { content?: string; agent_only?: boolean; agent_id?: string }): Promise<AgentMemoryEntry> => {
+      const { data } = await api.patch(`/agents/memory/${id}`, changes)
       return data
     },
     remove: async (id: string): Promise<void> => {

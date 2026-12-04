@@ -3898,7 +3898,7 @@
     },
     "memory": {
       "title": "Pamięć",
-      "subtitle": "Czego ten agent uczy się w rozmowach i co zachowuje na następny raz. Zapisuje sam; możesz wszystko edytować lub usunąć.",
+      "subtitle": "Czego twoi agenci uczą się w rozmowach, wspólne dla wszystkich, chyba że tylko dla tego. Zapisuje się samo; możesz wszystko edytować lub usunąć.",
       "on": "Włączona",
       "off": "Wyłączona",
       "toggle": "Pamiętaj między rozmowami",
@@ -3918,18 +3918,33 @@
         "empty": "Na razie nic. Powiedz agentowi, jak lubisz, a zapamięta.",
         "placeholder": "np. Wypłatę dostaję 5. dnia miesiąca"
       },
-      "agent": {
-        "title": "Co wie",
-        "hint": "Używane w rozmowach wszystkich z tym agentem w tym workspace.",
-        "empty": "Na razie nic. Tu trafiają ogólne fakty o tym workspace.",
-        "placeholder": "np. Kategoria Dom obejmuje czynsz i rachunki"
-      },
       "receipt": {
         "add": "Zapamiętano:",
         "update": "Zaktualizowano:",
         "remove": "Zapomniano:",
-        "everyone": "dla wszystkich"
-      }
+        "everyone": "dla wszystkich",
+        "ask": "Zastąpić „{{previous}}” przez „{{content}}”?",
+        "replace": "Zastąp",
+        "keepBoth": "Zachowaj oba",
+        "ignore": "Pomiń",
+        "replaced": "Zastąpiono",
+        "keptBoth": "Zachowano oba",
+        "ignored": "Pominięto",
+        "full": "Pamięć jest pełna, więc tego nie zapisano. Otwórz kartę Wiedza, aby połączyć lub usunąć wpisy."
+      },
+      "general": {
+        "title": "Co wie",
+        "hint": "Używane w rozmowach wszystkich w tym workspace.",
+        "empty": "Na razie nic. Tu trafiają ogólne fakty o tym workspace.",
+        "placeholder": "np. Kategoria Dom obejmuje czynsz i rachunki"
+      },
+      "allAgents": "Wszyscy agenci",
+      "thisAgent": "Ten agent",
+      "onlyThisAgent": "Tylko ten agent",
+      "moveToAll": "Udostępnij wszystkim agentom",
+      "moveToThis": "Zostaw tylko dla tego agenta",
+      "loadFailed": "Nie udało się wczytać pamięci",
+      "retry": "Spróbuj ponownie"
     }
   },
   "reconciliation": {

@@ -3773,7 +3773,7 @@
     },
     "memory": {
       "title": "Memoria",
-      "subtitle": "Lo que este agente aprende en las conversaciones y guarda para la próxima vez. Guarda por su cuenta; puedes editar o borrar cualquier cosa.",
+      "subtitle": "Lo que tus agentes aprenden en las conversaciones, compartido entre todos salvo que quede solo para este. Se guarda solo; puedes editar o borrar cualquier cosa.",
       "on": "Activada",
       "off": "Desactivada",
       "toggle": "Recordar entre conversaciones",
@@ -3793,18 +3793,33 @@
         "empty": "Nada aún. Dile al agente cómo te gustan las cosas y lo recordará.",
         "placeholder": "p. ej.: Cobro el día 5"
       },
-      "agent": {
-        "title": "Lo que sabe",
-        "hint": "Se usa en las conversaciones de todos con este agente en este workspace.",
-        "empty": "Nada aún. Aquí van los datos generales de este workspace.",
-        "placeholder": "p. ej.: La categoría Casa incluye alquiler y suministros"
-      },
       "receipt": {
         "add": "Recordé:",
         "update": "Actualicé:",
         "remove": "Olvidé:",
-        "everyone": "para todos"
-      }
+        "everyone": "para todos",
+        "ask": "¿Reemplazar “{{previous}}” por “{{content}}”?",
+        "replace": "Reemplazar",
+        "keepBoth": "Mantener ambos",
+        "ignore": "Ignorar",
+        "replaced": "Reemplazado",
+        "keptBoth": "Se mantuvieron ambos",
+        "ignored": "Ignorado",
+        "full": "La memoria está llena, así que esto no se guardó. Abre la pestaña Conocimiento para unir o borrar entradas."
+      },
+      "general": {
+        "title": "Lo que sabe",
+        "hint": "Se usa en las conversaciones de todos en este workspace.",
+        "empty": "Nada aún. Aquí van los datos generales de este workspace.",
+        "placeholder": "p. ej.: La categoría Casa incluye alquiler y suministros"
+      },
+      "allAgents": "Todos los agentes",
+      "thisAgent": "Este agente",
+      "onlyThisAgent": "Solo este agente",
+      "moveToAll": "Compartir con todos los agentes",
+      "moveToThis": "Dejar solo para este agente",
+      "loadFailed": "No se pudo cargar la memoria",
+      "retry": "Reintentar"
     }
   },
   "reconciliation": {

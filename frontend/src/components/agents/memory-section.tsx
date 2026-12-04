@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Brain, Check, Edit2, Lock, Plus, Trash2, Users, X } from 'lucide-react'
+import { AlertCircle, Bot, Brain, Check, Edit2, Layers, Lock, Plus, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,12 +15,17 @@ function errorText(err: unknown, fallback: string): string {
   return (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || fallback
 }
 
-function Entry({ entry, editable, onChanged }: { entry: AgentMemoryEntry; editable: boolean; onChanged: () => void }) {
+function Entry({ agentId, entry, editable, onChanged }: { agentId: string; entry: AgentMemoryEntry; editable: boolean; onChanged: () => void }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<string | null>(null)
   const save = useMutation({
-    mutationFn: (content: string) => agents.memory.edit(entry.id, content),
+    mutationFn: (content: string) => agents.memory.edit(entry.id, { content }),
     onSuccess: () => { setDraft(null); onChanged() },
+    onError: (err) => toast.error(errorText(err, t('agents.memory.saveFailed'))),
+  })
+  const move = useMutation({
+    mutationFn: () => agents.memory.edit(entry.id, { agent_only: !entry.agent_only, agent_id: agentId }),
+    onSuccess: onChanged,
     onError: (err) => toast.error(errorText(err, t('agents.memory.saveFailed'))),
   })
   const forget = useMutation({
@@ -53,6 +58,15 @@ function Entry({ entry, editable, onChanged }: { entry: AgentMemoryEntry; editab
   return (
     <li className="group flex items-start gap-2 px-3 py-2 text-sm">
       <span className="min-w-0 flex-1 break-words">{entry.content}</span>
+      <button
+        type="button" disabled={!editable || move.isPending}
+        title={t(entry.agent_only ? 'agents.memory.moveToAll' : 'agents.memory.moveToThis')}
+        onClick={() => move.mutate()}
+        className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-px text-[10px] uppercase tracking-wide text-muted-foreground enabled:hover:bg-muted disabled:cursor-default"
+      >
+        {entry.agent_only ? <Bot className="h-3 w-3" /> : <Layers className="h-3 w-3" />}
+        {t(entry.agent_only ? 'agents.memory.thisAgent' : 'agents.memory.allAgents')}
+      </button>
       {editable && (
         <span className="flex shrink-0 items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
           <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t('agents.memory.edit')} onClick={() => setDraft(entry.content)}>
@@ -75,9 +89,15 @@ function Group({
 }) {
   const { t } = useTranslation()
   const [text, setText] = useState('')
+  const [agentOnly, setAgentOnly] = useState(false)
   const add = useMutation({
-    mutationFn: () => agents.memory.add(agentId, scope, text.trim()),
-    onSuccess: () => { setText(''); onChanged() },
+    mutationFn: (content: string) => agents.memory.add(agentId, scope, content, agentOnly),
+    onSuccess: (_entry, submitted) => {
+      // Clear what was sent, not what was typed since.
+      setText((current) => (current.trim() === submitted ? '' : current))
+      setAgentOnly(false)
+      onChanged()
+    },
     onError: (err) => toast.error(errorText(err, t('agents.memory.saveFailed'))),
   })
   const Icon = scope === 'person' ? Lock : Users
@@ -97,16 +117,20 @@ function Group({
         <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">{t(`agents.memory.${scope}.empty`)}</p>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-          {entries.map((e) => <Entry key={e.id} entry={e} editable={editable} onChanged={onChanged} />)}
+          {entries.map((e) => <Entry key={e.id} agentId={agentId} entry={e} editable={editable} onChanged={onChanged} />)}
         </ul>
       )}
       {editable && (
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate() }}>
+        <form className="flex flex-wrap items-center gap-2 sm:flex-nowrap" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate(text.trim()) }}>
           <Input
-            value={text} maxLength={300} className="h-8 text-sm"
+            value={text} maxLength={300} className="h-8 min-w-0 flex-1 text-sm"
             placeholder={t(`agents.memory.${scope}.placeholder`)} aria-label={t(`agents.memory.${scope}.placeholder`)}
             onChange={(e) => setText(e.target.value)}
           />
+          <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <input type="checkbox" checked={agentOnly} onChange={(e) => setAgentOnly(e.target.checked)} />
+            {t('agents.memory.onlyThisAgent')}
+          </label>
           <Button type="submit" size="sm" variant="outline" className="h-8 gap-1.5" disabled={!text.trim() || add.isPending}>
             <Plus className="h-3.5 w-3.5" /> {t('agents.memory.add')}
           </Button>
@@ -120,7 +144,7 @@ function Group({
 export function MemorySection({ agentId, canEditAgent }: { agentId: string; canEditAgent: boolean }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: [MEMORY_KEY, agentId],
     queryFn: () => agents.memory.list(agentId),
   })
@@ -155,13 +179,19 @@ export function MemorySection({ agentId, canEditAgent }: { agentId: string; canE
           </div>
         )}
       </div>
-      {isLoading || !data ? (
+      {isError && !data ? (
+        <div className="flex items-center gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{t('agents.memory.loadFailed')}</span>
+          <Button size="sm" variant="outline" onClick={() => refetch()}>{t('agents.memory.retry')}</Button>
+        </div>
+      ) : isLoading || !data ? (
         <div className="text-sm text-muted-foreground">{t('agents.loading')}</div>
       ) : (
         <div className={data.enabled ? 'space-y-5' : 'space-y-5 opacity-60'}>
           {!data.enabled && <p className="text-xs text-muted-foreground">{t('agents.memory.offHint')}</p>}
           <Group agentId={agentId} scope="person" entries={data.mine} editable max={data.max_entries} onChanged={refresh} />
-          <Group agentId={agentId} scope="agent" entries={data.general} editable={data.can_edit_general}
+          <Group agentId={agentId} scope="general" entries={data.general} editable={data.can_edit_general}
             max={data.max_entries} onChanged={refresh} />
         </div>
       )}

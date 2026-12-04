@@ -3773,7 +3773,7 @@
     },
     "memory": {
       "title": "Mémoire",
-      "subtitle": "Ce que cet agent apprend dans les conversations et garde pour la prochaine fois. Il enregistre seul ; vous pouvez tout modifier ou supprimer.",
+      "subtitle": "Ce que vos agents apprennent dans les conversations, partagé entre tous sauf s'il est réservé à celui-ci. Enregistré seul ; vous pouvez tout modifier ou supprimer.",
       "on": "Activée",
       "off": "Désactivée",
       "toggle": "Se souvenir d'une conversation à l'autre",
@@ -3793,18 +3793,33 @@
         "empty": "Rien pour l'instant. Dites à l'agent comment vous aimez les choses et il s'en souviendra.",
         "placeholder": "ex. : Je suis payé le 5"
       },
-      "agent": {
-        "title": "Ce qu'il sait",
-        "hint": "Utilisé dans les conversations de tous avec cet agent dans ce workspace.",
-        "empty": "Rien pour l'instant. Les faits généraux sur ce workspace vont ici.",
-        "placeholder": "ex. : La catégorie Maison couvre le loyer et les factures"
-      },
       "receipt": {
         "add": "Mémorisé :",
         "update": "Mis à jour :",
         "remove": "Oublié :",
-        "everyone": "pour tous"
-      }
+        "everyone": "pour tous",
+        "ask": "Remplacer « {{previous}} » par « {{content}} » ?",
+        "replace": "Remplacer",
+        "keepBoth": "Garder les deux",
+        "ignore": "Ignorer",
+        "replaced": "Remplacé",
+        "keptBoth": "Les deux gardés",
+        "ignored": "Ignoré",
+        "full": "La mémoire est pleine, ceci n'a donc pas été enregistré. Ouvrez l'onglet Connaissances pour fusionner ou supprimer des entrées."
+      },
+      "general": {
+        "title": "Ce qu'il sait",
+        "hint": "Utilisé dans les conversations de tous dans ce workspace.",
+        "empty": "Rien pour l'instant. Les faits généraux sur ce workspace vont ici.",
+        "placeholder": "ex. : La catégorie Maison couvre le loyer et les factures"
+      },
+      "allAgents": "Tous les agents",
+      "thisAgent": "Cet agent",
+      "onlyThisAgent": "Cet agent seulement",
+      "moveToAll": "Partager avec tous les agents",
+      "moveToThis": "Réserver à cet agent",
+      "loadFailed": "Impossible de charger la mémoire",
+      "retry": "Réessayer"
     }
   },
   "reconciliation": {

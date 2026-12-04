@@ -3758,7 +3758,7 @@
     },
     "memory": {
       "title": "Memória",
-      "subtitle": "Amit ez az ügynök a beszélgetésekben megtanul és megőriz a következő alkalomra. Magától ment; bármit szerkeszthetsz vagy törölhetsz.",
+      "subtitle": "Amit az ügynökeid a beszélgetésekben tanulnak, mindegyikük közös tudása, hacsak nem csak ennek szól. Magától ment; bármit szerkeszthetsz vagy törölhetsz.",
       "on": "Be",
       "off": "Ki",
       "toggle": "Emlékezés a beszélgetések között",
@@ -3778,18 +3778,33 @@
         "empty": "Még semmi. Mondd el az ügynöknek, hogyan szereted a dolgokat, és megjegyzi.",
         "placeholder": "pl. 5-én kapom a fizetésem"
       },
-      "agent": {
-        "title": "Amit tud",
-        "hint": "Mindenki beszélgetéseiben használja ezzel az ügynökkel ebben a workspace-ben.",
-        "empty": "Még semmi. Ide kerülnek a workspace általános tényei.",
-        "placeholder": "pl. A Lakás kategória a bérleti díjat és a rezsit fedi"
-      },
       "receipt": {
         "add": "Megjegyeztem:",
         "update": "Frissítettem:",
         "remove": "Elfelejtettem:",
-        "everyone": "mindenkinek"
-      }
+        "everyone": "mindenkinek",
+        "ask": "Lecseréled: „{{previous}}” → „{{content}}”?",
+        "replace": "Csere",
+        "keepBoth": "Mindkettő marad",
+        "ignore": "Kihagyás",
+        "replaced": "Lecserélve",
+        "keptBoth": "Mindkettő megmaradt",
+        "ignored": "Kihagyva",
+        "full": "A memória megtelt, ezért ez nem mentődött. Nyisd meg a Tudás fület, és vonj össze vagy törölj bejegyzéseket."
+      },
+      "general": {
+        "title": "Amit tud",
+        "hint": "Mindenki beszélgetéseiben használja ebben a workspace-ben.",
+        "empty": "Még semmi. Ide kerülnek a workspace általános tényei.",
+        "placeholder": "pl. A Lakás kategória a bérleti díjat és a rezsit fedi"
+      },
+      "allAgents": "Minden ügynök",
+      "thisAgent": "Ez az ügynök",
+      "onlyThisAgent": "Csak ez az ügynök",
+      "moveToAll": "Megosztás minden ügynökkel",
+      "moveToThis": "Csak ennél az ügynöknél",
+      "loadFailed": "Nem sikerült betölteni a memóriát",
+      "retry": "Újra"
     }
   },
   "reconciliation": {

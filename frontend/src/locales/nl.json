@@ -3760,7 +3760,7 @@
     },
     "memory": {
       "title": "Geheugen",
-      "subtitle": "Wat deze agent in gesprekken leert en voor de volgende keer onthoudt. Hij slaat zelf op; je kunt alles bewerken of verwijderen.",
+      "subtitle": "Wat je agents in gesprekken leren, gedeeld door allemaal tenzij het alleen voor deze is. Wordt zelf opgeslagen; je kunt alles bewerken of verwijderen.",
       "on": "Aan",
       "off": "Uit",
       "toggle": "Onthouden tussen gesprekken",
@@ -3780,18 +3780,33 @@
         "empty": "Nog niets. Vertel de agent hoe je dingen graag hebt en hij onthoudt het.",
         "placeholder": "bv. Ik krijg mijn salaris op de 5e"
       },
-      "agent": {
-        "title": "Wat hij weet",
-        "hint": "Gebruikt in ieders gesprekken met deze agent in deze workspace.",
-        "empty": "Nog niets. Algemene feiten over deze workspace komen hier.",
-        "placeholder": "bv. De categorie Wonen omvat huur en energie"
-      },
       "receipt": {
         "add": "Onthouden:",
         "update": "Bijgewerkt:",
         "remove": "Vergeten:",
-        "everyone": "voor iedereen"
-      }
+        "everyone": "voor iedereen",
+        "ask": "“{{previous}}” vervangen door “{{content}}”?",
+        "replace": "Vervangen",
+        "keepBoth": "Beide houden",
+        "ignore": "Negeren",
+        "replaced": "Vervangen",
+        "keptBoth": "Beide gehouden",
+        "ignored": "Genegeerd",
+        "full": "Het geheugen is vol, dus dit is niet opgeslagen. Open het tabblad Kennis om items samen te voegen of te verwijderen."
+      },
+      "general": {
+        "title": "Wat hij weet",
+        "hint": "Gebruikt in ieders gesprekken in deze workspace.",
+        "empty": "Nog niets. Algemene feiten over deze workspace komen hier.",
+        "placeholder": "bv. De categorie Wonen omvat huur en energie"
+      },
+      "allAgents": "Alle agents",
+      "thisAgent": "Deze agent",
+      "onlyThisAgent": "Alleen deze agent",
+      "moveToAll": "Delen met alle agents",
+      "moveToThis": "Alleen voor deze agent",
+      "loadFailed": "Kon het geheugen niet laden",
+      "retry": "Opnieuw proberen"
     }
   },
   "reconciliation": {

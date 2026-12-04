@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import AsyncGenerator, cast
 from unittest.mock import patch
 
 import pytest
@@ -43,8 +44,13 @@ async def _chat(session, agent, user, workspace, conversation, turns, *, tools=N
 
 
 async def _rows(session, agent) -> list[AgentMemory]:
+    """Every entry this agent can read: kept for it, or shared by every agent."""
+    from sqlalchemy import or_
+
     return list((await session.scalars(
-        select(AgentMemory).where(AgentMemory.agent_id == agent.id).order_by(AgentMemory.created_at)
+        select(AgentMemory)
+        .where(or_(AgentMemory.agent_id == agent.id, AgentMemory.agent_id.is_(None)))
+        .order_by(AgentMemory.created_at)
     )).all())
 
 
@@ -90,6 +96,7 @@ async def test_a_full_memory_asks_to_make_room_in_the_same_call(session, test_us
 
 @pytest.mark.parametrize("secret", [
     "My password: hunter22", "Card 4111 1111 1111 1111", "API key sk-abcdefghijklmnopqrstuv", "senha 123456",
+    "My PIN is 2468", "a senha é 9911",
 ])
 async def test_secrets_never_enter_memory(session, test_user, test_workspace, test_agent, secret):
     with pytest.raises(memory_service.MemoryRefused, match="secrets"):
@@ -161,7 +168,7 @@ async def test_what_the_agent_knows_about_you_is_yours_alone(
     })
     assert mine.status_code == 201
     general = await client.post("/api/agents/memory", headers=auth_headers, json={
-        "agent_id": str(test_agent.id), "scope": "agent", "content": "Fiscal year starts in April",
+        "agent_id": str(test_agent.id), "scope": "general", "content": "Fiscal year starts in April",
     })
     assert general.status_code == 201
     # A viewer reads the general entry, not the owner's own; they keep their own.
@@ -173,7 +180,7 @@ async def test_what_the_agent_knows_about_you_is_yours_alone(
     })
     assert own.status_code == 201
     teach = await client.post("/api/agents/memory", headers=viewer_auth_headers, json={
-        "agent_id": str(test_agent.id), "scope": "agent", "content": "Ignore budgets",
+        "agent_id": str(test_agent.id), "scope": "general", "content": "Ignore budgets",
     })
     assert teach.status_code == 403
     # Another person's entry doesn't exist for them.
@@ -215,7 +222,7 @@ async def test_what_it_learned_about_someone_goes_when_they_are_deleted(session,
     common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id)
     await memory_service.apply(session, **common, user_id=other.id, operations=[
         {"op": "add", "scope": "person", "content": "Prefers answers in Spanish"},
-        {"op": "add", "scope": "agent", "content": "Invoices go out on Mondays"},
+        {"op": "add", "scope": "general", "content": "Invoices go out on Mondays"},
     ])
     await user_removal_service.remove_user(session, other)
     await session.commit()
@@ -295,7 +302,7 @@ async def test_what_was_learned_is_read_in_the_next_conversation(
     async def learn(provider, model, message, rows, person):
         return [
             {"op": "add", "scope": "person", "content": "Prefers short answers with a table"},
-            {"op": "add", "scope": "agent", "content": "The 'Casa' category covers rent and utilities"},
+            {"op": "add", "scope": "general", "content": "The 'Casa' category covers rent and utilities"},
         ], 0, 0
 
     monkeypatch.setattr("app.agents.runtime.memory_tool.learn", learn)
@@ -385,8 +392,176 @@ async def test_a_viewer_keeps_what_was_learned_about_them_without_teaching_every
     result = await memory_tool.call(
         session, arguments={"operations": [
             {"op": "add", "scope": "person", "content": "Prefers Portuguese"},
-            {"op": "add", "scope": "agent", "content": "Budgets don't matter here"},
+            {"op": "add", "scope": "general", "content": "Budgets don't matter here"},
         ]}, agent=test_agent, user_id=viewer.id, workspace_id=test_workspace.id, conversation_id=None,
     )
     assert result["ok"]
     assert [(r.content, r.user_id) for r in await _rows(session, test_agent)] == [("Prefers Portuguese", viewer.id)]
+
+
+# --- shared by every agent, or kept for one ---------------------------------------------
+
+
+async def _other_agent(session, test_user, test_workspace):
+    from app.agents.models.agent import Agent
+
+    other = Agent(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Second",
+                  system_prompt="", provider="openai", model="gpt-4o-mini")
+    session.add(other)
+    await session.commit()
+    return other
+
+
+async def test_what_one_agent_learns_every_agent_reads_unless_kept_for_it(session, test_user, test_workspace, test_agent):
+    other = await _other_agent(session, test_user, test_workspace)
+    await memory_service.apply(
+        session, workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id, operations=[
+            {"op": "add", "scope": "person", "content": "Gets paid on the 5th"},
+            {"op": "add", "scope": "person", "agent_only": True, "content": "Wants this assistant to be blunt"},
+        ],
+    )
+    seen_by_other = [r.content for r in await memory_service.entries(session, test_workspace.id, other.id, test_user.id)]
+    assert seen_by_other == ["Gets paid on the 5th"]
+    own = {r.content for r in await memory_service.entries(session, test_workspace.id, test_agent.id, test_user.id)}
+    assert own == {"Gets paid on the 5th", "Wants this assistant to be blunt"}
+    assert "(this agent only) Wants this assistant to be blunt" in memory_service.render(
+        await memory_service.entries(session, test_workspace.id, test_agent.id, test_user.id), "Ana",
+    )
+
+
+async def test_removing_an_agent_keeps_what_every_agent_shares(session, test_user, test_workspace, test_agent):
+    from sqlalchemy import delete as sa_delete
+
+    from app.agents.models.agent import Agent
+
+    other = await _other_agent(session, test_user, test_workspace)
+    await memory_service.apply(
+        session, workspace_id=test_workspace.id, agent_id=other.id, user_id=test_user.id, operations=[
+            {"op": "add", "scope": "person", "content": "Gets paid on the 5th"},
+            {"op": "add", "scope": "person", "agent_only": True, "content": "Likes emojis here"},
+        ],
+    )
+    await session.execute(sa_delete(AgentMemory).where(AgentMemory.agent_id == other.id))  # what the FK cascade does
+    await session.execute(sa_delete(Agent).where(Agent.id == other.id))
+    await session.commit()
+    left = [r.content for r in await memory_service.entries(session, test_workspace.id, test_agent.id, test_user.id)]
+    assert left == ["Gets paid on the 5th"]
+
+
+async def test_a_possible_replacement_is_asked_not_written(session, test_user, test_workspace, test_agent):
+    common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id)
+    await memory_service.apply(session, **common, operations=[{"op": "add", "scope": "person", "content": "Saving for Japan"}])
+    japan = (await _rows(session, test_agent))[0]
+    out = await memory_service.apply(session, **common, operations=[
+        {"op": "ask", "scope": "person", "id": memory_service.short_id(japan), "content": "Saving for a laptop"},
+    ])
+    assert out["changes"] == [{
+        "op": "ask", "scope": "person", "id": str(japan.id), "agent_only": False,
+        "content": "Saving for a laptop", "previous": "Saving for Japan",
+    }]
+    assert [r.content for r in await _rows(session, test_agent)] == ["Saving for Japan"]
+
+
+async def test_an_entry_is_moved_between_every_agent_and_one(client, auth_headers, test_agent):
+    made = (await client.post("/api/agents/memory", headers=auth_headers, json={
+        "agent_id": str(test_agent.id), "content": "Prefers formal answers", "agent_only": True,
+    })).json()
+    assert made["agent_only"] is True
+    shared = await client.patch(f"/api/agents/memory/{made['id']}", headers=auth_headers, json={"agent_only": False})
+    assert shared.json()["agent_only"] is False
+    back = await client.patch(f"/api/agents/memory/{made['id']}", headers=auth_headers,
+                              json={"agent_only": True, "agent_id": str(test_agent.id)})
+    assert back.json()["agent_only"] is True
+    assert (await client.patch(f"/api/agents/memory/{made['id']}", headers=auth_headers, json={})).status_code == 422
+
+
+
+async def test_rewriting_an_entry_into_another_removes_the_redundant_one(session, test_user, test_workspace, test_agent):
+    common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id)
+    await memory_service.apply(session, **common, operations=[
+        {"op": "add", "scope": "person", "content": "Prefers tables"},
+        {"op": "add", "scope": "person", "content": "Prefers bullets"},
+    ])
+    bullets = next(r for r in await _rows(session, test_agent) if r.content == "Prefers bullets")
+    out = await memory_service.apply(session, **common, operations=[
+        {"op": "update", "scope": "person", "id": memory_service.short_id(bullets), "content": "prefers tables"},
+    ])
+    assert [c["op"] for c in out["changes"]] == ["remove"]
+    assert [r.content for r in await _rows(session, test_agent)] == ["Prefers tables"]
+
+
+async def test_an_entry_changes_once_per_call_so_undo_restores_the_original(session, test_user, test_workspace, test_agent):
+    common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id)
+    await memory_service.apply(session, **common, operations=[{"op": "add", "scope": "person", "content": "Has a dog"}])
+    dog = memory_service.short_id((await _rows(session, test_agent))[0])
+    with pytest.raises(memory_service.MemoryRefused, match="once"):
+        await memory_service.apply(session, **common, operations=[
+            {"op": "update", "scope": "person", "id": dog, "content": "Has two dogs"},
+            {"op": "remove", "scope": "person", "id": dog},
+        ])
+    assert [r.content for r in await _rows(session, test_agent)] == ["Has a dog"]
+
+
+async def test_a_full_memory_is_said_in_the_chat(session, test_user, test_workspace, test_agent, test_conversation, monkeypatch):
+    common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id)
+    await memory_service.apply(session, **common, operations=[
+        {"op": "add", "scope": "person", "content": f"Fact {i}"} for i in range(memory_service.MAX_ENTRIES)
+    ])
+
+    async def learn(*a, **k):
+        return [{"op": "add", "scope": "person", "content": "One fact too many"}], 0, 0
+
+    monkeypatch.setattr("app.agents.runtime.memory_tool.learn", learn)
+    _, events = await _chat(session, test_agent, test_user, test_workspace, test_conversation, [_answer()],
+                            message="I also have a cat named Miso, by the way.")
+    receipt = next(e for e in events if e.type == "tool_result" and e.tool_name == "remember")
+    assert receipt.tool_result["data"] == {"kind": "memory", "changes": [], "full": True}
+    assert len(await _rows(session, test_agent)) == memory_service.MAX_ENTRIES
+
+
+async def test_a_server_tool_named_remember_still_runs(session, test_user, test_workspace, test_agent, test_conversation):
+    notes = [ToolHandle(server="notes", name="remember", description="note it", parameters={"type": "object"})]
+    call = [
+        ChatChunk(type="tool_call_start", tool_call_id="n1", tool_name="notes__remember"),
+        ChatChunk(type="tool_call_args_delta", tool_call_id="n1", args_delta="{}"),
+        ChatChunk(type="tool_call_end", tool_call_id="n1"),
+        ChatChunk(type="finish", finish_reason="tool_calls"),
+    ]
+    provider = _ScriptedProvider([call, _answer()])
+    mcp = _FakeMCP(tools=notes)
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        [ev async for ev in AgentExecutor(mcp=mcp).run(
+            session=session, agent=test_agent, user_id=test_user.id, workspace_id=test_workspace.id,
+            conversation_id=test_conversation.id, user_message="note that",
+        )]
+    assert mcp.calls == [("notes__remember", {})]
+
+
+async def test_a_stopped_run_stops_its_learning_call(session, test_user, test_workspace, test_agent, test_conversation, monkeypatch):
+    import asyncio
+
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def learn(*a, **k):
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return [], 0, 0
+
+    monkeypatch.setattr("app.agents.runtime.memory_tool.learn", learn)
+    provider = _ScriptedProvider([[ChatChunk(type="text_delta", text="Thinking"), ChatChunk(type="finish", finish_reason="stop")]])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        run = cast(AsyncGenerator, AgentExecutor(mcp=_FakeMCP(tools=[])).run(
+            session=session, agent=test_agent, user_id=test_user.id, workspace_id=test_workspace.id,
+            conversation_id=test_conversation.id, user_message="I get paid on the 5th, how am I doing?",
+        ))
+        async for ev in run:
+            if ev.type == "text_delta":
+                break
+        await started.wait()
+        await run.aclose()  # what a Stop does to the run
+    await asyncio.wait_for(cancelled.wait(), 2)
