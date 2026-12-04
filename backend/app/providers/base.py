@@ -156,6 +156,9 @@ class TransactionData:
     pluggy_category: Optional[str] = None
     status: str = "posted"  # posted, pending
     payee: Optional[str] = None
+    payee_tax_id_kind: Optional[str] = None
+    payee_tax_id_value: Optional[str] = None
+    previous_payee_aliases: tuple[str, ...] = ()
     # Text a provider keeps beside the description: searched and matched by rules, not shown in the list.
     notes: Optional[str] = None
     raw_data: Optional[dict] = None
