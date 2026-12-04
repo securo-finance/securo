@@ -6859,6 +6859,7 @@ plugin = Plugin()
     assert {t.external_id for t in await _rows(session, Transaction, account_id=open_acc_id)} == {"open-1", "open-2"}
     assert {t.external_id for t in await _rows(session, Transaction, account_id=closed_acc_id)} == {"closed-1"}
     bank = await _bank(session, connection)
+    assert bank.settings is not None
     replay_states = bank.settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY]
     assert replay_states["acc-closed"]["state"]["cursor"] == "c1"
 
@@ -6875,13 +6876,15 @@ plugin = Plugin()
     }
     assert {t.external_id for t in await _rows(session, Transaction, account_id=closed_acc_id)} == {"closed-1"}
     bank = await _bank(session, connection)
+    assert bank.settings is not None
     assert bank.settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-closed"]["state"]["cursor"] == "c1"
 
     # Reopen `acc-closed`: queues pending replay from `c1`.
     reopened = await account_service.reopen_account(session, closed_acc_id, workspace_id)
     assert reopened is not None and reopened.is_closed is False
     bank = await _bank(session, connection)
-    assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in (bank.settings or {})
+    assert bank.settings is not None
+    assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in bank.settings
     assert bank.settings[PENDING_REPLAY_STATE_KEY]["state"]["cursor"] == "c1"
 
     # Sync 4: starts from queued replay state `c1`, replays `closed-2` and `closed-3`,
