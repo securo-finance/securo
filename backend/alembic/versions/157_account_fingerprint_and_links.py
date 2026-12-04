@@ -4,8 +4,8 @@ Adds ``accounts.account_fingerprint`` and creates ``account_connection_links``
 for cross-connection joint account feeds (backfilling existing connected
 accounts).
 
-Revision ID: 152
-Revises: 151
+Revision ID: 157
+Revises: 156
 """
 
 import uuid
@@ -15,8 +15,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "152"
-down_revision = "151"
+revision = "157"
+down_revision = "156"
 branch_labels = None
 depends_on = None
 
@@ -50,7 +50,7 @@ BEGIN
     ) dup;
 
     IF conflict_list IS NOT NULL THEN
-        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 152: %', conflict_list;
+        RAISE EXCEPTION 'Cannot backfill account_connection_links: duplicate (connection_id, external_id) rows exist in accounts; deduplicate or merge these accounts before running migration 157: %', conflict_list;
     END IF;
 END $$;
 """
@@ -83,7 +83,7 @@ ON CONFLICT (account_id, connection_id) DO NOTHING
 def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     """Fail loudly if two accounts share a ``(connection_id, external_id)``.
 
-    Before migration 152, ``accounts`` had no unique constraint on
+    Before migration 157, ``accounts`` had no unique constraint on
     ``(connection_id, external_id)``. Silently dropping one of the primary
     links during backfill would detach an active account from its feed.
     """
@@ -122,7 +122,7 @@ def _check_duplicate_connection_external_ids(bind: sa.Connection) -> None:
     raise RuntimeError(
         "Cannot backfill account_connection_links: duplicate (connection_id, external_id) "
         "rows exist in accounts; deduplicate or merge these accounts before running "
-        f"migration 152: {'; '.join(conflicts)}"
+        f"migration 157: {'; '.join(conflicts)}"
     )
 
 
@@ -130,7 +130,7 @@ def _backfill_account_connection_links() -> None:
     ctx = op.get_context()
     if ctx.dialect.name == "postgresql":
         # Emit pure SQL so both live PostgreSQL upgrades and offline script
-        # generation (`alembic upgrade 151:152 --sql`) enforce the check and
+        # generation (`alembic upgrade 156:157 --sql`) enforce the check and
         # backfill without calling `fetchall()` on a mock/offline bind.
         op.execute(sa.text(_PG_DUPLICATE_CHECK_SQL))
         op.execute(sa.text(_PG_BACKFILL_SQL))
