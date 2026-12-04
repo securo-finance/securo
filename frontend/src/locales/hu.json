@@ -5199,5 +5199,28 @@
     "gone": "Ez a meghívó már nem érvényes. Kérj újat attól, aki küldte.",
     "missing": "Ez a link hiányos. Nyisd meg újra a meghívóban lévő linket.",
     "accountExists": "Ehhez a címhez már tartozik fiók. Jelentkezz be a meghívó elfogadásához."
+  },
+  "cardRecurring": {
+    "title": "Ismétlődő terhelések a kártyáidon",
+    "description": "Az elmúlt 12 hónap kártyás fizetéseiből. A részletek és az átutalások kimaradnak.",
+    "subscriptions": "Előfizetések",
+    "habits": "Szokások",
+    "activeTotal": "Aktív: {{amount}}/hó",
+    "habitsTotal": "{{amount}} 12 hónap alatt",
+    "perMonth": "{{amount}}/hó",
+    "perYear": "{{amount}} 12 hónap alatt",
+    "active": "Aktív",
+    "stopped": "Leállt",
+    "charges": "Terhelések: {{count}}",
+    "hide": "Elrejtés ebből a listából",
+    "unhide": "Megjelenítés újra",
+    "showHidden": "Rejtettek mutatása ({{count}})",
+    "hideHidden": "Rejtettek elrejtése",
+    "none": "Nincs találat.",
+    "unconverted": "A(z) {{currencies}} pénznemű terhelések kimaradnak: nincs árfolyam.",
+    "installmentsLeftOut": "Kihagyott részletsorok: {{count}}",
+    "subscriptionsHint": "Ugyanaz az összeg, nagyjából havonta.",
+    "habitsHint": "Gyakori költés ugyanott, változó összegekkel.",
+    "onlyActive": "Csak aktívak"
   }
 }

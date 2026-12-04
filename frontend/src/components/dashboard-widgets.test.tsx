@@ -4,6 +4,7 @@ import { screen } from '@testing-library/react'
 import {
   AgingWidget,
   AssistantWidget,
+  CardSubscriptionsWidget,
   FlaggedWidget,
   InvoicesDueWidget,
   InvoiceTotalsWidget,
@@ -30,8 +31,13 @@ const api = vi.hoisted(() => ({
   invoiceSchedules: { summary: vi.fn() },
   transactions: { list: vi.fn(), flaggedSummary: vi.fn() },
   reports: { plugin: vi.fn() },
+  recurring: { cardDetected: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
+vi.mock('@/contexts/workspace-context', async (original) => ({
+  ...(await original<typeof import('@/contexts/workspace-context')>()),
+  useWorkspace: () => ({ current: { id: 'ws-1' } }),
+}))
 vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
 vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ mask: (v: string) => v, privacyMode: false, MASK: '••••' }) }))
 
@@ -409,5 +415,31 @@ describe('PluginWidget', () => {
     renderWithProviders(<PluginWidget entry={pets} scope={{ ...PAST, noAccounts: true }} />)
     expect(await screen.findByText(t('dashboard.noData'))).toBeInTheDocument()
     expect(api.reports.plugin).not.toHaveBeenCalled()
+  })
+})
+
+describe('CardSubscriptionsWidget', () => {
+  const item = (key: string, monthly: string, overrides = {}) => ({
+    key, brand: key, kind: 'subscription', merchant_names: [key.toUpperCase()], account_id: 'a', occurrence_count: 6,
+    months_with_charges: 6, first_seen_date: '2026-01-01', last_seen_date: '2026-11-01', last_amount: monthly,
+    monthly_cost: monthly, annual_cost: String(Number(monthly) * 12), currency: 'USD', is_active: true, ...overrides,
+  })
+
+  it('adds up the active subscriptions, biggest first, leaving out hidden, stopped and habits', async () => {
+    localStorage.setItem('securo.cardRecurring.hidden.ws-1', JSON.stringify(['gym']))
+    api.recurring.cardDetected.mockResolvedValue({
+      workspace_id: 'w', currency: 'USD', installment_rows_left_out: 0, unconverted_currencies: [],
+      active_subscriptions_monthly: '0', active_subscriptions_annual: '0', habits_annual: '0',
+      items: [
+        item('netflix', '20'), item('spotify', '30'), item('gym', '100'),
+        item('old', '50', { is_active: false }), item('cafe', '80', { kind: 'habit' }),
+      ],
+    })
+    renderWithProviders(<CardSubscriptionsWidget />)
+    expect(await screen.findByText(t('cardRecurring.perMonth', { amount: usd(50) }))).toBeInTheDocument()
+    expect(screen.getAllByTestId('card-subscription-row').map((row) => row.textContent)).toEqual([
+      `SPOTIFY${usd(30)}`, `NETFLIX${usd(20)}`,
+    ])
+    localStorage.clear()
   })
 })

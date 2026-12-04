@@ -1486,6 +1486,35 @@ export interface FailedRow {
   error_reason: string
 }
 
+/** A brand charged again and again on a credit card (`/api/forecast/card-recurring`). */
+export interface CardRecurringItem {
+  key: string
+  brand: string
+  kind: 'subscription' | 'habit'
+  merchant_names: string[]
+  account_id: string
+  occurrence_count: number
+  months_with_charges: number
+  first_seen_date: string
+  last_seen_date: string
+  last_amount: string
+  monthly_cost: string
+  annual_cost: string
+  currency: string
+  is_active: boolean
+}
+
+export interface CardRecurringResponse {
+  workspace_id: string
+  currency: string
+  items: CardRecurringItem[]
+  active_subscriptions_monthly: string
+  active_subscriptions_annual: string
+  habits_annual: string
+  installment_rows_left_out: number
+  unconverted_currencies: string[]
+}
+
 export interface RecurringTransaction {
   id: string
   user_id: string
