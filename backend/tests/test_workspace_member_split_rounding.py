@@ -365,11 +365,12 @@ async def test_a_fully_settled_converted_credit_across_categories_leaves_no_inco
     # in one category.
     filters = [Transaction.workspace_id == test_workspace.id, Transaction.date < date(2025, 3, 1)]
     lifetime = await _settled_credit_offset_by_category(session, test_user.id, filters)
-    reads = dict((await session.execute(
+    rows = await session.execute(
         with_category_lines(
             select(line_category_id(), func.abs(line_primary_or_amount())).select_from(Transaction)
         ).where(*filters)
-    )).all())
+    )
+    reads = {cat_id: read for cat_id, read in rows.all()}
     assert round(sum(lifetime.values()), 2) == 1.0
     for category in categories:
         assert lifetime[category.id] == pytest.approx(float(reads[category.id]))
