@@ -427,6 +427,46 @@ async def test_a_deleted_event_for_an_item_that_still_exists_follows_its_status(
     assert pluggy_connection.status == "expired"
 
 
+async def test_an_older_item_read_never_overwrites_a_newer_one(session, pluggy_connection):
+    """Two status tasks read Pluggy in one order and write in the other: the
+    LOGIN_ERROR read first must not undo the UPDATED read after it."""
+    newer = {"status": "UPDATED", "updatedAt": "2026-12-04T13:00:05.000Z"}
+    older = {"status": "LOGIN_ERROR", "updatedAt": "2026-12-04T13:00:00.000Z"}
+    pluggy_connection.status = "expired"
+    await session.commit()
+    connection_id = pluggy_connection.id
+
+    assert await webhook.refresh_item_status(
+        session, connection_id, "item/error", provider=_provider(newer)
+    ) == "active"
+    with patch.object(webhook.notification_service, "connection_changed", AsyncMock()) as changed:
+        assert await webhook.refresh_item_status(
+            session, connection_id, "item/error", provider=_provider(older)
+        ) is None
+        # The same item read twice is not newer either.
+        assert await webhook.refresh_item_status(
+            session, connection_id, "item/error", provider=_provider({**newer, "status": "OUTDATED"})
+        ) is None
+    changed.assert_not_awaited()
+    await session.refresh(pluggy_connection)
+    assert pluggy_connection.status == "active"
+    assert pluggy_connection.settings[webhook.ITEM_SEEN_AT] == "2026-12-04T13:00:05+00:00"
+
+
+async def test_a_newer_item_is_followed_and_its_time_kept(session, pluggy_connection):
+    pluggy_connection.settings = {"other": 1, webhook.ITEM_SEEN_AT: "2026-12-04T13:00:00+00:00"}
+    await session.commit()
+    status = await webhook.refresh_item_status(
+        session,
+        pluggy_connection.id,
+        "item/error",
+        provider=_provider({"status": "LOGIN_ERROR", "updatedAt": "2026-12-04T13:01:00Z"}),
+    )
+    assert status == "expired"
+    await session.refresh(pluggy_connection)
+    assert pluggy_connection.settings == {"other": 1, webhook.ITEM_SEEN_AT: "2026-12-04T13:01:00+00:00"}
+
+
 async def test_a_reconnect_while_pluggy_answers_drops_the_old_items_result(
     session, pluggy_connection
 ):

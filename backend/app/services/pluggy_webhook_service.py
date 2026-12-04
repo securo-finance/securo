@@ -19,6 +19,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, cast
 
@@ -50,6 +51,8 @@ DEDUPE_TTL_SECONDS = 86400
 PENDING_TTL_SECONDS = 60
 _PENDING = "pending"
 _DONE = "done"
+#: Where the connection keeps the `updatedAt` of the last item it followed.
+ITEM_SEEN_AT = "pluggy_item_seen_at"
 
 SYNC_TASK = "app.tasks.sync_tasks.sync_single_connection"
 STATUS_TASK = "app.tasks.sync_tasks.refresh_pluggy_item_status"
@@ -262,6 +265,22 @@ def connection_status_for(item: dict) -> str | None:
     return ITEM_STATUS_TO_CONNECTION.get(status.upper()) if isinstance(status, str) else None
 
 
+def _aware(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def item_updated_at(item: dict) -> datetime | None:
+    """When Pluggy last changed the item (its `updatedAt`, which moves with the
+    status too), or None when the answer doesn't say."""
+    return _aware(item.get("updatedAt"))
+
+
 async def refresh_item_status(
     session: AsyncSession,
     connection_id: uuid.UUID,
@@ -321,10 +340,21 @@ async def refresh_item_status(
         await session.commit()
         return DISCONNECTED_STATUS
 
+    # Two tasks for the same item can read Pluggy in one order and get here in
+    # the other: only an item newer than the last one followed is written.
+    seen_at = item_updated_at(item)
+    if seen_at is not None:
+        last_seen = _aware(connection.settings.get(ITEM_SEEN_AT)) if connection.settings else None
+        if last_seen is not None and seen_at <= last_seen:
+            logger.info("Pluggy item for connection %s is older than the last one followed", connection_id)
+            await session.rollback()
+            return None
+        connection.settings = {**(connection.settings or {}), ITEM_SEEN_AT: seen_at.isoformat()}
+
     status = connection_status_for(item)
     current = connection.status
     if status is None or status == current:
-        await session.rollback()
+        await session.commit()
         return current
     connection.status = status
     await notification_service.connection_changed(session, connection)
