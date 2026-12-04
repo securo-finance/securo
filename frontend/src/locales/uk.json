@@ -3795,7 +3795,15 @@
         "always": "Щоразу"
       },
       "loadFailed": "Не вдалося завантажити рутини.",
-      "retry": "Повторити"
+      "retry": "Повторити",
+      "reason": {
+        "creator_left": "Автор покинув workspace",
+        "cannot_write": "Автор більше не може змінювати цей workspace",
+        "agent_gone": "Її агента видалено",
+        "timeout": "Тривало понад 10 хвилин",
+        "stopped": "Перестала відповідати",
+        "agent_error": "Агент не зміг відповісти"
+      }
     }
   },
   "reconciliation": {

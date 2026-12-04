@@ -3745,7 +3745,15 @@
         "always": "Jedes Mal"
       },
       "loadFailed": "Routinen konnten nicht geladen werden.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "reason": {
+        "creator_left": "Die Person, die sie angelegt hat, hat den Workspace verlassen",
+        "cannot_write": "Die Person, die sie angelegt hat, kann diesen Workspace nicht mehr ändern",
+        "agent_gone": "Ihr Agent wurde entfernt",
+        "timeout": "Hat länger als 10 Minuten gedauert",
+        "stopped": "Antwortet nicht mehr",
+        "agent_error": "Der Agent konnte nicht antworten"
+      }
     }
   },
   "reconciliation": {

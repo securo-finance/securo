@@ -3744,7 +3744,15 @@
         "always": "Minden alkalommal"
       },
       "loadFailed": "Nem sikerült betölteni a rutinokat.",
-      "retry": "Újra"
+      "retry": "Újra",
+      "reason": {
+        "creator_left": "A létrehozója kilépett a workspace-ből",
+        "cannot_write": "A létrehozója már nem módosíthatja ezt a workspace-t",
+        "agent_gone": "Az ügynökét eltávolították",
+        "timeout": "Tovább tartott 10 percnél",
+        "stopped": "Nem válaszol",
+        "agent_error": "Az ügynök nem tudott válaszolni"
+      }
     }
   },
   "reconciliation": {

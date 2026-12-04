@@ -3934,7 +3934,15 @@
         "always": "Pokaždé"
       },
       "loadFailed": "Rutiny se nepodařilo načíst.",
-      "retry": "Zkusit znovu"
+      "retry": "Zkusit znovu",
+      "reason": {
+        "creator_left": "Ten, kdo ji vytvořil, opustil workspace",
+        "cannot_write": "Ten, kdo ji vytvořil, už nemůže tento workspace měnit",
+        "agent_gone": "Její agent byl odebrán",
+        "timeout": "Trvalo déle než 10 minut",
+        "stopped": "Přestala odpovídat",
+        "agent_error": "Agent nemohl odpovědět"
+      }
     }
   },
   "reconciliation": {

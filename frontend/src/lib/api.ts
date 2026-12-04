@@ -2735,6 +2735,7 @@ export interface RoutineRunSummary {
   trigger: 'schedule' | 'manual'
   report_title: string | null
   error: string | null
+  reason: 'creator_left' | 'cannot_write' | 'agent_gone' | 'timeout' | 'stopped' | 'agent_error' | null
   conversation_id: string | null
   created_at: string | null
   finished_at: string | null

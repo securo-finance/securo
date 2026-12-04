@@ -3744,7 +3744,15 @@
         "always": "每次"
       },
       "loadFailed": "无法加载例行任务。",
-      "retry": "重试"
+      "retry": "重试",
+      "reason": {
+        "creator_left": "创建者已离开该工作区",
+        "cannot_write": "创建者已无法修改此工作区",
+        "agent_gone": "其智能体已被移除",
+        "timeout": "超过了 10 分钟",
+        "stopped": "停止了响应",
+        "agent_error": "智能体无法回答"
+      }
     }
   },
   "reconciliation": {

@@ -3884,7 +3884,15 @@
         "always": "Za każdym razem"
       },
       "loadFailed": "Nie udało się wczytać rutyn.",
-      "retry": "Spróbuj ponownie"
+      "retry": "Spróbuj ponownie",
+      "reason": {
+        "creator_left": "Twórca opuścił workspace",
+        "cannot_write": "Twórca nie może już zmieniać tego workspace",
+        "agent_gone": "Jej agent został usunięty",
+        "timeout": "Trwało dłużej niż 10 minut",
+        "stopped": "Przestała odpowiadać",
+        "agent_error": "Agent nie mógł odpowiedzieć"
+      }
     }
   },
   "reconciliation": {

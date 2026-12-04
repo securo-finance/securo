@@ -3795,7 +3795,15 @@
         "always": "Каждый раз"
       },
       "loadFailed": "Не удалось загрузить рутины.",
-      "retry": "Повторить"
+      "retry": "Повторить",
+      "reason": {
+        "creator_left": "Создатель покинул workspace",
+        "cannot_write": "Создатель больше не может изменять этот workspace",
+        "agent_gone": "Её агент удалён",
+        "timeout": "Заняло больше 10 минут",
+        "stopped": "Перестала отвечать",
+        "agent_error": "Агент не смог ответить"
+      }
     }
   },
   "reconciliation": {

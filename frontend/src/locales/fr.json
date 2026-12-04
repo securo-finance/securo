@@ -3759,7 +3759,15 @@
         "always": "À chaque fois"
       },
       "loadFailed": "Impossible de charger les routines.",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "reason": {
+        "creator_left": "La personne qui l'a créée a quitté le workspace",
+        "cannot_write": "La personne qui l'a créée ne peut plus modifier ce workspace",
+        "agent_gone": "Son agent a été supprimé",
+        "timeout": "A dépassé 10 minutes",
+        "stopped": "A cessé de répondre",
+        "agent_error": "L'agent n'a pas pu répondre"
+      }
     }
   },
   "reconciliation": {

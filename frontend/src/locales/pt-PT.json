@@ -3758,7 +3758,15 @@
         "always": "Sempre"
       },
       "loadFailed": "Não foi possível carregar as rotinas.",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "reason": {
+        "creator_left": "Quem a criou saiu do workspace",
+        "cannot_write": "Quem a criou já não pode alterar este workspace",
+        "agent_gone": "O agente foi removido",
+        "timeout": "Demorou mais de 10 minutos",
+        "stopped": "Deixou de responder",
+        "agent_error": "O agente não conseguiu responder"
+      }
     }
   },
   "reconciliation": {

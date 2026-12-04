@@ -38,7 +38,7 @@ describe('RoutinesSection', () => {
   it('lists each routine with when it runs and how its last run went', async () => {
     api.list.mockResolvedValue([routine({
       last_run: { id: 'run1', status: 'reported', trigger: 'schedule', report_title: 'Found a cheaper internet plan',
-        error: null, conversation_id: 'c1', created_at: '2026-12-03T12:00:00Z', finished_at: '2026-12-03T12:01:00Z' },
+        error: null, reason: null, conversation_id: 'c1', created_at: '2026-12-03T12:00:00Z', finished_at: '2026-12-03T12:01:00Z' },
     })])
     render()
     const row = await screen.findByTestId('routine-r1')
@@ -46,6 +46,17 @@ describe('RoutinesSection', () => {
     expect(row).toHaveTextContent(/Every week \(Mon\) at 09:00/)
     expect(within(row).getByTestId('routine-last-run')).toHaveTextContent('Reported')
     expect(within(row).getByRole('button', { name: 'Found a cheaper internet plan' })).toBeInTheDocument()
+  })
+
+  it('says why a run failed in words, with the detail on hover', async () => {
+    api.list.mockResolvedValue([routine({
+      last_run: { id: 'run9', status: 'failed', trigger: 'schedule', report_title: null, error: 'took too long',
+        reason: 'timeout', conversation_id: null, created_at: '2026-12-03T12:00:00Z', finished_at: '2026-12-03T12:10:00Z' },
+    })])
+    render()
+    const last = within(await screen.findByTestId('routine-r1')).getByTestId('routine-last-run')
+    expect(last).toHaveTextContent('Failed')
+    expect(within(last).getByText('Took longer than 10 minutes')).toHaveAttribute('title', 'took too long')
   })
 
   it('sets a routine up with its schedule and closes the form', async () => {
@@ -71,7 +82,7 @@ describe('RoutinesSection', () => {
   it('runs one now, and shows it running', async () => {
     api.runNow.mockImplementation(async () => {
       api.list.mockResolvedValue([routine({ last_run: { id: 'run2', status: 'running', trigger: 'manual', report_title: null,
-        error: null, conversation_id: null, created_at: '2026-12-04T12:00:00Z', finished_at: null } })])
+        error: null, reason: null, conversation_id: null, created_at: '2026-12-04T12:00:00Z', finished_at: null } })])
       return { id: 'run2' }
     })
     render()
@@ -82,7 +93,7 @@ describe('RoutinesSection', () => {
 
   it('opens the report a notification points at, and asking continues it in the chat', async () => {
     api.run.mockResolvedValue({ id: 'run1', routine_id: 'r1', status: 'reported', trigger: 'schedule',
-      report_title: 'Found a cheaper internet plan', report: 'Plan X costs **R$ 40 less**.', error: null,
+      report_title: 'Found a cheaper internet plan', report: 'Plan X costs **R$ 40 less**.', error: null, reason: null,
       conversation_id: 'c1', created_at: '2026-12-03T12:00:00Z', finished_at: '2026-12-03T12:01:00Z' })
     const onAsk = render('/agents/a1?tab=routines&run=run1')
     const dialog = await screen.findByTestId('routine-report')
@@ -106,7 +117,7 @@ describe('RoutinesSection', () => {
     api.runs.mockResolvedValue([])
     api.runNow.mockImplementation(async () => {
       api.runs.mockResolvedValue([{ id: 'run3', status: 'reported', trigger: 'manual', report_title: 'Done',
-        error: null, conversation_id: 'c3', created_at: '2026-12-04T12:00:00Z', finished_at: '2026-12-04T12:01:00Z' }])
+        error: null, reason: null, conversation_id: 'c3', created_at: '2026-12-04T12:00:00Z', finished_at: '2026-12-04T12:01:00Z' }])
       return { id: 'run3' }
     })
     render()

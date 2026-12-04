@@ -3773,7 +3773,15 @@
         "always": "בכל פעם"
       },
       "loadFailed": "לא ניתן היה לטעון את השגרות.",
-      "retry": "נסו שוב"
+      "retry": "נסו שוב",
+      "reason": {
+        "creator_left": "מי שיצר אותה עזב את ה-workspace",
+        "cannot_write": "מי שיצר אותה כבר לא יכול לשנות את ה-workspace",
+        "agent_gone": "הסוכן שלה הוסר",
+        "timeout": "נמשך יותר מ-10 דקות",
+        "stopped": "הפסיקה להגיב",
+        "agent_error": "הסוכן לא הצליח לענות"
+      }
     }
   },
   "reconciliation": {

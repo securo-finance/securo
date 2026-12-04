@@ -100,31 +100,32 @@ export default function AgentDetailPage() {
         </div>
         {canWrite && (
           <>
-            <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
-              <Edit2 className="h-3.5 w-3.5 me-1.5" /> {t('agents.detail.edit')}
+            <Button size="sm" variant="outline" onClick={() => setEditOpen(true)} aria-label={t('agents.detail.edit')}>
+              <Edit2 className="h-3.5 w-3.5 sm:me-1.5" /> <span className="hidden sm:inline">{t('agents.detail.edit')}</span>
             </Button>
             <Button
               size="sm"
               variant="outline"
+              aria-label={t('agents.detail.delete')}
               onClick={() => {
                 if (confirm(t('agents.detail.deleteConfirm'))) {
                   removeMut.mutate()
                 }
               }}
             >
-              <Trash2 className="h-3.5 w-3.5 me-1.5" /> {t('agents.detail.delete')}
+              <Trash2 className="h-3.5 w-3.5 sm:me-1.5" /> <span className="hidden sm:inline">{t('agents.detail.delete')}</span>
             </Button>
           </>
         )}
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col min-h-0">
-        <div className="px-4 pt-3">
-          <TabsList>
-            <TabsTrigger value="chat">{t('agents.detail.tabs.chat')}</TabsTrigger>
-            <TabsTrigger value="knowledge">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
-            <TabsTrigger value="tools">{t('agents.detail.tabs.tools')}</TabsTrigger>
-            <TabsTrigger value="routines">{t('agents.detail.tabs.routines')}</TabsTrigger>
+        <div className="px-4 pt-3 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+          <TabsList className="w-max">
+            <TabsTrigger value="chat" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.chat')}</TabsTrigger>
+            <TabsTrigger value="knowledge" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
+            <TabsTrigger value="tools" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.tools')}</TabsTrigger>
+            <TabsTrigger value="routines" className="px-1.5 text-xs sm:px-3 sm:text-sm">{t('agents.detail.tabs.routines')}</TabsTrigger>
           </TabsList>
         </div>
 

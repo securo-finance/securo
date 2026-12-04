@@ -39,6 +39,9 @@ class RunSummary(BaseModel):
     trigger: str
     report_title: Optional[str] = None
     error: Optional[str] = None
+    #: Why a run failed, as a code the page words: creator_left, cannot_write,
+    #: agent_gone, timeout, stopped or agent_error.
+    reason: Optional[str] = None
     conversation_id: Optional[uuid.UUID] = None
     created_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
@@ -85,6 +88,7 @@ class RoutineUpdate(BaseModel):
 def _summary(run: AgentRoutineRun) -> RunSummary:
     return RunSummary(
         id=run.id, status=run.status, trigger=run.trigger, report_title=run.report_title, error=run.error,
+        reason=(run.data or {}).get("reason") if run.status == "failed" else None,
         conversation_id=run.conversation_id, created_at=run.created_at, finished_at=run.finished_at,
     )
 

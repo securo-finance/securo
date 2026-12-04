@@ -3744,7 +3744,15 @@
         "always": "Every time"
       },
       "loadFailed": "Couldn't load the routines.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "reason": {
+        "creator_left": "The person who set it up left the workspace",
+        "cannot_write": "Its creator can no longer change this workspace",
+        "agent_gone": "Its agent was removed",
+        "timeout": "Took longer than 10 minutes",
+        "stopped": "Stopped responding",
+        "agent_error": "The agent could not answer"
+      }
     }
   },
   "reconciliation": {

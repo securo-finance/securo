@@ -1,6 +1,7 @@
 """Routines: work an agent does on its own, on a schedule (ADR 0070)."""
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -563,3 +564,66 @@ def test_weekdays_by_name_mean_what_they_say():
     assert rule["weekdays"] == [4]  # Friday
     rule = routine_schedule.normalize({"frequency": "weekly", "weekdays": ["Monday", "wed", 4], "time": "08:00"}, tz=SP)
     assert rule["weekdays"] == [0, 2, 4]
+
+
+
+@pytest.mark.parametrize(
+    "answer, title, body",
+    [
+        ("# Rent is due\nPay it by Friday.", "Rent is due", "Pay it by Friday."),
+        ("Found several uncategorized transactions. Here are some of them:\n- Bazar 166,05", None,
+         "Found several uncategorized transactions. Here are some of them:\n- Bazar 166,05"),
+        ("All good, nothing to report today.", None, "All good, nothing to report today."),
+        ("NOTHING_NEW", None, None),
+    ],
+)
+def test_a_report_gets_a_title_only_when_its_first_line_is_one(answer, title, body):
+    assert routine_service._report(answer) == (title, body)
+
+
+
+async def test_a_failed_run_says_why_as_a_code(client, session, test_workspace, test_user, test_agent, auth_headers, monkeypatch):
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    run = await _claimed(session, routine)
+
+    async def slow(*a, **k):
+        raise asyncio.TimeoutError
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(executor_module.AgentExecutor, "run", slow)
+    await routine_service.execute(session, run)
+    resp = await client.get(f"/api/agents/routines/{routine.id}/runs", headers=auth_headers)
+    last = resp.json()[0]
+    assert last["status"] == "failed" and last["reason"] == "timeout" and last["error"] == "took too long"
+
+
+
+async def test_older_reports_stay_readable_behind_silent_runs(session, test_workspace, test_user, test_agent):
+    from mcp_server.auth import CallContext
+    from mcp_server.registry import REGISTRY
+
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    now = datetime.now(UTC)
+    session.add(AgentRoutineRun(workspace_id=test_workspace.id, routine_id=routine.id, scheduled_for=now - timedelta(days=60),
+                                status="reported", report_title="Old news", report="Still here.", data={}, created_at=now - timedelta(days=60)))
+    for i in range(35):
+        session.add(AgentRoutineRun(workspace_id=test_workspace.id, routine_id=routine.id, scheduled_for=now - timedelta(days=i),
+                                    status="silent", data={}, created_at=now - timedelta(days=i)))
+    await session.commit()
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, agent_id=test_agent.id)
+    got = await REGISTRY["read_routine_report"].handler(session=session, ctx=ctx, routine_id=str(routine.id))
+    assert [r["title"] for r in got["reports"]] == ["Old news"]
+
+
+async def test_a_bell_that_cannot_ring_keeps_the_report(session, test_workspace, test_user, test_agent, monkeypatch):
+    from app.services import notification_service
+
+    _agent_answers(monkeypatch, "# Rent is due\nPay it by Friday.")
+
+    async def broken(*a, **k):
+        raise RuntimeError("notifications down")
+
+    monkeypatch.setattr(notification_service, "routine_reported", broken)
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    run = await routine_service.execute(session, await _claimed(session, routine))
+    assert run.status == "reported" and run.report_title == "Rent is due"

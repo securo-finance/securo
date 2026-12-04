@@ -3759,7 +3759,15 @@
         "always": "Siempre"
       },
       "loadFailed": "No se pudieron cargar las rutinas.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "reason": {
+        "creator_left": "Quien la creó salió del workspace",
+        "cannot_write": "Quien la creó ya no puede cambiar este workspace",
+        "agent_gone": "Se eliminó su agente",
+        "timeout": "Tardó más de 10 minutos",
+        "stopped": "Dejó de responder",
+        "agent_error": "El agente no pudo responder"
+      }
     }
   },
   "reconciliation": {

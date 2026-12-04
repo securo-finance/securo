@@ -3744,7 +3744,15 @@
         "always": "हर बार"
       },
       "loadFailed": "रूटीन लोड नहीं हो सके।",
-      "retry": "फिर से कोशिश करें"
+      "retry": "फिर से कोशिश करें",
+      "reason": {
+        "creator_left": "बनाने वाले ने workspace छोड़ दिया",
+        "cannot_write": "बनाने वाला अब इस workspace को बदल नहीं सकता",
+        "agent_gone": "इसका एजेंट हटा दिया गया",
+        "timeout": "10 मिनट से ज़्यादा लगे",
+        "stopped": "जवाब देना बंद कर दिया",
+        "agent_error": "एजेंट जवाब नहीं दे सका"
+      }
     }
   },
   "reconciliation": {

@@ -104,8 +104,8 @@ async def read_routine_report(
             routine = await routine_service.get(session, ws_id, uuid.UUID(routine_id))
             if routine is None:
                 return {"error": "no such routine"}
-            runs = [r for r in await routine_service.runs_of(session, routine, limit=30) if r.status == "reported"]
-            return {"routine": routine.name, "reports": [shown(r) for r in runs[:limit]]}
+            runs = await routine_service.runs_of(session, routine, limit=max(1, min(limit, 10)), status="reported")
+            return {"routine": routine.name, "reports": [shown(r) for r in runs]}
     except ValueError:
         return {"error": "ids must be UUIDs"}
     return {"error": "pass run_id or routine_id"}

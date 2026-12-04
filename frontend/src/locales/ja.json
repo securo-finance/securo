@@ -3744,7 +3744,15 @@
         "always": "毎回"
       },
       "loadFailed": "ルーティンを読み込めませんでした。",
-      "retry": "再試行"
+      "retry": "再試行",
+      "reason": {
+        "creator_left": "作成者がワークスペースを離れました",
+        "cannot_write": "作成者はこのワークスペースを変更できなくなりました",
+        "agent_gone": "エージェントが削除されました",
+        "timeout": "10分を超えました",
+        "stopped": "応答しなくなりました",
+        "agent_error": "エージェントが回答できませんでした"
+      }
     }
   },
   "reconciliation": {

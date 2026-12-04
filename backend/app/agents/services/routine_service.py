@@ -44,6 +44,8 @@ RUN_TIMEOUT_SECONDS = 600
 STALE_RUN = timedelta(minutes=30)
 INSTRUCTIONS_MAX = 4000
 NOTHING_NEW = "NOTHING_NEW"
+#: Longer than this, a first line is a sentence, not a title.
+TITLE_MAX = 80
 #: What a run reads of the routine's past: its last reports, to tell news apart.
 PAST_REPORTS = 2
 PAST_REPORT_CHARS = 1500
@@ -101,10 +103,14 @@ async def last_runs(session: AsyncSession, routine_ids: list[uuid.UUID]) -> dict
     return {r.routine_id: r for r in rows.all()}
 
 
-async def runs_of(session: AsyncSession, routine: AgentRoutine, limit: int = 30) -> list[AgentRoutineRun]:
+async def runs_of(
+    session: AsyncSession, routine: AgentRoutine, limit: int = 30, *, status: Optional[str] = None
+) -> list[AgentRoutineRun]:
+    query = select(AgentRoutineRun).where(AgentRoutineRun.routine_id == routine.id)
+    if status is not None:
+        query = query.where(AgentRoutineRun.status == status)
     return list((await session.scalars(
-        select(AgentRoutineRun)
-        .where(AgentRoutineRun.routine_id == routine.id)
+        query
         .order_by(AgentRoutineRun.created_at.desc())
         .limit(limit)
     )).all())
@@ -253,7 +259,7 @@ async def claim(
         started = _aware(started) if started else None
         if started and now - started < STALE_RUN:
             return None  # one at a time
-        going.status, going.error, going.finished_at = "failed", "stopped responding", now
+        _fail(going, "stopped", "stopped responding", now)
         _count_failure(routine)
         if routine.failures_in_row >= FAILURE_LIMIT and trigger == "schedule":
             return None  # that failure paused it: no run in its place
@@ -367,17 +373,33 @@ def _report(text: str) -> tuple[Optional[str], Optional[str]]:
     if not text or text.strip("*`. ").upper().startswith(NOTHING_NEW):
         return None, None
     first, _, rest = text.partition("\n")
-    title = first.strip().lstrip("#").strip().strip("*").strip()[:200]
-    body = rest.strip() or text
-    return (title or None), body
+    title = first.strip().lstrip("#").strip().strip("*").strip()
+    # A title is a few words. A first line that is a sentence leading into a
+    # list ("I found these:") is the report's start: it stays in the body,
+    # and the caller titles it with the routine's name.
+    if not rest.strip() or len(title) > TITLE_MAX or title.endswith(":"):
+        return None, text
+    return title, rest.strip()
+
+
+def _fail(run: AgentRoutineRun, reason: str, error: str, now: datetime) -> None:
+    """Mark a run failed. ``reason`` is a code the page words in the person's
+    language; ``error`` is the detail, for the agent and for support."""
+    run.status, run.finished_at = "failed", now
+    run.error = error[:300]
+    run.data = {**(run.data or {}), "reason": reason}
 
 
 async def _finish(
-    session: AsyncSession, routine: AgentRoutine, run: AgentRoutineRun, *, status: str, error: Optional[str] = None
+    session: AsyncSession, routine: AgentRoutine, run: AgentRoutineRun, *, status: str,
+    error: Optional[str] = None, reason: Optional[str] = None,
 ) -> None:
     now = datetime.now(timezone.utc)
-    run.status, run.finished_at = status, now
-    run.error = error[:300] if error else None
+    if status == "failed":
+        _fail(run, reason or "agent_error", error or "the agent could not answer", now)
+    else:
+        run.status, run.finished_at = status, now
+        run.error = None
     routine.last_run_at = now
     if status == "failed":
         _count_failure(routine)
@@ -417,17 +439,17 @@ async def execute(session: AsyncSession, run_id: uuid.UUID) -> AgentRoutineRun:
     manager = member is None and await is_workspace_manager(session, routine.workspace_id, routine.user_id)
     if member is None and not manager:
         routine.active, routine.paused_reason = False, "creator_left"
-        await _finish(session, routine, run, status="failed", error="the person who set it up left the workspace")
+        await _finish(session, routine, run, status="failed", error="the person who set it up left the workspace", reason="creator_left")
         return run
     # And still able to write there: no model or tool call while the workspace
     # or their account is held, or once their role became read-only.
     held = await _write_refusal(session, routine, member)
     if held is not None:
-        await _finish(session, routine, run, status="failed", error=held)
+        await _finish(session, routine, run, status="failed", error=held, reason="cannot_write")
         return run
     agent = await agent_service.get_agent(session, routine.agent_id, routine.workspace_id)
     if agent is None:
-        await _finish(session, routine, run, status="failed", error="its agent is gone")
+        await _finish(session, routine, run, status="failed", error="its agent is gone", reason="agent_gone")
         return run
     try:
         instance_llm = await uses_instance_connection(session, agent)
@@ -454,7 +476,7 @@ async def execute(session: AsyncSession, run_id: uuid.UUID) -> AgentRoutineRun:
         await asyncio.wait_for(drive(), timeout=RUN_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         await _after_rollback(session, routine, run)
-        await _finish(session, routine, run, status="failed", error="took too long")
+        await _finish(session, routine, run, status="failed", error="took too long", reason="timeout")
         return run
     except Exception as exc:  # noqa: BLE001 -- a run must end visibly whatever broke
         await _after_rollback(session, routine, run)
@@ -516,6 +538,7 @@ async def _tell(session: AsyncSession, routine: AgentRoutine, run: AgentRoutineR
     """The report as a notification for whoever set the routine up."""
     from app.services import notification_service
 
+    run_id = run.id  # a rollback below expires the objects: keep the id to log
     try:
         await notification_service.routine_reported(
             session,
@@ -530,7 +553,8 @@ async def _tell(session: AsyncSession, routine: AgentRoutine, run: AgentRoutineR
         await session.commit()
     except Exception:  # noqa: BLE001 -- the report stays even if the bell can't ring
         await session.rollback()
-        logger.exception("could not notify routine run %s", run.id)
+        logger.exception("could not notify routine run %s", run_id)
+        await _after_rollback(session, routine, run)
 
 
 async def pending_runs(session: AsyncSession) -> list[AgentRoutineRun]:
@@ -550,7 +574,7 @@ async def mark_stale(session: AsyncSession) -> None:
         .with_for_update(skip_locked=True)
     )).all()
     for run in stale:
-        run.status, run.error, run.finished_at = "failed", "stopped responding", now
+        _fail(run, "stopped", "stopped responding", now)
         routine = await session.get(AgentRoutine, run.routine_id)
         if routine is not None:
             _count_failure(routine)

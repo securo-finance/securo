@@ -124,8 +124,8 @@ export function RoutinesSection({ agentId, onAsk }: { agentId: string; onAsk: (c
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {routines!.map((r) => (
             <li key={r.id} className="px-4 py-3" data-testid={`routine-${r.id}`}>
-              <div className="flex flex-wrap items-start gap-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                <div className="min-w-[14rem] flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium" id={`routine-label-${r.id}`}>{r.name}</span>
                     {!r.active && (
@@ -141,21 +141,23 @@ export function RoutinesSection({ agentId, onAsk }: { agentId: string; onAsk: (c
                   <LastRun run={r.last_run} lang={lang} tz={tz} onOpen={(id) => setReport(id)} />
                   {history === r.id && <RunHistory routineId={r.id} lang={lang} tz={tz} onOpen={(id) => setReport(id)} />}
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="-ms-2 flex shrink-0 items-center gap-1 sm:ms-0">
                   <Button
-                    size="sm" variant="ghost" className="h-8 gap-1.5 text-xs"
+                    size="sm" variant="ghost" className="h-8 gap-1.5 px-2 text-xs"
+                    aria-label={t('agents.routines.history')} aria-expanded={history === r.id}
                     onClick={() => setHistory(history === r.id ? null : r.id)}
                   >
-                    <History className="h-3.5 w-3.5" /> {t('agents.routines.history')}
+                    <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t('agents.routines.history')}</span>
                   </Button>
                   {r.can_manage && (
                     <>
                       <Button
-                        size="sm" variant="ghost" className="h-8 gap-1.5 text-xs"
+                        size="sm" variant="ghost" className="h-8 gap-1.5 px-2 text-xs"
+                        aria-label={t('agents.routines.runNow')}
                         disabled={runNow.isPending || r.last_run?.status === 'running' || r.last_run?.status === 'queued'}
                         onClick={() => runNow.mutate(r)}
                       >
-                        <Play className="h-3.5 w-3.5" /> {t('agents.routines.runNow')}
+                        <Play className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t('agents.routines.runNow')}</span>
                       </Button>
                       <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={t('agents.routines.edit')} onClick={() => setEditing(r)}>
                         <Edit2 className="h-3.5 w-3.5" />
@@ -214,8 +216,18 @@ function RunStatus({ run }: { run: RoutineRunSummary }) {
     case 'silent':
       return <span className="inline-flex items-center gap-1"><MinusCircle className="h-3 w-3" />{t('agents.routines.status.silent')}</span>
     case 'failed':
-      return <span className="inline-flex items-center gap-1 text-destructive" title={run.error ?? undefined}><AlertCircle className="h-3 w-3" />{t('agents.routines.status.failed')}</span>
+      return <span className="inline-flex items-center gap-1 text-destructive"><AlertCircle className="h-3 w-3" />{t('agents.routines.status.failed')}</span>
   }
+}
+
+/** Why a run failed, in the person's language; the detail (for support) on hover. */
+function FailReason({ run }: { run: RoutineRunSummary }) {
+  const { t } = useTranslation()
+  return (
+    <span className="text-destructive" title={run.error ?? undefined}>
+      {t(`agents.routines.reason.${run.reason ?? 'agent_error'}`, { defaultValue: t('agents.routines.reason.agent_error') })}
+    </span>
+  )
 }
 
 function LastRun({ run, lang, tz, onOpen }: { run: RoutineRunSummary | null; lang: string; tz?: string; onOpen: (id: string) => void }) {
@@ -230,7 +242,7 @@ function LastRun({ run, lang, tz, onOpen }: { run: RoutineRunSummary | null; lan
           {run.report_title || t('agents.routines.openReport')}
         </button>
       )}
-      {run.status === 'failed' && run.error && <span className="text-destructive">{run.error}</span>}
+      {run.status === 'failed' && <FailReason run={run} />}
     </p>
   )
 }
@@ -256,6 +268,7 @@ function RunHistory({ routineId, lang, tz, onOpen }: { routineId: string; lang: 
               {run.report_title || t('agents.routines.openReport')}
             </button>
           )}
+          {run.status === 'failed' && <FailReason run={run} />}
         </li>
       ))}
     </ul>
