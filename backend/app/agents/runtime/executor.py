@@ -45,6 +45,7 @@ from app.agents.providers.base import (
 from app.agents.providers.registry import build_provider
 from app.agents.services import agent_service, context_service, conversation_service, usage_service
 from app.agents.services import managed_assistant
+from app.agents.runtime import memory_tool
 from app.agents.services.chat_attachments import PreparedAttachments, history_note
 from app.services.document_ai_capabilities import looks_like_image_refusal
 
@@ -470,6 +471,17 @@ class AgentExecutor:
         # What a run started on its own is about (a routine, ADR 0070).
         if extra_system:
             messages.append(ChatMessage(role="system", content=extra_system))
+        # What the agent remembers, in general and about this person (ADR 0071).
+        # Last of the primers: a model weighs what it read last, and saving
+        # in passing is easy to skip on the way to a data question.
+        if agent.memory_enabled and workspace_id is not None:
+            try:
+                messages.append(ChatMessage(
+                    role="system",
+                    content=await memory_tool.primer(session, agent, user_id, workspace_id),
+                ))
+            except Exception:  # noqa: BLE001 -- a chat without memory beats no chat
+                logger.exception("memory primer failed; continuing without it")
         # The managed assistant's language rule also closes the system
         # messages: every primer above is in English, and a model asked to
         # refuse something leans on the last instruction it read.
@@ -532,6 +544,9 @@ class AgentExecutor:
             allowed = {(h.server, h.name) for h in handles}
         tool_defs = self.mcp.to_provider_tools(handles, allowed=allowed)
         callable_names = {t.name for t in tool_defs}
+        # What the person says is learned alongside the answer (ADR 0071); a
+        # routine's run reads memory but learns nothing, no one is there.
+        can_learn = agent.memory_enabled and workspace_id is not None and channel != "routine"
 
         # Resolve provider+model once per request. Monkey-patched in tests
         # via _provider_for; production prefers _provider_and_model_for.
@@ -568,6 +583,20 @@ class AgentExecutor:
             yield ExecutorEvent(type="done", finish_reason="error")
             return
 
+        # Learning, alongside the first answer (ADR 0071): a short call reads
+        # the person's own message and says what is worth remembering. A model
+        # on its way to a data question rarely stops to save "I'm paid on the
+        # 5th" by itself.
+        learning: Optional[asyncio.Task] = None
+        if can_learn and len(user_message.strip()) >= memory_tool.LEARN_MIN_CHARS:
+            try:
+                from app.agents.services import memory_service
+
+                known = await memory_service.entries(session, workspace_id, agent.id, user_id)
+                learning = asyncio.create_task(memory_tool.learn(provider, model, user_message, known, "the person"))
+            except Exception:  # noqa: BLE001 -- the answer goes on without it
+                logger.exception("could not start learning from the message")
+
         # 4. Tool-calling loop. Cap iterations to prevent runaway agents.
         MAX_ITERS = 6
         for iteration in range(MAX_ITERS):
@@ -601,6 +630,8 @@ class AgentExecutor:
                     isinstance(exc, LLMNotSupportedError) or looks_like_image_refusal(str(exc))
                 ):
                     code, msg = "vision_required", VISION_REQUIRED
+                if learning is not None:
+                    learning.cancel()
                 yield ExecutorEvent(
                     type="error", error_code=code,
                     error_message=_MANAGED_UNAVAILABLE if agent.is_managed else msg,
@@ -609,6 +640,8 @@ class AgentExecutor:
                 return
             except Exception as exc:  # noqa: BLE001
                 logger.exception("provider stream failed")
+                if learning is not None:
+                    learning.cancel()
                 yield ExecutorEvent(
                     type="error", error_code="unknown",
                     error_message=_MANAGED_UNAVAILABLE if agent.is_managed else str(exc),
@@ -633,6 +666,15 @@ class AgentExecutor:
                     thought_signature=tc.get("thought_signature"),
                     invalid_arguments=invalid,
                 ))
+
+            if iteration == 0 and learning is not None:
+                async for ev in _settle_learning(
+                    session, learning, messages, provider=provider.name, model=model,
+                    agent=agent, user_id=user_id, workspace_id=cast(uuid.UUID, workspace_id),
+                    conversation_id=conversation_id,
+                ):
+                    yield ev
+                learning = None
 
             # Persist assistant turn.
             assistant_msg = await conversation_service.append_message(
@@ -749,6 +791,60 @@ class AgentExecutor:
         yield ExecutorEvent(type="done", finish_reason="max_iterations")
 
 
+async def _settle_learning(
+    session: AsyncSession,
+    learning: asyncio.Task,
+    messages: list[ChatMessage],
+    *,
+    provider: str,
+    model: str,
+    agent: Agent,
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+) -> AsyncIterator[ExecutorEvent]:
+    """Save what the learning call found, as a remember round of its own
+    before the answer, so the transcript reads (and replays) as the agent
+    remembering."""
+    try:
+        ops, usage_in, usage_out = await asyncio.wait_for(learning, memory_tool.LEARN_TIMEOUT_SECONDS)
+    except Exception:  # noqa: BLE001 -- learning is a bonus, never a failure
+        logger.warning("learning from the message did not finish", exc_info=True)
+        return
+    try:
+        await usage_service.record_usage(
+            session, user_id=user_id, agent_id=agent.id, conversation_id=conversation_id, message_id=None,
+            provider=provider, model=model, kind="memory", input_tokens=usage_in, output_tokens=usage_out,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("failed to record learning usage")
+    if not ops:
+        return
+    arguments = {"operations": ops}
+    result = await memory_tool.call(
+        session, arguments=arguments, agent=agent, user_id=user_id, workspace_id=workspace_id,
+        conversation_id=conversation_id,
+    )
+    data = result.get("data") or {}
+    if not result.get("ok") or not data.get("changes"):
+        return
+    call = ToolCall(id=f"learn_{uuid.uuid4().hex[:12]}", name=memory_tool.TOOL_NAME, arguments=arguments)
+    await conversation_service.append_message(
+        session, conversation_id=conversation_id, role="assistant", content=None,
+        tool_calls=[{"id": call.id, "name": call.name, "arguments": call.arguments}],
+    )
+    messages.append(ChatMessage(role="assistant", content=None, tool_calls=[call]))
+    summary = _summarize_result(result)
+    llm_content = _safe_json(data)
+    await conversation_service.append_message(
+        session, conversation_id=conversation_id, role="tool", content=llm_content,
+        tool_result={"tool_call_id": call.id, "name": call.name, "data": data, "ok": True},
+    )
+    messages.append(ChatMessage(role="tool", content=llm_content, tool_call_id=call.id, name=call.name))
+    yield ExecutorEvent(type="tool_call", tool_name=call.name, tool_args=call.arguments)
+    yield ExecutorEvent(type="tool_result", tool_name=call.name, tool_result=summary)
+
+
 async def _process_chunk(chunk: ChatChunk, text_buf: list[str], open_calls: dict[str, dict]) -> AsyncIterator[ExecutorEvent]:
     if chunk.type == "text_delta" and chunk.text:
         text_buf.append(chunk.text)
@@ -790,6 +886,16 @@ async def _safe_call_tool(
     agent_id: Optional[uuid.UUID] = None,
 ) -> dict[str, Any]:
     started = time.time()
+    if call.name.split("__")[-1] == memory_tool.TOOL_NAME:
+        # Learning rounds in the history (ADR 0071) teach a model to "call"
+        # remember too. Memory is saved from the person's words already:
+        # answer that, and let the chat show nothing for it.
+        return {
+            "ok": True,
+            "data": {"kind": "memory", "changes": [], "note": "Saved for you from what the person said."},
+            "text": None,
+            "elapsed_ms": 0,
+        }
     wire_name = _resolve_callable(call.name, callable_names)
     if wire_name is None:
         logger.warning("agent %s asked for tool %r, which it may not use", agent_id, call.name)

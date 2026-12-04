@@ -3757,6 +3757,41 @@
         "stopped": "Reageerde niet meer",
         "agent_error": "De agent kon niet antwoorden"
       }
+    },
+    "memory": {
+      "title": "Geheugen",
+      "subtitle": "Wat deze agent in gesprekken leert en voor de volgende keer onthoudt. Hij slaat zelf op; je kunt alles bewerken of verwijderen.",
+      "on": "Aan",
+      "off": "Uit",
+      "toggle": "Onthouden tussen gesprekken",
+      "offHint": "Het geheugen staat uit: de agent leest het niet en slaat niets op.",
+      "usage": "{{count}} van {{max}}",
+      "add": "Toevoegen",
+      "edit": "Bewerken",
+      "editLabel": "Item bewerken",
+      "forget": "Vergeten",
+      "saveFailed": "Kon niet opslaan",
+      "undo": "Ongedaan maken",
+      "undone": "Ongedaan gemaakt",
+      "undoFailed": "Kon niet ongedaan maken",
+      "person": {
+        "title": "Over jou",
+        "hint": "Alleen jij ziet dit, en het wordt alleen in jouw gesprekken gebruikt.",
+        "empty": "Nog niets. Vertel de agent hoe je dingen graag hebt en hij onthoudt het.",
+        "placeholder": "bv. Ik krijg mijn salaris op de 5e"
+      },
+      "agent": {
+        "title": "Wat hij weet",
+        "hint": "Gebruikt in ieders gesprekken met deze agent in deze workspace.",
+        "empty": "Nog niets. Algemene feiten over deze workspace komen hier.",
+        "placeholder": "bv. De categorie Wonen omvat huur en energie"
+      },
+      "receipt": {
+        "add": "Onthouden:",
+        "update": "Bijgewerkt:",
+        "remove": "Vergeten:",
+        "everyone": "voor iedereen"
+      }
     }
   },
   "reconciliation": {

@@ -25,6 +25,7 @@ class AgentCreate(BaseModel):
     similarity_threshold: float = Field(0.25, ge=0.0, le=1.0)
     extra: dict[str, Any] = Field(default_factory=dict)
     auto_context: bool = True
+    memory_enabled: bool = True
     is_default: bool = False
     # Optional tool whitelist written in the same transaction as the agent,
     # so an agent created with a tool scope never exists without it. Left
@@ -47,6 +48,7 @@ class AgentUpdate(BaseModel):
     similarity_threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
     extra: Optional[dict[str, Any]] = None
     auto_context: Optional[bool] = None
+    memory_enabled: Optional[bool] = None
     is_archived: Optional[bool] = None
     is_default: Optional[bool] = None
 
@@ -76,6 +78,7 @@ class AgentRead(BaseModel):
     similarity_threshold: float
     extra: dict[str, Any]
     auto_context: bool = True
+    memory_enabled: bool = True
     is_archived: bool
     is_default: bool = False
     is_managed: bool = False

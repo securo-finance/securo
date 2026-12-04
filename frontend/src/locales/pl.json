@@ -3895,6 +3895,41 @@
         "stopped": "Przestała odpowiadać",
         "agent_error": "Agent nie mógł odpowiedzieć"
       }
+    },
+    "memory": {
+      "title": "Pamięć",
+      "subtitle": "Czego ten agent uczy się w rozmowach i co zachowuje na następny raz. Zapisuje sam; możesz wszystko edytować lub usunąć.",
+      "on": "Włączona",
+      "off": "Wyłączona",
+      "toggle": "Pamiętaj między rozmowami",
+      "offHint": "Pamięć jest wyłączona: agent jej nie czyta i niczego nie zapisuje.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Dodaj",
+      "edit": "Edytuj",
+      "editLabel": "Edytuj wpis",
+      "forget": "Zapomnij",
+      "saveFailed": "Nie udało się zapisać",
+      "undo": "Cofnij",
+      "undone": "Cofnięto",
+      "undoFailed": "Nie udało się cofnąć",
+      "person": {
+        "title": "O tobie",
+        "hint": "Widzisz to tylko ty i jest używane tylko w twoich rozmowach.",
+        "empty": "Na razie nic. Powiedz agentowi, jak lubisz, a zapamięta.",
+        "placeholder": "np. Wypłatę dostaję 5. dnia miesiąca"
+      },
+      "agent": {
+        "title": "Co wie",
+        "hint": "Używane w rozmowach wszystkich z tym agentem w tym workspace.",
+        "empty": "Na razie nic. Tu trafiają ogólne fakty o tym workspace.",
+        "placeholder": "np. Kategoria Dom obejmuje czynsz i rachunki"
+      },
+      "receipt": {
+        "add": "Zapamiętano:",
+        "update": "Zaktualizowano:",
+        "remove": "Zapomniano:",
+        "everyone": "dla wszystkich"
+      }
     }
   },
   "reconciliation": {

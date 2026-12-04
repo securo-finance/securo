@@ -2706,6 +2706,8 @@ export interface Agent {
   similarity_threshold: number
   extra: Record<string, unknown>
   auto_context: boolean
+  // The agent remembers lasting facts across conversations (ADR 0071).
+  memory_enabled?: boolean
   is_archived: boolean
   is_default: boolean
   // The workspace's assistant on a managed instance (ADR 0064).
@@ -2897,6 +2899,36 @@ export interface KnowledgeDoc {
   updated_at: string
 }
 
+/** "person": about whoever is talking, theirs alone; "agent": what it knows in general. */
+export type MemoryScope = 'person' | 'agent'
+
+export interface AgentMemoryEntry {
+  id: string
+  scope: MemoryScope
+  content: string
+  source: 'agent' | 'person'
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface AgentMemoryList {
+  enabled: boolean
+  general: AgentMemoryEntry[]
+  mine: AgentMemoryEntry[]
+  can_edit_general: boolean
+  max_entries: number
+  max_chars: number
+}
+
+/** What a `remember` call changed, as the chat shows it (with Undo). */
+export interface MemoryChange {
+  op: 'add' | 'update' | 'remove'
+  scope: MemoryScope
+  id: string
+  content?: string
+  previous?: string
+}
+
 export const agents = {
   info: async () => {
     const { data } = await api.get('/agents/info')
@@ -2956,6 +2988,23 @@ export const agents = {
     create: async (): Promise<{ token: string; expires_in_seconds: number; expires_in_days: number }> => {
       const { data } = await api.post('/agents/mcp-tokens')
       return data
+    },
+  },
+  memory: {
+    list: async (agentId: string): Promise<AgentMemoryList> => {
+      const { data } = await api.get('/agents/memory', { params: { agent_id: agentId } })
+      return data
+    },
+    add: async (agentId: string, scope: MemoryScope, content: string): Promise<AgentMemoryEntry> => {
+      const { data } = await api.post('/agents/memory', { agent_id: agentId, scope, content })
+      return data
+    },
+    edit: async (id: string, content: string): Promise<AgentMemoryEntry> => {
+      const { data } = await api.patch(`/agents/memory/${id}`, { content })
+      return data
+    },
+    remove: async (id: string): Promise<void> => {
+      await api.delete(`/agents/memory/${id}`)
     },
   },
   routines: {

@@ -40,6 +40,12 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     # Marks that the requester saw a conversation (a read receipt, ADR 0068):
     # it changes nothing of the workspace, and only the owner's counts.
     ("POST", "/api/agents/conversations/{conversation_id}/read"): "the requester's own read receipt",
+    # What an agent remembers about the requester (ADR 0071) is theirs, viewers
+    # included; the routes check the write hold, and require write access for
+    # what the agent knows in general, themselves.
+    ("POST", "/api/agents/memory"): "the requester's own memory entries; general ones checked in the route",
+    ("PATCH", "/api/agents/memory/{memory_id}"): "the requester's own memory entries; general ones checked in the route",
+    ("DELETE", "/api/agents/memory/{memory_id}"): "the requester's own memory entries; general ones checked in the route",
     # An address an administrator asked for, applied or declined by the person
     # whose account it is. Account-level like the one above, never a workspace.
     ("POST", "/api/users/me/email-change"): "the requester's own account address",

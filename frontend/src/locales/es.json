@@ -3770,6 +3770,41 @@
         "stopped": "Dejó de responder",
         "agent_error": "El agente no pudo responder"
       }
+    },
+    "memory": {
+      "title": "Memoria",
+      "subtitle": "Lo que este agente aprende en las conversaciones y guarda para la próxima vez. Guarda por su cuenta; puedes editar o borrar cualquier cosa.",
+      "on": "Activada",
+      "off": "Desactivada",
+      "toggle": "Recordar entre conversaciones",
+      "offHint": "La memoria está desactivada: el agente no la lee ni guarda nada.",
+      "usage": "{{count}} de {{max}}",
+      "add": "Añadir",
+      "edit": "Editar",
+      "editLabel": "Editar entrada",
+      "forget": "Olvidar",
+      "saveFailed": "No se pudo guardar",
+      "undo": "Deshacer",
+      "undone": "Deshecho",
+      "undoFailed": "No se pudo deshacer",
+      "person": {
+        "title": "Sobre ti",
+        "hint": "Solo tú ves esto, y solo se usa en tus conversaciones.",
+        "empty": "Nada aún. Dile al agente cómo te gustan las cosas y lo recordará.",
+        "placeholder": "p. ej.: Cobro el día 5"
+      },
+      "agent": {
+        "title": "Lo que sabe",
+        "hint": "Se usa en las conversaciones de todos con este agente en este workspace.",
+        "empty": "Nada aún. Aquí van los datos generales de este workspace.",
+        "placeholder": "p. ej.: La categoría Casa incluye alquiler y suministros"
+      },
+      "receipt": {
+        "add": "Recordé:",
+        "update": "Actualicé:",
+        "remove": "Olvidé:",
+        "everyone": "para todos"
+      }
     }
   },
   "reconciliation": {

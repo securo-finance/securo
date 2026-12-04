@@ -3755,6 +3755,41 @@
         "stopped": "Stopped responding",
         "agent_error": "The agent could not answer"
       }
+    },
+    "memory": {
+      "title": "Memory",
+      "subtitle": "What this agent learns in conversations and keeps for next time. It saves on its own; you can edit or remove anything.",
+      "on": "On",
+      "off": "Off",
+      "toggle": "Remember across conversations",
+      "offHint": "Memory is off: the agent neither reads nor saves it.",
+      "usage": "{{count}} of {{max}}",
+      "add": "Add",
+      "edit": "Edit",
+      "editLabel": "Edit entry",
+      "forget": "Forget",
+      "saveFailed": "Couldn't save that",
+      "undo": "Undo",
+      "undone": "Undone",
+      "undoFailed": "Couldn't undo that",
+      "person": {
+        "title": "About you",
+        "hint": "Only you see this, and it's only used in your conversations.",
+        "empty": "Nothing yet. Tell the agent how you like things done and it will remember.",
+        "placeholder": "e.g. I get paid on the 5th"
+      },
+      "agent": {
+        "title": "What it knows",
+        "hint": "Used in everyone's conversations with this agent in this workspace.",
+        "empty": "Nothing yet. General facts about this workspace go here.",
+        "placeholder": "e.g. The Home category covers rent and utilities"
+      },
+      "receipt": {
+        "add": "Remembered:",
+        "update": "Updated:",
+        "remove": "Forgot:",
+        "everyone": "for everyone"
+      }
     }
   },
   "reconciliation": {

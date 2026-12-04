@@ -3945,6 +3945,41 @@
         "stopped": "Přestala odpovídat",
         "agent_error": "Agent nemohl odpovědět"
       }
+    },
+    "memory": {
+      "title": "Paměť",
+      "subtitle": "Co se tento agent naučí v konverzacích a uchová na příště. Ukládá sám; cokoli můžete upravit nebo smazat.",
+      "on": "Zapnuto",
+      "off": "Vypnuto",
+      "toggle": "Pamatovat si mezi konverzacemi",
+      "offHint": "Paměť je vypnutá: agent ji nečte a nic neukládá.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Přidat",
+      "edit": "Upravit",
+      "editLabel": "Upravit záznam",
+      "forget": "Zapomenout",
+      "saveFailed": "Nepodařilo se uložit",
+      "undo": "Zpět",
+      "undone": "Vráceno",
+      "undoFailed": "Nepodařilo se vrátit",
+      "person": {
+        "title": "O vás",
+        "hint": "Vidíte to jen vy a používá se jen ve vašich konverzacích.",
+        "empty": "Zatím nic. Řekněte agentovi, jak to máte rádi, a zapamatuje si to.",
+        "placeholder": "např. Výplatu dostávám 5."
+      },
+      "agent": {
+        "title": "Co ví",
+        "hint": "Používá se v konverzacích všech s tímto agentem v tomto workspace.",
+        "empty": "Zatím nic. Sem patří obecná fakta o tomto workspace.",
+        "placeholder": "např. Kategorie Bydlení zahrnuje nájem a energie"
+      },
+      "receipt": {
+        "add": "Zapamatováno:",
+        "update": "Aktualizováno:",
+        "remove": "Zapomenuto:",
+        "everyone": "pro všechny"
+      }
     }
   },
   "reconciliation": {

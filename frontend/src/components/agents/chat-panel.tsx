@@ -13,6 +13,7 @@ import { ACTIVE_RUNS_KEY, UNREAD_ANSWERS_KEY } from '@/hooks/use-active-runs'
 import { Markdown } from '@/components/agents/markdown'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
+import { MemoryReceipt, isMemoryResult } from '@/components/agents/memory-receipt'
 import { extractApiError } from '@/lib/api-errors'
 import { VoiceInputButton } from '@/components/agents/voice-input-button'
 import { isVoiceRecordingSupported, type VoiceRecorderState } from '@/hooks/use-voice-recorder'
@@ -864,11 +865,13 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
             {round.tools.map((tool) =>
               isProposalCall(tool.name, tool.result?.data) ? (
                 <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
+              ) : isMemoryResult(tool.name, tool.result?.data) ? (
+                <MemoryReceipt key={tool.key} agentId={agent.id} changes={tool.result!.data.changes} />
               ) : null,
             )}
             <ToolCallsGroup
               calls={round.tools.flatMap((tool): ToolCallView[] =>
-                isProposalCall(tool.name, tool.result?.data)
+                isProposalCall(tool.name, tool.result?.data) || isMemoryResult(tool.name, tool.result?.data)
                   ? []
                   : [{ key: tool.key, name: tool.name, args: tool.args, result: tool.result }],
               )}

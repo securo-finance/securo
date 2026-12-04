@@ -3770,6 +3770,41 @@
         "stopped": "A cessé de répondre",
         "agent_error": "L'agent n'a pas pu répondre"
       }
+    },
+    "memory": {
+      "title": "Mémoire",
+      "subtitle": "Ce que cet agent apprend dans les conversations et garde pour la prochaine fois. Il enregistre seul ; vous pouvez tout modifier ou supprimer.",
+      "on": "Activée",
+      "off": "Désactivée",
+      "toggle": "Se souvenir d'une conversation à l'autre",
+      "offHint": "La mémoire est désactivée : l'agent ne la lit pas et n'enregistre rien.",
+      "usage": "{{count}} sur {{max}}",
+      "add": "Ajouter",
+      "edit": "Modifier",
+      "editLabel": "Modifier l'entrée",
+      "forget": "Oublier",
+      "saveFailed": "Enregistrement impossible",
+      "undo": "Annuler",
+      "undone": "Annulé",
+      "undoFailed": "Annulation impossible",
+      "person": {
+        "title": "À votre sujet",
+        "hint": "Vous seul le voyez, et il ne sert que dans vos conversations.",
+        "empty": "Rien pour l'instant. Dites à l'agent comment vous aimez les choses et il s'en souviendra.",
+        "placeholder": "ex. : Je suis payé le 5"
+      },
+      "agent": {
+        "title": "Ce qu'il sait",
+        "hint": "Utilisé dans les conversations de tous avec cet agent dans ce workspace.",
+        "empty": "Rien pour l'instant. Les faits généraux sur ce workspace vont ici.",
+        "placeholder": "ex. : La catégorie Maison couvre le loyer et les factures"
+      },
+      "receipt": {
+        "add": "Mémorisé :",
+        "update": "Mis à jour :",
+        "remove": "Oublié :",
+        "everyone": "pour tous"
+      }
     }
   },
   "reconciliation": {
