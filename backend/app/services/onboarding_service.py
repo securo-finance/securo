@@ -18,6 +18,7 @@ to confirm, never applied.
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -68,15 +69,16 @@ class Answers:
     audience: str
     intents: tuple[str, ...]
     branch: dict[str, str]
-    #: The assistant's follow-up questions and what the person answered.
-    notes: tuple[tuple[str, str], ...] = ()
+    #: The assistant's follow-up questions, what the person answered and,
+    #: for an amount picked from its suggestions, that amount.
+    notes: tuple[tuple[str, str, Optional[Decimal]], ...] = ()
 
 
 def validate(
     audience: str,
     intents: list[str],
     branch: dict[str, str],
-    notes: Optional[list[tuple[str, str]]] = None,
+    notes: Optional[list[tuple[str, str, Optional[Decimal]]]] = None,
 ) -> Answers:
     """The answers, if every id is one the tree offers; refused otherwise.
 
@@ -97,8 +99,8 @@ def validate(
         if key not in questions or value not in questions[key]:
             raise OnboardingError("unknown_answer", f"{key}={value} is not an answer here.")
     kept = tuple(
-        (q.strip()[:MAX_NOTE_LENGTH], a.strip()[:MAX_NOTE_LENGTH])
-        for q, a in (notes or [])[:MAX_NOTES]
+        (q.strip()[:MAX_NOTE_LENGTH], a.strip()[:MAX_NOTE_LENGTH], v if v is not None and v > 0 else None)
+        for q, a, v in (notes or [])[:MAX_NOTES]
         if q.strip() and a.strip()
     )
     return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept)
@@ -144,7 +146,10 @@ def _record(answers: Optional[Answers], *, source: str, skipped: bool = False) -
             branch=answers.branch,
         )
         if answers.notes:
-            record["notes"] = [{"question": q, "answer": a} for q, a in answers.notes]
+            record["notes"] = [
+                {"question": q, "answer": a, **({"value": str(v)} if v is not None else {})}
+                for q, a, v in answers.notes
+            ]
     return record
 
 

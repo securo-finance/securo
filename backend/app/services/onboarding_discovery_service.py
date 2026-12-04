@@ -7,8 +7,9 @@ Without transactions there is nothing of theirs to show yet, and the answer
 says so; the dashboard then asks for their numbers instead.
 """
 
+import unicodedata
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -19,6 +20,7 @@ from app.core.app_clock import app_today
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.services import dashboard_service, onboarding_service
+from app.services.category_defaults import DEFAULT_CATEGORIES
 from app.services.recurring_detector_service import detect_recurring_patterns
 
 
@@ -43,15 +45,32 @@ async def _has_transactions(session: AsyncSession, workspace_id: uuid.UUID) -> b
     return found.first() is not None
 
 
+def _fold(name: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(c)).strip()
+
+
+#: The seeded categories that hold costs nobody trims month to month (rent,
+#: taxes) or money that is not spending at all, in every language they are
+#: seeded in. A budget proposed to free money never lands on one of them.
+_NOT_FLEXIBLE = {
+    _fold(name)
+    for key in ("housing", "taxes", "investments", "transfers", "salary")
+    for name in DEFAULT_CATEGORIES[key]["names"].values()
+}
+
+
 async def _top_category(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID) -> Optional[dict]:
-    """Where most of the money went this month, or last month early in a new one."""
+    """Where most of the flexible money went this month, or last month early
+    in a new one: what the person can actually spend less on."""
     today = app_today()
     month = today.replace(day=1)
-    rows = await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month)
-    rows = [r for r in rows if r.total > 0]
+    def flexible(rows):
+        return [r for r in rows if r.total > 0 and r.category_id and _fold(r.category_name) not in _NOT_FLEXIBLE]
+
+    rows = flexible(await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month))
     if not rows and today.day < 10:
         month = (month - timedelta(days=1)).replace(day=1)
-        rows = [r for r in await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month) if r.total > 0]
+        rows = flexible(await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month))
     if not rows:
         return None
     rows.sort(key=lambda r: r.total, reverse=True)
@@ -138,18 +157,79 @@ async def discover(session: AsyncSession, workspace: Workspace, user_id: uuid.UU
 #: Names for a proposed goal, in the languages the defaults are seeded in;
 #: English otherwise. The person renames it before creating it if they like.
 _RESERVE_NAME = {"pt": "Reserva de emergência", "es": "Fondo de emergencia", "en": "Emergency fund"}
+_DREAM_NAME = {
+    "trip": {"pt": "Viagem", "es": "Viaje", "en": "Trip"},
+    "home": {"pt": "Casa", "es": "Casa", "en": "Home"},
+    "car": {"pt": "Carro", "es": "Coche", "en": "Car"},
+    "other": {"pt": "Meu sonho", "es": "Mi sueño", "en": "My dream"},
+}
+_DREAM_MONTHS = {"6m": 6, "1y": 12, "2y": 24}
 
 
-def proposals(discovery: dict, language: Optional[str]) -> list[dict]:
-    """One-click proposals that follow from the finding, never applied here.
+def _name(names: dict, language: Optional[str]) -> str:
+    return names.get((language or "en")[:2], names["en"])
 
-    Same payloads the assistant's propose tools return, so the chat renders
-    them with its own cards and creates them only when the person confirms.
+
+def _months_ahead(start: date, months: int) -> date:
+    year, month = divmod(start.month - 1 + months, 12)
+    return date(start.year + year, month + 1, 1)
+
+
+def _dream_goal(record: dict, language: Optional[str], currency: Optional[str]) -> Optional[dict]:
+    """A goal for the dream they named, when they gave what it costs.
+
+    The amount comes from the assistant's follow-up, picked from its own
+    suggestions (each carries a number); without one there is no goal to
+    propose, only the dream to talk about.
+    """
+    if "dream" not in (record.get("intents") or []):
+        return None
+    target = next(
+        (n.get("value") for n in record.get("notes") or [] if isinstance(n, dict) and n.get("value")),
+        None,
+    )
+    if not target:
+        return None
+    # The follow-up belongs to the first intent; a dream picked second keeps
+    # only its name.
+    branch = (record.get("branch") or {}) if (record.get("intents") or [None])[0] == "dream" else {}
+    what = branch.get("what", "other")
+    months = _DREAM_MONTHS.get(branch.get("when", ""))
+    return {
+        "kind": "create_goal",
+        "proposed": {
+            "name": _name(_DREAM_NAME.get(what, _DREAM_NAME["other"]), language),
+            "target_amount": _cents(_money(target)),
+            "currency": currency,
+            "deadline": _months_ahead(app_today(), months).isoformat() if months else None,
+            "initial_amount": 0.0,
+            "icon": {"trip": "plane", "home": "home", "car": "car"}.get(what, "star"),
+            "color": "#8B5CF6",
+        },
+        "apply_endpoint": "POST /api/goals",
+    }
+
+
+def proposals(
+    discovery: dict, language: Optional[str], record: Optional[dict] = None, currency: Optional[str] = None
+) -> list[dict]:
+    """One-click proposals for what the person asked, never applied here.
+
+    One per intent that has the numbers for it: the reserve their average
+    month calls for, the dream at the price they gave, a budget on the
+    flexible category that took the most. Same payloads the assistant's
+    propose tools return, so the chat renders them with its own cards and
+    creates them only when the person confirms.
     """
     finding = discovery.get("finding") or {}
+    record = record or {}
+    intents = record.get("intents") or []
     out: list[dict] = []
+    dream = _dream_goal(record, language, finding.get("currency") or currency)
+    if dream and intents and intents[0] == "dream":
+        out.append(dream)
     if finding.get("kind") == "reserve" and finding.get("target"):
-        name = _RESERVE_NAME.get((language or "en")[:2], _RESERVE_NAME["en"])
+        name = _name(_RESERVE_NAME, language)
         out.append({
             "kind": "create_goal",
             "proposed": {
@@ -178,4 +258,6 @@ def proposals(discovery: dict, language: Optional[str]) -> list[dict]:
             },
             "apply_endpoint": "POST /api/budgets",
         })
+    if dream and dream not in out:
+        out.append(dream)
     return out

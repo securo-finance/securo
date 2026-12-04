@@ -131,6 +131,7 @@ async def test_the_assistant_speaks_first_with_the_proposals(client, session, te
     assert [m.role for m in rows] == ["assistant", "tool"]
     assert rows[0].content.startswith("Sua despesa média")
     assert rows[0].tool_calls[0]["name"] == "propose_create_goal"
+    assert rows[0].tool_calls[0]["id"] == f"onboarding_{uuid.UUID(body['conversation_id']).hex}_0"
     proposal = rows[1].tool_result["data"]
     assert proposal["kind"] == "create_goal"
     assert proposal["proposed"]["target_amount"] == 18000.0
@@ -184,7 +185,11 @@ async def test_intents_that_are_not_strings_are_dropped(client, session, test_us
 @pytest.mark.asyncio
 async def test_a_follow_up_comes_with_answers_to_tap(client, session, test_user, test_workspace, auth_headers):
     await _agent(session, test_user, test_workspace)
-    provider = _Scripted('{"question": "Quanto custa a viagem, mais ou menos?", "suggestions": ["Até R$ 5 mil", "R$ 5 a 15 mil", 7, "Mais de R$ 15 mil", "Não sei", "extra"]}')
+    provider = _Scripted(
+        '{"question": "Quanto custa a viagem, mais ou menos?", "suggestions": ['
+        '{"label": "Até R$ 5 mil", "value": 4000}, {"label": "R$ 5 a 15 mil", "value": 10000}, 7, '
+        '{"label": "Mais de R$ 15 mil", "value": -1}, "Não sei", "extra"]}'
+    )
     with _with(provider):
         r = await client.post(
             "/api/agents/onboarding/follow-up",
@@ -195,8 +200,15 @@ async def test_a_follow_up_comes_with_answers_to_tap(client, session, test_user,
     assert r.status_code == 200, r.text
     assert r.json() == {
         "question": "Quanto custa a viagem, mais ou menos?",
-        "suggestions": ["Até R$ 5 mil", "R$ 5 a 15 mil", "Mais de R$ 15 mil", "Não sei"],
+        "suggestions": [
+            {"label": "Até R$ 5 mil", "value": "4000.00"},
+            {"label": "R$ 5 a 15 mil", "value": "10000.00"},
+            # A value that is not a positive amount keeps the label alone.
+            {"label": "Mais de R$ 15 mil", "value": None},
+            {"label": "Não sei", "value": None},
+        ],
     }
+    assert "BRL" in provider.prompts[0][0].content
     assert '"pt-BR"' in provider.prompts[0][0].content
 
 
@@ -292,3 +304,36 @@ async def test_the_sign_off_alone_when_nothing_was_said_or_the_model_fails(
         await session.execute(select(Message).where(Message.conversation_id == uuid.UUID(r.json()["conversation_id"])))
     ).scalars().all()
     assert [(m.role, m.content) for m in rows] == [("assistant", "I'm right here, any time.")]
+
+
+@pytest.mark.asyncio
+async def test_a_dream_priced_in_the_follow_up_is_proposed_as_a_goal(
+    client, session, test_user, test_workspace, auth_headers
+):
+    from datetime import date
+
+    from app.core.app_clock import app_today
+
+    await _agent(session, test_user, test_workspace)
+    r = await client.post(
+        "/api/onboarding",
+        headers=auth_headers,
+        json={"audience": "personal", "intents": ["dream"], "branch": {"what": "trip", "when": "1y"},
+              "notes": [{"question": "Quanto custa?", "answer": "R$ 10 a 25 mil", "value": "17500"}]},
+    )
+    assert r.status_code == 200, r.text
+    with _with(_Scripted("Bora.")):
+        r = await client.post("/api/agents/onboarding/greeting", headers=auth_headers)
+
+    rows = (
+        await session.execute(
+            select(Message).where(Message.conversation_id == uuid.UUID(r.json()["conversation_id"])).order_by(Message.ordinal)
+        )
+    ).scalars().all()
+    [tool] = [m for m in rows if m.role == "tool"]
+    goal = tool.tool_result["data"]["proposed"]
+    today = app_today()
+    assert goal["name"] == "Viagem"
+    assert goal["target_amount"] == 17500.0
+    assert goal["currency"] == "BRL"
+    assert goal["deadline"] == date(today.year + 1, today.month, 1).isoformat()

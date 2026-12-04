@@ -1715,7 +1715,7 @@ export const onboarding = {
     body: OnboardingAnswers & {
       business_name?: string
       source?: 'chips' | 'assistant'
-      notes?: { question: string; answer: string }[]
+      notes?: { question: string; answer: string; value?: string }[]
     },
   ): Promise<{ workspace_id: string; switched: boolean }> => (await api.post('/onboarding', body)).data,
   skip: async (): Promise<void> => {
@@ -1726,7 +1726,9 @@ export const onboarding = {
   interpret: async (text: string, audience?: string): Promise<Partial<OnboardingAnswers>> =>
     (await api.post('/agents/onboarding/interpret', { text, audience })).data,
   /** At most one question of the assistant's own, with answers to tap (agents on only). */
-  followUp: async (body: OnboardingAnswers): Promise<{ question: string | null; suggestions: string[] }> =>
+  followUp: async (
+    body: OnboardingAnswers,
+  ): Promise<{ question: string | null; suggestions: { label: string; value: string | null }[] }> =>
     (await api.post('/agents/onboarding/follow-up', body)).data,
   /** The assistant's opening message, saved as a new chat (agents on only). */
   greeting: async (signOff?: string): Promise<{ agent_id: string; conversation_id: string }> =>

@@ -107,8 +107,11 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const [reading, setReading] = useState(false)
   // Handing over: to the chat panel (the assistant spoke), or fading out.
   const [leaving, setLeaving] = useState<'chat' | 'fade' | null>(null)
-  const [followUp, setFollowUp] = useState<{ question: string; suggestions: string[] } | null>(null)
-  const [notes, setNotes] = useState<{ question: string; answer: string }[]>([])
+  const [followUp, setFollowUp] = useState<{
+    question: string
+    suggestions: { label: string; value: string | null }[]
+  } | null>(null)
+  const [notes, setNotes] = useState<{ question: string; answer: string; value?: string }[]>([])
   // What a sentence answered before the business name was asked.
   const pendingRead = useRef<{ intents: string[]; branch: Record<string, string> } | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -188,9 +191,10 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     if (!endingRef.current) goToNumbers(chosen)
   }
 
-  const answerFollowUp = (answer: string | null) => {
+  /** A suggestion picked keeps the amount it stands for; a written answer is kept as said. */
+  const answerFollowUp = (answer: string | null, value?: string | null) => {
     if (answer && followUp) {
-      setNotes((prev) => [...prev, { question: followUp.question, answer }])
+      setNotes((prev) => [...prev, { question: followUp.question, answer, ...(value ? { value } : {}) }])
       say({ from: 'me', text: answer })
     } else {
       say({ from: 'me', key: 'skipped' })
@@ -674,7 +678,9 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Chips>
                   {followUp.suggestions.map((suggestion) => (
-                    <Chip key={suggestion} onClick={() => answerFollowUp(suggestion)}>{suggestion}</Chip>
+                    <Chip key={suggestion.label} onClick={() => answerFollowUp(suggestion.label, suggestion.value)}>
+                      {suggestion.label}
+                    </Chip>
                   ))}
                 </Chips>
                 <Button variant="ghost" size="sm" onClick={() => answerFollowUp(null)}>{t(`${K}.skip`)}</Button>

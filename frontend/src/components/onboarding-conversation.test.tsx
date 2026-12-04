@@ -281,7 +281,10 @@ describe('OnboardingConversation', () => {
 
   it('asks the assistant one follow-up, offers its answers and keeps the reply', async () => {
     api.onboarding.get.mockResolvedValue(state({ assistant: true }))
-    api.onboarding.followUp.mockResolvedValue({ question: 'Roughly how much will the trip cost?', suggestions: ['Under $3k', '$3k to $8k'] })
+    api.onboarding.followUp.mockResolvedValue({
+      question: 'Roughly how much will the trip cost?',
+      suggestions: [{ label: 'Under $3k', value: '2000.00' }, { label: '$3k to $8k', value: '5500.00' }],
+    })
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
@@ -299,7 +302,8 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
-      notes: [{ question: 'Roughly how much will the trip cost?', answer: '$3k to $8k' }],
+      // The amount behind the suggestion goes with it, for the goal it prices.
+      notes: [{ question: 'Roughly how much will the trip cost?', answer: '$3k to $8k', value: '5500.00' }],
     }))
   })
 

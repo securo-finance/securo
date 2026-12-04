@@ -361,3 +361,62 @@ def test_proposals_round_to_the_cent_half_up():
 
     # 2.675 as a float is 2.67499999...; read by its printed value it rounds up.
     assert _cents((_money(2.67) + _money(2.68)) / 2) == 2.68
+
+
+@pytest.mark.asyncio
+async def test_a_budget_is_never_proposed_on_rent_and_a_second_dream_still_gets_its_goal(
+    session, test_user, test_workspace
+):
+    account = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+                      type="checking", balance=Decimal("0"), currency="BRL")
+    rent = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Moradia",
+                    icon="home", color="#00F")
+    food = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Alimentação",
+                    icon="pizza", color="#F00")
+    session.add_all([account, rent, food])
+    await session.flush()
+    today = app_today()
+    await _spend(session, test_user, test_workspace, account, rent, "2200.00", today.replace(day=1))
+    await _spend(session, test_user, test_workspace, account, food, "640.00", today.replace(day=1))
+    # Card debt first, a trip second, priced in the follow-up.
+    test_workspace.onboarding = {
+        "audience": "personal", "intents": ["debt", "dream"], "branch": {"weight": "card"},
+        "notes": [{"question": "Quanto custa a viagem?", "answer": "R$ 10 a 25 mil", "value": "17500"}],
+    }
+    await session.commit()
+
+    discovery = await onboarding_discovery_service.discover(session, test_workspace, test_user.id)
+    assert discovery["finding"]["category"] == "Alimentação"
+    found = onboarding_discovery_service.proposals(discovery, "pt-BR", test_workspace.onboarding, "BRL")
+
+    assert [p["kind"] for p in found] == ["create_budget", "create_goal"]
+    assert found[0]["proposed"]["category_name"] == "Alimentação"
+    assert found[0]["proposed"]["amount"] == 576.0
+    # The follow-up answered the dream: a goal at that price, with no date it was not given.
+    assert found[1]["proposed"]["name"] == "Meu sonho"
+    assert found[1]["proposed"]["target_amount"] == 17500.0
+    assert found[1]["proposed"]["deadline"] is None
+
+
+def test_no_dream_goal_without_a_price():
+    record = {"intents": ["dream"], "branch": {"what": "trip", "when": "1y"},
+              "notes": [{"question": "Quanto custa?", "answer": "não sei"}]}
+    assert onboarding_discovery_service.proposals({"finding": None}, "pt-BR", record, "BRL") == []
+
+
+@pytest.mark.asyncio
+async def test_a_picked_amount_is_kept_with_the_answer(client, session, test_workspace, auth_headers):
+    r = await client.post(
+        URL,
+        headers=auth_headers,
+        json={"audience": "personal", "intents": ["dream"], "branch": {},
+              "notes": [{"question": "Quanto custa?", "answer": "R$ 10 a 25 mil", "value": "17500.00"},
+                        {"question": "Outra?", "answer": "algo que escrevi"}]},
+    )
+    assert r.status_code == 200, r.text
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding is not None
+    assert test_workspace.onboarding["notes"] == [
+        {"question": "Quanto custa?", "answer": "R$ 10 a 25 mil", "value": "17500.00"},
+        {"question": "Outra?", "answer": "algo que escrevi"},
+    ]

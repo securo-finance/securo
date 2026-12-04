@@ -14,6 +14,7 @@ the person's is sent, and the opening is the app's, like a title.
 """
 
 import json
+from decimal import Decimal
 import logging
 import uuid
 from typing import Optional
@@ -152,23 +153,50 @@ async def interpret(
 # --- One follow-up question ----------------------------------------------------
 
 
+def _suggestion(raw: object) -> Optional["FollowUpSuggestion"]:
+    """One tappable answer, as the model gave it (a label, or a label and an
+    amount); anything malformed or an amount that is not a positive number
+    keeps the label alone or is dropped."""
+    if isinstance(raw, str):
+        label, value = raw, None
+    elif isinstance(raw, dict) and isinstance(raw.get("label"), str):
+        label, value = raw["label"], raw.get("value")
+    else:
+        return None
+    label = label.strip()[:60]
+    if not label:
+        return None
+    amount: Optional[Decimal] = None
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 1_000_000_000:
+        amount = Decimal(str(value)).quantize(Decimal("0.01"))
+    return FollowUpSuggestion(label=label, value=amount)
+
+
 class FollowUpRequest(BaseModel):
     audience: str = Field(max_length=20)
     intents: list[str] = Field(default_factory=list, max_length=onboarding_service.MAX_INTENTS)
     branch: dict[str, str] = Field(default_factory=dict, max_length=3)
 
 
+class FollowUpSuggestion(BaseModel):
+    label: str
+    #: For an amount question, the amount this answer stands for, in the
+    #: workspace's currency.
+    value: Optional[Decimal] = None
+
+
 class FollowUpRead(BaseModel):
     #: Null when the answers already say enough: no question then.
     question: Optional[str] = None
     #: Short answers to offer as taps; the person may also write their own.
-    suggestions: list[str] = Field(default_factory=list)
+    suggestions: list[FollowUpSuggestion] = Field(default_factory=list)
 
 
 _FOLLOW_UP_PROMPT = """You help set up a personal finance app for someone who just said what they want.
 Decide whether ONE more short question would clearly help tailor their setup (an amount, a date, what matters most). If what they said is enough, do not ask.
 Reply with ONE JSON object and nothing else, in the language "{language}":
-{{"question": <one short question, or null>, "suggestions": [<2 to 4 short answers they could tap, each under 40 characters>]}}
+{{"question": <one short question, or null>, "suggestions": [<2 to 4 answers they could tap: {{"label": <under 40 characters>, "value": <for a question about an amount, one representative number in {currency} (the middle of a range), else null>}}>]}}
+When they want to save for something, the useful question is usually what it costs.
 Never ask for passwords, bank details, documents or anyone else's data. Never ask something already answered.
 What they said: {said}"""
 
@@ -192,7 +220,9 @@ async def follow_up(
     if agent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "no_assistant"})
     said = {"audience": answers.audience, "intents": list(answers.intents), "answers": answers.branch}
-    system = _FOLLOW_UP_PROMPT.format(language=_language(user), said=json.dumps(said))
+    system = _FOLLOW_UP_PROMPT.format(
+        language=_language(user), currency=ctx.workspace.default_currency, said=json.dumps(said)
+    )
     try:
         raw = parse_json_object(await _ask(session, agent, system, "Your JSON:", max_tokens=200))
     except HTTPException:
@@ -204,7 +234,7 @@ async def follow_up(
     if not isinstance(question, str) or not question.strip():
         return FollowUpRead()
     given = raw.get("suggestions") if isinstance(raw, dict) else None
-    suggestions = [s.strip()[:60] for s in given if isinstance(s, str) and s.strip()][:4] if isinstance(given, list) else []
+    suggestions = [s for s in (_suggestion(g) for g in given) if s][:4] if isinstance(given, list) else []
     return FollowUpRead(question=question.strip()[:200], suggestions=suggestions)
 
 
@@ -237,7 +267,9 @@ async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, age
     no text when the model does not answer."""
     language = _language(user)
     discovery = await onboarding_discovery_service.discover(session, ctx.workspace, ctx.user_id)
-    proposals = onboarding_discovery_service.proposals(discovery, language)
+    proposals = onboarding_discovery_service.proposals(
+        discovery, language, record, currency=ctx.workspace.default_currency
+    )
     facts: dict = {
         "state": discovery["state"],
         "finding": {k: v for k, v in (discovery.get("finding") or {}).items() if k != "category_id"} or None,
@@ -300,7 +332,8 @@ async def greeting(
         )
     if text:
         calls = [
-            {"id": f"onboarding_{i}", "name": f"propose_{p['kind']}", "arguments": {}}
+            # Unique per conversation: the chat remembers an applied card by this id.
+            {"id": f"onboarding_{conversation.id.hex}_{i}", "name": f"propose_{p['kind']}", "arguments": {}}
             for i, p in enumerate(proposals)
         ]
         await conversation_service.append_message(

@@ -1,5 +1,6 @@
 """The first-run conversation of a workspace (`onboarding_service`)."""
 
+from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Response, status
@@ -31,6 +32,9 @@ class OnboardingState(BaseModel):
 class OnboardingNote(BaseModel):
     question: str = Field(min_length=1, max_length=onboarding_service.MAX_NOTE_LENGTH)
     answer: str = Field(min_length=1, max_length=onboarding_service.MAX_NOTE_LENGTH)
+    #: The amount behind a suggestion the person picked, in the workspace's
+    #: currency; none for an answer they wrote.
+    value: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
 
 
 class OnboardingAnswers(BaseModel):
@@ -72,7 +76,7 @@ async def save_onboarding(
     session: AsyncSession = Depends(get_async_session),
 ):
     answers = onboarding_service.validate(
-        body.audience, body.intents, body.branch, [(n.question, n.answer) for n in body.notes]
+        body.audience, body.intents, body.branch, [(n.question, n.answer, n.value) for n in body.notes]
     )
     target = await onboarding_service.save(
         session, ctx.workspace, user, answers, source=body.source, business_name=body.business_name

@@ -505,6 +505,8 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         category_id: String(p.category_id),
         amount: Number(p.amount),
         month: String(p.month),
+        // A budget proposed for every month is created for every month.
+        is_recurring: p.is_recurring === true,
       })
       return b.id
     }
