@@ -440,7 +440,8 @@ export default function BudgetsPage() {
       <Dialog open={suggestOpen} onOpenChange={(open) => { setSuggestOpen(open); if (!open) setSuggestEdits({}) }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t('budgets.suggestTitle')}</DialogTitle></DialogHeader>
-          <div className="space-y-4">
+          {/* DialogContent is a grid: min-w-0 stops this wrapper growing to its widest row. */}
+          <div className="space-y-4 min-w-0">
             <div className="flex items-center gap-4">
               <div className="space-y-1">
                 <Label htmlFor={`${id}-suggest-period`}>{t('budgets.suggestPeriod')}</Label>

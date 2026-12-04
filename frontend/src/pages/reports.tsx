@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/remembered-range'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -443,6 +444,38 @@ export default function ReportsPage() {
     // handleSelectTab and activeTab change each render; what matters is the list and whether the active tab is on it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportsLayout.ready, pluginReportsSettled, activeShown, firstShown])
+
+  // A link can name the report and its period (?tab=&range=), from the
+  // assistant among others (ADR 0073). Applied once the list of reports is
+  // known, and again whenever the address asks for another one.
+  const [searchParams] = useSearchParams()
+  const urlTab = searchParams.get('tab')
+  const urlRange = searchParams.get('range')
+  // Keyed on the navigation: the same link opened again restores its report
+  // after another was picked by hand.
+  const { key: navigationKey } = useLocation()
+  const appliedLink = useRef<string | null>(null)
+  useEffect(() => {
+    if (!reportsLayout.ready || !pluginReportsSettled || (!urlTab && !urlRange)) return
+    const asked = navigationKey
+    if (appliedLink.current === asked) return
+    const tab = urlTab ? shownTabs.find((t) => t.key === urlTab) : allTabs.find((t) => t.key === activeTab)
+    if (!tab) return
+    appliedLink.current = asked
+    openedOnLayout.current = true
+    // A named report is selected even if it looks current: the layout may
+    // have queued its own first tab in this same render, after `activeTab`
+    // was read.
+    if (urlTab) handleSelectTab(tab.key)
+    if (urlRange && tab.rangeOptions.some((r) => r.key === urlRange)) {
+      setRangeKey(urlRange)
+      setPeriodOffset(0)
+      // The period's summary, not a point picked on the chart before.
+      setSelectedDate(null)
+    }
+    // handleSelectTab and the tab lists change each render; what matters is what the address asks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportsLayout.ready, pluginReportsSettled, urlTab, urlRange, navigationKey])
 
   // Year picker (issue #765): one entry per year the workspace's data
   // covers, from this year back to the oldest transaction. Hidden until the

@@ -215,6 +215,131 @@ async def test_openai_tool_calls_without_index_stay_apart(provider_class):
     ]
 
 
+def _content_stream(pieces: list[str]) -> _FakeStreamResponse:
+    return _FakeStreamResponse(status_code=200, lines=[
+        "data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}) for piece in pieces
+    ] + ['data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', "data: [DONE]"])
+
+
+async def _shown_and_result(pieces: list[str], provider_class=OpenAICompatibleProvider):
+    """What reaches the person while streaming, and the collected response."""
+    _FakeAsyncClient.queue_stream.extend([_content_stream(pieces), _content_stream(pieces)])
+    provider = provider_class(base_url="https://openrouter.example/api/v1")
+    messages = [ChatMessage(role="user", content="Quais são as minhas contas?")]
+    shown = "".join([
+        chunk.text or "" async for chunk in provider.chat_stream(messages, model="m")
+        if chunk.type == "text_delta"
+    ])
+    return shown, await provider.chat(messages, model="m")
+
+
+def _split(text: str, size: int) -> list[str]:
+    return [text[i:i + size] for i in range(0, len(text), size)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider_class", [OpenAICompatibleProvider, OpenAIProvider])
+@pytest.mark.parametrize("size", [1, 3, 7, 1000])
+async def test_deepseek_dsml_in_content_becomes_a_tool_call(provider_class, size):
+    """DeepSeek on OpenRouter wrote this into `content` instead of `tool_calls`.
+
+    The person saw the markup as the answer and the tool never ran.
+    """
+    markup = (
+        '<｜DSML｜ calls> <｜DSML｜ invoke name="get_dashboard_snapshot"> '
+        "</｜DSML｜ invoke> </｜DSML｜ calls>"
+    )
+
+    shown, result = await _shown_and_result(_split(markup, size), provider_class)
+
+    assert shown.strip() == "" and result.content.strip() == ""
+    assert [(tc.name, tc.arguments, tc.invalid_arguments) for tc in result.tool_calls] == [
+        ("get_dashboard_snapshot", {}, None),
+    ]
+    assert result.finish_reason == "tool_calls"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [1, 5, 1000])
+async def test_dsml_parameters_and_the_text_around_them(size):
+    markup = (
+        "Vou conferir. "
+        "<｜DSML｜function_calls>\n"
+        '<｜DSML｜invoke name="get_cashflow">\n'
+        '<｜DSML｜parameter name="months" string="false">12</｜DSML｜parameter>\n'
+        '<｜DSML｜parameter name="account" string="true">Nubank</｜DSML｜parameter>\n'
+        "</｜DSML｜invoke>\n"
+        '<｜DSML｜invoke name="list_accounts">\n</｜DSML｜invoke>\n'
+        "</｜DSML｜function_calls>"
+        " Pronto."
+    )
+
+    shown, result = await _shown_and_result(_split(markup, size))
+
+    assert shown == "Vou conferir.  Pronto." == result.content
+    assert [(tc.name, tc.arguments) for tc in result.tool_calls] == [
+        ("get_cashflow", {"months": 12, "account": "Nubank"}),
+        ("list_accounts", {}),
+    ]
+    assert len({tc.id for tc in result.tool_calls}) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Gasto < receita, então <b>ok</b>.", "a tag <DS não é nada", "fim <"])
+async def test_ordinary_angle_brackets_are_shown_unchanged(text):
+    shown, result = await _shown_and_result(_split(text, 2))
+
+    assert shown == text == result.content
+    assert result.tool_calls == []
+
+
+@pytest.mark.asyncio
+async def test_truncated_dsml_is_never_shown():
+    """A block the stream cut short runs nothing and shows nothing."""
+    pieces = ["Um momento. ", '<｜DSML｜function_calls>\n<｜DSML｜invoke name="get_']
+
+    shown, result = await _shown_and_result(pieces)
+
+    assert shown == "Um momento. " == result.content
+    assert result.tool_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tail", ["<｜DSML", "<｜", "< ｜ DS", "<|DSM"])
+async def test_a_marker_cut_at_the_end_is_never_shown(tail):
+    shown, result = await _shown_and_result(["Um momento. ", tail])
+
+    assert shown == "Um momento. " == result.content
+    assert result.tool_calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_marker_spread_by_whitespace_across_deltas_is_held():
+    pieces = ["Olha: <" + " " * 40, '｜DSML｜calls><｜DSML｜invoke name="list_accounts"></｜DSML｜invoke></｜DSML｜calls>']
+
+    shown, result = await _shown_and_result(pieces)
+
+    assert shown == "Olha: " == result.content
+    assert [tc.name for tc in result.tool_calls] == ["list_accounts"]
+
+
+@pytest.mark.asyncio
+async def test_an_unclosed_parameter_never_runs_the_tool_without_it():
+    """The executor refuses a call whose arguments are not one JSON object."""
+    markup = (
+        '<｜DSML｜calls><｜DSML｜invoke name="get_cashflow">'
+        '<｜DSML｜parameter name="months" string="false">12'
+        "</｜DSML｜invoke></｜DSML｜calls>"
+    )
+
+    shown, result = await _shown_and_result([markup])
+
+    assert shown == "" == result.content
+    [call] = result.tool_calls
+    assert call.name == "get_cashflow"
+    assert call.arguments == {} and call.invalid_arguments
+
+
 @pytest.mark.parametrize("buf", ['{"months":12}{}', '{"months":', "[1, 2]"])
 def test_parse_tool_arguments_refuses_anything_but_one_object(buf):
     from app.agents.providers.base import parse_tool_arguments

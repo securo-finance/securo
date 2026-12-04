@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class MessageRead(BaseModel):
@@ -18,6 +18,7 @@ class MessageRead(BaseModel):
     tool_calls: Optional[list[Any]]
     tool_result: Optional[dict[str, Any]]
     citations: Optional[list[Any]]
+    attachments: Optional[list[Any]] = None
     input_tokens: Optional[int]
     output_tokens: Optional[int]
     created_at: datetime
@@ -37,10 +38,25 @@ class ConversationRead(BaseModel):
 PAGE_CONTEXT_MAX_CHARS = 4000
 
 
+class ChatAttachment(BaseModel):
+    """A file sent with a message, base64 encoded. Read for this one request
+    and never stored (ADR 0067)."""
+    # The browser's own id for the file, kept with the message so the chat
+    # can show the preview it made of this file, and not of another one with
+    # the same name and size.
+    id: Optional[str] = Field(None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=200)
+    media_type: str = Field(..., max_length=100)
+    # ~10 MB of file once decoded; the size is checked again after decoding.
+    data: str = Field(..., min_length=1, max_length=14_000_000)
+
+
 class SendMessageRequest(BaseModel):
     # A message longer than this is a mistake or an attempt to burn provider
-    # tokens, and either way it is refused before the stream opens.
-    content: str = Field(..., min_length=1, max_length=4000)
+    # tokens, and either way it is refused before the stream opens. It may be
+    # empty when files are attached: the files are the question.
+    content: str = Field("", max_length=4000)
+    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
     conversation_id: Optional[uuid.UUID] = None
     # Capped at the width of the column it is stored in: an over-long channel
     # was a database error rather than a refusal.
@@ -67,3 +83,9 @@ class SendMessageRequest(BaseModel):
                 f"{PAGE_CONTEXT_MAX_CHARS} allowed"
             )
         return value
+
+    @model_validator(mode="after")
+    def _says_something(self) -> "SendMessageRequest":
+        if not self.content.strip() and not self.attachments:
+            raise ValueError("Write a message or attach a file")
+        return self

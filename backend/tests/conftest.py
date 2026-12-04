@@ -15,6 +15,10 @@ os.environ.setdefault("AGENTS_BUILTIN_MCP_URL", "http://test-mcp:8765/mcp")
 # Tests use synthetic credentials, never local deployment secrets. Explicit
 # Settings(_secrets_dir=...) tests still exercise secret-file loading.
 os.environ["SECRET_KEY"] = "synthetic-test-signing-key-not-for-production"
+# Pluggy's webhook is mounted only with a signing secret (ADR 0004): the test
+# process sets one so the route is covered by the write-gate and contract
+# sweeps. tests/test_pluggy_webhook.py checks the app without it.
+os.environ.setdefault("PLUGGY_WEBHOOK_SECRET", "whsec_" + "0" * 64)
 os.environ["CREDENTIALS_DIRECTORY"] = ""
 
 # pgvector's Vector type only compiles on PostgreSQL. Tests use SQLite, so
@@ -677,6 +681,106 @@ def _fresh_timezone_cache():
     invalidate_timezone_cache()
 
 
+class _InMemoryRedis:
+    """The few Redis commands the app uses beyond rate limiting, in memory."""
+
+    def __init__(self):
+        self.kv: dict[str, str] = {}
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.streams: dict[str, list[tuple[str, dict[str, str]]]] = {}
+        self.sets: dict[str, set[str]] = {}
+        self._seq = 0
+
+    async def get(self, key):
+        return self.kv.get(key)
+
+    async def set(self, key, value, ex=None, nx=False, **_):
+        if nx and key in self.kv:
+            return None
+        self.kv[key] = str(value)
+        return True
+
+    async def delete(self, *keys):
+        n = 0
+        for key in keys:
+            # Like Redis, DEL removes a key of any type.
+            found = [store.pop(key, None) is not None for store in (self.kv, self.hashes, self.streams, self.sets)]
+            n += int(any(found))
+        return n
+
+    async def eval(self, script, numkeys, *args):
+        # The two compare-and-set scripts of app.agents.runtime.runs, done
+        # in one step as Redis runs a script.
+        keys, argv = args[:numkeys], args[numkeys:]
+        if self.kv.get(keys[0]) != str(argv[0]):
+            return 0
+        if "'SET'" not in script:
+            self.kv.pop(keys[0])
+            return 1
+        holder = self.hashes.get(keys[1], {})
+        now, stale_after = float(argv[3]), float(argv[4])
+        if holder.get("status") == "running" and now - float(holder.get("heartbeat") or 0) <= stale_after:
+            return 0  # the holder is alive after all
+        self.kv[keys[0]] = str(argv[1])
+        return 1
+
+    async def hset(self, key, field=None, value=None, mapping=None):
+        h = self.hashes.setdefault(key, {})
+        if mapping:
+            h.update({k: str(v) for k, v in mapping.items()})
+        if field is not None:
+            h[field] = str(value)
+        return 1
+
+    async def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    async def sadd(self, key, *members):
+        bucket = self.sets.setdefault(key, set())
+        before = len(bucket)
+        bucket.update(str(m) for m in members)
+        return len(bucket) - before
+
+    async def srem(self, key, *members):
+        bucket = self.sets.get(key, set())
+        n = sum(1 for m in members if str(m) in bucket)
+        bucket.difference_update(str(m) for m in members)
+        return n
+
+    async def smembers(self, key):
+        return set(self.sets.get(key, set()))
+
+    async def xadd(self, key, fields, **_):
+        self._seq += 1
+        entry_id = f"{self._seq}-0"
+        self.streams.setdefault(key, []).append((entry_id, dict(fields)))
+        return entry_id
+
+    async def xread(self, streams, block=None, count=None):
+        import asyncio as _asyncio
+
+        (key, last), = streams.items()
+
+        def after():
+            seq = int(str(last).split("-")[0])
+            return [e for e in self.streams.get(key, []) if int(e[0].split("-")[0]) > seq][: count or None]
+
+        waited = 0.0
+        found = after()
+        while not found and block and waited * 1000 < block:
+            await _asyncio.sleep(0.01)
+            waited += 0.01
+            found = after()
+        return [[key, found]] if found else []
+
+
+@pytest.fixture(autouse=True)
+def _run_sessions_on_the_test_database():
+    """Agent runs open their own database session (ADR 0068): on the test one."""
+    with patch("app.agents.runtime.runs._session_factory", lambda: TestSessionLocal()):
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _mock_redis():
     """Provide a no-op Redis mock so rate limiting never blocks tests."""
@@ -691,10 +795,21 @@ def _mock_redis():
     pipe_mock.expire = MagicMock(return_value=pipe_mock)
     pipe_mock.execute = AsyncMock(return_value=[0, 0, True, True])
     mock.pipeline = lambda: pipe_mock
-    # Key-value ops for 2FA temp tokens
-    mock.get = AsyncMock(return_value=None)
-    mock.set = AsyncMock()
-    mock.delete = AsyncMock()
+    # Key-value, hash and stream ops kept in memory: 2FA temp tokens, and the
+    # agent runs (ADR 0068), which follow a run through a stream.
+    store = _InMemoryRedis()
+    mock.get = AsyncMock(side_effect=store.get)
+    mock.set = AsyncMock(side_effect=store.set)
+    mock.delete = AsyncMock(side_effect=store.delete)
+    mock.expire = AsyncMock(return_value=True)
+    mock.hset = AsyncMock(side_effect=store.hset)
+    mock.eval = AsyncMock(side_effect=store.eval)
+    mock.hgetall = AsyncMock(side_effect=store.hgetall)
+    mock.xadd = AsyncMock(side_effect=store.xadd)
+    mock.xread = AsyncMock(side_effect=store.xread)
+    mock.sadd = AsyncMock(side_effect=store.sadd)
+    mock.srem = AsyncMock(side_effect=store.srem)
+    mock.smembers = AsyncMock(side_effect=store.smembers)
 
     async def _fake_get_redis():
         return mock
@@ -706,7 +821,7 @@ def _mock_redis():
 
     with patch("app.core.redis.get_redis", _fake_get_redis), \
          patch("app.core.rate_limit.get_redis", _fake_get_redis), \
-         patch("app.api.custom_auth.get_redis", _fake_get_redis), \
+         patch("app.services.session_service.get_redis", _fake_get_redis), \
          patch("app.api.two_factor.get_redis", _fake_get_redis):
         yield mock
 

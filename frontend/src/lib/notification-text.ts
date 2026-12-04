@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { ArchiveX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Unplug, Users, type LucideIcon } from 'lucide-react'
+import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Unplug, Users, type LucideIcon } from 'lucide-react'
 import { forwardArrow } from '@/lib/format'
 import type { AppNotification, AppNotificationKind, QuotaCounterExcess } from '@/types'
 
@@ -14,6 +14,8 @@ export const NOTIFICATION_ICONS: Record<AppNotificationKind, LucideIcon> = {
   group_settlement: HandCoins,
   backup_failed: ArchiveX,
   quota_excess: Gauge,
+  account_closing: CalendarX,
+  agent_routine: CalendarClock,
 }
 
 /** One line per limit the account is above: where it stands and how many to remove to fit. */
@@ -125,6 +127,14 @@ export function describeNotification(
         detail: data.sync_paused ? `${t('quota.syncPaused')} ${lines}` : lines,
       }
     }
+    case 'account_closing':
+      return {
+        title: t('accountClosing.title', { date: date(item.data.closing_on) }),
+        detail: t('accountClosing.detail'),
+      }
+    case 'agent_routine':
+      // The title is the agent's own words, in the person's language (ADR 0070).
+      return { title: item.data.title, detail: t('notifications.routine.detail', { name: item.data.routine }) }
     // A kind newer than this bundle: said without its words, so the rest still shows.
     default:
       return { title: t('notifications.title'), detail: '' }
@@ -156,6 +166,11 @@ export function notificationTarget(item: AppNotification): string {
       return item.data.counters.some((c) => c.counter === 'max_bank_connections' && c.excess > 0)
         ? '/accounts'
         : '/notifications'
+    case 'account_closing':
+      // Taking a backup to keep is what is left to do before the day.
+      return '/backups'
+    case 'agent_routine':
+      return `/agents/${item.data.agent_id}?tab=routines&run=${item.data.run_id}`
     // A kind newer than this bundle.
     default:
       return '/notifications'

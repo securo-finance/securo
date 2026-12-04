@@ -9,7 +9,6 @@ import { useTimezones } from '@/hooks/use-timezone'
 import { TimezoneSelect } from '@/components/timezone-select'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { useLocalAuthEnabled } from '@/hooks/use-local-auth'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { IconPicker } from '@/components/icon-picker'
 import { PluginsSection } from '@/components/plugins-section'
 import { DocumentAiSettingsSection } from '@/components/document-ai-settings-section'
+import { VoiceInputSettingsSection } from '@/components/voice-input-settings-section'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { CategoryIcon } from '@/components/category-icon'
 import {
@@ -42,13 +42,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { AlertTriangle, Archive, Plus, Save, Trash2, Users } from 'lucide-react'
+import { AlertTriangle, Archive, Copy, Mail, Plus, Save, Trash2, Users, X } from 'lucide-react'
 import { WORKSPACE_KIND_LABEL_KEY } from '@/lib/workspace-kinds'
 import { AccountantExportSection } from '@/components/accountant-export'
 import { SUPPORTED_LANGS } from '@/lib/i18n'
 import { countryFlag } from '@/lib/country-flag'
 import { countryName } from '@/lib/country-name'
-import type { WorkspaceKind, WorkspaceMember, WorkspaceRole } from '@/types'
+import type { WorkspaceInvitation, WorkspaceKind, WorkspaceMember, WorkspaceRole } from '@/types'
 
 function labelForRole(role: WorkspaceRole, t: (key: string) => string): string {
   return {
@@ -87,8 +87,14 @@ export default function WorkspaceSettingsPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const localeForFormat = useDateLocale()
-  const { current, canManage, workspaces: allWorkspaces, refresh, switchWorkspace } = useWorkspace()
-  const { pluginsEnabled, documentAiEnabled } = useFeatureFlags()
+  const { current, canManage, canWrite, workspaces: allWorkspaces, refresh, switchWorkspace } = useWorkspace()
+  // Editing the details and inviting are refused while the workspace can't be
+  // written (suspended, or an account being closed). Role changes are refused
+  // only on a suspended workspace: a closing account keeps them, and member
+  // removal and archiving stay open in both, as the server allows them.
+  const canEdit = canManage && canWrite
+  const canChangeRoles = canManage && current?.status !== 'suspended'
+  const { pluginsEnabled, documentAiEnabled, voiceInputEnabled } = useFeatureFlags()
   const { user: currentUser, updateUser } = useAuth()
   const queryClient = useQueryClient()
 
@@ -101,8 +107,9 @@ export default function WorkspaceSettingsPage() {
   const [editColor, setEditColor] = useState(DEFAULT_WORKSPACE_COLOR)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
-  const [invitePassword, setInvitePassword] = useState('')
   const [inviteRole, setInviteRole] = useState<WorkspaceRole>('editor')
+  // Set when the instance can't send email: the owner passes the link on.
+  const [inviteLink, setInviteLink] = useState<WorkspaceInvitation | null>(null)
   const [removeTarget, setRemoveTarget] = useState<WorkspaceMember | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
 
@@ -145,7 +152,11 @@ export default function WorkspaceSettingsPage() {
   // application runs on when a workspace has none.
   const { data: timezoneOptions } = useTimezones()
 
-  const localAuthEnabled = useLocalAuthEnabled()
+  const invitationsQuery = useQuery({
+    queryKey: ['workspace-invitations', current?.id],
+    queryFn: () => (current ? workspacesApi.listInvitations(current.id) : Promise.resolve([])),
+    enabled: !!current && canManage,
+  })
 
   // The server lists codes; the user reads names. Sorted by the name actually
   // shown, in the reader's own collation.
@@ -226,18 +237,18 @@ export default function WorkspaceSettingsPage() {
       return workspacesApi.invite(current.id, {
         email: inviteEmail.trim(),
         role: inviteRole,
-        password: localAuthEnabled ? (invitePassword || undefined) : undefined,
       })
     },
-    onSuccess: () => {
-      toast.success(t('workspace.addSuccess'))
-      setInviteOpen(false)
+    onSuccess: (invitation) => {
       setInviteEmail('')
-      setInvitePassword('')
       setInviteRole('editor')
-      queryClient.invalidateQueries({ queryKey: ['workspace-members', current?.id] })
-      queryClient.invalidateQueries({ queryKey: ['workspace-stats', current?.id] })
-      queryClient.invalidateQueries({ queryKey: MY_QUOTAS_KEY })
+      queryClient.invalidateQueries({ queryKey: ['workspace-invitations', current?.id] })
+      if (invitation.link) {
+        setInviteLink(invitation)
+        return
+      }
+      toast.success(t('workspace.invitationSent', { email: invitation.email }))
+      setInviteOpen(false)
     },
     onError: (e: unknown) => {
       if (quotaNotice.handle(e)) return
@@ -269,6 +280,37 @@ export default function WorkspaceSettingsPage() {
     },
   })
 
+  const revokeMutation = useMutation({
+    mutationFn: (invitation: WorkspaceInvitation) => {
+      if (!current) throw new Error('No workspace')
+      return workspacesApi.revokeInvitation(current.id, invitation.id)
+    },
+    onSuccess: () => {
+      toast.success(t('workspace.invitationRevoked'))
+      queryClient.invalidateQueries({ queryKey: ['workspace-invitations', current?.id] })
+    },
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        (e instanceof Error ? e.message : 'Failed')
+      toast.error(detail)
+    },
+  })
+
+  const copyInviteLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link)
+      toast.success(t('workspace.invitationLinkCopied'))
+    } catch {
+      // A blocked clipboard leaves the link on screen to copy by hand.
+    }
+  }
+
+  const closeInvite = (open: boolean) => {
+    setInviteOpen(open)
+    if (!open) setInviteLink(null)
+  }
+
   const roleChangeMutation = useMutation({
     mutationFn: ({ member, role }: { member: WorkspaceMember; role: WorkspaceRole }) => {
       if (!current) throw new Error('No workspace')
@@ -296,6 +338,7 @@ export default function WorkspaceSettingsPage() {
   }
 
   const members = membersQuery.data ?? []
+  const pendingInvitations = invitationsQuery.data ?? []
   const stats = statsQuery.data ?? { members: 1, accounts: 0, transactions: 0 }
   const isManaged = !!current.managed_by_user_id
   const isManagerSelf = isManaged && current.managed_by_user_id === currentUser?.id
@@ -361,7 +404,7 @@ export default function WorkspaceSettingsPage() {
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">{t('workspace.details')}</h2>
-          {canManage && (
+          {canEdit && (
             <Button
               onClick={() => updateMutation.mutate()}
               disabled={updateMutation.isPending}
@@ -378,7 +421,7 @@ export default function WorkspaceSettingsPage() {
               input (not the label) so the label sits over the name
               field only. */}
           <div className="flex items-end gap-2">
-            {canManage ? (
+            {canEdit ? (
               <>
                 <div className="space-y-1.5">
                   <Label className="text-[13px]">
@@ -426,7 +469,7 @@ export default function WorkspaceSettingsPage() {
                 id="ws-name"
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
-                disabled={!canManage}
+                disabled={!canEdit}
                 maxLength={100}
                 className="h-10 rounded-lg w-full"
               />
@@ -442,7 +485,7 @@ export default function WorkspaceSettingsPage() {
               <Select
                 value={editCurrency}
                 onValueChange={setEditCurrency}
-                disabled={!canManage}
+                disabled={!canEdit}
               >
                 <SelectTrigger id="ws-currency" className="h-10 rounded-lg w-full">
                   <SelectValue />
@@ -464,7 +507,7 @@ export default function WorkspaceSettingsPage() {
               <Select
                 value={editLocale || '__none__'}
                 onValueChange={(v) => setEditLocale(v === '__none__' ? '' : v)}
-                disabled={!canManage}
+                disabled={!canEdit}
               >
                 <SelectTrigger id="ws-locale" className="h-10 rounded-lg w-full">
                   <SelectValue />
@@ -484,7 +527,7 @@ export default function WorkspaceSettingsPage() {
               <Select
                 value={editJurisdiction || '__none__'}
                 onValueChange={(v) => setEditJurisdiction(v === '__none__' ? '' : v)}
-                disabled={!canManage}
+                disabled={!canEdit}
               >
                 <SelectTrigger id="ws-jurisdiction" className="h-10 rounded-lg w-full">
                   <SelectValue />
@@ -517,7 +560,7 @@ export default function WorkspaceSettingsPage() {
                 onChange={setEditTimezone}
                 options={timezoneOptions?.available ?? (editTimezone ? [editTimezone] : [])}
                 emptyOption={t('workspace.timezoneDefault', { zone: timezoneOptions?.default ?? 'UTC' })}
-                disabled={!canManage}
+                disabled={!canEdit}
               />
               <p className="text-[11px] text-muted-foreground leading-relaxed">
                 {t('workspace.timezoneHint')}
@@ -537,7 +580,7 @@ export default function WorkspaceSettingsPage() {
               {members.length}
             </Badge>
           </div>
-          {canManage && (
+          {canEdit && (
             <Button onClick={openInvite} size="sm" className="rounded-lg">
               <Plus className="me-2 h-4 w-4" />
               {t('workspace.addMember')}
@@ -549,7 +592,7 @@ export default function WorkspaceSettingsPage() {
           <Skeleton className="h-16 w-full" />
         ) : members.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {t('workspace.noMembers')} {canManage && t('workspace.noMembersHint')}
+            {t('workspace.noMembers')} {canEdit && t('workspace.noMembersHint')}
           </p>
         ) : (
           <ul className="divide-y rounded-lg border">
@@ -578,7 +621,7 @@ export default function WorkspaceSettingsPage() {
                       <p className="text-xs text-muted-foreground truncate">{m.email}</p>
                     )}
                   </div>
-                  {canManage && !isMe ? (
+                  {canChangeRoles && !isMe ? (
                     <select
                       value={m.role}
                       onChange={(e) =>
@@ -616,6 +659,45 @@ export default function WorkspaceSettingsPage() {
             })}
           </ul>
         )}
+
+        {/* Invitations sent and not yet accepted: nobody joins until the
+            person accepts, and the owner can take one back meanwhile. */}
+        {canManage && pendingInvitations.length > 0 && (
+          <div className="space-y-2 pt-2">
+            <h3 className="text-sm font-medium text-muted-foreground">
+              {t('workspace.pendingInvitations')}
+            </h3>
+            <ul className="divide-y rounded-lg border">
+              {pendingInvitations.map((inv) => (
+                <li key={inv.id} className="py-3 px-4 flex items-center gap-3">
+                  <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{inv.email}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t('workspace.invitationExpires', {
+                        date: formatDate(inv.expires_at, localeForFormat),
+                      })}
+                    </p>
+                  </div>
+                  <Badge variant="secondary" className="text-[11px]">
+                    {labelForRole(inv.role, t)}
+                  </Badge>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => revokeMutation.mutate(inv)}
+                    disabled={revokeMutation.isPending}
+                    title={t('workspace.revokeInvitation')}
+                    aria-label={t('workspace.revokeInvitation')}
+                    className="rounded-lg"
+                  >
+                    <X className="h-4 w-4 text-destructive" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {/* Accountant export: the business workspace's books, for the period
@@ -626,6 +708,8 @@ export default function WorkspaceSettingsPage() {
       {pluginsEnabled && <PluginsSection />}
 
       {documentAiEnabled && canManage && <DocumentAiSettingsSection />}
+
+      {voiceInputEnabled && canManage && <VoiceInputSettingsSection />}
 
       {/* Danger zone — owners only */}
       {canManage && (
@@ -664,18 +748,45 @@ export default function WorkspaceSettingsPage() {
       )}
 
       {/* Invite dialog */}
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+      <Dialog open={inviteOpen} onOpenChange={closeInvite}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('workspace.addMemberTitle')}</DialogTitle>
             <DialogDescription>
-              {t(
-                localAuthEnabled
-                  ? 'workspace.addMemberDescription'
-                  : 'workspace.addMemberDescriptionExistingOnly',
-              )}
+              {inviteLink
+                ? t('workspace.invitationLinkHint', { email: inviteLink.email })
+                : t('workspace.addMemberDescription')}
             </DialogDescription>
           </DialogHeader>
+          {inviteLink?.link ? (
+            <>
+              <div className="flex items-center gap-2 py-1">
+                <Input
+                  readOnly
+                  value={inviteLink.link}
+                  onFocus={(e) => e.target.select()}
+                  aria-label={t('workspace.invitationLink')}
+                  className="h-10 rounded-lg font-mono text-xs"
+                />
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => void copyInviteLink(inviteLink.link as string)}
+                  title={t('workspace.copyInvitationLink')}
+                  aria-label={t('workspace.copyInvitationLink')}
+                  className="rounded-lg shrink-0"
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+              <DialogFooter>
+                <Button onClick={() => closeInvite(false)} className="rounded-lg">
+                  {t('common.close')}
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+          <>
           <div className="space-y-4 py-1">
             <div className="space-y-1.5">
               <Label htmlFor="invite-email" className="text-[13px]">
@@ -708,29 +819,11 @@ export default function WorkspaceSettingsPage() {
                 ))}
               </select>
             </div>
-            {localAuthEnabled && (
-              <div className="space-y-1.5">
-                <Label htmlFor="invite-password" className="text-[13px]">
-                  {t('workspace.passwordForNewUsers')}
-                </Label>
-                <Input
-                  id="invite-password"
-                  type="password"
-                  value={invitePassword}
-                  onChange={(e) => setInvitePassword(e.target.value)}
-                  className="h-10 rounded-lg"
-                  placeholder=""
-                />
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  {t('workspace.passwordHint')}
-                </p>
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => setInviteOpen(false)}
+              onClick={() => closeInvite(false)}
               className="rounded-lg"
             >
               {t('common.cancel')}
@@ -740,9 +833,11 @@ export default function WorkspaceSettingsPage() {
               disabled={inviteMutation.isPending || !inviteEmail.trim()}
               className="rounded-lg"
             >
-              {inviteMutation.isPending ? t('common.loading') : t('common.save')}
+              {inviteMutation.isPending ? t('common.loading') : t('workspace.sendInvitation')}
             </Button>
           </DialogFooter>
+          </>
+          )}
         </DialogContent>
       </Dialog>
 

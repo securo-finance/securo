@@ -19,8 +19,7 @@
     "members": "חברים",
     "addMember": "הוספת חבר",
     "addMemberTitle": "הוספת חבר",
-    "addMemberDescription": "הזמינו משתמש קיים לפי אימייל, או צרו חשבון חדש באמצעות הזנת סיסמה.",
-    "addMemberDescriptionExistingOnly": "הזמינו משתמש קיים לפי אימייל.",
+    "addMemberDescription": "ההזמנה מיועדת לכתובת הזו בלבד. האדם יצטרף אחרי שיאשר אותה.",
     "role": "תפקיד",
     "roleOwner": "בעלים",
     "roleEditor": "עורך",
@@ -30,8 +29,6 @@
     "roleEditorHint": "קריאה וכתיבה של כל הנתונים הפיננסיים",
     "roleViewerHint": "גישת קריאה בלבד",
     "roleManagerHint": "מנהל חיצוני עם הרשאות בעלים בפועל",
-    "passwordForNewUsers": "סיסמה (למשתמשים חדשים בלבד)",
-    "passwordHint": "אם האימייל עדיין לא רשום, סיסמה זו תיצור את החשבון. ניתן לשנות אותה לאחר ההתחברות.",
     "you": "את/ה",
     "remove": "הסרת חבר",
     "removeConfirmTitle": "הסרת חבר",
@@ -42,7 +39,6 @@
     "youManageThis": "את/ה מנהל/ת את סביבת העבודה הזו",
     "saveSuccess": "סביבת העבודה עודכנה",
     "saveError": "לא ניתן לעדכן את סביבת העבודה",
-    "addSuccess": "החבר נוסף",
     "removeSuccess": "החבר הוסר",
     "roleUpdated": "התפקיד עודכן",
     "switcherTitle": "החלפת סביבת עבודה",
@@ -61,7 +57,17 @@
     "archiveHint": "סביבת העבודה תוסתר מהרשימה ומהמחליף. הנתונים נשמרים.",
     "archiveSuccess": "סביבת העבודה הועברה לארכיון",
     "archiveConfirmTitle": "להעביר את סביבת העבודה לארכיון?",
-    "archiveConfirmDescription": "סביבת העבודה \"{{name}}\" תוסר מהרשימה שלך. הנתונים נשמרים ומנהל מערכת יוכל לשחזר אותה בהמשך."
+    "archiveConfirmDescription": "סביבת העבודה \"{{name}}\" תוסר מהרשימה שלך. הנתונים נשמרים ומנהל מערכת יוכל לשחזר אותה בהמשך.",
+    "sendInvitation": "שליחת הזמנה",
+    "invitationSent": "ההזמנה נשלחה אל {{email}}",
+    "invitationLinkHint": "השרת הזה לא יכול לשלוח דוא\"ל. שלחו בעצמכם את הקישור אל {{email}}: הוא עובד פעם אחת ותוקפו יפוג בעוד 7 ימים.",
+    "invitationLink": "קישור ההזמנה",
+    "copyInvitationLink": "העתקת קישור",
+    "invitationLinkCopied": "הקישור הועתק",
+    "pendingInvitations": "הזמנות ממתינות",
+    "invitationExpires": "יפוג ב-{{date}}",
+    "revokeInvitation": "ביטול הזמנה",
+    "invitationRevoked": "ההזמנה בוטלה"
   },
   "app": {
     "name": "Securo",
@@ -131,7 +137,9 @@
     "groupAgents": "AI",
     "agents": "סוכנים",
     "aiAgents": "סוכני AI",
+    "assistant": "עוזר",
     "documentation": "תיעוד",
+    "mySubscription": "המינוי שלי",
     "collapseSidebar": "כיווץ סרגל הצד",
     "expandSidebar": "הרחבת סרגל הצד"
   },
@@ -812,6 +820,7 @@
     "passkeySecondFactorDescription": "השתמשו במפתח האבטחה או ב-Passkey של המכשיר כדי לאשר התחברות זו.",
     "passkeySecondFactorPrompt": "לחצו על הכפתור למטה ופעלו לפי הנחיות הדפדפן למפתח האבטחה.",
     "passkeysTitle": "Passkeys",
+    "securityAndPrivacy": "אבטחה ופרטיות",
     "passkeysDescription": "השתמשו במפתחות אבטחה או ב-Passkeys של המכשיר כדי להתחבר בלי להזין סיסמה. Passkeys רשומים מגינים גם על התחברות עם סיסמה כגורם שני; התחברות עם Passkey בלבד מדלגת על שלב קוד האימות כי המפתח כבר מוכיח בעלות.",
     "passkeysCleanupDescription": "ההתחברות המקומית מושבתת. ניתן להסיר Passkeys שמורים, אך לא להוסיף חדשים.",
     "passkeyLoadError": "לא ניתן לטעון את ה-Passkeys",
@@ -911,6 +920,7 @@
     "uncategorizedTotal": "{{amount}} בסך הכול",
     "categorizeNow": "סיווג עכשיו",
     "drillDownQuickCategorize": "בחירת קטגוריה",
+    "quickCategorized": "הקטגוריה נשמרה. להחיל אותה על עסקאות דומות באמצעות כלל?",
     "drillDownOpenTransaction": "פתיחת התנועה",
     "allCategorized": "הכול מעודכן!",
     "allCategorizedDesc": "כל התנועות מסווגות",
@@ -1276,7 +1286,12 @@
     "suggestionBadge": "שאלה",
     "suggestionBadgeTooltip": "ייתכן שתשלום סוגר את זה. פתחו את התור כדי לענות.",
     "clearGroupFilter": "ניקוי סינון הקבוצה",
-    "attachmentNoPreview": "אין תצוגה מקדימה לקובץ הזה. הורידו אותו כדי לפתוח."
+    "attachmentNoPreview": "אין תצוגה מקדימה לקובץ הזה. הורידו אותו כדי לפתוח.",
+    "reimbursementFilter": "החזרים",
+    "reimbursementLinked": "מקושרות להחזרים",
+    "reimbursementAnchor": "יש לה החזרים",
+    "reimbursementCounterpart": "היא החזר",
+    "reimbursementUnlinked": "לא מקושרות"
   },
   "accounts": {
     "title": "חשבונות",
@@ -1429,6 +1444,21 @@
     "connectorNotConfigured": "מחבר זה דורש הגדרה. הגדירו את פרטי הגישה הנדרשים כדי להפעיל אותו.",
     "connectorAskAdmin": "מחבר זה אינו מוגדר. בקשו ממנהל מערכת להגדיר אותו.",
     "noConnectorsAvailable": "אין מחברי בנק זמינים",
+    "hostedConnectors": {
+      "pluggy": {
+        "name": "בנקים בברזיל",
+        "description": "חברו את החשבונות שלכם בבנקים בברזיל ושמרו על יתרות ותנועות מעודכנות."
+      },
+      "enable_banking": {
+        "name": "בנקים באירופה",
+        "description": "בנקים באירופה."
+      },
+      "simplefin": {
+        "name": "בנקים בארה״ב ובקנדה",
+        "description": "בנקים בארצות הברית ובקנדה."
+      },
+      "unavailable": "לא זמין כרגע. נסו שוב מאוחר יותר."
+    },
     "selectCountry": "בחירת מדינה",
     "selectCountryDesc": "בחרו את המדינה שבה נמצא הבנק",
     "selectBank": "בחירת בנק",
@@ -1546,7 +1576,9 @@
     "syncAssetsHint": "כשמושבת, החיבור מסנכרן חשבונות ותנועות אך לא נוגע באחזקות ההשקעה של הספק.",
     "initialSyncSettings": "אפשרויות סנכרון",
     "initialSyncSettingsDesc": "בחרו מה Securo ייבא לפני פתיחת המחבר.",
-    "continueToConnector": "המשך למחבר"
+    "continueToConnector": "המשך למחבר",
+    "providerFailed": "ספק הבנקאות לא הצליח להשלים את הבקשה. נסו שוב בעוד רגע.",
+    "syncFailed": "הסנכרון נכשל. נסו שוב בעוד רגע."
   },
   "settings": {
     "rules": "כללים",
@@ -1686,7 +1718,12 @@
     "trackingWallet": "ארנק",
     "wallet": "ארנק",
     "selectWallet": "בחירת ארנק",
-    "walletHint": "מעקב אחר היעד לפי השווי המשולב של כל הנכסים בארנק שנבחר."
+    "walletHint": "מעקב אחר היעד לפי השווי המשולב של כל הנכסים בארנק שנבחר.",
+    "saveFailed": "לא ניתן היה לשמור את היעד. נסו שוב.",
+    "notFound": "היעד הזה כבר לא קיים.",
+    "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
+    "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
+    "linkedWalletNotFound": "הארנק המקושר לא נמצא."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",
@@ -2445,6 +2482,18 @@
     "performanceCustomAssets": "ארנקים או נכסים",
     "performanceSelectAssets": "בחר ארנקים ונכסים",
     "performanceBenchmarks": "מדדי ייחוס",
+    "performanceRisk": "סיכון",
+    "performanceRiskHint": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
+    "performanceRiskHintLimited": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. התקופה מוגבלת להערכות הזמינות; Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
+    "performanceRiskSeries": "סדרה",
+    "performanceRiskObservations": "תשואות",
+    "performanceRiskAnnualizedReturn": "תשואה שנתית",
+    "performanceRiskPortfolio": "תיק",
+    "performanceRiskVolatility": "תנודתיות",
+    "performanceRiskMaxDrawdown": "ירידה מקסימלית",
+    "performanceRiskSharpe": "Sharpe",
+    "performanceRiskSortino": "Sortino",
+    "performanceRiskCalmar": "Calmar",
     "performanceAddBenchmark": "חפש כדי להוסיף מדד ייחוס נוסף.",
     "performanceBenchmarkLimit": "ניתן להשוות עד חמישה מדדי ייחוס בו־זמנית.",
     "performanceNoSelection": "בחר לפחות ארנק או נכס אחד כדי לחשב ביצועים.",
@@ -2958,6 +3007,7 @@
   },
   "backup": {
     "button": "גיבוי",
+    "exportMyData": "ייצוא הנתונים שלי",
     "downloading": "מוריד...",
     "success": "הגיבוי הורד בהצלחה",
     "error": "הורדת הגיבוי נכשלה",
@@ -3043,6 +3093,7 @@
     "retentionCount": "שמירת האחרונים",
     "nextRun": "הרצה הבאה",
     "secretNotice": "הגיבויים אינם כוללים במכוון נתוני התחברות של משתמשים, מפתחות גישה (passkeys), פרטי גישה לספקים ואסימוני בנק.",
+    "readOnlyNotice": "סביבת העבודה הזו לקריאה בלבד עבורך: אפשר להוריד גיבויים, אבל לא ליצור, לתזמן או לשחזר אותם.",
     "scheduleLabel": "תזמון",
     "restoreError": "לא ניתן לשחזר את הגיבוי",
     "scheduleDescription": "תהליכי רקע בודקים כל שעה את התזמונים הפעילים. יש להפעיל אחסון גיבויים קבוע בהתקנה שלכם כדי שקובצי ה-ZIP המתוזמנים יישמרו לאורך זמן.",
@@ -3086,6 +3137,8 @@
       "senderMissing": "לא הוגדר",
       "templatesTitle": "הודעת איפוס",
       "templatesDescription": "מה שהאדם קורא. משתנים: {app_name}, {link} ו-{minutes}; {link} חייב לעמוד לבדו בשורה משלו, ושום דבר אחר לא יכול להיות קישור.",
+      "firstAccessTitle": "אימייל גישה ראשונה",
+      "firstAccessDescription": "נשלח כשנפתח חשבון עבור מישהו, כדי שיבחר את הסיסמה הראשונה. משתנים: {app_name}, {link} ו-{lifetime}; {link} חייב לעמוד לבדו בשורה משלו, ושום דבר אחר לא יכול להיות קישור.",
       "subject": "נושא",
       "body": "גוף",
       "linkRequired": "הגוף חייב להכיל {link}.",
@@ -3192,7 +3245,209 @@
     "skip": "דילוג על הסיור",
     "next": "הבא",
     "back": "חזרה",
-    "finish": "בואו נתחיל"
+    "finish": "בואו נתחיל",
+    "gettingStarted": "הצעדים הראשונים שלכם",
+    "gettingStartedDesc": "חזרו לרשימה הזו מתי שתרצו. כל צעד מסומן מעצמו."
+  },
+  "onboardingChat": {
+    "hello": "היי! אני Securo. כמה הקשות מהירות ואגדיר הכול סביב מה שאתם רוצים.",
+    "askName": "איך לקרוא לכם?",
+    "namePlaceholder": "השם הפרטי שלכם",
+    "niceNamed": "נעים להכיר, {{name}}.",
+    "niceAnon": "אין בעיה.",
+    "askAudience": "בשביל מי זה?",
+    "audiences": {
+      "personal": "רק בשבילי",
+      "couple": "בשבילי ובשביל בן או בת הזוג או המשפחה",
+      "business": "בשביל העסק שלי"
+    },
+    "askBusinessName": "איך קוראים לעסק? אפתח לו סביבת עבודה נפרדת, בנפרד מהכסף הפרטי שלכם.",
+    "businessNameLabel": "שם העסק",
+    "defaultBusinessName": "העסק שלי",
+    "askIntents": "איך אתם מקווים ש-Securo יעזור לכם?",
+    "askIntentsCouple": "איך אתם מקווים ש-Securo יעזור לשניכם?",
+    "askIntentsBusiness": "איך Securo יכול לעזור לעסק?",
+    "pickUpTo": "בחרו עד {{count}}",
+    "intents": {
+      "debt": "לצאת מחובות ומריבית של כרטיס האשראי",
+      "spending": "לראות לאן הכסף שלי הולך",
+      "reserve": "לבנות קרן חירום",
+      "dream": "לחסוך לחלום",
+      "investments": "לעקוב אחרי ההשקעות שלי ולהגדיל אותן",
+      "household": "לנהל יחד את הכסף של הבית",
+      "separate_money": "להפריד בין הכסף של העסק לכסף הפרטי",
+      "cash_flow": "לדעת כמה כסף יהיה לי ב-30 הימים הקרובים",
+      "get_paid": "להוציא חשבוניות ולקבל תשלום בזמן",
+      "expenses": "לשמור על הוצאות העסק בשליטה"
+    },
+    "questions": {
+      "weight": "מה הכי מכביד?",
+      "cap": "אתם כבר יודעים כמה תרצו להוציא בחודש?",
+      "months": "כמה חודשי ביטחון תרצו?",
+      "what": "בשביל מה אתם חוסכים?",
+      "when": "מתי תרצו להגיע לשם?",
+      "where": "איפה אתם משקיעים היום?",
+      "split": "איך אתם מחלקים את ההוצאות?",
+      "own_account": "האם לעסק יש חשבון בנק משלו?",
+      "receive": "איך אתם מקבלים תשלום בדרך כלל?",
+      "issue": "אתם מוציאים חשבוניות?",
+      "people": "כמה אנשים מוציאים כסף בשם העסק?"
+    },
+    "answers": {
+      "weight": {
+        "card": "כרטיס אשראי",
+        "overdraft": "מינוס בחשבון",
+        "loan": "הלוואה או מימון"
+      },
+      "cap": {
+        "yes": "כן, יש לי סכום",
+        "not_yet": "עוד לא"
+      },
+      "months": {
+        "3": "3 חודשים",
+        "6": "6 חודשים",
+        "12": "12 חודשים"
+      },
+      "what": {
+        "trip": "טיול",
+        "home": "בית",
+        "car": "רכב",
+        "other": "משהו אחר"
+      },
+      "when": {
+        "6m": "בעוד 6 חודשים",
+        "1y": "בעוד שנה",
+        "2y": "בעוד שנתיים או יותר"
+      },
+      "where": {
+        "broker": "בית השקעות או בנק",
+        "treasury": "אגרות חוב ממשלתיות",
+        "bank": "חיסכון או פיקדון בבנק שלי",
+        "crypto": "קריפטו או בחו״ל",
+        "none": "אני עוד לא משקיע"
+      },
+      "split": {
+        "half": "חצי-חצי",
+        "income": "לפי ההכנסה",
+        "joint": "קופה משותפת אחת"
+      },
+      "own_account": {
+        "yes": "כן",
+        "not_yet": "אני עדיין משתמש בשלי"
+      },
+      "receive": {
+        "transfer": "העברה בנקאית או ביט",
+        "slip": "שובר תשלום",
+        "card": "כרטיס",
+        "invoice": "חשבוניות שאני מוציא"
+      },
+      "issue": {
+        "here": "כן, אשמח לעשות את זה כאן",
+        "elsewhere": "כן, בכלי אחר"
+      },
+      "people": {
+        "me": "רק אני",
+        "few": "2 עד 5",
+        "many": "יותר מ-5"
+      }
+    },
+    "freeTextLabel": "ספרו לי במילים שלכם",
+    "freeTextPlaceholder": "או ספרו לי במילים שלכם…",
+    "send": "שליחה",
+    "reading": "קורא…",
+    "understood": "הבנתי: {{intents}}.",
+    "notUnderstood": "לא הצלחתי לשייך את זה. בחרו את האפשרות הקרובה ביותר למעלה.",
+    "numbers": {
+      "debt": "בואו נגלה כמה כרטיס האשראי באמת עולה לכם. מאיפה מגיעים המספרים שלכם?",
+      "spending": "הביאו את המספרים שלכם ואראה לכם לאן הלך הכסף.",
+      "reserve": "עם המספרים שלכם, אחשב כמה גדולה צריכה להיות קרן החירום שלכם.",
+      "dream": "הביאו את המספרים שלכם ואגיד לכם כמה להפריש בכל חודש.",
+      "investments": "חברו או ייבאו, ואאסוף את תיק ההשקעות שלכם למקום אחד.",
+      "household": "הביאו את המספרים שלכם ואעזור לשניכם לראות מי שילם על מה.",
+      "separate_money": "הביאו את החשבונות ואעזור להפריד בין העסק לפרטי.",
+      "cash_flow": "הביאו את החשבונות שלכם ותראו את 30 הימים הקרובים תוך שניות.",
+      "get_paid": "הביאו את המספרים שלכם ואראה מה נכנס ומה מתעכב.",
+      "expenses": "הביאו את חשבונות העסק ואסדר את ההוצאות.",
+      "default": "צעד אחרון: מאיפה מגיעים המספרים שלכם?"
+    },
+    "numbersChoice": {
+      "accounts": "חיבור הבנק שלי",
+      "import": "ייבוא דף חשבון",
+      "dashboard": "אחר כך"
+    },
+    "settingUp": "מגדיר את ה-Securo שלכם…",
+    "skip": "דילוג",
+    "continue": "המשך",
+    "skipped": "דילוג",
+    "skipAll": "דילוג על ההגדרה",
+    "helloNamed": "שלום, {{name}}! אני Securo. כמה נגיעות מהירות ואכין הכול סביב מה שאתם רוצים.",
+    "pickUpToOrWrite": "בחרו עד {{count}}, או כתבו בדרך שלכם למטה",
+    "followUpPlaceholder": "או ענו במילים שלכם…",
+    "thinking": "חושב…",
+    "signOff": "בכל פעם שתצטרכו, אפשר לסמוך עליי. תמצאו אותי כאן בצ'אט. אלווה אתכם לאורך כל הדרך אל היעדים הפיננסיים שלכם.",
+    "typing": "Securo מקליד",
+    "introWelcome": "ברוכים הבאים",
+    "introWelcomeNamed": "ברוכים הבאים, {{name}}",
+    "introTagline": "הכסף שלכם, בדרך שלכם.",
+    "introSkip": "לחצו או הקישו על מקש כלשהו כדי להמשיך",
+    "loadFailed": "לא הצלחתי לטעון את השאלות."
+  },
+  "gettingStarted": {
+    "doneTitle": "הכול מוגדר",
+    "doneDesc": "העיקר במקום. לוח הבקרה מתמלא ככל שהנתונים שלכם גדלים.",
+    "close": "סגירה",
+    "hide": "הסתרת הצעדים הראשונים",
+    "optional": "אופציונלי",
+    "progress": "{{done}} מתוך {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "הוסיפו את החשבונות שלכם",
+        "desc": "עו\"ש, חיסכון, כרטיסים: התחילו כל אחד עם היתרה שלו."
+      },
+      "transactions": {
+        "title": "הביאו את התנועות שלכם",
+        "desc": "ייבאו דף חשבון מהבנק או הוסיפו אותן ידנית."
+      },
+      "bank": {
+        "title": "חברו את הבנק",
+        "desc": "שמרו על החשבונות מסונכרנים אוטומטית."
+      },
+      "budget": {
+        "title": "הגדירו תקציב",
+        "desc": "בחרו כמה להוציא בכל קטגוריה בכל חודש."
+      },
+      "goal": {
+        "title": "צרו יעד",
+        "desc": "חסכו לטיול, לכרית ביטחון או לכל דבר אחר."
+      },
+      "share": {
+        "title": "הזמינו מישהו",
+        "desc": "שתפו את סביבת העבודה עם בן או בת הזוג או בן משפחה."
+      },
+      "sharePartner": {
+        "title": "הזמינו את בן או בת הזוג",
+        "desc": "שניכם תראו את אותם המספרים, כל אחד עם כניסה משלו."
+      },
+      "shareTeam": {
+        "title": "הזמינו את הצוות",
+        "desc": "כל מי שמוציא בשם העסק, כל אחד עם כניסה משלו."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} לקחה {{amount}} החודש.",
+      "topCategoryVs": "{{category}} לקחה {{amount}} החודש, פי {{ratio}} ממה שהלך ל{{next}}.",
+      "reserve": "אתם מוציאים {{average}} בחודש ממוצע. {{months}} חודשי ביטחון הם {{target}}; היתרה שלכם מכסה {{covered}}% מזה.",
+      "subscriptions": "נמצאו חיובים חוזרים: {{count}}, בסך {{amount}} בחודש.",
+      "topCategoryPast": "{{category}}: {{amount}} ב{{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} ב{{month}}, פי {{ratio}} ממה שהלך ל{{next}}."
+    },
+    "welcomeNamed": "ברוכים הבאים, {{name}}! בואו נכין את ה-Securo שלכם",
+    "welcome": "ברוכים הבאים! בואו נכין את ה-Securo שלכם",
+    "startHere": "התחילו מהצעד המודגש. כל צעד מסומן מעצמו, והרשימה הזו נשארת כאן עד שתסיימו.",
+    "nextStep": "הצעד הבא",
+    "start": "התחלה",
+    "askAssistant": "שאלו את העוזר",
+    "askAssistantHint": "לא בטוחים מאיפה להתחיל? העוזר ידריך אתכם בכל צעד."
   },
   "agents": {
     "templates": {
@@ -3260,7 +3515,17 @@
       "empty": "בחרו סוכן והתחילו שיחה עם הנתונים הפיננסיים שלכם.",
       "openAgents": "מעבר לסוכנים",
       "noConversations": "אין עדיין שיחות.",
-      "backToChat": "חזרה לצ'אט"
+      "backToChat": "חזרה לצ'אט",
+      "knowledge": "מאגר ידע",
+      "managedUnavailable": "העוזר אינו זמין כרגע. נסו שוב בעוד רגע.",
+      "notAvailable": "זה לא זמין כאן.",
+      "toolLimit": "העוזר נעצר אחרי יותר מדי צעדים. נסו לשאול בחלקים קטנים יותר.",
+      "float": "פתיחה כחלון צף",
+      "dock": "הצמדה לצד",
+      "move": "הזזת החלון",
+      "unknownError": "משהו השתבש במהלך המענה. נסו שוב.",
+      "resize": "גררו לשינוי הגודל. לחיצה כפולה מחזירה את הגודל.",
+      "moveHint": "גררו להזזה. החצים מזיזים את החלון; Shift עם החצים משנה את הגודל."
     },
     "form": {
       "createTitle": "סוכן חדש",
@@ -3283,14 +3548,14 @@
       "saveFailed": "השמירה נכשלה",
       "created": "הסוכן נוצר",
       "updated": "הסוכן עודכן",
-      "connection": "חיבור",
-      "connectionRequired": "בחרו חיבור — סוכנים צריכים חיבור כדי לתקשר עם מודל שפה.",
-      "connectionPlaceholder": "בחירת חיבור",
-      "needConnectionTitle": "הוסיפו קודם חיבור למודל שפה",
-      "needConnectionHint": "סוכן צריך חיבור (OpenAI, Anthropic, Ollama, …) כדי לתקשר עם מודל. הגדירו אחד וחזרו לכאן.",
-      "goToConnections": "מעבר לחיבורים",
+      "connection": "ספק AI",
+      "connectionRequired": "בחרו ספק AI: סוכנים צריכים אחד כדי לדבר עם מודל.",
+      "connectionPlaceholder": "בחירת ספק AI",
+      "needConnectionTitle": "הוסיפו קודם ספק AI",
+      "needConnectionHint": "סוכן צריך ספק AI (OpenAI, Anthropic, Ollama, …) כדי לדבר עם מודל. הגדירו אחד וחזרו לכאן.",
+      "goToConnections": "מעבר לספקי AI",
       "manageConnections": "ניהול",
-      "willUseConnectionDefault": "ישתמש בברירת המחדל של החיבור: {{model}}",
+      "willUseConnectionDefault": "ישתמש במודל ברירת המחדל של הספק: {{model}}",
       "autoContext": "הזרקה אוטומטית של הקשר החשבון",
       "autoContextHint": "הוספת תקציר קצר עם השם, המטבע, התאריך של היום ורשימת החשבונות בתחילת כל שיחה. חוסך מהסוכן את הצורך לשאול. כבו לסוכנים שמבוססים על מאגר ידע בלבד.",
       "isDefault": "סוכן ברירת מחדל",
@@ -3305,7 +3570,8 @@
       "tabs": {
         "chat": "צ'אט",
         "knowledge": "ידע",
-        "tools": "כלים"
+        "tools": "כלים",
+        "routines": "שגרות"
       },
       "conversations": "שיחות",
       "newConversation": "שיחה חדשה",
@@ -3337,10 +3603,42 @@
       "proposeBadge": "הצעה",
       "enabledCount": "{{enabled}} מתוך {{total}} מופעלים",
       "enableAll": "הפעלת הכול",
-      "loading": "טוען כלים…"
+      "loading": "טוען כלים…",
+      "unreachable": "השרתים האלה לא ענו, ולכן הכלים שלהם חסרים למטה: {{servers}}"
     },
     "chat": {
-      "placeholder": "דברו עם {{name}}..."
+      "placeholder": "דברו עם {{name}}...",
+      "thinking": "חושב…",
+      "activity": {
+        "accounts": "בודק את החשבונות שלך…",
+        "transactions": "עובר על העסקאות שלך…",
+        "budgets": "בודק את התקציבים שלך…",
+        "categories": "בודק את הקטגוריות שלך…",
+        "goals": "בודק את היעדים שלך…",
+        "payees": "בודק את המוטבים שלך…",
+        "rules": "בודק את הכללים שלך…",
+        "recurring": "בודק את העסקאות החוזרות שלך…",
+        "assets": "בודק את הנכסים שלך…",
+        "groups": "בודק את ההוצאות המשותפות…",
+        "reports": "מחשב…",
+        "transfers": "מחפש העברות…",
+        "search": "מחפש…",
+        "knowledge": "מחפש במאגר הידע…",
+        "proposal": "מכין הצעה…",
+        "other": "משתמש בכלי…"
+      },
+      "toolCalls": "קריאות לכלים ({{n}})",
+      "toolArguments": "ארגומנטים",
+      "toolResult": "תוצאה",
+      "toolEmpty": "(ריק)",
+      "toolResultCount": "תוצאות: {{n}}",
+      "send": "שליחה",
+      "stop": "עצירה",
+      "stopped": "נעצר.",
+      "interrupted": "התשובה נקטעה כשהשרת הופעל מחדש. שאלו שוב כדי להמשיך.",
+      "stillAnswering": "הסוכן עדיין עונה בשיחה הזו. המתינו או עצרו קודם את התשובה.",
+      "connectionLost": "החיבור לתשובה אבד. היא ממשיכה: פתחו שוב את הצ'אט כדי לעקוב.",
+      "stopFailed": "לא ניתן היה לעצור את התשובה. נסו שוב."
     },
     "chart": {
       "noData": "אין נתונים לתרשים"
@@ -3368,7 +3666,11 @@
         "update_budget": "עדכון תקציב",
         "delete_budget": "מחיקת תקציב",
         "update_transaction_notes": "עריכת הערות התנועה",
-        "create_category_group": "יצירת קבוצת קטגוריות"
+        "create_category_group": "יצירת קבוצת קטגוריות",
+        "create_routine": "שגרה חדשה",
+        "update_routine": "שינוי שגרה",
+        "delete_routine": "הסרת שגרה",
+        "run_routine": "הרצת השגרה עכשיו"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3394,7 +3696,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} ← {{after}}",
-        "manualAccountNoChanges": "אין שינויים"
+        "manualAccountNoChanges": "אין שינויים",
+        "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
+        "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
+      },
+      "routineChange": {
+        "pause": "השהיה",
+        "resume": "הפעלה מחדש",
+        "name": "שינוי שם ל-\"{{name}}\"",
+        "instructions": "הוראות חדשות: {{instructions}}"
       }
     },
     "conversation": {
@@ -3430,12 +3742,12 @@
       }
     },
     "connections": {
-      "title": "חיבורי מודלי שפה",
-      "subtitle": "הוסיפו את ספקי מודלי השפה שבהם תרצו להשתמש — Ollama מקומי, OpenAI, Anthropic או כל נקודת קצה תואמת OpenAI. בחרו אחד לכל סוכן.",
-      "manage": "ניהול חיבורים",
-      "add": "הוספת חיבור",
-      "createTitle": "חיבור חדש",
-      "editTitle": "עריכת חיבור",
+      "title": "ספקי AI",
+      "subtitle": "שירותי ה-AI ש-Securo יכול להשתמש בהם: Ollama מקומי, OpenAI, Anthropic או כל שרת תואם OpenAI. הוסיפו כל אחד פעם אחת; סוכנים, קריאת מסמכים וקלט קולי בוחרים ממנו את המודל שלהם.",
+      "manage": "ניהול ספקי AI",
+      "add": "הוספת ספק",
+      "createTitle": "ספק AI חדש",
+      "editTitle": "עריכת ספק AI",
       "name": "שם",
       "namePlaceholder": "ה-Ollama שלי (מקומי)",
       "kind": "סוג ספק",
@@ -3459,17 +3771,272 @@
       "save": "שמירה",
       "saving": "שומר…",
       "create": "יצירה",
-      "created": "החיבור נוצר",
-      "updated": "החיבור עודכן",
-      "deleted": "החיבור הוסר",
+      "created": "הספק נוסף",
+      "updated": "הספק עודכן",
+      "deleted": "הספק הוסר",
       "saveFailed": "השמירה נכשלה",
       "nameRequired": "השם הוא שדה חובה",
-      "deleteConfirm": "למחוק את החיבור \"{{name}}\"? סוכנים שמשתמשים בו יחזרו לברירת המחדל של השרת.",
+      "deleteConfirm": "למחוק את הספק \"{{name}}\"? סוכנים שמשתמשים בו יחזרו לברירת המחדל של המופע.",
       "optional": "אופציונלי",
       "empty": {
-        "title": "אין עדיין חיבורים",
-        "subtitle": "הוסיפו חיבור כדי לכוון את Securo אל Ollama מקומי, OpenAI, Anthropic או כל נקודת קצה תואמת OpenAI."
+        "title": "עדיין אין ספקי AI",
+        "subtitle": "הוסיפו ספק כדי לחבר את Securo ל-Ollama המקומי, ל-OpenAI, ל-Anthropic או לכל שרת תואם OpenAI."
+      },
+      "capabilities": {
+        "chat": "צ'אט",
+        "documents": "מסמכים",
+        "voice": "קול",
+        "inUse": "בשימוש במרחב העבודה הזה",
+        "agentsUsing": "סוכנים שמשתמשים בספק הזה: {{count}}"
       }
+    },
+    "voice": {
+      "start": "הקלטת ההודעה בקול",
+      "stop": "עצירה ותמלול",
+      "cancel": "מחיקת ההקלטה",
+      "listening": "מקשיב…",
+      "transcribing": "מתמלל…",
+      "errors": {
+        "denied": "הגישה למיקרופון חסומה. יש לאפשר אותה בהגדרות האתר בדפדפן.",
+        "noDevice": "לא נמצא מיקרופון.",
+        "unsupported": "הדפדפן הזה לא יכול להקליט שמע.",
+        "empty": "לא נקלט דיבור. נסו שוב.",
+        "failed": "לא ניתן היה לתמלל את ההקלטה. נסו שוב.",
+        "tooLong": "ההקלטה ארוכה מדי. יש להישאר מתחת לשתי דקות.",
+        "format": "פורמט השמע הזה אינו נתמך.",
+        "service": "שירות התמלול אינו זמין כרגע.",
+        "off": "קלט קולי אינו מופעל במרחב העבודה הזה."
+      },
+      "settings": {
+        "title": "קלט קולי",
+        "description": "דברו עם העוזר במקום להקליד. אחד מספקי ה-AI שלכם הופך את ההקלטה לטקסט, שמופיע בתיבת ההודעה כדי שתבדקו אותו לפני השליחה.",
+        "connection": "ספק AI",
+        "off": "כבוי",
+        "model": "מודל תמלול",
+        "modelHint": "whisper-1 ב-OpenAI. בשרת שלכם, שם המודל, למשל Systran/faster-whisper-small.",
+        "noConnections": "קלט קולי דורש ספק OpenAI או תואם OpenAI. הוסיפו אחד תחת סוכנים ← ספקי AI.",
+        "manageConnections": "ניהול ספקי AI",
+        "current": "מתמלל עם {{connection}} · {{model}}",
+        "privacy": "Securo אף פעם לא שומר הקלטות. הן נשלחות לשרת של הספק הזה, ששומר אותן או לא לפי המדיניות שלו; עם שרת ברשת שלכם, הן לא יוצאות ממנה.",
+        "saved": "הגדרות הקלט הקולי נשמרו",
+        "saveError": "לא ניתן היה לשמור את ההגדרות",
+        "cannotTranscribe": "הספק הזה לא מתמלל שמע. בחרו ספק OpenAI או תואם OpenAI.",
+        "loadError": "לא ניתן היה לקרוא את הגדרות הקלט הקולי.",
+        "providersLoadError": "לא ניתן היה לקרוא את ספקי ה-AI שלכם."
+      },
+      "providers": {
+        "use": "שימוש לקלט קולי",
+        "stop": "הפסקת קלט קולי",
+        "turnedOn": "{{name}} מתמלל עכשיו את הקלט הקולי במרחב העבודה הזה",
+        "turnedOff": "הקלט הקולי כובה",
+        "dialogTitle": "שימוש ב-{{name}} לקלט קולי",
+        "dialogDescription": "באיזה מודל תמלול להשתמש? מודל ברירת המחדל של הספק הוא מודל צ'אט, לכן ציינו את מודל הדיבור לטקסט.",
+        "confirm": "שימוש לקלט קולי"
+      }
+    },
+    "attachments": {
+      "attach": "צירוף תמונה או PDF",
+      "list": "קבצים מצורפים",
+      "remove": "הסרת {{name}}",
+      "errors": {
+        "type": "אפשר לצרף רק תמונות (PNG, JPEG, WebP) וקובצי PDF.",
+        "count": "צרפו עד 3 קבצים בכל פעם.",
+        "size": "הקבצים גדולים מדי. שמרו על סך כולל מתחת ל-10 MB.",
+        "encrypted": "קובץ ה-PDF הזה מוגן בסיסמה.",
+        "unreadable": "לא ניתן היה לקרוא את אחד הקבצים.",
+        "vision": "המודל של הסוכן הזה לא קורא תמונות. בחרו בהגדרות הסוכן מודל שקורא, או צרפו PDF עם טקסט."
+      },
+      "preview": "תצוגה מקדימה של {{name}}"
+    },
+    "working": {
+      "title": "עובד עכשיו ({{count}})",
+      "buttonBusy": "עובד: {{count}}",
+      "writing": "כותב את התשובה",
+      "thinking": "חושב",
+      "tool": "משתמש ב-{{tool}}",
+      "untitled": "ללא כותרת",
+      "hint": "ממשיך גם כשהצ'אט סגור. לחצו כדי לפתוח."
+    },
+    "unread": {
+      "title": "תשובות חדשות ({{count}})",
+      "count": "תשובות שלא נקראו: {{count}}"
+    },
+    "mcpServers": {
+      "title": "שרתי MCP",
+      "subtitle": "כלים שהסוכנים שלכם יכולים להשתמש בהם מעבר לכלים של Securo. הוסיפו שרת ידנית או התקינו תוסף שמביא אחד; לאחר מכן בחרו בכל סוכן באילו כלים הוא רשאי להשתמש.",
+      "browsePlugins": "עיון בתוספים",
+      "add": "הוספת שרת",
+      "manage": "ניהול שרתי MCP",
+      "builtinHint": "החשבונות, התנועות, התקציבים ושאר סביבת העבודה הזו.",
+      "check": "בדיקה",
+      "setUp": "הגדרה",
+      "edit": "עריכה",
+      "remove": "הסרה",
+      "enabled": "הפעלה או כיבוי של {{name}}",
+      "removed": "השרת הוסר",
+      "removeTitle": "להסיר את {{name}}?",
+      "removeHint": "הסוכנים יפסיקו להשתמש בכלים שלו. אפשר להוסיף אותו שוב מאוחר יותר.",
+      "saveFailed": "לא ניתן היה לשמור את השרת",
+      "checkFailed": "לא ניתן היה לבדוק את השרת",
+      "saved": "נשמר",
+      "noTools": "הוא ענה, ללא כלים.",
+      "source": {
+        "builtin": "מובנה",
+        "instance": "הוגדר על ידי ההתקנה הזו",
+        "manual": "נוסף ידנית",
+        "plugin": "מתוסף"
+      },
+      "status": {
+        "off": "כבוי",
+        "needsSetup": "דורש הגדרה",
+        "tools": "כלים: {{count}}",
+        "unchecked": "טרם נבדק"
+      },
+      "editTitle": "עריכת שרת MCP",
+      "addTitle": "הוספת שרת MCP",
+      "addHint": "שרת MCP שנגיש דרך HTTP. הוא מקבל את מה שהסוכנים שולחים, ורק את הכותרת שתגדירו כאן.",
+      "fields": {
+        "label": "שם",
+        "url": "כתובת",
+        "header": "כותרת",
+        "headerValue": "ערך הכותרת"
+      },
+      "keepUrl": "השאירו ריק כדי לשמור את הכתובת הנוכחית.",
+      "kept": "מולא, נשמר כפי שהוא",
+      "headerHint": "עבור מפתח שהשרת מבקש, כמו Authorization: Bearer <מפתח>. נשמר מוצפן ולא יוצג שוב.",
+      "save": "שמירה",
+      "setUpTitle": "הגדרת {{name}}",
+      "setUpHint": "מה שתמלאו נשמר מוצפן ונשלח רק אל {{host}}.",
+      "optional": "אופציונלי"
+    },
+    "routines": {
+      "title": "שגרות",
+      "subtitle": "עבודה שהסוכן עושה בעצמו, לפי לוח זמנים. כשהוא מוצא משהו שכדאי לספר, תקבלו את הדוח שלו כהתראה.",
+      "add": "שגרה חדשה",
+      "empty": "אין עדיין שגרות. צרו אחת או בקשו מהסוכן בצ'אט.",
+      "off": "כבויה",
+      "next": "הבאה {{when}}",
+      "history": "היסטוריה",
+      "runNow": "הפעל עכשיו",
+      "edit": "עריכה",
+      "remove": "הסרה",
+      "removeTitle": "להסיר את {{name}}?",
+      "removeHint": "היא תפסיק לרוץ. הדוחות שלה יימחקו איתה.",
+      "saveFailed": "לא ניתן היה לשמור את השגרה",
+      "runFailed": "לא ניתן היה להפעיל את השגרה",
+      "started": "הופעלה: הדוח יופיע כאן כשתסתיים",
+      "saved": "נשמר",
+      "neverRan": "עוד לא רצה",
+      "openReport": "פתיחת הדוח",
+      "report": "דוח",
+      "reportMissing": "אי אפשר לקרוא את הדוח הזה יותר.",
+      "ask": "לשאול על זה",
+      "editTitle": "עריכת שגרה",
+      "addTitle": "שגרה חדשה",
+      "formHint": "כתבו מה הסוכן צריך לעשות בעצמו, באיזו תדירות ומתי כדאי להודיע לכם.",
+      "timezoneHint": "השעות לפי אזור הזמן של סביבת העבודה ({{tz}}).",
+      "save": "שמירה",
+      "paused": {
+        "failing": "מושהית אחרי כמה כישלונות",
+        "creator_left": "מושהית: מי שיצר אותה עזב את סביבת העבודה"
+      },
+      "status": {
+        "queued": "ממתינה",
+        "running": "רצה",
+        "reported": "דיווחה",
+        "silent": "אין חדש",
+        "failed": "נכשלה"
+      },
+      "schedule": {
+        "hourly": "כל {{count}} שעות",
+        "daily": "כל יום ב-{{time}}",
+        "weekly": "כל שבוע ({{days}}) ב-{{time}}",
+        "monthly": "כל חודש ב-{{day}} ב-{{time}}",
+        "once": "פעם אחת, {{when}}",
+        "weekdays": "כל יום עבודה ב-{{time}}"
+      },
+      "frequency": {
+        "hourly": "כל כמה שעות",
+        "daily": "כל יום",
+        "weekly": "כל שבוע",
+        "monthly": "כל חודש",
+        "once": "פעם אחת"
+      },
+      "fields": {
+        "name": "שם",
+        "instructions": "הוראות",
+        "instructionsPlaceholder": "לדוגמה: עבור על העסקאות של השבוע וחפש ברשת חלופות זולות יותר למנויים הגדולים שלי. הודע לי רק אם תמצא חיסכון של 50 ₪ לפחות.",
+        "frequency": "תדירות",
+        "weekdays": "ימי השבוע",
+        "every": "כל (שעות)",
+        "at": "מתי",
+        "day": "יום",
+        "time": "שעה",
+        "notify": "דוח"
+      },
+      "notify": {
+        "new": "רק כשיש משהו חדש",
+        "always": "בכל פעם"
+      },
+      "loadFailed": "לא ניתן היה לטעון את השגרות.",
+      "retry": "נסו שוב",
+      "reason": {
+        "creator_left": "מי שיצר אותה עזב את ה-workspace",
+        "cannot_write": "מי שיצר אותה כבר לא יכול לשנות את ה-workspace",
+        "agent_gone": "הסוכן שלה הוסר",
+        "timeout": "נמשך יותר מ-10 דקות",
+        "stopped": "הפסיקה להגיב",
+        "agent_error": "הסוכן לא הצליח לענות"
+      }
+    },
+    "memory": {
+      "title": "זיכרון",
+      "subtitle": "מה שהסוכנים שלך לומדים בשיחות, משותף לכולם אלא אם נשמר רק לסוכן הזה. נשמר מעצמו; אפשר לערוך או למחוק הכול.",
+      "on": "פועל",
+      "off": "כבוי",
+      "toggle": "לזכור בין שיחות",
+      "offHint": "הזיכרון כבוי: הסוכן לא קורא אותו ולא שומר דבר.",
+      "usage": "{{count}} מתוך {{max}}",
+      "add": "הוספה",
+      "edit": "עריכה",
+      "editLabel": "עריכת פריט",
+      "forget": "לשכוח",
+      "saveFailed": "לא ניתן לשמור",
+      "undo": "ביטול",
+      "undone": "בוטל",
+      "undoFailed": "לא ניתן לבטל",
+      "person": {
+        "title": "עליך",
+        "hint": "רק את/ה רואה את זה, וזה משמש רק בשיחות שלך.",
+        "empty": "עדיין כלום. ספר/י לסוכן איך את/ה אוהב/ת את הדברים והוא יזכור.",
+        "placeholder": "למשל: המשכורת נכנסת ב-5 לחודש"
+      },
+      "receipt": {
+        "add": "זכרתי:",
+        "update": "עדכנתי:",
+        "remove": "שכחתי:",
+        "everyone": "לכולם",
+        "full": "הזיכרון מלא, ולכן זה לא נשמר. פתח/י את לשונית הידע כדי למזג או למחוק פריטים."
+      },
+      "general": {
+        "title": "מה הוא יודע",
+        "hint": "משמש בשיחות של כולם ב-workspace הזה.",
+        "empty": "עדיין כלום. עובדות כלליות על ה-workspace נכנסות לכאן.",
+        "placeholder": "למשל: הקטגוריה בית כוללת שכירות וחשבונות"
+      },
+      "allAgents": "כל הסוכנים",
+      "thisAgent": "הסוכן הזה",
+      "onlyThisAgent": "רק הסוכן הזה",
+      "moveToAll": "שיתוף עם כל הסוכנים",
+      "moveToThis": "לשמור רק לסוכן הזה",
+      "loadFailed": "לא ניתן לטעון את הזיכרון",
+      "retry": "לנסות שוב",
+      "changedSince": "לא בוטל: שינית את הפריט מאז.",
+      "usageOthers": "{{count}} מתוך {{max}} · {{others}} אצל סוכנים אחרים"
+    },
+    "navigate": {
+      "open": "פתיחה",
+      "again": "לפתוח שוב"
     }
   },
   "reconciliation": {
@@ -3890,7 +4457,8 @@
       "type": {
         "data": "נתונים",
         "interface": "ממשק",
-        "code": "קוד"
+        "code": "קוד",
+        "agents": "סוכנים"
       },
       "status": {
         "installed": "מותקנים",
@@ -3951,7 +4519,8 @@
       "price_providers": "ספקי מחירים",
       "agent_tools": "כלי סוכנים",
       "integrations": "אינטגרציות",
-      "themes": "ערכות נושא"
+      "themes": "ערכות נושא",
+      "mcp_servers": "שרתי MCP"
     },
     "detail": {
       "overview": "סקירה",
@@ -4027,7 +4596,19 @@
         "bills": "חיובי כרטיס",
         "holdings": "השקעות",
         "trades": "קניות ומכירות"
-      }
+      },
+      "mcpOnly": "התוסף הזה לא מריץ קוד. הוא מוסיף שרתי MCP שהסוכנים שלכם יכולים לקרוא להם: הם מקבלים את מה שסוכן שולח, ורק בכתובות שלמטה.",
+      "mcpServers": "שרתי MCP לסוכנים",
+      "mcpServersHint": "כל סוכן משתמש בכלים שלהם רק אחרי שתפעילו אותם בלשונית Tools שלו.",
+      "introMcp": {
+        "install": "התוסף הזה לא מביא נתונים ולא מריץ קוד. בדקו היכן נמצאים שרתי ה-MCP שלו:",
+        "update": "בדקו היכן נמצאים שרתי ה-MCP של הגרסה החדשה:",
+        "remove": "שרתי ה-MCP שלו יוסרו מהסוכנים של סביבת העבודה הזו."
+      },
+      "removeMcp": "שום דבר ממנו לא רץ על השרת שלכם: הסוכנים פשוט מפסיקים לקרוא לשרתים שלו.",
+      "mcpServersRemoved": "שרתי MCP שיוסרו",
+      "mcpServersRemovedHint": "הערכים שמולאו בהם יימחקו יחד איתם.",
+      "introMcpGone": "הגרסה החדשה כבר לא מביאה את שרתי ה-MCP האלה:"
     },
     "connections": {
       "title": "חיבורים",
@@ -4308,7 +4889,7 @@
     "suggestedAccount": "החשבון נבחר לפי דף החשבון האחרון עם פריסה זו.",
     "textOnlyModel": "{{model}} קורא טקסט בלבד: קובצי PDF עם טקסט עובדים, אבל תמונות וקובצי PDF סרוקים דורשים מודל שקורא תמונות.",
     "errors": {
-      "not_configured": "קריאת מסמכים לא הוגדרה בסביבת העבודה הזו. בחרו חיבור LLM בהגדרות סביבת העבודה, או בסוכנים ← חיבורים.",
+      "not_configured": "קריאת מסמכים לא הוגדרה במרחב העבודה הזה. בחרו ספק AI בהגדרות מרחב העבודה או תחת סוכנים ← ספקי AI.",
       "vision_required": "המסמך הזה הוא תמונה או סריקה, והמודל אינו קורא תמונות. בחר מודל שקורא תמונות (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude) בהגדרות סביבת העבודה.",
       "unsupported_file": "ניתן לקרוא רק קובצי PDF, PNG, JPEG ו-WebP.",
       "file_too_large": "הקובץ גדול מדי.",
@@ -4346,7 +4927,7 @@
     },
     "settings": {
       "title": "קריאת מסמכים",
-      "description": "חיבור ה-LLM שקורא דפי חשבון, קבלות וקבצים מצורפים בסביבת העבודה הזו, מתוך החיבורים שלכם בסוכנים.",
+      "description": "ספק ה-AI שקורא דפי חשבון, קבלות וקבצים מצורפים במרחב העבודה הזה, שנבחר מבין הספקים שלכם תחת סוכנים.",
       "current": "קורא עם {{connection}} · {{model}}",
       "vision_yes": "קורא תמונות: תמונות וקובצי PDF סרוקים עובדים.",
       "vision_no": "קורא טקסט בלבד: תמונות וקובצי PDF סרוקים דורשים מודל שקורא תמונות.",
@@ -4360,16 +4941,16 @@
       "visionYes": "כן",
       "visionNo": "לא, טקסט בלבד",
       "visionHint": "הזיהוי שואל את Ollama, או מזהה את שם המודל. הגדר ידנית אם הזיהוי שגוי.",
-      "privacy": "המסמכים נשלחים לספק של החיבור הזה. עם Ollama בשרת שלכם, הם אף פעם לא יוצאים ממנו.",
+      "privacy": "המסמכים נשלחים לספק הזה. עם Ollama בשרת שלכם, הם לא יוצאים ממנו.",
       "reset": "השתמש בברירות המחדל של המערכת",
       "saved": "הגדרות קריאת המסמכים נשמרו",
       "saveError": "לא ניתן היה לשמור את ההגדרות",
       "resetDone": "חזרה לברירות המחדל של המערכת",
-      "connection": "חיבור LLM",
+      "connection": "ספק AI",
       "off": "כבוי",
-      "modelPlaceholder": "המודל של החיבור ({{model}})",
-      "manageConnections": "ניהול חיבורים",
-      "noConnections": "עדיין אין לכם חיבור LLM. הוסיפו אחד בסוכנים כדי לקרוא מסמכים."
+      "modelPlaceholder": "מודל ברירת המחדל של הספק ({{model}})",
+      "manageConnections": "ניהול ספקי AI",
+      "noConnections": "עדיין אין לכם ספק AI. הוסיפו אחד תחת סוכנים כדי לקרוא מסמכים."
     },
     "fill": {
       "read": "מילוי מהקובץ הזה",
@@ -4385,6 +4966,54 @@
       "turnedOff": "קריאת המסמכים כובתה"
     },
     "unreadPages": "עמודים שלא נקראו (סריקות, והמודל לא קורא תמונות): {{pages}}. השורות שלהם חסרות בבדיקה הזו."
+  },
+  "reimbursements": {
+    "title": "החזרים וזיכויים",
+    "manage": "ניהול",
+    "addReimbursements": "הוספת החזרים…",
+    "linkAsReimbursement": "קישור כהחזר עבור…",
+    "linkAsTitle": "קישור כהחזר",
+    "counterpartsDescription": "קשרו את התשלומים שהחזירו לכם את הסכום הזה, או זיכוי. בדוחות ובתקציבים נספר רק הסכום נטו.",
+    "anchorsDescription": "בחרו מה העסקה הזו מחזירה. בדוחות ובתקציבים נספר רק הסכום נטו.",
+    "linked": "מקושרים",
+    "paysBack": "מחזיר את",
+    "noLinks": "עדיין לא קושר דבר",
+    "available": "{{amount}} זמין",
+    "amountFor": "סכום עבור {{description}}",
+    "remove": "הסרת {{description}}",
+    "netPreview": "נטו שנספר: {{amount}}",
+    "link": "קישור",
+    "searchPlaceholder": "חיפוש בכל העסקאות…",
+    "results": "תוצאות",
+    "suggestions": "הצעות",
+    "noCandidates": "אין עסקאות תואמות",
+    "overAllocated": "הבנק הקטין את הסכום הזה אחרי הקישור; הדוחות מקטינים את הקישורים שלו באופן יחסי.",
+    "saved": "ההחזרים נשמרו",
+    "badge": "החזר",
+    "badgeTooltip": "מקושר במלואו למה שהוא מחזיר",
+    "rowNet": "נטו {{amount}}",
+    "rowLeft": "{{amount}} לא מקושר",
+    "sectionEmpty": "קשרו תשלומים שהחזירו לכם את הסכום הזה, או זיכוי, כך שרק הנטו ייספר.",
+    "sectionLinked": "מקושר להחזרים",
+    "sectionNet": "נספר בדוחות כ-{{amount}}",
+    "sectionLeft": "{{amount}} עדיין לא מקושר",
+    "disabledTransfer": "לא זמין כי תנועה זו היא העברה. בטלו את קישור ההעברה כדי לקשר החזרים.",
+    "disabledTransferLinked": "תנועה זו היא העברה, ולכן קישורי ההחזר שלה אינם נספרים. בטלו את קישור ההעברה כדי להשתמש בהם שוב.",
+    "errors": {
+      "transfer": "לא ניתן לקשר העברה כהחזר.",
+      "excluded": "לא ניתן לקשר כהחזר עסקה שאינה נכללת בדוחות.",
+      "notLinkable": "לא ניתן לקשר עסקה זו כהחזר.",
+      "noAmount": "לא ניתן לקשר כהחזר עסקה ללא סכום.",
+      "category": "לא ניתן לקשר כהחזר עסקה בקטגוריה מתעלמת או בקטגוריית העברות.",
+      "groupSplit": "לא ניתן לקשר כהחזר עסקה שמחולקת בין אנשים.",
+      "chain": "להחזר לא יכולים להיות החזרים משלו.",
+      "direction": "החזר חייב להיות בכיוון ההפוך.",
+      "beyondAmount": "לא ניתן לקשר החזר ביותר מהסכום שלו.",
+      "shrink": "הסכום לא יכול להיות קטן ממה שכבר קושר ממנו.",
+      "unlinkFirstDirection": "יש לבטל את קישור ההחזרים לפני שינוי הכיוון.",
+      "unlinkFirstGroupSplit": "יש לבטל את קישור ההחזרים לפני חלוקה בין אנשים.",
+      "unlinkFirstTransfer": "יש לבטל את קישור ההחזרים לפני קישור כהעברה."
+    }
   },
   "notifications": {
     "title": "התראות",
@@ -4479,6 +5108,14 @@
       "quota_excess": {
         "label": "מגבלות החשבון",
         "hint": "החשבון שלך חורג מאחת המגבלות שלו."
+      },
+      "account_closing": {
+        "label": "סגירת החשבון",
+        "hint": "נקבע או שונה היום שבו החשבון שלך נסגר."
+      },
+      "agent_routine": {
+        "label": "שגרות",
+        "hint": "השגרה של סוכן דיווחה על משהו."
       }
     },
     "group": {
@@ -4487,6 +5124,9 @@
       "batch": "הוצאות משותפות שנוספו על ידי {{actor}}: {{number}}",
       "share": "החלק שלך ב-{{group}}: {{amount}}",
       "paid": "תשלום שנרשם על ידי {{actor}}"
+    },
+    "routine": {
+      "detail": "שגרה: {{name}}"
     }
   },
   "accessLog": {
@@ -4546,19 +5186,39 @@
       "max_assistant_messages_per_month": "הודעות לעוזר החודש"
     },
     "reached": {
-      "max_personal_workspaces": "החשבון הזה הגיע למגבלה של {{maximum}} סביבות עבודה אישיות. יש להעביר סביבות עבודה לארכיון עד שיישארו פחות מ-{{maximum}}, ואז ליצור אחרת.",
-      "max_business_workspaces": "החשבון הזה הגיע למגבלה של {{maximum}} סביבות עבודה עסקיות. יש להעביר סביבות עבודה לארכיון עד שיישארו פחות מ-{{maximum}}, ואז ליצור אחרת.",
-      "max_bank_connections": "החשבון הזה הגיע למגבלה של {{maximum}} חיבורי בנק בסביבות העבודה שיצר. יש להסיר חיבורים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
-      "max_members_per_workspace": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חברים. יש להסיר חברים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
-      "max_assistant_messages_per_month": "הגעת למגבלה של {{maximum}} הודעות לעוזר החודש. היא מתחילה מחדש ביום הראשון של החודש הבא."
+      "max_personal_workspaces_one": "החשבון הזה הגיע למגבלה של {{maximum}} סביבת עבודה אישית. יש להעביר סביבות עבודה לארכיון עד שלא תישאר אף אחת, ואז ליצור אחרת.",
+      "max_personal_workspaces_other": "החשבון הזה הגיע למגבלה של {{maximum}} סביבות עבודה אישיות. יש להעביר סביבות עבודה לארכיון עד שיישארו פחות מ-{{maximum}}, ואז ליצור אחרת.",
+      "max_personal_workspaces_two": "החשבון הזה הגיע למגבלה של {{maximum}} סביבות עבודה אישיות. יש להעביר סביבות עבודה לארכיון עד שיישארו פחות מ-{{maximum}}, ואז ליצור אחרת.",
+      "max_business_workspaces_one": "החשבון הזה הגיע למגבלה של {{maximum}} סביבת עבודה עסקית. יש להעביר סביבות עבודה לארכיון עד שלא תישאר אף אחת, ואז ליצור אחרת.",
+      "max_business_workspaces_other": "החשבון הזה הגיע למגבלה של {{maximum}} סביבות עבודה עסקיות. יש להעביר סביבות עבודה לארכיון עד שיישארו פחות מ-{{maximum}}, ואז ליצור אחרת.",
+      "max_business_workspaces_two": "החשבון הזה הגיע למגבלה של {{maximum}} סביבות עבודה עסקיות. יש להעביר סביבות עבודה לארכיון עד שיישארו פחות מ-{{maximum}}, ואז ליצור אחרת.",
+      "max_bank_connections_one": "החשבון הזה הגיע למגבלה של {{maximum}} חיבור בנק בסביבות העבודה שיצר. יש להסיר חיבורים עד שלא יישאר אף אחד, ואז להוסיף אחר.",
+      "max_bank_connections_other": "החשבון הזה הגיע למגבלה של {{maximum}} חיבורי בנק בסביבות העבודה שיצר. יש להסיר חיבורים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
+      "max_bank_connections_two": "החשבון הזה הגיע למגבלה של {{maximum}} חיבורי בנק בסביבות העבודה שיצר. יש להסיר חיבורים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
+      "max_members_per_workspace_one": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חבר. יש להסיר חברים עד שלא יישאר אף אחד, ואז להוסיף אחר.",
+      "max_members_per_workspace_other": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חברים. יש להסיר חברים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
+      "max_members_per_workspace_two": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חברים. יש להסיר חברים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
+      "max_assistant_messages_per_month_one": "הגעת למגבלה של {{maximum}} הודעה לעוזר החודש. היא מתחילה מחדש ביום הראשון של החודש הבא.",
+      "max_assistant_messages_per_month_other": "הגעת למגבלה של {{maximum}} הודעות לעוזר החודש. היא מתחילה מחדש ביום הראשון של החודש הבא.",
+      "max_assistant_messages_per_month_two": "הגעת למגבלה של {{maximum}} הודעות לעוזר החודש. היא מתחילה מחדש ביום הראשון של החודש הבא."
     },
     "ownerReached": {
-      "max_bank_connections": "הבעלים של סביבת העבודה הזו הגיעו למגבלה של {{maximum}} חיבורי בנק. כל מי שיכול לערוך את סביבת העבודה הזו יכול להסיר את החיבורים שלה; חיבור חדש ייכנס כשלבעלים יהיו פחות מ-{{maximum}}.",
-      "max_members_per_workspace": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חברים של הבעלים שלה. יש להסיר חברים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר."
+      "max_bank_connections_one": "הבעלים של סביבת העבודה הזו הגיעו למגבלה של {{maximum}} חיבור בנק. כל מי שיכול לערוך את סביבת העבודה הזו יכול להסיר את החיבורים שלה; חיבור חדש ייכנס כשלבעלים לא יישאר אף חיבור.",
+      "max_bank_connections_other": "הבעלים של סביבת העבודה הזו הגיעו למגבלה של {{maximum}} חיבורי בנק. כל מי שיכול לערוך את סביבת העבודה הזו יכול להסיר את החיבורים שלה; חיבור חדש ייכנס כשלבעלים יהיו פחות מ-{{maximum}}.",
+      "max_bank_connections_two": "הבעלים של סביבת העבודה הזו הגיעו למגבלה של {{maximum}} חיבורי בנק. כל מי שיכול לערוך את סביבת העבודה הזו יכול להסיר את החיבורים שלה; חיבור חדש ייכנס כשלבעלים יהיו פחות מ-{{maximum}}.",
+      "max_members_per_workspace_one": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חבר של הבעלים שלה. יש להסיר חברים עד שלא יישאר אף אחד, ואז להוסיף אחר.",
+      "max_members_per_workspace_other": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חברים של הבעלים שלה. יש להסיר חברים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר.",
+      "max_members_per_workspace_two": "סביבת העבודה הזו הגיעה למגבלה של {{maximum}} חברים של הבעלים שלה. יש להסיר חברים עד שיישארו פחות מ-{{maximum}}, ואז להוסיף אחר."
     },
     "none": "{{label}}: המגבלה של החשבון הזה במופע הזה היא 0, ולכן אי אפשר להוסיף.",
     "ownerNone": "{{label}}: לבעלים של סביבת העבודה הזו יש מגבלה של 0 במופע הזה, ולכן אי אפשר להוסיף.",
     "reachedGeneric": "החשבון הזה הגיע לאחת ממגבלות השימוש שלו."
+  },
+  "accountClosing": {
+    "title": "החשבון שלך ייסגר ב-{{date}}",
+    "detail": "עד אז אפשר לקרוא ולייצא הכול, אבל אי אפשר לשנות דבר.",
+    "notice": "החשבון שלך ייסגר ב-{{date}}. עד אז אפשר לקרוא ולייצא הכול, אבל אי אפשר לשנות דבר.",
+    "error": "החשבון הזה נסגר, ולכן אפשר לקרוא ולייצא אותו, אבל לא לשנות."
   },
   "workspaceStatus": {
     "notice": "סביבת העבודה הזו מושעית. אפשר לקרוא ולייצא הכול, אבל אי אפשר לשנות דבר.",
@@ -4582,5 +5242,21 @@
     "range": "{{from}}–{{to}} מתוך {{total}}",
     "updated": "סביבת העבודה עודכנה",
     "managedBy": "בניהול {{email}}"
+  },
+  "invitation": {
+    "title": "הזמנה לסביבת עבודה",
+    "summary": "{{inviter}} הזמין אותך להצטרף אל \"{{workspace}}\" בתפקיד {{role}}.",
+    "summaryNoInviter": "הוזמנת להצטרף אל \"{{workspace}}\" בתפקיד {{role}}.",
+    "sentTo": "נשלחה אל {{email}}. בתוקף עד {{date}}.",
+    "accept": "אישור ההזמנה",
+    "joined": "הצטרפת אל {{workspace}}",
+    "signInToAccept": "התחברות לאישור",
+    "createAccountHint": "אין עדיין חשבון עבור {{email}}? בחרו סיסמה כדי ליצור אותו ולהצטרף.",
+    "createAccount": "יצירת חשבון והצטרפות",
+    "otherAccount": "התחברת בתור {{current}}, אבל ההזמנה נשלחה אל {{email}}. התחברו עם הכתובת הזו כדי לאשר אותה.",
+    "switchAccount": "התחברות עם חשבון אחר",
+    "gone": "ההזמנה הזו כבר לא בתוקף. בקשו הזמנה חדשה ממי ששלח אותה.",
+    "missing": "הקישור חסר. פתחו שוב את הקישור מההזמנה.",
+    "accountExists": "כבר קיים חשבון עם הכתובת הזו. התחברו כדי לאשר את ההזמנה."
   }
 }

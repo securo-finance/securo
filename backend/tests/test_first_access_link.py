@@ -15,8 +15,9 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.admin_access_log import AdminAccessLog
 from app.models.user import User
-from app.services import email_service
+from app.services import admin_service, email_service
 
 TOKEN = "operator-secret-token"
 URL = "/api/operator/accounts"
@@ -94,6 +95,8 @@ async def test_the_message_carries_a_link_that_sets_the_first_password(
     assert "está pronta" in message.subject
     assert "72 horas" in message.text
     assert "https://app.example.com/reset-password?token=" in message.text
+    # The screen it opens speaks the account's language too.
+    assert f"?token={_token(message.text)}&lng=pt-BR" in message.text
 
     assert (await _login(client)).status_code == 400
     assert (await _set_password(client, _token(message.text))).status_code == 200
@@ -167,6 +170,7 @@ async def test_the_link_in_the_response_works_and_stays_out_of_the_logs(
     assert resp.status_code == 201, resp.text
     link = resp.json()["first_access_link"]
     token = _token(link)
+    assert link.endswith(f"?token={token}&lng=pt-BR")
 
     assert token not in caplog.text
     assert (await _set_password(client, token)).status_code == 200
@@ -298,3 +302,201 @@ async def test_a_link_for_an_address_changed_meanwhile_sets_no_password(
     )
     assert user is not None
     assert user.password_set_at is None
+
+
+# --- Signed in once the first password is set -------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_setting_the_first_password_signs_the_person_in_once(operator, sent, client: AsyncClient):
+    await client.post(URL, json=_body(), headers=operator)
+    token = _token(sent[0].text)
+
+    resp = await _set_password(client, token)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["token_type"] == "bearer"
+    me = await client.get(
+        "/api/users/me", headers={"Authorization": f"Bearer {body['access_token']}"}
+    )
+    assert me.status_code == 200
+    assert me.json()["email"] == "ana@example.com"
+
+    # The link is spent: it hands out no second session.
+    again = await _set_password(client, token, "someoneelse99")
+    assert again.status_code == 400
+    assert "access_token" not in again.text
+
+
+@pytest.mark.asyncio
+async def test_with_2fa_on_the_first_password_asks_for_the_second_factor(
+    operator, sent, client: AsyncClient, session: AsyncSession
+):
+    opened = (await client.post(URL, json=_body(), headers=operator)).json()
+    await session.execute(
+        update(User)
+        .where(User.id == opened["user_id"])
+        .values(is_2fa_enabled=True, totp_secret="JBSWY3DPEHPK3PXP")
+    )
+    await session.commit()
+
+    resp = await _set_password(client, _token(sent[0].text))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["requires_2fa"] is True
+    assert body["available_methods"] == ["totp"]
+    assert body["temp_token"]
+    assert "access_token" not in body
+
+
+@pytest.mark.asyncio
+async def test_a_recovery_link_still_answers_without_a_session(operator, sent, client: AsyncClient):
+    await client.post(URL, json=_body(first_access="response"), headers=operator)
+    await client.post("/api/auth/forgot-password", json={"email": "ana@example.com"})
+    [recovery_message] = sent
+
+    resp = await _set_password(client, _token(recovery_message.text))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() is None
+
+
+# --- The template an administrator saves ------------------------------------------
+
+PT_TEMPLATE = {
+    "subject": "Bem-vinda ao {app_name}",
+    "body": "Sua conta foi criada.\n\n{link}\n\nO link vale {lifetime}.",
+}
+
+
+async def _save(client: AsyncClient, headers: dict, first_access: object, templates: object = None):
+    return await client.put(
+        "/api/admin/email",
+        json={"templates": templates or {}, "first_access_templates": first_access},
+        headers=headers,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_built_in_first_access_text_is_what_the_state_shows(
+    client: AsyncClient, admin_auth_headers
+):
+    resp = await client.get("/api/admin/email", headers=admin_auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["first_access_templates"] == email_service.DEFAULT_FIRST_ACCESS_TEMPLATES
+
+
+@pytest.mark.asyncio
+async def test_the_saved_first_access_template_is_what_the_account_reads(
+    monkeypatch, operator, sent, client: AsyncClient, admin_auth_headers
+):
+    # Saved where the screen allows it, then read where accounts are opened.
+    monkeypatch.setattr(get_settings(), "managed_instance", False)
+    saved = await _save(client, admin_auth_headers, {"pt": PT_TEMPLATE})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["first_access_templates"]["pt"] == PT_TEMPLATE
+    # The language left out keeps the built-in text.
+    assert (
+        saved.json()["first_access_templates"]["en"]
+        == email_service.DEFAULT_FIRST_ACCESS_TEMPLATES["en"]
+    )
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+
+    user_id = (await client.post(URL, json=_body(), headers=operator)).json()["user_id"]
+    await client.post(f"{URL}/{user_id}/first-access-link", headers=operator)
+
+    assert len(sent) == 2
+    for message in sent:
+        assert message.subject == "Bem-vinda ao Securo"
+        assert "O link vale 72 horas." in message.text
+    assert (await _set_password(client, _token(sent[1].text))).status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first_access", "reason"),
+    [
+        # {minutes} belongs to the recovery message, {lifetime} to this one.
+        ({"en": {"subject": "Hi", "body": "Open:\n\n{link}\n\nfor {minutes} minutes"}}, "minutes"),
+        ({"en": {"subject": "Hi", "body": "Open {link} now"}}, "alone on its own line"),
+        ({"en": {"subject": "Hi", "body": "Open:\n\n{link}\n\nor evil.example"}}, "other than"),
+        ({"en": {"subject": "Hi\nthere", "body": "Open:\n\n{link}"}}, "single line"),
+        ({"en": {"subject": "Hi"}}, "needs a body"),
+    ],
+)
+async def test_a_bad_first_access_template_answers_400_and_saves_nothing(
+    first_access, reason, client: AsyncClient, admin_auth_headers, session: AsyncSession
+):
+    resp = await _save(client, admin_auth_headers, first_access)
+    assert resp.status_code == 400
+    assert reason in resp.json()["detail"]
+    assert resp.json()["detail"].startswith("First-access email:")
+
+    assert await admin_service.get_first_access_templates(session) == {}
+
+
+@pytest.mark.asyncio
+async def test_lifetime_is_refused_in_the_recovery_template(client: AsyncClient, admin_auth_headers):
+    resp = await _save(
+        client,
+        admin_auth_headers,
+        {},
+        templates={"en": {"subject": "Reset", "body": "Open:\n\n{link}\n\nfor {lifetime}"}},
+    )
+    assert resp.status_code == 400
+    assert "lifetime" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_body_without_first_access_templates_answers_400(
+    client: AsyncClient, admin_auth_headers
+):
+    resp = await client.put(
+        "/api/admin/email", json={"templates": {}}, headers=admin_auth_headers
+    )
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_clearing_returns_the_first_access_text_to_the_built_in_one(
+    client: AsyncClient, admin_auth_headers, session: AsyncSession
+):
+    await _save(client, admin_auth_headers, {"pt": PT_TEMPLATE})
+    cleared = await _save(client, admin_auth_headers, {})
+    assert cleared.status_code == 200
+    assert cleared.json()["first_access_templates"] == email_service.DEFAULT_FIRST_ACCESS_TEMPLATES
+
+
+    entries = list(
+        (await session.execute(select(AdminAccessLog).order_by(AdminAccessLog.created_at))).scalars()
+    )
+    assert [e.changes for e in entries] == [
+        {"first_access_templates": {"pt": {"from": None, "to": PT_TEMPLATE}}},
+        {"first_access_templates": {"pt": {"from": PT_TEMPLATE, "to": None}}},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_first_access_template_edited_by_hand_falls_back_to_the_built_in_text(
+    operator, sent, client: AsyncClient, session: AsyncSession
+):
+
+    await admin_service.set_app_setting(
+        session,
+        admin_service.FIRST_ACCESS_TEMPLATES_KEY,
+        '{"pt": {"subject": "Oi", "body": "Abra {link} com {secret}."}}',
+    )
+    resp = await client.post(URL, json=_body(), headers=operator)
+    assert resp.status_code == 201, resp.text
+    [message] = sent
+    assert "está pronta" in message.subject
+
+
+@pytest.mark.asyncio
+async def test_on_a_managed_instance_the_first_access_template_is_locked(
+    operator, client: AsyncClient, admin_auth_headers, session: AsyncSession
+):
+
+    resp = await _save(client, admin_auth_headers, {"pt": PT_TEMPLATE})
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "instance_managed"
+    assert await admin_service.get_first_access_templates(session) == {}

@@ -24,6 +24,7 @@ LOAN_COLLATERAL_TYPES = frozenset({"real_estate", "vehicle"})
 # sub-cent market price survives the conversion instead of rounding to 0.00
 # (issue #622). Monetary amounts keep two.
 ASSET_PRICE_DECIMALS = 6
+ASSET_QUANTITY_DECIMALS = 8
 
 # external_metadata key for the date a sync provider says its reported value
 # is as of. The sync writes a fresh AssetValue every day, so a balance the
@@ -53,7 +54,7 @@ class Asset(Base):
     name: Mapped[str] = mapped_column(String(255))
     type: Mapped[str] = mapped_column(String(50))  # real_estate, vehicle, valuable, investment, other
     currency: Mapped[str] = mapped_column(String(3), default="USD")
-    units: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=6), nullable=True)
+    units: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=17, scale=ASSET_QUANTITY_DECIMALS), nullable=True)
     valuation_method: Mapped[str] = mapped_column(String(20), default="manual")  # manual, growth_rule
     purchase_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     purchase_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)

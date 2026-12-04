@@ -49,6 +49,8 @@ describe('plugin catalog', () => {
   it('derives the plugin type from what it contributes', () => {
     expect(pluginTypes(entry({}))).toEqual(['data'])
     expect(pluginTypes(entry({ contributes: { widgets: 1, connectors: 1, rules: 0 } }))).toEqual(['interface', 'code'])
+    // MCP servers are tools for the agents, not code that runs (ADR 0069).
+    expect(pluginTypes(entry({ contributes: { mcp_servers: 1 } }))).toEqual(['agents'])
   })
 
   it('searches names in every language, accents aside, plus owner and topics', () => {

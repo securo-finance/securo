@@ -2,7 +2,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from fastapi_users.exceptions import UserAlreadyExists
 from sqlalchemy import func, select
@@ -532,71 +532,109 @@ async def set_app_setting(
 
 EMAIL_TEMPLATES_KEY = "email_templates"
 
-#: The action an administrator's save of the recovery templates leaves in the
+#: The first-access message (#1967), stored apart from the recovery one so each
+#: is read and checked with its own placeholders.
+FIRST_ACCESS_TEMPLATES_KEY = "first_access_email_templates"
+
+#: The action an administrator's save of the email templates leaves in the
 #: access log (#605). The target is the instance, not an account.
 EMAIL_TEMPLATES_ACTION = "settings.email_templates"
 
 #: What the record says the action was for. This route carries no reason field
 #: like the account ones (#556): it changes how the instance sends its own
-#: message, not anything about one person, and what the record has to answer
+#: messages, not anything about one person, and what the record has to answer
 #: is who changed the text and what it said before and after.
-EMAIL_TEMPLATES_REASON = "Recovery email templates updated"
+EMAIL_TEMPLATES_REASON = "Email templates updated"
 
 
-async def get_email_templates(session: AsyncSession) -> dict[str, dict[str, str]]:
-    """The recovery templates an administrator saved, or nothing.
+async def _saved_templates(
+    session: AsyncSession,
+    key: str,
+    parse: Callable[[str], dict[str, dict[str, str]]],
+) -> dict[str, dict[str, str]]:
+    """The templates stored under `key`, or nothing.
 
     A value edited by hand in the database is dropped instead of raising: the
-    person asking for their account back must still get the built-in text.
+    person waiting for the message must still get the built-in text.
     """
-    setting = await get_app_setting(session, EMAIL_TEMPLATES_KEY)
+    setting = await get_app_setting(session, key)
     if setting is None:
         return {}
     try:
-        return email_service.parse_templates(setting.value)
+        return parse(setting.value)
     except email_service.TemplateError:
-        logger.warning("Stored email templates no longer validate; using the built-in text")
+        logger.warning("Stored %s no longer validates; using the built-in text", key)
         return {}
+
+
+async def get_email_templates(session: AsyncSession) -> dict[str, dict[str, str]]:
+    """The recovery templates an administrator saved, or nothing."""
+    return await _saved_templates(session, EMAIL_TEMPLATES_KEY, email_service.parse_templates)
+
+
+async def get_first_access_templates(session: AsyncSession) -> dict[str, dict[str, str]]:
+    """The first-access templates an administrator saved, or nothing."""
+    return await _saved_templates(
+        session, FIRST_ACCESS_TEMPLATES_KEY, email_service.parse_first_access_templates
+    )
+
+
+async def _stage_templates(
+    session: AsyncSession,
+    key: str,
+    previous: dict[str, dict[str, str]],
+    templates: dict[str, dict[str, str]],
+) -> dict[str, dict]:
+    """Stage the templates, or their removal, and return what moved per language.
+
+    Nothing is committed here, so the record lands with the change. Only the
+    languages whose text moved are named, and `None` is the built-in text: the
+    record reads as what the message was and what it became.
+    """
+    if templates:
+        await set_app_setting(
+            session, key, json.dumps(templates, ensure_ascii=False, sort_keys=True), commit=False
+        )
+    else:
+        await delete_app_setting(session, key, commit=False)
+    return {
+        language: {"from": previous.get(language), "to": templates.get(language)}
+        for language in sorted(set(previous) | set(templates))
+        if previous.get(language) != templates.get(language)
+    }
 
 
 async def update_email_templates(
     session: AsyncSession,
     templates: dict[str, dict[str, str]],
+    first_access_templates: dict[str, dict[str, str]],
     current_user_id: uuid.UUID,
     *,
     ip: Optional[str] = None,
 ) -> None:
-    """Save the recovery templates and record who changed what (#605).
+    """Save the recovery and first-access templates and record who changed what (#605).
 
-    The save and its record are one commit, the way every account action is
-    (ADR 0042): either the new text is what goes out and the log says who put
-    it there, or neither happened. The record keeps only what the endpoint
+    Both saves and their record are one commit, the way every account action
+    is (ADR 0042): either the new text is what goes out and the log says who
+    put it there, or neither happened. The record keeps only what the endpoint
     itself validated, a subject and a body per language, so no other field of
     the request can reach it; the provider's key lives in the environment and
     is never read here.
     """
-    previous = await get_email_templates(session)
-    # Stored, or cleared back to the built-in text; the session is not
-    # committed here, so the record below lands with it.
-    if templates:
-        await set_app_setting(
-            session,
-            EMAIL_TEMPLATES_KEY,
-            json.dumps(templates, ensure_ascii=False, sort_keys=True),
-            commit=False,
-        )
-    else:
-        await delete_app_setting(session, EMAIL_TEMPLATES_KEY, commit=False)
-
-    # Only the languages whose text moved are named, and `None` is the built-in
-    # text: the record reads as what the message was and what it became.
-    changed: dict[str, dict] = {}
-    for language in sorted(set(previous) | set(templates)):
-        if previous.get(language) != templates.get(language):
-            changed[language] = {
-                "from": previous.get(language),
-                "to": templates.get(language),
-            }
+    changes: dict[str, dict] = {}
+    recovery = await _stage_templates(
+        session, EMAIL_TEMPLATES_KEY, await get_email_templates(session), templates
+    )
+    if recovery:
+        changes["templates"] = recovery
+    first_access = await _stage_templates(
+        session,
+        FIRST_ACCESS_TEMPLATES_KEY,
+        await get_first_access_templates(session),
+        first_access_templates,
+    )
+    if first_access:
+        changes["first_access_templates"] = first_access
 
     await _record_instance_access(
         session,
@@ -604,7 +642,7 @@ async def update_email_templates(
         EMAIL_TEMPLATES_ACTION,
         EMAIL_TEMPLATES_REASON,
         ip,
-        changes={"templates": changed} if changed else None,
+        changes=changes or None,
     )
     await session.commit()
 

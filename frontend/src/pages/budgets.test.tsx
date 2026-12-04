@@ -130,6 +130,16 @@ describe('Budget settings page', () => {
     })
   })
 
+  it('lets the suggestion dialog body shrink so long rows cannot push past its edge', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const description = await screen.findByText(t('budgets.suggestDescription', { months: 3 }))
+
+    // jsdom has no layout, so the class that stops the grid item growing is what can be asserted.
+    expect(description.parentElement).toHaveClass('min-w-0')
+  })
+
   it('saves budget edits together and persists a recurring toggle-off without changing amount', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
     const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
