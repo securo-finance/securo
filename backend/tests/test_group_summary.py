@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from httpx import AsyncClient
 
+from app.models.fx_rate import FxRate
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
 
@@ -79,10 +80,11 @@ async def test_summary_covers_every_split_not_just_the_recent_page(
     assert len(resp.json()) == 20
 
 
-async def test_summary_counts_debits_only_in_the_category_split(
+async def test_summary_counts_debits_only(
     client, auth_headers, session, test_user, test_workspace, test_account, test_categories
 ):
-    """Money coming back isn't spend: it lifts the total, not the breakdown."""
+    """Money coming back isn't spend: not in the total, the trend or the
+    breakdown, so the headline matches the category bar (#2192)."""
     group, member = await _group_with_member(client, auth_headers)
 
     for amount, kind in ((Decimal("40.00"), "debit"), (Decimal("10.00"), "credit")):
@@ -114,8 +116,90 @@ async def test_summary_counts_debits_only_in_the_category_split(
     body = (await client.get(
         f"/api/groups/{group['id']}/summary", headers=auth_headers
     )).json()
-    assert Decimal(body["total_moved"]) == Decimal("50.00")
+    assert Decimal(body["total_moved"]) == Decimal("40.00")
+    assert [Decimal(m["total"]) for m in body["months"]] == [Decimal("40.00")]
     assert Decimal(body["categories"][0]["total"]) == Decimal("40.00")
+
+
+async def test_summary_is_in_the_group_currency_not_the_viewers(
+    client, auth_headers, session, test_user, test_workspace, test_account, test_categories
+):
+    """A BRL group read by someone who displays NOK (#2192).
+
+    Each row carries an ``amount_primary`` in NOK, as a sync stores it. The
+    page labels the figures in BRL, so they must be BRL: a BRL row reads as
+    its own amount, a USD row is converted to BRL at its date, and the BRL
+    rent credited back to the group counts nowhere.
+    """
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "NOK"}
+    resp = await client.post(
+        "/api/groups",
+        headers=auth_headers,
+        json={"name": "Obra", "kind": "social", "default_currency": "BRL"},
+    )
+    assert resp.status_code == 201, resp.text
+    group = resp.json()
+    member = (await client.post(
+        f"/api/groups/{group['id']}/members", headers=auth_headers, json={"name": "Ana"}
+    )).json()
+
+    for quote, rate in (("BRL", "5.00"), ("NOK", "10.00")):
+        session.add(FxRate(
+            id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
+            rate=Decimal(rate), date=date(2026, 3, 1), source="test",
+        ))
+
+    labour, materials = test_categories[0], test_categories[1]
+    rows = (
+        # amount, currency, amount_primary (NOK), type, category, date
+        (Decimal("100.00"), "BRL", Decimal("200.00"), "debit", labour, date(2026, 3, 2)),
+        (Decimal("50.00"), "BRL", Decimal("100.00"), "debit", materials, date(2026, 4, 6)),
+        (Decimal("10.00"), "USD", Decimal("100.00"), "debit", materials, date(2026, 4, 7)),
+        (Decimal("80.00"), "BRL", Decimal("160.00"), "credit", labour, date(2026, 4, 10)),
+    )
+    for amount, currency, primary, kind, category, on in rows:
+        txn = Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            category_id=category.id,
+            description=kind,
+            amount=amount,
+            currency=currency,
+            amount_primary=primary,
+            date=on,
+            type=kind,
+            source="sync",
+        )
+        session.add(txn)
+        session.add(TransactionSplit(
+            id=uuid.uuid4(),
+            transaction_id=txn.id,
+            group_member_id=uuid.UUID(member["id"]),
+            workspace_id=test_workspace.id,
+            share_amount=amount,
+            share_type="exact",
+        ))
+    await session.commit()
+
+    body = (await client.get(
+        f"/api/groups/{group['id']}/summary", headers=auth_headers
+    )).json()
+
+    assert body["default_currency"] == "BRL"
+    # 100.00 + 50.00 BRL, and US$ 10.00 at 5 BRL per dollar; no credit.
+    assert Decimal(body["total_moved"]) == Decimal("200.00")
+    assert [(m["month"], Decimal(m["total"])) for m in body["months"]] == [
+        ("2026-03", Decimal("100.00")),
+        ("2026-04", Decimal("100.00")),
+    ]
+    by_category = {c["category_id"]: Decimal(c["total"]) for c in body["categories"]}
+    assert by_category == {
+        str(labour.id): Decimal("100.00"),
+        str(materials.id): Decimal("100.00"),
+    }
+    assert sum(by_category.values()) == Decimal(body["total_moved"])
 
 
 async def test_summary_empty_group(client, auth_headers, test_user):
