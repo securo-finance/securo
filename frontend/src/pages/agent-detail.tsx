@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, Edit2, Trash2, Plus, MessageSquare } from 'lucide-react'
@@ -12,6 +12,7 @@ import { AgentFormDialog } from '@/components/agents/agent-form-dialog'
 import { ChatPanel } from '@/components/agents/chat-panel'
 import { KnowledgeSection } from '@/components/agents/knowledge-section'
 import { ToolsSection } from '@/components/agents/tools-section'
+import { RoutinesSection } from '@/components/agents/routines-section'
 import { useWorkspace } from '@/contexts/workspace-context'
 
 export default function AgentDetailPage() {
@@ -22,6 +23,9 @@ export default function AgentDetailPage() {
   const { canWrite } = useWorkspace()
   const [editOpen, setEditOpen] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
+  // The tab can be linked to: a routine's report notification opens ?tab=routines&run=...
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState(searchParams.get('tab') ?? 'chat')
   // Increments on every sidebar click so the chat input refocuses even
   // when the conversation id didn't actually change (e.g. clicking "+"
   // while already on a null conversation).
@@ -112,12 +116,13 @@ export default function AgentDetailPage() {
         )}
       </div>
 
-      <Tabs defaultValue="chat" className="flex-1 flex flex-col min-h-0">
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col min-h-0">
         <div className="px-4 pt-3">
           <TabsList>
             <TabsTrigger value="chat">{t('agents.detail.tabs.chat')}</TabsTrigger>
             <TabsTrigger value="knowledge">{t('agents.detail.tabs.knowledge')}</TabsTrigger>
             <TabsTrigger value="tools">{t('agents.detail.tabs.tools')}</TabsTrigger>
+            <TabsTrigger value="routines">{t('agents.detail.tabs.routines')}</TabsTrigger>
           </TabsList>
         </div>
 
@@ -176,6 +181,17 @@ export default function AgentDetailPage() {
 
         <TabsContent value="tools" className="flex-1 overflow-y-auto px-4 py-3">
           <ToolsSection agentId={id} />
+        </TabsContent>
+
+        <TabsContent value="routines" className="flex-1 overflow-y-auto px-4 py-3">
+          <RoutinesSection
+            agentId={id}
+            onAsk={(conversation) => {
+              // "Ask about this": the report's conversation, in the chat.
+              setConversationId(conversation)
+              setTab('chat')
+            }}
+          />
         </TabsContent>
       </Tabs>
 

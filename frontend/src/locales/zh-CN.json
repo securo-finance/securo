@@ -3337,7 +3337,8 @@
       "tabs": {
         "chat": "对话",
         "knowledge": "知识库",
-        "tools": "工具"
+        "tools": "工具",
+        "routines": "例行任务"
       },
       "conversations": "对话列表",
       "newConversation": "新建对话",
@@ -3432,7 +3433,8 @@
         "update_budget": "更新预算",
         "delete_budget": "删除预算",
         "update_transaction_notes": "编辑交易备注",
-        "create_category_group": "创建分类组"
+        "create_category_group": "创建分类组",
+        "create_routine": "新建例行任务"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3458,7 +3460,8 @@
         "manualAccountMoney": "{{label}}：{{amount}}",
         "manualAccountDate": "{{label}}：{{date}}",
         "manualAccountChange": "{{field}}：{{before}} → {{after}}",
-        "manualAccountNoChanges": "无变更"
+        "manualAccountNoChanges": "无变更",
+        "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}"
       }
     },
     "conversation": {
@@ -3660,6 +3663,76 @@
       "setUpTitle": "设置 {{name}}",
       "setUpHint": "你填写的内容会加密保存，并且只发送到 {{host}}。",
       "optional": "可选"
+    },
+    "routines": {
+      "title": "例行任务",
+      "subtitle": "此智能体按计划自行完成的工作。发现值得告诉你的事情时，你会以通知的形式收到它的报告。",
+      "add": "新建例行任务",
+      "empty": "还没有例行任务。新建一个，或在聊天中让智能体设置。",
+      "off": "已关闭",
+      "next": "下次 {{when}}",
+      "history": "历史",
+      "runNow": "立即运行",
+      "edit": "编辑",
+      "remove": "移除",
+      "removeTitle": "移除 {{name}}？",
+      "removeHint": "它将不再运行，以往的报告也会一并删除。",
+      "saveFailed": "无法保存例行任务",
+      "runFailed": "无法启动例行任务",
+      "started": "已启动：完成后报告会显示在这里",
+      "saved": "已保存",
+      "neverRan": "尚未运行",
+      "openReport": "打开报告",
+      "report": "报告",
+      "reportMissing": "此报告已无法读取。",
+      "ask": "就此提问",
+      "editTitle": "编辑例行任务",
+      "addTitle": "新建例行任务",
+      "formHint": "写明智能体应自行做什么、多久一次，以及什么时候值得告诉你。",
+      "timezoneHint": "时间按工作区的时区计算 ({{tz}})。",
+      "save": "保存",
+      "paused": {
+        "failing": "多次失败后已暂停",
+        "creator_left": "已暂停：创建者已离开工作区"
+      },
+      "status": {
+        "queued": "等待中",
+        "running": "运行中",
+        "reported": "已报告",
+        "silent": "没有新内容",
+        "failed": "失败"
+      },
+      "schedule": {
+        "hourly": "每 {{count}} 小时",
+        "daily": "每天 {{time}}",
+        "weekly": "每周{{days}} {{time}}",
+        "weekdaysOnly": "工作日",
+        "monthly": "每月 {{day}} 日 {{time}}",
+        "once": "一次，{{when}}"
+      },
+      "frequency": {
+        "hourly": "每隔几小时",
+        "daily": "每天",
+        "weekly": "每周",
+        "monthly": "每月",
+        "once": "一次"
+      },
+      "fields": {
+        "name": "名称",
+        "instructions": "说明",
+        "instructionsPlaceholder": "例如：查看本周的交易，并在网上为我最贵的订阅寻找更便宜的替代品。只有找到至少节省 100 元时才告诉我。",
+        "frequency": "频率",
+        "weekdays": "星期",
+        "every": "每隔（小时）",
+        "at": "时间",
+        "day": "日期",
+        "time": "时间",
+        "notify": "报告"
+      },
+      "notify": {
+        "new": "只在有新内容时",
+        "always": "每次"
+      }
     }
   },
   "reconciliation": {
@@ -4721,6 +4794,10 @@
       "account_closing": {
         "label": "账户关闭",
         "hint": "您的账户关闭日期已设定或更改。"
+      },
+      "agent_routine": {
+        "label": "例行任务",
+        "hint": "智能体的例行任务报告了一些内容。"
       }
     },
     "group": {
@@ -4729,6 +4806,9 @@
       "batch": "{{actor}} 添加了 {{number}} 笔共享支出",
       "share": "你在 {{group}} 中的份额：{{amount}}",
       "paid": "{{actor}} 记录了一笔付款"
+    },
+    "routine": {
+      "detail": "例行任务：{{name}}"
     }
   },
   "accessLog": {

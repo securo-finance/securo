@@ -2721,6 +2721,55 @@ export interface Agent {
 
 export type LlmConnectionKind = 'ollama' | 'openai' | 'anthropic' | 'openai_compatible'
 
+/** When a routine runs, in the workspace's timezone (ADR 0070). */
+export type RoutineSchedule =
+  | { frequency: 'hourly'; every: number }
+  | { frequency: 'daily'; time: string }
+  | { frequency: 'weekly'; weekdays: number[]; time: string }
+  | { frequency: 'monthly'; day: number; time: string }
+  | { frequency: 'once'; at: string }
+
+export interface RoutineRunSummary {
+  id: string
+  status: 'queued' | 'running' | 'reported' | 'silent' | 'failed'
+  trigger: 'schedule' | 'manual'
+  report_title: string | null
+  error: string | null
+  conversation_id: string | null
+  created_at: string | null
+  finished_at: string | null
+}
+
+export interface RoutineRun extends RoutineRunSummary {
+  routine_id: string
+  report: string | null
+}
+
+/** Work an agent does on its own, on a schedule (ADR 0070). */
+export interface AgentRoutine {
+  id: string
+  agent_id: string
+  name: string
+  instructions: string
+  schedule: RoutineSchedule
+  notify: 'new' | 'always'
+  active: boolean
+  paused_reason: string | null
+  next_run_at: string | null
+  last_run_at: string | null
+  created_by: string
+  mine: boolean
+  can_manage: boolean
+  last_run: RoutineRunSummary | null
+}
+
+export interface RoutinePayload {
+  name: string
+  instructions: string
+  schedule: RoutineSchedule
+  notify: 'new' | 'always'
+}
+
 /** An MCP server the workspace's agents can reach (ADR 0069). */
 export interface McpServer {
   id: string | null
@@ -2905,6 +2954,35 @@ export const agents = {
   mcpTokens: {
     create: async (): Promise<{ token: string; expires_in_seconds: number; expires_in_days: number }> => {
       const { data } = await api.post('/agents/mcp-tokens')
+      return data
+    },
+  },
+  routines: {
+    list: async (agentId?: string): Promise<AgentRoutine[]> => {
+      const { data } = await api.get('/agents/routines', { params: agentId ? { agent_id: agentId } : {} })
+      return data
+    },
+    create: async (agentId: string, payload: RoutinePayload): Promise<AgentRoutine> => {
+      const { data } = await api.post('/agents/routines', { agent_id: agentId, ...payload })
+      return data
+    },
+    update: async (id: string, changes: Partial<RoutinePayload> & { active?: boolean }): Promise<AgentRoutine> => {
+      const { data } = await api.patch(`/agents/routines/${id}`, changes)
+      return data
+    },
+    remove: async (id: string): Promise<void> => {
+      await api.delete(`/agents/routines/${id}`)
+    },
+    runNow: async (id: string): Promise<RoutineRunSummary> => {
+      const { data } = await api.post(`/agents/routines/${id}/run`)
+      return data
+    },
+    runs: async (id: string): Promise<RoutineRunSummary[]> => {
+      const { data } = await api.get(`/agents/routines/${id}/runs`)
+      return data
+    },
+    run: async (runId: string): Promise<RoutineRun> => {
+      const { data } = await api.get(`/agents/routines/runs/${runId}`)
       return data
     },
   },

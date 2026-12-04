@@ -10,6 +10,7 @@ import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
 import { useDateLocale } from '@/hooks/use-display-locale'
 import {
   accounts,
+  agents,
   budgets,
   categories,
   categoryGroups,
@@ -20,6 +21,8 @@ import {
 } from '@/lib/api'
 
 import type { ProposalKind, ProposalData, TransferLeg } from '@/lib/agent-proposals'
+import type { RoutineSchedule } from '@/lib/api'
+import { describeSchedule } from '@/lib/routine-schedule'
 
 interface Props {
   toolCallId: string
@@ -66,6 +69,7 @@ export function ProposalCard({ toolCallId, data }: Props) {
         'rules',
         'goals',
         'dashboard',
+        'agent-routines',
       ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
     },
     onError: (err: unknown) => {
@@ -290,6 +294,12 @@ function renderSummary(
     case 'cancel_recurring_transaction':
       return t(d.mode === 'delete' ? 'agents.proposal.summary.deleteRecurring' : 'agents.proposal.summary.deactivateRecurring', {
         description: String(tgt.description ?? '?'),
+      })
+    case 'create_routine':
+      return t('agents.proposal.summary.createRoutine', {
+        name: String(p.name ?? '?'),
+        when: p.schedule ? describeSchedule(p.schedule as RoutineSchedule, t, dateLocale) : '—',
+        instructions: String(p.instructions ?? ''),
       })
     case 'create_goal':
       return t('agents.proposal.summary.createGoal', {
@@ -583,6 +593,17 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         await recurring.update(id, { is_active: false } as Parameters<typeof recurring.update>[1])
       }
       return id
+    }
+    case 'create_routine': {
+      const agentId = String(p.agent_id ?? '')
+      if (!agentId) throw new Error('no agent')
+      const r = await agents.routines.create(agentId, {
+        name: String(p.name),
+        instructions: String(p.instructions),
+        schedule: p.schedule as RoutineSchedule,
+        notify: (p.notify as 'new' | 'always') || 'new',
+      })
+      return r.id
     }
     case 'create_goal': {
       const g = await goals.create({

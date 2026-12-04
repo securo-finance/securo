@@ -3326,7 +3326,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Conoscenza",
-        "tools": "Strumenti"
+        "tools": "Strumenti",
+        "routines": "Routine"
       },
       "conversations": "Conversazioni",
       "newConversation": "Nuova conversazione",
@@ -3421,7 +3422,8 @@
         "update_budget": "Aggiorna budget",
         "delete_budget": "Elimina budget",
         "update_transaction_notes": "Modifica note della transazione",
-        "create_category_group": "Crea gruppo di categorie"
+        "create_category_group": "Crea gruppo di categorie",
+        "create_routine": "Nuova routine"
       },
       "summary": {
         "categorize": "{{count}} transazione/i → {{category}}",
@@ -3447,7 +3449,8 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Nessuna modifica"
+        "manualAccountNoChanges": "Nessuna modifica",
+        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}"
       }
     },
     "conversation": {
@@ -3675,6 +3678,76 @@
       "setUpTitle": "Configura {{name}}",
       "setUpHint": "Ciò che compili resta cifrato ed è inviato solo a {{host}}.",
       "optional": "facoltativo"
+    },
+    "routines": {
+      "title": "Routine",
+      "subtitle": "Lavoro che questo agente fa da solo, a orari fissi. Quando trova qualcosa che vale la pena dire, ricevi il suo report come notifica.",
+      "add": "Nuova routine",
+      "empty": "Nessuna routine. Creane una o chiedi all'agente in chat di configurarla.",
+      "off": "Disattivata",
+      "next": "prossima {{when}}",
+      "history": "Cronologia",
+      "runNow": "Esegui ora",
+      "edit": "Modifica",
+      "remove": "Rimuovi",
+      "removeTitle": "Rimuovere {{name}}?",
+      "removeHint": "Smette di essere eseguita. I suoi report se ne vanno con lei.",
+      "saveFailed": "Impossibile salvare la routine",
+      "runFailed": "Impossibile avviare la routine",
+      "started": "Avviata: il report compare qui quando finisce",
+      "saved": "Salvato",
+      "neverRan": "Non è ancora stata eseguita",
+      "openReport": "Apri report",
+      "report": "Report",
+      "reportMissing": "Questo report non è più leggibile.",
+      "ask": "Chiedi su questo",
+      "editTitle": "Modifica routine",
+      "addTitle": "Nuova routine",
+      "formHint": "Di' cosa deve fare l'agente da solo, quanto spesso e quando vale la pena avvisarti.",
+      "timezoneHint": "Gli orari seguono il fuso del workspace ({{tz}}).",
+      "save": "Salva",
+      "paused": {
+        "failing": "In pausa dopo vari errori",
+        "creator_left": "In pausa: chi l'ha creata ha lasciato il workspace"
+      },
+      "status": {
+        "queued": "In attesa",
+        "running": "In esecuzione",
+        "reported": "Ha riportato",
+        "silent": "Niente di nuovo",
+        "failed": "Non riuscita"
+      },
+      "schedule": {
+        "hourly": "Ogni {{count}} h",
+        "daily": "Ogni giorno alle {{time}}",
+        "weekly": "Ogni {{days}} alle {{time}}",
+        "weekdaysOnly": "giorno feriale",
+        "monthly": "Ogni mese il giorno {{day}} alle {{time}}",
+        "once": "Una volta, {{when}}"
+      },
+      "frequency": {
+        "hourly": "Ogni poche ore",
+        "daily": "Ogni giorno",
+        "weekly": "Ogni settimana",
+        "monthly": "Ogni mese",
+        "once": "Una volta"
+      },
+      "fields": {
+        "name": "Nome",
+        "instructions": "Istruzioni",
+        "instructionsPlaceholder": "Es.: Guarda le transazioni della settimana e cerca sul web alternative più economiche ai miei abbonamenti più cari. Avvisami solo se trovi un risparmio di almeno 20 €.",
+        "frequency": "Frequenza",
+        "weekdays": "Giorni della settimana",
+        "every": "Ogni (ore)",
+        "at": "Quando",
+        "day": "Giorno",
+        "time": "Ora",
+        "notify": "Report"
+      },
+      "notify": {
+        "new": "Solo quando c'è qualcosa di nuovo",
+        "always": "Sempre"
+      }
     }
   },
   "reconciliation": {
@@ -4736,6 +4809,10 @@
       "account_closing": {
         "label": "Chiusura dell'account",
         "hint": "Il giorno di chiusura del tuo account è stato fissato o cambiato."
+      },
+      "agent_routine": {
+        "label": "Routine",
+        "hint": "La routine di un agente ha riportato qualcosa."
       }
     },
     "group": {
@@ -4744,6 +4821,9 @@
       "batch": "{{actor}} ha aggiunto spese condivise: {{number}}",
       "share": "La tua quota in {{group}}: {{amount}}",
       "paid": "{{actor}} ha registrato un pagamento"
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {

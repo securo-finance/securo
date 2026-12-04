@@ -391,6 +391,7 @@ class AgentExecutor:
         page_context: Optional[dict[str, Any]] = None,
         instance_llm: bool = False,
         attachments: Optional[PreparedAttachments] = None,
+        extra_system: Optional[str] = None,
     ) -> AsyncIterator[ExecutorEvent]:
         # 1. Persist the user message first so it survives crashes. It counts
         #    toward the monthly assistant limit only once the instance's own
@@ -466,6 +467,9 @@ class AgentExecutor:
         page_primer = _format_page_context(page_context)
         if page_primer:
             messages.append(ChatMessage(role="system", content=page_primer))
+        # What a run started on its own is about (a routine, ADR 0070).
+        if extra_system:
+            messages.append(ChatMessage(role="system", content=extra_system))
         # The managed assistant's language rule also closes the system
         # messages: every primer above is in English, and a model asked to
         # refuse something leans on the last instruction it read.

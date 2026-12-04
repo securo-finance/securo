@@ -34,6 +34,8 @@ PERSONAL_TABLES = (
     "agent_conversations",
     "agent_llm_connections",
     "agent_llm_usage",
+    # A routine acts as the person who set it up (ADR 0070): it goes with them.
+    "agent_routines",
     "notification_preferences",
     "notifications",
     "ui_layouts",

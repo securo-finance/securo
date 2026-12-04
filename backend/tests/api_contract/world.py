@@ -112,6 +112,12 @@ STEPS: list[Step] = [
     Step("agents_connection_id", "POST", "/api/agents/connections",
          lambda w: {"name": "Local LLM", "kind": "ollama", "base_url": "http://ollama:11434"}),
     # An MCP server added by hand (ADR 0069), on an address that never resolves.
+    # A routine (ADR 0070) of the world's agent, daily.
+    Step("routine_id", "POST", "/api/agents/routines",
+         lambda w: {"agent_id": w["agent_id"], "name": "Contract routine", "instructions": "Check.",
+                    "schedule": {"frequency": "daily", "time": "08:00"}}),
+    # Run now hands the run to a broker the sweep can't reach: it stays queued.
+    Step("run_id", "POST", "/api/agents/routines/{routine_id}/run"),
     Step("server_id", "POST", "/api/agents/mcp-servers",
          lambda w: {"label": "Contract tools", "url": "https://tools.invalid/mcp"}),
     # A loan with contract terms, so the loan schedule route has a happy path.

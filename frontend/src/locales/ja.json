@@ -3337,7 +3337,8 @@
       "tabs": {
         "chat": "チャット",
         "knowledge": "ナレッジ",
-        "tools": "ツール"
+        "tools": "ツール",
+        "routines": "ルーティン"
       },
       "conversations": "会話",
       "newConversation": "新規会話",
@@ -3432,7 +3433,8 @@
         "update_budget": "予算を更新",
         "delete_budget": "予算を削除",
         "update_transaction_notes": "取引のメモを編集",
-        "create_category_group": "カテゴリグループを作成"
+        "create_category_group": "カテゴリグループを作成",
+        "create_routine": "新しいルーティン"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3458,7 +3460,8 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "変更なし"
+        "manualAccountNoChanges": "変更なし",
+        "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}"
       }
     },
     "conversation": {
@@ -3660,6 +3663,76 @@
       "setUpTitle": "{{name}} を設定",
       "setUpHint": "入力した内容は暗号化して保存され、{{host}} にのみ送信されます。",
       "optional": "任意"
+    },
+    "routines": {
+      "title": "ルーティン",
+      "subtitle": "このエージェントがスケジュールに沿って自動で行う作業です。伝える価値のあることが見つかると、レポートが通知で届きます。",
+      "add": "新しいルーティン",
+      "empty": "まだルーティンはありません。作成するか、チャットでエージェントに頼んでください。",
+      "off": "オフ",
+      "next": "次回 {{when}}",
+      "history": "履歴",
+      "runNow": "今すぐ実行",
+      "edit": "編集",
+      "remove": "削除",
+      "removeTitle": "{{name}} を削除しますか?",
+      "removeHint": "実行されなくなり、過去のレポートも削除されます。",
+      "saveFailed": "ルーティンを保存できませんでした",
+      "runFailed": "ルーティンを開始できませんでした",
+      "started": "開始しました: 終わるとここにレポートが表示されます",
+      "saved": "保存しました",
+      "neverRan": "まだ実行されていません",
+      "openReport": "レポートを開く",
+      "report": "レポート",
+      "reportMissing": "このレポートはもう読めません。",
+      "ask": "これについて質問する",
+      "editTitle": "ルーティンを編集",
+      "addTitle": "新しいルーティン",
+      "formHint": "エージェントに自動でしてほしいこと、頻度、知らせる価値があるときを書いてください。",
+      "timezoneHint": "時刻はワークスペースのタイムゾーンです ({{tz}})。",
+      "save": "保存",
+      "paused": {
+        "failing": "何度か失敗したため一時停止中",
+        "creator_left": "一時停止中: 作成者がワークスペースを離れました"
+      },
+      "status": {
+        "queued": "待機中",
+        "running": "実行中",
+        "reported": "報告あり",
+        "silent": "新しいことはなし",
+        "failed": "失敗"
+      },
+      "schedule": {
+        "hourly": "{{count}} 時間ごと",
+        "daily": "毎日 {{time}}",
+        "weekly": "毎週 {{days}} {{time}}",
+        "weekdaysOnly": "平日",
+        "monthly": "毎月 {{day}} 日 {{time}}",
+        "once": "1 回のみ、{{when}}"
+      },
+      "frequency": {
+        "hourly": "数時間ごと",
+        "daily": "毎日",
+        "weekly": "毎週",
+        "monthly": "毎月",
+        "once": "1 回のみ"
+      },
+      "fields": {
+        "name": "名前",
+        "instructions": "指示",
+        "instructionsPlaceholder": "例: 今週の取引を確認し、大きなサブスクのより安い代替をウェブで探して。2,000 円以上節約できる場合だけ知らせて。",
+        "frequency": "頻度",
+        "weekdays": "曜日",
+        "every": "間隔 (時間)",
+        "at": "日時",
+        "day": "日",
+        "time": "時刻",
+        "notify": "レポート"
+      },
+      "notify": {
+        "new": "新しいことがあるときだけ",
+        "always": "毎回"
+      }
     }
   },
   "reconciliation": {
@@ -4721,6 +4794,10 @@
       "account_closing": {
         "label": "アカウントの閉鎖",
         "hint": "アカウントが閉鎖される日が設定または変更されました。"
+      },
+      "agent_routine": {
+        "label": "ルーティン",
+        "hint": "エージェントのルーティンが報告しました。"
       }
     },
     "group": {
@@ -4729,6 +4806,9 @@
       "batch": "{{actor}}が共有支出を追加しました：{{number}}件",
       "share": "{{group}}でのあなたの負担：{{amount}}",
       "paid": "{{actor}}が支払いを記録しました"
+    },
+    "routine": {
+      "detail": "ルーティン: {{name}}"
     }
   },
   "accessLog": {

@@ -3337,7 +3337,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Knowledge",
-        "tools": "Tools"
+        "tools": "Tools",
+        "routines": "Routines"
       },
       "conversations": "Conversations",
       "newConversation": "New conversation",
@@ -3432,7 +3433,8 @@
         "update_budget": "Update budget",
         "delete_budget": "Delete budget",
         "update_transaction_notes": "Edit transaction notes",
-        "create_category_group": "Create category group"
+        "create_category_group": "Create category group",
+        "create_routine": "New routine"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3458,7 +3460,8 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "No changes"
+        "manualAccountNoChanges": "No changes",
+        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}"
       }
     },
     "conversation": {
@@ -3660,6 +3663,76 @@
       "setUpTitle": "Set up {{name}}",
       "setUpHint": "What you fill in is kept encrypted and sent only to {{host}}.",
       "optional": "optional"
+    },
+    "routines": {
+      "title": "Routines",
+      "subtitle": "Work this agent does on its own, on a schedule. When it finds something worth telling, you get its report as a notification.",
+      "add": "New routine",
+      "empty": "No routines yet. Create one, or ask the agent in the chat to set one up.",
+      "off": "Off",
+      "next": "next {{when}}",
+      "history": "History",
+      "runNow": "Run now",
+      "edit": "Edit",
+      "remove": "Remove",
+      "removeTitle": "Remove {{name}}?",
+      "removeHint": "It stops running. Its past reports go with it.",
+      "saveFailed": "Couldn't save the routine",
+      "runFailed": "Couldn't start the routine",
+      "started": "Started: the report shows up here when it ends",
+      "saved": "Saved",
+      "neverRan": "Hasn't run yet",
+      "openReport": "Open report",
+      "report": "Report",
+      "reportMissing": "This report can't be read anymore.",
+      "ask": "Ask about this",
+      "editTitle": "Edit routine",
+      "addTitle": "New routine",
+      "formHint": "Say what the agent should do on its own, how often, and when it is worth telling you.",
+      "timezoneHint": "Times are in the workspace's timezone ({{tz}}).",
+      "save": "Save",
+      "paused": {
+        "failing": "Paused after failing several times",
+        "creator_left": "Paused: who set it up left the workspace"
+      },
+      "status": {
+        "queued": "Waiting",
+        "running": "Running",
+        "reported": "Reported",
+        "silent": "Nothing new",
+        "failed": "Failed"
+      },
+      "schedule": {
+        "hourly": "Every {{count}} h",
+        "daily": "Every day at {{time}}",
+        "weekly": "Every {{days}} at {{time}}",
+        "weekdaysOnly": "weekday",
+        "monthly": "Every month on day {{day}} at {{time}}",
+        "once": "Once, {{when}}"
+      },
+      "frequency": {
+        "hourly": "Every few hours",
+        "daily": "Every day",
+        "weekly": "Every week",
+        "monthly": "Every month",
+        "once": "Once"
+      },
+      "fields": {
+        "name": "Name",
+        "instructions": "Instructions",
+        "instructionsPlaceholder": "E.g. Look at this week's transactions and search the web for cheaper alternatives to my biggest subscriptions. Tell me only if you find a saving of at least R$ 20.",
+        "frequency": "How often",
+        "weekdays": "Weekdays",
+        "every": "Every (hours)",
+        "at": "When",
+        "day": "Day",
+        "time": "Time",
+        "notify": "Report"
+      },
+      "notify": {
+        "new": "Only when there is something new",
+        "always": "Every time"
+      }
     }
   },
   "reconciliation": {
@@ -4721,6 +4794,10 @@
       "account_closing": {
         "label": "Account closing",
         "hint": "The day your account closes on was set or changed."
+      },
+      "agent_routine": {
+        "label": "Routines",
+        "hint": "An agent's routine reported something."
       }
     },
     "group": {
@@ -4729,6 +4806,9 @@
       "batch": "{{actor}} added shared expenses: {{number}}",
       "share": "Your share in {{group}}: {{amount}}",
       "paid": "{{actor}} recorded a payment"
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {

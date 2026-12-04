@@ -3337,7 +3337,8 @@
       "tabs": {
         "chat": "Csevegés",
         "knowledge": "Tudás",
-        "tools": "Eszközök"
+        "tools": "Eszközök",
+        "routines": "Rutinok"
       },
       "conversations": "Beszélgetések",
       "newConversation": "Új beszélgetés",
@@ -3432,7 +3433,8 @@
         "update_budget": "Költségkeret frissítése",
         "delete_budget": "Költségkeret törlése",
         "update_transaction_notes": "Tranzakció megjegyzéseinek szerkesztése",
-        "create_category_group": "Kategóriacsoport létrehozása"
+        "create_category_group": "Kategóriacsoport létrehozása",
+        "create_routine": "Új rutin"
       },
       "summary": {
         "categorize": "{{count}} tranzakció → {{category}}",
@@ -3458,7 +3460,8 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Nincs változás"
+        "manualAccountNoChanges": "Nincs változás",
+        "createRoutine": "„{{name}}” rutin: {{when}}. {{instructions}}"
       }
     },
     "conversation": {
@@ -3660,6 +3663,76 @@
       "setUpTitle": "{{name}} beállítása",
       "setUpHint": "Amit kitöltesz, titkosítva tároljuk, és csak ide küldjük: {{host}}.",
       "optional": "nem kötelező"
+    },
+    "routines": {
+      "title": "Rutinok",
+      "subtitle": "Munka, amit ez az ügynök magától végez, ütemezve. Ha talál valami említésre méltót, a jelentését értesítésként kapod meg.",
+      "add": "Új rutin",
+      "empty": "Még nincs rutin. Hozz létre egyet, vagy kérd meg az ügynököt a csevegésben.",
+      "off": "Kikapcsolva",
+      "next": "következő: {{when}}",
+      "history": "Előzmények",
+      "runNow": "Futtatás most",
+      "edit": "Szerkesztés",
+      "remove": "Eltávolítás",
+      "removeTitle": "Eltávolítod: {{name}}?",
+      "removeHint": "Többé nem fut. A jelentései is törlődnek.",
+      "saveFailed": "Nem sikerült menteni a rutint",
+      "runFailed": "Nem sikerült elindítani a rutint",
+      "started": "Elindult: a jelentés itt jelenik meg, ha végzett",
+      "saved": "Mentve",
+      "neverRan": "Még nem futott",
+      "openReport": "Jelentés megnyitása",
+      "report": "Jelentés",
+      "reportMissing": "Ez a jelentés már nem olvasható.",
+      "ask": "Kérdezz róla",
+      "editTitle": "Rutin szerkesztése",
+      "addTitle": "Új rutin",
+      "formHint": "Írd le, mit csináljon az ügynök magától, milyen gyakran, és mikor érdemes szólnia.",
+      "timezoneHint": "Az időpontok a munkaterület időzónájában értendők ({{tz}}).",
+      "save": "Mentés",
+      "paused": {
+        "failing": "Szüneteltetve több hiba után",
+        "creator_left": "Szüneteltetve: aki létrehozta, kilépett a munkaterületről"
+      },
+      "status": {
+        "queued": "Várakozik",
+        "running": "Fut",
+        "reported": "Jelentett",
+        "silent": "Semmi új",
+        "failed": "Sikertelen"
+      },
+      "schedule": {
+        "hourly": "{{count}} óránként",
+        "daily": "Minden nap {{time}}-kor",
+        "weekly": "Minden {{days}} {{time}}-kor",
+        "weekdaysOnly": "munkanap",
+        "monthly": "Minden hónap {{day}}. napján {{time}}-kor",
+        "once": "Egyszer, {{when}}"
+      },
+      "frequency": {
+        "hourly": "Néhány óránként",
+        "daily": "Minden nap",
+        "weekly": "Minden héten",
+        "monthly": "Minden hónapban",
+        "once": "Egyszer"
+      },
+      "fields": {
+        "name": "Név",
+        "instructions": "Utasítások",
+        "instructionsPlaceholder": "Pl.: Nézd át a heti tranzakciókat, és keress a weben olcsóbb alternatívát a legnagyobb előfizetéseimre. Csak akkor szólj, ha legalább 5000 Ft megtakarítást találsz.",
+        "frequency": "Milyen gyakran",
+        "weekdays": "A hét napjai",
+        "every": "Óránként (óra)",
+        "at": "Mikor",
+        "day": "Nap",
+        "time": "Időpont",
+        "notify": "Jelentés"
+      },
+      "notify": {
+        "new": "Csak ha van újdonság",
+        "always": "Minden alkalommal"
+      }
     }
   },
   "reconciliation": {
@@ -4721,6 +4794,10 @@
       "account_closing": {
         "label": "Fiók megszüntetése",
         "hint": "A fiókja megszűnésének napját beállították vagy módosították."
+      },
+      "agent_routine": {
+        "label": "Rutinok",
+        "hint": "Egy ügynök rutinja jelentett valamit."
       }
     },
     "group": {
@@ -4729,6 +4806,9 @@
       "batch": "{{actor}} közös kiadásokat adott hozzá: {{number}}",
       "share": "A te részed itt: {{group}}: {{amount}}",
       "paid": "{{actor}} fizetést rögzített"
+    },
+    "routine": {
+      "detail": "Rutin: {{name}}"
     }
   },
   "accessLog": {

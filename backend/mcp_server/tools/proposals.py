@@ -1463,6 +1463,102 @@ async def propose_cancel_recurring_transaction(
 
 
 @tool(
+    name="propose_create_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for a routine: work YOU (this agent) will do on your own, on a "
+        "schedule, with no one watching, then report to the user (ADR 0070). Use it when "
+        "the user asks for something recurring ('every Monday check my budgets', 'each "
+        "morning look for uncategorized transactions', 'once a week search the web for "
+        "cheaper alternatives to my subscriptions'). `instructions` run later, alone: "
+        "write them so they make sense without this chat, say what to check, with what "
+        "goal, and when it is worth telling the user. `schedule` is structured, in the "
+        "workspace's timezone: {frequency: 'hourly', every: N} (1 to 24 hours), "
+        "{frequency: 'daily', time: 'HH:MM'}, {frequency: 'weekly', weekdays: [0..6] "
+        "(0 = Monday), time: 'HH:MM'}, {frequency: 'monthly', day: 1..31, time: 'HH:MM'} "
+        "or {frequency: 'once', at: 'YYYY-MM-DDTHH:MM'}. Ask the user when the time is "
+        "unclear. `notify`: 'new' (default, report only when there is news) or 'always'."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "instructions": {"type": "string", "minLength": 1, "maxLength": 4000},
+            "schedule": {
+                "type": "object",
+                "properties": {
+                    "frequency": {"type": "string", "enum": ["hourly", "daily", "weekly", "monthly", "once"]},
+                    "every": {"type": "integer", "minimum": 1, "maximum": 24},
+                    "time": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+                    "weekdays": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 6}},
+                    "day": {"type": "integer", "minimum": 1, "maximum": 31},
+                    "at": {"type": "string"},
+                },
+                "required": ["frequency"],
+            },
+            "notify": {"type": "string", "enum": ["new", "always"]},
+            "apply": _APPLY_FIELD,
+        },
+        "required": ["name", "instructions", "schedule"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_create_routine(
+    *,
+    session: AsyncSession,
+    ctx: CallContext,
+    name: str,
+    instructions: str,
+    schedule: dict[str, Any],
+    notify: str | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    from app.agents.services import routine_schedule, routine_service
+    from app.core.app_clock import workspace_timezone
+    from app.models.workspace import Workspace
+
+    ws_id = await resolve_workspace_id(session, ctx)
+    tz_name = workspace_timezone(
+        await session.scalar(select(Workspace.timezone).where(Workspace.id == ws_id))
+    ).key
+    now = datetime.now(timezone.utc)
+    try:
+        rule = routine_schedule.normalize(schedule, tz=tz_name, now=now)
+    except routine_schedule.ScheduleError as exc:
+        # Said back so the model can fix the fields, with the time it is.
+        local = now.astimezone(workspace_timezone(tz_name)).strftime("%Y-%m-%d %H:%M")
+        return {"error": f"{exc}. It is now {local} in {tz_name}."}
+    first = routine_schedule.next_run(rule, tz=tz_name, after=now)
+    preview = {
+        "kind": "create_routine",
+        "proposed": {
+            "agent_id": str(ctx.agent_id) if ctx.agent_id else None,
+            "name": name.strip(),
+            "instructions": instructions.strip(),
+            "schedule": rule,
+            "notify": notify or "new",
+            "timezone": tz_name,
+            "first_run": first.isoformat() if first else None,
+        },
+        "apply_endpoint": "POST /api/agents/routines",
+    }
+    if _can_apply(ctx, apply) and ctx.agent_id is not None:
+        try:
+            routine = await routine_service.create(
+                session, ws_id, ctx.user_id, agent_id=ctx.agent_id, name=name, instructions=instructions,
+                schedule=rule, notify=notify,
+            )
+        except routine_service.RoutineError as exc:
+            return {**preview, "error": str(exc)}
+        return {**preview, "applied": True, "id": str(routine.id)}
+    return preview
+
+
+@tool(
     name="propose_create_goal",
     description=_PROPOSAL_PREFACE
     + (

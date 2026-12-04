@@ -3337,7 +3337,8 @@
       "tabs": {
         "chat": "चैट",
         "knowledge": "नॉलेज",
-        "tools": "टूल"
+        "tools": "टूल",
+        "routines": "रूटीन"
       },
       "conversations": "बातचीतें",
       "newConversation": "नई बातचीत",
@@ -3432,7 +3433,8 @@
         "update_budget": "बजट अपडेट करें",
         "delete_budget": "बजट हटाएँ",
         "update_transaction_notes": "लेन-देन के नोट्स संपादित करें",
-        "create_category_group": "श्रेणी समूह बनाएँ"
+        "create_category_group": "श्रेणी समूह बनाएँ",
+        "create_routine": "नया रूटीन"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3458,7 +3460,8 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "कोई बदलाव नहीं"
+        "manualAccountNoChanges": "कोई बदलाव नहीं",
+        "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}"
       }
     },
     "conversation": {
@@ -3660,6 +3663,76 @@
       "setUpTitle": "{{name}} सेट अप करें",
       "setUpHint": "आप जो भरेंगे वह एन्क्रिप्ट करके रखा जाता है और सिर्फ़ {{host}} को भेजा जाता है।",
       "optional": "वैकल्पिक"
+    },
+    "routines": {
+      "title": "रूटीन",
+      "subtitle": "काम जो यह एजेंट खुद, तय समय पर करता है। जब उसे बताने लायक कुछ मिलता है, आपको उसकी रिपोर्ट सूचना के रूप में मिलती है।",
+      "add": "नया रूटीन",
+      "empty": "अभी कोई रूटीन नहीं। एक बनाएँ या चैट में एजेंट से कहें।",
+      "off": "बंद",
+      "next": "अगला {{when}}",
+      "history": "इतिहास",
+      "runNow": "अभी चलाएँ",
+      "edit": "संपादित करें",
+      "remove": "हटाएँ",
+      "removeTitle": "{{name}} हटाएँ?",
+      "removeHint": "यह चलना बंद हो जाएगा। इसकी रिपोर्टें भी हट जाएँगी।",
+      "saveFailed": "रूटीन सहेजा नहीं जा सका",
+      "runFailed": "रूटीन शुरू नहीं हो सका",
+      "started": "शुरू हुआ: खत्म होने पर रिपोर्ट यहाँ दिखेगी",
+      "saved": "सहेजा गया",
+      "neverRan": "अभी तक नहीं चला",
+      "openReport": "रिपोर्ट खोलें",
+      "report": "रिपोर्ट",
+      "reportMissing": "यह रिपोर्ट अब पढ़ी नहीं जा सकती।",
+      "ask": "इसके बारे में पूछें",
+      "editTitle": "रूटीन संपादित करें",
+      "addTitle": "नया रूटीन",
+      "formHint": "बताएँ कि एजेंट खुद क्या करे, कितनी बार, और कब आपको बताना ठीक है।",
+      "timezoneHint": "समय वर्कस्पेस के टाइमज़ोन में हैं। ({{tz}})",
+      "save": "सहेजें",
+      "paused": {
+        "failing": "कई बार विफल होने के बाद रुका",
+        "creator_left": "रुका: बनाने वाले ने वर्कस्पेस छोड़ दिया"
+      },
+      "status": {
+        "queued": "इंतज़ार में",
+        "running": "चल रहा है",
+        "reported": "रिपोर्ट दी",
+        "silent": "कुछ नया नहीं",
+        "failed": "विफल"
+      },
+      "schedule": {
+        "hourly": "हर {{count}} घंटे",
+        "daily": "हर दिन {{time}} बजे",
+        "weekly": "हर {{days}} {{time}} बजे",
+        "weekdaysOnly": "कार्यदिवस",
+        "monthly": "हर महीने {{day}} तारीख को {{time}} बजे",
+        "once": "एक बार, {{when}}"
+      },
+      "frequency": {
+        "hourly": "हर कुछ घंटे",
+        "daily": "हर दिन",
+        "weekly": "हर हफ़्ते",
+        "monthly": "हर महीने",
+        "once": "एक बार"
+      },
+      "fields": {
+        "name": "नाम",
+        "instructions": "निर्देश",
+        "instructionsPlaceholder": "उदा.: इस हफ़्ते के लेन-देन देखो और मेरी सबसे बड़ी सदस्यताओं के सस्ते विकल्प वेब पर खोजो। तभी बताना जब कम से कम ₹500 की बचत मिले।",
+        "frequency": "कितनी बार",
+        "weekdays": "सप्ताह के दिन",
+        "every": "हर (घंटे)",
+        "at": "कब",
+        "day": "दिन",
+        "time": "समय",
+        "notify": "रिपोर्ट"
+      },
+      "notify": {
+        "new": "सिर्फ़ जब कुछ नया हो",
+        "always": "हर बार"
+      }
     }
   },
   "reconciliation": {
@@ -4721,6 +4794,10 @@
       "account_closing": {
         "label": "खाता बंद होना",
         "hint": "आपका खाता बंद होने का दिन तय किया गया या बदला गया।"
+      },
+      "agent_routine": {
+        "label": "रूटीन",
+        "hint": "एक एजेंट के रूटीन ने कुछ बताया।"
       }
     },
     "group": {
@@ -4729,6 +4806,9 @@
       "batch": "{{actor}} ने साझा खर्च जोड़े: {{number}}",
       "share": "{{group}} में आपका हिस्सा: {{amount}}",
       "paid": "{{actor}} ने भुगतान दर्ज किया"
+    },
+    "routine": {
+      "detail": "रूटीन: {{name}}"
     }
   },
   "accessLog": {
