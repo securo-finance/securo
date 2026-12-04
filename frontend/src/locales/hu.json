@@ -3349,11 +3349,11 @@
     "helloNamed": "Szia, {{name}}! Securo vagyok. Pár gyors koppintás, és mindent ahhoz igazítok, amit szeretnél.",
     "pickUpToOrWrite": "Válassz legfeljebb {{count}}-t, vagy írd le a saját szavaiddal lent",
     "followUpPlaceholder": "Vagy válaszolj a saját szavaiddal…",
-    "thinking": "Gondolkodom…"
+    "thinking": "Gondolkodom…",
+    "signOff": "Bármikor szükséged van rám, számíthatsz rám. Itt találsz a csevegőben. Végig melletted leszek a pénzügyi céljaid felé vezető úton.",
+    "typing": "A Securo ír"
   },
   "gettingStarted": {
-    "title": "Kezdj bele a Securóba",
-    "desc": "Néhány lépés, és itt a saját számaidat látod. Mindegyik magától kipipálódik.",
     "doneTitle": "Minden be van állítva",
     "doneDesc": "A lényeg a helyén van. Az irányítópult az adataiddal együtt telik meg.",
     "close": "Bezárás",
@@ -3393,7 +3393,14 @@
       "subscriptions": "Talált ismétlődő terhelések: {{count}}, összesen havi {{amount}}.",
       "topCategoryPast": "{{category}}: {{amount}} ({{month}}).",
       "topCategoryPastVs": "{{category}}: {{amount}} ({{month}}), {{ratio}}x annyi, mint {{next}}."
-    }
+    },
+    "welcomeNamed": "Üdv, {{name}}! Állítsuk be a Securódat",
+    "welcome": "Üdv! Állítsuk be a Securódat",
+    "startHere": "Kezdd a kiemelt lépéssel. Mindegyik magától kipipálódik, és ez a lista itt marad, amíg nem végzel.",
+    "nextStep": "Következő lépés",
+    "start": "Kezdés",
+    "askAssistant": "Kérdezd az asszisztenst",
+    "askAssistantHint": "Nem tudod, hol kezdd? Az asszisztens minden lépésen végigvezet."
   },
   "agents": {
     "templates": {

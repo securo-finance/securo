@@ -3515,11 +3515,11 @@
     "helloNamed": "Ahoj, {{name}}! Som Securo. Pár rýchlych ťuknutí a všetko pripravím podľa toho, čo chceš.",
     "pickUpToOrWrite": "Vyber až {{count}}, alebo to napíš po svojom nižšie",
     "followUpPlaceholder": "Alebo odpovedz vlastnými slovami…",
-    "thinking": "Premýšľam…"
+    "thinking": "Premýšľam…",
+    "signOff": "Kedykoľvek budeš potrebovať, môžeš sa na mňa spoľahnúť. Nájdeš ma tu v chate. Budem ťa sprevádzať celou cestou k tvojim finančným cieľom.",
+    "typing": "Securo píše"
   },
   "gettingStarted": {
-    "title": "Začnite so Securo",
-    "desc": "Pár krokov k tomu, aby ste tu videli svoje vlastné čísla. Každý sa odškrtne sám.",
     "doneTitle": "Máte nastavené",
     "doneDesc": "To podstatné je pripravené. Prehľad sa plní s pribúdajúcimi údajmi.",
     "close": "Zavrieť",
@@ -3559,7 +3559,14 @@
       "subscriptions": "Nájdené opakované platby: {{count}}, spolu {{amount}} mesačne.",
       "topCategoryPast": "{{category}}: {{amount}} v mesiaci {{month}}.",
       "topCategoryPastVs": "{{category}}: {{amount}} v mesiaci {{month}}, {{ratio}}x viac ako {{next}}."
-    }
+    },
+    "welcomeNamed": "Vitaj, {{name}}! Poďme pripraviť tvoje Securo",
+    "welcome": "Vitaj! Poďme pripraviť tvoje Securo",
+    "startHere": "Začni zvýrazneným krokom. Každý sa odškrtne sám a tento zoznam tu zostane, kým neskončíš.",
+    "nextStep": "Ďalší krok",
+    "start": "Začať",
+    "askAssistant": "Opýtať sa asistenta",
+    "askAssistantHint": "Nevieš, kde začať? Asistent ťa prevedie každým krokom."
   },
   "agents": {
     "templates": {

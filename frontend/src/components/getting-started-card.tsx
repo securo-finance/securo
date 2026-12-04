@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, PartyPopper, Sparkles, X } from 'lucide-react'
+import { ArrowRight, Check, MessageCircle, PartyPopper, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAssistant } from '@/contexts/assistant-context'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { auth as authApi, connections, dashboard, onboarding as onboardingApi } from '@/lib/api'
@@ -23,6 +24,7 @@ export function GettingStartedCard() {
   const { t } = useTranslation()
   const { user, updateUser } = useAuth()
   const { canWrite, canManage, hasModule } = useWorkspace()
+  const assistant = useAssistant()
   const active = user?.preferences?.getting_started === 'active' && canWrite
 
   const { data: progress } = useQuery({
@@ -78,20 +80,28 @@ export function GettingStartedCard() {
     }
   }
 
+  const firstName = (user.preferences?.display_name ?? '').trim().split(/\s+/)[0]
+  // The step to do now: the first required one not done, else the first left.
+  const next = steps.find((s) => !s.done && !s.optional) ?? steps.find((s) => !s.done)
+
   return (
     <section
       data-tour="getting-started"
       aria-labelledby="getting-started-title"
-      className="mb-6 rounded-xl border bg-card p-5 shadow-sm"
+      className="mb-6 rounded-xl border bg-card p-5 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-500 motion-reduce:animate-none sm:p-6"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 id="getting-started-title" className="flex items-center gap-2 text-base font-semibold">
-            {finished && <PartyPopper size={16} className="text-primary" />}
-            {finished ? t('gettingStarted.doneTitle') : t('gettingStarted.title')}
+          <h2 id="getting-started-title" className="flex items-center gap-2 text-lg font-semibold">
+            {finished && <PartyPopper size={18} className="text-primary" />}
+            {finished
+              ? t('gettingStarted.doneTitle')
+              : firstName
+                ? t('gettingStarted.welcomeNamed', { name: firstName })
+                : t('gettingStarted.welcome')}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {finished ? t('gettingStarted.doneDesc') : t('gettingStarted.desc')}
+            {finished ? t('gettingStarted.doneDesc') : t('gettingStarted.startHere')}
           </p>
         </div>
         {finished ? (
@@ -138,28 +148,39 @@ export function GettingStartedCard() {
         </span>
       </div>
 
-      <ul className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {steps.map((step) => {
+      <ol className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {steps.map((step, index) => {
           const Icon = step.icon
+          const isNext = step === next
           return (
-            <li key={step.key}>
+            <li key={step.key} className={cn(isNext && 'sm:col-span-2 xl:col-span-3')}>
               <Link
                 to={step.to}
+                aria-current={isNext ? 'step' : undefined}
                 className={cn(
                   'group flex h-full items-start gap-3 rounded-lg border p-3 transition-colors',
-                  step.done ? 'bg-muted/40' : 'hover:border-primary/40 hover:bg-primary/5',
+                  step.done && 'bg-muted/40',
+                  !step.done && !isNext && 'hover:border-primary/40 hover:bg-primary/5',
+                  isNext && 'flex-wrap border-primary/50 bg-primary/5 p-4 ring-1 ring-primary/20 sm:flex-nowrap sm:items-center',
                 )}
               >
                 <span
                   className={cn(
-                    'flex size-8 shrink-0 items-center justify-center rounded-full',
-                    step.done ? 'bg-primary text-primary-foreground' : 'bg-primary/10 text-primary',
+                    'flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums',
+                    step.done ? 'bg-primary text-primary-foreground' : isNext ? 'bg-primary text-primary-foreground' : 'bg-primary/10 text-primary',
                   )}
+                  aria-hidden
                 >
-                  {step.done ? <Check size={15} strokeWidth={3} /> : <Icon size={15} />}
+                  {step.done ? <Check size={15} strokeWidth={3} /> : index + 1}
                 </span>
                 <span className="min-w-0 flex-1">
+                  {isNext && (
+                    <span className="mb-0.5 block text-[11px] font-semibold uppercase tracking-wide text-primary">
+                      {t('gettingStarted.nextStep')}
+                    </span>
+                  )}
                   <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+                    {!isNext && !step.done && <Icon size={14} className="hidden text-muted-foreground sm:inline" aria-hidden />}
                     <span className={cn(step.done && 'text-muted-foreground line-through decoration-muted-foreground/40')}>
                       {t(`gettingStarted.steps.${step.key}.title`)}
                     </span>
@@ -171,18 +192,35 @@ export function GettingStartedCard() {
                     {t(`gettingStarted.steps.${step.key}.desc`)}
                   </span>
                 </span>
-                {!step.done && (
-                  <ArrowRight
-                    size={14}
-                    className="mt-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 rtl:rotate-180"
-                    aria-hidden
-                  />
+                {isNext ? (
+                  <span className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors group-hover:bg-primary/90 sm:w-auto">
+                    {t('gettingStarted.start')}
+                    <ArrowRight size={14} className="rtl:rotate-180" aria-hidden />
+                  </span>
+                ) : (
+                  !step.done && (
+                    <ArrowRight
+                      size={14}
+                      className="mt-1 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 rtl:rotate-180"
+                      aria-hidden
+                    />
+                  )
                 )}
               </Link>
             </li>
           )
         })}
-      </ul>
+      </ol>
+
+      {assistant.available && !finished && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+          <p className="text-sm text-muted-foreground">{t('gettingStarted.askAssistantHint')}</p>
+          <Button variant="outline" size="sm" onClick={assistant.open}>
+            <MessageCircle size={14} className="me-1.5" />
+            {t('gettingStarted.askAssistant')}
+          </Button>
+        </div>
+      )}
     </section>
   )
 }

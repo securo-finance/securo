@@ -257,17 +257,26 @@ export function AppLayout() {
   const navigateTo = useNavigate()
   // The conversation saved everything it learned; take the person where
   // their numbers come from, and let the assistant speak first if it did.
-  const handleOnboardingDone = useCallback(
+  // While it hands over, the app is already there behind it.
+  const [onboardingLeaving, setOnboardingLeaving] = useState(false)
+  // The chat it became opens in place, once, with no slide of its own.
+  const [chatInstant, setChatInstant] = useState(false)
+  const handleOnboardingLeaving = useCallback(
     (result: OnboardingResult) => {
-      setFirstAccessDone(true)
+      setOnboardingLeaving(true)
       navigateTo(result.destination === 'dashboard' ? '/' : `/${result.destination}`)
-      if (result.greeting) {
-        setChatFocus({ agentId: result.greeting.agentId, conversationId: result.greeting.conversationId, nonce: Date.now() })
-        setChatOpen(true)
-      }
     },
     [navigateTo],
   )
+  const handleOnboardingDone = useCallback((result: OnboardingResult) => {
+    setFirstAccessDone(true)
+    setOnboardingLeaving(false)
+    if (result.greeting) {
+      setChatInstant(true)
+      setChatFocus({ agentId: result.greeting.agentId, conversationId: result.greeting.conversationId, nonce: Date.now() })
+      setChatOpen(true)
+    }
+  }, [])
   const openAssistantRequested =
     Boolean((location.state as { openAssistant?: boolean } | null)?.openAssistant) && !workspaceLoading
   // Opened once per request (keyed by the history entry), while rendering.
@@ -323,12 +332,18 @@ export function AppLayout() {
   }
 
   // The first sign-in starts on an empty page with the conversation alone;
-  // the app appears once it ends (or is skipped).
-  if (showFirstAccess) {
-    return <OnboardingConversation onDone={handleOnboardingDone} />
+  // the app appears as it hands over. Both returns keep the conversation in
+  // the same place, so it is not remounted when the app joins it.
+  const conversation = showFirstAccess ? (
+    <OnboardingConversation onLeaving={handleOnboardingLeaving} onDone={handleOnboardingDone} />
+  ) : null
+  if (showFirstAccess && !onboardingLeaving) {
+    return <>{conversation}</>
   }
 
   return (
+    <>
+    {conversation}
     <AssistantContext.Provider value={assistant}>
     <LibraryProvider>
     <div className="min-h-dvh bg-background">
@@ -813,8 +828,12 @@ export function AppLayout() {
           since the entry point now lives in the sidebar next to ⌘K. */}
       {chatAvailable && (
         <GlobalChatPanel
+          instant={chatInstant}
           open={chatOpen}
-          onOpenChange={setChatOpen}
+          onOpenChange={(next) => {
+            setChatOpen(next)
+            if (!next) setChatInstant(false)
+          }}
           initialMessage={chatMessage}
           onInitialMessageSent={() => setChatMessage(null)}
           focus={chatFocus}
@@ -827,6 +846,7 @@ export function AppLayout() {
     </div>
     </LibraryProvider>
     </AssistantContext.Provider>
+    </>
   )
 }
 

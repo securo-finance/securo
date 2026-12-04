@@ -68,7 +68,7 @@ vi.mock('@/components/backup-dialog', () => ({ BackupDialog: () => null }))
 vi.mock('@/components/onboarding-conversation', async () => {
   const { useAuth } = await import('@/contexts/auth-context')
   return {
-    OnboardingConversation: ({ onDone }: { onDone: (r: unknown) => void }) => {
+    OnboardingConversation: ({ onLeaving, onDone }: { onLeaving: (r: unknown) => void; onDone: (r: unknown) => void }) => {
       const { user, updateUser } = useAuth()
       return (
         <div role="dialog" aria-label="First-run conversation">
@@ -76,7 +76,8 @@ vi.mock('@/components/onboarding-conversation', async () => {
           <button onClick={() => updateUser({ ...user!, preferences: { ...user!.preferences, first_access_confirmed: true, onboarding_completed: true } })}>
             Save
           </button>
-          <button onClick={() => onDone({ destination: 'import' })}>Finish</button>
+          <button onClick={() => onLeaving({ destination: 'import' })}>Leave</button>
+          <button onClick={() => { onLeaving({ destination: 'import' }); onDone({ destination: 'import' }) }}>Finish</button>
         </div>
       )
     },
@@ -137,4 +138,15 @@ it('keeps the conversation on screen after the account is saved as done, until i
   expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Finish' }))
   expect(await screen.findByText('Import page')).toBeInTheDocument()
+})
+
+it('shows the app behind the conversation while it hands over, without remounting it', async () => {
+  const { user } = renderShell()
+
+  const before = await screen.findByRole('dialog', { name: 'First-run conversation' })
+  await user.click(screen.getByRole('button', { name: 'Leave' }))
+
+  expect(await screen.findByText('Import page')).toBeInTheDocument()
+  // The same conversation, still on top while it moves.
+  expect(screen.getByRole('dialog', { name: 'First-run conversation' })).toBe(before)
 })

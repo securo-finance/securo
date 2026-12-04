@@ -248,3 +248,47 @@ async def test_the_follow_up_answers_reach_the_opening_and_the_context(
     await session.refresh(test_workspace)
     primer = await build_context_primer(session, test_user, workspace_id=test_workspace.id)
     assert 'Asked "How much will it cost?", they answered: "About 12k".' in primer
+
+
+@pytest.mark.asyncio
+async def test_the_sign_off_opens_the_chat_before_the_assistants_opening(
+    client, session, test_user, test_workspace, auth_headers
+):
+    await _agent(session, test_user, test_workspace)
+    test_workspace.onboarding = {"audience": "personal", "intents": ["spending"], "branch": {}}
+    await session.commit()
+    with _with(_Scripted("Here is what I see.")):
+        r = await client.post(
+            "/api/agents/onboarding/greeting", headers=auth_headers, json={"sign_off": "I'm right here, any time."}
+        )
+
+    assert r.status_code == 200, r.text
+    rows = (
+        await session.execute(
+            select(Message).where(Message.conversation_id == uuid.UUID(r.json()["conversation_id"])).order_by(Message.ordinal)
+        )
+    ).scalars().all()
+    assert [(m.role, m.content) for m in rows] == [
+        ("assistant", "I'm right here, any time."),
+        ("assistant", "Here is what I see."),
+    ]
+
+
+@pytest.mark.parametrize("onboarding", [None, {"audience": "personal", "intents": ["spending"], "branch": {}}])
+@pytest.mark.asyncio
+async def test_the_sign_off_alone_when_nothing_was_said_or_the_model_fails(
+    client, session, test_user, test_workspace, auth_headers, onboarding
+):
+    await _agent(session, test_user, test_workspace)
+    test_workspace.onboarding = onboarding
+    await session.commit()
+    with _with(_Scripted(fail=True)):
+        r = await client.post(
+            "/api/agents/onboarding/greeting", headers=auth_headers, json={"sign_off": "I'm right here, any time."}
+        )
+
+    assert r.status_code == 200, r.text
+    rows = (
+        await session.execute(select(Message).where(Message.conversation_id == uuid.UUID(r.json()["conversation_id"])))
+    ).scalars().all()
+    assert [(m.role, m.content) for m in rows] == [("assistant", "I'm right here, any time.")]

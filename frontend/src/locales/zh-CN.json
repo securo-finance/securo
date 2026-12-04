@@ -3349,11 +3349,11 @@
     "helloNamed": "你好，{{name}}！我是 Securo。轻点几下，我就按你的需要把一切准备好。",
     "pickUpToOrWrite": "最多选 {{count}} 项，或在下方用自己的话写出来",
     "followUpPlaceholder": "或者用自己的话回答…",
-    "thinking": "思考中…"
+    "thinking": "思考中…",
+    "signOff": "需要的时候，随时找我。我就在这个聊天里。在实现财务目标的路上，我会一直陪着你。",
+    "typing": "Securo 正在输入"
   },
   "gettingStarted": {
-    "title": "开始使用 Securo",
-    "desc": "几步之后，你就能在这里看到自己的数字。每完成一步都会自动勾选。",
     "doneTitle": "设置完成",
     "doneDesc": "必需内容都已就绪。随着数据增加，仪表盘会逐渐丰富。",
     "close": "关闭",
@@ -3393,7 +3393,14 @@
       "subscriptions": "发现 {{count}} 项定期扣费，每月合计 {{amount}}。",
       "topCategoryPast": "{{month}}{{category}}花了{{amount}}。",
       "topCategoryPastVs": "{{month}}{{category}}花了{{amount}}，是{{next}}的{{ratio}}倍。"
-    }
+    },
+    "welcomeNamed": "欢迎，{{name}}！一起把你的 Securo 准备好",
+    "welcome": "欢迎！一起把你的 Securo 准备好",
+    "startHere": "从高亮的步骤开始。每一步完成后都会自动勾选，这份清单会一直留在这里，直到你完成。",
+    "nextStep": "下一步",
+    "start": "开始",
+    "askAssistant": "询问助手",
+    "askAssistantHint": "不知道从哪里开始？助手可以带你完成任何一步。"
   },
   "agents": {
     "templates": {

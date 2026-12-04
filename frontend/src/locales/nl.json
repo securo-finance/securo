@@ -3351,11 +3351,11 @@
     "helloNamed": "Hallo, {{name}}! Ik ben Securo. Een paar tikken en ik richt alles in rond wat u wilt.",
     "pickUpToOrWrite": "Kies er maximaal {{count}}, of schrijf het hieronder in uw eigen woorden",
     "followUpPlaceholder": "Of antwoord in uw eigen woorden…",
-    "thinking": "Even nadenken…"
+    "thinking": "Even nadenken…",
+    "signOff": "Wanneer u me nodig hebt, kunt u op me rekenen. U vindt me hier in de chat. Ik help u onderweg naar uw financiële doelen.",
+    "typing": "Securo typt"
   },
   "gettingStarted": {
-    "title": "Aan de slag met Securo",
-    "desc": "Een paar stappen om hier je eigen cijfers te zien. Elke stap vinkt zichzelf af.",
     "doneTitle": "Je bent klaar",
     "doneDesc": "Het belangrijkste staat. Je dashboard vult zich naarmate je gegevens groeien.",
     "close": "Sluiten",
@@ -3395,7 +3395,14 @@
       "subscriptions": "Terugkerende afschrijvingen gevonden: {{count}}, samen {{amount}} per maand.",
       "topCategoryPast": "{{category}} kostte {{amount}} in {{month}}.",
       "topCategoryPastVs": "{{category}} kostte {{amount}} in {{month}}, {{ratio}}x wat naar {{next}} ging."
-    }
+    },
+    "welcomeNamed": "Welkom, {{name}}! Laten we uw Securo inrichten",
+    "welcome": "Welkom! Laten we uw Securo inrichten",
+    "startHere": "Begin met de gemarkeerde stap. Elke stap vinkt zichzelf af, en deze lijst blijft hier staan tot u klaar bent.",
+    "nextStep": "Volgende stap",
+    "start": "Beginnen",
+    "askAssistant": "Vraag het de assistent",
+    "askAssistantHint": "Weet u niet waar te beginnen? De assistent helpt u bij elke stap."
   },
   "agents": {
     "templates": {

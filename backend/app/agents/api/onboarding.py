@@ -18,7 +18,7 @@ import logging
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -225,24 +225,16 @@ Write 2 to 4 short sentences in the language "{language}", plain text, no headin
 Facts: {facts}"""
 
 
-@router.post("/greeting", response_model=GreetingRead, dependencies=[Depends(agents_chat_rate_limit)])
-async def greeting(
-    ctx: WorkspaceContext = Depends(current_writable_workspace),
-    user: User = Depends(current_active_user),
-    session: AsyncSession = Depends(get_async_session),
-):
-    """Open a chat whose first message is the assistant's, about their finding.
+class GreetingRequest(BaseModel):
+    #: The conversation's last words, in the person's language, kept as the
+    #: chat's first message: where to find the assistant from now on. Written
+    #: by the app, not by the model.
+    sign_off: Optional[str] = Field(default=None, max_length=500)
 
-    404 when the workspace has no assistant or nothing was answered, 502 when
-    the model does not answer: the conversation then ends without it.
-    """
-    record = ctx.workspace.onboarding if isinstance(ctx.workspace.onboarding, dict) else None
-    if not record or not record.get("intents"):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "no_answers"})
-    agent = await _assistant(session, ctx)
-    if agent is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "no_assistant"})
 
+async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, agent: Agent, record: dict):
+    """The model's opening about the first finding, and the proposals it offers;
+    no text when the model does not answer."""
     language = _language(user)
     discovery = await onboarding_discovery_service.discover(session, ctx.workspace, ctx.user_id)
     proposals = onboarding_discovery_service.proposals(discovery, language)
@@ -265,29 +257,62 @@ async def greeting(
         text = await _ask(session, agent, system, "Write the opening message now.", max_tokens=300)
     except HTTPException:
         raise
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 (the opening is a bonus: any failure means none)
         logger.warning("onboarding greeting failed: %s", exc)
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "assistant_unavailable"}) from exc
-    if not text:
+        return None, []
+    return (text or None), proposals
+
+
+@router.post("/greeting", response_model=GreetingRead, dependencies=[Depends(agents_chat_rate_limit)])
+async def greeting(
+    body: GreetingRequest = Body(default_factory=GreetingRequest),
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    user: User = Depends(current_active_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Open the chat the conversation hands over to: its sign-off, then the
+    assistant's own opening about their finding, with the proposals it calls for.
+
+    Without intents, or when the model does not answer, the chat opens with the
+    sign-off alone; with no sign-off either there is nothing to open: 404 when
+    nothing was answered or the workspace has no assistant, 502 when the model
+    did not answer.
+    """
+    record = ctx.workspace.onboarding if isinstance(ctx.workspace.onboarding, dict) else None
+    has_intents = bool(record and record.get("intents"))
+    sign_off = (body.sign_off or "").strip()
+    if not has_intents and not sign_off:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "no_answers"})
+    agent = await _assistant(session, ctx)
+    if agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "no_assistant"})
+
+    text, proposals = await _opening(session, ctx, user, agent, record) if has_intents and record else (None, [])
+    if not text and not sign_off:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "assistant_unavailable"})
 
     conversation = await conversation_service.create_conversation(
         session, workspace_id=ctx.workspace.id, user_id=ctx.user_id, agent_id=agent.id
     )
-    calls = [
-        {"id": f"onboarding_{i}", "name": f"propose_{p['kind']}", "arguments": {}}
-        for i, p in enumerate(proposals)
-    ]
-    await conversation_service.append_message(
-        session, conversation_id=conversation.id, role="assistant", content=text, tool_calls=calls or None
-    )
-    for call, proposal in zip(calls, proposals):
+    if sign_off:
         await conversation_service.append_message(
-            session,
-            conversation_id=conversation.id,
-            role="tool",
-            content=json.dumps(proposal, default=str),
-            tool_result={"tool_call_id": call["id"], "name": call["name"], "data": proposal, "ok": True},
+            session, conversation_id=conversation.id, role="assistant", content=sign_off
         )
+    if text:
+        calls = [
+            {"id": f"onboarding_{i}", "name": f"propose_{p['kind']}", "arguments": {}}
+            for i, p in enumerate(proposals)
+        ]
+        await conversation_service.append_message(
+            session, conversation_id=conversation.id, role="assistant", content=text, tool_calls=calls or None
+        )
+        for call, proposal in zip(calls, proposals):
+            await conversation_service.append_message(
+                session,
+                conversation_id=conversation.id,
+                role="tool",
+                content=json.dumps(proposal, default=str),
+                tool_result={"tool_call_id": call["id"], "name": call["name"], "data": proposal, "ok": True},
+            )
     await session.commit()
     return GreetingRead(agent_id=agent.id, conversation_id=conversation.id)

@@ -3483,11 +3483,11 @@
     "helloNamed": "Cześć, {{name}}! Jestem Securo. Kilka szybkich kliknięć i ustawię wszystko pod to, czego chcesz.",
     "pickUpToOrWrite": "Wybierz do {{count}} lub napisz to po swojemu poniżej",
     "followUpPlaceholder": "Albo odpowiedz własnymi słowami…",
-    "thinking": "Myślę…"
+    "thinking": "Myślę…",
+    "signOff": "Zawsze, gdy będziesz potrzebować, możesz na mnie liczyć. Znajdziesz mnie tutaj, na czacie. Będę Ci towarzyszyć w drodze do Twoich celów finansowych.",
+    "typing": "Securo pisze"
   },
   "gettingStarted": {
-    "title": "Zacznij korzystać z Securo",
-    "desc": "Kilka kroków, aby zobaczyć tu własne liczby. Każdy odhacza się sam.",
     "doneTitle": "Wszystko skonfigurowane",
     "doneDesc": "Najważniejsze jest gotowe. Pulpit wypełni się wraz z Twoimi danymi.",
     "close": "Zamknij",
@@ -3527,7 +3527,14 @@
       "subscriptions": "Znalezione płatności cykliczne: {{count}}, łącznie {{amount}} miesięcznie.",
       "topCategoryPast": "{{category}}: {{amount}} w miesiącu {{month}}.",
       "topCategoryPastVs": "{{category}}: {{amount}} w miesiącu {{month}}, {{ratio}}x tyle co {{next}}."
-    }
+    },
+    "welcomeNamed": "Witaj, {{name}}! Przygotujmy Twoje Securo",
+    "welcome": "Witaj! Przygotujmy Twoje Securo",
+    "startHere": "Zacznij od wyróżnionego kroku. Każdy odhacza się sam, a ta lista zostanie tutaj, aż skończysz.",
+    "nextStep": "Następny krok",
+    "start": "Zacznij",
+    "askAssistant": "Zapytaj asystenta",
+    "askAssistantHint": "Nie wiesz, od czego zacząć? Asystent przeprowadzi Cię przez każdy krok."
   },
   "agents": {
     "templates": {

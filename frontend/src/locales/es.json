@@ -3364,11 +3364,11 @@
     "helloNamed": "¡Hola, {{name}}! Soy Securo. Unos toques rápidos y lo dejo todo preparado según lo que quieras.",
     "pickUpToOrWrite": "Elige hasta {{count}}, o escríbelo a tu manera abajo",
     "followUpPlaceholder": "O responde con tus palabras…",
-    "thinking": "Pensando…"
+    "thinking": "Pensando…",
+    "signOff": "Siempre que lo necesites, cuenta conmigo. Me encuentras aquí, en el chat. Te acompañaré en todo el camino hacia tus metas financieras.",
+    "typing": "Securo está escribiendo"
   },
   "gettingStarted": {
-    "title": "Empieza con Securo",
-    "desc": "Unos pasos para ver aquí tus propios números. Cada uno se marca solo a medida que avanzas.",
     "doneTitle": "Todo configurado",
     "doneDesc": "Lo esencial está listo. Tu panel se completa a medida que crecen tus datos.",
     "close": "Cerrar",
@@ -3408,7 +3408,14 @@
       "subscriptions": "Cargos recurrentes encontrados: {{count}}, que suman {{amount}} al mes.",
       "topCategoryPast": "{{category}} se llevó {{amount}} en {{month}}.",
       "topCategoryPastVs": "{{category}} se llevó {{amount}} en {{month}}, {{ratio}}x lo que fue a {{next}}."
-    }
+    },
+    "welcomeNamed": "¡Te damos la bienvenida, {{name}}! Preparemos tu Securo",
+    "welcome": "¡Te damos la bienvenida! Preparemos tu Securo",
+    "startHere": "Empieza por el paso destacado. Cada uno se marca solo a medida que avanzas, y esta lista sigue aquí hasta que termines.",
+    "nextStep": "Siguiente paso",
+    "start": "Empezar",
+    "askAssistant": "Preguntar al asistente",
+    "askAssistantHint": "¿No sabes por dónde empezar? El asistente te guía en cualquier paso."
   },
   "agents": {
     "templates": {

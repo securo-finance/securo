@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 
 import { GettingStartedCard } from '@/components/getting-started-card'
+import { AssistantContext } from '@/contexts/assistant-context'
 import { renderWithProviders } from '@/test/utils'
 import type { GettingStartedProgress, User } from '@/types'
 
@@ -60,7 +61,7 @@ describe('GettingStartedCard', () => {
     api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true })
     renderWithProviders(<GettingStartedCard />)
 
-    expect(await screen.findByText('Get started with Securo')).toBeInTheDocument()
+    expect(await screen.findByText("Welcome! Let's set up your Securo")).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Bring in your transactions/ })).toHaveAttribute('href', '/import')
     // Five steps without a configured bank provider; one is done.
     expect(screen.getAllByText('1 of 5')).not.toHaveLength(0)
@@ -97,7 +98,7 @@ describe('GettingStartedCard', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Hide first steps' }))
 
-    await waitFor(() => expect(screen.queryByText('Get started with Securo')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText("Welcome! Let's set up your Securo")).not.toBeInTheDocument())
 
     await waitFor(() =>
       expect(api.auth.updateMe).toHaveBeenCalledWith({
@@ -155,5 +156,38 @@ describe('GettingStartedCard', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('welcomes by name and points at the step to do now', async () => {
+    auth.user = { ...ACCOUNT, preferences: { ...ACCOUNT.preferences, display_name: 'Ana Souza' } }
+    api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true })
+    renderWithProviders(<GettingStartedCard />)
+
+    expect(await screen.findByText("Welcome, Ana! Let's set up your Securo")).toBeInTheDocument()
+    const next = screen.getByRole('link', { current: 'step' })
+    // Accounts are done: the transactions come next, with a clear way in.
+    expect(next).toHaveTextContent('Bring in your transactions')
+    expect(next).toHaveTextContent('Next step')
+    expect(next).toHaveTextContent('Start')
+    expect(next).toHaveAttribute('href', '/import')
+  })
+
+  it('offers the assistant when there is one', async () => {
+    const open = vi.fn()
+    const { user } = renderWithProviders(
+      <AssistantContext.Provider value={{ available: true, ask: vi.fn(), open }}>
+        <GettingStartedCard />
+      </AssistantContext.Provider>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Ask the assistant' }))
+    expect(open).toHaveBeenCalled()
+  })
+
+  it('does not offer an assistant that is not there', async () => {
+    renderWithProviders(<GettingStartedCard />)
+
+    await screen.findByText("Welcome! Let's set up your Securo")
+    expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
   })
 })

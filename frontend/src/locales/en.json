@@ -3349,11 +3349,11 @@
     "helloNamed": "Hi, {{name}}! I'm Securo. A few quick taps and I'll set things up around what you want.",
     "pickUpToOrWrite": "Pick up to {{count}}, or write it your way below",
     "followUpPlaceholder": "Or answer in your own words…",
-    "thinking": "Thinking…"
+    "thinking": "Thinking…",
+    "signOff": "Whenever you need me, count on me. You'll find me right here in the chat. I'll be with you all along the way to your financial goals.",
+    "typing": "Securo is typing"
   },
   "gettingStarted": {
-    "title": "Get started with Securo",
-    "desc": "A few steps to see your own numbers here. Each one ticks itself off as you go.",
     "doneTitle": "You're set up",
     "doneDesc": "Everything essential is in place. Your dashboard fills in as your data grows.",
     "close": "Close",
@@ -3393,7 +3393,14 @@
       "subscriptions": "Recurring charges found: {{count}}, adding up to {{amount}} a month.",
       "topCategoryPast": "{{category}} took {{amount}} in {{month}}.",
       "topCategoryPastVs": "{{category}} took {{amount}} in {{month}}, {{ratio}}x what went to {{next}}."
-    }
+    },
+    "welcomeNamed": "Welcome, {{name}}! Let's set up your Securo",
+    "welcome": "Welcome! Let's set up your Securo",
+    "startHere": "Start with the highlighted step. Each one ticks itself off as you go, and this list stays here until you're done.",
+    "nextStep": "Next step",
+    "start": "Start",
+    "askAssistant": "Ask the assistant",
+    "askAssistantHint": "Not sure where to begin? The assistant can walk you through any step."
   },
   "agents": {
     "templates": {

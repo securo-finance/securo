@@ -3349,11 +3349,11 @@
     "helloNamed": "こんにちは、{{name}}さん。Securo です。数回タップするだけで、あなたの目的に合わせて準備します。",
     "pickUpToOrWrite": "{{count}} つまで選ぶか、下に自分の言葉で書いてください",
     "followUpPlaceholder": "または自分の言葉で答えてください…",
-    "thinking": "考え中…"
+    "thinking": "考え中…",
+    "signOff": "必要なときはいつでも頼ってください。このチャットにいます。お金の目標に向けた道のりを、ずっとサポートします。",
+    "typing": "Securo が入力中"
   },
   "gettingStarted": {
-    "title": "Securo を始めましょう",
-    "desc": "ここで自分の数字を見るための数ステップです。進めると自動でチェックされます。",
     "doneTitle": "設定が完了しました",
     "doneDesc": "必要なものはそろいました。データが増えるにつれてダッシュボードが充実します。",
     "close": "閉じる",
@@ -3393,7 +3393,14 @@
       "subscriptions": "定期的な支払いが {{count}} 件見つかりました。合計で月 {{amount}} です。",
       "topCategoryPast": "{{month}}は{{category}}に{{amount}}かかりました。",
       "topCategoryPastVs": "{{month}}は{{category}}に{{amount}}かかりました。{{next}}の{{ratio}}倍です。"
-    }
+    },
+    "welcomeNamed": "ようこそ、{{name}}さん。Securo の準備をしましょう",
+    "welcome": "ようこそ。Securo の準備をしましょう",
+    "startHere": "強調されたステップから始めてください。各ステップは進めると自動でチェックされ、終わるまでこのリストはここに表示されます。",
+    "nextStep": "次のステップ",
+    "start": "始める",
+    "askAssistant": "アシスタントに聞く",
+    "askAssistantHint": "どこから始めればいいか迷ったら、アシスタントがどのステップでも案内します。"
   },
   "agents": {
     "templates": {

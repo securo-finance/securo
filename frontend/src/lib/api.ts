@@ -1729,8 +1729,8 @@ export const onboarding = {
   followUp: async (body: OnboardingAnswers): Promise<{ question: string | null; suggestions: string[] }> =>
     (await api.post('/agents/onboarding/follow-up', body)).data,
   /** The assistant's opening message, saved as a new chat (agents on only). */
-  greeting: async (): Promise<{ agent_id: string; conversation_id: string }> =>
-    (await api.post('/agents/onboarding/greeting')).data,
+  greeting: async (signOff?: string): Promise<{ agent_id: string; conversation_id: string }> =>
+    (await api.post('/agents/onboarding/greeting', signOff ? { sign_off: signOff } : {})).data,
 }
 
 export const dashboard = {

@@ -3364,11 +3364,11 @@
     "helloNamed": "Bonjour {{name}} ! Je suis Securo. Quelques touches et je prépare tout autour de ce que vous voulez.",
     "pickUpToOrWrite": "Choisissez jusqu'à {{count}}, ou écrivez-le à votre façon ci-dessous",
     "followUpPlaceholder": "Ou répondez avec vos mots…",
-    "thinking": "Réflexion…"
+    "thinking": "Réflexion…",
+    "signOff": "Chaque fois que vous en avez besoin, comptez sur moi. Vous me trouvez ici, dans le chat. Je vous accompagne tout au long du chemin vers vos objectifs financiers.",
+    "typing": "Securo écrit"
   },
   "gettingStarted": {
-    "title": "Bien démarrer avec Securo",
-    "desc": "Quelques étapes pour voir ici vos propres chiffres. Chacune se coche toute seule au fil de vos actions.",
     "doneTitle": "Vous êtes prêt",
     "doneDesc": "L'essentiel est en place. Votre tableau de bord se remplit à mesure que vos données grandissent.",
     "close": "Fermer",
@@ -3408,7 +3408,14 @@
       "subscriptions": "Prélèvements récurrents trouvés : {{count}}, pour un total de {{amount}} par mois.",
       "topCategoryPast": "{{category}} a pris {{amount}} en {{month}}.",
       "topCategoryPastVs": "{{category}} a pris {{amount}} en {{month}}, {{ratio}}x ce qui est allé à {{next}}."
-    }
+    },
+    "welcomeNamed": "Bienvenue, {{name}} ! Préparons votre Securo",
+    "welcome": "Bienvenue ! Préparons votre Securo",
+    "startHere": "Commencez par l'étape en surbrillance. Chacune se coche toute seule au fil de vos actions, et cette liste reste ici jusqu'à la fin.",
+    "nextStep": "Étape suivante",
+    "start": "Commencer",
+    "askAssistant": "Demander à l'assistant",
+    "askAssistantHint": "Vous ne savez pas par où commencer ? L'assistant vous guide à chaque étape."
   },
   "agents": {
     "templates": {

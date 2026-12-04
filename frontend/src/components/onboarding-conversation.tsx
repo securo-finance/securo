@@ -37,8 +37,20 @@ export interface OnboardingResult {
 }
 
 interface Props {
+  /** The conversation starts handing over to the app: it is still on screen,
+   *  moving to where the chat lives, and the app can appear behind it. */
+  onLeaving?: (result: OnboardingResult) => void
   onDone: (result: OnboardingResult) => void
 }
+
+/** How long the conversation takes to become the chat panel. */
+export const ONBOARDING_HANDOVER_MS = 700
+/** Time to read the sign-off before the conversation moves. */
+const SIGN_OFF_READ_MS = 1600
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 const K = 'onboardingChat'
 
@@ -50,7 +62,7 @@ const K = 'onboardingChat'
  * has the assistant, a sentence in their own words can answer several at once,
  * and the assistant speaks first once it ends.
  */
-export function OnboardingConversation({ onDone }: Props) {
+export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const { t, i18n } = useTranslation()
   const { user } = useAuth()
   const { current, workspaces, hasModule, refresh, switchWorkspace } = useWorkspace()
@@ -92,6 +104,8 @@ export function OnboardingConversation({ onDone }: Props) {
   const [source, setSource] = useState<'chips' | 'assistant'>('chips')
   const [freeText, setFreeText] = useState('')
   const [reading, setReading] = useState(false)
+  // Handing over: to the chat panel (the assistant spoke), or fading out.
+  const [leaving, setLeaving] = useState<'chat' | 'fade' | null>(null)
   const [followUp, setFollowUp] = useState<{ question: string; suggestions: string[] } | null>(null)
   const [notes, setNotes] = useState<{ question: string; answer: string }[]>([])
   // What a sentence answered before the business name was asked.
@@ -100,6 +114,24 @@ export function OnboardingConversation({ onDone }: Props) {
   // Set once the conversation starts ending: an answer from the assistant
   // that lands after it must not bring the questions back.
   const endingRef = useRef(false)
+
+  // Securo's lines arrive one at a time, after a moment of typing; the
+  // person's own appear at once. Choices wait for the question they answer.
+  const [shown, setShown] = useState(() => (prefersReducedMotion() ? lines.length : 0))
+  const typing = shown < lines.length && lines[shown].from === 'securo'
+  useEffect(() => {
+    if (shown >= lines.length) return
+    const next = lines[shown]
+    if (next.from === 'me' || prefersReducedMotion()) {
+      setShown((n) => n + 1)
+      return
+    }
+    // Longer lines take a little longer, within reason.
+    const text = next.text ?? t(`${K}.${next.key}`, next.params)
+    const timer = setTimeout(() => setShown((n) => n + 1), Math.min(400 + text.length * 8, 1100))
+    return () => clearTimeout(timer)
+  }, [shown, lines, t])
+  const settled = shown >= lines.length
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
@@ -347,18 +379,34 @@ export function OnboardingConversation({ onDone }: Props) {
       }
       // The first steps read the answers just saved.
       await queryClient.invalidateQueries({ queryKey: ['onboarding'] })
-      if (assistant && intents.length > 0) {
+      if (assistant) {
+        // Its last words point at where the assistant lives from now on, and
+        // open the chat it hands over to; written here, not by the model.
+        const signOff = t(`${K}.signOff`)
+        say({ from: 'securo', key: 'signOff' })
         try {
-          const opened = await onboardingApi.greeting()
+          const [opened] = await Promise.all([
+            onboardingApi.greeting(signOff),
+            prefersReducedMotion() ? Promise.resolve() : sleep(SIGN_OFF_READ_MS),
+          ])
           greeting = { agentId: opened.agent_id, conversationId: opened.conversation_id }
         } catch {
-          // No assistant here, or its model did not answer: the dashboard speaks instead.
+          // No assistant here after all: the dashboard speaks instead.
         }
       }
     } catch {
       // The answers did not save; the first steps still show, and nothing asks again.
     }
-    onDone({ destination, greeting })
+    await handOver({ destination, greeting })
+  }
+
+  /** Become the chat panel when the assistant spoke, fade out otherwise,
+   *  with the app appearing behind either way. */
+  const handOver = async (result: OnboardingResult) => {
+    setLeaving(result.greeting ? 'chat' : 'fade')
+    onLeaving?.(result)
+    if (!prefersReducedMotion()) await sleep(result.greeting ? ONBOARDING_HANDOVER_MS : 300)
+    onDone(result)
   }
 
   const skipAll = async () => {
@@ -371,7 +419,7 @@ export function OnboardingConversation({ onDone }: Props) {
     } catch {
       // Nothing to keep; the first steps show either way.
     }
-    onDone({ destination: 'dashboard' })
+    await handOver({ destination: 'dashboard' })
   }
 
   // --- Rendering -------------------------------------------------------------
@@ -418,9 +466,22 @@ export function OnboardingConversation({ onDone }: Props) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"
-      className="fixed inset-0 z-[70] flex flex-col bg-background"
+      className={cn(
+        'fixed inset-0 z-[70] transition-[background-color,backdrop-filter,opacity] ease-out motion-reduce:transition-none',
+        'animate-in fade-in duration-500 motion-reduce:animate-none',
+        leaving ? 'pointer-events-none' : 'bg-background',
+        leaving === 'chat' && 'bg-background/40 backdrop-blur-[3px] duration-700',
+        leaving === 'fade' && 'opacity-0 duration-300',
+      )}
     >
-      <header className="flex items-center justify-between gap-2 px-4 py-4 sm:px-5">
+      <header
+        className={cn(
+          'relative z-10 flex items-center justify-between gap-2 px-4 py-4 transition-opacity duration-300 sm:px-5',
+          // The transcript scrolls under it: keep the controls readable.
+          'bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70',
+          leaving && 'opacity-0',
+        )}
+      >
         <div className="flex items-center gap-2">
           <ShellLogo size={22} className="text-primary" />
           <h1 id="onboarding-title" className="sr-only text-sm font-semibold sm:not-sr-only">Securo</h1>
@@ -442,9 +503,25 @@ export function OnboardingConversation({ onDone }: Props) {
         </div>
       </header>
 
+      {/* The column the conversation lives in; on the way out it slides to
+          where the chat panel opens, at the panel's width. */}
+      <div
+        data-testid="onboarding-column"
+        data-leaving={leaving ?? undefined}
+        className={cn(
+          'absolute inset-y-0 flex flex-col [--col-w:min(36rem,100%)] [--panel-w:100%] sm:[--panel-w:440px] md:[--panel-w:560px]',
+          'transition-[left,width,box-shadow,background-color] duration-700 ease-in-out motion-reduce:transition-none',
+          leaving === 'chat' && 'border-s bg-background shadow-xl',
+        )}
+        style={
+          leaving === 'chat'
+            ? { left: 'calc(100% - var(--panel-w))', width: 'var(--panel-w)' }
+            : { left: 'calc(50% - var(--col-w) / 2)', width: 'var(--col-w)' }
+        }
+      >
       <div className="flex-1 overflow-y-auto">
-        <ol className="mx-auto flex max-w-xl flex-col gap-3 px-5 pb-6 pt-[8vh]" aria-live="polite">
-          {lines.map((line, i) => (
+        <ol className="flex flex-col gap-3 px-5 pb-6 pt-[calc(4rem+8vh)]" aria-live="polite">
+          {lines.slice(0, shown).map((line, i) => (
             <li
               key={i}
               className={cn(
@@ -468,7 +545,23 @@ export function OnboardingConversation({ onDone }: Props) {
               )}
             </li>
           ))}
-          {(reading || busy || stage === 'thinking') && (
+          {typing && (
+            <li className="flex items-end gap-2 animate-in fade-in duration-200" aria-label={t(`${K}.typing`)}>
+              <span className="mb-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <ShellLogo size={14} />
+              </span>
+              <span className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-muted px-4 py-3.5">
+                {[0, 150, 300].map((delay) => (
+                  <span
+                    key={delay}
+                    className="size-1.5 animate-bounce rounded-full bg-muted-foreground/60 motion-reduce:animate-none"
+                    style={{ animationDelay: `${delay}ms` }}
+                  />
+                ))}
+              </span>
+            </li>
+          )}
+          {(reading || busy || stage === 'thinking') && !leaving && settled && (
             <li className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 size={14} className="animate-spin" />
               {t(busy ? `${K}.settingUp` : stage === 'thinking' ? `${K}.thinking` : `${K}.reading`)}
@@ -478,8 +571,14 @@ export function OnboardingConversation({ onDone }: Props) {
         </ol>
       </div>
 
-      <div className="border-t bg-card/60 backdrop-blur">
-        <div className="mx-auto max-w-xl space-y-3 px-5 py-4">
+      <div
+        className={cn(
+          'border-t bg-card/60 backdrop-blur transition-opacity duration-300',
+          (leaving || !settled) && 'pointer-events-none opacity-0',
+        )}
+        inert={!settled || Boolean(leaving)}
+      >
+        <div className="space-y-3 px-5 py-4">
           {stage === 'name' && (
             <form
               className="flex flex-wrap gap-2 sm:flex-nowrap"
@@ -591,6 +690,7 @@ export function OnboardingConversation({ onDone }: Props) {
             </Chips>
           )}
         </div>
+      </div>
       </div>
     </div>
   )

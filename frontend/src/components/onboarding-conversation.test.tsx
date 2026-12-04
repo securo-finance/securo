@@ -62,6 +62,10 @@ function state(overrides: Partial<OnboardingState> = {}): OnboardingState {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // No pauses for reading or moving: the timing is not what these tests check.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('reduce'), media: query, addEventListener: () => {}, removeEventListener: () => {},
+  }))
   localStorage.clear()
   localStorage.setItem('token', 'jwt')
   auth.user = ACCOUNT
@@ -167,6 +171,10 @@ describe('OnboardingConversation', () => {
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: { agentId: 'ag-1', conversationId: 'cv-1' } }),
     )
+    // Its last words point at the chat, and go with it.
+    expect(screen.getByText(/^Whenever you need me, count on me\./)).toBeInTheDocument()
+    expect(api.onboarding.greeting).toHaveBeenCalledWith(expect.stringMatching(/^Whenever you need me/))
+    expect(screen.getByTestId('onboarding-column')).toHaveAttribute('data-leaving', 'chat')
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({ source: 'assistant', intents: ['dream'] }))
   })
 
@@ -307,5 +315,16 @@ describe('OnboardingConversation', () => {
 
     expect(await screen.findByRole('button', { name: 'Later' })).toBeInTheDocument()
     expect(api.onboarding.followUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('types each of its lines before showing it, and offers the choices only once the question is there', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    expect(screen.getByLabelText('Securo is typing')).toBeInTheDocument()
+    expect(screen.queryByText('What should I call you?')).not.toBeInTheDocument()
+    expect(await screen.findByText('What should I call you?', {}, { timeout: 3000 })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByLabelText('Securo is typing')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Your first name')).toBeVisible()
   })
 })

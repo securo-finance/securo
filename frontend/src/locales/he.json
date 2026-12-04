@@ -3378,11 +3378,11 @@
     "helloNamed": "שלום, {{name}}! אני Securo. כמה נגיעות מהירות ואכין הכול סביב מה שאתם רוצים.",
     "pickUpToOrWrite": "בחרו עד {{count}}, או כתבו בדרך שלכם למטה",
     "followUpPlaceholder": "או ענו במילים שלכם…",
-    "thinking": "חושב…"
+    "thinking": "חושב…",
+    "signOff": "בכל פעם שתצטרכו, אפשר לסמוך עליי. תמצאו אותי כאן בצ'אט. אלווה אתכם לאורך כל הדרך אל היעדים הפיננסיים שלכם.",
+    "typing": "Securo מקליד"
   },
   "gettingStarted": {
-    "title": "מתחילים עם Securo",
-    "desc": "כמה צעדים כדי לראות כאן את המספרים שלכם. כל צעד מסומן מעצמו.",
     "doneTitle": "הכול מוגדר",
     "doneDesc": "העיקר במקום. לוח הבקרה מתמלא ככל שהנתונים שלכם גדלים.",
     "close": "סגירה",
@@ -3422,7 +3422,14 @@
       "subscriptions": "נמצאו חיובים חוזרים: {{count}}, בסך {{amount}} בחודש.",
       "topCategoryPast": "{{category}}: {{amount}} ב{{month}}.",
       "topCategoryPastVs": "{{category}}: {{amount}} ב{{month}}, פי {{ratio}} ממה שהלך ל{{next}}."
-    }
+    },
+    "welcomeNamed": "ברוכים הבאים, {{name}}! בואו נכין את ה-Securo שלכם",
+    "welcome": "ברוכים הבאים! בואו נכין את ה-Securo שלכם",
+    "startHere": "התחילו מהצעד המודגש. כל צעד מסומן מעצמו, והרשימה הזו נשארת כאן עד שתסיימו.",
+    "nextStep": "הצעד הבא",
+    "start": "התחלה",
+    "askAssistant": "שאלו את העוזר",
+    "askAssistantHint": "לא בטוחים מאיפה להתחיל? העוזר ידריך אתכם בכל צעד."
   },
   "agents": {
     "templates": {
