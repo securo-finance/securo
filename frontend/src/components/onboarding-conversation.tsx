@@ -119,12 +119,15 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   // that lands after it must not bring the questions back.
   const endingRef = useRef(false)
 
+  // First the welcome: the logo and a greeting written letter by letter.
+  const [intro, setIntro] = useState(() => !prefersReducedMotion())
+
   // Securo's lines arrive one at a time, after a moment of typing; the
   // person's own appear at once. Choices wait for the question they answer.
   const [shown, setShown] = useState(() => (prefersReducedMotion() ? lines.length : 0))
-  const typing = shown < lines.length && lines[shown].from === 'securo'
+  const typing = !intro && shown < lines.length && lines[shown].from === 'securo'
   useEffect(() => {
-    if (shown >= lines.length) return
+    if (intro || shown >= lines.length) return
     const next = lines[shown]
     if (next.from === 'me' || prefersReducedMotion()) {
       setShown((n) => n + 1)
@@ -134,7 +137,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     const text = next.text ?? t(`${K}.${next.key}`, next.params)
     const timer = setTimeout(() => setShown((n) => n + 1), Math.min(400 + text.length * 8, 1100))
     return () => clearTimeout(timer)
-  }, [shown, lines, t])
+  }, [intro, shown, lines, t])
   const settled = shown >= lines.length
 
   useEffect(() => {
@@ -466,6 +469,18 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
                 </form>
   ) : null
 
+  if (intro) {
+    const firstName = knownName.split(/\s+/)[0]
+    return (
+      <OnboardingIntro
+        text={firstName ? t(`${K}.introWelcomeNamed`, { name: firstName }) : t(`${K}.introWelcome`)}
+        tagline={t(`${K}.introTagline`)}
+        skipLabel={t(`${K}.introSkip`)}
+        onDone={() => setIntro(false)}
+      />
+    )
+  }
+
   return (
     <div
       role="dialog"
@@ -699,6 +714,108 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         </div>
       </div>
       </div>
+    </div>
+  )
+}
+
+/** The text split into what a reader sees as letters, so an accent or a
+ *  combining mark is never shown half written. */
+function letters(text: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].map((s) => s.segment)
+  }
+  return Array.from(text)
+}
+
+const INTRO_LOGO_MS = 650
+const INTRO_LETTER_MS = 70
+const INTRO_HOLD_MS = 1300
+const INTRO_FADE_MS = 450
+
+/**
+ * The very first screen: the logo, large, then the greeting written one
+ * letter at a time in the person's language, then out to the conversation.
+ * A click or a key skips it.
+ */
+function OnboardingIntro({
+  text,
+  tagline,
+  skipLabel,
+  onDone,
+}: {
+  text: string
+  tagline: string
+  skipLabel: string
+  onDone: () => void
+}) {
+  const chars = letters(text)
+  const [count, setCount] = useState(0)
+  const [leaving, setLeaving] = useState(false)
+  const done = useRef(onDone)
+  useEffect(() => {
+    done.current = onDone
+  })
+
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const total = chars.length
+    for (let i = 1; i <= total; i++) {
+      timers.push(setTimeout(() => setCount(i), INTRO_LOGO_MS + i * INTRO_LETTER_MS))
+    }
+    const typed = INTRO_LOGO_MS + total * INTRO_LETTER_MS
+    timers.push(setTimeout(() => setLeaving(true), typed + INTRO_HOLD_MS))
+    timers.push(setTimeout(() => done.current(), typed + INTRO_HOLD_MS + INTRO_FADE_MS))
+    return () => timers.forEach(clearTimeout)
+    // Runs once: the greeting is fixed for the moment it is shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const skip = () => done.current()
+    window.addEventListener('keydown', skip)
+    return () => window.removeEventListener('keydown', skip)
+  }, [])
+
+  const typedAll = count >= chars.length
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={text}
+      onClick={() => done.current()}
+      className={cn(
+        'fixed inset-0 z-[75] flex cursor-pointer flex-col items-center justify-center bg-background px-6 transition-opacity ease-out',
+        leaving && 'opacity-0',
+      )}
+      style={{ transitionDuration: `${INTRO_FADE_MS}ms` }}
+    >
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,color-mix(in_oklab,var(--primary)_14%,transparent),transparent_60%)]" />
+      <ShellLogo
+        size={224}
+        className="relative size-32 text-primary drop-shadow-[0_12px_32px_color-mix(in_oklab,var(--primary)_30%,transparent)] animate-in fade-in zoom-in-75 duration-700 ease-out sm:size-44 lg:size-56"
+      />
+      <p
+        aria-hidden
+        className="relative mt-10 min-h-[1.2em] text-center text-4xl font-semibold tracking-tight sm:text-6xl lg:text-7xl"
+      >
+        {chars.slice(0, count).join('')}
+        <span
+          className={cn(
+            'ms-0.5 inline-block h-[0.9em] w-[3px] translate-y-[0.1em] rounded-full bg-primary align-baseline',
+            typedAll ? 'animate-pulse' : '',
+          )}
+        />
+      </p>
+      <p
+        aria-hidden
+        className={cn(
+          'relative mt-4 text-center text-base text-muted-foreground transition-all duration-700 sm:text-lg',
+          typedAll ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
+        )}
+      >
+        {tagline}
+      </p>
+      <span className="absolute bottom-6 text-xs text-muted-foreground/70">{skipLabel}</span>
     </div>
   )
 }

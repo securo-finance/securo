@@ -3352,7 +3352,11 @@
     "followUpPlaceholder": "Oder antworte in deinen eigenen Worten…",
     "thinking": "Denke nach…",
     "signOff": "Wann immer du mich brauchst, kannst du auf mich zählen. Du findest mich hier im Chat. Ich begleite dich auf dem ganzen Weg zu deinen finanziellen Zielen.",
-    "typing": "Securo schreibt"
+    "typing": "Securo schreibt",
+    "introWelcome": "Willkommen",
+    "introWelcomeNamed": "Willkommen, {{name}}",
+    "introTagline": "Dein Geld, nach deinen Regeln.",
+    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren"
   },
   "gettingStarted": {
     "doneTitle": "Alles eingerichtet",

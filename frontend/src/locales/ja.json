@@ -3351,7 +3351,11 @@
     "followUpPlaceholder": "または自分の言葉で答えてください…",
     "thinking": "考え中…",
     "signOff": "必要なときはいつでも頼ってください。このチャットにいます。お金の目標に向けた道のりを、ずっとサポートします。",
-    "typing": "Securo が入力中"
+    "typing": "Securo が入力中",
+    "introWelcome": "ようこそ",
+    "introWelcomeNamed": "ようこそ、{{name}}さん",
+    "introTagline": "あなたのお金を、あなたのやり方で。",
+    "introSkip": "クリックするか任意のキーを押して続ける"
   },
   "gettingStarted": {
     "doneTitle": "設定が完了しました",

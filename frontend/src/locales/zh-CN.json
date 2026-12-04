@@ -3351,7 +3351,11 @@
     "followUpPlaceholder": "或者用自己的话回答…",
     "thinking": "思考中…",
     "signOff": "需要的时候，随时找我。我就在这个聊天里。在实现财务目标的路上，我会一直陪着你。",
-    "typing": "Securo 正在输入"
+    "typing": "Securo 正在输入",
+    "introWelcome": "欢迎",
+    "introWelcomeNamed": "欢迎，{{name}}",
+    "introTagline": "你的钱，你做主。",
+    "introSkip": "点击或按任意键继续"
   },
   "gettingStarted": {
     "doneTitle": "设置完成",

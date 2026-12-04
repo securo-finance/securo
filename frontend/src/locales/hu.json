@@ -3351,7 +3351,11 @@
     "followUpPlaceholder": "Vagy válaszolj a saját szavaiddal…",
     "thinking": "Gondolkodom…",
     "signOff": "Bármikor szükséged van rám, számíthatsz rám. Itt találsz a csevegőben. Végig melletted leszek a pénzügyi céljaid felé vezető úton.",
-    "typing": "A Securo ír"
+    "typing": "A Securo ír",
+    "introWelcome": "Üdv",
+    "introWelcomeNamed": "Üdv, {{name}}",
+    "introTagline": "A pénzed, a te szabályaid szerint.",
+    "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz"
   },
   "gettingStarted": {
     "doneTitle": "Minden be van állítva",

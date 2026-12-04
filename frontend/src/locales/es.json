@@ -3366,7 +3366,11 @@
     "followUpPlaceholder": "O responde con tus palabras…",
     "thinking": "Pensando…",
     "signOff": "Siempre que lo necesites, cuenta conmigo. Me encuentras aquí, en el chat. Te acompañaré en todo el camino hacia tus metas financieras.",
-    "typing": "Securo está escribiendo"
+    "typing": "Securo está escribiendo",
+    "introWelcome": "Bienvenida",
+    "introWelcomeNamed": "Te damos la bienvenida, {{name}}",
+    "introTagline": "Tu dinero, a tu manera.",
+    "introSkip": "Haz clic o pulsa cualquier tecla para continuar"
   },
   "gettingStarted": {
     "doneTitle": "Todo configurado",

@@ -3533,7 +3533,11 @@
     "followUpPlaceholder": "Nebo odpovězte vlastními slovy…",
     "thinking": "Přemýšlím…",
     "signOff": "Kdykoli budete potřebovat, můžete se na mě spolehnout. Najdete mě tady v chatu. Budu vás provázet celou cestou k vašim finančním cílům.",
-    "typing": "Securo píše"
+    "typing": "Securo píše",
+    "introWelcome": "Vítejte",
+    "introWelcomeNamed": "Vítejte, {{name}}",
+    "introTagline": "Vaše peníze, po vašem.",
+    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou"
   },
   "gettingStarted": {
     "doneTitle": "Máte nastaveno",

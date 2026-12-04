@@ -323,12 +323,45 @@ describe('OnboardingConversation', () => {
 
   it('types each of its lines before showing it, and offers the choices only once the question is there', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
-    renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+    // Past the welcome first.
+    await user.click(screen.getByRole('dialog', { name: 'Welcome' }))
 
-    expect(screen.getByLabelText('Securo is typing')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Securo is typing')).toBeInTheDocument()
     expect(screen.queryByText('What should I call you?')).not.toBeInTheDocument()
     expect(await screen.findByText('What should I call you?', {}, { timeout: 3000 })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByLabelText('Securo is typing')).not.toBeInTheDocument())
     expect(screen.getByLabelText('Your first name')).toBeVisible()
+  })
+
+  it('opens on the logo and a welcome written letter by letter, then the conversation', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    auth.user = { ...ACCOUNT, preferences: { language: 'en', display_name: 'Leo Martins' } }
+    renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    const welcome = screen.getByRole('dialog', { name: 'Welcome, Leo' })
+    // Written as it goes: partly there, then whole, with the tagline after it.
+    await waitFor(() => expect(welcome.textContent).toMatch(/^Wel/), { timeout: 2000 })
+    expect(welcome.textContent).not.toContain('Welcome, Leo')
+    await waitFor(() => expect(welcome.textContent).toContain('Welcome, Leo'), { timeout: 3000 })
+    expect(screen.getByText('Your money, on your terms.')).toBeInTheDocument()
+
+    // Then out to the conversation, on its own.
+    expect(await screen.findByText(/^Hi, Leo! I'm Securo\./, {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Welcome, Leo' })).not.toBeInTheDocument()
+  }, 10000)
+
+  it('skips the welcome with a key, and has none when motion is reduced', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    const { user, unmount } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+    expect(screen.getByRole('dialog', { name: 'Welcome' })).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Welcome' })).not.toBeInTheDocument())
+    unmount()
+
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+    expect(screen.queryByRole('dialog', { name: 'Welcome' })).not.toBeInTheDocument()
+    expect(screen.getByText('What should I call you?')).toBeInTheDocument()
   })
 })

@@ -3380,7 +3380,11 @@
     "followUpPlaceholder": "או ענו במילים שלכם…",
     "thinking": "חושב…",
     "signOff": "בכל פעם שתצטרכו, אפשר לסמוך עליי. תמצאו אותי כאן בצ'אט. אלווה אתכם לאורך כל הדרך אל היעדים הפיננסיים שלכם.",
-    "typing": "Securo מקליד"
+    "typing": "Securo מקליד",
+    "introWelcome": "ברוכים הבאים",
+    "introWelcomeNamed": "ברוכים הבאים, {{name}}",
+    "introTagline": "הכסף שלכם, בדרך שלכם.",
+    "introSkip": "לחצו או הקישו על מקש כלשהו כדי להמשיך"
   },
   "gettingStarted": {
     "doneTitle": "הכול מוגדר",

@@ -3353,7 +3353,11 @@
     "followUpPlaceholder": "Of antwoord in uw eigen woorden…",
     "thinking": "Even nadenken…",
     "signOff": "Wanneer u me nodig hebt, kunt u op me rekenen. U vindt me hier in de chat. Ik help u onderweg naar uw financiële doelen.",
-    "typing": "Securo typt"
+    "typing": "Securo typt",
+    "introWelcome": "Welkom",
+    "introWelcomeNamed": "Welkom, {{name}}",
+    "introTagline": "Uw geld, op uw manier.",
+    "introSkip": "Klik of druk op een toets om verder te gaan"
   },
   "gettingStarted": {
     "doneTitle": "Je bent klaar",

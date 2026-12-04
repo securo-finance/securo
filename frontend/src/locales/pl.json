@@ -3485,7 +3485,11 @@
     "followUpPlaceholder": "Albo odpowiedz własnymi słowami…",
     "thinking": "Myślę…",
     "signOff": "Zawsze, gdy będziesz potrzebować, możesz na mnie liczyć. Znajdziesz mnie tutaj, na czacie. Będę Ci towarzyszyć w drodze do Twoich celów finansowych.",
-    "typing": "Securo pisze"
+    "typing": "Securo pisze",
+    "introWelcome": "Witaj",
+    "introWelcomeNamed": "Witaj, {{name}}",
+    "introTagline": "Twoje pieniądze, na Twoich zasadach.",
+    "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować"
   },
   "gettingStarted": {
     "doneTitle": "Wszystko skonfigurowane",
