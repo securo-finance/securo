@@ -226,6 +226,10 @@ export function AppLayout() {
   // Not gated on the tour: the conversation saves `onboarding_completed`
   // before its last requests, and must stay until it calls back.
   const showFirstAccess = !firstAccessDone && (needsWelcome || welcomeOpened)
+  // The conversation first mounts once the workspace list is known, then
+  // stays (see `conversation` below).
+  const [conversationMounted, setConversationMounted] = useState(false)
+  if (showFirstAccess && !workspaceLoading && !conversationMounted) setConversationMounted(true)
 
   const handleTourComplete = useCallback(async () => {
     if (user) markOnboardingDoneHere(user.id)
@@ -338,8 +342,6 @@ export function AppLayout() {
   // First mounted once the workspace list is known (a business workspace
   // starts on its own questions), then kept: a list reloaded later (a
   // business opened by the answers) must not restart it with its answers lost.
-  const [conversationMounted, setConversationMounted] = useState(false)
-  if (showFirstAccess && !workspaceLoading && !conversationMounted) setConversationMounted(true)
   const conversation = showFirstAccess && (conversationMounted || !workspaceLoading) ? (
     <OnboardingConversation onLeaving={handleOnboardingLeaving} onDone={handleOnboardingDone} />
   ) : null
