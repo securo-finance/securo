@@ -237,7 +237,7 @@ async def test_category_statement_counts_only_the_net(session, test_user, test_w
 async def _row(session, user, account, workspace, amount, type_, category_id=None, **extra):
     row = Transaction(
         id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, account_id=account.id,
-        description="Row", amount=Decimal(amount), currency=account.currency,
+        description="Row", amount=Decimal(amount), currency=extra.pop("currency", account.currency),
         date=extra.pop("date", MONTH), type=type_, source="manual", category_id=category_id,
         **extra,
     )
@@ -389,3 +389,41 @@ async def test_a_refund_over_category_lines_comes_off_in_cents_every_view_agrees
     assert statement.income.totals[0] == pytest.approx(0.0)
     spent = sorted(Decimal(str(budget[cat.id])) for cat in cats)
     assert spent == [Decimal("1.33"), Decimal("1.33"), Decimal("1.34")]
+
+
+@pytest.mark.asyncio
+async def test_a_converted_refund_over_two_expenses_comes_off_once_in_cents(
+    session, test_user, test_workspace, test_account
+):
+    """A USD 10.00 refund booked at 50.05 BRL, allocated 5 + 5 to two dinners
+    of 100, takes 50.05 off the expenses: rounding each dinner's 25.025 on its
+    own would take 50.06 and leave 149.94."""
+    from app.services.category_statement_service import get_category_statement
+
+    food = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Food", icon="x", color="#000000")
+    refunds = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Refunds", icon="x", color="#000000")
+    session.add_all([food, refunds])
+    await session.flush()
+    dinners = [
+        await _row(
+            session, test_user, test_account, test_workspace, "100", "debit", food.id,
+            amount_primary=Decimal("100"),
+        )
+        for _ in range(2)
+    ]
+    refund = await _row(
+        session, test_user, test_account, test_workspace, "10", "credit", refunds.id,
+        currency="USD", amount_primary=Decimal("50.05"),
+    )
+    for dinner in dinners:
+        await reimbursement_service.replace_allocations(
+            session, dinner, [ReimbursementAllocationInput(counterpart_id=refund.id, amount=Decimal("5"))]
+        )
+    await session.commit()
+
+    statement = await get_category_statement(
+        session, test_workspace.id, test_user.id, MONTH, months=1, primary_currency="BRL"
+    )
+
+    assert statement.expenses.totals[0] == pytest.approx(-149.95)
+    assert statement.income.totals[0] == pytest.approx(0.0)

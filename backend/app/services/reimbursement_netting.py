@@ -122,8 +122,8 @@ def _spread(
     whole cents that add up to `amount` rounded half up.
 
     Split unrounded (5.00 over three equal lines is 1.666... each), every
-    view rounded on its own: the Statement per category came to 4.99 where
-    the dashboard, rounding the month, showed 5.00.
+    view rounded on its own: the Statement per category came to 3.99 where
+    the dashboard, rounding the month, showed 4.00.
     """
     from app.services._query_filters import user_pnl_parts
     from app.services.category_line_service import _distribute
@@ -289,6 +289,25 @@ async def reimbursement_offset_parts(
             converted[allocation.id] = value * min(
                 counted_share[allocation.anchor_id], counted_share[allocation.counterpart_id]
             )
+
+    # Each refund is rounded once and its cents split over its allocations, so
+    # the anchors give up the same cents the refund does: a USD 10.00 refund
+    # at 50.05 over two dinners is 25.02 + 25.03, not 25.03 twice.
+    from app.services.category_line_service import _distribute
+
+    by_refund: dict[uuid.UUID, list[ReimbursementAllocation]] = {}
+    for allocation in allocations:
+        if allocation.id in converted:
+            by_refund.setdefault(allocation.counterpart_id, []).append(allocation)
+    for group in by_refund.values():
+        weights = [abs(converted[a.id]) for a in group]
+        total = sum((converted[a.id] for a in group), _ZERO)
+        if not total or not sum(weights, _ZERO):
+            continue
+        sign = -1 if total < 0 else 1
+        cents = abs(total).quantize(_CENT, rounding=ROUND_HALF_UP)
+        for allocation, share in zip(group, _distribute(cents, weights, allow_zero=True)):
+            converted[allocation.id] = sign * share
 
     parts: list[NettingPart] = []
     for tx_id, (tx, row_label) in counterparts.items():
