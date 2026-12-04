@@ -2458,6 +2458,7 @@
     "performanceRisk": "Risiko",
     "performanceRiskHint": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
     "performanceRiskHintLimited": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Der Zeitraum ist durch verfügbare Bewertungen begrenzt; Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskComparable": "Portfolio und Benchmarks verwenden dieselben Beobachtungstage.",
     "performanceRiskSeries": "Reihe",
     "performanceRiskObservations": "Renditen",
     "performanceRiskAnnualizedReturn": "Annualisierte Rendite",

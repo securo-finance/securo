@@ -2496,6 +2496,7 @@
     "performanceRisk": "Риск",
     "performanceRiskHint": "Наблюдения с {{start}} по {{end}} ({{observations}} доходностей). Для Sharpe, Sortino и Calmar нужно не менее 60 доходностей.",
     "performanceRiskHintLimited": "Наблюдения с {{start}} по {{end}} ({{observations}} доходностей). Период ограничен доступными оценками; для Sharpe, Sortino и Calmar нужно не менее 60 доходностей.",
+    "performanceRiskComparable": "Портфель и эталонные индексы используют одни и те же даты наблюдений.",
     "performanceRiskSeries": "Ряд",
     "performanceRiskObservations": "Доходности",
     "performanceRiskAnnualizedReturn": "Годовая доходность",

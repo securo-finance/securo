@@ -683,7 +683,7 @@ async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
     session: AsyncSession, test_user: User, test_workspace
 ):
     end = date(2026, 6, 30)
-    start = end - timedelta(days=60)
+    start = end - timedelta(days=90)
     asset = Asset(
         id=uuid.uuid4(),
         user_id=test_user.id,
@@ -698,8 +698,8 @@ async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
     session.add(asset)
     await session.flush()
     values = [
-        Decimal("1000") if index % 3 else Decimal("1010")
-        for index in range(61)
+        Decimal("1000") + Decimal(min((start + timedelta(days=index)).weekday(), 4) % 3)
+        for index in range(91)
     ]
     session.add_all(
         AssetValue(
@@ -719,7 +719,7 @@ async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
                     start + timedelta(days=index),
                     100.0 + index * 0.1 + 2 * (index % 4),
                 )
-                for index in range(61)
+                for index in range(91)
             ]
         }
     )
@@ -737,10 +737,10 @@ async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
 
     assert result.risk is not None
     assert result.risk.start_date == start
-    assert result.risk.observations == 60
+    assert result.risk.observations == 64
     assert result.risk.sharpe is not None
     assert result.risk.sortino is not None
-    # Sixty days are not a year: no annualized return, so no Calmar either.
+    # Ninety days are not a year: no annualized return, so no Calmar either.
     assert result.risk.annualized_return is None
     assert result.risk.calmar is None
     metric = result.benchmarks[0]
@@ -750,11 +750,11 @@ async def test_risk_uses_the_same_full_window_for_portfolio_and_benchmark(
 
 
 @pytest.mark.asyncio
-async def test_benchmark_risk_uses_observed_closes_not_chart_fill_dates(
+async def test_risk_uses_the_same_weekday_observations_for_a_sparse_benchmark(
     session: AsyncSession, test_user: User, test_workspace
 ):
-    end = date(2026, 6, 30)
-    start = end - timedelta(days=60)
+    start = date(2026, 6, 1)  # Monday
+    end = date(2026, 6, 8)  # Monday
     asset = Asset(
         id=uuid.uuid4(),
         user_id=test_user.id,
@@ -772,11 +772,133 @@ async def test_benchmark_risk_uses_observed_closes_not_chart_fill_dates(
         AssetValue(
             asset_id=asset.id,
             workspace_id=test_workspace.id,
-            amount=Decimal("1000") + Decimal(index % 4),
+            amount=Decimal("1000")
+            + Decimal(min((start + timedelta(days=index)).weekday(), 4) % 3),
             date=start + timedelta(days=index),
             source="manual",
         )
-        for index in range(61)
+        for index in range(8)
+    )
+    await session.commit()
+    benchmark = MultiHistoryProvider(
+        {
+            "^SPARSE": [
+                BenchmarkHistoryPoint(start, 100.0),
+                BenchmarkHistoryPoint(end, 110.0),
+            ]
+        }
+    )
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [("yahoo", "^SPARSE")],
+        "3m",
+        end_date=end,
+        provider=benchmark,
+    )
+
+    assert result.risk is not None
+    assert result.risk.start_date == start
+    # Monday through Friday, then the following Monday: five returns. The
+    # Saturday and Sunday flat snapshots are not observations.
+    assert result.risk.observations == 5
+    metric = result.benchmarks[0]
+    assert metric.risk is not None
+    assert metric.risk.start_date == result.risk.start_date
+    assert metric.risk.observations == result.risk.observations
+
+
+@pytest.mark.asyncio
+async def test_risk_keeps_a_changed_weekend_observation(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    start = date(2026, 6, 5)  # Friday
+    end = date(2026, 6, 8)  # Monday
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Weekend-priced fund",
+        type="crypto",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("1000"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=amount,
+            date=start + timedelta(days=index),
+            source="manual",
+        )
+        for index, amount in enumerate(
+            (Decimal("1000"), Decimal("1010"), Decimal("1005"), Decimal("1015"))
+        )
+    )
+    await session.commit()
+    benchmark = MultiHistoryProvider(
+        {
+            "^SPARSE": [
+                BenchmarkHistoryPoint(start, 100.0),
+                BenchmarkHistoryPoint(end, 110.0),
+            ]
+        }
+    )
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [("yahoo", "^SPARSE")],
+        "3m",
+        end_date=end,
+        provider=benchmark,
+    )
+
+    assert result.risk is not None
+    assert result.risk.observations == 3
+    metric = result.benchmarks[0]
+    assert metric.risk is not None
+    assert metric.risk.observations == result.risk.observations
+
+
+@pytest.mark.asyncio
+async def test_sparse_benchmark_uses_the_portfolio_risk_calendar(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date(2026, 6, 30)
+    start = end - timedelta(days=90)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Daily-priced fund",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("1000"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("1000")
+            + Decimal(min((start + timedelta(days=index)).weekday(), 4) % 4),
+            date=start + timedelta(days=index),
+            source="manual",
+        )
+        for index in range(91)
     )
     await session.commit()
     benchmark = MultiHistoryProvider(
@@ -801,17 +923,14 @@ async def test_benchmark_risk_uses_observed_closes_not_chart_fill_dates(
     )
 
     assert result.risk is not None
-    assert result.risk.observations == 60
-    assert result.risk.annualized_return is None
+    assert result.risk.observations == 64
     metric = result.benchmarks[0]
     assert metric.risk is not None
     assert metric.risk.start_date == start
-    assert metric.risk.observations == 2
-    # Two closes over sixty days are reported, not compounded into a year.
-    assert metric.risk.annualized_return is None
-    assert metric.risk.sharpe is None
-    assert metric.risk.sortino is None
-    assert metric.risk.calmar is None
+    # The two intermediate closes are carried to the portfolio's observation
+    # dates, so volatility and ratios describe the same intervals.
+    assert metric.risk.observations == result.risk.observations
+    assert metric.risk.annualized_volatility is not None
 
 
 @pytest.mark.asyncio
