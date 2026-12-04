@@ -342,3 +342,18 @@ async def test_a_handshake_cut_off_by_the_network_is_tried_again_next_time():
     ]
     assert [t.name for t in await client.list_tools(token="")] == ["a"]
     assert _FakeHttp.calls[-1]["headers"]["Mcp-Session-Id"] == "new"
+
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_whose_notification_is_refused_is_forgotten():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, _ok({"protocolVersion": "2025-06-18"}), headers={"mcp-session-id": "s1"}),
+        _Resp(500, None),                                   # notifications/initialized refused
+    ]
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={})
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        await client.list_tools(token="")
+    assert client._handshaken is False and client._session_id is None and client._legacy_version is None

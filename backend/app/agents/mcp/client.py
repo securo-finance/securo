@@ -430,8 +430,20 @@ class MCPClient:
             return False
         version = result.get("protocolVersion")
         self._legacy_version = version if isinstance(version, str) and _HEADER_SAFE.match(version) else None
-        await self._legacy_exchange("notifications/initialized", {}, token=token, notification=True)
+        try:
+            status, _ = await self._legacy_exchange("notifications/initialized", {}, token=token, notification=True)
+        except BaseException:
+            self._forget_session()
+            raise
+        if status >= 400:
+            # A handshake the server didn't take in full is no handshake.
+            self._forget_session()
+            return False
         return True
+
+    def _forget_session(self) -> None:
+        """Back to before the handshake: the next request may shake hands again."""
+        self._session_id, self._legacy_version, self._handshaken = None, None, False
 
     def _http(self) -> httpx.AsyncClient:
         timeout = httpx.Timeout(60.0, connect=10.0)
