@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.access_token_scopes import required_scope
 from app.core.config import get_settings
@@ -425,6 +425,39 @@ async def test_a_deleted_event_for_an_item_that_still_exists_follows_its_status(
     )
     await session.refresh(pluggy_connection)
     assert pluggy_connection.status == "expired"
+
+
+async def test_a_reconnect_while_pluggy_answers_drops_the_old_items_result(
+    session, pluggy_connection
+):
+    """The item is swapped during get_item: the 404 for the old item must not
+    disconnect the connection or clear the new item's credentials."""
+    connection_id = pluggy_connection.id
+
+    async def reconnect_meanwhile(item_id):
+        # Another request commits the reconnect; the test database has one
+        # connection, so it goes through the same session.
+        await session.execute(
+            update(BankConnection)
+            .where(BankConnection.id == connection_id)
+            .values(external_id="item-2", credentials={"item_id": "item-2"})
+        )
+        await session.commit()
+        return None
+
+    provider = MagicMock()
+    provider.get_item = AsyncMock(side_effect=reconnect_meanwhile)
+    with patch.object(webhook.notification_service, "connection_changed", AsyncMock()) as changed:
+        status = await webhook.refresh_item_status(
+            session, connection_id, "item/deleted", provider=provider
+        )
+    assert status is None
+    provider.get_item.assert_awaited_once_with("item-1")
+    changed.assert_not_awaited()
+    await session.refresh(pluggy_connection)
+    assert pluggy_connection.status == "active"
+    assert pluggy_connection.external_id == "item-2"
+    assert pluggy_connection.credentials == {"item_id": "item-2"}
 
 
 async def test_the_task_skips_a_suspended_workspace(session, pluggy_connection):

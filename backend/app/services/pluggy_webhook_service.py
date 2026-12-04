@@ -296,6 +296,13 @@ async def refresh_item_status(
     if connection is None or connection.status == DISCONNECTED_STATUS:
         await session.rollback()
         return None
+    # A reconnect may have given the connection another item while Pluggy
+    # answered: what was read is about the old one, and a 404 for it must not
+    # clear the new item's credentials.
+    if connection.external_id != item_id:
+        logger.info("Connection %s moved to another Pluggy item; result for the old one dropped", connection_id)
+        await session.rollback()
+        return None
     # Nothing is written into a workspace suspended meanwhile (ADR 0052).
     if connection.workspace_id not in await hold_active(session, [connection.workspace_id]):
         await session.rollback()
