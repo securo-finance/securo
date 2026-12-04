@@ -3660,6 +3660,387 @@ async def test_sync_connection_enable_banking_late_ref_falls_back_after_stem_mat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("held_ref", "reissued_ref", "reissued_booking"),
+    [
+        ("202609211000001111110001", "202609211000001111110002", "2026-09-21"),
+        ("202609211000001111110001", "202609211000001111110002", "2026-09-22"),
+        (_BANKINTER_REFS[0], _BANKINTER_REFS[1], "2026-09-21"),
+    ],
+    ids=[
+        "santander-stem-same-day",
+        "santander-stem-value-date",
+        "bankinter-rewritten-same-day",
+    ],
+)
+async def test_sync_connection_enable_banking_pending_settled_entry_does_not_reserve_booked_row(
+    session: AsyncSession, test_user, test_workspace,
+    held_ref, reissued_ref, reissued_booking,
+):
+    """A later entry that settles its own stored pending row through Path 2
+    never reaches Path 4, so it must not reserve a booked ALPHA row even when
+    it carries ALPHA's old entry_reference."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    cat_alpha = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Alpha Market", icon="tag", color="#000000", is_system=False,
+    )
+    cat_beta = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Beta Bakery", icon="tag", color="#111111", is_system=False,
+    )
+    session.add_all([cat_alpha, cat_beta])
+
+    alpha_first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    held_alpha = _bankinter_row(test_user.id, test_workspace.id, account, alpha_first)
+    held_alpha.category_id = cat_alpha.id
+    held_alpha.notes = "alpha note"
+
+    beta_pending_raw = {
+        **_santander_payload(
+            None,
+            booking_date="2026-09-21",
+            value_date="2026-09-21",
+            remittance="COMPRA BETA BAKERY",
+        ),
+        "status": "PDNG",
+    }
+    beta_pending_txn = _eb_txn(beta_pending_raw)
+    held_beta_pending = _eb_row(
+        test_user.id,
+        test_workspace.id,
+        account,
+        beta_pending_txn.external_id,
+        beta_pending_txn.raw_data,
+        str(beta_pending_txn.amount),
+        description=beta_pending_txn.description,
+        original_description=beta_pending_txn.description,
+        date=beta_pending_txn.date,
+        currency=beta_pending_txn.currency,
+        status="pending",
+        category_id=cat_beta.id,
+        notes="beta note",
+    )
+    session.add_all([held_alpha, held_beta_pending])
+    await session.commit()
+    id_alpha, id_beta = held_alpha.id, held_beta_pending.id
+
+    reissued_alpha = _eb_txn(_santander_payload(
+        reissued_ref,
+        booking_date=reissued_booking,
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    booked_beta = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA BETA BAKERY",
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [reissued_alpha, booked_beta],
+    )
+
+    rows_by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(rows_by_id) == {id_alpha, id_beta}
+    assert rows_by_id[id_alpha].external_id == reissued_alpha.external_id
+    assert rows_by_id[id_alpha].status == "posted"
+    assert rows_by_id[id_alpha].category_id == cat_alpha.id
+    assert rows_by_id[id_alpha].notes == "alpha note"
+    assert rows_by_id[id_beta].external_id == booked_beta.external_id
+    assert rows_by_id[id_beta].status == "posted"
+    assert rows_by_id[id_beta].category_id == cat_beta.id
+    assert rows_by_id[id_beta].notes == "beta note"
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_exact_ref_entry_without_pending_still_reserves_booked_row(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Control case: without a matching pending row for BETA, BETA actually
+    reaches Path 4 and keeps exact-reference priority over ALPHA's reissued
+    reference."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    held_ref = "202609211000001111110001"
+    alpha_first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    held_alpha = _bankinter_row(test_user.id, test_workspace.id, account, alpha_first)
+    held_alpha.notes = "alpha note"
+    session.add(held_alpha)
+    await session.commit()
+    id_alpha = held_alpha.id
+
+    reissued_alpha = _eb_txn(_santander_payload(
+        "202609211000001111110002",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    booked_beta = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA BETA BAKERY",
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [reissued_alpha, booked_beta],
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 2
+    by_ext = {row.external_id: row for row in rows}
+    assert set(by_ext) == {reissued_alpha.external_id, booked_beta.external_id}
+    assert by_ext[booked_beta.external_id].id == id_alpha
+    assert by_ext[reissued_alpha.external_id].id != id_alpha
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exact_ref_first",
+    [False, True],
+    ids=["other-beta-settles-pending-first", "exact-ref-beta-settles-pending-first"],
+)
+async def test_sync_connection_enable_banking_single_pending_row_excludes_only_first_settling_claimant(
+    session: AsyncSession, test_user, test_workspace, exact_ref_first,
+):
+    """Pending settlement is 1:1 in batch order: when two later BETA entries
+    both match a single stored BETA pending row, only the first one settles
+    it through Path 2; the second still reaches Path 4 and keeps exact-ref
+    priority when it carries ALPHA's old reference."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    held_ref = "202609211000001111110001"
+
+    alpha_first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    held_alpha = _bankinter_row(test_user.id, test_workspace.id, account, alpha_first)
+    held_alpha.notes = "alpha note"
+
+    beta_pending_txn = _eb_txn({
+        **_santander_payload(
+            None,
+            booking_date="2026-09-21",
+            value_date="2026-09-21",
+            remittance="COMPRA BETA BAKERY",
+        ),
+        "status": "PDNG",
+    })
+    held_beta_pending = _eb_row(
+        test_user.id,
+        test_workspace.id,
+        account,
+        beta_pending_txn.external_id,
+        beta_pending_txn.raw_data,
+        str(beta_pending_txn.amount),
+        description=beta_pending_txn.description,
+        original_description=beta_pending_txn.description,
+        date=beta_pending_txn.date,
+        currency=beta_pending_txn.currency,
+        status="pending",
+        notes="beta pending",
+    )
+    session.add_all([held_alpha, held_beta_pending])
+    await session.commit()
+    id_alpha, id_beta_pending = held_alpha.id, held_beta_pending.id
+
+    reissued_alpha = _eb_txn(_santander_payload(
+        "202609211000001111110002",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    beta_other = _eb_txn(_santander_payload(
+        "202609211500009999990001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA BETA BAKERY",
+    ))
+    beta_exact_ref = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA BETA BAKERY",
+    ))
+    batch = (
+        [reissued_alpha, beta_exact_ref, beta_other]
+        if exact_ref_first
+        else [reissued_alpha, beta_other, beta_exact_ref]
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, batch)
+
+    rows = await _account_rows(session, account_id)
+    assert len(rows) == 3
+    by_ext = {row.external_id: row for row in rows}
+    assert set(by_ext) == {
+        reissued_alpha.external_id,
+        beta_other.external_id,
+        beta_exact_ref.external_id,
+    }
+    if exact_ref_first:
+        assert by_ext[reissued_alpha.external_id].id == id_alpha
+        assert by_ext[reissued_alpha.external_id].notes == "alpha note"
+        assert by_ext[beta_exact_ref.external_id].id == id_beta_pending
+        assert by_ext[beta_exact_ref.external_id].notes == "beta pending"
+        assert by_ext[beta_other.external_id].id not in {id_alpha, id_beta_pending}
+    else:
+        assert by_ext[beta_other.external_id].id == id_beta_pending
+        assert by_ext[beta_other.external_id].notes == "beta pending"
+        assert by_ext[beta_exact_ref.external_id].id == id_alpha
+        assert by_ext[reissued_alpha.external_id].id not in {id_alpha, id_beta_pending}
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_manual_adopted_entry_does_not_reserve_booked_row(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A later entry that adopts its own manual row in Pass 2 never reaches
+    Path 4 and must not reserve ALPHA's booked row."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    held_ref = "202609211000001111110001"
+
+    alpha_first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    held_alpha = _bankinter_row(test_user.id, test_workspace.id, account, alpha_first)
+    held_alpha.notes = "alpha note"
+
+    manual_beta = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id=None,
+        description="COMPRA BETA BAKERY",
+        amount=Decimal("71.40"),
+        date=date(2026, 9, 21),
+        effective_date=date(2026, 9, 21),
+        type="debit",
+        currency="EUR",
+        source="manual",
+        status="posted",
+        notes="manual beta",
+    )
+    session.add_all([held_alpha, manual_beta])
+    await session.commit()
+    id_alpha, id_manual = held_alpha.id, manual_beta.id
+
+    reissued_alpha = _eb_txn(_santander_payload(
+        "202609211000001111110002",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    booked_beta = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA BETA BAKERY",
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [reissued_alpha, booked_beta],
+    )
+
+    rows_by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(rows_by_id) == {id_alpha, id_manual}
+    assert rows_by_id[id_alpha].external_id == reissued_alpha.external_id
+    assert rows_by_id[id_alpha].notes == "alpha note"
+    assert rows_by_id[id_manual].external_id == booked_beta.external_id
+    assert rows_by_id[id_manual].notes == "manual beta"
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_enable_banking_payload_date_pending_settlement_does_not_reserve_booked_row(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When BETA's pending row was stored under its booking_date only and
+    settles via Path 2's Enable Banking payload-date fallback
+    (`_eb_same_entry_day`), BETA is still excluded from reserving ALPHA's
+    booked row."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    held_ref = "202609211000001111110001"
+
+    alpha_first = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    held_alpha = _bankinter_row(test_user.id, test_workspace.id, account, alpha_first)
+    held_alpha.notes = "alpha note"
+
+    beta_pending_txn = _eb_txn({
+        **_santander_payload(
+            None,
+            booking_date="2026-09-23",
+            value_date=None,
+            remittance="COMPRA BETA BAKERY",
+        ),
+        "status": "PDNG",
+    })
+    held_beta_pending = _eb_row(
+        test_user.id,
+        test_workspace.id,
+        account,
+        beta_pending_txn.external_id,
+        beta_pending_txn.raw_data,
+        str(beta_pending_txn.amount),
+        description=beta_pending_txn.description,
+        original_description=beta_pending_txn.description,
+        date=date(2026, 9, 23),
+        currency=beta_pending_txn.currency,
+        status="pending",
+        notes="beta payload-date pending",
+    )
+    session.add_all([held_alpha, held_beta_pending])
+    await session.commit()
+    id_alpha, id_beta = held_alpha.id, held_beta_pending.id
+
+    reissued_alpha = _eb_txn(_santander_payload(
+        "202609211000001111110002",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA ALPHA MARKET",
+    ))
+    booked_beta = _eb_txn(_santander_payload(
+        held_ref,
+        booking_date="2026-09-23",
+        value_date="2026-09-21",
+        remittance="COMPRA BETA BAKERY",
+    ))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [reissued_alpha, booked_beta],
+    )
+
+    rows_by_id = {row.id: row for row in await _account_rows(session, account_id)}
+    assert set(rows_by_id) == {id_alpha, id_beta}
+    assert rows_by_id[id_alpha].external_id == reissued_alpha.external_id
+    assert rows_by_id[id_alpha].notes == "alpha note"
+    assert rows_by_id[id_beta].external_id == booked_beta.external_id
+    assert rows_by_id[id_beta].status == "posted"
+    assert rows_by_id[id_beta].notes == "beta payload-date pending"
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_enable_banking_referenceless_same_day_repeat_stays_two_rows(
     session: AsyncSession, test_user, test_workspace,
 ):

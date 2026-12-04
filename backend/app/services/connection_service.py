@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
-from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -3852,12 +3852,27 @@ def _eb_same_ref_stem(left: str, right: str) -> bool:
     return len(stem) >= _EB_MIN_REF_STEM
 
 
+def _remaining_batch_after(
+    incoming_batch: Sequence[TransactionData], txn_data,
+) -> Sequence[TransactionData]:
+    """Entries in `incoming_batch` strictly after `txn_data`, which have not
+    been processed yet by `_sync_connection`."""
+    for idx, other in enumerate(incoming_batch):
+        if other is txn_data:
+            return incoming_batch[idx + 1:]
+    for idx, other in enumerate(incoming_batch):
+        if other.external_id == txn_data.external_id:
+            return incoming_batch[idx + 1:]
+    return incoming_batch
+
+
 def _eb_exact_twin_in_batch(
     held: Transaction,
     txn_data,
     incoming_batch: Sequence[TransactionData],
     *,
     exclude_external_ids: Optional[set[str]] = None,
+    earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
 ) -> bool:
     """Whether another unclaimed entry of this fetch matches `held` on its
     own date and description.
@@ -3875,7 +3890,13 @@ def _eb_exact_twin_in_batch(
     stored_date = entry_date(held_raw)
     held_dates = {held.date} if stored_date is None else {held.date, stored_date}
     held_text = held.original_description or held.description
-    for other in incoming_batch:
+    for pos, other in enumerate(incoming_batch):
+        if (
+            earlier_resolved is not None
+            and pos in earlier_resolved
+            and earlier_resolved[pos] != held.id
+        ):
+            continue
         other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
         if (
             other.external_id != txn_data.external_id
@@ -3904,6 +3925,7 @@ def _eb_better_ref_claimants(
     held_exact_refs: Mapping[str, Sequence[tuple[date, Optional[date]]]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
+    earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
 ) -> dict[str, tuple[bool, bool, bool, int]]:
     """Unclaimed entries in `incoming_batch` that outrank `txn_data` for
     `candidate` — either by carrying `candidate`'s exact `entry_reference`, by
@@ -3911,7 +3933,12 @@ def _eb_better_ref_claimants(
     `value_date`, by sharing `candidate`'s reference stem (`_eb_same_ref_stem`)
     when `txn_data` does not, or by sharing a strictly longer `entry_reference`
     prefix — mapped to each claimant's own preference rank
-    `(exact_ref, same_stem, exact_date, common_prefix_len)`."""
+    `(exact_ref, same_stem, exact_date, common_prefix_len)`.
+
+    Entries resolved by an earlier matching path (exact `external_id`, manual
+    fuzzy adoption, Path 1 installment, Path 2 pending↔posted settlement, or
+    Path 3 timestamp match) onto a different row never reach Path 4 and are
+    excluded via `earlier_resolved` so they cannot reserve `candidate`."""
     cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
     current_same_stem = _eb_same_ref_stem(candidate_ref, entry_ref)
     current_rank = (
@@ -3922,7 +3949,13 @@ def _eb_better_ref_claimants(
     cand_dates = {candidate.date} if stored_date is None else {candidate.date, stored_date}
     cand_text = candidate.original_description or candidate.description
     claimants: dict[str, tuple[bool, bool, bool, int]] = {}
-    for other in incoming_batch:
+    for pos, other in enumerate(incoming_batch):
+        if (
+            earlier_resolved is not None
+            and pos in earlier_resolved
+            and earlier_resolved[pos] != candidate.id
+        ):
+            continue
         if (
             other.external_id == txn_data.external_id
             or other.external_id in matched_incoming_ids
@@ -4017,6 +4050,7 @@ def _pick_eb_rewritten_ref_match(
     held_exact_refs: Mapping[str, Sequence[tuple[date, Optional[date]]]],
     match_value_date: bool = False,
     allow_value_date_claimants: bool = False,
+    earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
 ) -> Optional[Transaction]:
     """Choose the held row to re-key among rewritten-reference candidates.
 
@@ -4061,6 +4095,7 @@ def _pick_eb_rewritten_ref_match(
             held_exact_refs=held_exact_refs,
             match_value_date=match_value_date,
             allow_value_date_claimants=allow_value_date_claimants,
+            earlier_resolved=earlier_resolved,
         )
         if not better:
             uncontested_indices.add(cand_idx)
@@ -4257,7 +4292,130 @@ def _eb_purchase_date(raw: dict, booked_on: date) -> Optional[date]:
     return None
 
 
-def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
+@dataclass
+class _SimRow:
+    """Lightweight mutable copy of a stored transaction for simulating
+    earlier-path resolution of remaining batch entries without touching the
+    SQLAlchemy session."""
+
+    row_id: Optional[uuid.UUID]
+    external_id: Optional[str]
+    source: str
+    status: str
+    date: date
+    description: str
+    original_description: Optional[str]
+    payee: Optional[str]
+    raw_data: Optional[dict]
+    is_ignored: bool
+    installment_purchase_date: Optional[date]
+    installment_number: Optional[int]
+    total_installments: Optional[int]
+
+
+def _sim_row_from_tx(tx: Transaction) -> _SimRow:
+    return _SimRow(
+        row_id=tx.id,
+        external_id=tx.external_id,
+        source=tx.source,
+        status=tx.status,
+        date=tx.date,
+        description=tx.description,
+        original_description=tx.original_description,
+        payee=tx.payee,
+        raw_data=dict(tx.raw_data) if isinstance(tx.raw_data, dict) else None,
+        is_ignored=bool(tx.is_ignored),
+        installment_purchase_date=tx.installment_purchase_date,
+        installment_number=tx.installment_number,
+        total_installments=tx.total_installments,
+    )
+
+
+def _sim_row_from_incoming(txn_data: TransactionData) -> _SimRow:
+    return _SimRow(
+        row_id=None,
+        external_id=txn_data.external_id,
+        source="sync",
+        status=txn_data.status,
+        date=txn_data.date,
+        description=txn_data.description,
+        original_description=txn_data.description,
+        payee=txn_data.payee,
+        raw_data=dict(txn_data.raw_data) if isinstance(txn_data.raw_data, dict) else None,
+        is_ignored=False,
+        installment_purchase_date=txn_data.installment_purchase_date,
+        installment_number=txn_data.installment_number,
+        total_installments=txn_data.total_installments,
+    )
+
+
+def _sim_apply_twin_match(
+    sim: _SimRow,
+    other: TransactionData,
+    sim_by_ext: dict[str, _SimRow],
+) -> None:
+    """Advance a simulated stored row the way `_sync_connection` updates a
+    matched `synced_dup` (status promotion, key replacement, payload merge)."""
+    settles = sim.status == "pending" and other.status == "posted"
+    if sim.original_description is None:
+        sim.original_description = other.description
+    if settles:
+        sim.status = "posted"
+        replace_external_id = sim.source == "sync"
+    elif sim.external_id != other.external_id:
+        replace_external_id = sim.source == "sync" and not (
+            sim.status == "posted" and other.status == "pending"
+        )
+    else:
+        return
+    if sim.source in LOCAL_IMPORT_SOURCES:
+        replace_external_id = True
+    if sim.source == "sync" and sim.date.year <= 1970:
+        sim.date = other.date
+    if other.external_id and (replace_external_id or not sim.external_id):
+        old_ext = sim.external_id
+        if old_ext and sim_by_ext.get(old_ext) is sim:
+            del sim_by_ext[old_ext]
+        sim.external_id = other.external_id
+        sim_by_ext.setdefault(other.external_id, sim)
+    if other.raw_data and isinstance(other.raw_data, dict):
+        if isinstance(sim.raw_data, dict):
+            sim.raw_data = {**sim.raw_data, **other.raw_data}
+        else:
+            sim.raw_data = dict(other.raw_data)
+    provider_description = (other.description or "").strip()
+    if provider_description and sim.source == "sync":
+        sim.original_description = provider_description
+    elif provider_description and sim.original_description is None:
+        sim.original_description = provider_description
+
+
+def _sim_can_rekey_pending(
+    sim_rows: Sequence[_SimRow],
+    other: TransactionData,
+    incoming_external_ids: set[str],
+) -> bool:
+    """Whether a pending incoming entry could re-key an unclaimed stored
+    pending row in Path 4 instead of inserting a new pending row."""
+    other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+    other_ref = other_raw.get("entry_reference")
+    other_ref = other_ref.strip() if isinstance(other_ref, str) else ""
+    if not other_ref or other_ref == "0":
+        return False
+    for sim in sim_rows:
+        if (
+            sim.status != "pending"
+            or (sim.source != "sync" and sim.source not in LOCAL_IMPORT_SOURCES)
+            or not isinstance(sim.raw_data, dict)
+            or sim.external_id in incoming_external_ids
+        ):
+            continue
+        if _eb_within_rekey_window(sim.date, entry_date(sim.raw_data), other.date):
+            return True
+    return False
+
+
+def _eb_same_entry_day(stored: Transaction | _SimRow, txn_data) -> bool:
     """Whether a stored Enable Banking row and an incoming entry fall on the
     same day, though their dates differ.
 
@@ -4276,6 +4434,406 @@ def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
         return False
     booked_on = booking_date(stored_raw)
     return booked_on is not None and booked_on == booking_date(incoming_raw)
+
+
+def _matches_pending_posted_twin(
+    candidate: Transaction | _SimRow,
+    txn_data,
+    *,
+    live_external_ids: Optional[set[str]],
+    eb_payload_dates: bool,
+) -> bool:
+    """Whether `candidate` matches `txn_data` under Path 2 (pending↔posted
+    twin on the same account, amount, type and day)."""
+    if candidate.external_id is None or candidate.external_id == txn_data.external_id:
+        return False
+    if candidate.external_id.startswith("bill_charge:"):
+        return False
+    if candidate.status == txn_data.status:
+        return False
+    # A pending row the provider still returns, cancelled ones included,
+    # is an entry of its own, so only one that left the feed is matched
+    # by its payload dates. A fetch cut short can't tell, so it is
+    # matched. A posted row stays posted, so a pending copy can still
+    # fold into it while the bank lists both.
+    if candidate.date != txn_data.date:
+        if not eb_payload_dates:
+            return False
+        if not (
+            txn_data.date - MAX_VALUE_DATE_LEAD
+            <= candidate.date
+            <= txn_data.date + MAX_VALUE_DATE_LEAD
+        ):
+            return False
+        if not (
+            (
+                candidate.status != "pending"
+                or live_external_ids is None
+                or candidate.external_id not in live_external_ids
+            )
+            and _eb_same_entry_day(candidate, txn_data)
+        ):
+            return False
+    return (
+        token_overlap(
+            strip_sepa_prefix(
+                candidate.original_description or candidate.description or ""
+            ),
+            txn_data.description,
+        )
+        >= 0.7
+    )
+
+
+def _matches_timestamp_twin(
+    candidate: Transaction | _SimRow,
+    txn_data,
+    raw: dict,
+    *,
+    posted: Any,
+    transacted_at: Any,
+    incoming_external_ids: set[str],
+) -> bool:
+    """Whether `candidate` matches `txn_data` under Path 3 (exact bank
+    `posted`/`transacted_at` timestamp fingerprint)."""
+    if candidate.external_id is None or candidate.external_id == txn_data.external_id:
+        return False
+    if candidate.external_id.startswith("bill_charge:"):
+        return False
+    if candidate.external_id in incoming_external_ids:
+        return False
+    candidate_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
+    candidate_descriptions = (
+        candidate_raw.get("description"), candidate.payee, candidate.description,
+    )
+    incoming_descriptions = (
+        raw.get("description"), txn_data.payee, txn_data.description,
+    )
+    description_matches = any(
+        left and right and token_overlap(left, right) >= 0.9
+        for left in candidate_descriptions
+        for right in incoming_descriptions
+    )
+    return (
+        candidate_raw.get("posted") == posted
+        and candidate_raw.get("transacted_at") == transacted_at
+        and description_matches
+    )
+
+
+async def _eb_earlier_resolved_claimants(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    txn_data,
+    remaining_batch: Sequence[TransactionData],
+    *,
+    matched_incoming_ids: set[str],
+    incoming_external_ids: set[str],
+    live_external_ids: Optional[set[str]],
+    eb_payload_dates: bool,
+) -> dict[int, Optional[uuid.UUID]]:
+    """Simulate earlier matching paths (Pass 1 exact `external_id`, Pass 2
+    manual fuzzy adoption, Path 1 installment, Path 2 pending↔posted twin, and
+    Path 3 timestamp match) in batch order for `remaining_batch`.
+
+    Returns a mapping from position in `remaining_batch` to the matched stored
+    row's `id` (or `None` when resolved against a newly-inserted same-batch
+    row). Entries present in this map resolve before reaching Path 4, so they
+    must not reserve an unrelated booked row in Path 4; 1:1 consumption of
+    pending and manual rows is preserved so a second entry that falls past an
+    already-settled row still reaches Path 4.
+    """
+    if not remaining_batch:
+        return {}
+    if not any(
+        other.external_id != txn_data.external_id
+        and other.external_id not in matched_incoming_ids
+        and other.amount == txn_data.amount
+        and other.type == txn_data.type
+        and other.currency == txn_data.currency
+        and other.status == txn_data.status
+        for other in remaining_batch
+    ):
+        return {}
+
+    same_amt_entries = [
+        (pos, other)
+        for pos, other in enumerate(remaining_batch)
+        if other.amount == txn_data.amount and other.type == txn_data.type
+    ]
+    min_date = min(other.date for _, other in same_amt_entries)
+    max_date = max(other.date for _, other in same_amt_entries)
+    path2_pad = MAX_VALUE_DATE_LEAD if eb_payload_dates else timedelta(0)
+    date_pad = max(path2_pad, timedelta(days=3))
+    has_installments = any(
+        other.installment_purchase_date is not None
+        and other.installment_number is not None
+        and other.total_installments is not None
+        for _, other in same_amt_entries
+    )
+    has_timestamps = any(
+        isinstance(other.raw_data, dict)
+        and (
+            other.raw_data.get("posted") is not None
+            or other.raw_data.get("transacted_at") is not None
+        )
+        for _, other in same_amt_entries
+    )
+
+    ext_ids_to_check = sorted(
+        {other.external_id for _, other in same_amt_entries if other.external_id}
+    )
+    existing_by_ext: dict[str, Transaction] = {}
+    for start in range(0, len(ext_ids_to_check), 500):
+        chunk = ext_ids_to_check[start : start + 500]
+        existing_result = await session.execute(
+            select(Transaction)
+            .where(
+                Transaction.account_id == account_id,
+                Transaction.external_id.in_(chunk),
+            )
+            .order_by(Transaction.created_at, Transaction.id)
+        )
+        for row in existing_result.scalars():
+            if row.external_id:
+                existing_by_ext.setdefault(row.external_id, row)
+
+    source_clauses = [
+        and_(
+            Transaction.source == "sync",
+            Transaction.date >= min_date - date_pad,
+            Transaction.date <= max_date + date_pad,
+        ),
+        and_(
+            Transaction.source == "manual",
+            Transaction.external_id.is_(None),
+            Transaction.date >= min_date - timedelta(days=3),
+            Transaction.date <= max_date + timedelta(days=3),
+        ),
+    ]
+    if has_installments:
+        source_clauses.append(
+            and_(
+                Transaction.source == "sync",
+                Transaction.installment_purchase_date.is_not(None),
+            )
+        )
+    if has_timestamps:
+        source_clauses.append(
+            and_(
+                Transaction.source.in_(LOCAL_IMPORT_SOURCES),
+                Transaction.raw_data.is_not(None),
+                Transaction.date >= min_date - timedelta(days=3),
+                Transaction.date <= max_date + timedelta(days=3),
+            )
+        )
+    rows_result = await session.execute(
+        select(Transaction)
+        .where(
+            Transaction.account_id == account_id,
+            Transaction.amount == txn_data.amount,
+            Transaction.type == txn_data.type,
+            or_(*source_clauses),
+        )
+        .order_by(Transaction.created_at, Transaction.id)
+    )
+    db_rows = list(rows_result.scalars())
+
+    sim_by_id: dict[uuid.UUID, _SimRow] = {}
+    sim_rows: list[_SimRow] = []
+    for row in db_rows:
+        sim = _sim_row_from_tx(row)
+        sim_by_id[row.id] = sim
+        sim_rows.append(sim)
+
+    sim_by_ext: dict[str, _SimRow] = {}
+    for ext_id, row in existing_by_ext.items():
+        sim = sim_by_id.get(row.id)
+        if sim is None:
+            sim = _sim_row_from_tx(row)
+            sim_by_id[row.id] = sim
+        sim_by_ext[ext_id] = sim
+    for sim in sim_rows:
+        if sim.external_id:
+            sim_by_ext.setdefault(sim.external_id, sim)
+
+    # A posted `txn_data` is guaranteed to exist as a posted row after its turn
+    # finishes (either re-keying a held posted row or inserting a new one), so
+    # a subsequent pending twin in `remaining_batch` folds into it instead of
+    # inserting a synthetic pending row.
+    if txn_data.status == "posted":
+        txn_sim = _sim_row_from_incoming(txn_data)
+        if txn_data.external_id:
+            sim_by_ext.setdefault(txn_data.external_id, txn_sim)
+        sim_rows.append(txn_sim)
+
+    db_opposite_ext_ids = {
+        sim.external_id
+        for sim in sim_rows
+        if sim.external_id and sim.status != txn_data.status
+    }
+
+    resolved: dict[int, Optional[uuid.UUID]] = {}
+    for pos, other in enumerate(remaining_batch):
+        same_amt = other.amount == txn_data.amount and other.type == txn_data.type
+        if not same_amt and other.external_id not in db_opposite_ext_ids:
+            continue
+
+        # Pass 1: exact (account_id, external_id) match.
+        existing = sim_by_ext.get(other.external_id) if other.external_id else None
+        if existing is not None:
+            resolved[pos] = existing.row_id
+            if not existing.is_ignored:
+                if existing.source == "sync" and existing.date.year <= 1970:
+                    existing.date = other.date
+                if existing.status == "pending" and other.status == "posted":
+                    existing.status = "posted"
+                if other.raw_data and isinstance(other.raw_data, dict):
+                    if isinstance(existing.raw_data, dict):
+                        existing.raw_data = {**existing.raw_data, **other.raw_data}
+                    else:
+                        existing.raw_data = dict(other.raw_data)
+                provider_description = (other.description or "").strip()
+                if provider_description and existing.source == "sync":
+                    existing.original_description = provider_description
+                elif provider_description and existing.original_description is None:
+                    existing.original_description = provider_description
+            continue
+
+        if not same_amt:
+            continue
+
+        # Pass 2: fuzzy match against manual transactions.
+        best_manual: Optional[_SimRow] = None
+        best_score = 0.0
+        for sim in sim_rows:
+            if (
+                sim.source != "manual"
+                or sim.external_id is not None
+                or abs((sim.date - other.date).days) > 3
+            ):
+                continue
+            score = token_overlap(
+                sim.original_description or sim.description,
+                other.description,
+            )
+            if score > best_score:
+                best_score = score
+                best_manual = sim
+        if best_manual is not None and best_score >= 0.6:
+            resolved[pos] = best_manual.row_id
+            if not best_manual.is_ignored:
+                best_manual.source = "sync"
+                best_manual.external_id = other.external_id
+                if other.raw_data and isinstance(other.raw_data, dict):
+                    best_manual.raw_data = (
+                        {**best_manual.raw_data, **other.raw_data}
+                        if isinstance(best_manual.raw_data, dict)
+                        else dict(other.raw_data)
+                    )
+                if best_manual.original_description is None and other.description:
+                    best_manual.original_description = other.description.strip()
+                if other.external_id:
+                    sim_by_ext.setdefault(other.external_id, best_manual)
+            continue
+
+        # Path 1: installment fingerprint.
+        if (
+            other.installment_purchase_date is not None
+            and other.installment_number is not None
+            and other.total_installments is not None
+        ):
+            inst_match = next(
+                (
+                    sim
+                    for sim in sim_rows
+                    if sim.source == "sync"
+                    and sim.installment_purchase_date == other.installment_purchase_date
+                    and sim.installment_number == other.installment_number
+                    and sim.total_installments == other.total_installments
+                    and sim.external_id is not None
+                    and sim.external_id != other.external_id
+                    and not sim.external_id.startswith("bill_charge:")
+                ),
+                None,
+            )
+            if inst_match is not None:
+                resolved[pos] = inst_match.row_id
+                _sim_apply_twin_match(inst_match, other, sim_by_ext)
+                continue
+
+        # Path 2: pending↔posted twin.
+        twin_match = next(
+            (
+                sim
+                for sim in sim_rows
+                if sim.source == "sync"
+                and _matches_pending_posted_twin(
+                    sim,
+                    other,
+                    live_external_ids=live_external_ids,
+                    eb_payload_dates=eb_payload_dates,
+                )
+            ),
+            None,
+        )
+        if twin_match is not None:
+            resolved[pos] = twin_match.row_id
+            _sim_apply_twin_match(twin_match, other, sim_by_ext)
+            continue
+
+        # Path 3: exact posted/transacted timestamp fingerprint.
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+        other_posted = other_raw.get("posted")
+        other_transacted_at = other_raw.get("transacted_at")
+        if other_posted is not None or other_transacted_at is not None:
+            ts_match = next(
+                (
+                    sim
+                    for sim in sim_rows
+                    if (
+                        sim.source == "sync"
+                        or (
+                            sim.source in LOCAL_IMPORT_SOURCES
+                            and sim.raw_data is not None
+                        )
+                    )
+                    and sim.status == other.status
+                    and abs((sim.date - other.date).days) <= 3
+                    and _matches_timestamp_twin(
+                        sim,
+                        other,
+                        other_raw,
+                        posted=other_posted,
+                        transacted_at=other_transacted_at,
+                        incoming_external_ids=incoming_external_ids,
+                    )
+                ),
+                None,
+            )
+            if ts_match is not None:
+                resolved[pos] = ts_match.row_id
+                _sim_apply_twin_match(ts_match, other, sim_by_ext)
+                continue
+
+        # Not resolved by any earlier path: reaches Path 4 (and may insert).
+        sim = _sim_row_from_incoming(other)
+        if other.status == txn_data.status:
+            if other.external_id:
+                sim_by_ext.setdefault(other.external_id, sim)
+            if other.status == "posted":
+                sim_rows.append(sim)
+        elif other.status == "pending":
+            if not _sim_can_rekey_pending(sim_rows, other, incoming_external_ids):
+                if other.external_id:
+                    sim_by_ext.setdefault(other.external_id, sim)
+                sim_rows.append(sim)
+        else:
+            if other.external_id:
+                sim_by_ext.setdefault(other.external_id, sim)
+            sim_rows.append(sim)
+
+    return resolved
 
 
 async def _find_synced_duplicate(
@@ -4327,7 +4885,8 @@ async def _find_synced_duplicate(
         and txn_data.total_installments is not None
     ):
         result = await session.execute(
-            select(Transaction).where(
+            select(Transaction)
+            .where(
                 Transaction.account_id == account_id,
                 Transaction.source == "sync",
                 Transaction.installment_purchase_date == txn_data.installment_purchase_date,
@@ -4337,6 +4896,7 @@ async def _find_synced_duplicate(
                 Transaction.type == txn_data.type,
                 Transaction.external_id != txn_data.external_id,
             )
+            .order_by(Transaction.created_at, Transaction.id)
         )
         for candidate in result.scalars():
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
@@ -4362,7 +4922,8 @@ async def _find_synced_duplicate(
             txn_data.date - MAX_VALUE_DATE_LEAD, txn_data.date + MAX_VALUE_DATE_LEAD,
         )
     result = await session.execute(
-        select(Transaction).where(
+        select(Transaction)
+        .where(
             Transaction.account_id == account_id,
             Transaction.source == "sync",
             same_date,
@@ -4371,28 +4932,15 @@ async def _find_synced_duplicate(
             Transaction.status != txn_data.status,
             Transaction.external_id != txn_data.external_id,
         )
+        .order_by(Transaction.created_at, Transaction.id)
     )
     for candidate in result.scalars():
-        if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
-            continue
-        # A pending row the provider still returns, cancelled ones included,
-        # is an entry of its own, so only one that left the feed is matched
-        # by its payload dates. A fetch cut short can't tell, so it is
-        # matched. A posted row stays posted, so a pending copy can still
-        # fold into it while the bank lists both.
-        if candidate.date != txn_data.date and not (
-            (
-                candidate.status != "pending"
-                or live_external_ids is None
-                or candidate.external_id not in live_external_ids
-            )
-            and _eb_same_entry_day(candidate, txn_data)
+        if _matches_pending_posted_twin(
+            candidate,
+            txn_data,
+            live_external_ids=live_external_ids,
+            eb_payload_dates=eb_payload_dates,
         ):
-            continue
-        if token_overlap(
-            strip_sepa_prefix(candidate.original_description or candidate.description or ""),
-            txn_data.description,
-        ) >= 0.7:
             return candidate
 
     # Path 3: exact posted/transacted timestamp fingerprint. Some SimpleFIN
@@ -4405,7 +4953,8 @@ async def _find_synced_duplicate(
     transacted_at = raw.get("transacted_at")
     if posted is not None or transacted_at is not None:
         result = await session.execute(
-            select(Transaction).where(
+            select(Transaction)
+            .where(
                 Transaction.account_id == account_id,
                 or_(
                     Transaction.source == "sync",
@@ -4421,28 +4970,16 @@ async def _find_synced_duplicate(
                 Transaction.status == txn_data.status,
                 Transaction.external_id != txn_data.external_id,
             )
+            .order_by(Transaction.created_at, Transaction.id)
         )
         for candidate in result.scalars():
-            if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
-                continue
-            if candidate.external_id in incoming_external_ids:
-                continue
-            candidate_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
-            candidate_descriptions = (
-                candidate_raw.get("description"), candidate.payee, candidate.description,
-            )
-            incoming_descriptions = (
-                raw.get("description"), txn_data.payee, txn_data.description,
-            )
-            description_matches = any(
-                left and right and token_overlap(left, right) >= 0.9
-                for left in candidate_descriptions
-                for right in incoming_descriptions
-            )
-            if (
-                candidate_raw.get("posted") == posted
-                and candidate_raw.get("transacted_at") == transacted_at
-                and description_matches
+            if _matches_timestamp_twin(
+                candidate,
+                txn_data,
+                raw,
+                posted=posted,
+                transacted_at=transacted_at,
+                incoming_external_ids=incoming_external_ids,
             ):
                 return candidate
 
@@ -4525,6 +5062,24 @@ async def _find_synced_duplicate(
             for candidate in candidates
             if candidate.external_id and candidate.external_id in incoming_external_ids
         }
+        remaining_batch = _remaining_batch_after(incoming_batch, txn_data)
+        earlier_resolved: Optional[dict[int, Optional[uuid.UUID]]] = None
+
+        async def _get_earlier_resolved() -> dict[int, Optional[uuid.UUID]]:
+            nonlocal earlier_resolved
+            if earlier_resolved is None:
+                earlier_resolved = await _eb_earlier_resolved_claimants(
+                    session,
+                    account_id,
+                    txn_data,
+                    remaining_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    incoming_external_ids=incoming_external_ids,
+                    live_external_ids=live_external_ids,
+                    eb_payload_dates=eb_payload_dates,
+                )
+            return earlier_resolved
+
         in_window_candidates: list[tuple[Transaction, dict, Optional[date]]] = []
         held_exact_refs: dict[str, list[tuple[date, Optional[date]]]] = {}
         for candidate in candidates:
@@ -4599,8 +5154,9 @@ async def _find_synced_duplicate(
                         and not _eb_exact_twin_in_batch(
                             candidate,
                             txn_data,
-                            incoming_batch,
+                            remaining_batch,
                             exclude_external_ids=matched_incoming_ids,
+                            earlier_resolved=await _get_earlier_resolved(),
                         )
                     )
                 ):
@@ -4635,10 +5191,11 @@ async def _find_synced_duplicate(
                     stem_exact_matches,
                     txn_data,
                     entry_ref,
-                    incoming_batch,
+                    remaining_batch,
                     matched_incoming_ids=matched_incoming_ids,
                     held_exact_refs=held_exact_refs,
                     allow_value_date_claimants=allow_value_date,
+                    earlier_resolved=await _get_earlier_resolved(),
                 )
                 if picked is not None:
                     return picked
@@ -4647,11 +5204,12 @@ async def _find_synced_duplicate(
                     rewritten_value_date_matches,
                     txn_data,
                     entry_ref,
-                    incoming_batch,
+                    remaining_batch,
                     matched_incoming_ids=matched_incoming_ids,
                     held_exact_refs=held_exact_refs,
                     match_value_date=True,
                     allow_value_date_claimants=allow_value_date,
+                    earlier_resolved=await _get_earlier_resolved(),
                 )
                 if picked is not None:
                     return picked
@@ -4665,10 +5223,11 @@ async def _find_synced_duplicate(
                     rewritten_ref_matches,
                     txn_data,
                     entry_ref,
-                    incoming_batch,
+                    remaining_batch,
                     matched_incoming_ids=matched_incoming_ids,
                     held_exact_refs=held_exact_refs,
                     allow_value_date_claimants=allow_value_date,
+                    earlier_resolved=await _get_earlier_resolved(),
                 )
                 if picked is not None:
                     return picked
