@@ -46,11 +46,11 @@ export function ToolCallsGroup({ calls }: { calls: ToolCallView[] }) {
 }
 
 /** What the agent is doing while a turn runs: thinking, or running a tool. */
-export function AgentActivityStatus({ tool }: { tool: string | null }) {
+export function AgentActivityStatus({ tool, spinner = true }: { tool: string | null; spinner?: boolean }) {
   const { t } = useTranslation()
   return (
     <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground px-1">
-      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+      {spinner && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />}
       <span className="truncate">
         {tool ? t(`agents.chat.activity.${toolActivity(tool)}`) : t('agents.chat.thinking')}
       </span>

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShellLogo } from '@/components/shell-logo'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Send, Sparkles, AlertCircle, Paperclip, Square } from 'lucide-react'
+import { Loader2, Send, AlertCircle, Paperclip, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { agents } from '@/lib/api'
 import type { Agent, AgentMessage } from '@/lib/api'
@@ -11,6 +11,8 @@ import { chatErrorText, followRun, streamChat, type AgentStreamEvent } from '@/l
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { ACTIVE_RUNS_KEY, UNREAD_ANSWERS_KEY } from '@/hooks/use-active-runs'
 import { Markdown } from '@/components/agents/markdown'
+import { AssistantAside, AssistantBubble, ChatTime, UserBubble } from '@/components/agents/chat-bubbles'
+import { showsChatTime } from '@/lib/chat-time'
 import { AgentActivityStatus, ToolCallsGroup, type ToolCallView } from '@/components/agents/tool-activity'
 import { ProposalCard } from '@/components/agents/proposal-card'
 import { MemoryReceipt } from '@/components/agents/memory-receipt'
@@ -582,7 +584,7 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     {/* min-h-0 is required so the inner flex-1 messages area can scroll
         instead of pushing the input footer past the bottom of the viewport. */}
     <div className="flex flex-col h-full min-h-0">
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4">
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
         {/* Empty state for a fresh conversation: brand mark + a few
             randomized suggestion chips so the user has something to
             click instead of staring at a blank panel. Hidden once any
@@ -610,14 +612,12 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
             earlier message with the same words, or none at all). */}
         {pendingUser &&
           (history ?? []).filter((m) => m.role === 'user').length <= pendingUser.userMessagesBefore && (
-          <div className="flex justify-end">
-            <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
-              {pendingUser.attachments && pendingUser.attachments.length > 0 && (
-                <AttachmentChips items={pendingUser.attachments} tone="onPrimary" />
-              )}
-              {pendingUser.text && <div className="whitespace-pre-wrap text-sm">{pendingUser.text}</div>}
-            </div>
-          </div>
+          <UserBubble className="animate-in fade-in slide-in-from-bottom-1 duration-200">
+            {pendingUser.attachments && pendingUser.attachments.length > 0 && (
+              <AttachmentChips items={pendingUser.attachments} tone="onPrimary" />
+            )}
+            {pendingUser.text && <div className="whitespace-pre-wrap text-sm">{pendingUser.text}</div>}
+          </UserBubble>
         )}
         {draft && (
           <div className="space-y-2">
@@ -630,9 +630,21 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
               proposalId={(tool) => `draft-${tool.key}`}
             />
             {draft.pending && !draft.writing && !draft.error && (
-              <AgentActivityStatus
-                tool={draft.rounds.flatMap((r) => r.tools).find((tool) => !tool.result)?.name ?? null}
-              />
+              <AssistantBubble className="flex items-center gap-2 py-2">
+                <span className="flex gap-1" aria-hidden>
+                  {[0, 150, 300].map((delay) => (
+                    <span
+                      key={delay}
+                      className="size-1.5 animate-bounce rounded-full bg-muted-foreground/60 motion-reduce:animate-none"
+                      style={{ animationDelay: `${delay}ms` }}
+                    />
+                  ))}
+                </span>
+                <AgentActivityStatus
+                  spinner={false}
+                  tool={draft.rounds.flatMap((r) => r.tools).find((tool) => !tool.result)?.name ?? null}
+                />
+              </AssistantBubble>
             )}
             {draft.error && (
               <div className="rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-sm flex items-center gap-2">
@@ -798,17 +810,28 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
 
   return (
     <>
-      {turns.map((turn) => {
+      {turns.map((turn, index) => {
+        // The time above a turn when it opens the chat, follows a pause or
+        // starts another day.
+        const sentAt = turn.kind === 'user' ? turn.message.created_at : turn.messages[0].created_at
+        const before = index > 0 ? turns[index - 1] : null
+        const previousAt = before
+          ? before.kind === 'user' ? before.message.created_at : before.messages[before.messages.length - 1].created_at
+          : null
+        const time = showsChatTime(previousAt ? new Date(previousAt) : null, new Date(sentAt)) ? (
+          <ChatTime at={sentAt} />
+        ) : null
         if (turn.kind === 'user') {
           const m = turn.message
           return (
-            <div key={m.id} className="flex justify-end">
-              <div className="max-w-[80%] rounded-lg px-3 py-2 bg-primary text-primary-foreground space-y-1.5">
+            <div key={m.id} className="space-y-3">
+              {time}
+              <UserBubble>
                 {m.attachments && m.attachments.length > 0 && (
                   <AttachmentChips items={m.attachments} tone="onPrimary" />
                 )}
                 {m.content && <div className="whitespace-pre-wrap text-sm">{m.content}</div>}
-              </div>
+              </UserBubble>
             </div>
           )
         }
@@ -831,6 +854,7 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
         }))
         return (
           <div key={turn.messages[0].id} className="space-y-2">
+            {time}
             {/* The persisted tool_call_id is stable across reloads, so it
                 keys the "applied" marker in localStorage. */}
             <AssistantRounds agent={agent} rounds={rounds} proposalId={(tool) => tool.key} />
@@ -849,34 +873,44 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
   cursor?: boolean
   proposalId: (tool: Round['tools'][number]) => string
 }) {
+  const shown = coalesceRounds(rounds)
+  // The avatar goes beside the reply's last message, its name above the first.
+  const lastText = shown.reduce((at, round, i) => (round.text ? i : at), -1)
+  const firstText = shown.findIndex((round) => round.text)
   return (
     <>
-      {coalesceRounds(rounds).map((round, r, shown) => {
+      {shown.map((round, r) => {
         const isLast = r === shown.length - 1
+        const cards = round.tools.filter(
+          (tool) => isProposalCall(tool.name, tool.result?.data) || isMemoryResult(tool.name, tool.result?.data),
+        )
+        const calls = round.tools.flatMap((tool): ToolCallView[] =>
+          isProposalCall(tool.name, tool.result?.data) || isMemoryResult(tool.name, tool.result?.data)
+            ? []
+            : [{ key: tool.key, name: tool.name, args: tool.args, result: tool.result }],
+        )
         return (
           <div key={round.key} className="space-y-2">
+            {round.text && r === firstText && (
+              <div className="ms-9 text-[11px] font-medium text-muted-foreground">{agent.name}</div>
+            )}
             {round.text && (
-              <div className="rounded-lg px-3 py-2 bg-muted">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
-                  <Sparkles className="h-3 w-3" /> {agent.name}
-                </div>
+              <AssistantBubble avatar={r === lastText}>
                 <Markdown>{round.text + (cursor && isLast ? ' ▍' : '')}</Markdown>
-              </div>
+              </AssistantBubble>
             )}
-            {round.tools.map((tool) =>
-              isProposalCall(tool.name, tool.result?.data) ? (
-                <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
-              ) : isMemoryResult(tool.name, tool.result?.data) ? (
-                <MemoryReceipt key={tool.key} agentId={agent.id} changes={tool.result!.data.changes} full={tool.result!.data.full} />
-              ) : null,
+            {(cards.length > 0 || calls.length > 0) && (
+              <AssistantAside>
+                {cards.map((tool) =>
+                  isProposalCall(tool.name, tool.result?.data) ? (
+                    <ProposalCard key={tool.key} toolCallId={proposalId(tool)} data={tool.result!.data as Record<string, unknown>} />
+                  ) : isMemoryResult(tool.name, tool.result?.data) ? (
+                    <MemoryReceipt key={tool.key} agentId={agent.id} changes={tool.result!.data.changes} full={tool.result!.data.full} />
+                  ) : null,
+                )}
+                <ToolCallsGroup calls={calls} />
+              </AssistantAside>
             )}
-            <ToolCallsGroup
-              calls={round.tools.flatMap((tool): ToolCallView[] =>
-                isProposalCall(tool.name, tool.result?.data) || isMemoryResult(tool.name, tool.result?.data)
-                  ? []
-                  : [{ key: tool.key, name: tool.name, args: tool.args, result: tool.result }],
-              )}
-            />
           </div>
         )
       })}

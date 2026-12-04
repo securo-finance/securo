@@ -616,6 +616,27 @@ describe('GlobalChatPanel agent activity', () => {
     expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
   })
 
+  it('shows when messages were sent, once per stretch of conversation', async () => {
+    const today = new Date()
+    const at = (h: number, m: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Weekend spending?', created_at: at(9, 0) },
+      { id: 'm2', role: 'assistant', content: 'Mostly food.', created_at: at(9, 1) },
+      // Over an hour later: the time again.
+      { id: 'm3', role: 'user', content: 'And now?', created_at: at(10, 30) },
+      { id: 'm4', role: 'assistant', content: 'Still food.', created_at: at(10, 31) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await screen.findByText('Still food.')
+    const times = Array.from(document.querySelectorAll('time')).map((el) => el.textContent)
+    expect(times).toHaveLength(2)
+    const first = screen.getByText('Weekend spending?')
+    const firstTime = document.querySelectorAll('time')[0]
+    // Above the message it dates.
+    expect(firstTime.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('shows each round of a reply as its own message, in order, with the tools it called', async () => {
     // The backend saves one assistant message per model round.
     api.messages.mockResolvedValue([
