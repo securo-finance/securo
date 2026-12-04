@@ -19,7 +19,7 @@ After the first sign-in (an account signed up here, or one a managed instance's 
   - after the tree, the assistant may ask one question of its own, with answers to tap, only when it judges one would help; the answer is kept as said (`notes`, at most two, 300 characters each) and reaches its context and its opening as the person's quoted words, never as instructions;
   - when the conversation ends, the assistant speaks first: a short message about the finding, saved as the opening of a chat, with the proposals as the chat's own cards (`propose_create_goal`, `propose_create_budget` payloads), so the person creates them with one click from the chat.
   - Without agents, or when the model does not answer, the tree runs alone and the finding shows on the dashboard; nothing waits on a model.
-- **None of the assistant calls counts against the account's assistant messages** (ADR 0064 counts the person's messages). No message of theirs is sent: the reading is part of answering a form, and the opening is the app's, like a chat title. Both go through the chat's rate limit.
+- **None of the assistant calls counts against the account's assistant messages** (ADR 0064 counts the person's messages). No message of theirs is sent: the reading is part of answering a form, and the opening is the app's, like a chat title. All go through the chat's rate limit.
 
 ## Consequences
 
