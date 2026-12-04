@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { TransactionDrillDown } from '@/components/transaction-drill-down'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -161,6 +161,52 @@ describe('TransactionDrillDown', () => {
 
       expect(await screen.findByText('Corner shop')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: t('dashboard.drillDownQuickCategorize') })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('account name', () => {
+    const accounts = [
+      { id: 'acc-business', name: 'Business checking', display_name: null, masked_number: null },
+      { id: 'acc-private', name: 'Checking', display_name: 'Private', masked_number: '1234' },
+    ]
+    const row = (overrides: Record<string, unknown>) => ({
+      id: 'tx', description: 'Online order', date: '2026-09-05', type: 'debit', amount: 12,
+      amount_primary: 12, currency: 'USD', status: 'posted', category: null, category_id: null,
+      attachment_count: 0, splits: [], viewer_share: null, is_shared: false, user_id: 'me', ...overrides,
+    })
+    const rows = [
+      row({ id: 'business', description: 'Business order', account_id: 'acc-business' }),
+      row({ id: 'private', description: 'Private order', account_id: 'acc-private' }),
+      row({ id: 'elsewhere', description: 'Shared order', account_id: 'acc-other-workspace' }),
+    ]
+
+    it('names the account of each row when the panel spans accounts', async () => {
+      vi.mocked(transactions.list).mockResolvedValue({ items: rows, total: rows.length } as never)
+      renderWithProviders(
+        <TransactionDrillDown filter={filter} onClose={vi.fn()} accounts={accounts as never} />,
+      )
+
+      const business = (await screen.findByText('Business order')).closest('div.flex-1') as HTMLElement
+      expect(within(business).getByText(/· Business checking$/)).toBeInTheDocument()
+      const personal = screen.getByText('Private order').closest('div.flex-1') as HTMLElement
+      expect(within(personal).getByText(/· Private$/)).toBeInTheDocument()
+      // An account the list does not have (another workspace's) adds nothing.
+      const shared = screen.getByText('Shared order').closest('div.flex-1') as HTMLElement
+      expect(within(shared).queryByText(/·/)).not.toBeInTheDocument()
+    })
+
+    it('leaves the name out when the panel lists a single account', async () => {
+      vi.mocked(transactions.list).mockResolvedValue({ items: rows.slice(0, 1), total: 1 } as never)
+      renderWithProviders(
+        <TransactionDrillDown
+          filter={{ ...filter, account_id: 'acc-business' }}
+          onClose={vi.fn()}
+          accounts={accounts as never}
+        />,
+      )
+
+      expect(await screen.findByText('Business order')).toBeInTheDocument()
+      expect(screen.queryByText(/Business checking/)).not.toBeInTheDocument()
     })
   })
 

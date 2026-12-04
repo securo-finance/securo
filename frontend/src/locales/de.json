@@ -1715,7 +1715,11 @@
     "wallet": "Portfolio",
     "selectWallet": "Portfolio auswählen",
     "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio.",
-    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut."
+    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+    "notFound": "Dieses Ziel existiert nicht mehr.",
+    "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
+    "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
@@ -2468,6 +2472,7 @@
     "performanceRisk": "Risiko",
     "performanceRiskHint": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
     "performanceRiskHintLimited": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Der Zeitraum ist durch verfügbare Bewertungen begrenzt; Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskComparable": "Portfolio und Benchmarks verwenden dieselben Beobachtungstage.",
     "performanceRiskSeries": "Reihe",
     "performanceRiskObservations": "Renditen",
     "performanceRiskAnnualizedReturn": "Annualisierte Rendite",
@@ -4963,6 +4968,8 @@
     "sectionLinked": "Mit Erstattungen verknüpft",
     "sectionNet": "Zählt in Berichten als {{amount}}",
     "sectionLeft": "{{amount}} noch nicht verknüpft",
+    "disabledTransfer": "Nicht verfügbar, weil diese Transaktion eine Überweisung ist. Hebe die Überweisungsverknüpfung auf, um Erstattungen zu verknüpfen.",
+    "disabledTransferLinked": "Diese Transaktion ist eine Überweisung, daher zählen ihre Erstattungsverknüpfungen nicht. Hebe die Überweisungsverknüpfung auf, um sie wieder zu nutzen.",
     "errors": {
       "transfer": "Eine Umbuchung kann nicht als Erstattung verknüpft werden.",
       "excluded": "Eine aus Berichten ausgeschlossene Buchung kann nicht als Erstattung verknüpft werden.",
@@ -4975,7 +4982,8 @@
       "beyondAmount": "Eine Erstattung kann nicht über ihren Betrag hinaus verknüpft werden.",
       "shrink": "Der Betrag darf nicht kleiner sein als das, was bereits davon verknüpft ist.",
       "unlinkFirstDirection": "Löse die Erstattungen, bevor du die Richtung änderst.",
-      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst."
+      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst.",
+      "unlinkFirstTransfer": "Löse die Erstattungen, bevor du sie als Überweisung verknüpfst."
     }
   },
   "notifications": {

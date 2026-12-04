@@ -70,6 +70,7 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'The amount cannot be less than what is allocated out of it': 'reimbursements.errors.shrink',
   'Unlink the reimbursements before changing the direction': 'reimbursements.errors.unlinkFirstDirection',
   'Unlink the reimbursements before splitting among people': 'reimbursements.errors.unlinkFirstGroupSplit',
+  'Unlink the reimbursements before linking it as a transfer': 'reimbursements.errors.unlinkFirstTransfer',
   'A recurring transaction with the same description, frequency and start date already exists':
     'recurring.duplicate',
   'This transaction already belongs to a recurring transaction':
@@ -115,6 +116,11 @@ const KNOWN_MESSAGES: Record<string, string> = {
   // Fixed answers to an unexpected error, whose own text stays in the server
   // log because it can carry SQL and its parameters (task 645).
   'The goal could not be saved. Try again.': 'goals.saveFailed',
+  // The goal routes' own refusals (issue #763).
+  'Goal not found': 'goals.notFound',
+  'Linked account not found': 'goals.linkedAccountNotFound',
+  'Linked asset not found': 'goals.linkedAssetNotFound',
+  'Linked wallet not found': 'goals.linkedWalletNotFound',
   'The bank provider could not complete the request. Try again in a moment.':
     'connections.providerFailed',
   'The sync failed. Try again in a moment.': 'connections.syncFailed',

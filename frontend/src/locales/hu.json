@@ -1714,7 +1714,11 @@
     "wallet": "Tárca",
     "selectWallet": "Válassz tárcát",
     "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján.",
-    "saveFailed": "A célt nem sikerült menteni. Próbálja újra."
+    "saveFailed": "A célt nem sikerült menteni. Próbálja újra.",
+    "notFound": "Ez a cél már nem létezik.",
+    "linkedAccountNotFound": "A kapcsolt számla nem található.",
+    "linkedAssetNotFound": "A kapcsolt eszköz nem található.",
+    "linkedWalletNotFound": "A kapcsolt tárca nem található."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
@@ -2469,6 +2473,7 @@
     "performanceRisk": "Kockázat",
     "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). A Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
     "performanceRiskHintLimited": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskComparable": "A portfólió és a benchmarkok ugyanazokat a megfigyelési dátumokat használják.",
     "performanceRiskSeries": "Sorozat",
     "performanceRiskObservations": "Hozamok",
     "performanceRiskAnnualizedReturn": "Évesített hozam",
@@ -4962,6 +4967,8 @@
     "sectionLinked": "Visszatérítésekkel összekapcsolva",
     "sectionNet": "A jelentésekben {{amount}} összeggel számít",
     "sectionLeft": "{{amount}} még nincs összekapcsolva",
+    "disabledTransfer": "Nem érhető el, mert ez a tranzakció átvezetés. A visszatérítések összekapcsolásához bontsd az átvezetés kapcsolatát.",
+    "disabledTransferLinked": "Ez a tranzakció átvezetés, ezért a visszatérítési kapcsolatai nem számítanak. Az újbóli használatukhoz bontsd az átvezetés kapcsolatát.",
     "errors": {
       "transfer": "Átvezetés nem kapcsolható össze visszatérítésként.",
       "excluded": "A jelentésekből kihagyott tranzakció nem kapcsolható össze visszatérítésként.",
@@ -4974,7 +4981,8 @@
       "beyondAmount": "Egy visszatérítés nem kapcsolható össze az összegénél többre.",
       "shrink": "Az összeg nem lehet kevesebb annál, amennyi már összekapcsolva van belőle.",
       "unlinkFirstDirection": "Az irány módosítása előtt bontsd a visszatérítések kapcsolatát.",
-      "unlinkFirstGroupSplit": "A személyek közötti megosztás előtt bontsd a visszatérítések kapcsolatát."
+      "unlinkFirstGroupSplit": "A személyek közötti megosztás előtt bontsd a visszatérítések kapcsolatát.",
+      "unlinkFirstTransfer": "Átvezetésként való összekapcsolás előtt bontsd a visszatérítések kapcsolatát."
     }
   },
   "notifications": {

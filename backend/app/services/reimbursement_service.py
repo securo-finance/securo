@@ -77,6 +77,23 @@ async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[
     return None
 
 
+def linked_clause():
+    """SQL: the `Transaction` row is on either side of an allocation."""
+    return exists().where(
+        or_(
+            ReimbursementAllocation.anchor_id == Transaction.id,
+            ReimbursementAllocation.counterpart_id == Transaction.id,
+        )
+    )
+
+
+async def ensure_can_be_transfer(session: AsyncSession, transaction_id: uuid.UUID) -> None:
+    """Refuse pairing a linked row as a transfer: its link would stop netting
+    and could no longer be seen or removed from the row."""
+    if await is_linked(session, transaction_id):
+        raise ValueError("Unlink the reimbursements before linking it as a transfer")
+
+
 async def is_linked(session: AsyncSession, transaction_id: uuid.UUID) -> bool:
     """Whether the row is on either side of an allocation."""
     found = await session.scalar(

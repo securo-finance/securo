@@ -46,42 +46,77 @@ async def _async_ingest(doc_id_str: str, agent_id_str: str) -> dict:
 
 
 async def _do_ingest(session_maker, doc_id: uuid.UUID, agent_id: uuid.UUID) -> dict:
+    from app.agents.models.agent import Agent
     from app.agents.models.knowledge import KnowledgeDoc
     from app.agents.services import knowledge_service
     from app.agents.services.chunking import chunks_from_upload
     from app.agents.services.embedding import embed_texts
+    from app.services.workspace_status_service import hold_active, is_suspended
     from sqlalchemy import select
 
     async with session_maker() as session:
-        await knowledge_service.mark_status(session, doc_id, status="processing")
         doc = (await session.execute(select(KnowledgeDoc).where(KnowledgeDoc.id == doc_id))).scalar_one_or_none()
         if doc is None or not doc.storage_path:
             return {"ok": False, "reason": "doc missing"}
+        storage_path, mime, title = doc.storage_path, doc.mime, doc.title
+
+        workspace_id = await session.scalar(select(Agent.workspace_id).where(Agent.id == doc.agent_id))
+        if workspace_id is None:
+            return {"ok": False, "reason": "doc missing"}
+
+        # Do not touch the doc or call the embedder when the workspace is suspended (ADR 0052).
+        if await is_suspended(session, workspace_id):
+            return {"ok": False, "reason": "workspace suspended"}
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return {"ok": False, "reason": "workspace suspended"}
+        await knowledge_service.mark_status(session, doc_id, status="processing")
 
         try:
-            payload = Path(doc.storage_path).read_bytes()
+            payload = Path(storage_path).read_bytes()
         except Exception as exc:  # noqa: BLE001
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
+                return {"ok": False, "reason": "workspace suspended"}
             await knowledge_service.mark_status(session, doc_id, status="failed", error=f"read failed: {exc}")
             return {"ok": False, "reason": "read failed"}
 
-        chunks = list(chunks_from_upload(payload, doc.mime, doc.title))
+        chunks = list(chunks_from_upload(payload, mime, title))
         if not chunks:
-            await knowledge_service.mark_status(session, doc_id, status="failed", error="no extractable text", chunk_count=0)
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
+                return {"ok": False, "reason": "workspace suspended"}
+            await knowledge_service.mark_status(
+                session, doc_id, status="failed", error="no extractable text", chunk_count=0
+            )
             return {"ok": False, "reason": "no text"}
+
+        if await is_suspended(session, workspace_id):
+            return {"ok": False, "reason": "workspace suspended"}
 
         try:
             embeddings, model_label = await embed_texts(chunks)
         except Exception as exc:  # noqa: BLE001
             logger.exception("embedding failed for doc %s", doc_id)
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
+                return {"ok": False, "reason": "workspace suspended"}
             await knowledge_service.mark_status(session, doc_id, status="failed", error=f"embed failed: {exc}")
             return {"ok": False, "reason": "embed failed"}
 
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return {"ok": False, "reason": "workspace suspended"}
         n = await knowledge_service.replace_chunks(
             session,
             doc_id=doc_id,
             agent_id=agent_id,
             chunks=list(zip(chunks, embeddings)),
             embedding_model=model_label,
+            commit=False,
         )
-        await knowledge_service.mark_status(session, doc_id, status="ready", error=None, chunk_count=n)
+        await knowledge_service.mark_status(
+            session, doc_id, status="ready", error=None, chunk_count=n, commit=False
+        )
+        await session.commit()
         return {"ok": True, "chunks": n}

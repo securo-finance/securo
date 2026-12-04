@@ -1808,7 +1808,11 @@
     "wallet": "Peněženka",
     "selectWallet": "Vybrat peněženku",
     "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence.",
-    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu."
+    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu.",
+    "notFound": "Tento cíl už neexistuje.",
+    "linkedAccountNotFound": "Propojený účet nebyl nalezen.",
+    "linkedAssetNotFound": "Propojené aktivum nebylo nalezeno.",
+    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -2619,6 +2623,7 @@
     "performanceRisk": "Riziko",
     "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
     "performanceRiskHintLimited": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskComparable": "Portfolio a benchmarky používají stejná data pozorování.",
     "performanceRiskSeries": "Řada",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Roční výnos",
@@ -5174,6 +5179,8 @@
     "sectionLinked": "Propojeno s náhradami",
     "sectionNet": "V přehledech se počítá jako {{amount}}",
     "sectionLeft": "Zatím nepropojeno {{amount}}",
+    "disabledTransfer": "Není k dispozici, protože tato transakce je převod. Chcete-li propojit náhrady, zrušte propojení převodu.",
+    "disabledTransferLinked": "Tato transakce je převod, takže se její propojené náhrady nezapočítávají. Zrušením propojení převodu je znovu použijete.",
     "errors": {
       "transfer": "Převod nelze propojit jako náhradu.",
       "excluded": "Transakci vyřazenou z přehledů nelze propojit jako náhradu.",
@@ -5186,7 +5193,8 @@
       "beyondAmount": "Náhradu nelze propojit na víc, než je její částka.",
       "shrink": "Částka nemůže být nižší než to, co je z ní už propojeno.",
       "unlinkFirstDirection": "Před změnou směru zrušte propojení náhrad.",
-      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad."
+      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad.",
+      "unlinkFirstTransfer": "Před propojením jako převod zrušte propojení náhrad."
     }
   },
   "notifications": {

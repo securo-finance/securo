@@ -1,0 +1,388 @@
+"""A re-sync of a stored Pluggy row takes corrected payees and documents.
+
+Each test stores a row as the sync would have (payload in ``raw_data``, payee
+linked), then feeds a later payload for the same id through
+``_refresh_provider_values`` with the real Pluggy parser.
+"""
+
+import uuid
+from datetime import date
+from decimal import Decimal
+from typing import Optional
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.account import Account
+from app.models.payee import Payee, PayeeTaxId
+from app.models.transaction import Transaction
+from app.models.user import User
+from app.providers.pluggy import PluggyProvider
+from app.services.connection_service import (
+    SYNC_PAYEE_KEY,
+    _refresh_payee,
+    _refresh_provider_values,
+)
+from app.services.payee_service import get_or_create_payee
+from app.providers.base import TransactionData
+
+CPF = "12345678909"
+OTHER_CPF = "11144477735"
+
+
+def _payload(
+    *,
+    name: Optional[str],
+    cpf: Optional[str] = CPF,
+    description: str = "Transferência recebida|PESSOA TESTE",
+    ext_id: str = "pluggy-1",
+) -> dict:
+    payer: dict = {"name": name}
+    if cpf is not None:
+        payer["documentNumber"] = {"type": "CPF", "value": cpf}
+    return {
+        "id": ext_id,
+        "description": description,
+        "amount": 50.0,
+        "date": "2026-03-02T00:00:00.000Z",
+        "type": "CREDIT",
+        "status": "POSTED",
+        "paymentData": {"payer": payer},
+    }
+
+
+async def _stored_row(
+    session: AsyncSession,
+    user: User,
+    account: Account,
+    raw: dict,
+    *,
+    payee_name: Optional[str],
+    payee_id: Optional[uuid.UUID],
+) -> Transaction:
+    row = Transaction(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=account.workspace_id,
+        account_id=account.id,
+        external_id=raw["id"],
+        description=raw["description"],
+        amount=Decimal("50.00"),
+        currency="BRL",
+        date=date(2026, 3, 2),
+        type="credit",
+        source="sync",
+        payee=payee_name,
+        payee_id=payee_id,
+        raw_data=raw,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def _resync(session: AsyncSession, row: Transaction, raw: dict) -> None:
+    provider = PluggyProvider()
+    incoming = provider._parse_transaction(raw, "auto")
+    await _refresh_provider_values(
+        session,
+        provider,
+        row,
+        incoming,
+        payee_source="auto",
+        account_currency="BRL",
+        user_currency="BRL",
+    )
+
+
+async def _documents(session: AsyncSession, payee_id: uuid.UUID) -> list[str]:
+    result = await session.execute(
+        select(PayeeTaxId.value).where(PayeeTaxId.payee_id == payee_id)
+    )
+    return list(result.scalars())
+
+
+async def _payee(session: AsyncSession, user: User, account: Account, name: str, **tax):
+    return await get_or_create_payee(
+        session, user.id, name, workspace_id=account.workspace_id, **tax
+    )
+
+
+@pytest.mark.asyncio
+async def test_legacy_document_payee_takes_the_name_on_resync(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """A row synced before descriptions were read holds the bare CPF."""
+    legacy = await _payee(session, test_user, test_account, CPF)
+    row = await _stored_row(
+        session, test_user, test_account, _payload(name=None),
+        payee_name=CPF, payee_id=legacy.id,
+    )
+
+    await _resync(session, row, _payload(name=None))
+
+    assert row.payee == "PESSOA TESTE"
+    assert row.payee_id == legacy.id
+    assert legacy.name == "PESSOA TESTE"
+    assert legacy.type == "person"
+    assert await _documents(session, legacy.id) == [CPF]
+
+
+@pytest.mark.asyncio
+async def test_description_payee_takes_the_bank_name_on_resync(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """The name stored from the description still reads as the provider's."""
+    first = _payload(name=None, description="Transferência recebida|Alice")
+    payee = await _payee(
+        session, test_user, test_account, "Alice", tax_id_kind="cpf", tax_id_value=CPF
+    )
+    row = await _stored_row(
+        session, test_user, test_account, first, payee_name="Alice", payee_id=payee.id
+    )
+
+    await _resync(
+        session, row, _payload(name="Alice Silva", description="Transferência recebida|Alice")
+    )
+
+    assert row.payee == "Alice Silva"
+    # Same CPF, same person: the row keeps the payee the document resolves to.
+    assert row.payee_id == payee.id
+
+
+@pytest.mark.asyncio
+async def test_row_linked_by_document_under_another_name_takes_corrections(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """The sync linked the row to the payee holding the CPF, whose name differs
+    from the row's: the link is still the provider's."""
+    holder = await _payee(
+        session, test_user, test_account, "Alice Silva", tax_id_kind="cpf", tax_id_value=CPF
+    )
+    row = await _stored_row(
+        session, test_user, test_account, _payload(name="ALICE S"),
+        payee_name="ALICE S", payee_id=holder.id,
+    )
+
+    # The bank corrects the counterparty itself.
+    await _resync(session, row, _payload(name="BOB", cpf=OTHER_CPF))
+
+    assert row.payee == "BOB"
+    assert row.payee_id is not None and row.payee_id != holder.id
+    assert await _documents(session, row.payee_id) == [OTHER_CPF]
+
+
+@pytest.mark.asyncio
+async def test_unchanged_name_moves_row_to_the_payee_holding_the_document(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """New entries with the CPF link the holder; a re-synced one does too,
+    when the sync's record shows it gave the row its current payee."""
+    by_name = await _payee(session, test_user, test_account, "Alice")
+    holder = await _payee(
+        session, test_user, test_account, "Alice Silva", tax_id_kind="cpf", tax_id_value=CPF
+    )
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, {**raw, SYNC_PAYEE_KEY: str(by_name.id)},
+        payee_name="Alice", payee_id=by_name.id,
+    )
+
+    await _resync(session, row, raw)
+
+    assert row.payee == "Alice"
+    assert row.payee_id == holder.id
+    # The record follows, so the row does not read as the user's later.
+    assert isinstance(row.raw_data, dict)
+    assert row.raw_data[SYNC_PAYEE_KEY] == str(holder.id)
+    assert await _documents(session, by_name.id) == []
+
+
+@pytest.mark.asyncio
+async def test_same_name_payee_without_a_sync_record_stays(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """A payee the user picked under the payload's own name looks like the
+    sync's; without the sync's record, the row keeps it."""
+    picked = await _payee(session, test_user, test_account, "Alice")
+    holder = await _payee(
+        session, test_user, test_account, "Alice Silva", tax_id_kind="cpf", tax_id_value=CPF
+    )
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=picked.id
+    )
+
+    await _resync(session, row, raw)
+
+    assert row.payee_id == picked.id
+    # The document stays with the payee that already holds it.
+    assert await _documents(session, picked.id) == []
+    assert await _documents(session, holder.id) == [CPF]
+
+
+@pytest.mark.asyncio
+async def test_payee_changed_after_the_sync_record_stays_on_a_name_correction(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """The record names another payee than the row's: the user changed it,
+    even to one with the payload's name."""
+    synced = await _payee(session, test_user, test_account, "ALICE S")
+    picked = await _payee(session, test_user, test_account, "Alice")
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, {**raw, SYNC_PAYEE_KEY: str(synced.id)},
+        payee_name="Alice", payee_id=picked.id,
+    )
+
+    await _resync(session, row, _payload(name="Alice Silva"))
+
+    assert row.payee == "Alice Silva"
+    assert row.payee_id == picked.id
+    assert isinstance(row.raw_data, dict)
+    assert row.raw_data[SYNC_PAYEE_KEY] == str(synced.id)
+
+
+@pytest.mark.asyncio
+async def test_unchanged_name_attaches_the_document_to_the_linked_payee(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    payee = await _payee(session, test_user, test_account, "Alice")
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=payee.id
+    )
+
+    await _resync(session, row, raw)
+
+    assert row.payee_id == payee.id
+    assert await _documents(session, payee.id) == [CPF]
+    assert payee.type == "person"
+
+
+@pytest.mark.asyncio
+async def test_payee_the_user_picked_stays(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    await _payee(session, test_user, test_account, "Alice")
+    picked = await _payee(session, test_user, test_account, "Mãe")
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=picked.id
+    )
+
+    await _resync(session, row, _payload(name="Alice Silva"))
+
+    assert row.payee_id == picked.id
+    assert await _documents(session, picked.id) == []
+
+
+@pytest.mark.asyncio
+async def test_removed_payee_is_not_recreated_by_a_document(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """Deleting a payee clears the row's link; an unchanged re-sync with a CPF
+    must not bring the payee back."""
+    raw = _payload(name="Alice")
+    row = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=None
+    )
+
+    await _resync(session, row, raw)
+
+    assert row.payee_id is None
+    created = await session.scalar(
+        select(Payee).where(Payee.workspace_id == test_account.workspace_id)
+    )
+    assert created is None
+
+
+@pytest.mark.asyncio
+async def test_removed_payee_is_not_recreated_by_a_name_correction(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    row = await _stored_row(
+        session, test_user, test_account, _payload(name="Alice"),
+        payee_name="Alice", payee_id=None,
+    )
+
+    await _resync(session, row, _payload(name="Alice Silva"))
+
+    assert row.payee == "Alice Silva"
+    assert row.payee_id is None
+    created = await session.scalar(
+        select(Payee).where(Payee.workspace_id == test_account.workspace_id)
+    )
+    assert created is None
+
+
+@pytest.mark.asyncio
+async def test_masked_document_is_ignored(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    payee = await _payee(session, test_user, test_account, "Alice")
+    raw = _payload(name="Alice", cpf="***.456.789-**")
+    row = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=payee.id
+    )
+
+    await _resync(session, row, raw)
+
+    assert row.payee_id == payee.id
+    assert await _documents(session, payee.id) == []
+
+
+@pytest.mark.asyncio
+async def test_twin_refresh_without_a_previous_document_keeps_name_rules(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """A plugin snapshot has no document: ownership falls back to the name."""
+    payee = await _payee(session, test_user, test_account, "Alice")
+    other = await _payee(
+        session, test_user, test_account, "Bob", tax_id_kind="cpf", tax_id_value=OTHER_CPF
+    )
+    row = await _stored_row(
+        session, test_user, test_account, _payload(name="Alice"),
+        payee_name="Alice", payee_id=payee.id,
+    )
+    incoming = TransactionData(
+        external_id="pluggy-1",
+        description="x",
+        amount=Decimal("50.00"),
+        date=date(2026, 3, 2),
+        type="credit",
+        payee="Robert",
+        payee_tax_id_kind="cpf",
+        payee_tax_id_value=OTHER_CPF,
+    )
+
+    linked = await _refresh_payee(session, row, "Alice", incoming)
+
+    assert row.payee == "Robert"
+    assert linked == other.id
+    assert row.payee_id == other.id
+
+
+@pytest.mark.asyncio
+async def test_pluggy_amount_correction_follows_only_an_untouched_amount(
+    session: AsyncSession, test_user: User, test_account: Account
+):
+    """With a snapshot to compare against, Pluggy rows take a corrected
+    amount under the same id (#1398); an amount the user changed stays."""
+    raw = _payload(name="Alice")
+    corrected = {**raw, "amount": 75.0}
+    untouched = await _stored_row(
+        session, test_user, test_account, raw, payee_name="Alice", payee_id=None
+    )
+    edited = await _stored_row(
+        session, test_user, test_account, {**raw, "id": "pluggy-2"},
+        payee_name="Alice", payee_id=None,
+    )
+    edited.amount = Decimal("60.00")
+
+    await _resync(session, untouched, corrected)
+    await _resync(session, edited, {**corrected, "id": "pluggy-2"})
+
+    assert untouched.amount == Decimal("75.00")
+    assert edited.amount == Decimal("60.00")

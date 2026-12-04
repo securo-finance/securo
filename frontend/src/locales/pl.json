@@ -1775,7 +1775,11 @@
     "wallet": "Portfel",
     "selectWallet": "Wybierz portfel",
     "walletHint": "Śledź ten cel według łącznej wartości wszystkich aktywów w wybranym portfelu.",
-    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie."
+    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie.",
+    "notFound": "Ten cel już nie istnieje.",
+    "linkedAccountNotFound": "Nie znaleziono powiązanego konta.",
+    "linkedAssetNotFound": "Nie znaleziono powiązanego aktywa.",
+    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela."
   },
   "recurring": {
     "makeFromTransaction": "Nowa cykliczna z tej transakcji",
@@ -2574,6 +2578,7 @@
     "performanceRisk": "Ryzyko",
     "performanceRiskHint": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
     "performanceRiskHintLimited": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Okres ograniczają dostępne wyceny; Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
+    "performanceRiskComparable": "Portfel i benchmarki używają tych samych dat obserwacji.",
     "performanceRiskSeries": "Szereg",
     "performanceRiskObservations": "Zwroty",
     "performanceRiskAnnualizedReturn": "Roczna stopa zwrotu",
@@ -5124,6 +5129,8 @@
     "sectionLinked": "Połączono ze zwrotami",
     "sectionNet": "Liczy się w raportach jako {{amount}}",
     "sectionLeft": "Jeszcze niepołączone: {{amount}}",
+    "disabledTransfer": "Niedostępne, ponieważ ta transakcja jest przelewem. Odłącz przelew, aby powiązać zwroty.",
+    "disabledTransferLinked": "Ta transakcja jest przelewem, więc powiązane zwroty się nie liczą. Odłącz przelew, aby znów z nich korzystać.",
     "errors": {
       "transfer": "Przelewu własnego nie można połączyć jako zwrotu.",
       "excluded": "Transakcji wyłączonej z raportów nie można połączyć jako zwrotu.",
@@ -5136,7 +5143,8 @@
       "beyondAmount": "Zwrotu nie można połączyć na kwotę wyższą niż jego wartość.",
       "shrink": "Kwota nie może być niższa niż to, co już z niej połączono.",
       "unlinkFirstDirection": "Odłącz zwroty przed zmianą kierunku.",
-      "unlinkFirstGroupSplit": "Odłącz zwroty przed podziałem między osoby."
+      "unlinkFirstGroupSplit": "Odłącz zwroty przed podziałem między osoby.",
+      "unlinkFirstTransfer": "Odłącz zwroty, zanim połączysz ją jako przelew."
     }
   },
   "notifications": {

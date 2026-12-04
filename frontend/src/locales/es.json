@@ -1720,7 +1720,11 @@
     "wallet": "Cartera",
     "selectWallet": "Seleccionar cartera",
     "walletHint": "Sigue este objetivo con el valor combinado de todos los activos en la cartera seleccionada.",
-    "saveFailed": "No se pudo guardar la meta. Inténtalo de nuevo."
+    "saveFailed": "No se pudo guardar la meta. Inténtalo de nuevo.",
+    "notFound": "Esta meta ya no existe.",
+    "linkedAccountNotFound": "No se encontró la cuenta vinculada.",
+    "linkedAssetNotFound": "No se encontró el activo vinculado.",
+    "linkedWalletNotFound": "No se encontró la cartera vinculada."
   },
   "recurring": {
     "makeFromTransaction": "Nueva recurrente a partir de esta transacción",
@@ -2476,6 +2480,7 @@
     "performanceRisk": "Riesgo",
     "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
     "performanceRiskHintLimited": "Observado de {{start}} a {{end}} ({{observations}} retornos). El período está limitado por las valoraciones disponibles; Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
+    "performanceRiskComparable": "La cartera y los índices de referencia usan las mismas fechas de observación.",
     "performanceRiskSeries": "Serie",
     "performanceRiskObservations": "Rendimientos",
     "performanceRiskAnnualizedReturn": "Rentabilidad anualizada",
@@ -4977,6 +4982,8 @@
     "sectionLinked": "Vinculado a reembolsos",
     "sectionNet": "Cuenta como {{amount}} en los informes",
     "sectionLeft": "{{amount}} aún sin vincular",
+    "disabledTransfer": "No disponible porque esta transacción es una transferencia. Desvincula la transferencia para vincular reembolsos.",
+    "disabledTransferLinked": "Esta transacción es una transferencia, así que sus reembolsos vinculados no cuentan. Desvincula la transferencia para volver a usarlos.",
     "errors": {
       "transfer": "Una transferencia no puede vincularse como reembolso.",
       "excluded": "Una transacción excluida de los informes no puede vincularse como reembolso.",
@@ -4989,7 +4996,8 @@
       "beyondAmount": "Un reembolso no puede vincularse por más de su importe.",
       "shrink": "El importe no puede ser menor que lo ya vinculado desde él.",
       "unlinkFirstDirection": "Desvincula los reembolsos antes de cambiar la dirección.",
-      "unlinkFirstGroupSplit": "Desvincula los reembolsos antes de dividir entre personas."
+      "unlinkFirstGroupSplit": "Desvincula los reembolsos antes de dividir entre personas.",
+      "unlinkFirstTransfer": "Desvincula los reembolsos antes de vincularla como transferencia."
     }
   },
   "notifications": {

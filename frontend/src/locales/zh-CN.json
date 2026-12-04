@@ -1714,7 +1714,11 @@
     "wallet": "钱包",
     "selectWallet": "选择钱包",
     "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。",
-    "saveFailed": "无法保存目标，请重试。"
+    "saveFailed": "无法保存目标，请重试。",
+    "notFound": "此目标已不存在。",
+    "linkedAccountNotFound": "未找到关联的账户。",
+    "linkedAssetNotFound": "未找到关联的资产。",
+    "linkedWalletNotFound": "未找到关联的钱包。"
   },
   "recurring": {
     "makeFromTransaction": "基于此交易新建周期性交易",
@@ -2505,6 +2509,7 @@
     "performanceRisk": "风险",
     "performanceRiskHint": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
     "performanceRiskHintLimited": "观察区间为 {{start}} 至 {{end}}（{{observations}} 个收益率）。区间受可用估值限制；Sharpe、Sortino 和 Calmar 至少需要 60 个收益率。",
+    "performanceRiskComparable": "投资组合和基准使用相同的观察日期。",
     "performanceRiskSeries": "序列",
     "performanceRiskObservations": "收益率",
     "performanceRiskAnnualizedReturn": "年化收益率",
@@ -4962,6 +4967,8 @@
     "sectionLinked": "已关联报销",
     "sectionNet": "在报表中计为 {{amount}}",
     "sectionLeft": "{{amount}} 尚未关联",
+    "disabledTransfer": "此交易是转账，因此无法使用。请先取消转账关联，再关联报销。",
+    "disabledTransferLinked": "此交易是转账，因此其报销关联不会计入。取消转账关联后即可重新生效。",
     "errors": {
       "transfer": "转账不能关联为报销。",
       "excluded": "不计入报表的交易不能关联为报销。",
@@ -4974,7 +4981,8 @@
       "beyondAmount": "报销的关联金额不能超过其自身金额。",
       "shrink": "金额不能小于已从中关联出去的金额。",
       "unlinkFirstDirection": "请先取消关联报销，再更改方向。",
-      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。"
+      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。",
+      "unlinkFirstTransfer": "请先取消关联报销，再关联为转账。"
     }
   },
   "notifications": {

@@ -62,7 +62,7 @@ from app.models.mortgage_payment_allocation import (
     MortgagePaymentAllocation,
 )
 from app.models.transaction import Transaction
-from app.services import reconciliation_policy
+from app.services import reconciliation_policy, reimbursement_service
 from app.services import reconciliation_rule_service as rule_service
 from app.services import reconciliation_suggestion_service as suggestions
 from app.services.reconciliation_engine import (
@@ -258,6 +258,9 @@ async def _pool(
         # A row split across categories is not one movement: a transfer
         # leaves income and expenses as a whole row.
         Transaction.has_category_lines.is_(False),
+        # Nor a row linked as a reimbursement: that already says what it is,
+        # and pairing it would silently undo the netting.
+        ~reimbursement_service.linked_clause(),
     )
     # The pool never holds a split row, so skip the per-batch line query
     # the relationship would otherwise issue for thousands of rows.
