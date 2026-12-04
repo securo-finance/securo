@@ -2465,6 +2465,7 @@
     "performanceRisk": "जोखिम",
     "performanceRiskHint": "{{start}} से {{end}} तक {{observations}} रिटर्न देखे गए। Sharpe, Sortino और Calmar के लिए कम से कम 60 रिटर्न चाहिए।",
     "performanceRiskHintLimited": "{{start}} से {{end}} तक {{observations}} रिटर्न देखे गए। अवधि उपलब्ध मूल्यांकनों तक सीमित है; Sharpe, Sortino और Calmar के लिए कम से कम 60 रिटर्न चाहिए।",
+    "performanceRiskComparable": "पोर्टफ़ोलियो और बेंचमार्क एक ही अवलोकन तिथियाँ उपयोग करते हैं।",
     "performanceRiskSeries": "श्रृंखला",
     "performanceRiskObservations": "प्रतिफल",
     "performanceRiskAnnualizedReturn": "वार्षिक प्रतिफल",
