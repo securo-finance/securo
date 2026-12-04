@@ -29,6 +29,8 @@ Since the Backend, Celery Worker, Celery Beat, and MCP Server share persistent f
 **If your cluster spans multiple nodes, you MUST use a StorageClass that supports `ReadWriteMany` (RWX) access mode (e.g., NFS, CephFS, or Longhorn RWX).**
 If your storage only supports `ReadWriteOnce` (RWO), you must restrict all Securo pods to run on a single node (using `nodeSelector` or `podAffinity`) but that is an antipattern in Kubernetes.
 
+The backend, worker, beat and MCP server Deployments use the `Recreate` strategy while any claim they mount is `ReadWriteOnce` (the default `accessMode` under `persistence`), so an upgrade stops the old pod before the new one asks for its volume; with every claim `ReadWriteMany`, or persistence off, they roll. With `existingClaim`, set `persistence.attachments.accessMode` to your claim's mode so the choice matches it. Set `backend.strategy`, `celeryWorker.strategy`, `celeryBeat.strategy` or `mcpServer.strategy` to choose yourself; the value is used as given.
+
 Managed backup persistence is opt-in. Enable it with
 `--set persistence.backups.enabled=true`; without that value, managed ZIPs use
 pod-local storage and scheduled backups are disabled because the API and worker
