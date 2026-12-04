@@ -3815,6 +3815,10 @@
       "retry": "Riprova",
       "changedSince": "Non annullato: hai modificato quella voce nel frattempo.",
       "usageOthers": "{{count}} di {{max}} · {{others}} in altri agenti"
+    },
+    "navigate": {
+      "open": "Apri",
+      "again": "Riapri"
     }
   },
   "reconciliation": {

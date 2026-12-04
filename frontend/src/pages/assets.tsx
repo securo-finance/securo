@@ -81,7 +81,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
@@ -395,6 +395,18 @@ export default function AssetsPage() {
       // Storage unavailable: the tab just isn't remembered.
     }
   }
+  // A link to another tab while the page is open (the assistant can send
+  // one, ADR 0072) switches to it; the first render already read it.
+  const location = useLocation()
+  const firstSearch = useRef(location.search)
+  useEffect(() => {
+    if (location.search === firstSearch.current) return
+    firstSearch.current = location.search
+    const linked = new URLSearchParams(location.search).get('tab')
+    if (ASSETS_TABS.includes(linked as AssetsTab)) setActiveTab(linked as AssetsTab)
+    // setActiveTab changes each render; what matters is the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search])
   // Holding id for the lightweight "add transaction to this holding" dialog,
   // opened from the holdings table ("+ add buys") and the inline ledger.
   const [addTxAssetId, setAddTxAssetId] = useState<string | null>(null)

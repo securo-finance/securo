@@ -3974,6 +3974,10 @@
       "retry": "Skúsiť znova",
       "changedSince": "Nevrátené: záznam ste medzitým zmenili.",
       "usageOthers": "{{count}} z {{max}} · {{others}} u iných agentov"
+    },
+    "navigate": {
+      "open": "Otvoriť",
+      "again": "Otvoriť znova"
     }
   },
   "reconciliation": {

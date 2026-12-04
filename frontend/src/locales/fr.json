@@ -3815,6 +3815,10 @@
       "retry": "Réessayer",
       "changedSince": "Non annulé : vous avez modifié cette entrée depuis.",
       "usageOthers": "{{count}} sur {{max}} · {{others}} chez d'autres agents"
+    },
+    "navigate": {
+      "open": "Ouvrir",
+      "again": "Rouvrir"
     }
   },
   "reconciliation": {

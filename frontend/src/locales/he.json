@@ -3829,6 +3829,10 @@
       "retry": "לנסות שוב",
       "changedSince": "לא בוטל: שינית את הפריט מאז.",
       "usageOthers": "{{count}} מתוך {{max}} · {{others}} אצל סוכנים אחרים"
+    },
+    "navigate": {
+      "open": "פתיחה",
+      "again": "לפתוח שוב"
     }
   },
   "reconciliation": {

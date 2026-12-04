@@ -986,3 +986,11 @@ describe('Reports page: a plugin\'s report', () => {
     expect(layouts.saved.reports?.map((item) => item.id)).toContain('plugin:maria/casa:pets')
   })
 })
+
+it('opens on the report and period a link names (ADR 0072)', async () => {
+  renderWithProviders(<ReportsPage />, { route: '/reports?tab=income_expenses&range=6m' })
+  await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+  // Six months, as the link asked, not the tab's own default.
+  await waitFor(() => expect(api.reports.incomeExpenses.mock.calls.at(-1)?.[0]).toBe(6))
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+})

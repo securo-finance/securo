@@ -3800,6 +3800,10 @@
       "retry": "Try again",
       "changedSince": "Not undone: you changed that entry since.",
       "usageOthers": "{{count}} of {{max}} · {{others}} kept by other agents"
+    },
+    "navigate": {
+      "open": "Open",
+      "again": "Open again"
     }
   },
   "reconciliation": {

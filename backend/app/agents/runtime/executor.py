@@ -45,7 +45,7 @@ from app.agents.providers.base import (
 from app.agents.providers.registry import build_provider
 from app.agents.services import agent_service, context_service, conversation_service, usage_service
 from app.agents.services import managed_assistant
-from app.agents.runtime import memory_tool
+from app.agents.runtime import app_map, memory_tool
 from app.agents.services.chat_attachments import PreparedAttachments, history_note
 from app.services.document_ai_capabilities import looks_like_image_refusal
 
@@ -471,6 +471,11 @@ class AgentExecutor:
         # What a run started on its own is about (a routine, ADR 0070).
         if extra_system:
             messages.append(ChatMessage(role="system", content=extra_system))
+        # The app's pages, to open for the person (ADR 0072): only where a
+        # person is looking at the app.
+        can_navigate = channel == "web"
+        if can_navigate:
+            messages.append(ChatMessage(role="system", content=app_map.primer()))
         # What the agent remembers, in general and about this person (ADR 0071).
         # Last of the primers: a model weighs what it read last, and saving
         # in passing is easy to skip on the way to a data question.
@@ -547,6 +552,8 @@ class AgentExecutor:
         # What the person says is learned alongside the answer (ADR 0071); a
         # routine's run reads memory but learns nothing, no one is there.
         can_learn = agent.memory_enabled and workspace_id is not None and channel != "routine"
+        if can_navigate:
+            tool_defs.append(app_map.definition())
 
         # Resolve provider+model once per request. Monkey-patched in tests
         # via _provider_for; production prefers _provider_and_model_for.
@@ -895,6 +902,9 @@ async def _safe_call_tool(
     agent_id: Optional[uuid.UUID] = None,
 ) -> dict[str, Any]:
     started = time.time()
+    if call.name == app_map.TOOL_NAME and call.invalid_arguments is None:
+        # Built here from the page map: no server, nothing to allow per agent.
+        return app_map.call(call.arguments if isinstance(call.arguments, dict) else {})
     if call.name == memory_tool.TOOL_NAME:
         # Learning rounds in the history (ADR 0071) teach a model to "call"
         # remember too. Memory is saved from the person's words already:

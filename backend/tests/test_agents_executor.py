@@ -353,7 +353,8 @@ async def test_per_agent_tool_whitelist_filters_discovery(
             user_message="hi",
         )
 
-    assert captured_tool_names == ["securo__list_accounts"]
+    # The runtime's own show_page (ADR 0072) is no server tool: no list filters it.
+    assert captured_tool_names == ["securo__list_accounts", "show_page"]
 
 
 async def test_tool_result_passed_to_llm_in_full(session, test_user, test_agent, test_conversation):
@@ -445,8 +446,10 @@ async def test_auto_context_primer_prepended_when_enabled(session, test_user, te
             user_message="hi",
         )
     sys_msgs = captured["system"]
-    # Stack: guardrail [0] + identity primer [1] + agent system_prompt [2] + auto-context [3].
-    assert len(sys_msgs) == 4, f"expected guardrail + identity + agent prompt + auto-context, got {len(sys_msgs)}"
+    # Stack: guardrail [0] + identity primer [1] + agent system_prompt [2] + auto-context [3]
+    # + the app's pages [4] (a web conversation, ADR 0072).
+    assert len(sys_msgs) == 5, f"expected guardrail + identity + agent prompt + auto-context + pages, got {len(sys_msgs)}"
+    assert "show_page" in sys_msgs[4]
     assert "Runtime rules" in sys_msgs[0]
     assert "propose_" in sys_msgs[0]
     assert "Securo" in sys_msgs[1]            # identity primer mentions the product
@@ -484,8 +487,8 @@ async def test_auto_context_primer_skipped_when_disabled(session, test_user, tes
             user_message="hi",
         )
     sys_msgs = captured["system"]
-    # Guardrail [0] + identity [1] + agent prompt [2]; no auto-context primer.
-    assert len(sys_msgs) == 3
+    # Guardrail [0] + identity [1] + agent prompt [2] + pages [3]; no auto-context primer.
+    assert len(sys_msgs) == 4
     assert "Runtime rules" in sys_msgs[0]
     assert "Securo" in sys_msgs[1]
     assert sys_msgs[2] == "Just the agent prompt."
@@ -515,10 +518,10 @@ async def test_runtime_guardrail_always_present_even_with_no_agent_prompt(sessio
             user_message="hi",
         )
     sys_msgs = captured["system"]
-    # Guardrail [0] + identity primer [1] are the irreducible minimum —
-    # both are always present even when the user gave no system_prompt
-    # and turned auto-context off.
-    assert len(sys_msgs) == 2
+    # Guardrail [0] + identity primer [1] are the irreducible minimum,
+    # always present even when the user gave no system_prompt and turned
+    # auto-context off; a web conversation adds the app's pages [2].
+    assert len(sys_msgs) == 3
     assert "Runtime rules" in sys_msgs[0]
     assert "propose_" in sys_msgs[0]
     assert "Securo" in sys_msgs[1]
