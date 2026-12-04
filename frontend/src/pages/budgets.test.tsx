@@ -939,4 +939,78 @@ describe('Rollover controls and multi-month forecast panel', () => {
       reset_rollover: true,
     }))
   })
+
+  it('closes the save bar when reverting edits on a zero rollover row and preserves future-month budgets', async () => {
+    const octZero: Budget = {
+      id: 'b-rent-zero',
+      user_id: 'u',
+      category_id: 'rent',
+      amount: 0,
+      month: selectedMonth,
+      is_recurring: true,
+      rollover: true,
+      reset_rollover: false,
+    }
+    const novScheduled: Budget = {
+      id: 'b-rent-nov',
+      user_id: 'u',
+      category_id: 'rent',
+      amount: 200,
+      month: '2026-11-01',
+      is_recurring: true,
+      rollover: true,
+      reset_rollover: false,
+    }
+    api.budgets.list.mockImplementation(async (month?: string) => (
+      month === selectedMonth ? [octZero] : [octZero, novScheduled]
+    ))
+    api.budgets.comparison.mockImplementation(async (month: string) => {
+      if (month === selectedMonth) {
+        return [
+          comparisonRow('rent', 100, {
+            budget_amount: 0,
+            rollover: true,
+            carryover_amount: 500,
+            effective_budget_amount: 500,
+            percentage_used: 20,
+          }),
+        ]
+      }
+      return []
+    })
+    mockSpending(100)
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await screen.findByText('$100.00')
+    const saveBar = screen.getByTestId('budget-save-bar')
+    const saveBtn = screen.getByRole('button', { name: t('common.save') })
+    const rolloverBtn = screen.getByRole('button', { name: t('budgets.rolloverFor', { category: 'Rent' }) })
+
+    // Toggle Rollover off then back on: Save bar must dock/disable instead of staying stuck open
+    await user.click(rolloverBtn)
+    expect(saveBar).toHaveClass('fixed', 'bottom-0')
+    expect(saveBtn).toBeEnabled()
+
+    await user.click(rolloverBtn)
+    expect(saveBar).not.toHaveClass('fixed')
+    expect(saveBtn).toBeDisabled()
+
+    // Type a draft and clear it back to blank: Save bar must return to clean/disabled
+    await user.type(budgetInput(), '50')
+    expect(saveBtn).toBeEnabled()
+    await user.clear(budgetInput())
+    expect(saveBar).not.toHaveClass('fixed')
+    expect(saveBtn).toBeDisabled()
+
+    // Resetting carryover on the $0 row updates only octZero and never deletes novScheduled
+    await user.click(budgetRow().getByRole('button', { name: t('budgets.resetCarryover') }))
+    await user.click(saveBtn)
+    await waitFor(() => expect(api.budgets.update).toHaveBeenCalledWith('b-rent-zero', {
+      amount: 0,
+      effective_month: selectedMonth,
+      rollover: true,
+      reset_rollover: true,
+    }))
+    expect(api.budgets.delete).not.toHaveBeenCalled()
+  })
 })

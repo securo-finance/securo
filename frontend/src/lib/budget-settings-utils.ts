@@ -212,8 +212,10 @@ function nextMonth(month: string): string {
  * recurring budget it inherits.
  *
  * A recurring budget changed from this month on keeps earlier months as they
- * were (`effective_month`). Zero-valued rows are overrides/tombstones, so
- * clearing one deletes the override and restores whatever budget it replaced.
+ * were (`effective_month`). Clearing a positive budget stores a zero row at
+ * the boundary and removes later segments so older recurring budgets cannot
+ * reappear; editing rollover flags on an already-$0 or unassigned month leaves
+ * future months and earlier recurring series intact.
  */
 export function planBudgetChange({
   categoryId,
@@ -238,7 +240,7 @@ export function planBudgetChange({
 }): BudgetOperation[] {
   // What the editor shows, so an untouched limit plans no change.
   const currentAmount = current ? budgetDisplayAmount(current) : 0
-  const currentRollover = current?.rollover ?? false
+  const currentRollover = current ? (current.rollover ?? false) : hasInheritedCarryover
   if (
     amount > 0 &&
     currentAmount === amount &&
@@ -248,20 +250,22 @@ export function planBudgetChange({
   ) {
     return []
   }
+  if (
+    amount === 0 &&
+    currentAmount === 0 &&
+    (!current
+      ? !hasInheritedCarryover || (rollover && !resetRollover)
+      : currentRollover === rollover && !resetRollover)
+  ) {
+    return []
+  }
 
   const resetPayload = resetRollover ? { reset_rollover: true } : {}
 
   if (amount === 0) {
-    // Clearing means $0 assigned from the selected month onward. Keep a zero
-    // row at the boundary to mask older recurring segments, remove later
-    // segments/overrides so they cannot revive the series, and preserve the
-    // rollover flag so enabled categories keep carrying their balance forward.
-    const operations: BudgetOperation[] = series
-      .filter((budget) => budget.month > month && budget.id !== current?.id)
-      .map((budget) => ({ type: 'delete', id: budget.id }))
     if (!current) {
-      if (hasInheritedCarryover && (resetRollover || !rollover)) {
-        operations.push({
+      return [
+        {
           type: 'create',
           data: {
             category_id: categoryId,
@@ -271,10 +275,21 @@ export function planBudgetChange({
             rollover,
             reset_rollover: true,
           },
-        })
-      }
-      return operations
+        },
+      ]
     }
+    const clearingPositive = currentAmount > 0
+    // Clearing a positive budget means $0 assigned from the selected month
+    // onward. Keep a zero row at the boundary to mask older recurring
+    // segments, remove later segments/overrides so they cannot revive the
+    // series, and preserve the rollover flag so enabled categories keep
+    // carrying their balance forward. Editing rollover/reset on an already-$0
+    // row must not delete future-month budgets or terminate priorRecurring.
+    const operations: BudgetOperation[] = clearingPositive
+      ? series
+          .filter((budget) => budget.month > month && budget.id !== current.id)
+          .map((budget) => ({ type: 'delete', id: budget.id }))
+      : []
     if (current.is_recurring) {
       operations.push({
         type: 'update',
@@ -288,17 +303,19 @@ export function planBudgetChange({
         id: current.id,
         data: { amount: 0, rollover, ...resetPayload },
       })
-      const priorRecurring = series
-        .filter((budget) => budget.is_recurring && budget.month <= month)
-        .sort((left, right) => right.month.localeCompare(left.month))[0]
-      if (priorRecurring) {
-        // Stop the underlying series after this month as well; otherwise it
-        // would reappear once the month-only zero override ends.
-        operations.push({
-          type: 'update',
-          id: priorRecurring.id,
-          data: { amount: 0, effective_month: nextMonth(month), rollover },
-        })
+      if (clearingPositive) {
+        const priorRecurring = series
+          .filter((budget) => budget.is_recurring && budget.month <= month)
+          .sort((left, right) => right.month.localeCompare(left.month))[0]
+        if (priorRecurring) {
+          // Stop the underlying series after this month as well; otherwise it
+          // would reappear once the month-only zero override ends.
+          operations.push({
+            type: 'update',
+            id: priorRecurring.id,
+            data: { amount: 0, effective_month: nextMonth(month), rollover },
+          })
+        }
       }
     }
     return operations
