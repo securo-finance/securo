@@ -3732,7 +3732,9 @@
       "notify": {
         "new": "只在有新内容时",
         "always": "每次"
-      }
+      },
+      "loadFailed": "无法加载例行任务。",
+      "retry": "重试"
     }
   },
   "reconciliation": {

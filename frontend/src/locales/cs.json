@@ -3922,7 +3922,9 @@
       "notify": {
         "new": "Jen když je něco nového",
         "always": "Pokaždé"
-      }
+      },
+      "loadFailed": "Rutiny se nepodařilo načíst.",
+      "retry": "Zkusit znovu"
     }
   },
   "reconciliation": {

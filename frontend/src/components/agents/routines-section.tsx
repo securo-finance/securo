@@ -48,7 +48,7 @@ export function RoutinesSection({ agentId, onAsk }: { agentId: string; onAsk: (c
   const { canWrite } = useWorkspace()
   const [params, setParams] = useSearchParams()
   const key = [ROUTINES_KEY, agentId]
-  const { data: routines, isLoading } = useQuery({
+  const { data: routines, isLoading, isError, refetch } = useQuery({
     queryKey: key,
     queryFn: () => agents.routines.list(agentId),
     // While a run goes, keep its state current.
@@ -68,7 +68,8 @@ export function RoutinesSection({ agentId, onAsk }: { agentId: string; onAsk: (c
     }
   }
 
-  const refresh = () => qc.invalidateQueries({ queryKey: key })
+  // The whole family: the list and any open history follow a change.
+  const refresh = () => qc.invalidateQueries({ queryKey: [ROUTINES_KEY] })
   const failed = (fallback: string) => (err: unknown) => toast.error(extractApiError(err, fallback))
   const toggle = useMutation({
     mutationFn: (r: AgentRoutine) => agents.routines.update(r.id, { active: !r.active }),
@@ -108,6 +109,12 @@ export function RoutinesSection({ agentId, onAsk }: { agentId: string; onAsk: (c
 
       {isLoading ? (
         <div className="text-sm text-muted-foreground">{t('agents.loading')}</div>
+      ) : isError && !routines ? (
+        <div className="flex items-center gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{t('agents.routines.loadFailed')}</span>
+          <Button size="sm" variant="outline" onClick={() => refetch()}>{t('agents.routines.retry')}</Button>
+        </div>
       ) : (routines ?? []).length === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <CalendarClock className="mx-auto mb-2 h-6 w-6" />
@@ -230,7 +237,12 @@ function LastRun({ run, lang, tz, onOpen }: { run: RoutineRunSummary | null; lan
 
 function RunHistory({ routineId, lang, tz, onOpen }: { routineId: string; lang: string; tz?: string; onOpen: (id: string) => void }) {
   const { t } = useTranslation()
-  const { data } = useQuery({ queryKey: [ROUTINES_KEY, 'runs', routineId], queryFn: () => agents.routines.runs(routineId) })
+  const { data } = useQuery({
+    queryKey: [ROUTINES_KEY, 'runs', routineId],
+    queryFn: () => agents.routines.runs(routineId),
+    // A run still going: keep checking until it ends.
+    refetchInterval: (q) => (q.state.data?.some((r) => r.status === 'queued' || r.status === 'running') ? 4000 : false),
+  })
   if (!data) return null
   if (data.length === 0) return <p className="mt-2 text-xs text-muted-foreground">{t('agents.routines.neverRan')}</p>
   return (

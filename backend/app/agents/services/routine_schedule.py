@@ -57,6 +57,8 @@ def normalize(rule: Any, *, tz: str, now: Optional[datetime] = None) -> dict[str
             raise ScheduleError("Give the moment as YYYY-MM-DDTHH:MM") from exc
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=ZoneInfo(tz))
+        # Kept to the minute, so what is checked is what is stored.
+        moment = moment.replace(second=0, microsecond=0)
         if moment <= (now or datetime.now(timezone.utc)):
             raise ScheduleError("That moment has passed")
         return {"frequency": "once", "at": moment.astimezone(ZoneInfo(tz)).strftime("%Y-%m-%dT%H:%M")}

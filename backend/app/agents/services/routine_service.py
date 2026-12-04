@@ -252,6 +252,7 @@ async def claim(
         if started and now - started < STALE_RUN:
             return None  # one at a time
         going.status, going.error, going.finished_at = "failed", "stopped responding", now
+        _count_failure(routine)
     run = AgentRoutineRun(
         workspace_id=routine.workspace_id, routine_id=routine.id, scheduled_for=slot, trigger=trigger, data={}
     )
@@ -262,6 +263,12 @@ async def claim(
         await session.rollback()
         return None
     return run
+
+
+def _count_failure(routine: AgentRoutine) -> None:
+    routine.failures_in_row += 1
+    if routine.failures_in_row >= FAILURE_LIMIT:
+        routine.active, routine.paused_reason = False, "failing"
 
 
 async def due(session: AsyncSession, now: Optional[datetime] = None) -> list[AgentRoutine]:
@@ -295,6 +302,9 @@ async def fire_due(session: AsyncSession, now: Optional[datetime] = None) -> lis
 
 
 async def run_now(session: AsyncSession, routine: AgentRoutine) -> AgentRoutineRun:
+    # Two clicks at once wait on the routine's row: the second then finds the
+    # first run and is refused (one at a time).
+    await session.execute(select(AgentRoutine.id).where(AgentRoutine.id == routine.id).with_for_update())
     run = await claim(session, routine, slot=datetime.now(timezone.utc), trigger="manual")
     if run is None:
         raise RoutineError("It is running already")
@@ -366,9 +376,7 @@ async def _finish(
     run.error = error[:300] if error else None
     routine.last_run_at = now
     if status == "failed":
-        routine.failures_in_row += 1
-        if routine.failures_in_row >= FAILURE_LIMIT:
-            routine.active, routine.paused_reason = False, "failing"
+        _count_failure(routine)
     else:
         routine.failures_in_row = 0
     await session.commit()
@@ -382,20 +390,36 @@ async def execute(session: AsyncSession, run_id: uuid.UUID) -> AgentRoutineRun:
     from app.services import quota_service
     from app.services.workspace_service import get_membership, is_workspace_manager
 
-    run = await session.get(AgentRoutineRun, run_id)
-    if run is None or run.status != "queued":
+    # Taken in one step: two deliveries of the same run start it once.
+    started = await session.execute(
+        update(AgentRoutineRun)
+        .where(AgentRoutineRun.id == run_id, AgentRoutineRun.status == "queued")
+        .values(status="running", started_at=datetime.now(timezone.utc))
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    if getattr(started, "rowcount", 0) != 1:
         raise RoutineError("No such run waiting")
+    run = await session.get(AgentRoutineRun, run_id)
+    if run is None:
+        raise RoutineError("No such run waiting")
+    await session.refresh(run)
     routine = await session.get(AgentRoutine, run.routine_id)
     if routine is None:
         raise RoutineError("Its routine is gone")
-    run.status, run.started_at = "running", datetime.now(timezone.utc)
-    await session.commit()
 
     # The creator must still be in the workspace: the run acts as them.
     member = await get_membership(session, routine.workspace_id, routine.user_id)
-    if member is None and not await is_workspace_manager(session, routine.workspace_id, routine.user_id):
+    manager = member is None and await is_workspace_manager(session, routine.workspace_id, routine.user_id)
+    if member is None and not manager:
         routine.active, routine.paused_reason = False, "creator_left"
         await _finish(session, routine, run, status="failed", error="the person who set it up left the workspace")
+        return run
+    # And still able to write there: no model or tool call while the workspace
+    # or their account is held, or once their role became read-only.
+    held = await _write_refusal(session, routine, member)
+    if held is not None:
+        await _finish(session, routine, run, status="failed", error=held)
         return run
     agent = await agent_service.get_agent(session, routine.agent_id, routine.workspace_id)
     if agent is None:
@@ -451,6 +475,19 @@ async def execute(session: AsyncSession, run_id: uuid.UUID) -> AgentRoutineRun:
     return run
 
 
+async def _write_refusal(session: AsyncSession, routine: AgentRoutine, member: Any) -> Optional[str]:
+    from app.models.user import User
+    from app.services.workspace_status_service import account_write_refusal, write_hold
+
+    if member is not None and getattr(member, "role", None) == "viewer":
+        return "the person who set it up can no longer change this workspace"
+    workspace = await session.get(Workspace, routine.workspace_id)
+    user = await session.get(User, routine.user_id)
+    if workspace is None or user is None:
+        return "its workspace or its creator is gone"
+    return write_hold(workspace, user) or account_write_refusal(user)
+
+
 async def _last_answer(session: AsyncSession, conversation_id: uuid.UUID) -> str:
     from app.agents.models.conversation import Message
 
@@ -493,11 +530,16 @@ async def pending_runs(session: AsyncSession) -> list[AgentRoutineRun]:
 
 
 async def mark_stale(session: AsyncSession) -> None:
-    cutoff = datetime.now(timezone.utc) - STALE_RUN
-    await session.execute(
-        update(AgentRoutineRun)
-        .where(AgentRoutineRun.status == "running", AgentRoutineRun.started_at < cutoff)
-        .values(status="failed", error="stopped responding", finished_at=datetime.now(timezone.utc))
-        .execution_options(synchronize_session=False)
-    )
+    """Runs that lost their worker end as failed, and count toward the pause."""
+    now = datetime.now(timezone.utc)
+    stale = (await session.scalars(
+        select(AgentRoutineRun)
+        .where(AgentRoutineRun.status == "running", AgentRoutineRun.started_at < now - STALE_RUN)
+        .with_for_update(skip_locked=True)
+    )).all()
+    for run in stale:
+        run.status, run.error, run.finished_at = "failed", "stopped responding", now
+        routine = await session.get(AgentRoutine, run.routine_id)
+        if routine is not None:
+            _count_failure(routine)
     await session.commit()

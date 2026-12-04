@@ -3747,7 +3747,9 @@
       "notify": {
         "new": "Solo quando c'è qualcosa di nuovo",
         "always": "Sempre"
-      }
+      },
+      "loadFailed": "Impossibile caricare le routine.",
+      "retry": "Riprova"
     }
   },
   "reconciliation": {

@@ -3872,7 +3872,9 @@
       "notify": {
         "new": "Tylko gdy jest coś nowego",
         "always": "Za każdym razem"
-      }
+      },
+      "loadFailed": "Nie udało się wczytać rutyn.",
+      "retry": "Spróbuj ponownie"
     }
   },
   "reconciliation": {

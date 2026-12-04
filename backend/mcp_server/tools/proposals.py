@@ -1546,6 +1546,13 @@ async def propose_create_routine(
         },
         "apply_endpoint": "POST /api/agents/routines",
     }
+    if _can_apply(ctx, apply) and ctx.agent_id is None:
+        # A routine is one of Securo's own agents' work: an outside client
+        # has none to give it.
+        return {
+            **preview,
+            "error": "A routine belongs to one of Securo's agents: set it up in that agent's Routines tab.",
+        }
     if _can_apply(ctx, apply) and ctx.agent_id is not None:
         try:
             routine = await routine_service.create(

@@ -368,3 +368,75 @@ async def test_the_worker_runs_a_claimed_run_bound_to_its_workspace(session, tes
     assert bound == [(test_workspace.id, test_user.id)]
     # A run already handled is not run twice.
     assert await tasks._run(str(test_workspace.id), str(run_id)) == "skipped"
+
+
+
+# --- review hardening ----------------------------------------------------------
+
+
+def test_a_one_off_keeps_the_minute_it_was_checked_at():
+    now = datetime(2026, 12, 4, 12, 0, 10, tzinfo=UTC)
+    with pytest.raises(ScheduleError, match="passed"):
+        routine_schedule.normalize({"frequency": "once", "at": "2026-12-04T12:00:45+00:00"}, tz="UTC", now=now)
+    rule = routine_schedule.normalize({"frequency": "once", "at": "2026-12-04T12:01:30+00:00"}, tz="UTC", now=now)
+    assert routine_schedule.next_run(rule, tz="UTC", after=now) == datetime(2026, 12, 4, 12, 1, tzinfo=UTC)
+
+
+async def test_a_run_starts_once_however_many_deliveries(session, test_workspace, test_user, test_agent, monkeypatch):
+    _agent_answers(monkeypatch, "# Hi\nThere")
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    run_id = await _claimed(session, routine)
+    await routine_service.execute(session, run_id)
+    with pytest.raises(routine_service.RoutineError):
+        await routine_service.execute(session, run_id)
+
+
+async def test_runs_that_stopped_responding_count_toward_the_pause(session, test_workspace, test_user, test_agent):
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    for _ in range(routine_service.FAILURE_LIMIT):
+        run = AgentRoutineRun(workspace_id=test_workspace.id, routine_id=routine.id, scheduled_for=datetime.now(UTC) - timedelta(hours=_ + 1),
+                              status="running", started_at=datetime.now(UTC) - timedelta(hours=2), data={})
+        session.add(run)
+        await session.commit()
+        await routine_service.mark_stale(session)
+    await session.refresh(routine)
+    assert routine.failures_in_row == routine_service.FAILURE_LIMIT
+    assert routine.active is False and routine.paused_reason == "failing"
+
+
+async def test_a_run_never_calls_the_model_while_its_workspace_is_held(session, test_workspace, test_user, test_agent, monkeypatch):
+    seen = _agent_answers(monkeypatch, "# Hi\nThere")
+    monkeypatch.setattr("app.services.workspace_status_service.write_hold", lambda workspace, user=None: "held")
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    run = await routine_service.execute(session, await _claimed(session, routine))
+    assert run.status == "failed" and run.error == "held"
+    assert "user_message" not in seen  # the model was never asked
+
+
+async def test_an_outside_client_is_told_a_routine_needs_a_securo_agent(session, test_user, test_workspace):
+    from mcp_server.auth import CallContext
+    from mcp_server.registry import REGISTRY
+
+    handler = REGISTRY["propose_create_routine"].handler
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, external=True, role="owner")
+    r = await handler(session=session, ctx=ctx, name="x", instructions="y",
+                      schedule={"frequency": "daily", "time": "08:00"}, apply=True)
+    assert "Routines tab" in r["error"] and not r.get("applied")
+
+
+async def test_the_real_executor_hands_the_routine_context_to_the_model(session, test_user, test_agent, test_conversation):
+    from unittest.mock import patch
+
+    from app.agents.providers.base import ChatChunk
+    from app.agents.runtime.executor import AgentExecutor
+    from tests.test_agents_executor import _FakeMCP, _ScriptedProvider
+
+    provider = _ScriptedProvider([[ChatChunk(type="text_delta", text="ok"), ChatChunk(type="finish", finish_reason="stop")]])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        async for _ in AgentExecutor(mcp=_FakeMCP(tools=[])).run(
+            session=session, agent=test_agent, user_id=test_user.id, conversation_id=test_conversation.id,
+            user_message="Look for news.", extra_system="## This is a routine run\nYour report of yesterday: Rent is due",
+        ):
+            pass
+    systems = [m.content for m in provider.requests[0] if m.role == "system"]
+    assert any("Your report of yesterday: Rent is due" in (c or "") for c in systems)

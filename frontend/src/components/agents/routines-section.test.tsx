@@ -92,6 +92,30 @@ describe('RoutinesSection', () => {
     expect(onAsk).toHaveBeenCalledWith('c1')
   })
 
+  it('says the list could not load, apart from an empty one, and retries', async () => {
+    api.list.mockRejectedValue(new Error('500'))
+    render()
+    expect(await screen.findByText("Couldn't load the routines.", {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.queryByText(/No routines yet/)).not.toBeInTheDocument()
+    api.list.mockResolvedValue([routine()])
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('routine-r1')).toBeInTheDocument()
+  })
+
+  it('keeps an open history current after Run now', async () => {
+    api.runs.mockResolvedValue([])
+    api.runNow.mockImplementation(async () => {
+      api.runs.mockResolvedValue([{ id: 'run3', status: 'reported', trigger: 'manual', report_title: 'Done',
+        error: null, conversation_id: 'c3', created_at: '2026-12-04T12:00:00Z', finished_at: '2026-12-04T12:01:00Z' }])
+      return { id: 'run3' }
+    })
+    render()
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Run now' }))
+    const history = await screen.findByTestId('routine-history')
+    expect(await within(history).findByRole('button', { name: 'Done' })).toBeInTheDocument()
+  })
+
   it('lets someone who cannot change it only look', async () => {
     role.canWrite = false
     api.list.mockResolvedValue([routine({ can_manage: false, mine: false })])

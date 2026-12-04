@@ -3747,7 +3747,9 @@
       "notify": {
         "new": "Só quando houver novidade",
         "always": "Toda vez"
-      }
+      },
+      "loadFailed": "Não foi possível carregar as rotinas.",
+      "retry": "Tentar de novo"
     }
   },
   "reconciliation": {

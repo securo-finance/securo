@@ -3734,7 +3734,9 @@
       "notify": {
         "new": "Alleen als er iets nieuws is",
         "always": "Elke keer"
-      }
+      },
+      "loadFailed": "Kon de routines niet laden.",
+      "retry": "Opnieuw"
     }
   },
   "reconciliation": {

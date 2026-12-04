@@ -3733,7 +3733,9 @@
       "notify": {
         "new": "Nur wenn es Neues gibt",
         "always": "Jedes Mal"
-      }
+      },
+      "loadFailed": "Routinen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen"
     }
   },
   "reconciliation": {

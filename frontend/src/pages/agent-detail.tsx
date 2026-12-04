@@ -23,9 +23,11 @@ export default function AgentDetailPage() {
   const { canWrite } = useWorkspace()
   const [editOpen, setEditOpen] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
-  // The tab can be linked to: a routine's report notification opens ?tab=routines&run=...
-  const [searchParams] = useSearchParams()
-  const [tab, setTab] = useState(searchParams.get('tab') ?? 'chat')
+  // The tab lives in the URL, so a link (a routine's report notification
+  // opens ?tab=routines&run=...) selects it even with the page already open.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = searchParams.get('tab') ?? 'chat'
+  const setTab = (next: string) => setSearchParams(next === 'chat' ? {} : { tab: next }, { replace: true })
   // Increments on every sidebar click so the chat input refocuses even
   // when the conversation id didn't actually change (e.g. clicking "+"
   // while already on a null conversation).

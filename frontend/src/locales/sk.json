@@ -3906,7 +3906,9 @@
       "notify": {
         "new": "Len keď je niečo nové",
         "always": "Zakaždým"
-      }
+      },
+      "loadFailed": "Rutiny sa nepodarilo načítať.",
+      "retry": "Skúsiť znova"
     }
   },
   "reconciliation": {
