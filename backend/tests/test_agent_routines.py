@@ -440,3 +440,34 @@ async def test_the_real_executor_hands_the_routine_context_to_the_model(session,
             pass
     systems = [m.content for m in provider.requests[0] if m.role == "system"]
     assert any("Your report of yesterday: Rent is due" in (c or "") for c in systems)
+
+
+
+async def test_a_run_whose_agent_raises_still_ends_failed(session, test_workspace, test_user, test_agent, monkeypatch):
+    async def boom(self, **kwargs):
+        raise RuntimeError("the provider exploded")
+        yield  # pragma: no cover
+
+    async def no_instance(session, agent):
+        return False
+
+    monkeypatch.setattr(executor_module.AgentExecutor, "run", boom)
+    monkeypatch.setattr(executor_module, "uses_instance_connection", no_instance)
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    run = await routine_service.execute(session, await _claimed(session, routine))
+    assert run.status == "failed"
+    await session.refresh(routine)
+    assert routine.failures_in_row == 1
+
+
+async def test_a_routine_report_never_breaks_the_group_check(session, test_workspace, test_user, test_agent, monkeypatch):
+    from app.services import notification_service
+
+    _agent_answers(monkeypatch, "# Found it\nDetails.")
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    await routine_service.execute(session, await _claimed(session, routine))
+    # The group check reads only group notifications: a report has none of their fields.
+    from app.models.workspace import Workspace
+
+    workspace = await session.get(Workspace, test_workspace.id)
+    await notification_service._check_group_events(session, workspace)

@@ -891,7 +891,7 @@ async def _check_group_events(session: AsyncSession, workspace: Workspace) -> No
         await session.execute(
             select(Notification).where(
                 Notification.workspace_id == workspace.id,
-                Notification.kind.in_(_EVENTS),
+                Notification.kind.in_((GROUP_EXPENSE, GROUP_SETTLEMENT)),
                 Notification.resolved_at.is_(None),
             )
         )

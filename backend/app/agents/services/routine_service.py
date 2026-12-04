@@ -449,11 +449,11 @@ async def execute(session: AsyncSession, run_id: uuid.UUID) -> AgentRoutineRun:
 
         await asyncio.wait_for(drive(), timeout=RUN_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
-        await session.rollback()
+        await _after_rollback(session, routine, run)
         await _finish(session, routine, run, status="failed", error="took too long")
         return run
     except Exception as exc:  # noqa: BLE001 -- a run must end visibly whatever broke
-        await session.rollback()
+        await _after_rollback(session, routine, run)
         logger.exception("routine run %s failed", run_id)
         detail = getattr(exc, "detail", None)
         await _finish(session, routine, run, status="failed", error=str(detail or "the agent could not answer"))
@@ -473,6 +473,14 @@ async def execute(session: AsyncSession, run_id: uuid.UUID) -> AgentRoutineRun:
     await _finish(session, routine, run, status="reported")
     await _tell(session, routine, run)
     return run
+
+
+async def _after_rollback(session: AsyncSession, routine: AgentRoutine, run: AgentRoutineRun) -> None:
+    """Undo what broke, then read the two rows again: a rollback expires
+    them, and recording the failure reads them."""
+    await session.rollback()
+    await session.refresh(routine)
+    await session.refresh(run)
 
 
 async def _write_refusal(session: AsyncSession, routine: AgentRoutine, member: Any) -> Optional[str]:
