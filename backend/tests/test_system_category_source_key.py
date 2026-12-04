@@ -1859,3 +1859,56 @@ async def test_delete_category_merge_rejects_deleted_stale_source_without_stampi
     reloaded_dest2 = await session.get(Category, dest2_id)
     assert reloaded_dest2 is not None
     assert reloaded_dest2.source_key is None
+
+
+@pytest.mark.asyncio
+async def test_migration_152_is_self_contained_and_frozen_against_runtime_taxonomy_changes(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Revision 152 must not import runtime app code and must keep its frozen name lookup."""
+    import ast
+
+    from app.services import category_defaults
+
+    tree = ast.parse(MIGRATION_152_PATH.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith("app."), f"runtime import in migration: {alias.name}"
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            assert not node.module.startswith("app."), f"runtime import in migration: {node.module}"
+
+    migration = _load_migration_152()
+    assert migration._CATEGORY_KEY_BY_NAME == category_defaults.VARIANT_TO_DEFAULT_KEY
+    assert migration._GROUP_KEY_BY_NAME == category_defaults.GROUP_VARIANT_TO_DEFAULT_KEY
+
+    # Dropping an alias at runtime must not affect replaying revision 152.
+    alias_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Comida y Cena",
+        is_system=True,
+        source=None,
+        source_key=None,
+    )
+    session.add(alias_group)
+    await session.commit()
+    alias_group_id = alias_group.id
+
+    with monkeypatch.context() as scoped:
+        scoped.delitem(
+            category_defaults.GROUP_VARIANT_TO_DEFAULT_KEY,
+            category_defaults.normalize_category_name("Comida y Cena"),
+        )
+        assert category_defaults.default_group_key_for_name("Comida y Cena") is None
+        _, groups_updated = await session.run_sync(migration.backfill_system_source_keys)
+        assert groups_updated == 1
+
+    session.expire_all()
+    reloaded = await session.get(CategoryGroup, alias_group_id)
+    assert reloaded is not None
+    assert reloaded.source_key == "food"
