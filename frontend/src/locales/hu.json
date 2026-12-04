@@ -3355,19 +3355,7 @@
     "introWelcome": "Üdv",
     "introWelcomeNamed": "Üdv, {{name}}",
     "introTagline": "A pénzed, a te szabályaid szerint.",
-    "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz",
-    "invitePartner": "Meghívod most a párodat? Mindketten látni fogjátok ezt a munkaterületet, mindenki a saját belépésével.",
-    "inviteTeam": "Meghívod azokat, akik a vállalkozás nevében költenek? Mindenki a saját fiókjával lép be.",
-    "inviteNow": "Meghívás most",
-    "inviteLater": "Később",
-    "inviteAskEmail": "Mi az e-mail-címe? Elküldöm a meghívót.",
-    "inviteEmailLabel": "E-mail-cím",
-    "inviteSend": "Meghívó küldése",
-    "invited": "Meghívó elküldve ide: {{email}}. Elfogadás után együtt látjátok ugyanazokat a számokat.",
-    "inviteLink": "Kész. Küldd el ezt a linket ide: {{email}}:",
-    "copyLink": "Link másolása",
-    "copied": "Másolva",
-    "inviteFailed": "Nem sikerült elküldeni a meghívót: {{reason}}"
+    "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz"
   },
   "gettingStarted": {
     "doneTitle": "Minden be van állítva",
@@ -3400,6 +3388,14 @@
       "share": {
         "title": "Hívj meg valakit",
         "desc": "Oszd meg ezt a munkaterületet a pároddal vagy egy családtaggal."
+      },
+      "sharePartner": {
+        "title": "Hívd meg a párodat",
+        "desc": "Mindketten ugyanazokat a számokat látjátok, mindenki a saját belépésével."
+      },
+      "shareTeam": {
+        "title": "Hívd meg a csapatodat",
+        "desc": "Akik a vállalkozás nevében költenek, mindenki a saját belépésével."
       }
     },
     "finding": {

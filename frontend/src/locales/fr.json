@@ -3370,19 +3370,7 @@
     "introWelcome": "Bienvenue",
     "introWelcomeNamed": "Bienvenue, {{name}}",
     "introTagline": "Votre argent, à votre façon.",
-    "introSkip": "Cliquez ou appuyez sur une touche pour continuer",
-    "invitePartner": "Voulez-vous inviter votre partenaire maintenant ? Vous verrez tous les deux cet espace, chacun avec son propre accès.",
-    "inviteTeam": "Voulez-vous inviter les personnes qui dépensent pour l'entreprise ? Chacune se connecte avec son propre accès.",
-    "inviteNow": "Inviter maintenant",
-    "inviteLater": "Plus tard",
-    "inviteAskEmail": "Quelle est son adresse e-mail ? J'envoie l'invitation.",
-    "inviteEmailLabel": "Son adresse e-mail",
-    "inviteSend": "Envoyer l'invitation",
-    "invited": "Invitation envoyée à {{email}}. Une fois acceptée, vous verrez les mêmes chiffres ensemble.",
-    "inviteLink": "C'est fait. Envoyez ce lien à {{email}} pour rejoindre l'espace :",
-    "copyLink": "Copier le lien",
-    "copied": "Copié",
-    "inviteFailed": "Je n'ai pas pu envoyer l'invitation : {{reason}}"
+    "introSkip": "Cliquez ou appuyez sur une touche pour continuer"
   },
   "gettingStarted": {
     "doneTitle": "Vous êtes prêt",
@@ -3415,6 +3403,14 @@
       "share": {
         "title": "Invitez quelqu'un",
         "desc": "Partagez cet espace avec votre conjoint ou un proche."
+      },
+      "sharePartner": {
+        "title": "Invitez votre partenaire",
+        "desc": "Vous verrez tous les deux les mêmes chiffres, chacun avec son propre accès."
+      },
+      "shareTeam": {
+        "title": "Invitez votre équipe",
+        "desc": "Ceux qui dépensent pour l'entreprise, chacun avec son propre accès."
       }
     },
     "finding": {

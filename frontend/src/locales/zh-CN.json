@@ -3355,19 +3355,7 @@
     "introWelcome": "欢迎",
     "introWelcomeNamed": "欢迎，{{name}}",
     "introTagline": "你的钱，你做主。",
-    "introSkip": "点击或按任意键继续",
-    "invitePartner": "现在邀请你的伴侣吗？你们都能看到这个工作区，各用自己的账号登录。",
-    "inviteTeam": "要邀请为公司花钱的人吗？每个人都用自己的账号登录。",
-    "inviteNow": "立即邀请",
-    "inviteLater": "稍后",
-    "inviteAskEmail": "对方的邮箱是？我来发送邀请。",
-    "inviteEmailLabel": "对方的邮箱",
-    "inviteSend": "发送邀请",
-    "invited": "已向 {{email}} 发送邀请。对方接受后，你们就能一起看到同样的数据。",
-    "inviteLink": "好了。把这个链接发给 {{email}} 即可加入：",
-    "copyLink": "复制链接",
-    "copied": "已复制",
-    "inviteFailed": "邀请发送失败：{{reason}}"
+    "introSkip": "点击或按任意键继续"
   },
   "gettingStarted": {
     "doneTitle": "设置完成",
@@ -3400,6 +3388,14 @@
       "share": {
         "title": "邀请他人",
         "desc": "与伴侣或家人共享此工作区。"
+      },
+      "sharePartner": {
+        "title": "邀请你的伴侣",
+        "desc": "你们都能看到同样的数据，各用自己的账号登录。"
+      },
+      "shareTeam": {
+        "title": "邀请你的团队",
+        "desc": "为公司花钱的人，各用自己的账号登录。"
       }
     },
     "finding": {

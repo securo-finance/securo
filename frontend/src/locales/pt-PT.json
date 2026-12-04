@@ -3369,19 +3369,7 @@
     "introWelcome": "Bem-vindo",
     "introWelcomeNamed": "Bem-vindo, {{name}}",
     "introTagline": "O teu dinheiro, à tua maneira.",
-    "introSkip": "Clica ou carrega numa tecla para continuar",
-    "invitePartner": "Queres convidar o teu par agora? Vão ver os dois este espaço, cada um com o seu login.",
-    "inviteTeam": "Queres convidar quem gasta pela empresa? Cada pessoa entra com o seu próprio login.",
-    "inviteNow": "Convidar agora",
-    "inviteLater": "Mais tarde",
-    "inviteAskEmail": "Qual é o email? Eu envio o convite.",
-    "inviteEmailLabel": "Email da pessoa",
-    "inviteSend": "Enviar convite",
-    "invited": "Convite enviado para {{email}}. Quando aceitar, veem os mesmos números juntos.",
-    "inviteLink": "Pronto. Envia este link a {{email}} para entrar:",
-    "copyLink": "Copiar link",
-    "copied": "Copiado",
-    "inviteFailed": "Não consegui enviar o convite: {{reason}}"
+    "introSkip": "Clica ou carrega numa tecla para continuar"
   },
   "gettingStarted": {
     "doneTitle": "Está tudo configurado",
@@ -3414,6 +3402,14 @@
       "share": {
         "title": "Convide alguém",
         "desc": "Partilhe este espaço com o seu parceiro ou um familiar."
+      },
+      "sharePartner": {
+        "title": "Convida o teu par",
+        "desc": "Veem os dois os mesmos números, cada um com o seu login."
+      },
+      "shareTeam": {
+        "title": "Convida a tua equipa",
+        "desc": "Quem gasta pela empresa, cada pessoa com o seu login."
       }
     },
     "finding": {

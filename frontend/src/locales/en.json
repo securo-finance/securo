@@ -3355,19 +3355,7 @@
     "introWelcome": "Welcome",
     "introWelcomeNamed": "Welcome, {{name}}",
     "introTagline": "Your money, on your terms.",
-    "introSkip": "Click or press any key to continue",
-    "invitePartner": "Want to invite your partner now? You'll both see this workspace, each with your own login.",
-    "inviteTeam": "Want to invite the people who spend for the business? Each one signs in with their own login.",
-    "inviteNow": "Invite now",
-    "inviteLater": "Later",
-    "inviteAskEmail": "What's their email? I'll send them an invite.",
-    "inviteEmailLabel": "Their email",
-    "inviteSend": "Send invite",
-    "invited": "Invite sent to {{email}}. Once they accept, you'll see the same numbers together.",
-    "inviteLink": "Done. Send this link to {{email}} so they can join:",
-    "copyLink": "Copy link",
-    "copied": "Copied",
-    "inviteFailed": "I couldn't send the invite: {{reason}}"
+    "introSkip": "Click or press any key to continue"
   },
   "gettingStarted": {
     "doneTitle": "You're set up",
@@ -3400,6 +3388,14 @@
       "share": {
         "title": "Invite someone",
         "desc": "Share this workspace with a partner or family member."
+      },
+      "sharePartner": {
+        "title": "Invite your partner",
+        "desc": "You'll both see the same numbers, each with your own login."
+      },
+      "shareTeam": {
+        "title": "Invite your team",
+        "desc": "Everyone who spends for the business, each with their own login."
       }
     },
     "finding": {

@@ -3537,19 +3537,7 @@
     "introWelcome": "Vítejte",
     "introWelcomeNamed": "Vítejte, {{name}}",
     "introTagline": "Vaše peníze, po vašem.",
-    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou",
-    "invitePartner": "Chcete teď pozvat partnera? Oba uvidíte tento prostor, každý s vlastním přihlášením.",
-    "inviteTeam": "Chcete pozvat lidi, kteří utrácejí za firmu? Každý se přihlásí vlastním účtem.",
-    "inviteNow": "Pozvat teď",
-    "inviteLater": "Později",
-    "inviteAskEmail": "Jaký je e-mail? Pošlu pozvánku.",
-    "inviteEmailLabel": "E-mail",
-    "inviteSend": "Poslat pozvánku",
-    "invited": "Pozvánka odeslána na {{email}}. Po přijetí uvidíte společně stejná čísla.",
-    "inviteLink": "Hotovo. Pošlete tento odkaz na {{email}}:",
-    "copyLink": "Kopírovat odkaz",
-    "copied": "Zkopírováno",
-    "inviteFailed": "Pozvánku se nepodařilo odeslat: {{reason}}"
+    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou"
   },
   "gettingStarted": {
     "doneTitle": "Máte nastaveno",
@@ -3582,6 +3570,14 @@
       "share": {
         "title": "Pozvěte někoho",
         "desc": "Sdílejte tento prostor s partnerem nebo členem rodiny."
+      },
+      "sharePartner": {
+        "title": "Pozvěte partnera",
+        "desc": "Oba uvidíte stejná čísla, každý s vlastním přihlášením."
+      },
+      "shareTeam": {
+        "title": "Pozvěte tým",
+        "desc": "Lidé, kteří utrácejí za firmu, každý s vlastním přihlášením."
       }
     },
     "finding": {

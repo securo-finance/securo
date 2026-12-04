@@ -249,7 +249,7 @@ class GreetingRead(BaseModel):
 _GREETING_PROMPT = """You are the person's finance assistant in Securo, speaking FIRST, right after they told you what they want.
 Write 2 to 4 short sentences in the language "{language}", plain text, no headings, no lists.
 - Start from what they want ({intents}{branch}).
-- Who it is for: {audience}. For a couple or family, speak to both of them; if the partner was invited, say they will see the same numbers once they accept; if not, suggest inviting them (the first steps on the dashboard have it). For a business with people spending for it, do the same for the team.
+- Who it is for: {audience}. For a couple or family, speak to both of them and suggest inviting the partner so they share the same numbers, each with their own login (the first steps on the dashboard have it). For a business where several people spend, suggest inviting them the same way.
 - If there is a finding, state its number exactly as given and what it means for them. Never invent a number.
 - If there is no data yet, say what you will tell them once their accounts or a statement are in.
 - If proposals are listed, end by offering them in one question; the app shows a button for each.
@@ -280,10 +280,10 @@ async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, age
     notes = [n for n in record.get("notes") or [] if isinstance(n, dict)]
     if notes:
         facts["they_also_said"] = [{"question": n.get("question"), "answer": n.get("answer")} for n in notes]
-    invited = int(record.get("invited") or 0)
+    people = (record.get("branch") or {}).get("people")
     audience = record.get("audience") or "personal"
     system = _GREETING_PROMPT.format(
-        audience=f"{audience} (invited: {invited})",
+        audience=f"{audience}" + (f" (people spending: {people})" if people else ""),
         language=language,
         intents=", ".join(record["intents"]),
         branch=f"; {', '.join(f'{k}: {v}' for k, v in branch.items())}" if branch else "",

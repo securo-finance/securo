@@ -15,8 +15,7 @@ import { ShellLogo } from '@/components/shell-logo'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
-import { connections, onboarding as onboardingApi, workspaces as workspacesApi } from '@/lib/api'
-import { extractApiError } from '@/lib/api-errors'
+import { connections, onboarding as onboardingApi } from '@/lib/api'
 import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
 import { markOnboardingDoneHere } from '@/lib/onboarding-done'
 import { cn } from '@/lib/utils'
@@ -30,15 +29,13 @@ type Stage =
   | 'branch'
   | 'thinking'
   | 'followUp'
-  | 'invite'
-  | 'inviteEmail'
   | 'numbers'
   | 'finishing'
 
 /** A line of the conversation. Kept as keys, so a language picked midway
  *  rewrites the whole transcript. */
 type Line =
-  | { from: 'securo'; key?: string; text?: string; params?: Record<string, string>; link?: string }
+  | { from: 'securo'; key?: string; text?: string; params?: Record<string, string> }
   | { from: 'me'; key?: string; text?: string; params?: Record<string, string> }
 
 export type OnboardingDestination = 'dashboard' | 'accounts' | 'import'
@@ -130,11 +127,6 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     question: string
     suggestions: { label: string; value: string | null }[]
   } | null>(null)
-  // People invited from the conversation, and the address being typed.
-  const [invited, setInvited] = useState(0)
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviting, setInviting] = useState(false)
-  const [copiedLink, setCopiedLink] = useState<string | null>(null)
   const [notes, setNotes] = useState<{ question: string; answer: string; value?: string }[]>([])
   // What a sentence answered before the business name was asked.
   const pendingRead = useRef<{ intents: string[]; branch: Record<string, string> } | null>(null)
@@ -200,7 +192,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const afterQuestions = async (chosen: string[], given: Record<string, string>) => {
     const who = audienceRef.current
     if (!assistant || chosen.length === 0 || !who) {
-      goToNumbers(chosen, given)
+      goToNumbers(chosen)
       return
     }
     setStage('thinking')
@@ -216,7 +208,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     } catch {
       // A follow-up is a bonus: without one the conversation goes on.
     }
-    if (!endingRef.current) goToNumbers(chosen, given)
+    if (!endingRef.current) goToNumbers(chosen)
   }
 
   /** A suggestion picked keeps the amount it stands for; a written answer is kept as said. */
@@ -231,61 +223,10 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     goToNumbers(intents)
   }
 
-  /** A couple, or a business where more people spend, are offered to invite
-   *  them before the numbers: they share this workspace, each with a login.
-   *  Only where the account may (the owner, a seat left). A business that
-   *  opens on save is invited into later, from the first steps. */
-  const offersInvite = (given: Record<string, string>) =>
-    Boolean(state?.can_invite) &&
-    invited === 0 &&
-    (audienceRef.current === 'couple' ||
-      (audienceRef.current === 'business' && startsInBusiness && (given.people === 'few' || given.people === 'many')))
-
-  const goToNumbers = (chosen: string[], given: Record<string, string> = branch) => {
-    if (offersInvite(given)) {
-      say({ from: 'securo', key: audienceRef.current === 'couple' ? 'invitePartner' : 'inviteTeam' })
-      setStage('invite')
-      return
-    }
-    showNumbers(chosen)
-  }
-
-  const showNumbers = (chosen: string[]) => {
+  const goToNumbers = (chosen: string[]) => {
     const lead = chosen[0] ? `numbers.${chosen[0]}` : 'numbers.default'
     say({ from: 'securo', key: lead })
     setStage('numbers')
-  }
-
-  const sendInvite = async () => {
-    const email = inviteEmail.trim()
-    if (!email || inviting || !current) return
-    say({ from: 'me', text: email })
-    setInviting(true)
-    try {
-      const invitation = await workspacesApi.invite(current.id, { email, role: 'editor' })
-      setInvited((n) => n + 1)
-      setInviteEmail('')
-      // Without email on this instance the link comes back, to pass on by hand.
-      say(
-        invitation.link
-          ? { from: 'securo', key: 'inviteLink', params: { email }, link: invitation.link }
-          : { from: 'securo', key: 'invited', params: { email } },
-      )
-      showNumbers(intents)
-    } catch (error) {
-      say({ from: 'securo', key: 'inviteFailed', params: { reason: extractApiError(error, t('common.error')) } })
-    } finally {
-      setInviting(false)
-    }
-  }
-
-  const copyLink = async (link: string) => {
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopiedLink(link)
-    } catch {
-      // The link stays on screen to copy by hand.
-    }
   }
 
   // --- Answers -------------------------------------------------------------
@@ -454,7 +395,6 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         intents,
         branch,
         notes,
-        invited,
         source,
         ...(audience === 'business' && !startsInBusiness ? { business_name: businessName } : {}),
       })
@@ -633,14 +573,6 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
                   </span>
                   <div className="min-w-0 rounded-2xl rounded-bl-md bg-muted px-4 py-2.5 text-[15px] leading-relaxed">
                     <p>{line.text ?? t(`${K}.${line.key}`, line.params)}</p>
-                    {line.link && (
-                      <div className="mt-2 flex items-center gap-2">
-                        <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1 text-xs">{line.link}</code>
-                        <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => void copyLink(line.link!)}>
-                          {copiedLink === line.link ? t(`${K}.copied`) : t(`${K}.copyLink`)}
-                        </Button>
-                      </div>
-                    )}
                   </div>
                 </div>
               ) : (
@@ -787,44 +719,6 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
               </div>
               {freeTextForm}
             </>
-          )}
-
-          {stage === 'invite' && (
-            <Chips>
-              <Chip primary onClick={() => { say({ from: 'me', key: 'inviteNow' }, { from: 'securo', key: 'inviteAskEmail' }); setStage('inviteEmail') }}>
-                {t(`${K}.inviteNow`)}
-              </Chip>
-              <Chip onClick={() => { say({ from: 'me', key: 'inviteLater' }); showNumbers(intents) }}>
-                {t(`${K}.inviteLater`)}
-              </Chip>
-            </Chips>
-          )}
-
-          {stage === 'inviteEmail' && (
-            <form
-              className="flex flex-wrap gap-2 sm:flex-nowrap"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void sendInvite()
-              }}
-            >
-              <Input
-                autoFocus
-                type="email"
-                value={inviteEmail}
-                maxLength={320}
-                aria-label={t(`${K}.inviteEmailLabel`)}
-                placeholder={t(`${K}.inviteEmailLabel`)}
-                className="basis-full sm:basis-auto"
-                onChange={(e) => setInviteEmail(e.target.value)}
-              />
-              <Button type="submit" className="flex-1 sm:flex-none" disabled={!inviteEmail.trim() || inviting}>
-                {t(`${K}.inviteSend`)}
-              </Button>
-              <Button type="button" variant="ghost" onClick={() => { say({ from: 'me', key: 'inviteLater' }); showNumbers(intents) }}>
-                {t(`${K}.skip`)}
-              </Button>
-            </form>
           )}
 
           {stage === 'numbers' && (

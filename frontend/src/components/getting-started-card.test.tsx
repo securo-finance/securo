@@ -190,4 +190,15 @@ describe('GettingStartedCard', () => {
     await screen.findByText("Welcome! Let's set up your Securo")
     expect(screen.queryByRole('button', { name: 'Ask the assistant' })).not.toBeInTheDocument()
   })
+
+  it('asks a couple to invite the partner', async () => {
+    api.onboarding.get.mockResolvedValue({ answers: { audience: 'couple', intents: ['household'] } })
+    api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true, transactions: true })
+    renderWithProviders(<GettingStartedCard />)
+
+    const next = await screen.findByRole('link', { current: 'step' })
+    expect(next).toHaveTextContent('Invite your partner')
+    expect(next).toHaveTextContent("You'll both see the same numbers, each with your own login.")
+    expect(next).toHaveAttribute('href', '/workspace/settings')
+  })
 })

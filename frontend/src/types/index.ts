@@ -221,7 +221,6 @@ export interface OnboardingState {
   catalog: OnboardingCatalog
   answers: (Partial<OnboardingAnswers> & { skipped?: boolean; moved_to?: string }) | null
   can_open_business: boolean
-  can_invite: boolean
   assistant: boolean
 }
 

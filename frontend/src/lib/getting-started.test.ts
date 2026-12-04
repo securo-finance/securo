@@ -50,8 +50,18 @@ describe('gettingStartedSteps', () => {
     expect(keys([])).toEqual(['accounts', 'transactions', 'bank', 'budget', 'goal', 'share'])
   })
 
-  it('brings the invite forward for a couple', () => {
-    const keys = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false, intents: ['reserve'], audience: 'couple' }).map((s) => s.key)
-    expect(keys).toEqual(['accounts', 'transactions', 'goal', 'share', 'budget'])
+  it('brings the invite forward for a couple, worded for the partner and no longer optional', () => {
+    const steps = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false, intents: ['reserve'], audience: 'couple' })
+    expect(steps.map((s) => s.key)).toEqual(['accounts', 'transactions', 'goal', 'share', 'budget'])
+    const share = steps.find((s) => s.key === 'share')!
+    expect(share.labelKey).toBe('sharePartner')
+    expect(share.optional).toBe(false)
+  })
+
+  it('words the invite for a team where several people spend', () => {
+    const share = gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false, audience: 'business', team: true })
+      .find((s) => s.key === 'share')!
+    expect(share.labelKey).toBe('shareTeam')
+    expect(gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: false }).find((s) => s.key === 'share')!.optional).toBe(true)
   })
 })

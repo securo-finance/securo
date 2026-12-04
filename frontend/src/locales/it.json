@@ -3370,19 +3370,7 @@
     "introWelcome": "Benvenuto",
     "introWelcomeNamed": "Benvenuto, {{name}}",
     "introTagline": "I tuoi soldi, a modo tuo.",
-    "introSkip": "Fai clic o premi un tasto per continuare",
-    "invitePartner": "Vuoi invitare il tuo partner ora? Vedrete entrambi questo spazio, ognuno con il proprio accesso.",
-    "inviteTeam": "Vuoi invitare chi spende per l'azienda? Ognuno entra con il proprio accesso.",
-    "inviteNow": "Invita ora",
-    "inviteLater": "Più tardi",
-    "inviteAskEmail": "Qual è la sua email? Gli mando l'invito.",
-    "inviteEmailLabel": "La sua email",
-    "inviteSend": "Invia invito",
-    "invited": "Invito inviato a {{email}}. Quando accetta, vedrete gli stessi numeri insieme.",
-    "inviteLink": "Fatto. Invia questo link a {{email}} per entrare:",
-    "copyLink": "Copia link",
-    "copied": "Copiato",
-    "inviteFailed": "Non sono riuscito a inviare l'invito: {{reason}}"
+    "introSkip": "Fai clic o premi un tasto per continuare"
   },
   "gettingStarted": {
     "doneTitle": "Tutto configurato",
@@ -3415,6 +3403,14 @@
       "share": {
         "title": "Invita qualcuno",
         "desc": "Condividi questo spazio con il partner o un familiare."
+      },
+      "sharePartner": {
+        "title": "Invita il tuo partner",
+        "desc": "Vedrete entrambi gli stessi numeri, ognuno con il proprio accesso."
+      },
+      "shareTeam": {
+        "title": "Invita il tuo team",
+        "desc": "Chi spende per l'azienda, ognuno con il proprio accesso."
       }
     },
     "finding": {

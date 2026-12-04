@@ -459,24 +459,3 @@ def test_a_priced_dream_is_proposed_even_with_no_transactions():
         {"intent": "household", "state": "no_data", "finding": None}, "pt-BR", record, "BRL"
     )
     assert [p["proposed"]["name"] for p in found] == ["Meu sonho"]
-
-
-@pytest.mark.asyncio
-async def test_the_owner_may_invite_while_a_seat_is_left(client, auth_headers, viewer_auth_headers):
-    assert (await client.get(URL, headers=auth_headers)).json()["can_invite"] is True
-    assert (await client.get(URL, headers=viewer_auth_headers)).json()["can_invite"] is False
-
-    refuse = HTTPException(status_code=403, detail={"code": "quota_exceeded"})
-    with patch("app.services.quota_service.check_new_member", side_effect=refuse):
-        assert (await client.get(URL, headers=auth_headers)).json()["can_invite"] is False
-
-
-@pytest.mark.asyncio
-async def test_the_invitations_made_are_kept_with_the_answers(client, session, test_workspace, auth_headers):
-    r = await client.post(
-        URL, headers=auth_headers, json={"audience": "couple", "intents": ["household"], "branch": {}, "invited": 1}
-    )
-    assert r.status_code == 200, r.text
-    await session.refresh(test_workspace)
-    assert test_workspace.onboarding is not None
-    assert test_workspace.onboarding["invited"] == 1

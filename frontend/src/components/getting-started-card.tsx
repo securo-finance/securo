@@ -63,6 +63,7 @@ export function GettingStartedCard() {
     bankProviders: (providers ?? []).some((p) => p.configured),
     intents: answered?.answers?.intents ?? [],
     audience: answered?.answers?.audience,
+    team: answered?.answers?.audience === 'business' && ['few', 'many'].includes(answered?.answers?.branch?.people ?? ''),
   })
   if (steps.length === 0) return null
   const doneCount = steps.filter((s) => s.done).length
@@ -183,14 +184,14 @@ export function GettingStartedCard() {
                   <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
                     {!isNext && !step.done && <Icon size={14} className="hidden text-muted-foreground sm:inline" aria-hidden />}
                     <span className={cn(step.done && 'text-muted-foreground line-through decoration-muted-foreground/40')}>
-                      {t(`gettingStarted.steps.${step.key}.title`)}
+                      {t(`gettingStarted.steps.${step.labelKey ?? step.key}.title`)}
                     </span>
                     {step.optional && !step.done && (
                       <span className="text-[11px] font-normal text-muted-foreground">{t('gettingStarted.optional')}</span>
                     )}
                   </span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {t(`gettingStarted.steps.${step.key}.desc`)}
+                    {t(`gettingStarted.steps.${step.labelKey ?? step.key}.desc`)}
                   </span>
                 </span>
                 {isNext ? (

@@ -4,6 +4,8 @@ import type { ModuleId } from '@/lib/modules'
 import type { GettingStartedProgress } from '@/types'
 
 export interface GettingStartedStep {
+  /** The words to show, when they differ from the step's own (`key`). */
+  labelKey?: string
   key: string
   icon: LucideIcon
   to: string
@@ -18,6 +20,8 @@ export interface GettingStartedContext {
   intents?: string[]
   /** Who the workspace is for: a couple or family gets the invite early. */
   audience?: string
+  /** More than one person spends for this business: the team gets invited. */
+  team?: boolean
   hasModule: (id: ModuleId) => boolean
   canManage: boolean
   bankProviders: boolean
@@ -31,6 +35,7 @@ export function gettingStartedSteps({
   bankProviders,
   intents = [],
   audience,
+  team = false,
 }: GettingStartedContext): GettingStartedStep[] {
   const steps: GettingStartedStep[] = []
   if (hasModule('accounts')) {
@@ -54,11 +59,21 @@ export function gettingStartedSteps({
     steps.push({ key: 'goal', icon: Target, to: '/goals', done: progress.goal })
   }
   if (canManage) {
-    steps.push({ key: 'share', icon: Users, to: '/workspace/settings', done: progress.shared, optional: true })
+    // For a couple or a team, sharing is the point, not an extra: worded for
+    // them and no longer optional.
+    const invitee = audience === 'couple' ? 'sharePartner' : team ? 'shareTeam' : undefined
+    steps.push({
+      key: 'share',
+      labelKey: invitee,
+      icon: Users,
+      to: '/workspace/settings',
+      done: progress.shared,
+      optional: !invitee,
+    })
   }
   // The data steps stay first: nothing else shows a number of theirs. After
   // them, what the person asked for comes before the rest.
-  const wanted = new Set([...intents.flatMap((i) => INTENT_STEPS[i] ?? []), ...(audience === 'couple' ? ['share'] : [])])
+  const wanted = new Set([...intents.flatMap((i) => INTENT_STEPS[i] ?? []), ...(audience === 'couple' || team ? ['share'] : [])])
   const lead = steps.filter((s) => s.key === 'accounts' || s.key === 'transactions')
   const rest = steps.filter((s) => !lead.includes(s))
   return [...lead, ...rest.filter((s) => wanted.has(s.key)), ...rest.filter((s) => !wanted.has(s.key))]

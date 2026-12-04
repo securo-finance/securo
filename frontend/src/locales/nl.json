@@ -3357,19 +3357,7 @@
     "introWelcome": "Welkom",
     "introWelcomeNamed": "Welkom, {{name}}",
     "introTagline": "Uw geld, op uw manier.",
-    "introSkip": "Klik of druk op een toets om verder te gaan",
-    "invitePartner": "Wilt u uw partner nu uitnodigen? U ziet allebei deze werkruimte, elk met een eigen login.",
-    "inviteTeam": "Wilt u de mensen uitnodigen die voor het bedrijf uitgeven? Iedereen logt in met een eigen account.",
-    "inviteNow": "Nu uitnodigen",
-    "inviteLater": "Later",
-    "inviteAskEmail": "Wat is het e-mailadres? Ik stuur de uitnodiging.",
-    "inviteEmailLabel": "E-mailadres",
-    "inviteSend": "Uitnodiging sturen",
-    "invited": "Uitnodiging verstuurd naar {{email}}. Zodra die is geaccepteerd, ziet u samen dezelfde cijfers.",
-    "inviteLink": "Klaar. Stuur deze link naar {{email}} om mee te doen:",
-    "copyLink": "Link kopiëren",
-    "copied": "Gekopieerd",
-    "inviteFailed": "De uitnodiging kon niet worden verstuurd: {{reason}}"
+    "introSkip": "Klik of druk op een toets om verder te gaan"
   },
   "gettingStarted": {
     "doneTitle": "Je bent klaar",
@@ -3402,6 +3390,14 @@
       "share": {
         "title": "Nodig iemand uit",
         "desc": "Deel deze werkruimte met je partner of een familielid."
+      },
+      "sharePartner": {
+        "title": "Nodig uw partner uit",
+        "desc": "U ziet allebei dezelfde cijfers, elk met een eigen login."
+      },
+      "shareTeam": {
+        "title": "Nodig uw team uit",
+        "desc": "Iedereen die voor het bedrijf uitgeeft, elk met een eigen login."
       }
     },
     "finding": {
