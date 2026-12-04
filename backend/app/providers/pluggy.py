@@ -797,7 +797,9 @@ class PluggyProvider(BankProvider):
         When item_id is provided, the widget opens in update mode for re-authentication.
         """
         headers = await self._headers()
-        body: dict = {"clientUserId": client_user_id}
+        # clientUserId goes inside `options`: Pluggy drops unknown root fields
+        # with a 200, and the item's webhooks then carry a null clientUserId.
+        body: dict = {"options": {"clientUserId": client_user_id}}
         if item_id:
             body["itemId"] = item_id
         async with httpx.AsyncClient(timeout=30.0) as client:
@@ -817,6 +819,17 @@ class PluggyProvider(BankProvider):
         flow_params: Optional[dict] = None,
     ) -> str:
         raise NotImplementedError("Pluggy uses widget flow, not OAuth redirect")
+
+    async def get_item(self, item_id: str) -> dict | None:
+        """The item as Pluggy reports it now, or None when Pluggy has no such item."""
+        headers = await self._headers()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(f"{PLUGGY_API_BASE}/items/{item_id}", headers=headers)
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        item = resp.json()
+        return item if isinstance(item, dict) else {}
 
     async def handle_oauth_callback(self, code: str) -> ConnectionData:
         """Handle widget callback. The 'code' parameter is the Pluggy Item ID."""

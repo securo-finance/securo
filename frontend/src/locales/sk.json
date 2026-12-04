@@ -4127,6 +4127,51 @@
         "stopped": "Prestala odpovedať",
         "agent_error": "Agent nemohol odpovedať"
       }
+    },
+    "memory": {
+      "title": "Pamäť",
+      "subtitle": "Čo sa vaši agenti naučia v konverzáciách, zdieľané všetkými, ak to nie je len pre tohto. Ukladá sa samo; čokoľvek môžete upraviť alebo zmazať.",
+      "on": "Zapnuté",
+      "off": "Vypnuté",
+      "toggle": "Pamätať si medzi konverzáciami",
+      "offHint": "Pamäť je vypnutá: agent ju nečíta a nič neukladá.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Pridať",
+      "edit": "Upraviť",
+      "editLabel": "Upraviť záznam",
+      "forget": "Zabudnúť",
+      "saveFailed": "Nepodarilo sa uložiť",
+      "undo": "Späť",
+      "undone": "Vrátené",
+      "undoFailed": "Nepodarilo sa vrátiť",
+      "person": {
+        "title": "O vás",
+        "hint": "Vidíte to len vy a používa sa len vo vašich konverzáciách.",
+        "empty": "Zatiaľ nič. Povedzte agentovi, ako to máte radi, a zapamätá si to.",
+        "placeholder": "napr. Výplatu dostávam 5."
+      },
+      "receipt": {
+        "add": "Zapamätané:",
+        "update": "Aktualizované:",
+        "remove": "Zabudnuté:",
+        "everyone": "pre všetkých",
+        "full": "Pamäť je plná, takže sa to neuložilo. Otvorte kartu Znalosti a zlúčte alebo zmažte záznamy."
+      },
+      "general": {
+        "title": "Čo vie",
+        "hint": "Používa sa v konverzáciách všetkých v tomto workspace.",
+        "empty": "Zatiaľ nič. Sem patria všeobecné fakty o tomto workspace.",
+        "placeholder": "napr. Kategória Bývanie zahŕňa nájom a energie"
+      },
+      "allAgents": "Všetci agenti",
+      "thisAgent": "Tento agent",
+      "onlyThisAgent": "Len tento agent",
+      "moveToAll": "Zdieľať so všetkými agentmi",
+      "moveToThis": "Nechať len pre tohto agenta",
+      "loadFailed": "Pamäť sa nepodarilo načítať",
+      "retry": "Skúsiť znova",
+      "changedSince": "Nevrátené: záznam ste medzitým zmenili.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u iných agentov"
     }
   },
   "reconciliation": {

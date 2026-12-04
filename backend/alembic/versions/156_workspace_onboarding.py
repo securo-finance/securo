@@ -1,15 +1,15 @@
 """What the first-run conversation learned about a workspace
 
-Revision ID: 155
-Revises: 154
+Revision ID: 156
+Revises: 155
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "155"
-down_revision = "154"
+revision = "156"
+down_revision = "155"
 branch_labels = None
 depends_on = None
 

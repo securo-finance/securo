@@ -416,6 +416,14 @@ app.include_router(access_log_router)
 app.include_router(info_router)
 app.include_router(onboarding_router)
 
+# Pluggy's webhook (issue #2210): only an instance with a signing secret from
+# a licensed Pluggy account has it. Empty, nothing is imported or mounted and
+# connections sync on the hourly schedule alone (ADR 0004).
+if settings.pluggy_webhook_enabled:
+    from app.api.webhooks import router as webhooks_router
+
+    app.include_router(webhooks_router)
+
 
 # Optional agents/MCP/LLM module — fully gated by AGENTS_ENABLED so users
 # who don't want this feature pay zero cost (no imports, no routes, no
@@ -432,6 +440,7 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         from app.agents.api.mcp_tokens import router as agents_mcp_tokens_router
         from app.agents.api.mcp_servers import router as agents_mcp_servers_router
         from app.agents.api.routines import router as agents_routines_router
+        from app.agents.api.memory import router as agents_memory_router
         from app.agents.api.transcription import router as agents_transcription_router
         from app.agents.api.onboarding import router as agents_onboarding_router
         # Document reading is part of the agents module (ADR 0037): with
@@ -448,6 +457,7 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         app.include_router(agents_mcp_tokens_router)
         app.include_router(agents_mcp_servers_router)
         app.include_router(agents_routines_router)
+        app.include_router(agents_memory_router)
         app.include_router(agents_transcription_router)
         app.include_router(agents_onboarding_router)
         app.include_router(agents_router)

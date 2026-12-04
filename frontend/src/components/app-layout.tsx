@@ -215,7 +215,7 @@ export function AppLayout() {
     user &&
     !user.preferences?.onboarding_completed &&
     !onboardingDoneHere(user.id)
-  // A first access opens on the conversation (ADR 0071). Kept on the screen
+  // A first access opens on the conversation (ADR 0072). Kept on the screen
   // too, so a failed save does not ask again.
   const [firstAccessDone, setFirstAccessDone] = useState(false)
   // The conversation saves the confirmation before it hands over, so once it

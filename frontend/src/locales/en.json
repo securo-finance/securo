@@ -3953,6 +3953,51 @@
         "stopped": "Stopped responding",
         "agent_error": "The agent could not answer"
       }
+    },
+    "memory": {
+      "title": "Memory",
+      "subtitle": "What your agents learn in conversations, shared by all of them unless kept for this one. Saved on its own; you can edit or remove anything.",
+      "on": "On",
+      "off": "Off",
+      "toggle": "Remember across conversations",
+      "offHint": "Memory is off: the agent neither reads nor saves it.",
+      "usage": "{{count}} of {{max}}",
+      "add": "Add",
+      "edit": "Edit",
+      "editLabel": "Edit entry",
+      "forget": "Forget",
+      "saveFailed": "Couldn't save that",
+      "undo": "Undo",
+      "undone": "Undone",
+      "undoFailed": "Couldn't undo that",
+      "person": {
+        "title": "About you",
+        "hint": "Only you see this, and it's only used in your conversations.",
+        "empty": "Nothing yet. Tell the agent how you like things done and it will remember.",
+        "placeholder": "e.g. I get paid on the 5th"
+      },
+      "receipt": {
+        "add": "Remembered:",
+        "update": "Updated:",
+        "remove": "Forgot:",
+        "everyone": "for everyone",
+        "full": "Memory is full, so this wasn't saved. Open the Knowledge tab to merge or remove entries."
+      },
+      "general": {
+        "title": "What it knows",
+        "hint": "Used in everyone's conversations in this workspace.",
+        "empty": "Nothing yet. General facts about this workspace go here.",
+        "placeholder": "e.g. The Home category covers rent and utilities"
+      },
+      "allAgents": "All agents",
+      "thisAgent": "This agent",
+      "onlyThisAgent": "Only this agent",
+      "moveToAll": "Share with all agents",
+      "moveToThis": "Keep for this agent only",
+      "loadFailed": "Couldn't load the memory",
+      "retry": "Try again",
+      "changedSince": "Not undone: you changed that entry since.",
+      "usageOthers": "{{count}} of {{max}} · {{others}} kept by other agents"
     }
   },
   "reconciliation": {

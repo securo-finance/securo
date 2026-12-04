@@ -91,6 +91,10 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     },
     ("PUT", "/api/agents/{agent_id}/tools"): lambda w: [],
     ("POST", "/api/agents/mcp-servers"): lambda w: {"label": "Second tools", "url": "https://other.invalid/mcp"},
+    ("POST", "/api/agents/memory"): lambda w: {
+        "agent_id": w["agent_id"], "scope": "person", "content": "Paid on the 5th",
+    },
+    ("PATCH", "/api/agents/memory/{memory_id}"): lambda w: {"content": "Prefers answers with a table"},
     ("POST", "/api/agents/routines"): lambda w: {
         "agent_id": w["agent_id"], "name": "Second routine", "instructions": "Check.",
         "schedule": {"frequency": "daily", "time": "09:00"},

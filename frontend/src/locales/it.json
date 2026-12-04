@@ -3968,6 +3968,51 @@
         "stopped": "Ha smesso di rispondere",
         "agent_error": "L'agente non è riuscito a rispondere"
       }
+    },
+    "memory": {
+      "title": "Memoria",
+      "subtitle": "Ciò che i tuoi agenti imparano nelle conversazioni, condiviso tra tutti salvo che resti solo a questo. Si salva da solo; puoi modificare o eliminare qualsiasi cosa.",
+      "on": "Attiva",
+      "off": "Disattivata",
+      "toggle": "Ricorda tra le conversazioni",
+      "offHint": "La memoria è disattivata: l'agente non la legge né salva nulla.",
+      "usage": "{{count}} di {{max}}",
+      "add": "Aggiungi",
+      "edit": "Modifica",
+      "editLabel": "Modifica voce",
+      "forget": "Dimentica",
+      "saveFailed": "Impossibile salvare",
+      "undo": "Annulla",
+      "undone": "Annullato",
+      "undoFailed": "Impossibile annullare",
+      "person": {
+        "title": "Su di te",
+        "hint": "Lo vedi solo tu, ed è usato solo nelle tue conversazioni.",
+        "empty": "Niente per ora. Di' all'agente come preferisci le cose e se lo ricorderà.",
+        "placeholder": "es.: Ricevo lo stipendio il 5"
+      },
+      "receipt": {
+        "add": "Ricordato:",
+        "update": "Aggiornato:",
+        "remove": "Dimenticato:",
+        "everyone": "per tutti",
+        "full": "La memoria è piena, quindi questo non è stato salvato. Apri la scheda Conoscenza per unire o eliminare voci."
+      },
+      "general": {
+        "title": "Cosa sa",
+        "hint": "Usato nelle conversazioni di tutti in questo workspace.",
+        "empty": "Niente per ora. Qui vanno i fatti generali su questo workspace.",
+        "placeholder": "es.: La categoria Casa comprende affitto e bollette"
+      },
+      "allAgents": "Tutti gli agenti",
+      "thisAgent": "Questo agente",
+      "onlyThisAgent": "Solo questo agente",
+      "moveToAll": "Condividi con tutti gli agenti",
+      "moveToThis": "Tieni solo per questo agente",
+      "loadFailed": "Impossibile caricare la memoria",
+      "retry": "Riprova",
+      "changedSince": "Non annullato: hai modificato quella voce nel frattempo.",
+      "usageOthers": "{{count}} di {{max}} · {{others}} in altri agenti"
     }
   },
   "reconciliation": {

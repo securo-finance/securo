@@ -3953,6 +3953,51 @@
         "stopped": "Nem válaszol",
         "agent_error": "Az ügynök nem tudott válaszolni"
       }
+    },
+    "memory": {
+      "title": "Memória",
+      "subtitle": "Amit az ügynökeid a beszélgetésekben tanulnak, mindegyikük közös tudása, hacsak nem csak ennek szól. Magától ment; bármit szerkeszthetsz vagy törölhetsz.",
+      "on": "Be",
+      "off": "Ki",
+      "toggle": "Emlékezés a beszélgetések között",
+      "offHint": "A memória ki van kapcsolva: az ügynök nem olvassa és nem ment semmit.",
+      "usage": "{{count}} / {{max}}",
+      "add": "Hozzáadás",
+      "edit": "Szerkesztés",
+      "editLabel": "Bejegyzés szerkesztése",
+      "forget": "Elfelejtés",
+      "saveFailed": "Nem sikerült menteni",
+      "undo": "Visszavonás",
+      "undone": "Visszavonva",
+      "undoFailed": "Nem sikerült visszavonni",
+      "person": {
+        "title": "Rólad",
+        "hint": "Csak te látod, és csak a te beszélgetéseidben használja.",
+        "empty": "Még semmi. Mondd el az ügynöknek, hogyan szereted a dolgokat, és megjegyzi.",
+        "placeholder": "pl. 5-én kapom a fizetésem"
+      },
+      "receipt": {
+        "add": "Megjegyeztem:",
+        "update": "Frissítettem:",
+        "remove": "Elfelejtettem:",
+        "everyone": "mindenkinek",
+        "full": "A memória megtelt, ezért ez nem mentődött. Nyisd meg a Tudás fület, és vonj össze vagy törölj bejegyzéseket."
+      },
+      "general": {
+        "title": "Amit tud",
+        "hint": "Mindenki beszélgetéseiben használja ebben a workspace-ben.",
+        "empty": "Még semmi. Ide kerülnek a workspace általános tényei.",
+        "placeholder": "pl. A Lakás kategória a bérleti díjat és a rezsit fedi"
+      },
+      "allAgents": "Minden ügynök",
+      "thisAgent": "Ez az ügynök",
+      "onlyThisAgent": "Csak ez az ügynök",
+      "moveToAll": "Megosztás minden ügynökkel",
+      "moveToThis": "Csak ennél az ügynöknél",
+      "loadFailed": "Nem sikerült betölteni a memóriát",
+      "retry": "Újra",
+      "changedSince": "Nem vontuk vissza: azóta módosítottad a bejegyzést.",
+      "usageOthers": "{{count}} / {{max}} · {{others}} más ügynököknél"
     }
   },
   "reconciliation": {

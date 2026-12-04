@@ -3968,6 +3968,51 @@
         "stopped": "A cessé de répondre",
         "agent_error": "L'agent n'a pas pu répondre"
       }
+    },
+    "memory": {
+      "title": "Mémoire",
+      "subtitle": "Ce que vos agents apprennent dans les conversations, partagé entre tous sauf s'il est réservé à celui-ci. Enregistré seul ; vous pouvez tout modifier ou supprimer.",
+      "on": "Activée",
+      "off": "Désactivée",
+      "toggle": "Se souvenir d'une conversation à l'autre",
+      "offHint": "La mémoire est désactivée : l'agent ne la lit pas et n'enregistre rien.",
+      "usage": "{{count}} sur {{max}}",
+      "add": "Ajouter",
+      "edit": "Modifier",
+      "editLabel": "Modifier l'entrée",
+      "forget": "Oublier",
+      "saveFailed": "Enregistrement impossible",
+      "undo": "Annuler",
+      "undone": "Annulé",
+      "undoFailed": "Annulation impossible",
+      "person": {
+        "title": "À votre sujet",
+        "hint": "Vous seul le voyez, et il ne sert que dans vos conversations.",
+        "empty": "Rien pour l'instant. Dites à l'agent comment vous aimez les choses et il s'en souviendra.",
+        "placeholder": "ex. : Je suis payé le 5"
+      },
+      "receipt": {
+        "add": "Mémorisé :",
+        "update": "Mis à jour :",
+        "remove": "Oublié :",
+        "everyone": "pour tous",
+        "full": "La mémoire est pleine, ceci n'a donc pas été enregistré. Ouvrez l'onglet Connaissances pour fusionner ou supprimer des entrées."
+      },
+      "general": {
+        "title": "Ce qu'il sait",
+        "hint": "Utilisé dans les conversations de tous dans ce workspace.",
+        "empty": "Rien pour l'instant. Les faits généraux sur ce workspace vont ici.",
+        "placeholder": "ex. : La catégorie Maison couvre le loyer et les factures"
+      },
+      "allAgents": "Tous les agents",
+      "thisAgent": "Cet agent",
+      "onlyThisAgent": "Cet agent seulement",
+      "moveToAll": "Partager avec tous les agents",
+      "moveToThis": "Réserver à cet agent",
+      "loadFailed": "Impossible de charger la mémoire",
+      "retry": "Réessayer",
+      "changedSince": "Non annulé : vous avez modifié cette entrée depuis.",
+      "usageOthers": "{{count}} sur {{max}} · {{others}} chez d'autres agents"
     }
   },
   "reconciliation": {

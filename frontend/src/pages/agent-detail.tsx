@@ -11,6 +11,7 @@ import { agents } from '@/lib/api'
 import { AgentFormDialog } from '@/components/agents/agent-form-dialog'
 import { ChatPanel } from '@/components/agents/chat-panel'
 import { KnowledgeSection } from '@/components/agents/knowledge-section'
+import { MemorySection } from '@/components/agents/memory-section'
 import { ToolsSection } from '@/components/agents/tools-section'
 import { RoutinesSection } from '@/components/agents/routines-section'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -179,7 +180,10 @@ export default function AgentDetailPage() {
         </TabsContent>
 
         <TabsContent value="knowledge" className="flex-1 overflow-y-auto px-4 py-3">
-          <KnowledgeSection agentId={id} />
+          <div className="space-y-8">
+            <MemorySection agentId={id} canEditAgent={canWrite} />
+            <KnowledgeSection agentId={id} />
+          </div>
         </TabsContent>
 
         <TabsContent value="tools" className="flex-1 overflow-y-auto px-4 py-3">
