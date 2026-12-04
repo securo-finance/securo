@@ -1433,7 +1433,6 @@ async def get_portfolio_performance_multi(
         if pairs is None:
             source_errors[key] = "no_fx_rate"
             continue
-        benchmark_pairs[key] = pairs
         close_dates = {point.date for point in history}
         # Compared from the portfolio's start when the benchmark has a close
         # on or before it (the look-back covers weekends and holidays), else
@@ -1445,6 +1444,7 @@ async def get_portfolio_performance_multi(
         if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
             source_errors[key] = "no_data"
             continue
+        benchmark_pairs[key] = pairs
         if method == "mwr":
             # The shadow buys what the portfolio held on the benchmark's own
             # start, then follows the money moved after it.
@@ -1524,7 +1524,7 @@ async def get_portfolio_performance_multi(
             risk_start = risk_series[0][0]
             portfolio_risk = _risk_read(
                 risk_series,
-                risk_for_cumulative_series(risk_series),
+                risk_for_cumulative_series(risk_series, window_end=last_date),
             )
     benchmark_metrics: list[BenchmarkPerformanceRead] = []
     for provider_name, symbol in benchmarks:

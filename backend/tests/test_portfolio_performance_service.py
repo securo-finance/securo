@@ -871,6 +871,72 @@ async def test_risk_keeps_a_changed_weekend_observation(
 
 
 @pytest.mark.asyncio
+async def test_portfolio_risk_keeps_the_requested_window_end(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    start = date(2025, 6, 7)  # Saturday
+    end = date(2026, 6, 7)  # Sunday
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Daily-priced fund",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("1000"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("1000")
+            + Decimal(
+                sum(
+                    1
+                    for offset in range(index + 1)
+                    if (start + timedelta(days=offset)).weekday() < 5
+                )
+            ),
+            date=start + timedelta(days=index),
+            source="manual",
+        )
+        for index in range((end - start).days + 1)
+    )
+    await session.commit()
+    benchmark = MultiHistoryProvider(
+        {
+            "^BENCH": [
+                BenchmarkHistoryPoint(start, 100.0),
+                BenchmarkHistoryPoint(end, 110.0),
+            ]
+        }
+    )
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [("yahoo", "^BENCH")],
+        "1y",
+        end_date=end,
+        provider=benchmark,
+    )
+
+    assert result.risk is not None
+    assert result.risk.start_date == start
+    # The final Sunday is unchanged and not an observation. The requested
+    # window still ends on Sunday, so the one-year boundary is reached.
+    assert result.risk.annualized_return is not None
+    assert result.benchmarks[0].risk is not None
+    assert result.benchmarks[0].risk.annualized_return is not None
+
+
+@pytest.mark.asyncio
 async def test_sparse_benchmark_uses_the_portfolio_risk_calendar(
     session: AsyncSession, test_user: User, test_workspace
 ):
@@ -2200,5 +2266,6 @@ async def test_a_benchmark_with_only_look_back_closes_has_no_data(
     assert metric.benchmark_return is None
     assert metric.excess_return is None
     assert metric.start_date is None
+    assert metric.risk is None
     assert result.portfolio_return == pytest.approx(20.0)
     assert all(point.benchmarks == {} for point in result.points)
