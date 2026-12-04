@@ -3445,7 +3445,8 @@
       "tabs": {
         "chat": "Czat",
         "knowledge": "Wiedza",
-        "tools": "Narzędzia"
+        "tools": "Narzędzia",
+        "routines": "Rutyny"
       },
       "conversations": "Rozmowy",
       "newConversation": "Nowa rozmowa",
@@ -3543,7 +3544,11 @@
         "update_budget": "Zaktualizuj budżet",
         "delete_budget": "Usuń budżet",
         "update_transaction_notes": "Edytuj notatki transakcji",
-        "create_category_group": "Utwórz grupę kategorii"
+        "create_category_group": "Utwórz grupę kategorii",
+        "create_routine": "Nowa rutyna",
+        "update_routine": "Zmień rutynę",
+        "delete_routine": "Usuń rutynę",
+        "run_routine": "Uruchom rutynę teraz"
       },
       "summary": {
         "categorize_one": "{{count}} transakcja → {{category}}",
@@ -3572,7 +3577,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Brak zmian"
+        "manualAccountNoChanges": "Brak zmian",
+        "createRoutine": "Rutyna „{{name}}”: {{when}}. {{instructions}}",
+        "updateRoutine": "Rutyna „{{name}}”: {{changes}}",
+        "deleteRoutine": "Usuń rutynę „{{name}}” i jej raporty",
+        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie"
+      },
+      "routineChange": {
+        "pause": "wstrzymaj",
+        "resume": "włącz ponownie",
+        "name": "zmień nazwę na „{{name}}”",
+        "instructions": "nowe instrukcje: {{instructions}}"
       }
     },
     "conversation": {
@@ -3800,6 +3815,86 @@
       "setUpTitle": "Skonfiguruj {{name}}",
       "setUpHint": "To, co wpiszesz, jest szyfrowane i wysyłane tylko do {{host}}.",
       "optional": "opcjonalne"
+    },
+    "routines": {
+      "title": "Rutyny",
+      "subtitle": "Praca, którą ten agent wykonuje sam, według harmonogramu. Gdy znajdzie coś wartego uwagi, dostaniesz jego raport jako powiadomienie.",
+      "add": "Nowa rutyna",
+      "empty": "Brak rutyn. Utwórz jedną albo poproś agenta na czacie.",
+      "off": "Wyłączona",
+      "next": "następna {{when}}",
+      "history": "Historia",
+      "runNow": "Uruchom teraz",
+      "edit": "Edytuj",
+      "remove": "Usuń",
+      "removeTitle": "Usunąć {{name}}?",
+      "removeHint": "Przestanie działać. Jej raporty znikną razem z nią.",
+      "saveFailed": "Nie udało się zapisać rutyny",
+      "runFailed": "Nie udało się uruchomić rutyny",
+      "started": "Uruchomiona: raport pojawi się tutaj po zakończeniu",
+      "saved": "Zapisano",
+      "neverRan": "Jeszcze nie działała",
+      "openReport": "Otwórz raport",
+      "report": "Raport",
+      "reportMissing": "Tego raportu nie można już odczytać.",
+      "ask": "Zapytaj o to",
+      "editTitle": "Edytuj rutynę",
+      "addTitle": "Nowa rutyna",
+      "formHint": "Napisz, co agent ma robić sam, jak często i kiedy warto cię powiadomić.",
+      "timezoneHint": "Godziny są w strefie czasowej obszaru roboczego ({{tz}}).",
+      "save": "Zapisz",
+      "paused": {
+        "failing": "Wstrzymana po kilku nieudanych próbach",
+        "creator_left": "Wstrzymana: osoba, która ją utworzyła, opuściła obszar roboczy"
+      },
+      "status": {
+        "queued": "Czeka",
+        "running": "Działa",
+        "reported": "Zaraportowała",
+        "silent": "Nic nowego",
+        "failed": "Nieudana"
+      },
+      "schedule": {
+        "hourly": "Co {{count}} h",
+        "daily": "Codziennie o {{time}}",
+        "weekly": "Co tydzień ({{days}}) o {{time}}",
+        "monthly": "Co miesiąc {{day}}. dnia o {{time}}",
+        "once": "Jednorazowo, {{when}}",
+        "weekdays": "W każdy dzień roboczy o {{time}}"
+      },
+      "frequency": {
+        "hourly": "Co kilka godzin",
+        "daily": "Codziennie",
+        "weekly": "Co tydzień",
+        "monthly": "Co miesiąc",
+        "once": "Jednorazowo"
+      },
+      "fields": {
+        "name": "Nazwa",
+        "instructions": "Instrukcje",
+        "instructionsPlaceholder": "Np.: Przejrzyj transakcje z tego tygodnia i poszukaj w sieci tańszych alternatyw dla moich największych subskrypcji. Daj znać tylko, jeśli znajdziesz oszczędność co najmniej 20 zł.",
+        "frequency": "Jak często",
+        "weekdays": "Dni tygodnia",
+        "every": "Co (godzin)",
+        "at": "Kiedy",
+        "day": "Dzień",
+        "time": "Godzina",
+        "notify": "Raport"
+      },
+      "notify": {
+        "new": "Tylko gdy jest coś nowego",
+        "always": "Za każdym razem"
+      },
+      "loadFailed": "Nie udało się wczytać rutyn.",
+      "retry": "Spróbuj ponownie",
+      "reason": {
+        "creator_left": "Twórca opuścił workspace",
+        "cannot_write": "Twórca nie może już zmieniać tego workspace",
+        "agent_gone": "Jej agent został usunięty",
+        "timeout": "Trwało dłużej niż 10 minut",
+        "stopped": "Przestała odpowiadać",
+        "agent_error": "Agent nie mógł odpowiedzieć"
+      }
     }
   },
   "reconciliation": {
@@ -4883,6 +4978,10 @@
       "account_closing": {
         "label": "Zamknięcie konta",
         "hint": "Ustalono lub zmieniono dzień zamknięcia Twojego konta."
+      },
+      "agent_routine": {
+        "label": "Rutyny",
+        "hint": "Rutyna agenta coś zaraportowała."
       }
     },
     "group": {
@@ -4891,6 +4990,9 @@
       "batch": "{{actor}}: dodano wspólne wydatki: {{number}}",
       "share": "Twoja część w {{group}}: {{amount}}",
       "paid": "{{actor}}: zapisano płatność"
+    },
+    "routine": {
+      "detail": "Rutyna: {{name}}"
     }
   },
   "accessLog": {

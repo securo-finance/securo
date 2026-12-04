@@ -3366,7 +3366,8 @@
       "tabs": {
         "chat": "צ'אט",
         "knowledge": "ידע",
-        "tools": "כלים"
+        "tools": "כלים",
+        "routines": "שגרות"
       },
       "conversations": "שיחות",
       "newConversation": "שיחה חדשה",
@@ -3461,7 +3462,11 @@
         "update_budget": "עדכון תקציב",
         "delete_budget": "מחיקת תקציב",
         "update_transaction_notes": "עריכת הערות התנועה",
-        "create_category_group": "יצירת קבוצת קטגוריות"
+        "create_category_group": "יצירת קבוצת קטגוריות",
+        "create_routine": "שגרה חדשה",
+        "update_routine": "שינוי שגרה",
+        "delete_routine": "הסרת שגרה",
+        "run_routine": "הרצת השגרה עכשיו"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3487,7 +3492,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} ← {{after}}",
-        "manualAccountNoChanges": "אין שינויים"
+        "manualAccountNoChanges": "אין שינויים",
+        "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
+        "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
+      },
+      "routineChange": {
+        "pause": "השהיה",
+        "resume": "הפעלה מחדש",
+        "name": "שינוי שם ל-\"{{name}}\"",
+        "instructions": "הוראות חדשות: {{instructions}}"
       }
     },
     "conversation": {
@@ -3689,6 +3704,86 @@
       "setUpTitle": "הגדרת {{name}}",
       "setUpHint": "מה שתמלאו נשמר מוצפן ונשלח רק אל {{host}}.",
       "optional": "אופציונלי"
+    },
+    "routines": {
+      "title": "שגרות",
+      "subtitle": "עבודה שהסוכן עושה בעצמו, לפי לוח זמנים. כשהוא מוצא משהו שכדאי לספר, תקבלו את הדוח שלו כהתראה.",
+      "add": "שגרה חדשה",
+      "empty": "אין עדיין שגרות. צרו אחת או בקשו מהסוכן בצ'אט.",
+      "off": "כבויה",
+      "next": "הבאה {{when}}",
+      "history": "היסטוריה",
+      "runNow": "הפעל עכשיו",
+      "edit": "עריכה",
+      "remove": "הסרה",
+      "removeTitle": "להסיר את {{name}}?",
+      "removeHint": "היא תפסיק לרוץ. הדוחות שלה יימחקו איתה.",
+      "saveFailed": "לא ניתן היה לשמור את השגרה",
+      "runFailed": "לא ניתן היה להפעיל את השגרה",
+      "started": "הופעלה: הדוח יופיע כאן כשתסתיים",
+      "saved": "נשמר",
+      "neverRan": "עוד לא רצה",
+      "openReport": "פתיחת הדוח",
+      "report": "דוח",
+      "reportMissing": "אי אפשר לקרוא את הדוח הזה יותר.",
+      "ask": "לשאול על זה",
+      "editTitle": "עריכת שגרה",
+      "addTitle": "שגרה חדשה",
+      "formHint": "כתבו מה הסוכן צריך לעשות בעצמו, באיזו תדירות ומתי כדאי להודיע לכם.",
+      "timezoneHint": "השעות לפי אזור הזמן של סביבת העבודה ({{tz}}).",
+      "save": "שמירה",
+      "paused": {
+        "failing": "מושהית אחרי כמה כישלונות",
+        "creator_left": "מושהית: מי שיצר אותה עזב את סביבת העבודה"
+      },
+      "status": {
+        "queued": "ממתינה",
+        "running": "רצה",
+        "reported": "דיווחה",
+        "silent": "אין חדש",
+        "failed": "נכשלה"
+      },
+      "schedule": {
+        "hourly": "כל {{count}} שעות",
+        "daily": "כל יום ב-{{time}}",
+        "weekly": "כל שבוע ({{days}}) ב-{{time}}",
+        "monthly": "כל חודש ב-{{day}} ב-{{time}}",
+        "once": "פעם אחת, {{when}}",
+        "weekdays": "כל יום עבודה ב-{{time}}"
+      },
+      "frequency": {
+        "hourly": "כל כמה שעות",
+        "daily": "כל יום",
+        "weekly": "כל שבוע",
+        "monthly": "כל חודש",
+        "once": "פעם אחת"
+      },
+      "fields": {
+        "name": "שם",
+        "instructions": "הוראות",
+        "instructionsPlaceholder": "לדוגמה: עבור על העסקאות של השבוע וחפש ברשת חלופות זולות יותר למנויים הגדולים שלי. הודע לי רק אם תמצא חיסכון של 50 ₪ לפחות.",
+        "frequency": "תדירות",
+        "weekdays": "ימי השבוע",
+        "every": "כל (שעות)",
+        "at": "מתי",
+        "day": "יום",
+        "time": "שעה",
+        "notify": "דוח"
+      },
+      "notify": {
+        "new": "רק כשיש משהו חדש",
+        "always": "בכל פעם"
+      },
+      "loadFailed": "לא ניתן היה לטעון את השגרות.",
+      "retry": "נסו שוב",
+      "reason": {
+        "creator_left": "מי שיצר אותה עזב את ה-workspace",
+        "cannot_write": "מי שיצר אותה כבר לא יכול לשנות את ה-workspace",
+        "agent_gone": "הסוכן שלה הוסר",
+        "timeout": "נמשך יותר מ-10 דקות",
+        "stopped": "הפסיקה להגיב",
+        "agent_error": "הסוכן לא הצליח לענות"
+      }
     }
   },
   "reconciliation": {
@@ -4761,6 +4856,10 @@
       "account_closing": {
         "label": "סגירת החשבון",
         "hint": "נקבע או שונה היום שבו החשבון שלך נסגר."
+      },
+      "agent_routine": {
+        "label": "שגרות",
+        "hint": "השגרה של סוכן דיווחה על משהו."
       }
     },
     "group": {
@@ -4769,6 +4868,9 @@
       "batch": "הוצאות משותפות שנוספו על ידי {{actor}}: {{number}}",
       "share": "החלק שלך ב-{{group}}: {{amount}}",
       "paid": "תשלום שנרשם על ידי {{actor}}"
+    },
+    "routine": {
+      "detail": "שגרה: {{name}}"
     }
   },
   "accessLog": {

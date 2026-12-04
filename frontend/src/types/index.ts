@@ -2982,6 +2982,7 @@ export type AppNotificationKind =
   | 'backup_failed'
   | 'quota_excess'
   | 'account_closing'
+  | 'agent_routine'
 
 export type QuotaCounter =
   | 'max_personal_workspaces'
@@ -3063,6 +3064,7 @@ export type AppNotification = {
       data: { effective_at: string; in_effect: boolean; sync_paused: boolean; counters: QuotaCounterExcess[] }
     }
   | { kind: 'account_closing'; data: { closing_on: string } }
+  | { kind: 'agent_routine'; data: { routine_id: string; run_id: string; agent_id: string; routine: string; title: string } }
 )
 
 export interface AppNotificationList {

@@ -3326,7 +3326,8 @@
       "tabs": {
         "chat": "Conversa",
         "knowledge": "Conhecimento",
-        "tools": "Ferramentas"
+        "tools": "Ferramentas",
+        "routines": "Rotinas"
       },
       "conversations": "Conversas",
       "newConversation": "Nova conversa",
@@ -3421,7 +3422,11 @@
         "update_budget": "Atualizar orçamento",
         "delete_budget": "Excluir orçamento",
         "update_transaction_notes": "Editar notas da transação",
-        "create_category_group": "Criar grupo de categorias"
+        "create_category_group": "Criar grupo de categorias",
+        "create_routine": "Nova rotina",
+        "update_routine": "Mudar rotina",
+        "delete_routine": "Remover rotina",
+        "run_routine": "Executar rotina agora"
       },
       "summary": {
         "categorize": "{{count}} transação(ões) → {{category}}",
@@ -3447,7 +3452,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Nenhuma alteração"
+        "manualAccountNoChanges": "Nenhuma alteração",
+        "createRoutine": "Rotina \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "Rotina \"{{name}}\": {{changes}}",
+        "deleteRoutine": "Remover a rotina \"{{name}}\" e os relatórios dela",
+        "runRoutine": "Executar \"{{name}}\" agora; o relatório chega como notificação"
+      },
+      "routineChange": {
+        "pause": "pausar",
+        "resume": "ligar de novo",
+        "name": "renomear para \"{{name}}\"",
+        "instructions": "novas instruções: {{instructions}}"
       }
     },
     "conversation": {
@@ -3675,6 +3690,86 @@
       "setUpTitle": "Configurar {{name}}",
       "setUpHint": "O que você preencher fica criptografado e é enviado só para {{host}}.",
       "optional": "opcional"
+    },
+    "routines": {
+      "title": "Rotinas",
+      "subtitle": "Trabalho que este agente faz sozinho, num horário. Quando encontra algo que vale contar, você recebe o relatório como notificação.",
+      "add": "Nova rotina",
+      "empty": "Nenhuma rotina ainda. Crie uma ou peça ao agente no chat para configurar.",
+      "off": "Desligada",
+      "next": "próxima {{when}}",
+      "history": "Histórico",
+      "runNow": "Executar agora",
+      "edit": "Editar",
+      "remove": "Remover",
+      "removeTitle": "Remover {{name}}?",
+      "removeHint": "Ela para de rodar. Os relatórios dela vão junto.",
+      "saveFailed": "Não foi possível salvar a rotina",
+      "runFailed": "Não foi possível iniciar a rotina",
+      "started": "Iniciada: o relatório aparece aqui quando terminar",
+      "saved": "Salvo",
+      "neverRan": "Ainda não rodou",
+      "openReport": "Abrir relatório",
+      "report": "Relatório",
+      "reportMissing": "Este relatório não pode mais ser lido.",
+      "ask": "Perguntar sobre isso",
+      "editTitle": "Editar rotina",
+      "addTitle": "Nova rotina",
+      "formHint": "Diga o que o agente deve fazer sozinho, com que frequência e quando vale avisar você.",
+      "timezoneHint": "Os horários seguem o fuso do workspace ({{tz}}).",
+      "save": "Salvar",
+      "paused": {
+        "failing": "Pausada depois de falhar várias vezes",
+        "creator_left": "Pausada: quem a criou saiu do workspace"
+      },
+      "status": {
+        "queued": "Aguardando",
+        "running": "Rodando",
+        "reported": "Relatou",
+        "silent": "Nada de novo",
+        "failed": "Falhou"
+      },
+      "schedule": {
+        "hourly": "A cada {{count}} h",
+        "daily": "Todo dia às {{time}}",
+        "weekly": "Toda semana ({{days}}) às {{time}}",
+        "monthly": "Todo mês no dia {{day}} às {{time}}",
+        "once": "Uma vez, {{when}}",
+        "weekdays": "Todo dia útil às {{time}}"
+      },
+      "frequency": {
+        "hourly": "A cada algumas horas",
+        "daily": "Todo dia",
+        "weekly": "Toda semana",
+        "monthly": "Todo mês",
+        "once": "Uma vez"
+      },
+      "fields": {
+        "name": "Nome",
+        "instructions": "Instruções",
+        "instructionsPlaceholder": "Ex.: Olhe as transações da semana e pesquise na web alternativas mais baratas para minhas maiores assinaturas. Me avise só se achar uma economia de pelo menos R$ 20.",
+        "frequency": "Frequência",
+        "weekdays": "Dias da semana",
+        "every": "A cada (horas)",
+        "at": "Quando",
+        "day": "Dia",
+        "time": "Horário",
+        "notify": "Relatório"
+      },
+      "notify": {
+        "new": "Só quando houver novidade",
+        "always": "Toda vez"
+      },
+      "loadFailed": "Não foi possível carregar as rotinas.",
+      "retry": "Tentar de novo",
+      "reason": {
+        "creator_left": "Quem criou saiu do workspace",
+        "cannot_write": "Quem criou não pode mais alterar este workspace",
+        "agent_gone": "O agente foi removido",
+        "timeout": "Passou de 10 minutos",
+        "stopped": "Parou de responder",
+        "agent_error": "O agente não conseguiu responder"
+      }
     }
   },
   "reconciliation": {
@@ -4736,6 +4831,10 @@
       "account_closing": {
         "label": "Encerramento da conta",
         "hint": "O dia de encerramento da sua conta foi definido ou alterado."
+      },
+      "agent_routine": {
+        "label": "Rotinas",
+        "hint": "A rotina de um agente relatou algo."
       }
     },
     "group": {
@@ -4744,6 +4843,9 @@
       "batch": "{{actor}} adicionou despesas compartilhadas: {{number}}",
       "share": "Sua parte em {{group}}: {{amount}}",
       "paid": "{{actor}} registrou um pagamento"
+    },
+    "routine": {
+      "detail": "Rotina: {{name}}"
     }
   },
   "accessLog": {

@@ -3503,7 +3503,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Znalosti",
-        "tools": "Nástroje"
+        "tools": "Nástroje",
+        "routines": "Rutiny"
       },
       "conversations": "Konverzácie",
       "newConversation": "Nová konverzácia",
@@ -3602,7 +3603,11 @@
         "update_budget": "Upraviť rozpočet",
         "delete_budget": "Vymazať rozpočet",
         "update_transaction_notes": "Upraviť poznámku transakcie",
-        "create_category_group": "Vytvoriť skupinu kategórií"
+        "create_category_group": "Vytvoriť skupinu kategórií",
+        "create_routine": "Nová rutina",
+        "update_routine": "Zmeniť rutinu",
+        "delete_routine": "Odobrať rutinu",
+        "run_routine": "Spustiť rutinu hneď"
       },
       "summary": {
         "categorize": "{{count}} transakcií → {{category}}",
@@ -3632,7 +3637,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Žiadne zmeny"
+        "manualAccountNoChanges": "Žiadne zmeny",
+        "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Rutina „{{name}}“: {{changes}}",
+        "deleteRoutine": "Odobrať rutinu „{{name}}“ aj s jej správami",
+        "runRoutine": "Spustiť „{{name}}“ hneď; správa príde ako upozornenie"
+      },
+      "routineChange": {
+        "pause": "pozastaviť",
+        "resume": "znova zapnúť",
+        "name": "premenovať na „{{name}}“",
+        "instructions": "nové pokyny: {{instructions}}"
       }
     },
     "conversation": {
@@ -3834,6 +3849,86 @@
       "setUpTitle": "Nastaviť {{name}}",
       "setUpHint": "Čo vyplníte, je uložené šifrovane a posielané iba na {{host}}.",
       "optional": "voliteľné"
+    },
+    "routines": {
+      "title": "Rutiny",
+      "subtitle": "Práca, ktorú tento agent robí sám podľa plánu. Keď nájde niečo, čo stojí za reč, dostanete jeho správu ako oznámenie.",
+      "add": "Nová rutina",
+      "empty": "Zatiaľ žiadne rutiny. Vytvorte jednu alebo požiadajte agenta v chate.",
+      "off": "Vypnutá",
+      "next": "ďalšia {{when}}",
+      "history": "História",
+      "runNow": "Spustiť teraz",
+      "edit": "Upraviť",
+      "remove": "Odobrať",
+      "removeTitle": "Odobrať {{name}}?",
+      "removeHint": "Prestane bežať. Jej správy odídu s ňou.",
+      "saveFailed": "Rutinu sa nepodarilo uložiť",
+      "runFailed": "Rutinu sa nepodarilo spustiť",
+      "started": "Spustené: správa sa tu objaví, keď skončí",
+      "saved": "Uložené",
+      "neverRan": "Ešte nebežala",
+      "openReport": "Otvoriť správu",
+      "report": "Správa",
+      "reportMissing": "Túto správu už nemožno prečítať.",
+      "ask": "Opýtať sa na to",
+      "editTitle": "Upraviť rutinu",
+      "addTitle": "Nová rutina",
+      "formHint": "Napíšte, čo má agent robiť sám, ako často a kedy vám to stojí za oznámenie.",
+      "timezoneHint": "Časy sú v časovom pásme workspace ({{tz}}).",
+      "save": "Uložiť",
+      "paused": {
+        "failing": "Pozastavená po niekoľkých zlyhaniach",
+        "creator_left": "Pozastavená: kto ju vytvoril, opustil workspace"
+      },
+      "status": {
+        "queued": "Čaká",
+        "running": "Beží",
+        "reported": "Podala správu",
+        "silent": "Nič nové",
+        "failed": "Zlyhala"
+      },
+      "schedule": {
+        "hourly": "Každých {{count}} h",
+        "daily": "Každý deň o {{time}}",
+        "weekly": "Každý týždeň ({{days}}) o {{time}}",
+        "monthly": "Každý mesiac {{day}}. dňa o {{time}}",
+        "once": "Raz, {{when}}",
+        "weekdays": "Každý pracovný deň o {{time}}"
+      },
+      "frequency": {
+        "hourly": "Každých pár hodín",
+        "daily": "Každý deň",
+        "weekly": "Každý týždeň",
+        "monthly": "Každý mesiac",
+        "once": "Raz"
+      },
+      "fields": {
+        "name": "Názov",
+        "instructions": "Pokyny",
+        "instructionsPlaceholder": "Napr.: Pozri transakcie za tento týždeň a hľadaj na webe lacnejšie alternatívy k mojim najväčším predplatným. Ozvi sa, len keď nájdeš úsporu aspoň 20 €.",
+        "frequency": "Ako často",
+        "weekdays": "Dni v týždni",
+        "every": "Každých (hodín)",
+        "at": "Kedy",
+        "day": "Deň",
+        "time": "Čas",
+        "notify": "Správa"
+      },
+      "notify": {
+        "new": "Len keď je niečo nové",
+        "always": "Zakaždým"
+      },
+      "loadFailed": "Rutiny sa nepodarilo načítať.",
+      "retry": "Skúsiť znova",
+      "reason": {
+        "creator_left": "Ten, kto ju vytvoril, opustil workspace",
+        "cannot_write": "Ten, kto ju vytvoril, už nemôže tento workspace meniť",
+        "agent_gone": "Jej agent bol odobratý",
+        "timeout": "Trvalo dlhšie ako 10 minút",
+        "stopped": "Prestala odpovedať",
+        "agent_error": "Agent nemohol odpovedať"
+      }
     }
   },
   "reconciliation": {
@@ -4917,6 +5012,10 @@
       "account_closing": {
         "label": "Uzavretie účtu",
         "hint": "Deň uzavretia vášho účtu bol stanovený alebo zmenený."
+      },
+      "agent_routine": {
+        "label": "Rutiny",
+        "hint": "Rutina agenta niečo oznámila."
       }
     },
     "group": {
@@ -4925,6 +5024,9 @@
       "batch": "{{actor}}: pridané zdieľané výdavky: {{number}}",
       "share": "Váš podiel v skupine {{group}}: {{amount}}",
       "paid": "{{actor}}: zaznamenaná platba"
+    },
+    "routine": {
+      "detail": "Rutina: {{name}}"
     }
   },
   "accessLog": {

@@ -56,9 +56,10 @@ GROUP_EXPENSE: NotificationKind = "group_expense"
 GROUP_SETTLEMENT: NotificationKind = "group_settlement"
 QUOTA_EXCESS: NotificationKind = "quota_excess"
 ACCOUNT_CLOSING: NotificationKind = "account_closing"
+AGENT_ROUTINE: NotificationKind = "agent_routine"
 
 #: Kinds that only inform: told once, where it happens, and done once read.
-_EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT)
+_EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT, AGENT_ROUTINE)
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,8 @@ class _Kind:
     writers: bool = True
     #: Only on a managed instance (MANAGED_INSTANCE); elsewhere it never exists.
     managed: bool = False
+    #: Only with the agents module on (AGENTS_ENABLED).
+    agents: bool = False
 
 
 _KINDS: dict[NotificationKind, _Kind] = {
@@ -84,6 +87,8 @@ _KINDS: dict[NotificationKind, _Kind] = {
     QUOTA_EXCESS: _Kind(managed=True),
     # The person can no longer write anywhere, so it is not for writers only.
     ACCOUNT_CLOSING: _Kind(writers=False, managed=True),
+    # A routine's report goes to whoever set it up (ADR 0070).
+    AGENT_ROUTINE: _Kind(agents=True),
 }
 
 #: Failures only the person can end; the others may pass on their own, so they
@@ -209,14 +214,18 @@ async def mark_all_read(session: AsyncSession, workspace_id: uuid.UUID, user_id:
 
 def kinds_for(workspace: Workspace, *, can_write: bool) -> list[NotificationKind]:
     """The kinds someone with this access can get in this workspace."""
+    from app.agents.config import get_agent_settings
+
     modules = resolve_modules(workspace)
     managed = get_settings().managed_instance
+    agents = get_agent_settings().enabled
     return [
         kind
         for kind, spec in _KINDS.items()
         if (spec.module is None or spec.module.value in modules)
         and (can_write or not spec.writers)
         and (managed or not spec.managed)
+        and (agents or not spec.agents)
     ]
 
 
@@ -233,6 +242,44 @@ async def _raise(session: AsyncSession, row: Notification, now: datetime) -> Non
     session.add(row)
     await session.flush()
     await notification_channels.queue(session, [row])
+
+
+# --- Routines (ADR 0070) ----------------------------------------------------
+
+
+async def routine_reported(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    routine_id: uuid.UUID,
+    run_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    routine_name: str,
+    title: str,
+) -> None:
+    """A routine wrote a report: tell whoever set it up.
+
+    Unlike the other kinds, `title` is a sentence: the agent wrote it, in
+    that person's language, and it is what the report is about."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or not _has(workspace, AGENT_ROUTINE):
+        return
+    row = Notification(
+        workspace_id=workspace_id,
+        user_id=user_id,
+        kind=AGENT_ROUTINE,
+        dedup_key=f"routine:{run_id}",
+        data={
+            "routine_id": str(routine_id),
+            "run_id": str(run_id),
+            "agent_id": str(agent_id),
+            "routine": routine_name[:120],
+            "title": title[:200],
+        },
+        created_at=_now(),
+    )
+    await _raise(session, row, _now())
 
 
 # --- Reconciling ------------------------------------------------------------
@@ -844,7 +891,7 @@ async def _check_group_events(session: AsyncSession, workspace: Workspace) -> No
         await session.execute(
             select(Notification).where(
                 Notification.workspace_id == workspace.id,
-                Notification.kind.in_(_EVENTS),
+                Notification.kind.in_((GROUP_EXPENSE, GROUP_SETTLEMENT)),
                 Notification.resolved_at.is_(None),
             )
         )

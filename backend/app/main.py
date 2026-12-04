@@ -429,6 +429,7 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         from app.agents.api.knowledge import router as agents_knowledge_router
         from app.agents.api.mcp_tokens import router as agents_mcp_tokens_router
         from app.agents.api.mcp_servers import router as agents_mcp_servers_router
+        from app.agents.api.routines import router as agents_routines_router
         from app.agents.api.transcription import router as agents_transcription_router
         # Document reading is part of the agents module (ADR 0037): with
         # agents off, none of its code is even imported.
@@ -443,6 +444,7 @@ if os.getenv("AGENTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", 
         app.include_router(agents_runs_router)
         app.include_router(agents_mcp_tokens_router)
         app.include_router(agents_mcp_servers_router)
+        app.include_router(agents_routines_router)
         app.include_router(agents_transcription_router)
         app.include_router(agents_router)
         app.include_router(agents_chat_router)

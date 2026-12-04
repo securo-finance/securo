@@ -3339,7 +3339,8 @@
       "tabs": {
         "chat": "Chatten",
         "knowledge": "Kennis",
-        "tools": "Gereedschap"
+        "tools": "Gereedschap",
+        "routines": "Routines"
       },
       "conversations": "Gesprekken",
       "newConversation": "Nieuw gesprek",
@@ -3434,7 +3435,11 @@
         "update_budget": "Begroting bijwerken",
         "delete_budget": "Begroting verwijderen",
         "update_transaction_notes": "Opmerkingen van transactie bewerken",
-        "create_category_group": "Categoriegroep aanmaken"
+        "create_category_group": "Categoriegroep aanmaken",
+        "create_routine": "Nieuwe routine",
+        "update_routine": "Routine wijzigen",
+        "delete_routine": "Routine verwijderen",
+        "run_routine": "Routine nu uitvoeren"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3460,7 +3465,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Geen wijzigingen"
+        "manualAccountNoChanges": "Geen wijzigingen",
+        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "Routine \"{{name}}\": {{changes}}",
+        "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen",
+        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding"
+      },
+      "routineChange": {
+        "pause": "pauzeren",
+        "resume": "weer aanzetten",
+        "name": "hernoemen naar \"{{name}}\"",
+        "instructions": "nieuwe instructies: {{instructions}}"
       }
     },
     "conversation": {
@@ -3662,6 +3677,86 @@
       "setUpTitle": "{{name}} instellen",
       "setUpHint": "Wat je invult wordt versleuteld bewaard en alleen naar {{host}} gestuurd.",
       "optional": "optioneel"
+    },
+    "routines": {
+      "title": "Routines",
+      "subtitle": "Werk dat deze agent zelf doet, volgens een schema. Vindt hij iets dat het vertellen waard is, dan krijg je zijn verslag als melding.",
+      "add": "Nieuwe routine",
+      "empty": "Nog geen routines. Maak er een of vraag de agent in de chat.",
+      "off": "Uit",
+      "next": "volgende {{when}}",
+      "history": "Geschiedenis",
+      "runNow": "Nu uitvoeren",
+      "edit": "Bewerken",
+      "remove": "Verwijderen",
+      "removeTitle": "{{name}} verwijderen?",
+      "removeHint": "Hij draait niet meer. Zijn verslagen gaan mee.",
+      "saveFailed": "Kon de routine niet opslaan",
+      "runFailed": "Kon de routine niet starten",
+      "started": "Gestart: het verslag verschijnt hier als hij klaar is",
+      "saved": "Opgeslagen",
+      "neverRan": "Nog niet gedraaid",
+      "openReport": "Verslag openen",
+      "report": "Verslag",
+      "reportMissing": "Dit verslag is niet meer leesbaar.",
+      "ask": "Hierover vragen",
+      "editTitle": "Routine bewerken",
+      "addTitle": "Nieuwe routine",
+      "formHint": "Zeg wat de agent zelf moet doen, hoe vaak en wanneer het de moeite is je te laten weten.",
+      "timezoneHint": "Tijden volgen de tijdzone van de workspace ({{tz}}).",
+      "save": "Opslaan",
+      "paused": {
+        "failing": "Gepauzeerd na meerdere mislukkingen",
+        "creator_left": "Gepauzeerd: wie hem maakte heeft de workspace verlaten"
+      },
+      "status": {
+        "queued": "Wacht",
+        "running": "Draait",
+        "reported": "Verslag gedaan",
+        "silent": "Niets nieuws",
+        "failed": "Mislukt"
+      },
+      "schedule": {
+        "hourly": "Elke {{count}} u",
+        "daily": "Elke dag om {{time}}",
+        "weekly": "Elke week ({{days}}) om {{time}}",
+        "monthly": "Elke maand op dag {{day}} om {{time}}",
+        "once": "Eenmalig, {{when}}",
+        "weekdays": "Elke werkdag om {{time}}"
+      },
+      "frequency": {
+        "hourly": "Om de paar uur",
+        "daily": "Elke dag",
+        "weekly": "Elke week",
+        "monthly": "Elke maand",
+        "once": "Eenmalig"
+      },
+      "fields": {
+        "name": "Naam",
+        "instructions": "Instructies",
+        "instructionsPlaceholder": "Bijv.: Bekijk de transacties van deze week en zoek op het web goedkopere alternatieven voor mijn grootste abonnementen. Laat het alleen weten als je minstens € 20 besparing vindt.",
+        "frequency": "Hoe vaak",
+        "weekdays": "Weekdagen",
+        "every": "Elke (uren)",
+        "at": "Wanneer",
+        "day": "Dag",
+        "time": "Tijd",
+        "notify": "Verslag"
+      },
+      "notify": {
+        "new": "Alleen als er iets nieuws is",
+        "always": "Elke keer"
+      },
+      "loadFailed": "Kon de routines niet laden.",
+      "retry": "Opnieuw",
+      "reason": {
+        "creator_left": "Wie haar aanmaakte heeft de workspace verlaten",
+        "cannot_write": "Wie haar aanmaakte kan deze workspace niet meer wijzigen",
+        "agent_gone": "Haar agent is verwijderd",
+        "timeout": "Duurde langer dan 10 minuten",
+        "stopped": "Reageerde niet meer",
+        "agent_error": "De agent kon niet antwoorden"
+      }
     }
   },
   "reconciliation": {
@@ -4723,6 +4818,10 @@
       "account_closing": {
         "label": "Account sluiten",
         "hint": "De dag waarop je account sluit is vastgesteld of gewijzigd."
+      },
+      "agent_routine": {
+        "label": "Routines",
+        "hint": "De routine van een agent meldde iets."
       }
     },
     "group": {
@@ -4731,6 +4830,9 @@
       "batch": "{{actor}} heeft gedeelde uitgaven toegevoegd: {{number}}",
       "share": "Jouw deel in {{group}}: {{amount}}",
       "paid": "{{actor}} heeft een betaling vastgelegd"
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {
