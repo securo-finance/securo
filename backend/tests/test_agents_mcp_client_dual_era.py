@@ -274,3 +274,33 @@ async def test_a_handshake_refused_for_credentials_says_401_not_400():
     client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={"Authorization": "wrong"})
     with pytest.raises(RuntimeError, match="HTTP 401"):
         await client.list_tools(token="")
+
+
+
+@pytest.mark.asyncio
+async def test_a_tool_error_is_never_replayed_through_a_handshake():
+    """A tool that ran and then failed must not run again: only refusals
+    about the session lead to a handshake and a resend."""
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),                               # modern probe
+        _Resp(200, _ok({"tools": [{"name": "create_note"}]})),               # plain discovery works
+        _Resp(200, {"jsonrpc": "2.0", "id": 3, "error": {"code": -32000, "message": "quota exceeded"}}),
+    ]
+    client = MCPClient(name="notes", url="https://notes.example/mcp", headers={})
+    await client.list_tools(token="")
+    with pytest.raises(RuntimeError, match="error"):
+        await client.call_tool(name="create_note", arguments={"text": "hi"}, token="")
+    methods = [c["json"]["method"] for c in _FakeHttp.calls]
+    assert methods == ["tools/list", "tools/list", "tools/call"], "no initialize, no second call"
+
+
+@pytest.mark.asyncio
+async def test_a_first_tool_error_that_is_not_about_the_session_is_not_replayed():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, {"jsonrpc": "2.0", "id": 2, "error": {"code": -32602, "message": "Invalid params"}}),
+    ]
+    client = MCPClient(name="notes", url="https://notes.example/mcp", headers={})
+    with pytest.raises(RuntimeError):
+        await client.call_tool(name="create_note", arguments={}, token="")
+    assert [c["json"]["method"] for c in _FakeHttp.calls] == ["tools/call", "tools/call"]

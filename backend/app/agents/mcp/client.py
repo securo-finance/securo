@@ -347,7 +347,11 @@ class MCPClient:
         once, then the request goes again. An expired session (404) gets a
         new handshake, once."""
         status, data = await self._legacy_exchange(method, params, token=token)
-        if not self._handshaken and self._wants_handshake(status, data):
+        if status < 400 and not self._handshaken and not self._wants_handshake(status, data):
+            # It answered a plain request: it needs no handshake, ever. A
+            # later tool error is the tool's, and is never replayed.
+            self._handshaken = True
+        elif not self._handshaken and self._wants_handshake(status, data):
             if await self._handshake(token=token):
                 status, data = await self._legacy_exchange(method, params, token=token)
         elif status == 404 and self._session_id is not None:
@@ -395,11 +399,15 @@ class MCPClient:
 
     @staticmethod
     def _wants_handshake(status: int, data: Any) -> bool:
-        """The refusal of a server that expects `initialize` first: a 4xx
-        that isn't about credentials, or a JSON-RPC error."""
+        """The refusal of a server that expects `initialize` first: an HTTP
+        4xx that isn't about credentials (refused before anything ran), or a
+        JSON-RPC error that says so. Any other error is the request's own,
+        and resending it could run a tool twice."""
         if status in (400, 404, 405, 406):
             return True
-        return status < 400 and isinstance(data, dict) and bool(data.get("error"))
+        error = data.get("error") if status < 400 and isinstance(data, dict) else None
+        message = str(error.get("message", "")).lower() if isinstance(error, dict) else ""
+        return any(word in message for word in ("session", "not initialized", "initialize"))
 
     async def _handshake(self, *, token: str) -> bool:
         """`initialize`, then `notifications/initialized`. False when the
