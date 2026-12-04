@@ -68,7 +68,7 @@ class MemoryRefused(Exception):
 
 @dataclass
 class Change:
-    op: str  # add | update | remove | ask (nothing written: the person decides)
+    op: str  # add | update | remove
     scope: str
     id: uuid.UUID
     agent_only: bool = False
@@ -216,9 +216,8 @@ async def apply(
 ) -> dict[str, Any]:
     """Changes learned from a conversation: every operation applies, or none.
 
-    ``ask`` writes nothing: it puts a possible replacement in front of the
-    person (replace, keep both, or neither). ``general_allowed`` False (someone
-    who only looks at the workspace) skips what is general and keeps the rest."""
+    ``general_allowed`` False (someone who only looks at the workspace) skips
+    what is general and keeps the rest."""
     if not isinstance(operations, list) or not operations:
         raise MemoryRefused("Pass operations: a list of {op, scope, content, id}")
     rows = await entries(session, workspace_id, agent_id, user_id)
@@ -268,12 +267,8 @@ async def apply(
         elif op == "remove":
             drafts.remove(draft)
             changes.append(Change("remove", draft.scope, draft.id, draft.agent_only, previous=draft.content))
-        elif op == "ask":
-            text = clean(raw.get("content"))
-            if _key(text) != _key(draft.content):
-                changes.append(Change("ask", draft.scope, draft.id, draft.agent_only, content=text, previous=draft.content))
         else:
-            raise MemoryRefused("op is 'add', 'update', 'remove' or 'ask'")
+            raise MemoryRefused("op is 'add', 'update' or 'remove'")
     for scope in SCOPES:
         _check_size([d.content for d in drafts if d.scope == scope])
     alive = {d.id for d in drafts}

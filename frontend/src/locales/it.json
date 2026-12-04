@@ -3798,13 +3798,6 @@
         "update": "Aggiornato:",
         "remove": "Dimenticato:",
         "everyone": "per tutti",
-        "ask": "Sostituire “{{previous}}” con “{{content}}”?",
-        "replace": "Sostituisci",
-        "keepBoth": "Tieni entrambi",
-        "ignore": "Ignora",
-        "replaced": "Sostituito",
-        "keptBoth": "Tenuti entrambi",
-        "ignored": "Ignorato",
         "full": "La memoria è piena, quindi questo non è stato salvato. Apri la scheda Conoscenza per unire o eliminare voci."
       },
       "general": {

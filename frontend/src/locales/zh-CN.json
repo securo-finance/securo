@@ -3783,13 +3783,6 @@
         "update": "已更新：",
         "remove": "已忘记：",
         "everyone": "所有人可见",
-        "ask": "将“{{previous}}”替换为“{{content}}”？",
-        "replace": "替换",
-        "keepBoth": "两者都保留",
-        "ignore": "忽略",
-        "replaced": "已替换",
-        "keptBoth": "已保留两者",
-        "ignored": "已忽略",
         "full": "记忆已满，因此未保存。打开“知识”标签页合并或删除条目。"
       },
       "general": {

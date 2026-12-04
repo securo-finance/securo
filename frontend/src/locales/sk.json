@@ -3957,13 +3957,6 @@
         "update": "Aktualizované:",
         "remove": "Zabudnuté:",
         "everyone": "pre všetkých",
-        "ask": "Nahradiť „{{previous}}“ za „{{content}}“?",
-        "replace": "Nahradiť",
-        "keepBoth": "Ponechať oboje",
-        "ignore": "Ignorovať",
-        "replaced": "Nahradené",
-        "keptBoth": "Ponechané oboje",
-        "ignored": "Ignorované",
         "full": "Pamäť je plná, takže sa to neuložilo. Otvorte kartu Znalosti a zlúčte alebo zmažte záznamy."
       },
       "general": {

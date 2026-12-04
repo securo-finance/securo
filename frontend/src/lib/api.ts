@@ -2922,9 +2922,9 @@ export interface AgentMemoryList {
   max_chars: number
 }
 
-/** What learning changed, as the chat shows it (with Undo). `ask`: written nowhere, the person decides. */
+/** What learning changed, as the chat shows it (with Undo). */
 export interface MemoryChange {
-  op: 'add' | 'update' | 'remove' | 'ask'
+  op: 'add' | 'update' | 'remove'
   scope: MemoryScope
   agent_only?: boolean
   id: string

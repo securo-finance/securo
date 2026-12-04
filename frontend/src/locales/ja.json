@@ -3783,13 +3783,6 @@
         "update": "更新しました:",
         "remove": "忘れました:",
         "everyone": "全員向け",
-        "ask": "「{{previous}}」を「{{content}}」に置き換えますか？",
-        "replace": "置き換える",
-        "keepBoth": "両方残す",
-        "ignore": "無視",
-        "replaced": "置き換えました",
-        "keptBoth": "両方残しました",
-        "ignored": "無視しました",
         "full": "メモリーがいっぱいのため保存されませんでした。ナレッジタブで項目をまとめるか削除してください。"
       },
       "general": {

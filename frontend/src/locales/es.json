@@ -3798,13 +3798,6 @@
         "update": "Actualicé:",
         "remove": "Olvidé:",
         "everyone": "para todos",
-        "ask": "¿Reemplazar “{{previous}}” por “{{content}}”?",
-        "replace": "Reemplazar",
-        "keepBoth": "Mantener ambos",
-        "ignore": "Ignorar",
-        "replaced": "Reemplazado",
-        "keptBoth": "Se mantuvieron ambos",
-        "ignored": "Ignorado",
         "full": "La memoria está llena, así que esto no se guardó. Abre la pestaña Conocimiento para unir o borrar entradas."
       },
       "general": {

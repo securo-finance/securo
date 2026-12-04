@@ -3797,13 +3797,6 @@
         "update": "Atualizei:",
         "remove": "Esqueci:",
         "everyone": "para todos",
-        "ask": "Substituir “{{previous}}” por “{{content}}”?",
-        "replace": "Substituir",
-        "keepBoth": "Manter os dois",
-        "ignore": "Ignorar",
-        "replaced": "Substituído",
-        "keptBoth": "Mantidos os dois",
-        "ignored": "Ignorado",
         "full": "A memória está cheia, por isso isto não foi guardado. Abra o separador Conhecimento para juntar ou apagar itens."
       },
       "general": {

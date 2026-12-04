@@ -3798,13 +3798,6 @@
         "update": "Mis à jour :",
         "remove": "Oublié :",
         "everyone": "pour tous",
-        "ask": "Remplacer « {{previous}} » par « {{content}} » ?",
-        "replace": "Remplacer",
-        "keepBoth": "Garder les deux",
-        "ignore": "Ignorer",
-        "replaced": "Remplacé",
-        "keptBoth": "Les deux gardés",
-        "ignored": "Ignoré",
         "full": "La mémoire est pleine, ceci n'a donc pas été enregistré. Ouvrez l'onglet Connaissances pour fusionner ou supprimer des entrées."
       },
       "general": {

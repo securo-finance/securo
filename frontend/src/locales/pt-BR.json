@@ -3798,13 +3798,6 @@
         "update": "Atualizei:",
         "remove": "Esqueci:",
         "everyone": "para todos",
-        "ask": "Trocar “{{previous}}” por “{{content}}”?",
-        "replace": "Trocar",
-        "keepBoth": "Manter os dois",
-        "ignore": "Ignorar",
-        "replaced": "Trocado",
-        "keptBoth": "Mantidos os dois",
-        "ignored": "Ignorado",
         "full": "A memória está cheia, então isto não foi salvo. Abra a aba Conhecimento para juntar ou apagar itens."
       },
       "general": {

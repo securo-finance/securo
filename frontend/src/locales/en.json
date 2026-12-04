@@ -3783,13 +3783,6 @@
         "update": "Updated:",
         "remove": "Forgot:",
         "everyone": "for everyone",
-        "ask": "Replace “{{previous}}” with “{{content}}”?",
-        "replace": "Replace",
-        "keepBoth": "Keep both",
-        "ignore": "Ignore",
-        "replaced": "Replaced",
-        "keptBoth": "Kept both",
-        "ignored": "Ignored",
         "full": "Memory is full, so this wasn't saved. Open the Knowledge tab to merge or remove entries."
       },
       "general": {

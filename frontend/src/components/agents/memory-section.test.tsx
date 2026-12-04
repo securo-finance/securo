@@ -160,25 +160,6 @@ describe('MemoryReceipt', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(await screen.findByText('Undone')).toBeInTheDocument()
   })
-
-  it('asks before replacing a fact, and saves only what the person picks', async () => {
-    memory.edit.mockResolvedValue({})
-    memory.add.mockResolvedValue({})
-    const ask = { op: 'ask' as const, scope: 'person' as const, agent_only: false, id: 'm1',
-      previous: 'Saving for a trip to Japan', content: 'Saving for a new laptop' }
-    const { unmount } = renderWithProviders(<MemoryReceipt agentId="a1" changes={[ask]} />)
-    const question = screen.getByTestId('memory-question')
-    expect(question).toHaveTextContent('Replace “Saving for a trip to Japan” with “Saving for a new laptop”?')
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-    fireEvent.click(within(question).getByRole('button', { name: 'Replace' }))
-    await waitFor(() => expect(screen.getByText('Replaced')).toBeInTheDocument())
-    expect(memory.edit).toHaveBeenCalledWith('m1', { content: 'Saving for a new laptop' })
-    unmount()
-    renderWithProviders(<MemoryReceipt agentId="a1" changes={[ask]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }))
-    await waitFor(() => expect(screen.getByText('Kept both')).toBeInTheDocument())
-    expect(memory.add).toHaveBeenCalledWith('a1', 'person', 'Saving for a new laptop', false)
-  })
 })
 
 describe('MemorySection agents', () => {

@@ -3973,13 +3973,6 @@
         "update": "Aktualizováno:",
         "remove": "Zapomenuto:",
         "everyone": "pro všechny",
-        "ask": "Nahradit „{{previous}}“ za „{{content}}“?",
-        "replace": "Nahradit",
-        "keepBoth": "Ponechat obojí",
-        "ignore": "Ignorovat",
-        "replaced": "Nahrazeno",
-        "keptBoth": "Ponecháno obojí",
-        "ignored": "Ignorováno",
         "full": "Paměť je plná, takže se to neuložilo. Otevřete kartu Znalosti a sloučte nebo smažte záznamy."
       },
       "general": {

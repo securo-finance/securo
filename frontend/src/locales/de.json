@@ -3784,13 +3784,6 @@
         "update": "Aktualisiert:",
         "remove": "Vergessen:",
         "everyone": "für alle",
-        "ask": "„{{previous}}“ durch „{{content}}“ ersetzen?",
-        "replace": "Ersetzen",
-        "keepBoth": "Beides behalten",
-        "ignore": "Ignorieren",
-        "replaced": "Ersetzt",
-        "keptBoth": "Beides behalten",
-        "ignored": "Ignoriert",
         "full": "Das Gedächtnis ist voll, daher wurde das nicht gespeichert. Öffne den Tab Wissen, um Einträge zusammenzufassen oder zu löschen."
       },
       "general": {

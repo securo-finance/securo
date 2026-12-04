@@ -3923,13 +3923,6 @@
         "update": "Zaktualizowano:",
         "remove": "Zapomniano:",
         "everyone": "dla wszystkich",
-        "ask": "Zastąpić „{{previous}}” przez „{{content}}”?",
-        "replace": "Zastąp",
-        "keepBoth": "Zachowaj oba",
-        "ignore": "Pomiń",
-        "replaced": "Zastąpiono",
-        "keptBoth": "Zachowano oba",
-        "ignored": "Pominięto",
         "full": "Pamięć jest pełna, więc tego nie zapisano. Otwórz kartę Wiedza, aby połączyć lub usunąć wpisy."
       },
       "general": {

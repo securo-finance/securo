@@ -3783,13 +3783,6 @@
         "update": "Frissítettem:",
         "remove": "Elfelejtettem:",
         "everyone": "mindenkinek",
-        "ask": "Lecseréled: „{{previous}}” → „{{content}}”?",
-        "replace": "Csere",
-        "keepBoth": "Mindkettő marad",
-        "ignore": "Kihagyás",
-        "replaced": "Lecserélve",
-        "keptBoth": "Mindkettő megmaradt",
-        "ignored": "Kihagyva",
         "full": "A memória megtelt, ezért ez nem mentődött. Nyisd meg a Tudás fület, és vonj össze vagy törölj bejegyzéseket."
       },
       "general": {

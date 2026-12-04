@@ -448,20 +448,6 @@ async def test_removing_an_agent_keeps_what_every_agent_shares(session, test_use
     assert left == ["Gets paid on the 5th"]
 
 
-async def test_a_possible_replacement_is_asked_not_written(session, test_user, test_workspace, test_agent):
-    common = dict(workspace_id=test_workspace.id, agent_id=test_agent.id, user_id=test_user.id)
-    await memory_service.apply(session, **common, operations=[{"op": "add", "scope": "person", "content": "Saving for Japan"}])
-    japan = (await _rows(session, test_agent))[0]
-    out = await memory_service.apply(session, **common, operations=[
-        {"op": "ask", "scope": "person", "id": memory_service.short_id(japan), "content": "Saving for a laptop"},
-    ])
-    assert out["changes"] == [{
-        "op": "ask", "scope": "person", "id": str(japan.id), "agent_only": False,
-        "content": "Saving for a laptop", "previous": "Saving for Japan",
-    }]
-    assert [r.content for r in await _rows(session, test_agent)] == ["Saving for Japan"]
-
-
 async def test_an_entry_is_moved_between_every_agent_and_one(client, auth_headers, test_agent):
     made = (await client.post("/api/agents/memory", headers=auth_headers, json={
         "agent_id": str(test_agent.id), "content": "Prefers formal answers", "agent_only": True,

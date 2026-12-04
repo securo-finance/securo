@@ -3785,13 +3785,6 @@
         "update": "Bijgewerkt:",
         "remove": "Vergeten:",
         "everyone": "voor iedereen",
-        "ask": "“{{previous}}” vervangen door “{{content}}”?",
-        "replace": "Vervangen",
-        "keepBoth": "Beide houden",
-        "ignore": "Negeren",
-        "replaced": "Vervangen",
-        "keptBoth": "Beide gehouden",
-        "ignored": "Genegeerd",
         "full": "Het geheugen is vol, dus dit is niet opgeslagen. Open het tabblad Kennis om items samen te voegen of te verwijderen."
       },
       "general": {
