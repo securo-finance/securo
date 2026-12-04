@@ -1706,7 +1706,11 @@
     "wallet": "Portemonnee",
     "selectWallet": "Portemonnee selecteren",
     "walletHint": "Volg dit doel met de gecombineerde waarde van alle activa in de geselecteerde portemonnee.",
-    "saveFailed": "Het doel kon niet worden opgeslagen. Probeer het opnieuw."
+    "saveFailed": "Het doel kon niet worden opgeslagen. Probeer het opnieuw.",
+    "notFound": "Dit doel bestaat niet meer.",
+    "linkedAccountNotFound": "De gekoppelde rekening is niet gevonden.",
+    "linkedAssetNotFound": "Het gekoppelde bezit is niet gevonden.",
+    "linkedWalletNotFound": "De gekoppelde portefeuille is niet gevonden."
   },
   "recurring": {
     "makeFromTransaction": "Nieuwe terugkerende transactie van deze transactie",

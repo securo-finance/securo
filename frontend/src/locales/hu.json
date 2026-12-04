@@ -1704,7 +1704,11 @@
     "wallet": "Tárca",
     "selectWallet": "Válassz tárcát",
     "walletHint": "A cél követése a kiválasztott tárcában lévő összes eszköz együttes értéke alapján.",
-    "saveFailed": "A célt nem sikerült menteni. Próbálja újra."
+    "saveFailed": "A célt nem sikerült menteni. Próbálja újra.",
+    "notFound": "Ez a cél már nem létezik.",
+    "linkedAccountNotFound": "A kapcsolt számla nem található.",
+    "linkedAssetNotFound": "A kapcsolt eszköz nem található.",
+    "linkedWalletNotFound": "A kapcsolt tárca nem található."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",

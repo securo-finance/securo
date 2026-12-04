@@ -1704,7 +1704,11 @@
     "wallet": "Wallet",
     "selectWallet": "Select wallet",
     "walletHint": "Track this goal with the combined value of all assets in the selected wallet.",
-    "saveFailed": "The goal could not be saved. Try again."
+    "saveFailed": "The goal could not be saved. Try again.",
+    "notFound": "This goal no longer exists.",
+    "linkedAccountNotFound": "The linked account was not found.",
+    "linkedAssetNotFound": "The linked asset was not found.",
+    "linkedWalletNotFound": "The linked wallet was not found."
   },
   "recurring": {
     "makeFromTransaction": "New recurring from this transaction",

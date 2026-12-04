@@ -1710,7 +1710,11 @@
     "wallet": "Cartera",
     "selectWallet": "Seleccionar cartera",
     "walletHint": "Sigue este objetivo con el valor combinado de todos los activos en la cartera seleccionada.",
-    "saveFailed": "No se pudo guardar la meta. Inténtalo de nuevo."
+    "saveFailed": "No se pudo guardar la meta. Inténtalo de nuevo.",
+    "notFound": "Esta meta ya no existe.",
+    "linkedAccountNotFound": "No se encontró la cuenta vinculada.",
+    "linkedAssetNotFound": "No se encontró el activo vinculado.",
+    "linkedWalletNotFound": "No se encontró la cartera vinculada."
   },
   "recurring": {
     "makeFromTransaction": "Nueva recurrente a partir de esta transacción",
