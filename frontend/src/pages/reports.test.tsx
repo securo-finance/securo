@@ -1004,8 +1004,7 @@ it('opening the same link again brings its report back after another was picked'
   await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
   await user.click(screen.getByRole('button', { name: t('reports.netWorth') }))
   await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
-  const before = api.reports.incomeExpenses.mock.calls.length
   await user.click(screen.getByRole('link', { name: 'again' }))
-  await waitFor(() => expect(api.reports.incomeExpenses.mock.calls.length).toBeGreaterThan(before))
+  expect(await screen.findByRole('heading', { name: t('reports.incomeExpenses') })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
 })

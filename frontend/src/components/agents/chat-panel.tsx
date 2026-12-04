@@ -111,9 +111,11 @@ interface TurnState {
   runId?: string | null
   lastEventId?: string
   ended?: boolean
-  // A run picked up when its conversation opened, read from its start:
-  // pages it opened before are shown, not opened again.
-  followed?: boolean
+  // A run picked up when its conversation opened is read from its start:
+  // the pages it had already opened (saved in the conversation by then) come
+  // again and are only shown; a page asked after that still opens.
+  pagesAlreadyOpened?: number
+  pagesSeen?: number
 }
 
 const RECONNECT_ATTEMPTS = 3
@@ -415,7 +417,10 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
       // Asked to see a page: it opens as the answer arrives, once (a reply
       // read again later shows the card, it doesn't move anyone).
       const page = ev.tool_result?.data
-      if (isNavigateResult(ev.tool_name, page) && page.open && !turn.followed) openPage(page.url)
+      if (isNavigateResult(ev.tool_name, page)) {
+        turn.pagesSeen = (turn.pagesSeen ?? 0) + 1
+        if (page.open && turn.pagesSeen > (turn.pagesAlreadyOpened ?? 0)) openPage(page.url)
+      }
     } else if (ev.kind === 'error') {
       turn.error = ev.quota ? quotaMessage(ev.quota) : chatErrorText(ev)
       setDraft((d) => (d ? { ...d, error: turn.error || undefined } : d))
@@ -502,13 +507,29 @@ export function ChatPanel({ agent, conversationId, onConversationCreated, focusS
     const controller = new AbortController()
     agents.runs.active(conversationId).then(async ({ run_id }) => {
       if (cancelled || !run_id || streamingRef.current) return
+      // The pages this reply opened before: its replay brings them first.
+      // Counted after the last question, where this reply's rounds are saved.
+      let opened = 0
+      try {
+        const saved = await qc.fetchQuery({
+          queryKey: ['agent-conv-messages', conversationId],
+          queryFn: () => agents.conversations.messages(conversationId),
+          staleTime: 0,
+        })
+        const lastQuestion = saved.map((m) => m.role).lastIndexOf('user')
+        opened = saved.slice(lastQuestion + 1)
+          .filter((m) => m.role === 'tool' && isNavigateResult(m.tool_result?.name ?? '', m.tool_result?.data)).length
+      } catch {
+        // Unknown: better a page opened again than one never opened.
+      }
+      if (cancelled || streamingRef.current) return
       streamingRef.current = true
       abortRef.current = controller
       setStreaming(true)
       setRunId(run_id)
       const draftId = 'draft-follow-' + run_id
       setDraft({ id: draftId, rounds: [], pending: true })
-      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id, followed: true }
+      const turn: TurnState = { error: null, convId: conversationId, aborted: false, runId: run_id, pagesAlreadyOpened: opened }
       turnRef.current = turn
       newestTurnRef.current = turn
       try {

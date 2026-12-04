@@ -155,8 +155,10 @@ def _value(param: Param, raw: Any) -> Optional[str]:
             number = Decimal(str(raw))
         except (InvalidOperation, ValueError) as exc:
             raise NavigationError(f"{param.name} is a number") from exc
-        if not number.is_finite():
-            raise NavigationError(f"{param.name} is a number")
+        # An amount, not 1E+1000000: past a trillion, or below a cent's
+        # hundredth, it is no amount anyone filters by.
+        if not number.is_finite() or not -6 <= number.adjusted() <= 12:
+            raise NavigationError(f"{param.name} is an amount")
         return format(number.normalize(), "f")
     if param.kind == "flag":
         return "1" if raw in (True, 1, "1", "true", "yes") else None

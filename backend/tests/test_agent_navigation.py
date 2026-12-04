@@ -61,6 +61,7 @@ def test_a_page_of_one_thing_takes_its_id():
     ("reports", {"tab": "taxes"}, "one of"),
     ("account", {}, "account_id"),
     ("transactions", {"from": "2026-02-31"}, "not a day"),
+    ("transactions", {"max_amount": "1E+1000000"}, "an amount"),
     ("account", {"account_id": [str(uuid.uuid4()), str(uuid.uuid4())]}, "single"),
     ("reports", {"tab": "income_expenses", "range": "3m"}, "shows: this_month"),
     ("reports", {"range": "6m"}, "needs tab"),
