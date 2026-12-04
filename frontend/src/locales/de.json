@@ -3213,9 +3213,208 @@
     "next": "Weiter",
     "back": "Zurück",
     "finish": "Loslegen",
-    "firstAccessTitle": "Bevor es losgeht",
-    "firstAccessDesc": "Wähle die Sprache und das Design für Securo. Beides kannst du später im Kontomenü ändern.",
-    "firstAccessContinue": "Weiter"
+    "gettingStarted": "Deine ersten Schritte",
+    "gettingStartedDesc": "Komm jederzeit zu dieser Liste zurück. Jeder Schritt hakt sich von selbst ab."
+  },
+  "onboardingChat": {
+    "hello": "Hi! Ich bin Securo. Ein paar schnelle Klicks und ich richte alles danach ein, was du willst.",
+    "askName": "Wie soll ich dich nennen?",
+    "namePlaceholder": "Dein Vorname",
+    "niceNamed": "Schön, dich kennenzulernen, {{name}}.",
+    "niceAnon": "Kein Problem.",
+    "askAudience": "Für wen ist das?",
+    "audiences": {
+      "personal": "Nur für mich",
+      "couple": "Für mich und meine Partnerin, meinen Partner oder die Familie",
+      "business": "Für mein Unternehmen"
+    },
+    "askBusinessName": "Wie heißt das Unternehmen? Ich lege dafür einen eigenen Workspace an, getrennt von deinem privaten Geld.",
+    "businessNameLabel": "Name des Unternehmens",
+    "defaultBusinessName": "Mein Unternehmen",
+    "askIntents": "Wie soll dir Securo helfen?",
+    "askIntentsCouple": "Wie soll Securo euch beiden helfen?",
+    "askIntentsBusiness": "Wie soll Securo dem Unternehmen helfen?",
+    "pickUpTo": "Wähle bis zu {{count}}",
+    "intents": {
+      "debt": "Schulden und Kartenzinsen loswerden",
+      "spending": "Sehen, wohin mein Geld geht",
+      "reserve": "Einen Notgroschen aufbauen",
+      "dream": "Für einen Traum sparen",
+      "investments": "Meine Geldanlagen verfolgen und vermehren",
+      "household": "Das Haushaltsgeld gemeinsam verwalten",
+      "separate_money": "Geschäftliches und privates Geld trennen",
+      "cash_flow": "Meine Liquidität für die nächsten 30 Tage kennen",
+      "get_paid": "Rechnungen stellen und pünktlich bezahlt werden",
+      "expenses": "Geschäftsausgaben im Griff behalten"
+    },
+    "questions": {
+      "weight": "Was belastet dich am meisten?",
+      "cap": "Weißt du schon, wie viel du pro Monat ausgeben willst?",
+      "months": "Wie viele Monate Sicherheit möchtest du?",
+      "what": "Wofür sparst du?",
+      "when": "Wann möchtest du so weit sein?",
+      "where": "Wo legst du heute an?",
+      "split": "Wie teilt ihr die Ausgaben auf?",
+      "own_account": "Hat das Unternehmen ein eigenes Bankkonto?",
+      "receive": "Wie wirst du normalerweise bezahlt?",
+      "issue": "Schreibst du Rechnungen?",
+      "people": "Wie viele Personen geben Geld für das Unternehmen aus?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditkarte",
+        "overdraft": "Dispo",
+        "loan": "Ein Kredit oder eine Finanzierung"
+      },
+      "cap": {
+        "yes": "Ja, ich habe einen Betrag",
+        "not_yet": "Noch nicht"
+      },
+      "months": {
+        "3": "3 Monate",
+        "6": "6 Monate",
+        "12": "12 Monate"
+      },
+      "what": {
+        "trip": "Eine Reise",
+        "home": "Ein Zuhause",
+        "car": "Ein Auto",
+        "other": "Etwas anderes"
+      },
+      "when": {
+        "6m": "In 6 Monaten",
+        "1y": "In einem Jahr",
+        "2y": "In 2 Jahren oder mehr"
+      },
+      "where": {
+        "broker": "Ein Broker oder eine Bank",
+        "treasury": "Staatsanleihen",
+        "bank": "Tagesgeld oder Festgeld bei meiner Bank",
+        "crypto": "Krypto oder im Ausland",
+        "none": "Ich lege noch nicht an"
+      },
+      "split": {
+        "half": "Halbe-halbe",
+        "income": "Im Verhältnis zum Einkommen",
+        "joint": "Ein gemeinsamer Topf"
+      },
+      "own_account": {
+        "yes": "Ja",
+        "not_yet": "Ich nutze noch mein eigenes"
+      },
+      "receive": {
+        "transfer": "Überweisung",
+        "slip": "Zahlschein",
+        "card": "Karte",
+        "invoice": "Rechnungen, die ich stelle"
+      },
+      "issue": {
+        "here": "Ja, am liebsten hier",
+        "elsewhere": "Ja, in einem anderen Tool"
+      },
+      "people": {
+        "me": "Nur ich",
+        "few": "2 bis 5",
+        "many": "Mehr als 5"
+      }
+    },
+    "freeTextLabel": "Erzähl es mir mit deinen Worten",
+    "freeTextPlaceholder": "Oder erzähl es mir mit deinen Worten…",
+    "send": "Senden",
+    "reading": "Lese…",
+    "understood": "Verstanden: {{intents}}.",
+    "notUnderstood": "Das konnte ich nicht zuordnen. Wähle die passendste Option oben.",
+    "numbers": {
+      "debt": "Finden wir heraus, was dich die Karte wirklich kostet. Woher kommen deine Zahlen?",
+      "spending": "Bring deine Zahlen mit und ich zeige dir, wohin das Geld gegangen ist.",
+      "reserve": "Mit deinen Zahlen berechne ich, wie groß deine Rücklage sein sollte.",
+      "dream": "Bring deine Zahlen mit und ich sage dir, wie viel du jeden Monat zurücklegen solltest.",
+      "investments": "Verbinde oder importiere, und ich bringe dein Portfolio an einem Ort zusammen.",
+      "household": "Bring eure Zahlen mit und ich helfe euch zu sehen, wer was bezahlt hat.",
+      "separate_money": "Bring die Konten mit und ich helfe, Geschäftliches und Privates zu trennen.",
+      "cash_flow": "Bring deine Konten mit und du siehst die nächsten 30 Tage in Sekunden.",
+      "get_paid": "Bring deine Zahlen mit und ich zeige, was reinkommt und was überfällig ist.",
+      "expenses": "Bring die Geschäftskonten mit und ich sortiere die Ausgaben.",
+      "default": "Letzter Schritt: Woher kommen deine Zahlen?"
+    },
+    "numbersChoice": {
+      "accounts": "Meine Bank verbinden",
+      "import": "Einen Kontoauszug importieren",
+      "dashboard": "Später"
+    },
+    "settingUp": "Dein Securo wird eingerichtet…",
+    "skip": "Überspringen",
+    "continue": "Weiter",
+    "skipped": "Überspringen",
+    "skipAll": "Einrichtung überspringen",
+    "helloNamed": "Hallo, {{name}}! Ich bin Securo. Ein paar Klicks, und ich richte alles nach deinen Wünschen ein.",
+    "pickUpToOrWrite": "Wähle bis zu {{count}}, oder schreib es unten in deinen Worten",
+    "followUpPlaceholder": "Oder antworte in deinen eigenen Worten…",
+    "thinking": "Denke nach…",
+    "signOff": "Wann immer du mich brauchst, kannst du auf mich zählen. Du findest mich hier im Chat. Ich begleite dich auf dem ganzen Weg zu deinen finanziellen Zielen.",
+    "typing": "Securo schreibt",
+    "introWelcome": "Willkommen",
+    "introWelcomeNamed": "Willkommen, {{name}}",
+    "introTagline": "Dein Geld, nach deinen Regeln.",
+    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren",
+    "loadFailed": "Die Fragen konnten nicht geladen werden."
+  },
+  "gettingStarted": {
+    "doneTitle": "Alles eingerichtet",
+    "doneDesc": "Das Wichtigste steht. Dein Dashboard füllt sich, je mehr Daten du hast.",
+    "close": "Schließen",
+    "hide": "Erste Schritte ausblenden",
+    "optional": "Optional",
+    "progress": "{{done}} von {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Füge deine Konten hinzu",
+        "desc": "Giro, Sparkonto, Karten: beginne jedes mit seinem Saldo."
+      },
+      "transactions": {
+        "title": "Hol deine Buchungen herein",
+        "desc": "Importiere einen Kontoauszug oder erfasse sie von Hand."
+      },
+      "bank": {
+        "title": "Verbinde deine Bank",
+        "desc": "Halte deine Konten automatisch synchron."
+      },
+      "budget": {
+        "title": "Lege ein Budget fest",
+        "desc": "Bestimme, wie viel du pro Kategorie und Monat ausgibst."
+      },
+      "goal": {
+        "title": "Erstelle ein Sparziel",
+        "desc": "Spare auf eine Reise, eine Rücklage oder etwas anderes."
+      },
+      "share": {
+        "title": "Lade jemanden ein",
+        "desc": "Teile diesen Arbeitsbereich mit deinem Partner oder der Familie."
+      },
+      "sharePartner": {
+        "title": "Lade deinen Partner ein",
+        "desc": "Ihr seht beide dieselben Zahlen, jeder mit eigenem Login."
+      },
+      "shareTeam": {
+        "title": "Lade dein Team ein",
+        "desc": "Alle, die für das Unternehmen ausgeben, jeder mit eigenem Login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} hat diesen Monat {{amount}} gekostet.",
+      "topCategoryVs": "{{category}} hat diesen Monat {{amount}} gekostet, {{ratio}}x so viel wie {{next}}.",
+      "reserve": "Du gibst im Schnitt {{average}} pro Monat aus. {{months}} Monate Sicherheit sind {{target}}; dein Guthaben deckt {{covered}}% davon.",
+      "subscriptions": "Gefundene wiederkehrende Zahlungen: {{count}}, zusammen {{amount}} pro Monat.",
+      "topCategoryPast": "{{category}} hat im {{month}} {{amount}} gekostet.",
+      "topCategoryPastVs": "{{category}} hat im {{month}} {{amount}} gekostet, {{ratio}}x so viel wie {{next}}."
+    },
+    "welcomeNamed": "Willkommen, {{name}}! Lass uns dein Securo einrichten",
+    "welcome": "Willkommen! Lass uns dein Securo einrichten",
+    "startHere": "Beginne mit dem hervorgehobenen Schritt. Jeder hakt sich von selbst ab, und diese Liste bleibt hier, bis du fertig bist.",
+    "nextStep": "Nächster Schritt",
+    "start": "Loslegen",
+    "askAssistant": "Assistent fragen",
+    "askAssistantHint": "Unsicher, wo du anfangen sollst? Der Assistent führt dich durch jeden Schritt."
   },
   "agents": {
     "templates": {

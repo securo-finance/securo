@@ -15,8 +15,10 @@ const {
   deleteBudget,
   updateTransaction,
   createGroup,
+  createBudget,
 } =
   vi.hoisted(() => ({
+    createBudget: vi.fn(),
     createAccount: vi.fn(),
     linkTransfer: vi.fn(),
     unlinkTransfer: vi.fn(),
@@ -29,7 +31,7 @@ const {
   }))
 vi.mock('@/lib/api', () => ({
   accounts: { create: createAccount, update: updateAccount },
-  budgets: { update: updateBudget, delete: deleteBudget },
+  budgets: { create: createBudget, update: updateBudget, delete: deleteBudget },
   categories: {},
   categoryGroups: { create: createGroup },
   goals: { update: updateGoal },
@@ -459,5 +461,24 @@ describe('ProposalCard notes and category group kinds', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to apply'))
     expect(createGroup).not.toHaveBeenCalled()
+  })
+
+  it('creates a budget proposed for every month as one for every month', async () => {
+    createBudget.mockResolvedValue({ id: 'b-1' })
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-budget-recurring"
+        data={{
+          kind: 'create_budget',
+          proposed: { category_id: 'cat-food', category_name: 'Food', month: '2026-12-01', amount: 576, currency: 'BRL', is_recurring: true },
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    await waitFor(() =>
+      expect(createBudget).toHaveBeenCalledWith({ category_id: 'cat-food', amount: 576, month: '2026-12-01', is_recurring: true }),
+    )
   })
 })

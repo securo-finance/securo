@@ -3212,9 +3212,208 @@
     "next": "下一步",
     "back": "上一步",
     "finish": "开始使用",
-    "firstAccessTitle": "开始之前",
-    "firstAccessDesc": "选择 Securo 的语言和主题。之后可以在账户菜单中更改。",
-    "firstAccessContinue": "继续"
+    "gettingStarted": "你的入门步骤",
+    "gettingStartedDesc": "随时回到这份清单。每完成一步都会自动勾选。"
+  },
+  "onboardingChat": {
+    "hello": "你好！我是 Securo。点几下，我就按你的需求把一切准备好。",
+    "askName": "我该怎么称呼你？",
+    "namePlaceholder": "你的名字",
+    "niceNamed": "很高兴认识你，{{name}}。",
+    "niceAnon": "没问题。",
+    "askAudience": "这是给谁用的？",
+    "audiences": {
+      "personal": "只有我自己",
+      "couple": "我和伴侣或家人",
+      "business": "我的生意"
+    },
+    "askBusinessName": "你的生意叫什么名字？我会为它单独开一个工作区，和你的个人资金分开。",
+    "businessNameLabel": "生意名称",
+    "defaultBusinessName": "我的生意",
+    "askIntents": "你希望 Securo 怎样帮助你？",
+    "askIntentsCouple": "你们希望 Securo 怎样帮助你们？",
+    "askIntentsBusiness": "Securo 可以怎样帮助你的生意？",
+    "pickUpTo": "最多选 {{count}} 项",
+    "intents": {
+      "debt": "摆脱债务和信用卡利息",
+      "spending": "看清钱都花到哪儿了",
+      "reserve": "建立应急储备金",
+      "dream": "为梦想存钱",
+      "investments": "跟踪并增加我的投资",
+      "household": "一起管理家庭开支",
+      "separate_money": "把生意和个人的钱分开",
+      "cash_flow": "掌握未来 30 天的现金",
+      "get_paid": "开票并按时收款",
+      "expenses": "控制生意开支"
+    },
+    "questions": {
+      "weight": "哪个压力最大？",
+      "cap": "你已经知道每月想花多少了吗？",
+      "months": "你想要几个月的安全垫？",
+      "what": "你在为什么存钱？",
+      "when": "你想什么时候达成？",
+      "where": "你现在在哪里投资？",
+      "split": "你们怎么分摊开支？",
+      "own_account": "生意有自己的银行账户吗？",
+      "receive": "你通常怎么收款？",
+      "issue": "你开发票吗？",
+      "people": "有多少人代表生意花钱？"
+    },
+    "answers": {
+      "weight": {
+        "card": "信用卡",
+        "overdraft": "透支",
+        "loan": "贷款或分期"
+      },
+      "cap": {
+        "yes": "是的，我有一个数字",
+        "not_yet": "还没有"
+      },
+      "months": {
+        "3": "3 个月",
+        "6": "6 个月",
+        "12": "12 个月"
+      },
+      "what": {
+        "trip": "旅行",
+        "home": "房子",
+        "car": "汽车",
+        "other": "其他"
+      },
+      "when": {
+        "6m": "6 个月内",
+        "1y": "1 年内",
+        "2y": "2 年或更久"
+      },
+      "where": {
+        "broker": "券商或银行",
+        "treasury": "国债",
+        "bank": "银行存款或理财",
+        "crypto": "加密货币或海外",
+        "none": "我还没有投资"
+      },
+      "split": {
+        "half": "各付一半",
+        "income": "按收入比例",
+        "joint": "一个共同账户"
+      },
+      "own_account": {
+        "yes": "是的",
+        "not_yet": "还在用我自己的"
+      },
+      "receive": {
+        "transfer": "银行转账",
+        "slip": "缴费单",
+        "card": "银行卡",
+        "invoice": "我开出的发票"
+      },
+      "issue": {
+        "here": "是的，我想在这里做",
+        "elsewhere": "是的，用其他工具"
+      },
+      "people": {
+        "me": "只有我",
+        "few": "2 到 5 人",
+        "many": "5 人以上"
+      }
+    },
+    "freeTextLabel": "用你自己的话说说",
+    "freeTextPlaceholder": "或者用你自己的话说说…",
+    "send": "发送",
+    "reading": "正在读取…",
+    "understood": "明白了：{{intents}}。",
+    "notUnderstood": "我没能理解这一条。请在上面选一个最接近的选项。",
+    "numbers": {
+      "debt": "来看看信用卡到底让你花了多少钱。你的数据从哪里来？",
+      "spending": "导入你的数据，我来告诉你钱都花到哪儿了。",
+      "reserve": "有了你的数据，我会算出你的储备金应该多少。",
+      "dream": "导入你的数据，我来告诉你每月该存多少。",
+      "investments": "连接或导入，我会把你的投资组合汇总到一处。",
+      "household": "导入你们的数据，我帮你们看清谁付了什么。",
+      "separate_money": "导入账户，我帮你把生意和个人分开。",
+      "cash_flow": "导入你的账户，几秒内就能看到未来 30 天。",
+      "get_paid": "导入你的数据，我会显示哪些款项将到账、哪些已逾期。",
+      "expenses": "导入生意账户，我来整理开支。",
+      "default": "最后一步：你的数据从哪里来？"
+    },
+    "numbersChoice": {
+      "accounts": "连接我的银行",
+      "import": "导入对账单",
+      "dashboard": "稍后"
+    },
+    "settingUp": "正在准备你的 Securo…",
+    "skip": "跳过",
+    "continue": "继续",
+    "skipped": "跳过",
+    "skipAll": "跳过设置",
+    "helloNamed": "你好，{{name}}！我是 Securo。轻点几下，我就按你的需要把一切准备好。",
+    "pickUpToOrWrite": "最多选 {{count}} 项，或在下方用自己的话写出来",
+    "followUpPlaceholder": "或者用自己的话回答…",
+    "thinking": "思考中…",
+    "signOff": "需要的时候，随时找我。我就在这个聊天里。在实现财务目标的路上，我会一直陪着你。",
+    "typing": "Securo 正在输入",
+    "introWelcome": "欢迎",
+    "introWelcomeNamed": "欢迎，{{name}}",
+    "introTagline": "你的钱，你做主。",
+    "introSkip": "点击或按任意键继续",
+    "loadFailed": "无法加载问题。"
+  },
+  "gettingStarted": {
+    "doneTitle": "设置完成",
+    "doneDesc": "必需内容都已就绪。随着数据增加，仪表盘会逐渐丰富。",
+    "close": "关闭",
+    "hide": "隐藏入门步骤",
+    "optional": "可选",
+    "progress": "{{done}} / {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "添加你的账户",
+        "desc": "活期、储蓄、信用卡：每个都从余额开始。"
+      },
+      "transactions": {
+        "title": "导入你的交易",
+        "desc": "导入银行对账单或手动添加。"
+      },
+      "bank": {
+        "title": "连接你的银行",
+        "desc": "自动同步你的账户。"
+      },
+      "budget": {
+        "title": "设定预算",
+        "desc": "选择每月各分类的支出额度。"
+      },
+      "goal": {
+        "title": "创建目标",
+        "desc": "为旅行、应急储备或其他目标存钱。"
+      },
+      "share": {
+        "title": "邀请他人",
+        "desc": "与伴侣或家人共享此工作区。"
+      },
+      "sharePartner": {
+        "title": "邀请你的伴侣",
+        "desc": "你们都能看到同样的数据，各用自己的账号登录。"
+      },
+      "shareTeam": {
+        "title": "邀请你的团队",
+        "desc": "为公司花钱的人，各用自己的账号登录。"
+      }
+    },
+    "finding": {
+      "topCategory": "本月 {{category}} 花了 {{amount}}。",
+      "topCategoryVs": "本月 {{category}} 花了 {{amount}}，是 {{next}} 的 {{ratio}} 倍。",
+      "reserve": "你平均每月花费 {{average}}。{{months}} 个月的安全垫是 {{target}}；你的余额覆盖了其中的 {{covered}}%。",
+      "subscriptions": "发现 {{count}} 项定期扣费，每月合计 {{amount}}。",
+      "topCategoryPast": "{{month}}{{category}}花了{{amount}}。",
+      "topCategoryPastVs": "{{month}}{{category}}花了{{amount}}，是{{next}}的{{ratio}}倍。"
+    },
+    "welcomeNamed": "欢迎，{{name}}！一起把你的 Securo 准备好",
+    "welcome": "欢迎！一起把你的 Securo 准备好",
+    "startHere": "从高亮的步骤开始。每一步完成后都会自动勾选，这份清单会一直留在这里，直到你完成。",
+    "nextStep": "下一步",
+    "start": "开始",
+    "askAssistant": "询问助手",
+    "askAssistantHint": "不知道从哪里开始？助手可以带你完成任何一步。"
   },
   "agents": {
     "templates": {

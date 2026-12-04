@@ -3214,9 +3214,208 @@
     "next": "Volgende",
     "back": "Terug",
     "finish": "Aan de slag",
-    "firstAccessTitle": "Voordat je begint",
-    "firstAccessDesc": "Kies de taal en het thema van Securo. Je kunt beide later wijzigen via het accountmenu.",
-    "firstAccessContinue": "Doorgaan"
+    "gettingStarted": "Je eerste stappen",
+    "gettingStartedDesc": "Kom altijd terug naar deze lijst. Elke stap vinkt zichzelf af terwijl je verdergaat."
+  },
+  "onboardingChat": {
+    "hello": "Hoi! Ik ben Securo. Een paar snelle tikken en ik richt alles in rond wat u wilt.",
+    "askName": "Hoe mag ik u noemen?",
+    "namePlaceholder": "Uw voornaam",
+    "niceNamed": "Leuk u te ontmoeten, {{name}}.",
+    "niceAnon": "Geen probleem.",
+    "askAudience": "Voor wie is dit?",
+    "audiences": {
+      "personal": "Alleen voor mij",
+      "couple": "Voor mij en mijn partner of gezin",
+      "business": "Voor mijn bedrijf"
+    },
+    "askBusinessName": "Hoe heet het bedrijf? Ik open er een eigen werkruimte voor, los van uw privégeld.",
+    "businessNameLabel": "Bedrijfsnaam",
+    "defaultBusinessName": "Mijn bedrijf",
+    "askIntents": "Hoe hoopt u dat Securo u helpt?",
+    "askIntentsCouple": "Hoe hopen jullie dat Securo helpt?",
+    "askIntentsBusiness": "Hoe kan Securo het bedrijf helpen?",
+    "pickUpTo": "Kies er maximaal {{count}}",
+    "intents": {
+      "debt": "Van schulden en creditcardrente af",
+      "spending": "Zien waar mijn geld naartoe gaat",
+      "reserve": "Een noodbuffer opbouwen",
+      "dream": "Sparen voor een droom",
+      "investments": "Mijn beleggingen volgen en laten groeien",
+      "household": "Samen het huishoudgeld regelen",
+      "separate_money": "Zakelijk en privégeld gescheiden houden",
+      "cash_flow": "Mijn kaspositie voor de komende 30 dagen kennen",
+      "get_paid": "Factureren en op tijd betaald worden",
+      "expenses": "Bedrijfsuitgaven in de hand houden"
+    },
+    "questions": {
+      "weight": "Wat weegt het zwaarst?",
+      "cap": "Weet u al hoeveel u per maand wilt uitgeven?",
+      "months": "Hoeveel maanden zekerheid wilt u?",
+      "what": "Waarvoor spaart u?",
+      "when": "Wanneer wilt u zover zijn?",
+      "where": "Waar belegt u nu?",
+      "split": "Hoe verdelen jullie de kosten?",
+      "own_account": "Heeft het bedrijf een eigen bankrekening?",
+      "receive": "Hoe wordt u meestal betaald?",
+      "issue": "Verstuurt u facturen?",
+      "people": "Hoeveel mensen geven geld uit namens het bedrijf?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Creditcard",
+        "overdraft": "Rood staan",
+        "loan": "Een lening of financiering"
+      },
+      "cap": {
+        "yes": "Ja, ik heb een bedrag",
+        "not_yet": "Nog niet"
+      },
+      "months": {
+        "3": "3 maanden",
+        "6": "6 maanden",
+        "12": "12 maanden"
+      },
+      "what": {
+        "trip": "Een reis",
+        "home": "Een huis",
+        "car": "Een auto",
+        "other": "Iets anders"
+      },
+      "when": {
+        "6m": "Over 6 maanden",
+        "1y": "Over een jaar",
+        "2y": "Over 2 jaar of meer"
+      },
+      "where": {
+        "broker": "Een broker of bank",
+        "treasury": "Staatsobligaties",
+        "bank": "Sparen of deposito bij mijn bank",
+        "crypto": "Crypto of in het buitenland",
+        "none": "Ik beleg nog niet"
+      },
+      "split": {
+        "half": "Fifty-fifty",
+        "income": "Naar verhouding van inkomen",
+        "joint": "Eén gezamenlijke pot"
+      },
+      "own_account": {
+        "yes": "Ja",
+        "not_yet": "Ik gebruik nog mijn eigen rekening"
+      },
+      "receive": {
+        "transfer": "Overboeking",
+        "slip": "Betaalverzoek",
+        "card": "Kaart",
+        "invoice": "Facturen die ik verstuur"
+      },
+      "issue": {
+        "here": "Ja, ik doe het graag hier",
+        "elsewhere": "Ja, in een andere tool"
+      },
+      "people": {
+        "me": "Alleen ik",
+        "few": "2 tot 5",
+        "many": "Meer dan 5"
+      }
+    },
+    "freeTextLabel": "Vertel het in uw eigen woorden",
+    "freeTextPlaceholder": "Of vertel het in uw eigen woorden…",
+    "send": "Versturen",
+    "reading": "Lezen…",
+    "understood": "Begrepen: {{intents}}.",
+    "notUnderstood": "Dat kon ik niet plaatsen. Kies hierboven de optie die het dichtst in de buurt komt.",
+    "numbers": {
+      "debt": "Laten we uitzoeken wat de creditcard u echt kost. Waar komen uw cijfers vandaan?",
+      "spending": "Breng uw cijfers mee en ik laat zien waar het geld naartoe ging.",
+      "reserve": "Met uw cijfers erbij bereken ik hoe groot uw buffer moet zijn.",
+      "dream": "Breng uw cijfers mee en ik vertel hoeveel u elke maand opzij moet zetten.",
+      "investments": "Koppel of importeer en ik breng uw portefeuille op één plek samen.",
+      "household": "Breng jullie cijfers mee en ik help jullie zien wie wat betaald heeft.",
+      "separate_money": "Breng de rekeningen mee en ik help zakelijk en privé gescheiden te houden.",
+      "cash_flow": "Breng uw rekeningen mee en u ziet de komende 30 dagen in seconden.",
+      "get_paid": "Breng uw cijfers mee en ik laat zien wat er binnenkomt en wat te laat is.",
+      "expenses": "Breng de bedrijfsrekeningen mee en ik sorteer de uitgaven.",
+      "default": "Laatste stap: waar komen uw cijfers vandaan?"
+    },
+    "numbersChoice": {
+      "accounts": "Mijn bank koppelen",
+      "import": "Een afschrift importeren",
+      "dashboard": "Later"
+    },
+    "settingUp": "Uw Securo wordt ingericht…",
+    "skip": "Overslaan",
+    "continue": "Doorgaan",
+    "skipped": "Overslaan",
+    "skipAll": "Instellen overslaan",
+    "helloNamed": "Hallo, {{name}}! Ik ben Securo. Een paar tikken en ik richt alles in rond wat u wilt.",
+    "pickUpToOrWrite": "Kies er maximaal {{count}}, of schrijf het hieronder in uw eigen woorden",
+    "followUpPlaceholder": "Of antwoord in uw eigen woorden…",
+    "thinking": "Even nadenken…",
+    "signOff": "Wanneer u me nodig hebt, kunt u op me rekenen. U vindt me hier in de chat. Ik help u onderweg naar uw financiële doelen.",
+    "typing": "Securo typt",
+    "introWelcome": "Welkom",
+    "introWelcomeNamed": "Welkom, {{name}}",
+    "introTagline": "Uw geld, op uw manier.",
+    "introSkip": "Klik of druk op een toets om verder te gaan",
+    "loadFailed": "De vragen konden niet worden geladen."
+  },
+  "gettingStarted": {
+    "doneTitle": "Je bent klaar",
+    "doneDesc": "Het belangrijkste staat. Je dashboard vult zich naarmate je gegevens groeien.",
+    "close": "Sluiten",
+    "hide": "Eerste stappen verbergen",
+    "optional": "Optioneel",
+    "progress": "{{done}} van {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Voeg je rekeningen toe",
+        "desc": "Betaal-, spaarrekening, kaarten: begin elk met het saldo."
+      },
+      "transactions": {
+        "title": "Haal je transacties binnen",
+        "desc": "Importeer een afschrift van je bank of voer ze handmatig in."
+      },
+      "bank": {
+        "title": "Koppel je bank",
+        "desc": "Houd je rekeningen automatisch bij."
+      },
+      "budget": {
+        "title": "Stel een budget in",
+        "desc": "Kies hoeveel je per categorie per maand uitgeeft."
+      },
+      "goal": {
+        "title": "Maak een doel",
+        "desc": "Spaar voor een reis, een buffer of iets anders."
+      },
+      "share": {
+        "title": "Nodig iemand uit",
+        "desc": "Deel deze werkruimte met je partner of een familielid."
+      },
+      "sharePartner": {
+        "title": "Nodig uw partner uit",
+        "desc": "U ziet allebei dezelfde cijfers, elk met een eigen login."
+      },
+      "shareTeam": {
+        "title": "Nodig uw team uit",
+        "desc": "Iedereen die voor het bedrijf uitgeeft, elk met een eigen login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} kostte deze maand {{amount}}.",
+      "topCategoryVs": "{{category}} kostte deze maand {{amount}}, {{ratio}}x zoveel als {{next}}.",
+      "reserve": "U geeft in een gemiddelde maand {{average}} uit. {{months}} maanden zekerheid is {{target}}; uw saldo dekt daarvan {{covered}}%.",
+      "subscriptions": "Terugkerende afschrijvingen gevonden: {{count}}, samen {{amount}} per maand.",
+      "topCategoryPast": "{{category}} kostte {{amount}} in {{month}}.",
+      "topCategoryPastVs": "{{category}} kostte {{amount}} in {{month}}, {{ratio}}x wat naar {{next}} ging."
+    },
+    "welcomeNamed": "Welkom, {{name}}! Laten we uw Securo inrichten",
+    "welcome": "Welkom! Laten we uw Securo inrichten",
+    "startHere": "Begin met de gemarkeerde stap. Elke stap vinkt zichzelf af, en deze lijst blijft hier staan tot u klaar bent.",
+    "nextStep": "Volgende stap",
+    "start": "Beginnen",
+    "askAssistant": "Vraag het de assistent",
+    "askAssistantHint": "Weet u niet waar te beginnen? De assistent helpt u bij elke stap."
   },
   "agents": {
     "templates": {
