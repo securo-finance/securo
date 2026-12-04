@@ -274,15 +274,33 @@ async def test_a_settled_credit_split_across_categories_keeps_the_dashboard_cent
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("full", "lines"),
+    [
+        # Lines reading 0.336, 0.336 and 0.327 in the stamp: sharing the
+        # settled 1.00 out in cents (0.34 / 0.33 / 0.33) left one line 0.006
+        # that rounded to 0.01 of income.
+        ("5.56", ("1.87", "1.87", "1.82")),
+        # Lines reading 0.093, 0.013 and 0.894 at their exact share, or
+        # 0.09, 0.02 and 0.89 once each line reads in cents (#2183): taking
+        # the exact share off a line read in cents left 0.007 of income.
+        ("10.00", ("0.93", "0.13", "8.94")),
+    ],
+)
 async def test_a_fully_settled_converted_credit_across_categories_leaves_no_income(
     session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace,
-    test_categories,
+    test_categories, full, lines,
 ):
-    """A R$ 5.56 credit stamped 1.00, split 1.87 / 1.87 / 1.82, settled in
-    full. Its lines read 0.336, 0.336 and 0.327 in the stamp; sharing the
-    settled 1.00 out in cents (0.34 / 0.33 / 0.33) left one line 0.006 that
-    rounded to 0.01 of income, where the dashboard read 0.00."""
+    """A credit stamped 1.00, split across three categories and settled in
+    full, reads 0.00 of income in the statement, as on the dashboard."""
+    from sqlalchemy import func, select
+
     from app.models.transaction_category_line import TransactionCategoryLine
+    from app.services._query_filters import (
+        line_category_id,
+        line_primary_or_amount,
+        with_category_lines,
+    )
     from app.services.category_statement_service import _settled_credit_offset_by_category
 
     group = Group(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Casa")
@@ -303,13 +321,12 @@ async def test_a_fully_settled_converted_credit_across_categories_leaves_no_inco
     credit = Transaction(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
         account_id=account.id, description="Payback", has_category_lines=True,
-        amount=Decimal("5.56"), amount_primary=Decimal("1.00"), currency="BRL",
+        amount=Decimal(full), amount_primary=Decimal("1.00"), currency="BRL",
         date=date(2025, 2, 10), type="credit", source="manual", status="posted",
         created_at=datetime.now(timezone.utc),
     )
     session.add(credit)
     await session.flush()
-    lines = ("1.87", "1.87", "1.82")
     categories = test_categories[:3]
     for position, (category, amount) in enumerate(zip(categories, lines)):
         session.add(TransactionCategoryLine(
@@ -318,7 +335,7 @@ async def test_a_fully_settled_converted_credit_across_categories_leaves_no_inco
         ))
     session.add(GroupSettlement(
         id=uuid.uuid4(), group_id=group.id, workspace_id=test_workspace.id,
-        from_member_id=friend.id, to_member_id=me.id, amount=Decimal("5.56"),
+        from_member_id=friend.id, to_member_id=me.id, amount=Decimal(full),
         currency="BRL", date=date(2025, 2, 10), receiver_transaction_id=credit.id,
     ))
     await session.commit()
@@ -343,15 +360,19 @@ async def test_a_fully_settled_converted_credit_across_categories_leaves_no_inco
     ]
     assert all(value == 0.0 for value in values), values
 
-    # Each line gives up exactly what it reads, so the lifetime net that
-    # picks the section is zero too, not a cent of income in one category.
-    lifetime = await _settled_credit_offset_by_category(
-        session, test_user.id,
-        [Transaction.workspace_id == test_workspace.id, Transaction.date < date(2025, 3, 1)],
-    )
+    # Each line gives up exactly what the statement reads for it, so the
+    # lifetime net that picks the section is zero too, not a cent of income
+    # in one category.
+    filters = [Transaction.workspace_id == test_workspace.id, Transaction.date < date(2025, 3, 1)]
+    lifetime = await _settled_credit_offset_by_category(session, test_user.id, filters)
+    reads = dict((await session.execute(
+        with_category_lines(
+            select(line_category_id(), func.abs(line_primary_or_amount())).select_from(Transaction)
+        ).where(*filters)
+    )).all())
     assert round(sum(lifetime.values()), 2) == 1.0
-    for category, amount in zip(categories, lines):
-        assert lifetime[category.id] == pytest.approx(float(Decimal(amount) / Decimal("5.56")))
+    for category in categories:
+        assert lifetime[category.id] == pytest.approx(float(reads[category.id]))
 
 
 def test_a_converted_part_of_half_a_cent_rounds_away_from_zero():

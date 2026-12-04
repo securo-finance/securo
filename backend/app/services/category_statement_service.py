@@ -41,7 +41,7 @@ from app.services._query_filters import (
     with_category_lines,
 )
 from app.services.admin_service import get_credit_card_accounting_mode
-from app.services.viewer_currency import viewer_currency
+from app.services.viewer_currency import ViewerCurrency, viewer_currency
 from app.services.reimbursement_netting import reimbursement_offset_parts
 
 UNCATEGORIZED_KEY = "uncategorized"
@@ -117,6 +117,7 @@ async def _settled_credit_offset_by_category(
     session: AsyncSession,
     user_id: uuid.UUID,
     filters: list,
+    viewer: Optional[ViewerCurrency] = None,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the part of the viewer's credits that a group payback
     already settled, for the viewer to subtract.
@@ -154,6 +155,9 @@ async def _settled_credit_offset_by_category(
                 Transaction.amount,
                 func.coalesce(Transaction.amount_primary, Transaction.amount),
                 line_amount(),
+                # Each line as the statement sums it, so the offset comes off
+                # the same cents the line reads there.
+                func.abs(line_primary_or_amount(viewer)),
                 settled.c.amount,
             )
             .select_from(Transaction)
@@ -168,16 +172,16 @@ async def _settled_credit_offset_by_category(
         .order_by(Transaction.id, line_category_id())
     )
     credits: dict[uuid.UUID, list] = {}
-    for tx_id, cat_id, amount, stamp, line, part in result.all():
-        credits.setdefault(tx_id, []).append((cat_id, amount, stamp, line, part))
+    for tx_id, cat_id, amount, stamp, line, reads, part in result.all():
+        credits.setdefault(tx_id, []).append((cat_id, amount, stamp, line, reads, part))
 
     def parts():
         for lines in credits.values():
-            _cat, amount, stamp, _line, part = lines[0]
+            _cat, amount, stamp, _line, _reads, part = lines[0]
             full = abs(Decimal(str(amount or 0)))
             if not full:
                 continue
-            weights = [abs(Decimal(str(line or 0))) for _c, _a, _s, line, _p in lines]
+            weights = [abs(Decimal(str(line or 0))) for _c, _a, _s, line, _r, _p in lines]
             # An ignored line takes no part, so only the counted lines'
             # share of the settled amount comes off.
             counted = sum(weights, Decimal("0"))
@@ -187,13 +191,12 @@ async def _settled_credit_offset_by_category(
             total = others_in_stamp(settled_part, amount, stamp)
             if not total or not counted:
                 continue
-            # The statement sums each line at its exact share of the stamp,
-            # a fraction of a cent. Sharing out the settled cents would leave
-            # one line a sub-cent residue that rounds to 0.01 of income on a
-            # fully settled credit, so the cents that stay income are shared
-            # out instead, and each line gives up the rest of its own share.
-            rate = abs(Decimal(str(stamp or 0))) / full
-            gross = [weight * rate for weight in weights]
+            # Each line gives up what the statement reads for it, less its
+            # part of the cents that stay income. Sharing out the settled
+            # cents instead would leave one line a residue that rounds to
+            # 0.01 of income on a fully settled credit, whether the statement
+            # reads the line at its exact share of the stamp or in cents.
+            gross = [abs(Decimal(str(reads or 0))) for _c, _a, _s, _l, reads, _p in lines]
             kept = as_stored_amount(sum(gross, Decimal("0"))) - total
             if kept < 0:
                 # Settled past the credit: the old cents, clamped by the caller.
@@ -367,6 +370,7 @@ async def get_category_statement(
             settled = await _settled_credit_offset_by_category(
                 session, user_id,
                 [*base_filters, report_date >= m_start, report_date < m_end],
+                viewer,
             )
             for cat_id, offset in settled.items():
                 credits, debits = totals.get(cat_id, (0.0, 0.0))
@@ -442,7 +446,7 @@ async def get_category_statement(
                     lifetime_net[cat_id] = lifetime_net.get(cat_id, 0.0) + float(offset)
         # The section follows the same settled-credit rule as the monthly values.
         settled = await _settled_credit_offset_by_category(
-            session, user_id, [*base_filters, report_date < lifetime_end],
+            session, user_id, [*base_filters, report_date < lifetime_end], viewer,
         )
         for cat_id, offset in settled.items():
             if cat_id is not None:
