@@ -906,7 +906,12 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
             {time}
             {/* The persisted tool_call_id is stable across reloads, so it
                 keys the "applied" marker in localStorage. */}
-            <AssistantRounds agent={agent} rounds={rounds} proposalId={(tool) => tool.key} />
+            <AssistantRounds
+              agent={agent}
+              rounds={rounds}
+              proposalId={(tool) => tool.key}
+              timesBefore={timesWithin(turn.messages)}
+            />
           </div>
         )
       })}
@@ -916,11 +921,14 @@ function HistoryView({ agent, history }: { agent: Agent; history: AgentMessage[]
 
 /** A reply, round by round: each round's text as its own message, then the
  *  tools that round called (proposals as action cards, the rest as one line). */
-function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
+function AssistantRounds({ agent, rounds, cursor = false, proposalId, timesBefore }: {
   agent: Agent
   rounds: Round[]
   cursor?: boolean
   proposalId: (tool: Round['tools'][number]) => string
+  /** The time to show above a round, by its key, when a reply spans a pause
+   *  or midnight (the turn's own first time is shown above it). */
+  timesBefore?: Record<string, string>
 }) {
   const { t } = useTranslation()
   // A managed instance is for people, not for who builds agents: what a
@@ -946,6 +954,7 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
         )
         return (
           <div key={round.key} className="space-y-2">
+            {timesBefore?.[round.key] && <ChatTime at={timesBefore[round.key]} />}
             {round.text && r === firstText && (
               <div className="ms-9 text-[11px] font-medium text-muted-foreground">{agentLabel(agent, t)}</div>
             )}
@@ -978,6 +987,18 @@ function AssistantRounds({ agent, rounds, cursor = false, proposalId }: {
       })}
     </>
   )
+}
+
+/** Within one reply: the time above each message that comes after a pause
+ *  or on another day than the one before it. */
+function timesWithin(messages: AgentMessage[]): Record<string, string> {
+  const times: Record<string, string> = {}
+  for (let i = 1; i < messages.length; i++) {
+    if (showsChatTime(new Date(messages[i - 1].created_at), new Date(messages[i].created_at))) {
+      times[messages[i].id] = messages[i].created_at
+    }
+  }
+  return times
 }
 
 type Turn =
