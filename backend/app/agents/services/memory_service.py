@@ -372,8 +372,15 @@ async def edit(
     if content is not None:
         text = clean(content)
         stored = await _stored(session, entry.workspace_id, entry.user_id)
-        if any(r.id != entry.id and _key(r.content) == _key(text) for r in stored):
+        # A duplicate is one the same agent reads; another agent keeping the
+        # same fact alone is no duplicate.
+        reader = entry.agent_id or agent_id
+        if any(
+            r.id != entry.id and _key(r.content) == _key(text) and (r.agent_id is None or r.agent_id == reader)
+            for r in stored
+        ):
             raise MemoryRefused("Another entry already says that")
+        # The limit counts everything stored, wherever it is read.
         _check_size([text if r.id == entry.id else r.content for r in stored])
         entry.content, entry.source = text, "person"
     if agent_only is not None:

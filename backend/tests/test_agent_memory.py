@@ -586,13 +586,29 @@ async def test_the_limit_counts_every_agents_entries(session, test_user, test_wo
 
 
 async def test_editing_a_shared_entry_respects_the_limits(session, test_user, test_workspace):
-    long = "x" * 99
+    # Exactly at the limit: 40 entries of 100 characters.
     for i in range(memory_service.MAX_ENTRIES):
-        session.add(AgentMemory(workspace_id=test_workspace.id, agent_id=None, user_id=None, content=f"{i:02d}{long}"))
+        session.add(AgentMemory(workspace_id=test_workspace.id, agent_id=None, user_id=None, content=f"{i:02d}" + "x" * 98))
     await session.commit()
     first = (await session.scalars(select(AgentMemory).where(AgentMemory.workspace_id == test_workspace.id))).first()
+    same_length = await memory_service.edit(session, first, "zz" + "y" * 98)
+    assert len(same_length.content) == 100  # still 4,000: allowed
     with pytest.raises(memory_service.MemoryRefused, match="full"):
-        await memory_service.edit(session, first, first.content + " and a bit more")
+        await memory_service.edit(session, first, "zz" + "y" * 99)  # 4,001
+
+
+async def test_an_edit_may_match_what_another_agent_keeps_alone(session, test_user, test_workspace, test_agent):
+    other = await _other_agent(session, test_user, test_workspace)
+    common = dict(workspace_id=test_workspace.id, user_id=test_user.id)
+    await memory_service.apply(session, **common, agent_id=other.id, operations=[
+        {"op": "add", "scope": "person", "agent_only": True, "content": "Prefers tables"},
+    ])
+    await memory_service.apply(session, **common, agent_id=test_agent.id, operations=[
+        {"op": "add", "scope": "person", "agent_only": True, "content": "Prefers bullets"},
+    ])
+    mine = next(r for r in await _rows(session, test_agent) if r.content == "Prefers bullets")
+    edited = await memory_service.edit(session, mine, "Prefers tables", agent_id=test_agent.id)
+    assert edited.content == "Prefers tables"
 
 
 async def test_undo_never_overwrites_a_later_edit(client, auth_headers, test_agent):
