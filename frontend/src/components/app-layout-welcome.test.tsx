@@ -177,3 +177,23 @@ it('waits for the workspace list before the conversation starts', async () => {
   )
   expect(await screen.findByRole('dialog', { name: 'First-run conversation' })).toBeInTheDocument()
 })
+
+it('keeps the same conversation when the workspace list reloads after it started', async () => {
+  const shell = () => (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<p>Dashboard page</p>} />
+      </Route>
+    </Routes>
+  )
+  const { rerender } = renderShell()
+  const started = await screen.findByRole('dialog', { name: 'First-run conversation' })
+
+  // A business opened by the answers reloads the list.
+  loading.value = true
+  rerender(shell())
+  expect(screen.getByRole('dialog', { name: 'First-run conversation' })).toBe(started)
+  loading.value = false
+  rerender(shell())
+  expect(screen.getByRole('dialog', { name: 'First-run conversation' })).toBe(started)
+})
