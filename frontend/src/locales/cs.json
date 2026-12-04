@@ -2557,6 +2557,7 @@
     "sourcePurchase": "Nákup",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",
+    "valueTooLarge": "{{field}}: hodnota je příliš vysoká. Maximum je {{max}}.",
     "sold": "Prodáno",
     "synced": "Synchronizováno",
     "syncedFrom": "Synchronizováno z {{source}}",

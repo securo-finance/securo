@@ -2405,6 +2405,7 @@
     "sourcePurchase": "取得",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
+    "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
     "sold": "売却済み",
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",

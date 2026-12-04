@@ -2407,6 +2407,7 @@
     "sourcePurchase": "Aankoop",
     "valueAdded": "Toegevoegde waarde",
     "valueDeleted": "Waarde verwijderd",
+    "valueTooLarge": "{{field}} is te groot. Het maximum is {{max}}.",
     "sold": "Verkocht",
     "synced": "Gesynchroniseerd",
     "syncedFrom": "Gesynchroniseerd vanaf {{source}}",

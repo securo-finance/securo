@@ -2407,6 +2407,7 @@
     "sourcePurchase": "Vásárlás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",
+    "valueTooLarge": "{{field}}: az érték túl nagy. A legnagyobb megengedett érték {{max}}.",
     "sold": "Eladva",
     "synced": "Szinkronizálva",
     "syncedFrom": "Szinkronizálva innen: {{source}}",

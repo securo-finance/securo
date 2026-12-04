@@ -2444,6 +2444,7 @@
     "sourcePurchase": "Покупка",
     "valueAdded": "Стоимость добавлена",
     "valueDeleted": "Стоимость удалена",
+    "valueTooLarge": "{{field}}: слишком большое значение. Максимум {{max}}.",
     "sold": "Продано",
     "synced": "Синхронизировано",
     "syncedFrom": "Синхронизировано из {{source}}",

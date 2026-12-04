@@ -2405,6 +2405,7 @@
     "sourcePurchase": "खरीद",
     "valueAdded": "मूल्य जोड़ा गया",
     "valueDeleted": "मूल्य हटाया गया",
+    "valueTooLarge": "{{field}} बहुत बड़ा है। अधिकतम {{max}} हो सकता है।",
     "sold": "बेचा गया",
     "synced": "सिंक हुआ",
     "syncedFrom": "{{source}} से सिंक हुआ",

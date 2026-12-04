@@ -2428,6 +2428,7 @@
     "sourcePurchase": "רכישה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",
+    "valueTooLarge": "{{field}}: הערך גדול מדי. המקסימום הוא {{max}}.",
     "sold": "נמכר",
     "synced": "מסונכרן",
     "syncedFrom": "סונכרן מ-{{source}}",
