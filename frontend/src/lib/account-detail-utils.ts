@@ -144,3 +144,22 @@ export function runningBalanceChartFrom(from: string, to: string): string {
   const earliestDay = format(earliest, 'yyyy-MM-dd')
   return from < earliestDay ? earliestDay : from
 }
+
+type CycleRange = { start: string; end: string }
+
+/** Return the credit card cycles after the newest published bill, oldest
+ * first, ending with the open cycle that contains `today`. Every cycle that
+ * starts on or after the newest bill's close date has no bill yet, including
+ * one that has closed but whose bill the provider has not published. */
+export function cyclesAfterNewestBill(
+  newestBillCloseDate: string,
+  today: Date,
+  cycleOf: (reference: Date) => CycleRange,
+): CycleRange[] {
+  const cycles = [cycleOf(today)]
+  for (;;) {
+    const previous = cycleOf(addDays(parseISO(cycles[0].start + 'T00:00:00'), -1))
+    if (previous.start < newestBillCloseDate) return cycles
+    cycles.unshift(previous)
+  }
+}
