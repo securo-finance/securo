@@ -222,7 +222,9 @@ export function AppLayout() {
   const [welcomeOpened, setWelcomeOpened] = useState(false)
   const needsWelcome = !!showTour && !user.preferences?.first_access_confirmed
   if (needsWelcome && !welcomeOpened && !firstAccessDone) setWelcomeOpened(true)
-  const showFirstAccess = !!showTour && !firstAccessDone && (needsWelcome || welcomeOpened)
+  // Not gated on the tour: the conversation saves `onboarding_completed`
+  // before its last requests, and must stay until it calls back.
+  const showFirstAccess = !firstAccessDone && (needsWelcome || welcomeOpened)
 
   const handleTourComplete = useCallback(async () => {
     localStorage.setItem('onboarding_completed', 'true')

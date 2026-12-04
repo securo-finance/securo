@@ -142,7 +142,9 @@ export function OnboardingConversation({ onDone }: Props) {
     say({ from: 'me', key: `audiences.${chosen}` })
     // The account already has a business workspace (one opened with it):
     // the answers go there, so there is no name to ask.
-    const hasBusiness = workspaces.some((w) => w.kind === 'business' && w.role === 'owner' && !w.is_archived)
+    const hasBusiness = workspaces.some(
+      (w) => w.kind === 'business' && (w.role === 'owner' || w.role === 'manager') && !w.is_archived,
+    )
     if (chosen === 'business' && hasBusiness) {
       say({ from: 'securo', key: 'askIntentsBusiness' })
       setStage('intents')

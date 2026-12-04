@@ -65,13 +65,23 @@ vi.mock('@/components/update-available-banner', () => ({ UpdateAvailableBanner: 
 vi.mock('@/components/update-available-dialog', () => ({ UpdateAvailableDialog: () => null }))
 vi.mock('@/components/backup-dialog', () => ({ BackupDialog: () => null }))
 // The conversation is covered on its own; here it only ends.
-vi.mock('@/components/onboarding-conversation', () => ({
-  OnboardingConversation: ({ onDone }: { onDone: (r: unknown) => void }) => (
-    <div role="dialog" aria-label="First-run conversation">
-      <button onClick={() => onDone({ destination: 'import' })}>Finish</button>
-    </div>
-  ),
-}))
+vi.mock('@/components/onboarding-conversation', async () => {
+  const { useAuth } = await import('@/contexts/auth-context')
+  return {
+    OnboardingConversation: ({ onDone }: { onDone: (r: unknown) => void }) => {
+      const { user, updateUser } = useAuth()
+      return (
+        <div role="dialog" aria-label="First-run conversation">
+          {/* Like the real one: the account is saved as done before the last requests. */}
+          <button onClick={() => updateUser({ ...user!, preferences: { ...user!.preferences, first_access_confirmed: true, onboarding_completed: true } })}>
+            Save
+          </button>
+          <button onClick={() => onDone({ destination: 'import' })}>Finish</button>
+        </div>
+      )
+    },
+  }
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -116,4 +126,15 @@ it('keeps the tour for an account that confirmed its first access before the con
 
   expect(await screen.findByRole('button', { name: 'Skip tour' })).toBeInTheDocument()
   expect(screen.queryByRole('dialog', { name: 'First-run conversation' })).not.toBeInTheDocument()
+})
+
+it('keeps the conversation on screen after the account is saved as done, until it calls back', async () => {
+  const { user } = renderShell()
+
+  await user.click(await screen.findByRole('button', { name: 'Save' }))
+
+  expect(screen.getByRole('dialog', { name: 'First-run conversation' })).toBeInTheDocument()
+  expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Finish' }))
+  expect(await screen.findByText('Import page')).toBeInTheDocument()
 })

@@ -9,6 +9,7 @@ says so; the dashboard then asks for their numbers instead.
 
 import uuid
 from datetime import timedelta
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from sqlalchemy import select
@@ -19,6 +20,20 @@ from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.services import dashboard_service, onboarding_service
 from app.services.recurring_detector_service import detect_recurring_patterns
+
+
+_CENT = Decimal("0.01")
+
+
+def _money(value: float | Decimal) -> Decimal:
+    """The dashboard hands its totals over as floats; read each one by its
+    printed value (`str`), so a float's binary error never enters the sum."""
+    return Decimal(str(value))
+
+
+def _cents(value: Decimal) -> float:
+    """Rounded to the cent half up, then a JSON number, as the dashboard sends."""
+    return float(value.quantize(_CENT, rounding=ROUND_HALF_UP))
 
 
 async def _has_transactions(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
@@ -46,7 +61,7 @@ async def _top_category(session: AsyncSession, workspace: Workspace, user_id: uu
         "month": month.isoformat()[:7],
         "category": top.category_name,
         "category_id": top.category_id,
-        "amount": round(top.total, 2),
+        "amount": _cents(_money(top.total)),
         "share": round(top.percentage, 1),
     }
     if len(rows) > 1 and rows[1].total > 0:
@@ -66,21 +81,21 @@ async def _reserve(
     # The trend lists only months with rows, so the month under way is found
     # by its label, not by its place.
     current = app_today().isoformat()[:7]
-    full = [m.expenses for m in trend if m.month != current and (m.expenses > 0 or m.income > 0)]
+    full = [_money(m.expenses) for m in trend if m.month != current and (m.expenses > 0 or m.income > 0)]
     if not any(full):
-        full = [m.expenses for m in trend if m.expenses > 0]
+        full = [_money(m.expenses) for m in trend if m.expenses > 0]
     if not full:
         return None
-    average = sum(full) / len(full)
+    average = sum(full, Decimal(0)) / len(full)
     summary = await dashboard_service.get_summary(session, workspace.id, user_id)
-    target = average * months_wanted
-    balance = max(summary.total_balance_primary, 0.0)
+    target = (average * months_wanted).quantize(_CENT, rounding=ROUND_HALF_UP)
+    balance = max(_money(summary.total_balance_primary), Decimal(0))
     return {
         "kind": "reserve",
-        "average_expenses": round(average, 2),
+        "average_expenses": _cents(average),
         "months": months_wanted,
-        "target": round(target, 2),
-        "covered": round(min(balance / target, 1.0) * 100, 0) if target else 0,
+        "target": _cents(target),
+        "covered": int((min(balance / target, Decimal(1)) * 100).quantize(Decimal(1), rounding=ROUND_DOWN)) if target else 0,
         "currency": summary.primary_currency,
     }
 
@@ -92,7 +107,7 @@ async def _subscriptions(session: AsyncSession, workspace: Workspace) -> Optiona
     return {
         "kind": "subscriptions",
         "count": detected.active_subscriptions_count,
-        "monthly": float(detected.total_monthly_subscription_cost),
+        "monthly": _cents(detected.total_monthly_subscription_cost),
         "currency": workspace.default_currency,
     }
 
@@ -150,7 +165,7 @@ def proposals(discovery: dict, language: Optional[str]) -> list[dict]:
         })
     if finding.get("kind") == "top_category" and finding.get("category_id") and finding.get("amount"):
         # A tenth below what went there this month, rounded to a whole amount.
-        amount = max(1, int(float(finding["amount"]) * 0.9))
+        amount = max(Decimal(1), (_money(finding["amount"]) * Decimal("0.9")).quantize(Decimal(1), rounding=ROUND_DOWN))
         out.append({
             "kind": "create_budget",
             "proposed": {

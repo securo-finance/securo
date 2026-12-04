@@ -175,16 +175,20 @@ async def save(
 
 
 async def _unanswered_business(session: AsyncSession, user: User) -> Optional[Workspace]:
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
 
     from app.models.workspace import WorkspaceMember
 
+    owner = select(WorkspaceMember.workspace_id).where(
+        WorkspaceMember.user_id == user.id, WorkspaceMember.role == "owner"
+    )
     found = await session.execute(
         select(Workspace)
-        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
         .where(
-            WorkspaceMember.user_id == user.id,
-            WorkspaceMember.role == "owner",
+            # One the account owns as a member, or runs as its manager (a
+            # workspace created without joining it); not one handed to someone
+            # else to run.
+            or_(Workspace.id.in_(owner), Workspace.managed_by_user_id == user.id),
             Workspace.kind == "business",
             Workspace.is_archived.is_(False),
             Workspace.onboarding.is_(None),

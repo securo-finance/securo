@@ -335,3 +335,29 @@ async def test_a_full_month_with_nothing_spent_still_counts_in_the_average(sessi
 
     assert finding["average_expenses"] == pytest.approx(66.67, abs=0.01)
     assert finding["target"] == pytest.approx(400.0, abs=0.05)
+
+
+@pytest.mark.asyncio
+async def test_a_business_workspace_the_account_runs_without_joining_takes_the_answers(
+    client, session, test_user, test_workspace, auth_headers
+):
+    # Created without self membership: the account runs it as its manager.
+    managed = Workspace(id=uuid.uuid4(), name="Run", kind="business", created_by_user_id=test_user.id,
+                        managed_by_user_id=test_user.id, default_currency="EUR")
+    session.add(managed)
+    await session.commit()
+
+    refuse = HTTPException(status_code=403, detail={"code": "quota_exceeded"})
+    with patch("app.services.quota_service.check_new_workspace", side_effect=refuse):
+        assert (await client.get(URL, headers=auth_headers)).json()["can_open_business"] is True
+        r = await client.post(URL, headers=auth_headers, json={"audience": "business", "intents": ["cash_flow"]})
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"workspace_id": str(managed.id), "switched": True}
+
+
+def test_proposals_round_to_the_cent_half_up():
+    from app.services.onboarding_discovery_service import _cents, _money
+
+    # 2.675 as a float is 2.67499999...; read by its printed value it rounds up.
+    assert _cents((_money(2.67) + _money(2.68)) / 2) == 2.68
