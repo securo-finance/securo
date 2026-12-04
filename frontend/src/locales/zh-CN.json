@@ -4558,7 +4558,8 @@
       "beyondAmount": "报销的关联金额不能超过其自身金额。",
       "shrink": "金额不能小于已从中关联出去的金额。",
       "unlinkFirstDirection": "请先取消关联报销，再更改方向。",
-      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。"
+      "unlinkFirstGroupSplit": "请先取消关联报销，再在多人之间分摊。",
+      "unlinkFirstTransfer": "请先取消关联报销，再关联为转账。"
     }
   },
   "notifications": {

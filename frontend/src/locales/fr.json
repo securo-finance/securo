@@ -4573,7 +4573,8 @@
       "beyondAmount": "Un remboursement ne peut pas être lié pour plus que son montant.",
       "shrink": "Le montant ne peut pas être inférieur à ce qui en est déjà lié.",
       "unlinkFirstDirection": "Déliez les remboursements avant de changer le sens.",
-      "unlinkFirstGroupSplit": "Déliez les remboursements avant de partager entre personnes."
+      "unlinkFirstGroupSplit": "Déliez les remboursements avant de partager entre personnes.",
+      "unlinkFirstTransfer": "Déliez les remboursements avant de la lier comme virement."
     }
   },
   "notifications": {

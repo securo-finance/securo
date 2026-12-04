@@ -4573,7 +4573,8 @@
       "beyondAmount": "Un rimborso non può essere collegato per più del suo importo.",
       "shrink": "L'importo non può essere inferiore a quanto già collegato da esso.",
       "unlinkFirstDirection": "Scollega i rimborsi prima di cambiare la direzione.",
-      "unlinkFirstGroupSplit": "Scollega i rimborsi prima di dividere tra persone."
+      "unlinkFirstGroupSplit": "Scollega i rimborsi prima di dividere tra persone.",
+      "unlinkFirstTransfer": "Scollega i rimborsi prima di collegarla come trasferimento."
     }
   },
   "notifications": {

@@ -4558,7 +4558,8 @@
       "beyondAmount": "精算はその金額を超えて紐付けできません。",
       "shrink": "金額は、すでに紐付けられている額より小さくできません。",
       "unlinkFirstDirection": "方向を変更する前に精算の紐付けを解除してください。",
-      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。"
+      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。",
+      "unlinkFirstTransfer": "振替としてリンクする前に精算の紐付けを解除してください。"
     }
   },
   "notifications": {

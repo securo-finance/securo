@@ -4560,7 +4560,8 @@
       "beyondAmount": "Een terugbetaling kan niet voor meer dan haar bedrag worden gekoppeld.",
       "shrink": "Het bedrag kan niet lager zijn dan wat er al van is gekoppeld.",
       "unlinkFirstDirection": "Ontkoppel de terugbetalingen voordat je de richting wijzigt.",
-      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt."
+      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt.",
+      "unlinkFirstTransfer": "Ontkoppel de terugbetalingen voordat je haar als overboeking koppelt."
     }
   },
   "notifications": {

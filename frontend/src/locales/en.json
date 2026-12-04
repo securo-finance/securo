@@ -4558,7 +4558,8 @@
       "beyondAmount": "A reimbursement cannot be linked for more than its amount.",
       "shrink": "The amount cannot be less than what is linked out of it.",
       "unlinkFirstDirection": "Unlink the reimbursements before changing the direction.",
-      "unlinkFirstGroupSplit": "Unlink the reimbursements before splitting among people."
+      "unlinkFirstGroupSplit": "Unlink the reimbursements before splitting among people.",
+      "unlinkFirstTransfer": "Unlink the reimbursements before linking it as a transfer."
     }
   },
   "notifications": {

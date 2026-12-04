@@ -9,13 +9,15 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import select
 
+from app.models.account import Account
 from app.models.category import Category
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 from app.schemas.reimbursement import ReimbursementAllocationInput
-from app.services import reimbursement_service
+from app.services import reimbursement_service, transaction_service, transfer_detection_service
 
 
 @pytest.fixture
@@ -421,3 +423,53 @@ async def test_the_cap_uses_the_counterparts_current_amount_not_a_loaded_one(ses
 
     with pytest.raises(ValueError, match="beyond its amount"):
         await reimbursement_service.replace_allocations(session, dinner, [_alloc(payback, 40)])
+
+
+@pytest_asyncio.fixture
+async def linked_and_twin(session, make_tx, test_user, test_workspace):
+    """A partly linked payback, and a debit elsewhere that mirrors it."""
+    other = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Savings", type="savings", balance=0, currency="BRL",
+    )
+    session.add(other)
+    await session.flush()
+    dinner, payback = await make_tx(40), await make_tx(100, "credit")
+    await reimbursement_service.replace_allocations(session, dinner, [_alloc(payback, 40)])
+    twin = await make_tx(100)
+    twin.account_id = other.id
+    await session.commit()
+    return dinner, payback, twin, other
+
+
+@pytest.mark.asyncio
+async def test_detection_leaves_linked_rows_alone(session, test_workspace, linked_and_twin):
+    _, payback, twin, _ = linked_and_twin
+
+    assert await transfer_detection_service.detect_transfer_pairs(session, test_workspace.id) == 0
+    await session.refresh(payback)
+    await session.refresh(twin)
+    assert payback.transfer_pair_id is None and twin.transfer_pair_id is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("side", [0, 1], ids=["anchor", "counterpart"])
+async def test_a_linked_row_cannot_be_made_a_transfer(
+    session, test_workspace, test_user, make_tx, linked_and_twin, side
+):
+    linked = linked_and_twin[side]
+    other = linked_and_twin[3]
+    opposite = await make_tx(100, "credit" if linked.type == "debit" else "debit")
+    opposite.account_id = other.id
+    await session.commit()
+    ids = [linked.id, opposite.id]
+
+    with pytest.raises(ValueError, match="Unlink the reimbursements"):
+        await transaction_service.link_existing_as_transfer(session, test_workspace.id, ids)
+    with pytest.raises(ValueError, match="Unlink the reimbursements"):
+        await transaction_service.create_transfer_counterpart(
+            session, test_workspace.id, test_user.id, linked.id, other.id
+        )
+    assert await transaction_service.get_transfer_candidates(session, test_workspace.id, linked.id) == []
+    offered = await transaction_service.get_transfer_candidates(session, test_workspace.id, opposite.id)
+    assert linked.id not in [tx.id for tx in offered]

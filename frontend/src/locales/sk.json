@@ -4754,7 +4754,8 @@
       "beyondAmount": "Náhradu nemožno prepojiť na viac, než je jej suma.",
       "shrink": "Suma nemôže byť nižšia, než čo je z nej už prepojené.",
       "unlinkFirstDirection": "Pred zmenou smeru zrušte prepojenie náhrad.",
-      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad."
+      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad.",
+      "unlinkFirstTransfer": "Pred prepojením ako prevod zrušte prepojenie náhrad."
     }
   },
   "notifications": {

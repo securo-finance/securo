@@ -4572,7 +4572,8 @@
       "beyondAmount": "Um reembolso não pode ser associado por mais do que o seu montante.",
       "shrink": "O montante não pode ser inferior ao já associado a partir dele.",
       "unlinkFirstDirection": "Desassocie os reembolsos antes de mudar o sentido.",
-      "unlinkFirstGroupSplit": "Desassocie os reembolsos antes de dividir entre pessoas."
+      "unlinkFirstGroupSplit": "Desassocie os reembolsos antes de dividir entre pessoas.",
+      "unlinkFirstTransfer": "Desassocie os reembolsos antes de a associar como transferência."
     }
   },
   "notifications": {

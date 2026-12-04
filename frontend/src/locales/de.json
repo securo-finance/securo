@@ -4559,7 +4559,8 @@
       "beyondAmount": "Eine Erstattung kann nicht über ihren Betrag hinaus verknüpft werden.",
       "shrink": "Der Betrag darf nicht kleiner sein als das, was bereits davon verknüpft ist.",
       "unlinkFirstDirection": "Löse die Erstattungen, bevor du die Richtung änderst.",
-      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst."
+      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst.",
+      "unlinkFirstTransfer": "Löse die Erstattungen, bevor du sie als Überweisung verknüpfst."
     }
   },
   "notifications": {

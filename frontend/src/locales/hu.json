@@ -4558,7 +4558,8 @@
       "beyondAmount": "Egy visszatérítés nem kapcsolható össze az összegénél többre.",
       "shrink": "Az összeg nem lehet kevesebb annál, amennyi már összekapcsolva van belőle.",
       "unlinkFirstDirection": "Az irány módosítása előtt bontsd a visszatérítések kapcsolatát.",
-      "unlinkFirstGroupSplit": "A személyek közötti megosztás előtt bontsd a visszatérítések kapcsolatát."
+      "unlinkFirstGroupSplit": "A személyek közötti megosztás előtt bontsd a visszatérítések kapcsolatát.",
+      "unlinkFirstTransfer": "Átvezetésként való összekapcsolás előtt bontsd a visszatérítések kapcsolatát."
     }
   },
   "notifications": {

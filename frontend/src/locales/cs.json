@@ -4770,7 +4770,8 @@
       "beyondAmount": "Náhradu nelze propojit na víc, než je její částka.",
       "shrink": "Částka nemůže být nižší než to, co je z ní už propojeno.",
       "unlinkFirstDirection": "Před změnou směru zrušte propojení náhrad.",
-      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad."
+      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad.",
+      "unlinkFirstTransfer": "Před propojením jako převod zrušte propojení náhrad."
     }
   },
   "notifications": {
