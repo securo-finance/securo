@@ -1723,7 +1723,7 @@
     "notFound": "היעד הזה כבר לא קיים.",
     "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
     "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
-    "linkedWalletNotFound": "התיק המקושר לא נמצא."
+    "linkedWalletNotFound": "הארנק המקושר לא נמצא."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",

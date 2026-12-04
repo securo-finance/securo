@@ -1731,7 +1731,7 @@
     "notFound": "Ця ціль більше не існує.",
     "linkedAccountNotFound": "Пов'язаний рахунок не знайдено.",
     "linkedAssetNotFound": "Пов'язаний актив не знайдено.",
-    "linkedWalletNotFound": "Пов'язаний портфель не знайдено."
+    "linkedWalletNotFound": "Пов'язаний гаманець не знайдено."
   },
   "recurring": {
     "makeFromTransaction": "Нова регулярна операція з цієї операції",

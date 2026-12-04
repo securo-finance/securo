@@ -1731,7 +1731,7 @@
     "notFound": "Эта цель больше не существует.",
     "linkedAccountNotFound": "Связанный счёт не найден.",
     "linkedAssetNotFound": "Связанный актив не найден.",
-    "linkedWalletNotFound": "Связанный портфель не найден."
+    "linkedWalletNotFound": "Связанный кошелек не найден."
   },
   "recurring": {
     "makeFromTransaction": "Новая регулярная операция из этой операции",
