@@ -281,21 +281,52 @@ def line_amount():
     )
 
 
+def _lines_before():
+    """What the joined part's earlier lines (by position) add up to."""
+    earlier = aliased(TransactionCategoryLine, name="earlier_line")
+    return (
+        select(func.coalesce(func.sum(earlier.amount), 0))
+        .where(
+            earlier.transaction_id == CATEGORY_LINE.transaction_id,
+            earlier.position < CATEGORY_LINE.position,
+        )
+        .correlate(CATEGORY_LINE)
+        .scalar_subquery()
+    )
+
+
+def _line_share_in_cents(total):
+    """The joined part's share of `total`, a row-level figure in cents.
+
+    Each part is the rounded running total through it minus the rounded
+    running total before it, so the parts are whole cents and add up to
+    `total` exactly (10.00 in three equal lines is 3.33, 3.34 and 3.33).
+    Unrounded shares (3.333...) left every view to round on its own: the
+    Statement per category, the dashboard per month, the budget not at all.
+    Multiplying before dividing keeps an exact share exact (150 * 100 / 150
+    is 100); the `* 1.0` keeps SQLite from dividing two integers.
+    """
+    whole = func.nullif(func.abs(Transaction.amount), 0)
+    before = _lines_before()
+
+    def running(amount):
+        return func.round((total * amount * literal_column("1.0")) / whole, 2)
+
+    return case(
+        (CATEGORY_LINE.id.is_(None), total),
+        else_=running(before + CATEGORY_LINE.amount) - running(before),
+    )
+
+
 def line_amount_primary(viewer: Optional["ViewerCurrency"] = None):
     """The joined part's `amount_primary` (NULL when the row has none).
 
-    Multiplying before dividing keeps the result exact whenever the part's
-    share is (150 * 100 / 150 is 100, where 150 * (100 / 150) carries a
-    rounded ratio into every total). The `* 1.0` keeps SQLite from dividing
-    two integers. With a `viewer`, the stamp is read in their currency, so
-    another member's row is converted instead of taken as theirs.
+    In whole cents that add up to the row's own, see `_line_share_in_cents`.
+    With a `viewer`, the stamp is read in their currency, so another
+    member's row is converted instead of taken as theirs.
     """
     primary = viewer.amount() if viewer is not None else Transaction.amount_primary
-    return case(
-        (CATEGORY_LINE.id.is_(None), primary),
-        else_=(primary * CATEGORY_LINE.amount * literal_column("1.0"))
-        / func.nullif(func.abs(Transaction.amount), 0),
-    )
+    return _line_share_in_cents(primary)
 
 
 def line_primary_or_amount(viewer: Optional["ViewerCurrency"] = None):
@@ -308,11 +339,7 @@ def line_amount_account():
 
     Same arithmetic as `line_amount_primary`, for the account's currency.
     """
-    return case(
-        (CATEGORY_LINE.id.is_(None), Transaction.amount_account),
-        else_=(Transaction.amount_account * CATEGORY_LINE.amount * literal_column("1.0"))
-        / func.nullif(func.abs(Transaction.amount), 0),
-    )
+    return _line_share_in_cents(Transaction.amount_account)
 
 
 def line_account_or_amount():
