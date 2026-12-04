@@ -56,6 +56,8 @@ class Agent(Base):
     # message before each turn — user name, currency, today's date,
     # account list. Saves the user from having to repeat themselves.
     auto_context: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # The agent remembers lasting facts across conversations (ADR 0071).
+    memory_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # At most one agent per user has is_default=True (enforced by partial

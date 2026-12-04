@@ -24,12 +24,13 @@
  * window, dragged by its header, that leaves the page usable behind it;
  * the mode and the window's spot are remembered. Phones keep the panel.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { agentLabel } from '@/lib/agent-label'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, BookOpen, GripVertical, History, Loader2, PanelRight, PictureInPicture2, Plus, Settings, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -72,6 +73,9 @@ interface Props {
   /** Open on this conversation (a run picked from the agent button). The
    *  nonce makes picking the same one again count. */
   focus?: { agentId: string | null; conversationId: string; nonce: number } | null
+  /** Open in place, with no slide: something already brought it there (the
+   *  first-run conversation becoming the panel). */
+  instant?: boolean
 }
 
 const STORAGE_KEY = 'securo.global-chat'
@@ -292,11 +296,22 @@ function useChatWindow(open: boolean) {
   }
 }
 
-export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus }: Props) {
+export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus, instant }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const chatWindow = useChatWindow(open)
   const { floating } = chatWindow
+  const navigate = useNavigate()
+  // A page the assistant opens (ADR 0073): a floating window stays beside
+  // it; the side panel, which covers the page, steps aside (the
+  // conversation is kept, and the agent button brings it back).
+  const openPage = useCallback(
+    (url: string) => {
+      navigate(url)
+      if (!floating) onOpenChange(false)
+    },
+    [navigate, floating, onOpenChange],
+  )
   // On a managed instance the workspace has one assistant, created by the
   // default lookup; there is no list to pick from and no builder (ADR 0064).
   const { managedInstance } = useFeatureFlags()
@@ -417,7 +432,8 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
               // tinted veil + small blur. Distinct from the heavier
               // bg-black/30 we had before, which felt like a modal cut.
               'fixed inset-0 z-50 backdrop-blur-[3px] bg-background/40',
-              'data-[state=open]:animate-in data-[state=closed]:animate-out',
+              !instant && 'data-[state=open]:animate-in',
+              'data-[state=closed]:animate-out',
               'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
             )}
           />
@@ -438,7 +454,8 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
           }
           className={cn(
             'fixed z-50 bg-background flex flex-col outline-none',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out duration-200',
+            !instant && 'data-[state=open]:animate-in',
+            'data-[state=closed]:animate-out duration-200',
             floating
               ? cn(
                   // `duration-200` is for the open/close animation; with no
@@ -551,9 +568,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                     aria-hidden
                   />
                   <span className="text-sm font-medium truncate">
-                    {activeAgent?.is_managed
-                      ? t('nav.assistant')
-                      : activeAgent?.name ?? t('agents.globalChat.title')}
+                    {activeAgent ? agentLabel(activeAgent, t) : t('agents.globalChat.title')}
                   </span>
                   {activeAgent?.is_default && !activeAgent.is_managed && (
                     <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 shrink-0">
@@ -695,6 +710,7 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
                 getPageContext={() => getEffectivePageChatContext()}
                 initialMessage={agentSettled ? initialMessage : null}
                 onInitialMessageSent={onInitialMessageSent}
+                onOpenPage={openPage}
               />
             )}
             {activeAgent && view === 'history' && (

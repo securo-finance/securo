@@ -98,6 +98,12 @@ class CodeConsent:
     """An update to a version without code: its connections go, as on removal."""
     unlinks: int = 0
     """Bank connections this change ends: their accounts stay, as manual ones."""
+    mcp_servers: list[dict[str, Any]] | None = None
+    """MCP servers the agents would call, and on which host (ADR 0069)."""
+    runs_code: bool = True
+    """False for a plugin that only describes MCP servers: nothing of it runs."""
+    removed_mcp_servers: list[dict[str, Any]] | None = None
+    """On an update: MCP servers the new version no longer brings."""
 
 
 @dataclass(frozen=True)
@@ -200,6 +206,10 @@ def contents(manifest: Manifest) -> dict[str, list[dict[str, Any]]]:
             for rule in manifest.contributes.rules
         ],
         "integrations": [i.model_dump() for i in manifest.contributes.integrations],
+        "mcp_servers": [
+            {"key": m.key, "name": m.name, "description": m.description, "host": m.host}
+            for m in manifest.contributes.mcp_servers
+        ],
         "themes": [t.model_dump() for t in manifest.contributes.themes],
         "reports": [
             r.model_dump(include={"key", "name", "description", "code", "inputs", "measure", "group_by", "chart"})
@@ -313,10 +323,27 @@ async def _consent(
     record = (await installed_plugins(session, workspace_id)).get(plugin_id)
     current = _installed_manifest(record)
     drops_code = bool(current and current.has_code and manifest is not None and not manifest.has_code)
-    # Removing, or updating to a version without code, shows what is taken away.
-    shown = current if drops_code else (manifest or current)
-    if shown is None or not shown.has_code:
-        return None
+    # Removing, or updating to a version without code, shows what is taken
+    # away; unless the new version still reaches out (MCP servers), which
+    # is then what the owner agrees to.
+    still_reaches = bool(manifest is not None and manifest.reaches_out)
+    shown = current if drops_code and not still_reaches else (manifest or current)
+    # An update that drops MCP servers: named, as their filled-in values go with them.
+    kept_keys = {m.key for m in manifest.contributes.mcp_servers} if manifest is not None else set()
+    # Removing (no incoming manifest) takes every installed server away.
+    removed_servers = [
+        {"key": m.key, "name": m.name, "host": m.host}
+        for m in (current.contributes.mcp_servers if current is not None else [])
+        if m.key not in kept_keys
+    ]
+    if shown is None or not shown.reaches_out:
+        if not removed_servers:
+            return None
+        # The new version reaches out no more, but takes servers away: say so.
+        return CodeConsent(
+            network=[], api_scopes=[], integrations=[], new_hosts=[], new_scopes=[], connections=0,
+            mcp_servers=[], runs_code=False, removed_mcp_servers=removed_servers,
+        )
     count = await session.scalar(
         select(func.count()).select_from(PluginConnection).where(
             PluginConnection.workspace_id == workspace_id,
@@ -343,6 +370,15 @@ async def _consent(
             {"key": i.key, "name": i.name, "auth": i.auth, "provides": i.provides}
             for i in shown.contributes.integrations
         ],
+        # What the plugin will bring: the incoming version's servers on an
+        # install or update, the installed ones on a removal.
+        mcp_servers=[
+            {"key": m.key, "name": m.name, "host": m.host}
+            for m in (manifest or shown).contributes.mcp_servers
+        ],
+        # Whether what comes next runs code: the incoming version on an update.
+        runs_code=manifest.has_code if manifest is not None else shown.has_code,
+        removed_mcp_servers=removed_servers,
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         connections=int(count or 0),
@@ -370,8 +406,10 @@ async def apply(
     previous = (await installed_plugins(session, workspace_id)).get(plugin_id)
     previous_commit = previous.commit if previous is not None else None
     current = _installed_manifest(previous)
-    has_code = bool((manifest and manifest.has_code) or (current and current.has_code))
-    if has_code and not is_owner:
+    # Code runs on the server, and an MCP server gets what the agents send it:
+    # only the owner lets either in (or out).
+    reaches_out = bool((manifest and manifest.reaches_out) or (current and current.reaches_out))
+    if reaches_out and not is_owner:
         raise PluginForbidden
     # The code goes on the runner before anything changes here, so check the
     # confirmation first: a stale preview mustn't install anything.
@@ -426,6 +464,12 @@ async def apply(
             record.manifest = manifest.model_dump(mode="json")
             if action == "update" and manifest.has_code:
                 await connections.follow_manifest(session, workspace_id, manifest, lang=lang)
+        # The MCP servers it brings follow it in, along and out (ADR 0069).
+        from app.agents.services import mcp_server_service
+
+        await mcp_server_service.follow_plugin(
+            session, workspace_id, plugin_id, manifest, user_id=user_id, lang=lang
+        )
         await session.commit()
     except BaseException:
         if installed_now and target_commit is not None:

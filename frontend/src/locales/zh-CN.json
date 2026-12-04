@@ -3222,9 +3222,208 @@
     "next": "下一步",
     "back": "上一步",
     "finish": "开始使用",
-    "firstAccessTitle": "开始之前",
-    "firstAccessDesc": "选择 Securo 的语言和主题。之后可以在账户菜单中更改。",
-    "firstAccessContinue": "继续"
+    "gettingStarted": "你的入门步骤",
+    "gettingStartedDesc": "随时回到这份清单。每完成一步都会自动勾选。"
+  },
+  "onboardingChat": {
+    "hello": "你好！我是 Securo。点几下，我就按你的需求把一切准备好。",
+    "askName": "我该怎么称呼你？",
+    "namePlaceholder": "你的名字",
+    "niceNamed": "很高兴认识你，{{name}}。",
+    "niceAnon": "没问题。",
+    "askAudience": "这是给谁用的？",
+    "audiences": {
+      "personal": "只有我自己",
+      "couple": "我和伴侣或家人",
+      "business": "我的生意"
+    },
+    "askBusinessName": "你的生意叫什么名字？我会为它单独开一个工作区，和你的个人资金分开。",
+    "businessNameLabel": "生意名称",
+    "defaultBusinessName": "我的生意",
+    "askIntents": "你希望 Securo 怎样帮助你？",
+    "askIntentsCouple": "你们希望 Securo 怎样帮助你们？",
+    "askIntentsBusiness": "Securo 可以怎样帮助你的生意？",
+    "pickUpTo": "最多选 {{count}} 项",
+    "intents": {
+      "debt": "摆脱债务和信用卡利息",
+      "spending": "看清钱都花到哪儿了",
+      "reserve": "建立应急储备金",
+      "dream": "为梦想存钱",
+      "investments": "跟踪并增加我的投资",
+      "household": "一起管理家庭开支",
+      "separate_money": "把生意和个人的钱分开",
+      "cash_flow": "掌握未来 30 天的现金",
+      "get_paid": "开票并按时收款",
+      "expenses": "控制生意开支"
+    },
+    "questions": {
+      "weight": "哪个压力最大？",
+      "cap": "你已经知道每月想花多少了吗？",
+      "months": "你想要几个月的安全垫？",
+      "what": "你在为什么存钱？",
+      "when": "你想什么时候达成？",
+      "where": "你现在在哪里投资？",
+      "split": "你们怎么分摊开支？",
+      "own_account": "生意有自己的银行账户吗？",
+      "receive": "你通常怎么收款？",
+      "issue": "你开发票吗？",
+      "people": "有多少人代表生意花钱？"
+    },
+    "answers": {
+      "weight": {
+        "card": "信用卡",
+        "overdraft": "透支",
+        "loan": "贷款或分期"
+      },
+      "cap": {
+        "yes": "是的，我有一个数字",
+        "not_yet": "还没有"
+      },
+      "months": {
+        "3": "3 个月",
+        "6": "6 个月",
+        "12": "12 个月"
+      },
+      "what": {
+        "trip": "旅行",
+        "home": "房子",
+        "car": "汽车",
+        "other": "其他"
+      },
+      "when": {
+        "6m": "6 个月内",
+        "1y": "1 年内",
+        "2y": "2 年或更久"
+      },
+      "where": {
+        "broker": "券商或银行",
+        "treasury": "国债",
+        "bank": "银行存款或理财",
+        "crypto": "加密货币或海外",
+        "none": "我还没有投资"
+      },
+      "split": {
+        "half": "各付一半",
+        "income": "按收入比例",
+        "joint": "一个共同账户"
+      },
+      "own_account": {
+        "yes": "是的",
+        "not_yet": "还在用我自己的"
+      },
+      "receive": {
+        "transfer": "银行转账",
+        "slip": "缴费单",
+        "card": "银行卡",
+        "invoice": "我开出的发票"
+      },
+      "issue": {
+        "here": "是的，我想在这里做",
+        "elsewhere": "是的，用其他工具"
+      },
+      "people": {
+        "me": "只有我",
+        "few": "2 到 5 人",
+        "many": "5 人以上"
+      }
+    },
+    "freeTextLabel": "用你自己的话说说",
+    "freeTextPlaceholder": "或者用你自己的话说说…",
+    "send": "发送",
+    "reading": "正在读取…",
+    "understood": "明白了：{{intents}}。",
+    "notUnderstood": "我没能理解这一条。请在上面选一个最接近的选项。",
+    "numbers": {
+      "debt": "来看看信用卡到底让你花了多少钱。你的数据从哪里来？",
+      "spending": "导入你的数据，我来告诉你钱都花到哪儿了。",
+      "reserve": "有了你的数据，我会算出你的储备金应该多少。",
+      "dream": "导入你的数据，我来告诉你每月该存多少。",
+      "investments": "连接或导入，我会把你的投资组合汇总到一处。",
+      "household": "导入你们的数据，我帮你们看清谁付了什么。",
+      "separate_money": "导入账户，我帮你把生意和个人分开。",
+      "cash_flow": "导入你的账户，几秒内就能看到未来 30 天。",
+      "get_paid": "导入你的数据，我会显示哪些款项将到账、哪些已逾期。",
+      "expenses": "导入生意账户，我来整理开支。",
+      "default": "最后一步：你的数据从哪里来？"
+    },
+    "numbersChoice": {
+      "accounts": "连接我的银行",
+      "import": "导入对账单",
+      "dashboard": "稍后"
+    },
+    "settingUp": "正在准备你的 Securo…",
+    "skip": "跳过",
+    "continue": "继续",
+    "skipped": "跳过",
+    "skipAll": "跳过设置",
+    "helloNamed": "你好，{{name}}！我是 Securo。轻点几下，我就按你的需要把一切准备好。",
+    "pickUpToOrWrite": "最多选 {{count}} 项，或在下方用自己的话写出来",
+    "followUpPlaceholder": "或者用自己的话回答…",
+    "thinking": "思考中…",
+    "signOff": "需要的时候，随时找我。我就在这个聊天里。在实现财务目标的路上，我会一直陪着你。",
+    "typing": "Securo 正在输入",
+    "introWelcome": "欢迎",
+    "introWelcomeNamed": "欢迎，{{name}}",
+    "introTagline": "你的钱，你做主。",
+    "introSkip": "点击或按任意键继续",
+    "loadFailed": "无法加载问题。"
+  },
+  "gettingStarted": {
+    "doneTitle": "设置完成",
+    "doneDesc": "必需内容都已就绪。随着数据增加，仪表盘会逐渐丰富。",
+    "close": "关闭",
+    "hide": "隐藏入门步骤",
+    "optional": "可选",
+    "progress": "{{done}} / {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "添加你的账户",
+        "desc": "活期、储蓄、信用卡：每个都从余额开始。"
+      },
+      "transactions": {
+        "title": "导入你的交易",
+        "desc": "导入银行对账单或手动添加。"
+      },
+      "bank": {
+        "title": "连接你的银行",
+        "desc": "自动同步你的账户。"
+      },
+      "budget": {
+        "title": "设定预算",
+        "desc": "选择每月各分类的支出额度。"
+      },
+      "goal": {
+        "title": "创建目标",
+        "desc": "为旅行、应急储备或其他目标存钱。"
+      },
+      "share": {
+        "title": "邀请他人",
+        "desc": "与伴侣或家人共享此工作区。"
+      },
+      "sharePartner": {
+        "title": "邀请你的伴侣",
+        "desc": "你们都能看到同样的数据，各用自己的账号登录。"
+      },
+      "shareTeam": {
+        "title": "邀请你的团队",
+        "desc": "为公司花钱的人，各用自己的账号登录。"
+      }
+    },
+    "finding": {
+      "topCategory": "本月 {{category}} 花了 {{amount}}。",
+      "topCategoryVs": "本月 {{category}} 花了 {{amount}}，是 {{next}} 的 {{ratio}} 倍。",
+      "reserve": "你平均每月花费 {{average}}。{{months}} 个月的安全垫是 {{target}}；你的余额覆盖了其中的 {{covered}}%。",
+      "subscriptions": "发现 {{count}} 项定期扣费，每月合计 {{amount}}。",
+      "topCategoryPast": "{{month}}{{category}}花了{{amount}}。",
+      "topCategoryPastVs": "{{month}}{{category}}花了{{amount}}，是{{next}}的{{ratio}}倍。"
+    },
+    "welcomeNamed": "欢迎，{{name}}！一起把你的 Securo 准备好",
+    "welcome": "欢迎！一起把你的 Securo 准备好",
+    "startHere": "从高亮的步骤开始。每一步完成后都会自动勾选，这份清单会一直留在这里，直到你完成。",
+    "nextStep": "下一步",
+    "start": "开始",
+    "askAssistant": "询问助手",
+    "askAssistantHint": "不知道从哪里开始？助手可以带你完成任何一步。"
   },
   "agents": {
     "templates": {
@@ -3347,7 +3546,8 @@
       "tabs": {
         "chat": "对话",
         "knowledge": "知识库",
-        "tools": "工具"
+        "tools": "工具",
+        "routines": "例行任务"
       },
       "conversations": "对话列表",
       "newConversation": "新建对话",
@@ -3379,7 +3579,8 @@
       "proposeBadge": "提议",
       "enabledCount": "已启用 {{enabled}} / {{total}} 项",
       "enableAll": "全部启用",
-      "loading": "正在加载工具…"
+      "loading": "正在加载工具…",
+      "unreachable": "这些服务器没有响应，所以下方缺少它们的工具：{{servers}}"
     },
     "chat": {
       "placeholder": "与 {{name}} 对话…",
@@ -3441,7 +3642,11 @@
         "update_budget": "更新预算",
         "delete_budget": "删除预算",
         "update_transaction_notes": "编辑交易备注",
-        "create_category_group": "创建分类组"
+        "create_category_group": "创建分类组",
+        "create_routine": "新建例行任务",
+        "update_routine": "更改例行任务",
+        "delete_routine": "移除例行任务",
+        "run_routine": "立即运行例行任务"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3467,7 +3672,17 @@
         "manualAccountMoney": "{{label}}：{{amount}}",
         "manualAccountDate": "{{label}}：{{date}}",
         "manualAccountChange": "{{field}}：{{before}} → {{after}}",
-        "manualAccountNoChanges": "无变更"
+        "manualAccountNoChanges": "无变更",
+        "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}",
+        "updateRoutine": "例行任务“{{name}}”：{{changes}}",
+        "deleteRoutine": "移除例行任务“{{name}}”及其报告",
+        "runRoutine": "立即运行“{{name}}”；报告将以通知形式送达"
+      },
+      "routineChange": {
+        "pause": "暂停",
+        "resume": "重新开启",
+        "name": "重命名为“{{name}}”",
+        "instructions": "新的说明：{{instructions}}"
       }
     },
     "conversation": {
@@ -3621,6 +3836,183 @@
     "unread": {
       "title": "新回答 ({{count}})",
       "count": "未读回答：{{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP 服务器",
+      "subtitle": "除 Securo 自带工具外，你的智能体还能使用的工具。可以手动添加服务器，或安装带有服务器的插件；然后在每个智能体中选择它可以调用哪些工具。",
+      "browsePlugins": "浏览插件",
+      "add": "添加服务器",
+      "manage": "管理 MCP 服务器",
+      "builtinHint": "你的账户、交易、预算以及此工作区的其他内容。",
+      "check": "检查",
+      "setUp": "设置",
+      "edit": "编辑",
+      "remove": "移除",
+      "enabled": "开启或关闭 {{name}}",
+      "removed": "服务器已移除",
+      "removeTitle": "移除 {{name}}？",
+      "removeHint": "智能体将不再使用它的工具。之后可以重新添加。",
+      "saveFailed": "无法保存服务器",
+      "checkFailed": "无法检查服务器",
+      "saved": "已保存",
+      "noTools": "它有响应，但没有任何工具。",
+      "source": {
+        "builtin": "内置",
+        "instance": "由此实例设置",
+        "manual": "手动添加",
+        "plugin": "来自插件"
+      },
+      "status": {
+        "off": "已关闭",
+        "needsSetup": "需要设置",
+        "tools": "工具：{{count}}",
+        "unchecked": "尚未检查"
+      },
+      "editTitle": "编辑 MCP 服务器",
+      "addTitle": "添加 MCP 服务器",
+      "addHint": "可通过 HTTP 访问的 MCP 服务器。它会收到智能体发送的内容，以及你在这里设置的请求头。",
+      "fields": {
+        "label": "名称",
+        "url": "地址",
+        "header": "请求头",
+        "headerValue": "请求头的值"
+      },
+      "keepUrl": "留空以保留当前地址。",
+      "kept": "已填写，保持不变",
+      "headerHint": "用于服务器要求的密钥，例如 Authorization: Bearer <密钥>。加密保存，不会再次显示。",
+      "save": "保存",
+      "setUpTitle": "设置 {{name}}",
+      "setUpHint": "你填写的内容会加密保存，并且只发送到 {{host}}。",
+      "optional": "可选"
+    },
+    "routines": {
+      "title": "例行任务",
+      "subtitle": "此智能体按计划自行完成的工作。发现值得告诉你的事情时，你会以通知的形式收到它的报告。",
+      "add": "新建例行任务",
+      "empty": "还没有例行任务。新建一个，或在聊天中让智能体设置。",
+      "off": "已关闭",
+      "next": "下次 {{when}}",
+      "history": "历史",
+      "runNow": "立即运行",
+      "edit": "编辑",
+      "remove": "移除",
+      "removeTitle": "移除 {{name}}？",
+      "removeHint": "它将不再运行，以往的报告也会一并删除。",
+      "saveFailed": "无法保存例行任务",
+      "runFailed": "无法启动例行任务",
+      "started": "已启动：完成后报告会显示在这里",
+      "saved": "已保存",
+      "neverRan": "尚未运行",
+      "openReport": "打开报告",
+      "report": "报告",
+      "reportMissing": "此报告已无法读取。",
+      "ask": "就此提问",
+      "editTitle": "编辑例行任务",
+      "addTitle": "新建例行任务",
+      "formHint": "写明智能体应自行做什么、多久一次，以及什么时候值得告诉你。",
+      "timezoneHint": "时间按工作区的时区计算 ({{tz}})。",
+      "save": "保存",
+      "paused": {
+        "failing": "多次失败后已暂停",
+        "creator_left": "已暂停：创建者已离开工作区"
+      },
+      "status": {
+        "queued": "等待中",
+        "running": "运行中",
+        "reported": "已报告",
+        "silent": "没有新内容",
+        "failed": "失败"
+      },
+      "schedule": {
+        "hourly": "每 {{count}} 小时",
+        "daily": "每天 {{time}}",
+        "weekly": "每周（{{days}}）{{time}}",
+        "monthly": "每月 {{day}} 日 {{time}}",
+        "once": "一次，{{when}}",
+        "weekdays": "每个工作日 {{time}}"
+      },
+      "frequency": {
+        "hourly": "每隔几小时",
+        "daily": "每天",
+        "weekly": "每周",
+        "monthly": "每月",
+        "once": "一次"
+      },
+      "fields": {
+        "name": "名称",
+        "instructions": "说明",
+        "instructionsPlaceholder": "例如：查看本周的交易，并在网上为我最贵的订阅寻找更便宜的替代品。只有找到至少节省 100 元时才告诉我。",
+        "frequency": "频率",
+        "weekdays": "星期",
+        "every": "每隔（小时）",
+        "at": "时间",
+        "day": "日期",
+        "time": "时间",
+        "notify": "报告"
+      },
+      "notify": {
+        "new": "只在有新内容时",
+        "always": "每次"
+      },
+      "loadFailed": "无法加载例行任务。",
+      "retry": "重试",
+      "reason": {
+        "creator_left": "创建者已离开该工作区",
+        "cannot_write": "创建者已无法修改此工作区",
+        "agent_gone": "其智能体已被移除",
+        "timeout": "超过了 10 分钟",
+        "stopped": "停止了响应",
+        "agent_error": "智能体无法回答"
+      }
+    },
+    "memory": {
+      "title": "记忆",
+      "subtitle": "你的智能体在对话中学到的内容，默认所有智能体共享，除非仅留给这个智能体。会自动保存；你可以随时编辑或删除。",
+      "on": "开启",
+      "off": "关闭",
+      "toggle": "跨对话记住",
+      "offHint": "记忆已关闭：智能体既不读取也不保存。",
+      "usage": "{{count}} / {{max}}",
+      "add": "添加",
+      "edit": "编辑",
+      "editLabel": "编辑条目",
+      "forget": "忘记",
+      "saveFailed": "无法保存",
+      "undo": "撤销",
+      "undone": "已撤销",
+      "undoFailed": "无法撤销",
+      "person": {
+        "title": "关于你",
+        "hint": "只有你能看到，且只用于你的对话。",
+        "empty": "暂无内容。告诉智能体你的偏好，它会记住。",
+        "placeholder": "例如：我每月 5 号发工资"
+      },
+      "receipt": {
+        "add": "已记住：",
+        "update": "已更新：",
+        "remove": "已忘记：",
+        "everyone": "所有人可见",
+        "full": "记忆已满，因此未保存。打开“知识”标签页合并或删除条目。"
+      },
+      "general": {
+        "title": "它知道的",
+        "hint": "用于此工作区中所有人的对话。",
+        "empty": "暂无内容。关于此工作区的一般信息放在这里。",
+        "placeholder": "例如：住房类别包括房租和水电费"
+      },
+      "allAgents": "所有智能体",
+      "thisAgent": "此智能体",
+      "onlyThisAgent": "仅此智能体",
+      "moveToAll": "与所有智能体共享",
+      "moveToThis": "仅留给此智能体",
+      "loadFailed": "无法加载记忆",
+      "retry": "重试",
+      "changedSince": "未撤销：该条目之后已被修改。",
+      "usageOthers": "{{count}} / {{max}} · {{others}} 条在其他智能体"
+    },
+    "navigate": {
+      "open": "打开",
+      "again": "再次打开"
     }
   },
   "reconciliation": {
@@ -4035,7 +4427,8 @@
       "type": {
         "data": "数据",
         "interface": "界面",
-        "code": "代码"
+        "code": "代码",
+        "agents": "智能体"
       },
       "status": {
         "installed": "已安装",
@@ -4093,7 +4486,8 @@
       "price_providers": "行情数据源",
       "agent_tools": "智能体工具",
       "integrations": "集成",
-      "themes": "主题"
+      "themes": "主题",
+      "mcp_servers": "MCP 服务器"
     },
     "detail": {
       "overview": "概览",
@@ -4169,7 +4563,19 @@
         "bills": "信用卡账单",
         "holdings": "投资持仓",
         "trades": "买卖记录"
-      }
+      },
+      "mcpOnly": "此插件不运行任何代码。它添加智能体可以调用的 MCP 服务器：服务器只在下列主机上接收智能体发送的内容。",
+      "mcpServers": "供智能体使用的 MCP 服务器",
+      "mcpServersHint": "每个智能体只有在其 Tools 标签页中开启后才会使用这些工具。",
+      "introMcp": {
+        "install": "此插件不带来数据，也不运行代码。请查看它的 MCP 服务器所在位置：",
+        "update": "请查看新版本的 MCP 服务器所在位置：",
+        "remove": "它的 MCP 服务器将从此工作区的智能体中移除。"
+      },
+      "removeMcp": "它不会在你的服务器上运行任何内容：智能体只是不再调用它的服务器。",
+      "mcpServersRemoved": "将移除的 MCP 服务器",
+      "mcpServersRemovedHint": "其中填写的值会一并删除。",
+      "introMcpGone": "新版本不再包含以下 MCP 服务器："
     },
     "connections": {
       "title": "连接",
@@ -4668,6 +5074,10 @@
       "account_closing": {
         "label": "账户关闭",
         "hint": "您的账户关闭日期已设定或更改。"
+      },
+      "agent_routine": {
+        "label": "例行任务",
+        "hint": "智能体的例行任务报告了一些内容。"
       }
     },
     "group": {
@@ -4676,6 +5086,9 @@
       "batch": "{{actor}} 添加了 {{number}} 笔共享支出",
       "share": "你在 {{group}} 中的份额：{{amount}}",
       "paid": "{{actor}} 记录了一笔付款"
+    },
+    "routine": {
+      "detail": "例行任务：{{name}}"
     }
   },
   "accessLog": {

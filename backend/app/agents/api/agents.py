@@ -71,6 +71,7 @@ async def create_agent(
     discovered = None
     if data.tools is None:
         mcp = MCPRegistry()
+        await mcp.add_workspace_servers(session, ctx.workspace.id)
         handles = await mcp.discover(user_id=ctx.user_id, workspace_id=ctx.workspace.id)
         discovered = mcp.complete_pairs(handles)
     return await agent_service.create_agent(
@@ -137,6 +138,7 @@ async def get_agent_tools(
         raise HTTPException(status_code=404, detail="agent not found")
 
     mcp = MCPRegistry()
+    await mcp.add_workspace_servers(session, ctx.workspace.id)
     handles = await mcp.discover(user_id=ctx.user_id, workspace_id=ctx.workspace.id)
     discovered = mcp.complete_pairs(handles)
     if discovered is not None:
@@ -154,7 +156,12 @@ async def get_agent_tools(
         }
         for h in handles
     ]
-    return {"servers": [{"name": s} for s in mcp.server_names()], "tools": tools}
+    return {
+        "servers": [{"name": s} for s in mcp.server_names()],
+        "tools": tools,
+        # Servers that didn't answer: their tools are missing from the list.
+        "unreachable": list(mcp.unreachable),
+    }
 
 
 @router.put("/{agent_id}/tools", dependencies=[Depends(refuse_on_managed_instance)])

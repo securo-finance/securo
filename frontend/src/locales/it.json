@@ -3237,9 +3237,208 @@
     "next": "Avanti",
     "back": "Indietro",
     "finish": "Inizia",
-    "firstAccessTitle": "Prima di iniziare",
-    "firstAccessDesc": "Scegli la lingua e il tema di Securo. Puoi cambiarli entrambi in seguito dal menu dell'account.",
-    "firstAccessContinue": "Continua"
+    "gettingStarted": "I tuoi primi passi",
+    "gettingStartedDesc": "Torna a questa lista quando vuoi. Ogni passo si spunta da solo man mano che procedi."
+  },
+  "onboardingChat": {
+    "hello": "Ciao! Sono Securo. Qualche tocco veloce e preparo tutto in base a quello che vuoi.",
+    "askName": "Come posso chiamarti?",
+    "namePlaceholder": "Il tuo nome",
+    "niceNamed": "Piacere di conoscerti, {{name}}.",
+    "niceAnon": "Nessun problema.",
+    "askAudience": "Per chi è?",
+    "audiences": {
+      "personal": "Solo per me",
+      "couple": "Per me e il mio partner o la famiglia",
+      "business": "Per la mia attività"
+    },
+    "askBusinessName": "Come si chiama l'attività? Le apro uno spazio di lavoro dedicato, separato dai tuoi soldi personali.",
+    "businessNameLabel": "Nome dell'attività",
+    "defaultBusinessName": "La mia attività",
+    "askIntents": "Come speri che Securo ti aiuti?",
+    "askIntentsCouple": "Come sperate che Securo vi aiuti?",
+    "askIntentsBusiness": "Come può Securo aiutare l'attività?",
+    "pickUpTo": "Scegline fino a {{count}}",
+    "intents": {
+      "debt": "Uscire dai debiti e dagli interessi della carta",
+      "spending": "Vedere dove vanno i miei soldi",
+      "reserve": "Creare un fondo di emergenza",
+      "dream": "Risparmiare per un sogno",
+      "investments": "Seguire e far crescere i miei investimenti",
+      "household": "Gestire insieme i soldi di casa",
+      "separate_money": "Separare i soldi dell'attività da quelli personali",
+      "cash_flow": "Conoscere la mia liquidità dei prossimi 30 giorni",
+      "get_paid": "Fatturare e incassare in tempo",
+      "expenses": "Tenere sotto controllo le spese dell'attività"
+    },
+    "questions": {
+      "weight": "Cosa pesa di più?",
+      "cap": "Sai già quanto vuoi spendere al mese?",
+      "months": "Quanti mesi di sicurezza vuoi?",
+      "what": "Per cosa stai risparmiando?",
+      "when": "Quando vorresti arrivarci?",
+      "where": "Dove investi oggi?",
+      "split": "Come dividete le spese?",
+      "own_account": "L'attività ha un conto bancario suo?",
+      "receive": "Come vieni pagato di solito?",
+      "issue": "Emetti fatture?",
+      "people": "Quante persone spendono per conto dell'attività?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Carta di credito",
+        "overdraft": "Scoperto di conto",
+        "loan": "Un prestito o un finanziamento"
+      },
+      "cap": {
+        "yes": "Sì, ho una cifra",
+        "not_yet": "Non ancora"
+      },
+      "months": {
+        "3": "3 mesi",
+        "6": "6 mesi",
+        "12": "12 mesi"
+      },
+      "what": {
+        "trip": "Un viaggio",
+        "home": "Una casa",
+        "car": "Un'auto",
+        "other": "Altro"
+      },
+      "when": {
+        "6m": "Tra 6 mesi",
+        "1y": "Tra un anno",
+        "2y": "Tra 2 anni o più"
+      },
+      "where": {
+        "broker": "Un broker o una banca",
+        "treasury": "BTP e titoli di Stato",
+        "bank": "Conto deposito o libretto in banca",
+        "crypto": "Cripto o all'estero",
+        "none": "Non investo ancora"
+      },
+      "split": {
+        "half": "Metà e metà",
+        "income": "In proporzione al reddito",
+        "joint": "Un fondo comune"
+      },
+      "own_account": {
+        "yes": "Sì",
+        "not_yet": "Uso ancora il mio"
+      },
+      "receive": {
+        "transfer": "Bonifico",
+        "slip": "Bollettino",
+        "card": "Carta",
+        "invoice": "Fatture che emetto"
+      },
+      "issue": {
+        "here": "Sì, vorrei farlo qui",
+        "elsewhere": "Sì, con un altro strumento"
+      },
+      "people": {
+        "me": "Solo io",
+        "few": "Da 2 a 5",
+        "many": "Più di 5"
+      }
+    },
+    "freeTextLabel": "Raccontamelo con parole tue",
+    "freeTextPlaceholder": "Oppure raccontamelo con parole tue…",
+    "send": "Invia",
+    "reading": "Sto leggendo…",
+    "understood": "Capito: {{intents}}.",
+    "notUnderstood": "Non sono riuscito a inquadrarlo. Scegli l'opzione più vicina qui sopra.",
+    "numbers": {
+      "debt": "Scopriamo quanto ti costa davvero la carta. Da dove arrivano i tuoi numeri?",
+      "spending": "Porta i tuoi numeri e ti mostro dove sono finiti i soldi.",
+      "reserve": "Con i tuoi numeri, calcolo quanto dovrebbe essere grande il tuo fondo.",
+      "dream": "Porta i tuoi numeri e ti dico quanto mettere da parte ogni mese.",
+      "investments": "Collega o importa e riunisco il tuo portafoglio in un unico posto.",
+      "household": "Portate i vostri numeri e vi aiuto a vedere chi ha pagato cosa.",
+      "separate_money": "Porta i conti e ti aiuto a separare attività e personale.",
+      "cash_flow": "Porta i tuoi conti e vedrai i prossimi 30 giorni in pochi secondi.",
+      "get_paid": "Porta i tuoi numeri e ti mostro cosa sta per entrare e cosa è in ritardo.",
+      "expenses": "Porta i conti dell'attività e metto in ordine le spese.",
+      "default": "Ultimo passo: da dove arrivano i tuoi numeri?"
+    },
+    "numbersChoice": {
+      "accounts": "Collega la mia banca",
+      "import": "Importa un estratto conto",
+      "dashboard": "Più tardi"
+    },
+    "settingUp": "Sto preparando il tuo Securo…",
+    "skip": "Salta",
+    "continue": "Continua",
+    "skipped": "Salta",
+    "skipAll": "Salta la configurazione",
+    "helloNamed": "Ciao, {{name}}! Sono Securo. Pochi tocchi e preparo tutto attorno a quello che vuoi.",
+    "pickUpToOrWrite": "Scegline fino a {{count}}, o scrivilo a modo tuo qui sotto",
+    "followUpPlaceholder": "Oppure rispondi con parole tue…",
+    "thinking": "Sto pensando…",
+    "signOff": "Ogni volta che ti serve, conta su di me. Mi trovi qui, nella chat. Ti accompagnerò lungo tutto il percorso verso i tuoi obiettivi finanziari.",
+    "typing": "Securo sta scrivendo",
+    "introWelcome": "Benvenuto",
+    "introWelcomeNamed": "Benvenuto, {{name}}",
+    "introTagline": "I tuoi soldi, a modo tuo.",
+    "introSkip": "Fai clic o premi un tasto per continuare",
+    "loadFailed": "Non sono riuscito a caricare le domande."
+  },
+  "gettingStarted": {
+    "doneTitle": "Tutto configurato",
+    "doneDesc": "L'essenziale è pronto. La dashboard si riempie man mano che crescono i tuoi dati.",
+    "close": "Chiudi",
+    "hide": "Nascondi primi passi",
+    "optional": "Facoltativo",
+    "progress": "{{done}} di {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Aggiungi i tuoi conti",
+        "desc": "Corrente, risparmio, carte: inizia ognuno con il suo saldo."
+      },
+      "transactions": {
+        "title": "Porta le tue transazioni",
+        "desc": "Importa un estratto conto della banca o aggiungile a mano."
+      },
+      "bank": {
+        "title": "Collega la tua banca",
+        "desc": "Tieni i conti sincronizzati in automatico."
+      },
+      "budget": {
+        "title": "Imposta un budget",
+        "desc": "Scegli quanto spendere per categoria ogni mese."
+      },
+      "goal": {
+        "title": "Crea un obiettivo",
+        "desc": "Risparmia per un viaggio, un fondo di riserva o altro."
+      },
+      "share": {
+        "title": "Invita qualcuno",
+        "desc": "Condividi questo spazio con il partner o un familiare."
+      },
+      "sharePartner": {
+        "title": "Invita il tuo partner",
+        "desc": "Vedrete entrambi gli stessi numeri, ognuno con il proprio accesso."
+      },
+      "shareTeam": {
+        "title": "Invita il tuo team",
+        "desc": "Chi spende per l'azienda, ognuno con il proprio accesso."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} ha preso {{amount}} questo mese.",
+      "topCategoryVs": "{{category}} ha preso {{amount}} questo mese, {{ratio}}x quanto è andato a {{next}}.",
+      "reserve": "Spendi {{average}} in un mese medio. {{months}} mesi di sicurezza sono {{target}}; il tuo saldo ne copre il {{covered}}%.",
+      "subscriptions": "Addebiti ricorrenti trovati: {{count}}, per un totale di {{amount}} al mese.",
+      "topCategoryPast": "{{category}} ha preso {{amount}} a {{month}}.",
+      "topCategoryPastVs": "{{category}} ha preso {{amount}} a {{month}}, {{ratio}}x quanto è andato a {{next}}."
+    },
+    "welcomeNamed": "Benvenuto, {{name}}! Prepariamo il tuo Securo",
+    "welcome": "Benvenuto! Prepariamo il tuo Securo",
+    "startHere": "Inizia dal passo evidenziato. Ognuno si spunta da solo man mano che procedi, e questa lista resta qui finché non hai finito.",
+    "nextStep": "Prossimo passo",
+    "start": "Inizia",
+    "askAssistant": "Chiedi all'assistente",
+    "askAssistantHint": "Non sai da dove iniziare? L'assistente ti guida in ogni passo."
   },
   "agents": {
     "templates": {
@@ -3336,7 +3535,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Conoscenza",
-        "tools": "Strumenti"
+        "tools": "Strumenti",
+        "routines": "Routine"
       },
       "conversations": "Conversazioni",
       "newConversation": "Nuova conversazione",
@@ -3368,7 +3568,8 @@
       "proposeBadge": "proponi",
       "enabledCount": "{{enabled}} di {{total}} attivati",
       "enableAll": "Attiva tutti",
-      "loading": "Caricamento strumenti…"
+      "loading": "Caricamento strumenti…",
+      "unreachable": "Questi server non hanno risposto, quindi i loro strumenti mancano qui sotto: {{servers}}"
     },
     "chat": {
       "placeholder": "Parla con {{name}}...",
@@ -3430,7 +3631,11 @@
         "update_budget": "Aggiorna budget",
         "delete_budget": "Elimina budget",
         "update_transaction_notes": "Modifica note della transazione",
-        "create_category_group": "Crea gruppo di categorie"
+        "create_category_group": "Crea gruppo di categorie",
+        "create_routine": "Nuova routine",
+        "update_routine": "Modifica routine",
+        "delete_routine": "Rimuovi routine",
+        "run_routine": "Esegui routine ora"
       },
       "summary": {
         "categorize": "{{count}} transazione/i → {{category}}",
@@ -3456,7 +3661,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Nessuna modifica"
+        "manualAccountNoChanges": "Nessuna modifica",
+        "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
+        "updateRoutine": "Routine \"{{name}}\": {{changes}}",
+        "deleteRoutine": "Rimuovere la routine \"{{name}}\" e i suoi report",
+        "runRoutine": "Esegui \"{{name}}\" ora; il report arriva come notifica"
+      },
+      "routineChange": {
+        "pause": "metterla in pausa",
+        "resume": "riattivarla",
+        "name": "rinominarla \"{{name}}\"",
+        "instructions": "nuove istruzioni: {{instructions}}"
       }
     },
     "conversation": {
@@ -3636,6 +3851,183 @@
     "unread": {
       "title": "Nuove risposte ({{count}})",
       "count": "Risposte non lette: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Server MCP",
+      "subtitle": "Strumenti che i tuoi agenti possono usare oltre a quelli di Securo. Aggiungi un server a mano o installa un plugin che ne porti uno; poi scegli, per ogni agente, quali strumenti può usare.",
+      "browsePlugins": "Sfoglia i plugin",
+      "add": "Aggiungi server",
+      "manage": "Gestisci i server MCP",
+      "builtinHint": "I tuoi conti, transazioni, budget e il resto di questo workspace.",
+      "check": "Verifica",
+      "setUp": "Configura",
+      "edit": "Modifica",
+      "remove": "Rimuovi",
+      "enabled": "Attiva o disattiva {{name}}",
+      "removed": "Server rimosso",
+      "removeTitle": "Rimuovere {{name}}?",
+      "removeHint": "Gli agenti smettono di usare i suoi strumenti. Puoi aggiungerlo di nuovo in seguito.",
+      "saveFailed": "Impossibile salvare il server",
+      "checkFailed": "Impossibile verificare il server",
+      "saved": "Salvato",
+      "noTools": "Ha risposto, senza strumenti.",
+      "source": {
+        "builtin": "Integrato",
+        "instance": "Impostato da questa istanza",
+        "manual": "Aggiunto a mano",
+        "plugin": "Da un plugin"
+      },
+      "status": {
+        "off": "Disattivato",
+        "needsSetup": "Da configurare",
+        "tools": "Strumenti: {{count}}",
+        "unchecked": "Non ancora verificato"
+      },
+      "editTitle": "Modifica server MCP",
+      "addTitle": "Aggiungi un server MCP",
+      "addHint": "Un server MCP raggiungibile via HTTP. Riceve ciò che gli agenti inviano, e solo l'header che imposti qui.",
+      "fields": {
+        "label": "Nome",
+        "url": "Indirizzo",
+        "header": "Header",
+        "headerValue": "Valore dell'header"
+      },
+      "keepUrl": "Lascia vuoto per mantenere l'indirizzo attuale.",
+      "kept": "Compilato, resta com'è",
+      "headerHint": "Per una chiave richiesta dal server, come Authorization: Bearer <chiave>. Conservato cifrato, mai più mostrato.",
+      "save": "Salva",
+      "setUpTitle": "Configura {{name}}",
+      "setUpHint": "Ciò che compili resta cifrato ed è inviato solo a {{host}}.",
+      "optional": "facoltativo"
+    },
+    "routines": {
+      "title": "Routine",
+      "subtitle": "Lavoro che questo agente fa da solo, a orari fissi. Quando trova qualcosa che vale la pena dire, ricevi il suo report come notifica.",
+      "add": "Nuova routine",
+      "empty": "Nessuna routine. Creane una o chiedi all'agente in chat di configurarla.",
+      "off": "Disattivata",
+      "next": "prossima {{when}}",
+      "history": "Cronologia",
+      "runNow": "Esegui ora",
+      "edit": "Modifica",
+      "remove": "Rimuovi",
+      "removeTitle": "Rimuovere {{name}}?",
+      "removeHint": "Smette di essere eseguita. I suoi report se ne vanno con lei.",
+      "saveFailed": "Impossibile salvare la routine",
+      "runFailed": "Impossibile avviare la routine",
+      "started": "Avviata: il report compare qui quando finisce",
+      "saved": "Salvato",
+      "neverRan": "Non è ancora stata eseguita",
+      "openReport": "Apri report",
+      "report": "Report",
+      "reportMissing": "Questo report non è più leggibile.",
+      "ask": "Chiedi su questo",
+      "editTitle": "Modifica routine",
+      "addTitle": "Nuova routine",
+      "formHint": "Di' cosa deve fare l'agente da solo, quanto spesso e quando vale la pena avvisarti.",
+      "timezoneHint": "Gli orari seguono il fuso del workspace ({{tz}}).",
+      "save": "Salva",
+      "paused": {
+        "failing": "In pausa dopo vari errori",
+        "creator_left": "In pausa: chi l'ha creata ha lasciato il workspace"
+      },
+      "status": {
+        "queued": "In attesa",
+        "running": "In esecuzione",
+        "reported": "Ha riportato",
+        "silent": "Niente di nuovo",
+        "failed": "Non riuscita"
+      },
+      "schedule": {
+        "hourly": "Ogni {{count}} h",
+        "daily": "Ogni giorno alle {{time}}",
+        "weekly": "Ogni settimana ({{days}}) alle {{time}}",
+        "monthly": "Ogni mese il giorno {{day}} alle {{time}}",
+        "once": "Una volta, {{when}}",
+        "weekdays": "Ogni giorno feriale alle {{time}}"
+      },
+      "frequency": {
+        "hourly": "Ogni poche ore",
+        "daily": "Ogni giorno",
+        "weekly": "Ogni settimana",
+        "monthly": "Ogni mese",
+        "once": "Una volta"
+      },
+      "fields": {
+        "name": "Nome",
+        "instructions": "Istruzioni",
+        "instructionsPlaceholder": "Es.: Guarda le transazioni della settimana e cerca sul web alternative più economiche ai miei abbonamenti più cari. Avvisami solo se trovi un risparmio di almeno 20 €.",
+        "frequency": "Frequenza",
+        "weekdays": "Giorni della settimana",
+        "every": "Ogni (ore)",
+        "at": "Quando",
+        "day": "Giorno",
+        "time": "Ora",
+        "notify": "Report"
+      },
+      "notify": {
+        "new": "Solo quando c'è qualcosa di nuovo",
+        "always": "Sempre"
+      },
+      "loadFailed": "Impossibile caricare le routine.",
+      "retry": "Riprova",
+      "reason": {
+        "creator_left": "Chi l'ha creata ha lasciato il workspace",
+        "cannot_write": "Chi l'ha creata non può più modificare questo workspace",
+        "agent_gone": "Il suo agente è stato rimosso",
+        "timeout": "Ha superato i 10 minuti",
+        "stopped": "Ha smesso di rispondere",
+        "agent_error": "L'agente non è riuscito a rispondere"
+      }
+    },
+    "memory": {
+      "title": "Memoria",
+      "subtitle": "Ciò che i tuoi agenti imparano nelle conversazioni, condiviso tra tutti salvo che resti solo a questo. Si salva da solo; puoi modificare o eliminare qualsiasi cosa.",
+      "on": "Attiva",
+      "off": "Disattivata",
+      "toggle": "Ricorda tra le conversazioni",
+      "offHint": "La memoria è disattivata: l'agente non la legge né salva nulla.",
+      "usage": "{{count}} di {{max}}",
+      "add": "Aggiungi",
+      "edit": "Modifica",
+      "editLabel": "Modifica voce",
+      "forget": "Dimentica",
+      "saveFailed": "Impossibile salvare",
+      "undo": "Annulla",
+      "undone": "Annullato",
+      "undoFailed": "Impossibile annullare",
+      "person": {
+        "title": "Su di te",
+        "hint": "Lo vedi solo tu, ed è usato solo nelle tue conversazioni.",
+        "empty": "Niente per ora. Di' all'agente come preferisci le cose e se lo ricorderà.",
+        "placeholder": "es.: Ricevo lo stipendio il 5"
+      },
+      "receipt": {
+        "add": "Ricordato:",
+        "update": "Aggiornato:",
+        "remove": "Dimenticato:",
+        "everyone": "per tutti",
+        "full": "La memoria è piena, quindi questo non è stato salvato. Apri la scheda Conoscenza per unire o eliminare voci."
+      },
+      "general": {
+        "title": "Cosa sa",
+        "hint": "Usato nelle conversazioni di tutti in questo workspace.",
+        "empty": "Niente per ora. Qui vanno i fatti generali su questo workspace.",
+        "placeholder": "es.: La categoria Casa comprende affitto e bollette"
+      },
+      "allAgents": "Tutti gli agenti",
+      "thisAgent": "Questo agente",
+      "onlyThisAgent": "Solo questo agente",
+      "moveToAll": "Condividi con tutti gli agenti",
+      "moveToThis": "Tieni solo per questo agente",
+      "loadFailed": "Impossibile caricare la memoria",
+      "retry": "Riprova",
+      "changedSince": "Non annullato: hai modificato quella voce nel frattempo.",
+      "usageOthers": "{{count}} di {{max}} · {{others}} in altri agenti"
+    },
+    "navigate": {
+      "open": "Apri",
+      "again": "Riapri"
     }
   },
   "reconciliation": {
@@ -4050,7 +4442,8 @@
       "type": {
         "data": "Dati",
         "interface": "Interfaccia",
-        "code": "Codice"
+        "code": "Codice",
+        "agents": "Agenti"
       },
       "status": {
         "installed": "Installati",
@@ -4108,7 +4501,8 @@
       "price_providers": "Fornitori di prezzi",
       "agent_tools": "Strumenti dell'agente",
       "integrations": "Integrazioni",
-      "themes": "Temi"
+      "themes": "Temi",
+      "mcp_servers": "Server MCP"
     },
     "detail": {
       "overview": "Panoramica",
@@ -4184,7 +4578,19 @@
         "bills": "estratti conto della carta",
         "holdings": "investimenti",
         "trades": "acquisti e vendite"
-      }
+      },
+      "mcpOnly": "Questo plugin non esegue codice. Aggiunge server MCP che i tuoi agenti possono chiamare: ricevono ciò che un agente invia, e solo sugli host qui sotto.",
+      "mcpServers": "Server MCP per gli agenti",
+      "mcpServersHint": "Ogni agente usa i loro strumenti solo dopo che li attivi nella sua scheda Tools.",
+      "introMcp": {
+        "install": "Questo plugin non porta dati e non esegue codice. Controlla dove sono i suoi server MCP:",
+        "update": "Controlla dove sono i server MCP della nuova versione:",
+        "remove": "I suoi server MCP escono dagli agenti di questo workspace."
+      },
+      "removeMcp": "Nulla gira sul tuo server: gli agenti smettono solo di chiamare i suoi server.",
+      "mcpServersRemoved": "Server MCP che vengono rimossi",
+      "mcpServersRemovedHint": "I valori compilati vengono eliminati insieme a loro.",
+      "introMcpGone": "La nuova versione non porta più questi server MCP:"
     },
     "connections": {
       "title": "Connessioni",
@@ -4683,6 +5089,10 @@
       "account_closing": {
         "label": "Chiusura dell'account",
         "hint": "Il giorno di chiusura del tuo account è stato fissato o cambiato."
+      },
+      "agent_routine": {
+        "label": "Routine",
+        "hint": "La routine di un agente ha riportato qualcosa."
       }
     },
     "group": {
@@ -4691,6 +5101,9 @@
       "batch": "{{actor}} ha aggiunto spese condivise: {{number}}",
       "share": "La tua quota in {{group}}: {{amount}}",
       "paid": "{{actor}} ha registrato un pagamento"
+    },
+    "routine": {
+      "detail": "Routine: {{name}}"
     }
   },
   "accessLog": {

@@ -340,6 +340,9 @@ class OpenAccount(BaseModel):
     #: reference answers the account it already opened.
     external_reference: str = Field(min_length=1, max_length=255)
     language: str = Field(default="en", min_length=2, max_length=10)
+    #: How the person is called in the app (the greeting, the first-run
+    #: conversation). Left out, the conversation asks for it.
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     workspaces: list[OpenWorkspace] = Field(min_length=1, max_length=20)
     #: Left out, the account gets no limits of its own and follows the
     #: instance's defaults.
@@ -402,6 +405,7 @@ async def open_account(
             email=str(body.email),
             external_reference=body.external_reference,
             language=body.language,
+            name=body.name,
             workspaces=[
                 operator_account_service.WorkspaceRequest(
                     name=w.name,
