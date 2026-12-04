@@ -156,6 +156,16 @@ def dedupe_key(event_id: str) -> str:
     return f"pluggy:webhook:{event_id}"
 
 
+def signature_failure_is_temporary(settings: Settings) -> bool:
+    """Whether a signature that doesn't verify should come back later.
+
+    Pluggy never retries a 401, and right after its secret is regenerated it
+    signs only with the new one, which this instance doesn't have yet. With
+    PLUGGY_WEBHOOK_ROTATING on, the failure is a 503, which Pluggy retries.
+    """
+    return settings.pluggy_webhook_rotating
+
+
 @dataclass(frozen=True)
 class Work:
     """One Celery task to queue for the notification."""

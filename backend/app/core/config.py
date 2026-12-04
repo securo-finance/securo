@@ -153,6 +153,10 @@ class Settings(BaseSettings):
     # one is accepted too, for the minutes a rotation takes.
     pluggy_webhook_secret: SecretStr = SecretStr("")
     pluggy_webhook_secret_previous: SecretStr = SecretStr("")
+    # On only while the signing secret is being regenerated: Pluggy then signs
+    # with the new one at once and never retries a 401, so a signature that
+    # doesn't verify answers 503 and comes back once the new secret is in.
+    pluggy_webhook_rotating: bool = False
     # Gates the BrasilAPI outbound lookup in _lookup_bank_info (pluggy.py).
     # Off by default: no third-party call happens until a deploy opts in.
     brasilapi_institution_lookup_enabled: bool = False

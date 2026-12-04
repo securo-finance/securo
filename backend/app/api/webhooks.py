@@ -40,11 +40,15 @@ async def pluggy_webhook(
     # The signature covers the bytes as they arrived: nothing is parsed before
     # it is checked.
     raw_body = await request.body()
+    settings = get_settings()
     if not webhook.signature_is_valid(
         raw_body,
         request.headers.get(webhook.SIGNATURE_HEADER),
-        webhook.secrets(get_settings()),
+        webhook.secrets(settings),
     ):
+        if webhook.signature_failure_is_temporary(settings):
+            # A rotation is under way: Pluggy retries a 503, never a 401.
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_TRY_AGAIN)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid signature")
 
     notification = webhook.parse(raw_body)

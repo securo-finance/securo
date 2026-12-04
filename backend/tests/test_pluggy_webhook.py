@@ -172,6 +172,29 @@ async def test_the_previous_secret_is_accepted_during_a_rotation(
     assert (await _post(client, other, _sign(other))).status_code == 202
 
 
+async def test_while_rotating_a_failed_signature_is_503_so_pluggy_retries(
+    client, settings, send_task, pluggy_connection
+):
+    """Pluggy signs only with the regenerated secret and never retries a 401:
+    with PLUGGY_WEBHOOK_ROTATING on, the failure comes back once the new
+    secret is deployed."""
+    new_secret = "whsec_" + "2" * 64
+    body = _body()
+    assert get_settings().pluggy_webhook_rotating is False
+    assert (await _post(client, body, _sign(body, new_secret))).status_code == 401
+
+    settings.pluggy_webhook_rotating = True
+    try:
+        assert (await _post(client, body, _sign(body, new_secret))).status_code == 503
+        assert (await _post(client, body, None)).status_code == 503
+        send_task.assert_not_called()
+        # A notification that does verify is handled as usual meanwhile.
+        good = _body()
+        assert (await _post(client, good, _sign(good))).status_code == 202
+    finally:
+        settings.pluggy_webhook_rotating = False
+
+
 # --- What is done with it -----------------------------------------------------
 
 async def test_item_updated_queues_a_sync_of_the_matching_connection(
