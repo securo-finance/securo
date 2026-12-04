@@ -204,6 +204,7 @@ async def _sync_stale(session_maker) -> dict:
                 BankConnection.user_id,
                 BankConnection.last_sync_at,
                 BankConnection.settings,
+                BankConnection.provider,
             ).where(
                 BankConnection.status.in_(["active", "error"]),
                 # A plugin's connection follows its plugin's schedule.
@@ -235,18 +236,24 @@ async def _sync_stale(session_maker) -> dict:
         cutoff.isoformat(),
     )
 
+    # With Pluggy's webhook on, Pluggy says when an item has new data, and the
+    # schedule stays as a safety net that reads what Pluggy already has instead
+    # of asking it to update the item again (issue #2210).
+    pluggy_pushes = get_settings().pluggy_webhook_enabled
+
     with use_resolved_timezone(operation_timezone):
-        for conn_id, user_id, last_sync, settings in connections:
+        for conn_id, user_id, last_sync, settings, provider in connections:
             attempt_started_at = datetime.now(timezone.utc)
+            refresh = _should_trigger_provider_refresh(settings, datetime.now(timezone.utc))
+            if pluggy_pushes and provider == "pluggy":
+                refresh = False
             try:
                 logger.info("Syncing connection %s (last_sync=%s)", conn_id, last_sync)
                 outcome = await _sync_one(
                     session_maker,
                     conn_id,
                     user_id,
-                    trigger_provider_refresh=_should_trigger_provider_refresh(
-                        settings, datetime.now(timezone.utc)
-                    ),
+                    trigger_provider_refresh=refresh,
                 )
             except quota_service.SyncPausedError:
                 # The account is above its connection number past the
@@ -385,5 +392,30 @@ async def _sync_one_celery(connection_id: str, user_id: str) -> None:
                     logger.info("Connection %s: workspace suspended; skipping sync", connection_id)
                 except quota_service.SyncPausedError:
                     logger.info("Skipping connection %s: sync paused by the account's limit", connection_id)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="app.tasks.sync_tasks.refresh_pluggy_item_status")
+def refresh_pluggy_item_status(connection_id: str, event: str) -> dict:
+    """Celery task: follow a Pluggy item's status after its webhook (issue #2210)."""
+    try:
+        status = asyncio.run(_refresh_pluggy_item_status(connection_id, event))
+        return {"status": "ok", "connection_id": connection_id, "connection_status": status}
+    except Exception as e:
+        logger.exception("Pluggy item status refresh failed for connection %s", connection_id)
+        return {"status": "error", "connection_id": connection_id, "error": str(e)}
+
+
+async def _refresh_pluggy_item_status(connection_id: str, event: str) -> str | None:
+    # Imported here: the webhook's service is only loaded where it is used.
+    from app.services import pluggy_webhook_service
+
+    engine, session_maker = _make_session_maker()
+    try:
+        conn_uuid = uuid.UUID(connection_id)
+        maker = await maker_for_row(session_maker, "bank_connections", conn_uuid)
+        async with maker() as session:
+            return await pluggy_webhook_service.refresh_item_status(session, conn_uuid, event)
     finally:
         await engine.dispose()
