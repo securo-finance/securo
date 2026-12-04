@@ -3487,7 +3487,8 @@
         "create_category_group": "Створити групу категорій",
         "create_routine": "Нова рутина",
         "update_routine": "Змінити рутину",
-        "delete_routine": "Видалити рутину"
+        "delete_routine": "Видалити рутину",
+        "run_routine": "Запустити рутину зараз"
       },
       "summary": {
         "categorize": "{{count}} транзакцій → {{category}}",
@@ -3516,7 +3517,8 @@
         "manualAccountNoChanges": "Немає змін",
         "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}",
         "updateRoutine": "Рутина «{{name}}»: {{changes}}",
-        "deleteRoutine": "Видалити рутину «{{name}}» та її звіти"
+        "deleteRoutine": "Видалити рутину «{{name}}» та її звіти",
+        "runRoutine": "Запустити «{{name}}» зараз; звіт прийде сповіщенням"
       },
       "routineChange": {
         "pause": "призупинити",

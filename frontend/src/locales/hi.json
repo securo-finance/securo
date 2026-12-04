@@ -3436,7 +3436,8 @@
         "create_category_group": "श्रेणी समूह बनाएँ",
         "create_routine": "नया रूटीन",
         "update_routine": "रूटीन बदलें",
-        "delete_routine": "रूटीन हटाएँ"
+        "delete_routine": "रूटीन हटाएँ",
+        "run_routine": "रूटीन अभी चलाएँ"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3465,7 +3466,8 @@
         "manualAccountNoChanges": "कोई बदलाव नहीं",
         "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "रूटीन \"{{name}}\": {{changes}}",
-        "deleteRoutine": "रूटीन \"{{name}}\" और उसकी रिपोर्टें हटाएँ"
+        "deleteRoutine": "रूटीन \"{{name}}\" और उसकी रिपोर्टें हटाएँ",
+        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी"
       },
       "routineChange": {
         "pause": "रोकें",

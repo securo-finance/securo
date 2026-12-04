@@ -3606,7 +3606,8 @@
         "create_category_group": "Vytvoriť skupinu kategórií",
         "create_routine": "Nová rutina",
         "update_routine": "Zmeniť rutinu",
-        "delete_routine": "Odobrať rutinu"
+        "delete_routine": "Odobrať rutinu",
+        "run_routine": "Spustiť rutinu hneď"
       },
       "summary": {
         "categorize": "{{count}} transakcií → {{category}}",
@@ -3639,7 +3640,8 @@
         "manualAccountNoChanges": "Žiadne zmeny",
         "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Rutina „{{name}}“: {{changes}}",
-        "deleteRoutine": "Odobrať rutinu „{{name}}“ aj s jej správami"
+        "deleteRoutine": "Odobrať rutinu „{{name}}“ aj s jej správami",
+        "runRoutine": "Spustiť „{{name}}“ hneď; správa príde ako upozornenie"
       },
       "routineChange": {
         "pause": "pozastaviť",

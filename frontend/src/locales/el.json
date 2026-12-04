@@ -3436,7 +3436,8 @@
         "create_category_group": "Δημιουργία ομάδας κατηγοριών",
         "create_routine": "Νέα ρουτίνα",
         "update_routine": "Αλλαγή ρουτίνας",
-        "delete_routine": "Αφαίρεση ρουτίνας"
+        "delete_routine": "Αφαίρεση ρουτίνας",
+        "run_routine": "Εκτέλεση ρουτίνας τώρα"
       },
       "summary": {
         "categorize": "{{count}} συναλλαγή(ές) → {{category}}",
@@ -3465,7 +3466,8 @@
         "manualAccountNoChanges": "Καμία αλλαγή",
         "createRoutine": "Ρουτίνα «{{name}}»: {{when}}. {{instructions}}",
         "updateRoutine": "Ρουτίνα «{{name}}»: {{changes}}",
-        "deleteRoutine": "Αφαίρεση της ρουτίνας «{{name}}» και των αναφορών της"
+        "deleteRoutine": "Αφαίρεση της ρουτίνας «{{name}}» και των αναφορών της",
+        "runRoutine": "Εκτέλεση «{{name}}» τώρα· η αναφορά έρχεται ως ειδοποίηση"
       },
       "routineChange": {
         "pause": "παύση",

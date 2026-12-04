@@ -308,6 +308,8 @@ function renderSummary(
     }
     case 'delete_routine':
       return t('agents.proposal.summary.deleteRoutine', { name: String(tgt.name ?? '?') })
+    case 'run_routine':
+      return t('agents.proposal.summary.runRoutine', { name: String(tgt.name ?? '?') })
     case 'create_routine':
       return t('agents.proposal.summary.createRoutine', {
         name: String(p.name ?? '?'),
@@ -615,6 +617,11 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
     case 'delete_routine': {
       const id = String((data.target as Record<string, unknown>).id)
       await agents.routines.remove(id)
+      return id
+    }
+    case 'run_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.runNow(id)
       return id
     }
     case 'create_routine': {

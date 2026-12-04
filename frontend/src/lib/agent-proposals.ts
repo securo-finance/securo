@@ -23,6 +23,7 @@ export type ProposalKind =
   | 'create_routine'
   | 'update_routine'
   | 'delete_routine'
+  | 'run_routine'
 
 /** One leg of a transfer pair, as the transfer tools preview it. */
 export interface TransferLeg {
@@ -66,7 +67,7 @@ export function isProposalData(data: unknown): data is ProposalData {
     'update_goal', 'update_budget', 'delete_budget',
     'update_manual_account',
     'update_transaction_notes', 'create_category_group',
-    'create_routine', 'update_routine', 'delete_routine',
+    'create_routine', 'update_routine', 'delete_routine', 'run_routine',
   ].includes(k)
 }
 

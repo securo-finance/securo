@@ -3436,7 +3436,8 @@
         "create_category_group": "创建分类组",
         "create_routine": "新建例行任务",
         "update_routine": "更改例行任务",
-        "delete_routine": "移除例行任务"
+        "delete_routine": "移除例行任务",
+        "run_routine": "立即运行例行任务"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3465,7 +3466,8 @@
         "manualAccountNoChanges": "无变更",
         "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}",
         "updateRoutine": "例行任务“{{name}}”：{{changes}}",
-        "deleteRoutine": "移除例行任务“{{name}}”及其报告"
+        "deleteRoutine": "移除例行任务“{{name}}”及其报告",
+        "runRoutine": "立即运行“{{name}}”；报告将以通知形式送达"
       },
       "routineChange": {
         "pause": "暂停",

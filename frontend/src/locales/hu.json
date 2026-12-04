@@ -3436,7 +3436,8 @@
         "create_category_group": "Kategóriacsoport létrehozása",
         "create_routine": "Új rutin",
         "update_routine": "Rutin módosítása",
-        "delete_routine": "Rutin eltávolítása"
+        "delete_routine": "Rutin eltávolítása",
+        "run_routine": "Rutin futtatása most"
       },
       "summary": {
         "categorize": "{{count}} tranzakció → {{category}}",
@@ -3465,7 +3466,8 @@
         "manualAccountNoChanges": "Nincs változás",
         "createRoutine": "„{{name}}” rutin: {{when}}. {{instructions}}",
         "updateRoutine": "„{{name}}” rutin: {{changes}}",
-        "deleteRoutine": "A(z) „{{name}}” rutin és jelentései eltávolítása"
+        "deleteRoutine": "A(z) „{{name}}” rutin és jelentései eltávolítása",
+        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik"
       },
       "routineChange": {
         "pause": "szüneteltetés",

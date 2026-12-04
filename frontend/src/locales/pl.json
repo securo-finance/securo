@@ -3547,7 +3547,8 @@
         "create_category_group": "Utwórz grupę kategorii",
         "create_routine": "Nowa rutyna",
         "update_routine": "Zmień rutynę",
-        "delete_routine": "Usuń rutynę"
+        "delete_routine": "Usuń rutynę",
+        "run_routine": "Uruchom rutynę teraz"
       },
       "summary": {
         "categorize_one": "{{count}} transakcja → {{category}}",
@@ -3579,7 +3580,8 @@
         "manualAccountNoChanges": "Brak zmian",
         "createRoutine": "Rutyna „{{name}}”: {{when}}. {{instructions}}",
         "updateRoutine": "Rutyna „{{name}}”: {{changes}}",
-        "deleteRoutine": "Usuń rutynę „{{name}}” i jej raporty"
+        "deleteRoutine": "Usuń rutynę „{{name}}” i jej raporty",
+        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie"
       },
       "routineChange": {
         "pause": "wstrzymaj",

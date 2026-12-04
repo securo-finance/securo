@@ -3437,7 +3437,8 @@
         "create_category_group": "Kategoriegruppe erstellen",
         "create_routine": "Neue Routine",
         "update_routine": "Routine ändern",
-        "delete_routine": "Routine entfernen"
+        "delete_routine": "Routine entfernen",
+        "run_routine": "Routine jetzt ausführen"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3466,7 +3467,8 @@
         "manualAccountNoChanges": "Keine Änderungen",
         "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Routine „{{name}}“: {{changes}}",
-        "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen"
+        "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen",
+        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung"
       },
       "routineChange": {
         "pause": "pausieren",

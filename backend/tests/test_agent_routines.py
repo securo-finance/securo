@@ -627,3 +627,28 @@ async def test_a_bell_that_cannot_ring_keeps_the_report(session, test_workspace,
     routine = await _routine(session, test_workspace, test_user, test_agent)
     run = await routine_service.execute(session, await _claimed(session, routine))
     assert run.status == "reported" and run.report_title == "Rent is due"
+
+
+
+async def test_a_one_off_always_reports_unless_told_otherwise(session, test_workspace, test_user, test_agent):
+    at = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT10:00")
+    reminder = await routine_service.create(
+        session, test_workspace.id, test_user.id, agent_id=test_agent.id, name="Pay rent",
+        instructions="Remind me to pay the rent.", schedule={"frequency": "once", "at": at},
+    )
+    assert reminder.notify == "always"
+    daily = await _routine(session, test_workspace, test_user, test_agent)
+    assert daily.notify == "new"
+
+
+async def test_the_agent_proposes_running_a_routine_now(session, test_workspace, test_user, test_agent, monkeypatch):
+    from mcp_server.auth import CallContext
+    from mcp_server.registry import REGISTRY
+
+    routine = await _routine(session, test_workspace, test_user, test_agent)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, agent_id=test_agent.id)
+    preview = await REGISTRY["propose_run_routine"].handler(session=session, ctx=ctx, routine_id=str(routine.id))
+    assert preview["kind"] == "run_routine" and preview["target"]["name"] == "Morning check"
+    assert preview["apply_endpoint"].endswith(f"/{routine.id}/run")
+    # A proposal: nothing ran.
+    assert await routine_service.runs_of(session, routine) == []

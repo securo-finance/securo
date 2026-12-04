@@ -151,9 +151,13 @@ async def _room_for_one_more(session: AsyncSession, agent_id: uuid.UUID, *, besi
         raise RoutineError(f"An agent runs at most {MAX_ACTIVE_PER_AGENT} routines; pause one first")
 
 
-def _notify(value: Optional[str]) -> str:
+def _notify(value: Optional[str], rule: Optional[dict[str, Any]] = None) -> str:
     if value not in (None, "new", "always"):
         raise RoutineError("Report: 'new' (only when there is news) or 'always'")
+    if value is None and rule is not None and rule.get("frequency") == "once":
+        # A one-off (a reminder, a check on a date) has no earlier run to
+        # compare with: unless told otherwise, it always reports.
+        return "always"
     return value or "new"
 
 
@@ -182,7 +186,7 @@ async def create(
         name=_clean_text(name, field="name", limit=120),
         instructions=_clean_text(instructions, field="instructions", limit=INSTRUCTIONS_MAX),
         schedule=rule,
-        notify=_notify(notify),
+        notify=_notify(notify, rule),
         next_run_at=routine_schedule.next_run(rule, tz=tz, after=datetime.now(timezone.utc)),
     )
     if routine.next_run_at is None:

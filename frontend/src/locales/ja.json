@@ -3436,7 +3436,8 @@
         "create_category_group": "カテゴリグループを作成",
         "create_routine": "新しいルーティン",
         "update_routine": "ルーティンを変更",
-        "delete_routine": "ルーティンを削除"
+        "delete_routine": "ルーティンを削除",
+        "run_routine": "ルーティンを今すぐ実行"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3465,7 +3466,8 @@
         "manualAccountNoChanges": "変更なし",
         "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}",
         "updateRoutine": "ルーティン「{{name}}」: {{changes}}",
-        "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除"
+        "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除",
+        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます"
       },
       "routineChange": {
         "pause": "一時停止",

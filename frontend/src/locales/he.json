@@ -3465,7 +3465,8 @@
         "create_category_group": "יצירת קבוצת קטגוריות",
         "create_routine": "שגרה חדשה",
         "update_routine": "שינוי שגרה",
-        "delete_routine": "הסרת שגרה"
+        "delete_routine": "הסרת שגרה",
+        "run_routine": "הרצת השגרה עכשיו"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3494,7 +3495,8 @@
         "manualAccountNoChanges": "אין שינויים",
         "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
-        "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה"
+        "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
       },
       "routineChange": {
         "pause": "השהיה",

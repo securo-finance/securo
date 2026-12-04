@@ -3438,7 +3438,8 @@
         "create_category_group": "Categoriegroep aanmaken",
         "create_routine": "Nieuwe routine",
         "update_routine": "Routine wijzigen",
-        "delete_routine": "Routine verwijderen"
+        "delete_routine": "Routine verwijderen",
+        "run_routine": "Routine nu uitvoeren"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3467,7 +3468,8 @@
         "manualAccountNoChanges": "Geen wijzigingen",
         "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Routine \"{{name}}\": {{changes}}",
-        "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen"
+        "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen",
+        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding"
       },
       "routineChange": {
         "pause": "pauzeren",

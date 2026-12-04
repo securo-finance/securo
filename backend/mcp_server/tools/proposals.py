@@ -1478,7 +1478,8 @@ async def propose_cancel_recurring_transaction(
         "(e.g. ['fri'] for Fridays, ['mon','tue','wed','thu','fri'] for weekdays), time: 'HH:MM'}, "
         "{frequency: 'monthly', day: 1..31, time: 'HH:MM'} "
         "or {frequency: 'once', at: 'YYYY-MM-DDTHH:MM'}. Ask the user when the time is "
-        "unclear. `notify`: 'new' (default, report only when there is news) or 'always'."
+        "unclear. `notify`: 'new' (report only when there is news; the default) or 'always' "
+        "(every run reports: reminders, summaries). A one-off defaults to 'always'."
     ),
     parameters={
         "type": "object",
@@ -1544,7 +1545,7 @@ async def propose_create_routine(
             "name": name.strip(),
             "instructions": instructions.strip(),
             "schedule": rule,
-            "notify": notify or "new",
+            "notify": notify or ("always" if rule.get("frequency") == "once" else "new"),
             "timezone": tz_name,
             "first_run": first.isoformat() if first else None,
         },
@@ -1710,6 +1711,50 @@ async def propose_delete_routine(
             return {**preview, "error": "only who set it up, or the owner, removes it"}
         await routine_service.delete(session, routine)
         return {**preview, "applied": True}
+    return preview
+
+
+@tool(
+    name="propose_run_routine",
+    description=_PROPOSAL_PREFACE
+    + (
+        "Build a preview for running a routine once, now, outside its schedule (ADR 0070), when "
+        "the user asks to run it ('run it now'). It runs in the background: its report arrives as "
+        "a notification and with read_routine_report a minute or so later. Never say a routine "
+        "ran, or what it found, before reading its report. Find its id with list_routines."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"routine_id": {"type": "string", "format": "uuid"}, "apply": _APPLY_FIELD},
+        "required": ["routine_id"],
+        "additionalProperties": False,
+    },
+    is_proposal=True,
+    tags=["propose", "routines"],
+)
+async def propose_run_routine(
+    *, session: AsyncSession, ctx: CallContext, routine_id: str, apply: bool = False
+) -> dict[str, Any]:
+    from app.agents.api.routines import dispatch
+    from app.agents.services import routine_service
+
+    _, routine = await _routine_target(session, ctx, routine_id)
+    if routine is None:
+        return {"error": "no such routine; list them with list_routines"}
+    preview = {
+        "kind": "run_routine",
+        "target": _routine_shown(routine),
+        "apply_endpoint": f"POST /api/agents/routines/{routine.id}/run",
+    }
+    if _can_apply(ctx, apply):
+        if routine.user_id != ctx.user_id and ctx.role not in ("owner", "manager"):
+            return {**preview, "error": "only who set it up, or the owner, runs it"}
+        try:
+            run = await routine_service.run_now(session, routine)
+        except routine_service.RoutineError as exc:
+            return {**preview, "error": str(exc)}
+        dispatch(routine.workspace_id, run.id)
+        return {**preview, "applied": True, "run_id": str(run.id)}
     return preview
 
 
