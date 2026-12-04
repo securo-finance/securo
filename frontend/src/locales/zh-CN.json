@@ -3303,7 +3303,7 @@
       },
       "receive": {
         "transfer": "银行转账",
-        "slip": "扫码付款",
+        "slip": "缴费单",
         "card": "银行卡",
         "invoice": "我开出的发票"
       },
@@ -3386,7 +3386,9 @@
       "topCategory": "本月 {{category}} 花了 {{amount}}。",
       "topCategoryVs": "本月 {{category}} 花了 {{amount}}，是 {{next}} 的 {{ratio}} 倍。",
       "reserve": "你平均每月花费 {{average}}。{{months}} 个月的安全垫是 {{target}}；你的余额覆盖了其中的 {{covered}}%。",
-      "subscriptions": "发现 {{count}} 项定期扣费，每月合计 {{amount}}。"
+      "subscriptions": "发现 {{count}} 项定期扣费，每月合计 {{amount}}。",
+      "topCategoryPast": "{{month}}{{category}}花了{{amount}}。",
+      "topCategoryPastVs": "{{month}}{{category}}花了{{amount}}，是{{next}}的{{ratio}}倍。"
     }
   },
   "agents": {

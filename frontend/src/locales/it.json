@@ -3401,7 +3401,9 @@
       "topCategory": "{{category}} ha preso {{amount}} questo mese.",
       "topCategoryVs": "{{category}} ha preso {{amount}} questo mese, {{ratio}}x quanto è andato a {{next}}.",
       "reserve": "Spendi {{average}} in un mese medio. {{months}} mesi di sicurezza sono {{target}}; il tuo saldo ne copre il {{covered}}%.",
-      "subscriptions": "Addebiti ricorrenti trovati: {{count}}, per un totale di {{amount}} al mese."
+      "subscriptions": "Addebiti ricorrenti trovati: {{count}}, per un totale di {{amount}} al mese.",
+      "topCategoryPast": "{{category}} ha preso {{amount}} a {{month}}.",
+      "topCategoryPastVs": "{{category}} ha preso {{amount}} a {{month}}, {{ratio}}x quanto è andato a {{next}}."
     }
   },
   "agents": {

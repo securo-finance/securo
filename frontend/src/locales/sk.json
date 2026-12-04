@@ -3552,7 +3552,9 @@
       "topCategory": "{{category}} si tento mesiac vzala {{amount}}.",
       "topCategoryVs": "{{category}} si tento mesiac vzala {{amount}}, {{ratio}}x viac než {{next}}.",
       "reserve": "V priemernom mesiaci minieš {{average}}. {{months}} mes. istoty je {{target}}; tvoj zostatok z toho pokrýva {{covered}} %.",
-      "subscriptions": "Nájdené opakované platby: {{count}}, spolu {{amount}} mesačne."
+      "subscriptions": "Nájdené opakované platby: {{count}}, spolu {{amount}} mesačne.",
+      "topCategoryPast": "{{category}}: {{amount}} v mesiaci {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} v mesiaci {{month}}, {{ratio}}x viac ako {{next}}."
     }
   },
   "agents": {

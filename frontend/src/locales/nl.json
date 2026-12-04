@@ -3388,7 +3388,9 @@
       "topCategory": "{{category}} kostte deze maand {{amount}}.",
       "topCategoryVs": "{{category}} kostte deze maand {{amount}}, {{ratio}}x zoveel als {{next}}.",
       "reserve": "U geeft in een gemiddelde maand {{average}} uit. {{months}} maanden zekerheid is {{target}}; uw saldo dekt daarvan {{covered}}%.",
-      "subscriptions": "Terugkerende afschrijvingen gevonden: {{count}}, samen {{amount}} per maand."
+      "subscriptions": "Terugkerende afschrijvingen gevonden: {{count}}, samen {{amount}} per maand.",
+      "topCategoryPast": "{{category}} kostte {{amount}} in {{month}}.",
+      "topCategoryPastVs": "{{category}} kostte {{amount}} in {{month}}, {{ratio}}x wat naar {{next}} ging."
     }
   },
   "agents": {

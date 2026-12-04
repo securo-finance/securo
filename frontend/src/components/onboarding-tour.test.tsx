@@ -66,4 +66,18 @@ describe('OnboardingTour layout (#1036)', () => {
     await user.click(screen.getByRole('button', { name: t('onboarding.finish') }))
     expect(onComplete).toHaveBeenCalled()
   })
+
+  it('finishes from the last step shown, even if the first steps card appears meanwhile', async () => {
+    const box = { top: 100, left: 0, right: 240, bottom: 140, width: 240, height: 40 }
+    addTarget(box)
+    const onComplete = vi.fn()
+    const { user } = renderWithProviders(<OnboardingTour onComplete={onComplete} />)
+
+    await tooltip()
+    await waitFor(() => expect(screen.getByText('1/1')).toBeInTheDocument())
+    addTarget({ ...box, left: 300, right: 900 }, 'getting-started')
+    await user.click(screen.getByRole('button', { name: t('onboarding.finish') }))
+
+    expect(onComplete).toHaveBeenCalled()
+  })
 })

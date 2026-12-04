@@ -74,6 +74,12 @@ export function OnboardingTour({ onComplete }: Props) {
   // The page keeps rendering while the tour runs (the first steps card waits
   // for its data), so each move looks again at which targets are there.
   const move = (delta: 1 | -1) => {
+    // The button said "finish" for the list on screen: finish, even if a
+    // target appeared since.
+    if (delta === 1 && current >= steps.length - 1) {
+      onComplete()
+      return
+    }
     const present = presentSteps()
     const at = present.findIndex((s) => s.target === steps[current]?.target)
     const to = (at === -1 ? current : at) + delta

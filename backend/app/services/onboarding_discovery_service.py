@@ -60,8 +60,15 @@ async def _reserve(
 ) -> Optional[dict]:
     """The average month's spending, the reserve it calls for, and how much of it the balance covers."""
     trend = await dashboard_service.get_monthly_trend(session, workspace.id, user_id, months=4)
-    # The month under way is partial; the full ones before it say more.
-    full = [m.expenses for m in trend[:-1] if m.expenses > 0] or [m.expenses for m in trend if m.expenses > 0]
+    # The month under way is partial; the full ones before it say more. A full
+    # month with money moving and nothing spent still counts, as a zero; a
+    # month with no rows at all is before the history starts.
+    # The trend lists only months with rows, so the month under way is found
+    # by its label, not by its place.
+    current = app_today().isoformat()[:7]
+    full = [m.expenses for m in trend if m.month != current and (m.expenses > 0 or m.income > 0)]
+    if not any(full):
+        full = [m.expenses for m in trend if m.expenses > 0]
     if not full:
         return None
     average = sum(full) / len(full)

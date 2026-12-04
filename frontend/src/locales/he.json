@@ -3415,7 +3415,9 @@
       "topCategory": "{{category}} לקחה {{amount}} החודש.",
       "topCategoryVs": "{{category}} לקחה {{amount}} החודש, פי {{ratio}} ממה שהלך ל{{next}}.",
       "reserve": "אתם מוציאים {{average}} בחודש ממוצע. {{months}} חודשי ביטחון הם {{target}}; היתרה שלכם מכסה {{covered}}% מזה.",
-      "subscriptions": "נמצאו חיובים חוזרים: {{count}}, בסך {{amount}} בחודש."
+      "subscriptions": "נמצאו חיובים חוזרים: {{count}}, בסך {{amount}} בחודש.",
+      "topCategoryPast": "{{category}}: {{amount}} ב{{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} ב{{month}}, פי {{ratio}} ממה שהלך ל{{next}}."
     }
   },
   "agents": {

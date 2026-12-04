@@ -102,7 +102,9 @@ def _clean(raw: dict, fixed_audience: Optional[str]) -> InterpretResult:
     if audience not in catalog.AUDIENCES:
         return InterpretResult()
     offered = catalog.INTENTS[audience]
-    intents = [i for i in dict.fromkeys(raw.get("intents") or []) if isinstance(i, str) and i in offered]
+    given_intents = raw.get("intents")
+    strings = [i for i in given_intents if isinstance(i, str)] if isinstance(given_intents, list) else []
+    intents = [i for i in dict.fromkeys(strings) if i in offered]
     intents = intents[: catalog.MAX_INTENTS]
     branch: dict[str, str] = {}
     questions = catalog.BRANCHES.get(intents[0], {}) if intents else {}

@@ -3386,7 +3386,9 @@
       "topCategory": "इस महीने {{category}} में {{amount}} गए।",
       "topCategoryVs": "इस महीने {{category}} में {{amount}} गए, जो {{next}} का {{ratio}}x है।",
       "reserve": "आप औसत महीने में {{average}} खर्च करते हैं। {{months}} महीनों की सुरक्षा का मतलब {{target}} है; आपका बैलेंस इसका {{covered}}% कवर करता है।",
-      "subscriptions": "बार-बार होने वाले भुगतान मिले: {{count}}, कुल {{amount}} प्रति माह।"
+      "subscriptions": "बार-बार होने वाले भुगतान मिले: {{count}}, कुल {{amount}} प्रति माह।",
+      "topCategoryPast": "{{month}} में {{category}} पर {{amount}} गए।",
+      "topCategoryPastVs": "{{month}} में {{category}} पर {{amount}} गए, {{next}} से {{ratio}} गुना।"
     }
   },
   "agents": {

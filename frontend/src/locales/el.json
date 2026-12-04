@@ -3386,7 +3386,9 @@
       "topCategory": "Η κατηγορία {{category}} πήρε {{amount}} αυτόν τον μήνα.",
       "topCategoryVs": "Η κατηγορία {{category}} πήρε {{amount}} αυτόν τον μήνα, {{ratio}}x όσα πήγαν στην κατηγορία {{next}}.",
       "reserve": "Ξοδεύετε {{average}} σε έναν μέσο μήνα. {{months}} μήνες ασφάλειας είναι {{target}}· το υπόλοιπό σας καλύπτει το {{covered}}%.",
-      "subscriptions": "Βρέθηκαν επαναλαμβανόμενες χρεώσεις: {{count}}, σύνολο {{amount}} τον μήνα."
+      "subscriptions": "Βρέθηκαν επαναλαμβανόμενες χρεώσεις: {{count}}, σύνολο {{amount}} τον μήνα.",
+      "topCategoryPast": "{{category}}: {{amount}} τον {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} τον {{month}}, {{ratio}}x όσα πήγαν σε {{next}}."
     }
   },
   "agents": {

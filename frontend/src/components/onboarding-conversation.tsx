@@ -83,6 +83,9 @@ export function OnboardingConversation({ onDone }: Props) {
   const [freeText, setFreeText] = useState('')
   const [reading, setReading] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
+  // Set once the conversation starts ending: an answer from the assistant
+  // that lands after it must not bring the questions back.
+  const endingRef = useRef(false)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
@@ -202,6 +205,7 @@ export function OnboardingConversation({ onDone }: Props) {
     setReading(true)
     try {
       const read = await onboardingApi.interpret(text, audience)
+      if (endingRef.current) return
       const chosen = (read.intents ?? []).filter((i) => catalog?.intents[audience]?.includes(i))
       if (chosen.length === 0) {
         say({ from: 'securo', key: 'notUnderstood' })
@@ -219,13 +223,14 @@ export function OnboardingConversation({ onDone }: Props) {
       say({ from: 'securo', key: 'understood', params: { intents: heard.join(' · ') } })
       goToBranch(chosen, given)
     } catch {
-      say({ from: 'securo', key: 'notUnderstood' })
+      if (!endingRef.current) say({ from: 'securo', key: 'notUnderstood' })
     } finally {
       setReading(false)
     }
   }
 
   const finish = async (destination: OnboardingDestination) => {
+    endingRef.current = true
     say({ from: 'me', key: `numbersChoice.${destination}` })
     setStage('finishing')
     const extra: Partial<UserPreferences> = {
@@ -267,6 +272,7 @@ export function OnboardingConversation({ onDone }: Props) {
   }
 
   const skipAll = async () => {
+    endingRef.current = true
     setStage('finishing')
     await chooseLanguage(language, { first_access_confirmed: true, onboarding_completed: true, getting_started: 'active' })
     localStorage.setItem('onboarding_completed', 'true')

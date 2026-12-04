@@ -23,7 +23,14 @@ const ACCOUNT: User = {
   preferences: { language: 'en', getting_started: 'active' },
 }
 const auth = vi.hoisted(() => ({ user: null as User | null, updateUser: vi.fn() }))
-vi.mock('@/contexts/auth-context', () => ({ useAuth: () => auth }))
+vi.mock('@/contexts/auth-context', async () => {
+  const { useSyncExternalStore } = await import('react')
+  const listeners = new Set<() => void>()
+  const subscribe = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) }
+  // Saving the user re-renders, like the real context, so a dismissal can be seen.
+  const updateUser = (next: User) => { auth.updateUser(next); auth.user = next; listeners.forEach((fn) => fn()) }
+  return { useAuth: () => ({ user: useSyncExternalStore(subscribe, () => auth.user), updateUser }) }
+})
 const ws = vi.hoisted(() => ({ canWrite: true, canManage: true, hasModule: () => true }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ws }))
 
@@ -90,6 +97,8 @@ describe('GettingStartedCard', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Hide first steps' }))
 
+    await waitFor(() => expect(screen.queryByText('Get started with Securo')).not.toBeInTheDocument())
+
     await waitFor(() =>
       expect(api.auth.updateMe).toHaveBeenCalledWith({
         preferences: { language: 'en', getting_started: 'hidden' },
@@ -106,6 +115,7 @@ describe('GettingStartedCard', () => {
 
     expect(await screen.findByText("You're set up")).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByText("You're set up")).not.toBeInTheDocument())
     await waitFor(() =>
       expect(api.auth.updateMe).toHaveBeenCalledWith({
         preferences: { language: 'en', getting_started: 'done' },
@@ -127,5 +137,23 @@ describe('GettingStartedCard', () => {
     // Spending brings the budget forward, right after the data steps.
     const titles = screen.getAllByRole('link').map((a) => a.textContent ?? '')
     expect(titles[2]).toContain('Set a budget')
+  })
+
+  it('names the month when the finding is from last month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-05T12:00:00'))
+    try {
+      api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true, transactions: true })
+      api.onboarding.discovery.mockResolvedValue({
+        intent: 'spending',
+        state: 'with_data',
+        finding: { kind: 'top_category', month: '2026-11', category: 'Groceries', amount: 420, share: 40, currency: 'USD' },
+      })
+      renderWithProviders(<GettingStartedCard />)
+
+      expect(await screen.findByText('Groceries took $420.00 in November.')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

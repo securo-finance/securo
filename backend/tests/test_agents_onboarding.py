@@ -169,3 +169,13 @@ async def test_the_assistants_context_carries_the_intents(session, test_user, te
     primer = await build_context_primer(session, test_user, workspace_id=test_workspace.id)
 
     assert "what they want first: debt (weight=card)" in primer
+
+
+@pytest.mark.asyncio
+async def test_intents_that_are_not_strings_are_dropped(client, session, test_user, test_workspace, auth_headers):
+    await _agent(session, test_user, test_workspace)
+    with _with(_Scripted('{"audience": "personal", "intents": [{"id": "reserve"}, ["x"], "dream"], "branch": []}')):
+        r = await client.post("/api/agents/onboarding/interpret", headers=auth_headers, json={"text": "hello there"})
+
+    assert r.status_code == 200
+    assert r.json() == {"audience": "personal", "intents": ["dream"], "branch": {}}

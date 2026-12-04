@@ -195,15 +195,20 @@ function useFindingText(finding: OnboardingFinding | null): string | null {
   if (!finding) return null
   const money = (value: number) => mask(formatCurrency(value, finding.currency, locale))
   switch (finding.kind) {
-    case 'top_category':
-      return finding.next_category && finding.ratio
-        ? t('gettingStarted.finding.topCategoryVs', {
-            category: finding.category,
-            amount: money(finding.amount),
-            ratio: finding.ratio.toLocaleString(locale),
-            next: finding.next_category,
-          })
-        : t('gettingStarted.finding.topCategory', { category: finding.category, amount: money(finding.amount) })
+    case 'top_category': {
+      // Early in a month the finding can be last month's: name it then.
+      const now = new Date()
+      const past = finding.month !== `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+      const month = new Date(`${finding.month}-01T00:00:00`).toLocaleDateString(locale, { month: 'long' })
+      const key = `gettingStarted.finding.topCategory${past ? 'Past' : ''}${finding.next_category && finding.ratio ? 'Vs' : ''}`
+      return t(key, {
+        category: finding.category,
+        amount: money(finding.amount),
+        ratio: finding.ratio?.toLocaleString(locale),
+        next: finding.next_category,
+        month,
+      })
+    }
     case 'reserve':
       return t('gettingStarted.finding.reserve', {
         average: money(finding.average_expenses),

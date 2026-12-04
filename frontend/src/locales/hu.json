@@ -3386,7 +3386,9 @@
       "topCategory": "{{category}} ebben a hónapban {{amount}} volt.",
       "topCategoryVs": "{{category}} ebben a hónapban {{amount}} volt, {{ratio}}x annyi, mint {{next}}.",
       "reserve": "Egy átlagos hónapban {{average}} összeget költesz. {{months}} hónapnyi biztonság {{target}}; az egyenleged ennek {{covered}}%-át fedezi.",
-      "subscriptions": "Talált ismétlődő terhelések: {{count}}, összesen havi {{amount}}."
+      "subscriptions": "Talált ismétlődő terhelések: {{count}}, összesen havi {{amount}}.",
+      "topCategoryPast": "{{category}}: {{amount}} ({{month}}).",
+      "topCategoryPastVs": "{{category}}: {{amount}} ({{month}}), {{ratio}}x annyi, mint {{next}}."
     }
   },
   "agents": {

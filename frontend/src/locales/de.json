@@ -3387,7 +3387,9 @@
       "topCategory": "{{category}} hat diesen Monat {{amount}} gekostet.",
       "topCategoryVs": "{{category}} hat diesen Monat {{amount}} gekostet, {{ratio}}x so viel wie {{next}}.",
       "reserve": "Du gibst im Schnitt {{average}} pro Monat aus. {{months}} Monate Sicherheit sind {{target}}; dein Guthaben deckt {{covered}}% davon.",
-      "subscriptions": "Gefundene wiederkehrende Zahlungen: {{count}}, zusammen {{amount}} pro Monat."
+      "subscriptions": "Gefundene wiederkehrende Zahlungen: {{count}}, zusammen {{amount}} pro Monat.",
+      "topCategoryPast": "{{category}} hat im {{month}} {{amount}} gekostet.",
+      "topCategoryPastVs": "{{category}} hat im {{month}} {{amount}} gekostet, {{ratio}}x so viel wie {{next}}."
     }
   },
   "agents": {

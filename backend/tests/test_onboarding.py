@@ -285,3 +285,53 @@ async def test_business_answers_go_to_the_business_workspace_already_owned(
     assert studio.name == "Studio"
     assert studio.onboarding is not None
     assert studio.onboarding["intents"] == ["get_paid"]
+
+
+@pytest.mark.asyncio
+async def test_a_suspended_business_workspace_never_takes_the_answers(
+    client, session, test_user, test_workspace, auth_headers
+):
+    held = Workspace(id=uuid.uuid4(), name="Held", kind="business", created_by_user_id=test_user.id,
+                     default_currency="EUR", status="suspended")
+    session.add(held)
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=held.id, user_id=test_user.id, role="owner"))
+    await session.commit()
+
+    r = await client.post(URL, headers=auth_headers, json={"audience": "business", "intents": []})
+
+    assert r.status_code == 200, r.text
+    assert r.json()["workspace_id"] != str(held.id)
+    await session.refresh(held)
+    assert held.onboarding is None
+
+
+@pytest.mark.asyncio
+async def test_a_full_month_with_nothing_spent_still_counts_in_the_average(session, test_user, test_workspace):
+    from datetime import timedelta
+
+    account = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+                      type="checking", balance=Decimal("0"), currency="BRL")
+    rent = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Aluguel",
+                    icon="home", color="#00F")
+    session.add_all([account, rent])
+    await session.flush()
+    months = []
+    m = app_today().replace(day=1)
+    for _ in range(3):
+        m = (m - timedelta(days=1)).replace(day=1)
+        months.append(m)
+    # Oldest and newest full months spend 100; the one between only earns.
+    await _spend(session, test_user, test_workspace, account, rent, "100.00", months[2].replace(day=5))
+    await _spend(session, test_user, test_workspace, account, rent, "100.00", months[0].replace(day=5))
+    session.add(Transaction(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                            account_id=account.id, description="Salário", amount=Decimal("500.00"),
+                            date=months[1].replace(day=5), type="credit", source="manual", currency="BRL",
+                            created_at=datetime.now(timezone.utc)))
+    test_workspace.onboarding = {"audience": "personal", "intents": ["reserve"], "branch": {"months": "6"}}
+    await session.commit()
+
+    finding = (await onboarding_discovery_service.discover(session, test_workspace, test_user.id))["finding"]
+
+    assert finding["average_expenses"] == pytest.approx(66.67, abs=0.01)
+    assert finding["target"] == pytest.approx(400.0, abs=0.05)

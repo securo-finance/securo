@@ -3386,7 +3386,9 @@
       "topCategory": "今月、{{category}} に {{amount}} かかりました。",
       "topCategoryVs": "今月、{{category}} に {{amount}} かかりました。{{next}} の {{ratio}} 倍です。",
       "reserve": "平均的な月の支出は {{average}} です。{{months}} か月分の備えは {{target}} で、残高はその {{covered}}% をカバーしています。",
-      "subscriptions": "定期的な支払いが {{count}} 件見つかりました。合計で月 {{amount}} です。"
+      "subscriptions": "定期的な支払いが {{count}} 件見つかりました。合計で月 {{amount}} です。",
+      "topCategoryPast": "{{month}}は{{category}}に{{amount}}かかりました。",
+      "topCategoryPastVs": "{{month}}は{{category}}に{{amount}}かかりました。{{next}}の{{ratio}}倍です。"
     }
   },
   "agents": {

@@ -67,6 +67,10 @@ beforeEach(() => {
   ws.workspaces = [personal]
   api.onboarding.get.mockResolvedValue(state())
   api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-1', switched: false })
+  // clearAllMocks keeps implementations: reset the ones a test overrides.
+  api.onboarding.skip.mockResolvedValue(undefined)
+  api.onboarding.interpret.mockReset()
+  api.onboarding.greeting.mockReset()
   api.connections.getProviders.mockResolvedValue([])
   api.auth.updateMe.mockImplementation(async (body: Partial<User>) => ({ ...ACCOUNT, ...body }))
 })
@@ -189,6 +193,32 @@ describe('OnboardingConversation', () => {
     await user.click(screen.getByRole('button', { name: 'Later' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
+    expect(api.onboarding.greeting).toHaveBeenCalledTimes(1)
+  })
+
+  it('an answer from the assistant that lands after skipping changes nothing', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    let answer: (v: unknown) => void = () => {}
+    api.onboarding.interpret.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    let release: () => void = () => {}
+    api.onboarding.skip.mockImplementation(() => new Promise<void>((resolve) => { release = resolve }))
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'a trip{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Skip setup' }))
+    await waitFor(() => expect(api.onboarding.skip).toHaveBeenCalled())
+    answer({ intents: ['dream'], branch: {} })
+
+    // Still ending: no question came back while the skip is saving.
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.queryByText('What are you saving for?')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'A trip' })).not.toBeInTheDocument()
+    release()
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard' }))
+    expect(api.onboarding.save).not.toHaveBeenCalled()
   })
 
   it('skips everything from the header', async () => {

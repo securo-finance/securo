@@ -3386,7 +3386,9 @@
       "topCategory": "{{category}} took {{amount}} this month.",
       "topCategoryVs": "{{category}} took {{amount}} this month, {{ratio}}x what went to {{next}}.",
       "reserve": "You spend {{average}} in an average month. {{months}} months of safety is {{target}}; your balance covers {{covered}}% of it.",
-      "subscriptions": "Recurring charges found: {{count}}, adding up to {{amount}} a month."
+      "subscriptions": "Recurring charges found: {{count}}, adding up to {{amount}} a month.",
+      "topCategoryPast": "{{category}} took {{amount}} in {{month}}.",
+      "topCategoryPastVs": "{{category}} took {{amount}} in {{month}}, {{ratio}}x what went to {{next}}."
     }
   },
   "agents": {

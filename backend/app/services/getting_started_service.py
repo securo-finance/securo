@@ -51,7 +51,9 @@ async def get_progress(session: AsyncSession, workspace_id: uuid.UUID) -> Gettin
     funded_account = await _exists(
         session,
         select(Account.id).where(
-            Account.workspace_id == workspace_id, Account.balance != Decimal("0")
+            Account.workspace_id == workspace_id,
+            Account.is_closed.is_(False),
+            Account.balance != Decimal("0"),
         ),
     )
     bank_connection = await _exists(

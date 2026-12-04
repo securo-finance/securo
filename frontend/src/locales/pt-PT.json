@@ -3400,7 +3400,9 @@
       "topCategory": "{{category}} levou {{amount}} este mês.",
       "topCategoryVs": "{{category}} levou {{amount}} este mês, {{ratio}}x o que foi para {{next}}.",
       "reserve": "Gastas {{average}} num mês médio. {{months}} meses de segurança são {{target}}; o teu saldo cobre {{covered}}% disso.",
-      "subscriptions": "Cobranças recorrentes encontradas: {{count}}, somando {{amount}} por mês."
+      "subscriptions": "Cobranças recorrentes encontradas: {{count}}, somando {{amount}} por mês.",
+      "topCategoryPast": "{{category}} levou {{amount}} em {{month}}.",
+      "topCategoryPastVs": "{{category}} levou {{amount}} em {{month}}, {{ratio}}x o que foi para {{next}}."
     }
   },
   "agents": {

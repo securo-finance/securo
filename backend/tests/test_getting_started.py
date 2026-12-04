@@ -196,3 +196,11 @@ async def test_rows_in_another_workspace_do_not_count(client, session, test_user
 @pytest.mark.asyncio
 async def test_a_viewer_reads_it_too(client, viewer_auth_headers):
     assert (await client.get(URL, headers=viewer_auth_headers)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_closed_account_with_a_balance_does_not_count(client, session, test_user, test_workspace, auth_headers):
+    session.add(_wallet(test_user, test_workspace, balance=Decimal("80.00"), is_closed=True))
+    await session.commit()
+
+    assert (await client.get(URL, headers=auth_headers)).json()["accounts"] is False

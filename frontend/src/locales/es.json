@@ -3401,7 +3401,9 @@
       "topCategory": "{{category}} se llevó {{amount}} este mes.",
       "topCategoryVs": "{{category}} se llevó {{amount}} este mes, {{ratio}}x lo que fue a {{next}}.",
       "reserve": "Gastas {{average}} en un mes normal. {{months}} meses de colchón son {{target}}; tu saldo cubre el {{covered}}%.",
-      "subscriptions": "Cargos recurrentes encontrados: {{count}}, que suman {{amount}} al mes."
+      "subscriptions": "Cargos recurrentes encontrados: {{count}}, que suman {{amount}} al mes.",
+      "topCategoryPast": "{{category}} se llevó {{amount}} en {{month}}.",
+      "topCategoryPastVs": "{{category}} se llevó {{amount}} en {{month}}, {{ratio}}x lo que fue a {{next}}."
     }
   },
   "agents": {

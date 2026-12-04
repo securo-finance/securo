@@ -3318,7 +3318,7 @@
       },
       "receive": {
         "transfer": "Virement",
-        "slip": "Chèque",
+        "slip": "Bordereau de paiement",
         "card": "Carte",
         "invoice": "Factures que j'émets"
       },
@@ -3401,7 +3401,9 @@
       "topCategory": "{{category}} a pris {{amount}} ce mois-ci.",
       "topCategoryVs": "{{category}} a pris {{amount}} ce mois-ci, {{ratio}}x ce qui est allé à {{next}}.",
       "reserve": "Vous dépensez {{average}} sur un mois moyen. {{months}} mois de sécurité représentent {{target}} ; votre solde en couvre {{covered}} %.",
-      "subscriptions": "Prélèvements récurrents trouvés : {{count}}, pour un total de {{amount}} par mois."
+      "subscriptions": "Prélèvements récurrents trouvés : {{count}}, pour un total de {{amount}} par mois.",
+      "topCategoryPast": "{{category}} a pris {{amount}} en {{month}}.",
+      "topCategoryPastVs": "{{category}} a pris {{amount}} en {{month}}, {{ratio}}x ce qui est allé à {{next}}."
     }
   },
   "agents": {

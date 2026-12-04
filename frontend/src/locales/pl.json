@@ -3520,7 +3520,9 @@
       "topCategory": "{{category}} pochłonęła w tym miesiącu {{amount}}.",
       "topCategoryVs": "{{category}} pochłonęła w tym miesiącu {{amount}}, {{ratio}}x więcej niż {{next}}.",
       "reserve": "W przeciętnym miesiącu wydajesz {{average}}. {{months}} mies. zabezpieczenia to {{target}}; twoje saldo pokrywa {{covered}}% tej kwoty.",
-      "subscriptions": "Znalezione płatności cykliczne: {{count}}, łącznie {{amount}} miesięcznie."
+      "subscriptions": "Znalezione płatności cykliczne: {{count}}, łącznie {{amount}} miesięcznie.",
+      "topCategoryPast": "{{category}}: {{amount}} w miesiącu {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} w miesiącu {{month}}, {{ratio}}x tyle co {{next}}."
     }
   },
   "agents": {

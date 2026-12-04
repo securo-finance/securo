@@ -25,7 +25,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
-from app.models.workspace import Workspace
+from app.models.workspace import WORKSPACE_ACTIVE, Workspace
 from app.services import quota_service
 
 AUDIENCES = ("personal", "couple", "business")
@@ -188,6 +188,10 @@ async def _unanswered_business(session: AsyncSession, user: User) -> Optional[Wo
             Workspace.kind == "business",
             Workspace.is_archived.is_(False),
             Workspace.onboarding.is_(None),
+            # Nothing may be written into a suspended workspace, the owner's
+            # answers included; a new one opens instead.
+            Workspace.status == WORKSPACE_ACTIVE,
+            Workspace.account_suspended_at.is_(None),
         )
         .order_by(Workspace.created_at)
         .limit(1)

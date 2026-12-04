@@ -3437,7 +3437,9 @@
       "topCategory": "На {{category}} цього місяця пішло {{amount}}.",
       "topCategoryVs": "На {{category}} цього місяця пішло {{amount}}, у {{ratio}} раза більше, ніж на {{next}}.",
       "reserve": "У середньому ви витрачаєте {{average}} на місяць. Подушка на {{months}} міс. становить {{target}}; ваш баланс покриває {{covered}}% від неї.",
-      "subscriptions": "Знайдено регулярних списань: {{count}}, разом {{amount}} на місяць."
+      "subscriptions": "Знайдено регулярних списань: {{count}}, разом {{amount}} на місяць.",
+      "topCategoryPast": "{{category}}: {{amount}} за {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} за {{month}}, у {{ratio}} раза більше, ніж {{next}}."
     }
   },
   "agents": {

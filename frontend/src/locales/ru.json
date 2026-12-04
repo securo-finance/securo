@@ -3437,7 +3437,9 @@
       "topCategory": "На {{category}} в этом месяце ушло {{amount}}.",
       "topCategoryVs": "На {{category}} в этом месяце ушло {{amount}}, в {{ratio}} раза больше, чем на {{next}}.",
       "reserve": "В среднем вы тратите {{average}} в месяц. Подушка на {{months}} мес. составляет {{target}}; ваш баланс покрывает {{covered}}% от неё.",
-      "subscriptions": "Найдено регулярных списаний: {{count}}, всего {{amount}} в месяц."
+      "subscriptions": "Найдено регулярных списаний: {{count}}, всего {{amount}} в месяц.",
+      "topCategoryPast": "{{category}}: {{amount}} за {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} за {{month}}, в {{ratio}} раза больше, чем {{next}}."
     }
   },
   "agents": {
