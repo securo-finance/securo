@@ -179,6 +179,8 @@ async def create(
         notify=_notify(notify),
         next_run_at=routine_schedule.next_run(rule, tz=tz, after=datetime.now(timezone.utc)),
     )
+    if routine.next_run_at is None:
+        raise RoutineError("That moment has passed")
     session.add(routine)
     await session.commit()
     await session.refresh(routine)
@@ -253,6 +255,8 @@ async def claim(
             return None  # one at a time
         going.status, going.error, going.finished_at = "failed", "stopped responding", now
         _count_failure(routine)
+        if not routine.active and trigger == "schedule":
+            return None  # that failure paused it: no run in its place
     run = AgentRoutineRun(
         workspace_id=routine.workspace_id, routine_id=routine.id, scheduled_for=slot, trigger=trigger, data={}
     )

@@ -471,3 +471,29 @@ async def test_a_routine_report_never_breaks_the_group_check(session, test_works
 
     workspace = await session.get(Workspace, test_workspace.id)
     await notification_service._check_group_events(session, workspace)
+
+
+
+def test_a_one_off_at_a_clock_change_is_refused():
+    now = datetime(2027, 11, 1, tzinfo=UTC)
+    # 01:30 happens twice in New York on 2027-11-07; 02:30 never on 2027-03-14.
+    for at in ("2027-11-07T01:30:45-05:00", "2027-11-07T01:30"):
+        with pytest.raises(ScheduleError, match="clocks change"):
+            routine_schedule.normalize({"frequency": "once", "at": at}, tz="America/New_York", now=now)
+    with pytest.raises(ScheduleError, match="clocks change"):
+        routine_schedule.normalize({"frequency": "once", "at": "2027-03-14T02:30"}, tz="America/New_York",
+                                   now=datetime(2027, 3, 1, tzinfo=UTC))
+
+
+async def test_the_failure_that_pauses_a_routine_leaves_no_run_in_its_place(session, test_workspace, test_user, test_agent):
+    routine = await _routine(session, test_workspace, test_user, test_agent, failures_in_row=routine_service.FAILURE_LIMIT - 1)
+    lost = AgentRoutineRun(workspace_id=test_workspace.id, routine_id=routine.id,
+                           scheduled_for=datetime.now(UTC) - timedelta(hours=3), status="queued", data={},
+                           created_at=datetime.now(UTC) - timedelta(hours=2))
+    session.add(lost)
+    await session.commit()
+    assert await routine_service.fire_due(session) == []
+    await session.refresh(routine)
+    assert routine.active is False and routine.paused_reason == "failing"
+    runs = (await session.scalars(select(AgentRoutineRun).where(AgentRoutineRun.routine_id == routine.id))).all()
+    assert [r.status for r in runs] == ["failed"]

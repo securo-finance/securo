@@ -37,6 +37,13 @@ def _clock(value: Any) -> time:
     return time(int(hours), int(minutes))
 
 
+def _ambiguous(naive: datetime, zone: ZoneInfo) -> bool:
+    """The local time happens twice (clocks going back) or never (going forward)."""
+    first = naive.replace(tzinfo=zone, fold=0).utcoffset()
+    second = naive.replace(tzinfo=zone, fold=1).utcoffset()
+    return first != second
+
+
 def normalize(rule: Any, *, tz: str, now: Optional[datetime] = None) -> dict[str, Any]:
     """The rule, checked and with only the fields its frequency uses."""
     if not isinstance(rule, dict):
@@ -61,7 +68,13 @@ def normalize(rule: Any, *, tz: str, now: Optional[datetime] = None) -> dict[str
         moment = moment.replace(second=0, microsecond=0)
         if moment <= (now or datetime.now(timezone.utc)):
             raise ScheduleError("That moment has passed")
-        return {"frequency": "once", "at": moment.astimezone(ZoneInfo(tz)).strftime("%Y-%m-%dT%H:%M")}
+        local = moment.astimezone(ZoneInfo(tz)).strftime("%Y-%m-%dT%H:%M")
+        # Stored as the local time, so it must name one instant: a time the
+        # clocks skip, or go through twice, is refused rather than guessed.
+        if datetime.fromisoformat(local).replace(tzinfo=ZoneInfo(tz)).astimezone(timezone.utc) != moment.astimezone(timezone.utc) \
+                or _ambiguous(datetime.fromisoformat(local), ZoneInfo(tz)):
+            raise ScheduleError("The clocks change at that time; pick another")
+        return {"frequency": "once", "at": local}
     clock = _clock(rule.get("time"))
     out: dict[str, Any] = {"frequency": frequency, "time": clock.strftime("%H:%M")}
     if frequency == "weekly":
