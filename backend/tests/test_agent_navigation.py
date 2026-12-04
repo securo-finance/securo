@@ -118,11 +118,14 @@ async def test_the_agent_can_open_pages_only_where_someone_looks(
     assert ("show_page" in tools_seen[0]) is offered
     system = "\n".join(m.content or "" for m in provider.requests[0] if m.role == "system")
     assert ("- transactions:" in system) is offered
+    result = next(e for e in events if e.type == "tool_result" and e.tool_name == "show_page")
+    assert result.tool_result is not None
     if offered:
-        result = next(e for e in events if e.type == "tool_result" and e.tool_name == "show_page")
-        assert result.tool_result is not None
         assert result.tool_result["data"]["url"] == "/transactions?uncategorized=1"
-        assert mcp.calls == []  # built here, no server
+    else:
+        # Not offered here: the call is answered as unavailable, not run.
+        assert result.tool_result["ok"] is False
+    assert mcp.calls == []  # built here, or refused here: never a server
 
 
 

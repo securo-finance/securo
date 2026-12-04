@@ -463,10 +463,15 @@ export default function ReportsPage() {
     if (!tab) return
     appliedLink.current = asked
     openedOnLayout.current = true
-    if (tab.key !== activeTab) handleSelectTab(tab.key)
+    // A named report is selected even if it looks current: the layout may
+    // have queued its own first tab in this same render, after `activeTab`
+    // was read.
+    if (urlTab) handleSelectTab(tab.key)
     if (urlRange && tab.rangeOptions.some((r) => r.key === urlRange)) {
       setRangeKey(urlRange)
       setPeriodOffset(0)
+      // The period's summary, not a point picked on the chart before.
+      setSelectedDate(null)
     }
     // handleSelectTab and the tab lists change each render; what matters is what the address asks.
     // eslint-disable-next-line react-hooks/exhaustive-deps

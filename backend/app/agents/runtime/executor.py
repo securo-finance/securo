@@ -747,6 +747,7 @@ class AgentExecutor:
                         self.mcp, c, callable_names,
                         user_id=user_id, workspace_id=workspace_id,
                         conversation_id=conversation_id, agent_id=agent.id,
+                        can_navigate=can_navigate,
                     )
                     for c in assembled_calls
                 ])
@@ -900,9 +901,12 @@ async def _safe_call_tool(
     workspace_id: Optional[uuid.UUID] = None,
     conversation_id: uuid.UUID,
     agent_id: Optional[uuid.UUID] = None,
+    can_navigate: bool = False,
 ) -> dict[str, Any]:
     started = time.time()
-    if call.name == app_map.TOOL_NAME and call.invalid_arguments is None:
+    # Only where the tool was offered: a routine run that "calls" it from an
+    # earlier history gets the not-available answer below.
+    if can_navigate and call.name == app_map.TOOL_NAME and call.invalid_arguments is None:
         # Built here from the page map: no server, nothing to allow per agent.
         return app_map.call(call.arguments if isinstance(call.arguments, dict) else {})
     if call.name == memory_tool.TOOL_NAME:

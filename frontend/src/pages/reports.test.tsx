@@ -1008,3 +1008,12 @@ it('opening the same link again brings its report back after another was picked'
   expect(await screen.findByRole('heading', { name: t('reports.incomeExpenses') })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
 })
+
+
+it('a link to the default report wins over a saved layout that starts elsewhere', async () => {
+  layouts.saved = { reports: [{ id: 'cash_flow' }, { id: 'net_worth' }] }
+  renderWithProviders(<ReportsPage />, { route: '/reports?tab=net_worth&range=6m' })
+  expect(await screen.findByRole('heading', { name: t('reports.netWorth') })).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary'))
+  layouts.saved = {}
+})
