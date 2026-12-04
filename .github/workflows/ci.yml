@@ -58,10 +58,10 @@ jobs:
           python-version-file: backend/.python-version
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.10"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -121,10 +121,10 @@ jobs:
           python-version-file: backend/.python-version
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.10"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -208,10 +208,10 @@ jobs:
 
       - name: Set up uv
         if: needs.backend-changes.outputs.run_backend != 'false'
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.10"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -402,7 +402,7 @@ jobs:
         if: steps.helm-changes.outputs.run_helm != 'false'
         uses: azure/setup-helm@v5
         with:
-          version: v4.3.0
+          version: v4.3.2
 
       - name: Lint Helm Chart
         if: steps.helm-changes.outputs.run_helm != 'false'
