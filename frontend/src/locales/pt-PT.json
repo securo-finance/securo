@@ -3769,6 +3769,51 @@
         "stopped": "Deixou de responder",
         "agent_error": "O agente não conseguiu responder"
       }
+    },
+    "memory": {
+      "title": "Memória",
+      "subtitle": "O que os seus agentes aprendem nas conversas, partilhado entre todos, a não ser que fique só com este. Guardado sozinho; pode editar ou apagar qualquer coisa.",
+      "on": "Ligada",
+      "off": "Desligada",
+      "toggle": "Lembrar entre conversas",
+      "offHint": "A memória está desligada: o agente não a lê nem guarda nada.",
+      "usage": "{{count}} de {{max}}",
+      "add": "Adicionar",
+      "edit": "Editar",
+      "editLabel": "Editar item",
+      "forget": "Esquecer",
+      "saveFailed": "Não foi possível guardar",
+      "undo": "Anular",
+      "undone": "Anulado",
+      "undoFailed": "Não foi possível anular",
+      "person": {
+        "title": "Sobre si",
+        "hint": "Só o próprio vê isto, e só é usado nas suas conversas.",
+        "empty": "Nada ainda. Diga ao agente como gosta das coisas e ele vai lembrar.",
+        "placeholder": "ex.: Recebo o salário no dia 5"
+      },
+      "receipt": {
+        "add": "Lembrei:",
+        "update": "Atualizei:",
+        "remove": "Esqueci:",
+        "everyone": "para todos",
+        "full": "A memória está cheia, por isso isto não foi guardado. Abra o separador Conhecimento para juntar ou apagar itens."
+      },
+      "general": {
+        "title": "O que ele sabe",
+        "hint": "Usado nas conversas de todos neste workspace.",
+        "empty": "Nada ainda. Factos gerais sobre este workspace ficam aqui.",
+        "placeholder": "ex.: A categoria Casa inclui renda e contas"
+      },
+      "allAgents": "Todos os agentes",
+      "thisAgent": "Este agente",
+      "onlyThisAgent": "Só este agente",
+      "moveToAll": "Partilhar com todos os agentes",
+      "moveToThis": "Deixar só com este agente",
+      "loadFailed": "Não foi possível carregar a memória",
+      "retry": "Tentar novamente",
+      "changedSince": "Não anulado: alterou esse item depois.",
+      "usageOthers": "{{count}} de {{max}} · {{others}} com outros agentes"
     }
   },
   "reconciliation": {

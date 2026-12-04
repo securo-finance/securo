@@ -3756,6 +3756,51 @@
         "stopped": "Antwortet nicht mehr",
         "agent_error": "Der Agent konnte nicht antworten"
       }
+    },
+    "memory": {
+      "title": "Gedächtnis",
+      "subtitle": "Was deine Agenten in Gesprächen lernen, von allen geteilt, außer es ist nur für diesen. Wird selbst gespeichert; du kannst alles bearbeiten oder löschen.",
+      "on": "An",
+      "off": "Aus",
+      "toggle": "Über Gespräche hinweg merken",
+      "offHint": "Das Gedächtnis ist aus: Der Agent liest es nicht und speichert nichts.",
+      "usage": "{{count}} von {{max}}",
+      "add": "Hinzufügen",
+      "edit": "Bearbeiten",
+      "editLabel": "Eintrag bearbeiten",
+      "forget": "Vergessen",
+      "saveFailed": "Konnte nicht gespeichert werden",
+      "undo": "Rückgängig",
+      "undone": "Rückgängig gemacht",
+      "undoFailed": "Konnte nicht rückgängig gemacht werden",
+      "person": {
+        "title": "Über dich",
+        "hint": "Nur du siehst das, und es wird nur in deinen Gesprächen genutzt.",
+        "empty": "Noch nichts. Sag dem Agenten, wie du es gern hast, und er merkt es sich.",
+        "placeholder": "z. B. Ich bekomme mein Gehalt am 5."
+      },
+      "receipt": {
+        "add": "Gemerkt:",
+        "update": "Aktualisiert:",
+        "remove": "Vergessen:",
+        "everyone": "für alle",
+        "full": "Das Gedächtnis ist voll, daher wurde das nicht gespeichert. Öffne den Tab Wissen, um Einträge zusammenzufassen oder zu löschen."
+      },
+      "general": {
+        "title": "Was er weiß",
+        "hint": "Wird in allen Gesprächen in diesem Workspace genutzt.",
+        "empty": "Noch nichts. Allgemeines über diesen Workspace steht hier.",
+        "placeholder": "z. B. Die Kategorie Wohnen umfasst Miete und Nebenkosten"
+      },
+      "allAgents": "Alle Agenten",
+      "thisAgent": "Dieser Agent",
+      "onlyThisAgent": "Nur dieser Agent",
+      "moveToAll": "Mit allen Agenten teilen",
+      "moveToThis": "Nur für diesen Agenten",
+      "loadFailed": "Gedächtnis konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "changedSince": "Nicht rückgängig gemacht: Du hast den Eintrag seitdem geändert.",
+      "usageOthers": "{{count}} von {{max}} · {{others}} bei anderen Agenten"
     }
   },
   "reconciliation": {

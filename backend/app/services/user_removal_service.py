@@ -45,6 +45,12 @@ PERSONAL_TABLES = (
     "workspace_members",
 )
 
+# Rows about the person in a column that may be empty for rows about no one:
+# deleted with them all the same, even when their own row stays behind as an
+# author. What an agent learned about them (ADR 0071) goes; what it knows in
+# general (no user_id) stays.
+PERSONAL_OPTIONAL_TABLES = ("agent_memories",)
+
 # Rows of a workspace that name their author in a required column: kept, with
 # the author's row kept behind them. Tables where the column is nullable need
 # no entry, their foreign key clears it.
@@ -211,7 +217,7 @@ async def remove_user(session: AsyncSession, user: User) -> None:
     workspace_ids = await workspaces_to_delete(session, user_id)
     if workspace_ids:
         await _delete_workspaces(session, workspace_ids)
-    for name in PERSONAL_TABLES:
+    for name in (*PERSONAL_TABLES, *PERSONAL_OPTIONAL_TABLES):
         table = _table(name)
         await session.execute(delete(table).where(table.c.user_id == user_id))
     await session.execute(

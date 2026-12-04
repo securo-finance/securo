@@ -3895,6 +3895,51 @@
         "stopped": "Przestała odpowiadać",
         "agent_error": "Agent nie mógł odpowiedzieć"
       }
+    },
+    "memory": {
+      "title": "Pamięć",
+      "subtitle": "Czego twoi agenci uczą się w rozmowach, wspólne dla wszystkich, chyba że tylko dla tego. Zapisuje się samo; możesz wszystko edytować lub usunąć.",
+      "on": "Włączona",
+      "off": "Wyłączona",
+      "toggle": "Pamiętaj między rozmowami",
+      "offHint": "Pamięć jest wyłączona: agent jej nie czyta i niczego nie zapisuje.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Dodaj",
+      "edit": "Edytuj",
+      "editLabel": "Edytuj wpis",
+      "forget": "Zapomnij",
+      "saveFailed": "Nie udało się zapisać",
+      "undo": "Cofnij",
+      "undone": "Cofnięto",
+      "undoFailed": "Nie udało się cofnąć",
+      "person": {
+        "title": "O tobie",
+        "hint": "Widzisz to tylko ty i jest używane tylko w twoich rozmowach.",
+        "empty": "Na razie nic. Powiedz agentowi, jak lubisz, a zapamięta.",
+        "placeholder": "np. Wypłatę dostaję 5. dnia miesiąca"
+      },
+      "receipt": {
+        "add": "Zapamiętano:",
+        "update": "Zaktualizowano:",
+        "remove": "Zapomniano:",
+        "everyone": "dla wszystkich",
+        "full": "Pamięć jest pełna, więc tego nie zapisano. Otwórz kartę Wiedza, aby połączyć lub usunąć wpisy."
+      },
+      "general": {
+        "title": "Co wie",
+        "hint": "Używane w rozmowach wszystkich w tym workspace.",
+        "empty": "Na razie nic. Tu trafiają ogólne fakty o tym workspace.",
+        "placeholder": "np. Kategoria Dom obejmuje czynsz i rachunki"
+      },
+      "allAgents": "Wszyscy agenci",
+      "thisAgent": "Ten agent",
+      "onlyThisAgent": "Tylko ten agent",
+      "moveToAll": "Udostępnij wszystkim agentom",
+      "moveToThis": "Zostaw tylko dla tego agenta",
+      "loadFailed": "Nie udało się wczytać pamięci",
+      "retry": "Spróbuj ponownie",
+      "changedSince": "Nie cofnięto: zmieniłeś ten wpis w międzyczasie.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u innych agentów"
     }
   },
   "reconciliation": {

@@ -3757,6 +3757,51 @@
         "stopped": "Reageerde niet meer",
         "agent_error": "De agent kon niet antwoorden"
       }
+    },
+    "memory": {
+      "title": "Geheugen",
+      "subtitle": "Wat je agents in gesprekken leren, gedeeld door allemaal tenzij het alleen voor deze is. Wordt zelf opgeslagen; je kunt alles bewerken of verwijderen.",
+      "on": "Aan",
+      "off": "Uit",
+      "toggle": "Onthouden tussen gesprekken",
+      "offHint": "Het geheugen staat uit: de agent leest het niet en slaat niets op.",
+      "usage": "{{count}} van {{max}}",
+      "add": "Toevoegen",
+      "edit": "Bewerken",
+      "editLabel": "Item bewerken",
+      "forget": "Vergeten",
+      "saveFailed": "Kon niet opslaan",
+      "undo": "Ongedaan maken",
+      "undone": "Ongedaan gemaakt",
+      "undoFailed": "Kon niet ongedaan maken",
+      "person": {
+        "title": "Over jou",
+        "hint": "Alleen jij ziet dit, en het wordt alleen in jouw gesprekken gebruikt.",
+        "empty": "Nog niets. Vertel de agent hoe je dingen graag hebt en hij onthoudt het.",
+        "placeholder": "bv. Ik krijg mijn salaris op de 5e"
+      },
+      "receipt": {
+        "add": "Onthouden:",
+        "update": "Bijgewerkt:",
+        "remove": "Vergeten:",
+        "everyone": "voor iedereen",
+        "full": "Het geheugen is vol, dus dit is niet opgeslagen. Open het tabblad Kennis om items samen te voegen of te verwijderen."
+      },
+      "general": {
+        "title": "Wat hij weet",
+        "hint": "Gebruikt in ieders gesprekken in deze workspace.",
+        "empty": "Nog niets. Algemene feiten over deze workspace komen hier.",
+        "placeholder": "bv. De categorie Wonen omvat huur en energie"
+      },
+      "allAgents": "Alle agents",
+      "thisAgent": "Deze agent",
+      "onlyThisAgent": "Alleen deze agent",
+      "moveToAll": "Delen met alle agents",
+      "moveToThis": "Alleen voor deze agent",
+      "loadFailed": "Kon het geheugen niet laden",
+      "retry": "Opnieuw proberen",
+      "changedSince": "Niet ongedaan gemaakt: je hebt dat item intussen gewijzigd.",
+      "usageOthers": "{{count}} van {{max}} · {{others}} bij andere agents"
     }
   },
   "reconciliation": {

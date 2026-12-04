@@ -118,6 +118,9 @@ STEPS: list[Step] = [
                     "schedule": {"frequency": "daily", "time": "08:00"}}),
     # Run now hands the run to a broker the sweep can't reach: it stays queued.
     Step("run_id", "POST", "/api/agents/routines/{routine_id}/run"),
+    # A memory entry (ADR 0071) about the world's owner.
+    Step("memory_id", "POST", "/api/agents/memory",
+         lambda w: {"agent_id": w["agent_id"], "scope": "person", "content": "Prefers short answers"}),
     Step("server_id", "POST", "/api/agents/mcp-servers",
          lambda w: {"label": "Contract tools", "url": "https://tools.invalid/mcp"}),
     # A loan with contract terms, so the loan schedule route has a happy path.
