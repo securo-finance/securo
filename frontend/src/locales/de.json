@@ -2284,6 +2284,8 @@
     "colAvgPrice": "Einstandspreis",
     "colCurrentPrice": "Aktuell",
     "colReturn": "Rendite",
+    "colTotalReturn": "Gesamtrendite",
+    "unrealized": "Unrealisiert",
     "colBalance": "Wert",
     "colPortfolioPct": "% Port.",
     "colDates": "Haltedauer",
