@@ -260,3 +260,17 @@ async def test_a_server_that_refuses_the_handshake_too_keeps_its_first_refusal()
     with pytest.raises(RuntimeError, match="HTTP 400"):
         await client.list_tools(token="")
     assert len(_FakeHttp.calls) == 3, "no loop of handshakes"
+
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_refused_for_credentials_says_401_not_400():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, None, content_type="text/event-stream", headers={"mcp-session-id": "s"},
+              text='event: message\ndata: {"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"Version negotiation failed: the server requires authorization (HTTP 401)"}}\n\n'),
+    ]
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={"Authorization": "wrong"})
+    with pytest.raises(RuntimeError, match="HTTP 401"):
+        await client.list_tools(token="")

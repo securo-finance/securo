@@ -413,6 +413,10 @@ class MCPClient:
         result = data.get("result") if isinstance(data, dict) else None
         if status >= 400 or not isinstance(result, dict):
             self._session_id = None
+            if status in (401, 403) or _refused_credentials(data):
+                # The handshake says why the first request failed: the
+                # credentials. Said as a status, never in the server's words.
+                raise RuntimeError(f"MCP {self.name} HTTP 401")
             return False
         version = result.get("protocolVersion")
         self._legacy_version = version if isinstance(version, str) and _HEADER_SAFE.match(version) else None
@@ -482,6 +486,14 @@ class MCPClient:
                 "text": _join_text(result.get("content")),
             }
         return {"ok": not bool((result or {}).get("isError")), "data": result, "text": ""}
+
+
+def _refused_credentials(data: Any) -> bool:
+    """A JSON-RPC error that says the request needs authorization."""
+    error = data.get("error") if isinstance(data, dict) else None
+    message = str(error.get("message", "")) if isinstance(error, dict) else ""
+    lowered = message.lower()
+    return "401" in message or "unauthorized" in lowered or "requires authorization" in lowered
 
 
 def describe_error(client: MCPClient, exc: BaseException) -> str:

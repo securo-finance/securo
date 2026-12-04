@@ -676,3 +676,23 @@ async def test_runs_code_describes_the_incoming_version(session, test_workspace,
     data_only["network"] = []
     consent = await plugin_service._consent(session, test_workspace.id, PLUGIN, parse_manifest(data_only))
     assert consent is not None and consent.runs_code is False
+
+
+
+def test_a_bare_key_for_authorization_gets_the_bearer_scheme():
+    assert service._header_value("Authorization", " abc123 ") == "Bearer abc123"
+    assert service._header_value("authorization", "Bearer abc") == "Bearer abc"
+    assert service._header_value("Authorization", "Basic dXNlcjpwYXNz") == "Basic dXNlcjpwYXNz"
+    assert service._header_value("X-Api-Key", "abc123") == "abc123"
+
+
+async def test_a_server_saved_with_a_bare_key_is_sent_bearer(session, test_workspace, test_user):
+    row = await service.create_manual(
+        session, test_workspace.id, test_user.id, label="Linkup", url="https://mcp.linkup.so/mcp",
+        header_name="Authorization", header_value="lk-key",
+    )
+    assert service._open(row)["header"] == "Bearer lk-key"
+    # One saved before (bare) is sent with the scheme too.
+    row.secrets = service._seal({"header": "old-key"})
+    found = service._connection(row, {})
+    assert found is not None and found[1] == {"Authorization": "Bearer old-key"}

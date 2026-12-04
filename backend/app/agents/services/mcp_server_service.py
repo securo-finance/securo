@@ -243,7 +243,8 @@ def _connection(row: AgentMcpServer, manifests: dict[str, Any]) -> Optional[tupl
         if row.header_name:
             if not values.get("header"):
                 return None
-            headers[row.header_name] = values["header"]
+            # Saved before the scheme was added for a bare key: added here too.
+            headers[row.header_name] = _header_value(row.header_name, values["header"])
         return row.url, headers
     server = _described(row, manifests)
     if server is None:
@@ -343,6 +344,15 @@ def _check_url(url: str) -> str:
     return url
 
 
+def _header_value(name: Optional[str], value: str) -> str:
+    """The value to send. A bare key pasted for `Authorization` gets the
+    usual `Bearer ` scheme in front: a value with a space already names one."""
+    value = (value or "").strip()
+    if name and name.lower() == "authorization" and value and " " not in value:
+        return f"Bearer {value}"
+    return value
+
+
 def _check_header(name: Optional[str]) -> Optional[str]:
     name = (name or "").strip() or None
     if name is None:
@@ -375,7 +385,7 @@ async def create_manual(
         source="manual",
         url=_check_url(url),
         header_name=header,
-        secrets=_seal({"header": header_value.strip()}) if header and header_value else None,
+        secrets=_seal({"header": _header_value(header, header_value)}) if header and header_value else None,
         created_by=user_id,
     )
     session.add(row)
@@ -420,10 +430,10 @@ async def update(
                 secret = (header_value or "").strip() or kept
                 if not secret:
                     raise McpServerError("Fill in the header's value")
-                row.header_name, row.secrets = new_header, _seal({"header": secret})
+                row.header_name, row.secrets = new_header, _seal({"header": _header_value(new_header, secret)})
             changed = True
         elif header_value and row.header_name:
-            row.secrets, changed = _seal({"header": header_value.strip()}), True
+            row.secrets, changed = _seal({"header": _header_value(row.header_name, header_value)}), True
     else:
         if url is not None or header_name is not None or header_value is not None or clear_header:
             raise McpServerError("Its plugin decides where it is and what it sends")
