@@ -2569,6 +2569,7 @@
     "performanceRisk": "Ryzyko",
     "performanceRiskHint": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
     "performanceRiskHintLimited": "Obserwowane od {{start}} do {{end}} ({{observations}} zwrotów). Okres ograniczają dostępne wyceny; Sharpe, Sortino i Calmar wymagają co najmniej 60 zwrotów.",
+    "performanceRiskComparable": "Portfel i benchmarki używają tych samych dat obserwacji.",
     "performanceRiskSeries": "Szereg",
     "performanceRiskObservations": "Zwroty",
     "performanceRiskAnnualizedReturn": "Roczna stopa zwrotu",

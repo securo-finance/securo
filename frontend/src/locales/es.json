@@ -2471,6 +2471,7 @@
     "performanceRisk": "Riesgo",
     "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
     "performanceRiskHintLimited": "Observado de {{start}} a {{end}} ({{observations}} retornos). El período está limitado por las valoraciones disponibles; Sharpe, Sortino y Calmar requieren al menos 60 retornos.",
+    "performanceRiskComparable": "La cartera y los índices de referencia usan las mismas fechas de observación.",
     "performanceRiskSeries": "Serie",
     "performanceRiskObservations": "Rendimientos",
     "performanceRiskAnnualizedReturn": "Rentabilidad anualizada",

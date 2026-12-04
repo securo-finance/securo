@@ -2464,6 +2464,7 @@
     "performanceRisk": "Kockázat",
     "performanceRiskHint": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). A Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
     "performanceRiskHintLimited": "Megfigyelve {{start}} és {{end}} között ({{observations}} hozam). Az időszakot az elérhető értékelések korlátozzák; a Sharpe, Sortino és Calmar mutatóhoz legalább 60 hozam kell.",
+    "performanceRiskComparable": "A portfólió és a benchmarkok ugyanazokat a megfigyelési dátumokat használják.",
     "performanceRiskSeries": "Sorozat",
     "performanceRiskObservations": "Hozamok",
     "performanceRiskAnnualizedReturn": "Évesített hozam",
