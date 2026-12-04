@@ -446,7 +446,7 @@ export default function ReportsPage() {
   }, [reportsLayout.ready, pluginReportsSettled, activeShown, firstShown])
 
   // A link can name the report and its period (?tab=&range=), from the
-  // assistant among others (ADR 0072). Applied once the list of reports is
+  // assistant among others (ADR 0073). Applied once the list of reports is
   // known, and again whenever the address asks for another one.
   const [searchParams] = useSearchParams()
   const urlTab = searchParams.get('tab')

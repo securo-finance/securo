@@ -200,6 +200,51 @@ export interface InvitationPreview {
   expires_at: string
 }
 
+export type OnboardingAudience = 'personal' | 'couple' | 'business'
+
+/** The first-run conversation's tree (GET /onboarding). Ids only: the words
+ *  live in the locale files under `onboardingChat`. */
+export interface OnboardingCatalog {
+  audiences: OnboardingAudience[]
+  intents: Record<OnboardingAudience, string[]>
+  branches: Record<string, Record<string, string[]>>
+  max_intents: number
+}
+
+export interface OnboardingAnswers {
+  audience: OnboardingAudience
+  intents: string[]
+  branch: Record<string, string>
+}
+
+export interface OnboardingState {
+  catalog: OnboardingCatalog
+  answers: (Partial<OnboardingAnswers> & { skipped?: boolean; moved_to?: string }) | null
+  can_open_business: boolean
+  assistant: boolean
+}
+
+export type OnboardingFinding =
+  | { kind: 'top_category'; month: string; category: string; amount: number; share: number; next_category?: string; ratio?: number; currency: string }
+  | { kind: 'reserve'; average_expenses: number; months: number; target: number; covered: number; currency: string }
+  | { kind: 'subscriptions'; count: number; monthly: number; currency: string }
+
+export interface OnboardingDiscovery {
+  intent: string | null
+  state: 'no_data' | 'with_data'
+  finding: OnboardingFinding | null
+}
+
+/** Which first steps a workspace has already taken (GET /dashboard/getting-started). */
+export interface GettingStartedProgress {
+  accounts: boolean
+  transactions: boolean
+  bank_connection: boolean
+  budget: boolean
+  goal: boolean
+  shared: boolean
+}
+
 export interface UserPreferences {
   language?: string
   date_format?: string
@@ -208,6 +253,9 @@ export interface UserPreferences {
   onboarding_completed?: boolean
   /** The first access confirmed the language and theme. */
   first_access_confirmed?: boolean
+  /** The first steps card on the dashboard: shown while active, gone once
+   *  hidden or finished. Only set for accounts that went through the welcome. */
+  getting_started?: 'active' | 'hidden' | 'done'
   /** Saved portfolio-performance selections, keyed by workspace id. */
   performance_views?: Record<string, SavedPerformanceView[]>
 }

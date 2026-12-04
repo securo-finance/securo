@@ -396,7 +396,7 @@ export default function AssetsPage() {
     }
   }
   // A link to another tab while the page is open (the assistant can send
-  // one, ADR 0072) switches to it; the first render already read it.
+  // one, ADR 0073) switches to it; the first render already read it.
   // Keyed on the navigation, not the address: the same link opened again
   // brings its tab back after a tab was picked by hand.
   const location = useLocation()

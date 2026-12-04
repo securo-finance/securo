@@ -1001,7 +1001,7 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
   })
 })
 
-describe('GlobalChatPanel pages the assistant opens (ADR 0072)', () => {
+describe('GlobalChatPanel pages the assistant opens (ADR 0073)', () => {
   const page = {
     kind: 'navigate', page: 'transactions', title: 'Transactions', url: '/transactions?uncategorized=1',
     filters: { uncategorized: '1' }, label: 'Uncategorized', open: true,

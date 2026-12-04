@@ -353,7 +353,7 @@ async def test_per_agent_tool_whitelist_filters_discovery(
             user_message="hi",
         )
 
-    # The runtime's own show_page (ADR 0072) is no server tool: no list filters it.
+    # The runtime's own show_page (ADR 0073) is no server tool: no list filters it.
     assert captured_tool_names == ["securo__list_accounts", "show_page"]
 
 
@@ -447,7 +447,7 @@ async def test_auto_context_primer_prepended_when_enabled(session, test_user, te
         )
     sys_msgs = captured["system"]
     # Stack: guardrail [0] + identity primer [1] + agent system_prompt [2] + auto-context [3]
-    # + the app's pages [4] (a web conversation, ADR 0072).
+    # + the app's pages [4] (a web conversation, ADR 0073).
     assert len(sys_msgs) == 5, f"expected guardrail + identity + agent prompt + auto-context + pages, got {len(sys_msgs)}"
     assert "show_page" in sys_msgs[4]
     assert "Runtime rules" in sys_msgs[0]

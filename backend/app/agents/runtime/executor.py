@@ -471,7 +471,7 @@ class AgentExecutor:
         # What a run started on its own is about (a routine, ADR 0070).
         if extra_system:
             messages.append(ChatMessage(role="system", content=extra_system))
-        # The app's pages, to open for the person (ADR 0072): only where a
+        # The app's pages, to open for the person (ADR 0073): only where a
         # person is looking at the app.
         can_navigate = channel == "web"
         if can_navigate:

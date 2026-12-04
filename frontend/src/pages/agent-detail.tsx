@@ -183,7 +183,7 @@ export default function AgentDetailPage() {
                 setConversationId(cid)
                 qc.invalidateQueries({ queryKey: ['agent-conversations', id] })
               }}
-              // Leaving this page for one the assistant opens (ADR 0072): the
+              // Leaving this page for one the assistant opens (ADR 0073): the
               // conversation goes on in the side panel, behind the agent button.
               onOpenPage={(url) => {
                 const handed = openingConversation.current

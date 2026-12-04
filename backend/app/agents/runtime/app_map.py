@@ -1,5 +1,5 @@
 """Securo's pages, as the agent knows them, and the ``show_page`` tool that
-opens one for the person (ADR 0072).
+opens one for the person (ADR 0073).
 
 The agent never writes a URL. It names a page from ``PAGES`` and the filters
 that page reads from its address; this module checks both and builds the

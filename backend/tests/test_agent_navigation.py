@@ -1,4 +1,4 @@
-"""The agent opens Securo's pages for the person (ADR 0072)."""
+"""The agent opens Securo's pages for the person (ADR 0073)."""
 from __future__ import annotations
 
 import re

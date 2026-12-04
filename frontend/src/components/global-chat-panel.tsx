@@ -72,6 +72,9 @@ interface Props {
   /** Open on this conversation (a run picked from the agent button). The
    *  nonce makes picking the same one again count. */
   focus?: { agentId: string | null; conversationId: string; nonce: number } | null
+  /** Open in place, with no slide: something already brought it there (the
+   *  first-run conversation becoming the panel). */
+  instant?: boolean
 }
 
 const STORAGE_KEY = 'securo.global-chat'
@@ -292,13 +295,13 @@ function useChatWindow(open: boolean) {
   }
 }
 
-export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus }: Props) {
+export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus, instant }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const chatWindow = useChatWindow(open)
   const { floating } = chatWindow
   const navigate = useNavigate()
-  // A page the assistant opens (ADR 0072): a floating window stays beside
+  // A page the assistant opens (ADR 0073): a floating window stays beside
   // it; the side panel, which covers the page, steps aside (the
   // conversation is kept, and the agent button brings it back).
   const openPage = useCallback(
@@ -428,7 +431,8 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
               // tinted veil + small blur. Distinct from the heavier
               // bg-black/30 we had before, which felt like a modal cut.
               'fixed inset-0 z-50 backdrop-blur-[3px] bg-background/40',
-              'data-[state=open]:animate-in data-[state=closed]:animate-out',
+              !instant && 'data-[state=open]:animate-in',
+              'data-[state=closed]:animate-out',
               'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
             )}
           />
@@ -449,7 +453,8 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
           }
           className={cn(
             'fixed z-50 bg-background flex flex-col outline-none',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out duration-200',
+            !instant && 'data-[state=open]:animate-in',
+            'data-[state=closed]:animate-out duration-200',
             floating
               ? cn(
                   // `duration-200` is for the open/close animation; with no

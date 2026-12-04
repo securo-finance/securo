@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-/** A `show_page` result: a Securo page the assistant opens or offers (ADR 0072). */
+/** A `show_page` result: a Securo page the assistant opens or offers (ADR 0073). */
 export interface NavigateResult {
   kind: 'navigate'
   page: string

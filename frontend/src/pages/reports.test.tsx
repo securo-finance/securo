@@ -988,7 +988,7 @@ describe('Reports page: a plugin\'s report', () => {
   })
 })
 
-it('opens on the report and period a link names (ADR 0072)', async () => {
+it('opens on the report and period a link names (ADR 0073)', async () => {
   renderWithProviders(<ReportsPage />, { route: '/reports?tab=income_expenses&range=6m' })
   await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
   // Six months, as the link asked, not the tab's own default.

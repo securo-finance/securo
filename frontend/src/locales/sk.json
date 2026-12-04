@@ -3378,9 +3378,208 @@
     "next": "Ďalej",
     "back": "Späť",
     "finish": "Začať",
-    "firstAccessTitle": "Skôr než začnete",
-    "firstAccessDesc": "Vyberte jazyk a motív Securo. Oboje môžete neskôr zmeniť v ponuke účtu.",
-    "firstAccessContinue": "Pokračovať"
+    "gettingStarted": "Vaše prvé kroky",
+    "gettingStartedDesc": "K tomuto zoznamu sa môžete kedykoľvek vrátiť. Každý krok sa odškrtne sám."
+  },
+  "onboardingChat": {
+    "hello": "Ahoj! Som Securo. Pár rýchlych ťuknutí a všetko nastavím podľa toho, čo chceš.",
+    "askName": "Ako ťa mám volať?",
+    "namePlaceholder": "Tvoje krstné meno",
+    "niceNamed": "Rád ťa spoznávam, {{name}}.",
+    "niceAnon": "Žiadny problém.",
+    "askAudience": "Pre koho to je?",
+    "audiences": {
+      "personal": "Len pre mňa",
+      "couple": "Pre mňa a partnera alebo rodinu",
+      "business": "Pre moju firmu"
+    },
+    "askBusinessName": "Ako sa firma volá? Otvorím pre ňu samostatný pracovný priestor, oddelený od tvojich osobných peňazí.",
+    "businessNameLabel": "Názov firmy",
+    "defaultBusinessName": "Moja firma",
+    "askIntents": "S čím by ti malo Securo pomôcť?",
+    "askIntentsCouple": "S čím by vám malo Securo pomôcť?",
+    "askIntentsBusiness": "S čím má Securo pomôcť firme?",
+    "pickUpTo": "Vyber až {{count}}",
+    "intents": {
+      "debt": "Zbaviť sa dlhov a úrokov z karty",
+      "spending": "Vidieť, kam mi idú peniaze",
+      "reserve": "Vytvoriť finančnú rezervu",
+      "dream": "Sporiť na sen",
+      "investments": "Sledovať a zhodnocovať investície",
+      "household": "Spravovať peniaze domácnosti spolu",
+      "separate_money": "Oddeliť firemné a osobné peniaze",
+      "cash_flow": "Poznať hotovosť na najbližších 30 dní",
+      "get_paid": "Fakturovať a dostávať zaplatené načas",
+      "expenses": "Mať firemné výdavky pod kontrolou"
+    },
+    "questions": {
+      "weight": "Čo ťa ťaží najviac?",
+      "cap": "Vieš už, koľko chceš mesačne minúť?",
+      "months": "Koľko mesiacov istoty chceš?",
+      "what": "Na čo sporíš?",
+      "when": "Kedy by si tam chcel byť?",
+      "where": "Kam dnes investuješ?",
+      "split": "Ako si delíte výdavky?",
+      "own_account": "Má firma vlastný bankový účet?",
+      "receive": "Ako zvyčajne dostávaš zaplatené?",
+      "issue": "Vystavuješ faktúry?",
+      "people": "Koľko ľudí míňa v mene firmy?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditná karta",
+        "overdraft": "Povolené prečerpanie",
+        "loan": "Úver alebo pôžička"
+      },
+      "cap": {
+        "yes": "Áno, mám sumu",
+        "not_yet": "Zatiaľ nie"
+      },
+      "months": {
+        "3": "3 mesiace",
+        "6": "6 mesiacov",
+        "12": "12 mesiacov"
+      },
+      "what": {
+        "trip": "Cesta",
+        "home": "Bývanie",
+        "car": "Auto",
+        "other": "Niečo iné"
+      },
+      "when": {
+        "6m": "O 6 mesiacov",
+        "1y": "O rok",
+        "2y": "O 2 roky alebo neskôr"
+      },
+      "where": {
+        "broker": "Broker alebo banka",
+        "treasury": "Štátne dlhopisy",
+        "bank": "Sporiaci účet alebo vklad v banke",
+        "crypto": "Krypto alebo v zahraničí",
+        "none": "Zatiaľ neinvestujem"
+      },
+      "split": {
+        "half": "Napoly",
+        "income": "Podľa príjmov",
+        "joint": "Jeden spoločný účet"
+      },
+      "own_account": {
+        "yes": "Áno",
+        "not_yet": "Zatiaľ používam svoj"
+      },
+      "receive": {
+        "transfer": "Bankový prevod",
+        "slip": "Poštový poukaz",
+        "card": "Karta",
+        "invoice": "Faktúry, ktoré vystavujem"
+      },
+      "issue": {
+        "here": "Áno, chcem to robiť tu",
+        "elsewhere": "Áno, v inom nástroji"
+      },
+      "people": {
+        "me": "Len ja",
+        "few": "2 až 5",
+        "many": "Viac ako 5"
+      }
+    },
+    "freeTextLabel": "Povedz mi to vlastnými slovami",
+    "freeTextPlaceholder": "Alebo mi to povedz vlastnými slovami…",
+    "send": "Odoslať",
+    "reading": "Čítam…",
+    "understood": "Rozumiem: {{intents}}.",
+    "notUnderstood": "Toto som nevedel zaradiť. Vyber najbližšiu možnosť vyššie.",
+    "numbers": {
+      "debt": "Zistime, koľko ťa karta naozaj stojí. Odkiaľ sú tvoje čísla?",
+      "spending": "Pridaj svoje čísla a ukážem ti, kam peniaze odišli.",
+      "reserve": "S tvojimi číslami vypočítam, aká veľká má byť tvoja rezerva.",
+      "dream": "Pridaj svoje čísla a poviem ti, koľko si mesačne odkladať.",
+      "investments": "Prepoj alebo importuj a dám tvoje portfólio dokopy na jedno miesto.",
+      "household": "Pridajte svoje čísla a pomôžem vám vidieť, kto čo zaplatil.",
+      "separate_money": "Pridaj účty a pomôžem oddeliť firemné a osobné.",
+      "cash_flow": "Pridaj svoje účty a za pár sekúnd uvidíš najbližších 30 dní.",
+      "get_paid": "Pridaj svoje čísla a ukážem, čo príde a čo je po splatnosti.",
+      "expenses": "Pridaj firemné účty a roztriedim výdavky.",
+      "default": "Posledný krok: odkiaľ sú tvoje čísla?"
+    },
+    "numbersChoice": {
+      "accounts": "Prepojiť banku",
+      "import": "Importovať výpis",
+      "dashboard": "Neskôr"
+    },
+    "settingUp": "Nastavujem tvoje Securo…",
+    "skip": "Preskočiť",
+    "continue": "Pokračovať",
+    "skipped": "Preskočiť",
+    "skipAll": "Preskočiť nastavenie",
+    "helloNamed": "Ahoj, {{name}}! Som Securo. Pár rýchlych ťuknutí a všetko pripravím podľa toho, čo chceš.",
+    "pickUpToOrWrite": "Vyber až {{count}}, alebo to napíš po svojom nižšie",
+    "followUpPlaceholder": "Alebo odpovedz vlastnými slovami…",
+    "thinking": "Premýšľam…",
+    "signOff": "Kedykoľvek budeš potrebovať, môžeš sa na mňa spoľahnúť. Nájdeš ma tu v chate. Budem ťa sprevádzať celou cestou k tvojim finančným cieľom.",
+    "typing": "Securo píše",
+    "introWelcome": "Vitaj",
+    "introWelcomeNamed": "Vitaj, {{name}}",
+    "introTagline": "Tvoje peniaze, po tvojom.",
+    "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom",
+    "loadFailed": "Otázky sa nepodarilo načítať."
+  },
+  "gettingStarted": {
+    "doneTitle": "Máte nastavené",
+    "doneDesc": "To podstatné je pripravené. Prehľad sa plní s pribúdajúcimi údajmi.",
+    "close": "Zavrieť",
+    "hide": "Skryť prvé kroky",
+    "optional": "Voliteľné",
+    "progress": "{{done}} z {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Pridajte svoje účty",
+        "desc": "Bežný, sporiaci, karty: každý začnite jeho zostatkom."
+      },
+      "transactions": {
+        "title": "Preneste svoje transakcie",
+        "desc": "Importujte výpis z banky alebo ich zadajte ručne."
+      },
+      "bank": {
+        "title": "Pripojte banku",
+        "desc": "Udržujte účty automaticky synchronizované."
+      },
+      "budget": {
+        "title": "Nastavte rozpočet",
+        "desc": "Zvoľte, koľko mesačne minúť na kategóriu."
+      },
+      "goal": {
+        "title": "Vytvorte cieľ",
+        "desc": "Šetrite na cestu, rezervu alebo čokoľvek iné."
+      },
+      "share": {
+        "title": "Pozvite niekoho",
+        "desc": "Zdieľajte tento priestor s partnerom alebo členom rodiny."
+      },
+      "sharePartner": {
+        "title": "Pozvi partnera",
+        "desc": "Obaja uvidíte rovnaké čísla, každý s vlastným prihlásením."
+      },
+      "shareTeam": {
+        "title": "Pozvi tím",
+        "desc": "Ľudia, ktorí míňajú za firmu, každý s vlastným prihlásením."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} si tento mesiac vzala {{amount}}.",
+      "topCategoryVs": "{{category}} si tento mesiac vzala {{amount}}, {{ratio}}x viac než {{next}}.",
+      "reserve": "V priemernom mesiaci minieš {{average}}. {{months}} mes. istoty je {{target}}; tvoj zostatok z toho pokrýva {{covered}} %.",
+      "subscriptions": "Nájdené opakované platby: {{count}}, spolu {{amount}} mesačne.",
+      "topCategoryPast": "{{category}}: {{amount}} v mesiaci {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} v mesiaci {{month}}, {{ratio}}x viac ako {{next}}."
+    },
+    "welcomeNamed": "Vitaj, {{name}}! Poďme pripraviť tvoje Securo",
+    "welcome": "Vitaj! Poďme pripraviť tvoje Securo",
+    "startHere": "Začni zvýrazneným krokom. Každý sa odškrtne sám a tento zoznam tu zostane, kým neskončíš.",
+    "nextStep": "Ďalší krok",
+    "start": "Začať",
+    "askAssistant": "Opýtať sa asistenta",
+    "askAssistantHint": "Nevieš, kde začať? Asistent ťa prevedie každým krokom."
   },
   "agents": {
     "templates": {

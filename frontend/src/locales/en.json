@@ -3212,9 +3212,208 @@
     "next": "Next",
     "back": "Back",
     "finish": "Get Started",
-    "firstAccessTitle": "Before you start",
-    "firstAccessDesc": "Pick the language and theme for Securo. You can change both later from the account menu.",
-    "firstAccessContinue": "Continue"
+    "gettingStarted": "Your first steps",
+    "gettingStartedDesc": "Come back to this list any time. Each step ticks itself off as you go."
+  },
+  "onboardingChat": {
+    "hello": "Hi! I'm Securo. A few quick taps and I'll set things up around what you want.",
+    "askName": "What should I call you?",
+    "namePlaceholder": "Your first name",
+    "niceNamed": "Nice to meet you, {{name}}.",
+    "niceAnon": "No problem.",
+    "askAudience": "Who is this for?",
+    "audiences": {
+      "personal": "Just me",
+      "couple": "Me and my partner or family",
+      "business": "My business"
+    },
+    "askBusinessName": "What's the business called? I'll open a workspace for it, apart from your personal money.",
+    "businessNameLabel": "Business name",
+    "defaultBusinessName": "My business",
+    "askIntents": "How do you hope Securo will help you?",
+    "askIntentsCouple": "How do you two hope Securo will help?",
+    "askIntentsBusiness": "How should Securo help the business?",
+    "pickUpTo": "Pick up to {{count}}",
+    "intents": {
+      "debt": "Get out of debt and card interest",
+      "spending": "See where my money goes",
+      "reserve": "Build an emergency fund",
+      "dream": "Save for a dream",
+      "investments": "Track and grow my investments",
+      "household": "Run the household money together",
+      "separate_money": "Keep business and personal money apart",
+      "cash_flow": "Know my cash for the next 30 days",
+      "get_paid": "Bill and get paid on time",
+      "expenses": "Keep business expenses in check"
+    },
+    "questions": {
+      "weight": "What weighs the most?",
+      "cap": "Do you already know how much you want to spend each month?",
+      "months": "How many months of safety do you want?",
+      "what": "What are you saving for?",
+      "when": "When would you like to get there?",
+      "where": "Where do you invest today?",
+      "split": "How do you split expenses?",
+      "own_account": "Does the business have its own bank account?",
+      "receive": "How do you usually get paid?",
+      "issue": "Do you send invoices?",
+      "people": "How many people spend on behalf of the business?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Credit card",
+        "overdraft": "Overdraft",
+        "loan": "A loan or financing"
+      },
+      "cap": {
+        "yes": "Yes, I have a number",
+        "not_yet": "Not yet"
+      },
+      "months": {
+        "3": "3 months",
+        "6": "6 months",
+        "12": "12 months"
+      },
+      "what": {
+        "trip": "A trip",
+        "home": "A home",
+        "car": "A car",
+        "other": "Something else"
+      },
+      "when": {
+        "6m": "In 6 months",
+        "1y": "In a year",
+        "2y": "In 2 years or more"
+      },
+      "where": {
+        "broker": "A broker or bank",
+        "treasury": "Government bonds",
+        "bank": "Savings or deposits at my bank",
+        "crypto": "Crypto or abroad",
+        "none": "I don't invest yet"
+      },
+      "split": {
+        "half": "Half and half",
+        "income": "In proportion to income",
+        "joint": "One shared pot"
+      },
+      "own_account": {
+        "yes": "Yes",
+        "not_yet": "I still use my own"
+      },
+      "receive": {
+        "transfer": "Bank transfer",
+        "slip": "Payment slip",
+        "card": "Card",
+        "invoice": "Invoices I send"
+      },
+      "issue": {
+        "here": "Yes, I'd like to do it here",
+        "elsewhere": "Yes, in another tool"
+      },
+      "people": {
+        "me": "Just me",
+        "few": "2 to 5",
+        "many": "More than 5"
+      }
+    },
+    "freeTextLabel": "Tell me in your own words",
+    "freeTextPlaceholder": "Or tell me in your own words…",
+    "send": "Send",
+    "reading": "Reading…",
+    "understood": "Got it: {{intents}}.",
+    "notUnderstood": "I couldn't place that. Pick the closest option above.",
+    "numbers": {
+      "debt": "Let's find out what the card is really costing you. Where do your numbers come from?",
+      "spending": "Bring in your numbers and I'll show you where the money went.",
+      "reserve": "With your numbers in, I'll work out how big your reserve should be.",
+      "dream": "Bring in your numbers and I'll tell you how much to set aside each month.",
+      "investments": "Connect or import and I'll put your portfolio together in one place.",
+      "household": "Bring in your numbers and I'll help you two see who paid what.",
+      "separate_money": "Bring in the accounts and I'll help keep business and personal apart.",
+      "cash_flow": "Bring in your accounts and you'll see the next 30 days in seconds.",
+      "get_paid": "Bring in your numbers and I'll show what's coming in and what's late.",
+      "expenses": "Bring in the business accounts and I'll sort the expenses.",
+      "default": "Last step: where do your numbers come from?"
+    },
+    "numbersChoice": {
+      "accounts": "Connect my bank",
+      "import": "Import a statement",
+      "dashboard": "Later"
+    },
+    "settingUp": "Setting up your Securo…",
+    "skip": "Skip",
+    "continue": "Continue",
+    "skipped": "Skip",
+    "skipAll": "Skip setup",
+    "helloNamed": "Hi, {{name}}! I'm Securo. A few quick taps and I'll set things up around what you want.",
+    "pickUpToOrWrite": "Pick up to {{count}}, or write it your way below",
+    "followUpPlaceholder": "Or answer in your own words…",
+    "thinking": "Thinking…",
+    "signOff": "Whenever you need me, count on me. You'll find me right here in the chat. I'll be with you all along the way to your financial goals.",
+    "typing": "Securo is typing",
+    "introWelcome": "Welcome",
+    "introWelcomeNamed": "Welcome, {{name}}",
+    "introTagline": "Your money, on your terms.",
+    "introSkip": "Click or press any key to continue",
+    "loadFailed": "I couldn't load the questions."
+  },
+  "gettingStarted": {
+    "doneTitle": "You're set up",
+    "doneDesc": "Everything essential is in place. Your dashboard fills in as your data grows.",
+    "close": "Close",
+    "hide": "Hide first steps",
+    "optional": "Optional",
+    "progress": "{{done}} of {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Add your accounts",
+        "desc": "Checking, savings, cards: start each with its balance."
+      },
+      "transactions": {
+        "title": "Bring in your transactions",
+        "desc": "Import a statement from your bank or add them by hand."
+      },
+      "bank": {
+        "title": "Connect your bank",
+        "desc": "Keep your accounts in sync automatically."
+      },
+      "budget": {
+        "title": "Set a budget",
+        "desc": "Choose how much to spend per category each month."
+      },
+      "goal": {
+        "title": "Create a goal",
+        "desc": "Save toward a trip, a reserve or anything else."
+      },
+      "share": {
+        "title": "Invite someone",
+        "desc": "Share this workspace with a partner or family member."
+      },
+      "sharePartner": {
+        "title": "Invite your partner",
+        "desc": "You'll both see the same numbers, each with your own login."
+      },
+      "shareTeam": {
+        "title": "Invite your team",
+        "desc": "Everyone who spends for the business, each with their own login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} took {{amount}} this month.",
+      "topCategoryVs": "{{category}} took {{amount}} this month, {{ratio}}x what went to {{next}}.",
+      "reserve": "You spend {{average}} in an average month. {{months}} months of safety is {{target}}; your balance covers {{covered}}% of it.",
+      "subscriptions": "Recurring charges found: {{count}}, adding up to {{amount}} a month.",
+      "topCategoryPast": "{{category}} took {{amount}} in {{month}}.",
+      "topCategoryPastVs": "{{category}} took {{amount}} in {{month}}, {{ratio}}x what went to {{next}}."
+    },
+    "welcomeNamed": "Welcome, {{name}}! Let's set up your Securo",
+    "welcome": "Welcome! Let's set up your Securo",
+    "startHere": "Start with the highlighted step. Each one ticks itself off as you go, and this list stays here until you're done.",
+    "nextStep": "Next step",
+    "start": "Start",
+    "askAssistant": "Ask the assistant",
+    "askAssistantHint": "Not sure where to begin? The assistant can walk you through any step."
   },
   "agents": {
     "templates": {

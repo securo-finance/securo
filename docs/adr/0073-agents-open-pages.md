@@ -1,4 +1,4 @@
-# 0072. The assistant opens Securo's pages for the person
+# 0073. The assistant opens Securo's pages for the person
 
 - Status: Accepted
 - Date: 2026-12-04

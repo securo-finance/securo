@@ -54,7 +54,7 @@ interface Props {
   // widget). Sent once; the parent clears it through `onInitialMessageSent`.
   initialMessage?: string | null
   onInitialMessageSent?: () => void
-  // How a page the assistant opens is shown (ADR 0072): the host knows
+  // How a page the assistant opens is shown (ADR 0073): the host knows
   // whether it covers the page. Unset: a plain navigation.
   onOpenPage?: (url: string) => void
 }
