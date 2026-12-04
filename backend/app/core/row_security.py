@@ -17,7 +17,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from sqlalchemy import Connection, Table, event, select, text
+from sqlalchemy import ColumnElement, Connection, Table, event, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,7 @@ _SET = text(
 NOT_COVERED: dict[str, str] = {
     "workspace_members": "read to find out which workspace a request may enter",
     "access_tokens": "read by hash before any workspace is known",
+    "workspace_invitations": "read by token hash before any workspace is known",
     "groups": "shared with members in other workspaces",
     "group_members": "shared with members in other workspaces",
     "group_settlements": "shared with members in other workspaces",
@@ -112,6 +113,22 @@ def bound_to(session: AsyncSession) -> uuid.UUID | None:
     return session.sync_session.info.get(_WORKSPACE)
 
 
+def in_session_workspace(
+    session: AsyncSession, workspace_column: Any
+) -> ColumnElement[bool]:
+    """`workspace_column` holds the workspace this session works for.
+
+    Always true for a session bound to none, which reads what it always read.
+    The policy already decides which rows a session may see, but its second arm
+    (``or shared with me``) is an OR, and no index can serve an OR: a job that
+    runs once per workspace and leaves the filter to the policy scans the whole
+    table each time (#2114). Naming the workspace as a plain equality gives the
+    planner a qual the ``workspace_id`` index answers.
+    """
+    workspace_id = bound_to(session)
+    return true() if workspace_id is None else workspace_column == workspace_id
+
+
 def scoped_maker(session_maker: Any, workspace_id: uuid.UUID) -> async_sessionmaker:
     """The same session maker, with every session bound to one workspace."""
     options: dict[str, Any] = {**session_maker.kw, "info": {_WORKSPACE: workspace_id}}
@@ -148,6 +165,43 @@ async def maker_for_row(session_maker: Any, table: str, row_id: uuid.UUID) -> An
     return session_maker if workspace_id is None else scoped_maker(session_maker, workspace_id)
 
 
+async def provider_connection_ids(
+    session: AsyncSession, provider: str, external_id: str
+) -> list[uuid.UUID]:
+    """The bank connections a provider's own id names, in any workspace.
+
+    For a caller that knows no workspace yet, like a provider's webhook. On,
+    the policy would hide every row from an unbound session, so a definer
+    function answers with the ids alone.
+    """
+    if not enabled():
+        from app.models.bank_connection import BankConnection
+
+        found = await session.scalars(
+            select(BankConnection.id).where(
+                BankConnection.provider == provider,
+                BankConnection.external_id == external_id,
+            )
+        )
+        return list(found)
+    found = await session.scalars(
+        text("SELECT securo_provider_connections(:provider, :external)"),
+        {"provider": provider, "external": external_id},
+    )
+    return [uuid.UUID(str(value)) for value in found]
+
+
+async def row_workspace(session: AsyncSession, table: str, row_id: uuid.UUID) -> uuid.UUID | None:
+    """The workspace one row of a lookup table belongs to (None when off or gone)."""
+    if not enabled():
+        return None
+    if table not in LOOKUP_TABLES:
+        raise ValueError(f"{table} is not a lookup table")
+    return await session.scalar(
+        text("SELECT securo_row_workspace(:table, :id)"), {"table": table, "id": row_id}
+    )
+
+
 # --- What the owner sets up ---------------------------------------------------
 
 def covered_tables(tables: dict[str, Table]) -> list[str]:
@@ -161,6 +215,8 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
     sch, rol = quote(schema), quote(role)
     current = "NULLIF(current_setting('app.workspace_id', true), '')::uuid"
     viewer = "NULLIF(current_setting('app.user_id', true), '')::uuid"
+    # A category line whose category leaves it out of income and expense.
+    outside = "COALESCE(c.treat_as_transfer OR c.is_ignored, false)"
     out = [
         f"GRANT USAGE ON SCHEMA {sch} TO {rol}",
         f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {sch} TO {rol}",
@@ -185,6 +241,38 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         f"JOIN {sch}.groups g ON g.id = m.group_id "
         f"WHERE m.linked_user_id = {viewer} "
         f"OR (m.is_self AND g.user_id = {viewer}) $f$",
+        # How the rows shared with the viewer from another workspace are
+        # classified by their owner (issue #2080): the categories and category
+        # lines stay hidden (ADR 0043), so this answers only what the totals
+        # and list filters ask of them. One row per shared row that has a
+        # transfer-like or ignored category of its own, or category lines
+        # (ADR 0017): the row category's two flags, whether any line counts
+        # (NULL without lines), and how much of the lines is transfer-like and
+        # how much is out of income and expense. No category ids or names.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_shared_classification() "
+        "RETURNS TABLE (transaction_id uuid, transfer boolean, ignored boolean, "
+        "lines_counting boolean, transfer_amount numeric, outside_amount numeric) "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        "SELECT t.id, COALESCE(rc.treat_as_transfer, false), COALESCE(rc.is_ignored, false), "
+        f"bool_or(NOT {outside}) FILTER (WHERE l.id IS NOT NULL), "
+        "sum(l.amount) FILTER (WHERE c.treat_as_transfer), "
+        f"sum(l.amount) FILTER (WHERE l.id IS NOT NULL AND {outside}) "
+        f"FROM {sch}.transactions t "
+        f"LEFT JOIN {sch}.categories rc ON rc.id = t.category_id "
+        f"LEFT JOIN {sch}.transaction_category_lines l ON l.transaction_id = t.id "
+        f"LEFT JOIN {sch}.categories c ON c.id = l.category_id "
+        f"WHERE t.id IN (SELECT {sch}.securo_shared_with_viewer()) "
+        f"AND t.workspace_id IS DISTINCT FROM {current} "
+        "GROUP BY t.id, rc.treat_as_transfer, rc.is_ignored "
+        "HAVING COALESCE(rc.treat_as_transfer OR rc.is_ignored, false) OR count(l.id) > 0 $f$",
+        # Which bank connections a provider's own id for them names, for a
+        # webhook that knows nothing else (issue #2210). Their ids and nothing
+        # else; `securo_row_workspace` then binds each one's workspace.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_provider_connections(p_provider text, p_external text) "
+        "RETURNS SETOF uuid "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT id FROM {sch}.bank_connections "
+        "WHERE provider = p_provider AND external_id = p_external $f$",
         # How many bank connections the workspaces a user created hold, for the
         # quota (ADR 0049). A count and nothing else: returning rows here would
         # be a hole in the boundary.
@@ -208,6 +296,8 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
     for signature in (
         "securo_row_workspace(text, uuid)",
         "securo_shared_with_viewer()",
+        "securo_shared_classification()",
+        "securo_provider_connections(text, text)",
         "securo_owned_bank_connections(uuid)",
         "securo_owned_assistant_messages(uuid, timestamptz, timestamptz)",
     ):

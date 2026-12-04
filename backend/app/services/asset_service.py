@@ -15,6 +15,7 @@ from app.core.money import MoneyOutOfRange, bounded_asset_value, bounded_money
 from app.models.account import Account
 from app.models.asset import (
     ASSET_PRICE_DECIMALS,
+    ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     Asset,
@@ -55,7 +56,7 @@ logger = logging.getLogger(__name__)
 ValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, amount, price_per_share)
 TxRecord = tuple[date, str, Decimal, Optional[Decimal]]  # (date, kind, quantity, price_per_share)
 GrossValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, net, gross)
-SplitRecord = tuple[date, int, int]  # (date, old_units, new_units)
+SplitRecord = tuple[date, int, int, bool]  # (date, old_units, new_units, legacy_precision)
 
 
 # The order holdings list in. Asset.position counts from 1 within a wallet, and
@@ -270,17 +271,21 @@ async def _get_value_as_of(
     return result.scalar_one_or_none()
 
 
-_UNIT_STEP = Decimal("0.000001")  # asset_transactions.quantity keeps six decimals
+LEGACY_UNIT_STEP = Decimal("0.000001")
+_UNIT_STEP = Decimal(1).scaleb(-ASSET_QUANTITY_DECIMALS)
 
 
-def split_units(quantity: Decimal, old_units: int, new_units: int) -> Decimal:
+def split_units(
+    quantity: Decimal, old_units: int, new_units: int, *, legacy_precision: bool = False,
+) -> Decimal:
     """Units held after an `old_units` → `new_units` split of `quantity`.
 
-    Rounded down to the six decimals a ledger quantity can hold, so a sell
-    can always close the whole position after a split whose ratio doesn't
-    divide evenly (10 units through a 3 → 1 reverse split are 3.333333).
+    Rounded down to the ledger's quantity scale so a sell can close the
+    position after a ratio that doesn't divide evenly (10 units through a
+    3 → 1 reverse split are 3.33333333). Existing splits keep six decimals.
     """
-    return (quantity * new_units / old_units).quantize(_UNIT_STEP, rounding=ROUND_DOWN)
+    step = LEGACY_UNIT_STEP if legacy_precision else _UNIT_STEP
+    return (quantity * new_units / old_units).quantize(step, rounding=ROUND_DOWN)
 
 
 def is_historical_seed(
@@ -468,9 +473,9 @@ def build_market_value_series(
         if p is not None:
             tx_price[d] = p
 
-    split_by_date: dict[date, list[tuple[int, int]]] = {}
-    for d, old_units, new_units in splits:
-        split_by_date.setdefault(d, []).append((old_units, new_units))
+    split_by_date: dict[date, list[tuple[int, int, bool]]] = {}
+    for d, old_units, new_units, legacy in splits:
+        split_by_date.setdefault(d, []).append((old_units, new_units, legacy))
 
     # Stored value points by date (last write wins on duplicate dates).
     value_by_date: dict[date, tuple[Decimal, Optional[Decimal]]] = {
@@ -482,9 +487,9 @@ def build_market_value_series(
     last_price: Optional[Decimal] = None  # most recent known per-share price
     seen_market = False  # has a stored market price been reached yet?
     for d in sorted(set(value_by_date) | set(tx_delta) | set(split_by_date)):
-        for old_units, new_units in split_by_date.get(d, ()):
+        for old_units, new_units, legacy in split_by_date.get(d, ()):
             # A split lands before that day's trades, as in the ledger replay.
-            qty = split_units(qty, old_units, new_units)
+            qty = split_units(qty, old_units, new_units, legacy_precision=legacy)
             if last_price is not None:
                 # A price carried from before the split is per pre-split unit.
                 last_price = last_price * old_units / new_units
@@ -686,12 +691,13 @@ async def _load_asset_native_values(
         tq = select(
             AssetTransaction.asset_id, AssetTransaction.date,
             AssetTransaction.kind, AssetTransaction.quantity, AssetTransaction.price,
-            AssetTransaction.old_units, AssetTransaction.new_units, AssetTransaction.source,
+            AssetTransaction.old_units, AssetTransaction.new_units,
+            AssetTransaction.legacy_quantity_precision, AssetTransaction.source,
         ).where(AssetTransaction.asset_id.in_(asset_ids))
         # Same-day trades replay in the order they were recorded (a buy then a
         # sell is not a sell then a buy), so the ledger order must be fixed.
         tq = tq.order_by(AssetTransaction.date, AssetTransaction.created_at, AssetTransaction.id)
-        for aid, d, kind, qty, price, old_units, new_units, source in (await session.execute(tq)).all():
+        for aid, d, kind, qty, price, old_units, new_units, legacy, source in (await session.execute(tq)).all():
             owner = by_id[str(aid)]
             if _replays_provider_ledger(owner):
                 # Every row decides whether the provider's trades add up (hand trades
@@ -706,7 +712,7 @@ async def _load_asset_native_values(
             if kind == "split":
                 # A split has no quantity or price of its own; replaying it as a
                 # "sell of 0" would leave the units unchanged.
-                splits_by_aid.setdefault(str(aid), []).append((d, old_units, new_units))
+                splits_by_aid.setdefault(str(aid), []).append((d, old_units, new_units, legacy))
                 continue
             txs_by_aid.setdefault(str(aid), []).append(
                 (d, kind, Decimal(str(qty)), Decimal(str(price)) if price is not None else None)
@@ -1823,12 +1829,12 @@ async def get_asset_value_trend(
                     AssetTransaction.date, AssetTransaction.kind,
                     AssetTransaction.quantity, AssetTransaction.price,
                     AssetTransaction.old_units, AssetTransaction.new_units,
-                    AssetTransaction.source,
+                    AssetTransaction.legacy_quantity_precision, AssetTransaction.source,
                 )
                 .where(AssetTransaction.asset_id == asset_id)
             )
         ).all()
-    provider_units = _provider_units(asset, [(k, q, src) for _, k, q, _, _, _, src in txs])
+    provider_units = _provider_units(asset, [(k, q, src) for _, k, q, _, _, _, _, src in txs])
     if _replays_provider_ledger(asset):
         txs = [tx for tx in txs if tx[-1] == asset.source]
     if _ledger_valued(asset, provider_units):
@@ -1836,10 +1842,10 @@ async def get_asset_value_trend(
             [(d, a, p) for d, a, p in rows],
             [
                 (d, k, Decimal(str(q)), Decimal(str(pr)) if pr is not None else None)
-                for d, k, q, pr, _, _, _ in txs
+                for d, k, q, pr, _, _, _, _ in txs
                 if k != "split"
             ],
-            [(d, old, new) for d, k, _, _, old, new, _ in txs if k == "split"],
+            [(d, old, new, legacy) for d, k, _, _, old, new, legacy, _ in txs if k == "split"],
             keep_stored_amounts=_replays_provider_ledger(asset),
         )
         return [{"date": d.isoformat(), "amount": v} for d, v in series]

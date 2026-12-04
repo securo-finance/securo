@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, CheckCircle2, Edit2, Plug, Plus, ScanText, Star, Trash2, XCircle } from 'lucide-react'
+import { ArrowLeft, Check, CheckCircle2, Edit2, MessageSquare, Mic, Plug, Plus, ScanText, Star, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -11,7 +11,11 @@ import { agents, documentAi } from '@/lib/api'
 import type { LlmConnection } from '@/lib/api'
 import { ConnectionFormDialog } from '@/components/agents/connection-form-dialog'
 import { McpExternalPanel } from '@/components/agents/mcp-external-panel'
+import { McpServersSection } from '@/components/agents/mcp-servers-section'
+import { VoiceProviderDialog } from '@/components/agents/voice-provider-dialog'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
+import { providerCapabilities, type ProviderCapability } from '@/lib/provider-capabilities'
 
 export default function AgentConnectionsPage() {
   const { t } = useTranslation()
@@ -56,6 +60,46 @@ export default function AgentConnectionsPage() {
         : t('documentAi.agents.turnedOff'))
     },
     onError: () => toast.error(t('documentAi.settings.saveError')),
+  })
+
+  // Voice input works the same way: one provider per workspace, picked here
+  // or in the workspace settings (ADR 0066).
+  const { voiceInputEnabled } = useFeatureFlags()
+  const { data: voiceSettings } = useQuery({
+    queryKey: ['voice-input', 'settings'],
+    queryFn: () => agents.voiceInput.getSettings(),
+    enabled: canManage && voiceInputEnabled,
+  })
+  const voiceConnectionId = voiceSettings?.connection_id ?? null
+  // Picking a provider asks for its transcription model first (the dialog);
+  // stopping needs no model.
+  const [voicePick, setVoicePick] = useState<LlmConnection | null>(null)
+  const voiceMut = useMutation({
+    mutationFn: ({ connection, model }: { connection: LlmConnection | null; model: string | null }) =>
+      agents.voiceInput.updateSettings({ connection_id: connection?.id ?? null, model }),
+    onSuccess: (_data, { connection }) => {
+      setVoicePick(null)
+      qc.invalidateQueries({ queryKey: ['voice-input'] })
+      toast.success(connection
+        ? t('agents.voice.providers.turnedOn', { name: connection.name })
+        : t('agents.voice.providers.turnedOff'))
+    },
+    onError: () => toast.error(t('agents.voice.settings.saveError')),
+  })
+
+  // Which agents talk through each provider: their own pick, or the default
+  // provider when they have none.
+  const { data: agentList = [] } = useQuery({ queryKey: ['agents'], queryFn: () => agents.list() })
+  const agentsOf = (c: LlmConnection) =>
+    agentList.filter((a) => a.connection_id === c.id || (!a.connection_id && c.is_default))
+  // The model each feature runs on this provider: one provider can serve a
+  // chat model, a reading model and a transcription model at once.
+  const modelsInUse = (c: LlmConnection): Record<ProviderCapability, string[]> => ({
+    chat: [...new Set(agentsOf(c).map((a) => a.model || c.default_model).filter((m): m is string => !!m))],
+    documents: readingConnectionId === c.id
+      ? [documentSettings?.model || c.default_model].filter((m): m is string => !!m)
+      : [],
+    voice: voiceConnectionId === c.id ? [voiceSettings?.model || 'whisper-1'] : [],
   })
 
   const testMut = useMutation({
@@ -115,22 +159,19 @@ export default function AgentConnectionsPage() {
               return (
                 <div
                   key={c.id}
-                  className="flex items-start gap-3 px-4 sm:px-5 py-4 hover:bg-muted/50 transition-colors"
+                  // Wraps on narrow screens: the actions drop below the details
+                  // instead of squeezing the name down to a letter.
+                  className="flex flex-wrap items-start gap-3 px-4 sm:px-5 py-4 hover:bg-muted/50 transition-colors"
                 >
                   <div className="h-10 w-10 rounded-md bg-muted flex items-center justify-center shrink-0">
                     <Plug className="h-5 w-5 text-muted-foreground" />
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-[12rem]">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-semibold truncate">{c.name}</span>
                       <Badge variant="secondary" className="text-[10px] uppercase tracking-wider px-1.5 py-0">
                         {c.kind}
                       </Badge>
-                      {readingConnectionId === c.id && (
-                        <Badge className="text-[10px] uppercase tracking-wider px-1.5 py-0 bg-primary/10 hover:bg-primary/10 text-primary inline-flex items-center gap-1">
-                          <ScanText className="h-3 w-3" /> {t('documentAi.agents.inUse')}
-                        </Badge>
-                      )}
                       {c.is_default && (
                         <Badge className="text-[10px] uppercase tracking-wider px-1.5 py-0 bg-amber-100 hover:bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 inline-flex items-center gap-1">
                           <Star className="h-3 w-3" /> {t('agents.connections.default')}
@@ -141,6 +182,16 @@ export default function AgentConnectionsPage() {
                       {c.base_url || t('agents.connections.providerDefaultEndpoint')} ·{' '}
                       {c.default_model || t('agents.connections.noDefaultModel')}
                     </div>
+                    <CapabilityChips
+                      capabilities={providerCapabilities(c.kind)}
+                      inUse={{
+                        chat: agentsOf(c).length > 0,
+                        documents: readingConnectionId === c.id,
+                        voice: voiceConnectionId === c.id,
+                      }}
+                      models={modelsInUse(c)}
+                      agents={agentsOf(c).length}
+                    />
                     {tested && (
                       <div
                         className={`mt-2 inline-flex items-center gap-1.5 text-xs ${
@@ -153,7 +204,7 @@ export default function AgentConnectionsPage() {
                     )}
                   </div>
                   {canWrite && (
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="ml-auto flex items-center gap-1 shrink-0">
                       {canManage && (
                         <Button
                           size="sm"
@@ -161,9 +212,32 @@ export default function AgentConnectionsPage() {
                           className="h-8 text-xs gap-1"
                           disabled={readingMut.isPending}
                           onClick={() => readingMut.mutate(readingConnectionId === c.id ? null : c)}
+                          title={readingConnectionId === c.id ? t('documentAi.agents.stop') : t('documentAi.agents.use')}
+                          aria-label={readingConnectionId === c.id ? t('documentAi.agents.stop') : t('documentAi.agents.use')}
                         >
                           <ScanText className="h-3.5 w-3.5" />
-                          {readingConnectionId === c.id ? t('documentAi.agents.stop') : t('documentAi.agents.use')}
+                          {/* Icon only on narrow screens, so the row keeps its actions on one line. */}
+                          <span className="hidden md:inline">
+                            {readingConnectionId === c.id ? t('documentAi.agents.stop') : t('documentAi.agents.use')}
+                          </span>
+                        </Button>
+                      )}
+                      {canManage && voiceInputEnabled && providerCapabilities(c.kind).includes('voice') && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-xs gap-1"
+                          disabled={voiceMut.isPending}
+                          onClick={() => (voiceConnectionId === c.id
+                            ? voiceMut.mutate({ connection: null, model: null })
+                            : setVoicePick(c))}
+                          title={voiceConnectionId === c.id ? t('agents.voice.providers.stop') : t('agents.voice.providers.use')}
+                          aria-label={voiceConnectionId === c.id ? t('agents.voice.providers.stop') : t('agents.voice.providers.use')}
+                        >
+                          <Mic className="h-3.5 w-3.5" />
+                          <span className="hidden md:inline">
+                            {voiceConnectionId === c.id ? t('agents.voice.providers.stop') : t('agents.voice.providers.use')}
+                          </span>
                         </Button>
                       )}
                       <Button
@@ -204,14 +278,79 @@ export default function AgentConnectionsPage() {
         </div>
       )}
 
+      <McpServersSection />
+
       <McpExternalPanel />
 
+      <VoiceProviderDialog
+        provider={voicePick}
+        // Only the provider that owns the saved model starts from it.
+        currentModel={voicePick && voicePick.id === voiceConnectionId ? (voiceSettings?.model ?? null) : null}
+        pending={voiceMut.isPending}
+        onConfirm={(model) => voicePick && voiceMut.mutate({ connection: voicePick, model })}
+        onClose={() => setVoicePick(null)}
+      />
       <ConnectionFormDialog open={createOpen} onOpenChange={setCreateOpen} />
       <ConnectionFormDialog
         open={!!editing}
         onOpenChange={(o) => !o && setEditing(null)}
         connection={editing}
       />
+    </div>
+  )
+}
+
+const CAPABILITY_ICONS: Record<ProviderCapability, typeof MessageSquare> = {
+  chat: MessageSquare,
+  documents: ScanText,
+  voice: Mic,
+}
+
+/**
+ * What a provider can do, from its kind, and which of those this workspace
+ * uses it for. One key serves every capability; each feature picks its model.
+ */
+function CapabilityChips({ capabilities, inUse, models, agents: agentTotal }: {
+  capabilities: ProviderCapability[]
+  inUse: Record<ProviderCapability, boolean>
+  models: Record<ProviderCapability, string[]>
+  agents: number
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="provider-capabilities">
+      {capabilities.map((cap) => {
+        const Icon = CAPABILITY_ICONS[cap]
+        const active = inUse[cap]
+        const used = models[cap]
+        const hint = [
+          cap === 'chat' && agentTotal > 0 ? t('agents.connections.capabilities.agentsUsing', { count: agentTotal }) : null,
+          active ? t('agents.connections.capabilities.inUse') : null,
+          used.length > 0 ? used.join(', ') : null,
+        ].filter(Boolean).join(' · ')
+        return (
+          <span
+            key={cap}
+            className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] ${
+              active
+                ? 'border-primary/30 bg-primary/10 text-primary'
+                : 'border-border text-muted-foreground'
+            }`}
+            title={hint || undefined}
+          >
+            <Icon className="h-3 w-3 shrink-0" />
+            {t(`agents.connections.capabilities.${cap}`)}
+            {active && <Check className="h-3 w-3 shrink-0" />}
+            {used.length > 0 && (
+              // Which model this feature runs here, so it is clear each one
+              // picks its own: a chat model, a reading model, a transcription model.
+              <span className="min-w-0 truncate font-mono text-[10px] opacity-80 max-w-[14rem]">
+                {used.join(', ')}
+              </span>
+            )}
+          </span>
+        )
+      })}
     </div>
   )
 }

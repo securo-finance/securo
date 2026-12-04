@@ -200,7 +200,9 @@ reach the database.
 A database outside the chart also misses the `jit` setting: the bundled
 PostgreSQL starts with JIT off (`postgresql.jit`), because on the small
 instances Securo runs on it cost more than it saved, and a plain transaction
-list went from 1222 ms to 229 ms without it (#583). Set it once on the database
+list went from 1222 ms to 229 ms without it (#583). The API sends the same
+value (`DB_JIT`, taken from `postgresql.jit`) on its own connections (#663);
+to cover other clients of the database as well, set it once on the database
 Securo uses:
 
 ```sql

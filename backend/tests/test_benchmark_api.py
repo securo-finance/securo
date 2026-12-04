@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.providers.benchmark import (
     BenchmarkHistoryPoint,
     BenchmarkProviderError,
@@ -134,6 +135,18 @@ async def test_performance_endpoint_returns_aligned_metrics(
     assert data["portfolio_return"] == pytest.approx(10.0)
     assert data["benchmark_return"] == pytest.approx(10.0)
     assert data["excess_return"] == pytest.approx(0.0)
+    expected_risk = {
+        "start_date": (TODAY - timedelta(days=30)).isoformat(),
+        "observations": 1,
+        "annualized_return": None,
+        "annualized_volatility": None,
+        "max_drawdown": pytest.approx(0.0),
+        "current_drawdown": pytest.approx(0.0),
+        "sharpe": None,
+        "sortino": None,
+        "calmar": None,
+    }
+    assert data["risk"] == expected_risk
     assert data["benchmarks"] == [
         {
             "key": "yahoo:^TEST",
@@ -143,6 +156,7 @@ async def test_performance_endpoint_returns_aligned_metrics(
             "excess_return": pytest.approx(0.0),
             "source_error": None,
             "start_date": data["start_date"],
+            "risk": expected_risk,
         }
     ]
     assert data["points"][-1]["benchmarks"]["yahoo:^TEST"] == pytest.approx(10.0)
@@ -459,6 +473,67 @@ async def test_performance_endpoint_filters_to_individual_assets(
 
     assert response.status_code == 200
     assert response.json()["portfolio_return"] == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_performance_answers_404_for_a_holding_of_another_workspace_or_none(
+    client: AsyncClient,
+    auth_headers: dict,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    monkeypatch,
+):
+    own_id = await _seed_performance_asset(session, test_user, test_workspace)
+    other_workspace = Workspace(
+        id=uuid.uuid4(),
+        name="Someone else's",
+        kind="personal",
+        created_by_user_id=test_user.id,
+        default_currency="BRL",
+    )
+    session.add(other_workspace)
+    await session.flush()
+    foreign_id = await _seed_performance_asset(session, test_user, other_workspace)
+    archived = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Archived fund",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        is_archived=True,
+    )
+    session.add(archived)
+    await session.commit()
+    monkeypatch.setattr(
+        "app.services.portfolio_performance_service.get_benchmark_provider",
+        lambda: FakeBenchmarkProvider(),
+    )
+
+    responses = {
+        name: await client.get(
+            "/api/assets/performance",
+            params={"period": "3m", "asset_ids": [str(own_id), str(asset_id)]},
+            headers=auth_headers,
+        )
+        for name, asset_id in (("foreign", foreign_id), ("missing", uuid.uuid4()))
+    }
+
+    # Another workspace's holding reads exactly like one that does not exist.
+    assert responses["foreign"].status_code == 404
+    assert responses["foreign"].json() == responses["missing"].json()
+    assert responses["missing"].status_code == 404
+    # An archived holding of this workspace is still a holding: saved views
+    # may name it, and it is left out of the series as before.
+    kept = await client.get(
+        "/api/assets/performance",
+        params={"period": "3m", "asset_ids": [str(own_id), str(archived.id)]},
+        headers=auth_headers,
+    )
+    assert kept.status_code == 200
+    assert kept.json()["portfolio_return"] == pytest.approx(10.0)
 
 
 def _benchmarks_disabled(monkeypatch) -> FakeBenchmarkProvider:

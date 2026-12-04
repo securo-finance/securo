@@ -19,6 +19,10 @@ x-backend-env: &backend-env
   # plan_cache_mode, which is what an instance behind a connection pooler that
   # refuses the parameter needs (#584).
   DB_FORCE_CUSTOM_PLANS: ${DB_FORCE_CUSTOM_PLANS:-true}
+  # The API turns JIT off on its own connections too, so a database created
+  # before the `db` service started with jit=off does not compile the larger
+  # plans (#663). Same variable as the database's.
+  DB_JIT: ${DB_JIT:-off}
   # Optional. Left empty, Securo generates a unique key on first start and
   # keeps it in the database. Set one (openssl rand -hex 32) to manage it yourself.
   SECRET_KEY: ${SECRET_KEY:-}
@@ -36,6 +40,9 @@ x-backend-env: &backend-env
   PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
   PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
   PLUGGY_OAUTH_REDIRECT_URI: ${PLUGGY_OAUTH_REDIRECT_URI:-}
+  PLUGGY_WEBHOOK_ROTATING: ${PLUGGY_WEBHOOK_ROTATING:-false}
+  PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
+  PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}
   ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
   ENABLE_BANKING_PRIVATE_KEY_FILE: ${ENABLE_BANKING_PRIVATE_KEY_FILE:-/app/secrets/enable_banking_private.pem}
   ENABLE_BANKING_API_URL: ${ENABLE_BANKING_API_URL:-https://api.enablebanking.com}
@@ -61,6 +68,12 @@ x-backend-env: &backend-env
   REGISTRATION_ENABLED:
   # No default, same reason: unset keeps the app default (off).
   MANAGED_INSTANCE:
+  ACCOUNT_MANAGEMENT_URL:
+  MANAGED_ASSISTANT_PROVIDER:
+  MANAGED_ASSISTANT_MODEL:
+  MANAGED_ASSISTANT_TEMPERATURE:
+  MANAGED_ASSISTANT_PROMPT:
+  MANAGED_ASSISTANT_PROMPT_FILE:
   REDIS_URL: redis://redis:6379/0
   BANK_SYNC_MIN_INTERVAL_HOURS: ${BANK_SYNC_MIN_INTERVAL_HOURS:-4}
   OPENEXCHANGERATES_APP_ID: ${OPENEXCHANGERATES_APP_ID:-}

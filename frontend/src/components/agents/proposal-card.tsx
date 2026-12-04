@@ -12,6 +12,7 @@ import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import {
   accounts,
+  agents,
   assets,
   budgets,
   categories,
@@ -23,10 +24,15 @@ import {
 } from '@/lib/api'
 
 import type { ProposalKind, ProposalData, TransferLeg } from '@/lib/agent-proposals'
+import type { RoutineSchedule } from '@/lib/api'
+import { describeSchedule } from '@/lib/routine-schedule'
 
 interface Props {
   toolCallId: string
   data: ProposalData
+  /** The raw payload behind a disclosure, for who builds agents; hidden
+   *  where the chat is for people only (a managed instance). */
+  showRaw?: boolean
 }
 
 const APPLIED_KEY = 'securo:agent-proposal-applied'
@@ -56,7 +62,7 @@ class StaleArchiveProposalError extends Error {
   }
 }
 
-export function ProposalCard({ toolCallId, data }: Props) {
+export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
   const displayLocale = useDisplayLocale()
@@ -89,6 +95,7 @@ export function ProposalCard({ toolCallId, data }: Props) {
         'portfolio-trend',
         'asset-values',
         'asset-trend',
+        'agent-routines',
       ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
     },
     onError: (err: unknown) => {
@@ -206,15 +213,17 @@ export function ProposalCard({ toolCallId, data }: Props) {
           )}
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => setShowJson((v) => !v)}
-        className="w-full text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground border-t px-3 py-1.5 flex items-center gap-1.5"
-      >
-        {showJson ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        {t('agents.proposal.showRaw')}
-      </button>
-      {showJson && (
+      {showRaw && (
+        <button
+          type="button"
+          onClick={() => setShowJson((v) => !v)}
+          className="w-full text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground border-t px-3 py-1.5 flex items-center gap-1.5"
+        >
+          {showJson ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          {t('agents.proposal.showRaw')}
+        </button>
+      )}
+      {showRaw && showJson && (
         <pre className="border-t px-3 py-2 text-[11px] leading-snug font-mono bg-background/60 overflow-x-auto">
           {safeStringify(data)}
         </pre>
@@ -445,6 +454,27 @@ function renderSummary(
     case 'cancel_recurring_transaction':
       return t(d.mode === 'delete' ? 'agents.proposal.summary.deleteRecurring' : 'agents.proposal.summary.deactivateRecurring', {
         description: String(tgt.description ?? '?'),
+      })
+    case 'update_routine': {
+      const c = (d.changes || {}) as Record<string, unknown>
+      const parts: string[] = []
+      if (c.active === false) parts.push(t('agents.proposal.routineChange.pause'))
+      if (c.active === true) parts.push(t('agents.proposal.routineChange.resume'))
+      if (c.name) parts.push(t('agents.proposal.routineChange.name', { name: String(c.name) }))
+      if (c.schedule) parts.push(describeSchedule(c.schedule as RoutineSchedule, t, dateLocale))
+      if (c.notify) parts.push(t(`agents.routines.notify.${String(c.notify)}`))
+      if (c.instructions) parts.push(t('agents.proposal.routineChange.instructions', { instructions: String(c.instructions) }))
+      return t('agents.proposal.summary.updateRoutine', { name: String(tgt.name ?? '?'), changes: parts.join('; ') })
+    }
+    case 'delete_routine':
+      return t('agents.proposal.summary.deleteRoutine', { name: String(tgt.name ?? '?') })
+    case 'run_routine':
+      return t('agents.proposal.summary.runRoutine', { name: String(tgt.name ?? '?') })
+    case 'create_routine':
+      return t('agents.proposal.summary.createRoutine', {
+        name: String(p.name ?? '?'),
+        when: p.schedule ? describeSchedule(p.schedule as RoutineSchedule, t, dateLocale) : '—',
+        instructions: String(p.instructions ?? ''),
       })
     case 'create_goal':
       return t('agents.proposal.summary.createGoal', {
@@ -703,6 +733,8 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         category_id: String(p.category_id),
         amount: Number(p.amount),
         month: String(p.month),
+        // A budget proposed for every month is created for every month.
+        is_recurring: p.is_recurring === true,
       })
       return b.id
     }
@@ -806,6 +838,32 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         await recurring.update(id, { is_active: false } as Parameters<typeof recurring.update>[1])
       }
       return id
+    }
+    case 'update_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.update(id, (data.changes || {}) as Parameters<typeof agents.routines.update>[1])
+      return id
+    }
+    case 'delete_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.remove(id)
+      return id
+    }
+    case 'run_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.runNow(id)
+      return id
+    }
+    case 'create_routine': {
+      const agentId = String(p.agent_id ?? '')
+      if (!agentId) throw new Error('no agent')
+      const r = await agents.routines.create(agentId, {
+        name: String(p.name),
+        instructions: String(p.instructions),
+        schedule: p.schedule as RoutineSchedule,
+        notify: (p.notify as 'new' | 'always') || 'new',
+      })
+      return r.id
     }
     case 'create_goal': {
       const g = await goals.create({

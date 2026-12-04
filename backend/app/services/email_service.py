@@ -17,6 +17,7 @@ import ssl
 import string
 import unicodedata
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -39,6 +40,11 @@ TEMPLATE_LANGUAGES = ("en", "pt")
 # that reaches `.format` unguarded would raise while composing the message,
 # and the person who asked to recover their account would never learn why.
 TEMPLATE_FIELDS = frozenset({"app_name", "link", "minutes"})
+
+# The first-access message (#1967) says how long its link lasts in words
+# ("72 hours"), so it takes `{lifetime}` where the recovery one takes
+# `{minutes}`. Everything else is checked the same way.
+FIRST_ACCESS_TEMPLATE_FIELDS = frozenset({"app_name", "link", "lifetime"})
 
 SUBJECT_MAX_LENGTH = 200
 BODY_MAX_LENGTH = 4000
@@ -72,6 +78,7 @@ URL_PATTERN = re.compile(
 # address in the template while `reset60.com` is one in the message.
 CHECK_LINK = "https://securo.example/reset-password?token=check"
 CHECK_VALUES = {"app_name": "Securo", "link": CHECK_LINK, "minutes": 60}
+FIRST_ACCESS_CHECK_VALUES = {"app_name": "Securo", "link": CHECK_LINK, "lifetime": "72 hours"}
 
 
 class EmailDisabled(RuntimeError):
@@ -125,7 +132,7 @@ def template_language(language: object) -> str:
     )
 
 
-def _fields_in(text: str) -> Counter[str]:
+def _fields_in(text: str, allowed: frozenset[str] = TEMPLATE_FIELDS) -> Counter[str]:
     """The placeholders a template uses, and how often, refusing anything
     `.format` would surprise."""
     fields: Counter[str] = Counter()
@@ -140,10 +147,10 @@ def _fields_in(text: str) -> Counter[str]:
             raise TemplateError("Empty placeholder: name the value, as in {link}")
         if conversion or format_spec:
             raise TemplateError(f"Placeholder {{{field}}} takes no conversion or format")
-        if field not in TEMPLATE_FIELDS:
+        if field not in allowed:
             raise TemplateError(
                 f"Unknown placeholder {{{field}}}; use only "
-                + ", ".join(f"{{{name}}}" for name in sorted(TEMPLATE_FIELDS))
+                + ", ".join(f"{{{name}}}" for name in sorted(allowed))
             )
         fields[field] += 1
     return fields
@@ -164,7 +171,9 @@ def _link_is_alone_on_its_line(body: str) -> bool:
     return sum(1 for line in body.splitlines() if line.strip() == "{link}") == 1
 
 
-def _as_sent(text: str, link: str = CHECK_LINK) -> str:
+def _as_sent(
+    text: str, link: str = CHECK_LINK, values: Mapping[str, object] = CHECK_VALUES
+) -> str:
     """The text with the placeholders filled in, as the reader would get it.
 
     `link` is what `{link}` stands for while the text is read, so a check that
@@ -172,7 +181,7 @@ def _as_sent(text: str, link: str = CHECK_LINK) -> str:
     an address written into the text by hand found rather than taken for the
     placeholder.
     """
-    return text.format(**{**CHECK_VALUES, "link": link})
+    return text.format(**{**values, "link": link})
 
 
 def has_line_break(text: str) -> bool:
@@ -209,11 +218,23 @@ def _reject_unstorable_text(data: object) -> None:
 
 
 def validate_templates(data: object) -> dict[str, dict[str, str]]:
-    """Check a set of templates and return it, or raise TemplateError.
+    """Check a set of recovery templates and return it, or raise TemplateError.
 
     A language may be left out (it keeps the built-in text), but what is sent
     for a language must be complete and safe to format.
     """
+    return _validate(data, TEMPLATE_FIELDS, CHECK_VALUES)
+
+
+def validate_first_access_templates(data: object) -> dict[str, dict[str, str]]:
+    """Check a set of first-access templates (#1967), under the same rules as
+    the recovery ones but with `{lifetime}` in place of `{minutes}`."""
+    return _validate(data, FIRST_ACCESS_TEMPLATE_FIELDS, FIRST_ACCESS_CHECK_VALUES)
+
+
+def _validate(
+    data: object, fields: frozenset[str], check_values: Mapping[str, object]
+) -> dict[str, dict[str, str]]:
     _reject_unstorable_text(data)
     if not isinstance(data, dict):
         raise TemplateError("Email templates must be an object keyed by language")
@@ -250,14 +271,14 @@ def validate_templates(data: object) -> dict[str, dict[str, str]]:
             raise TemplateError(
                 f"The {language} body is longer than {BODY_MAX_LENGTH} characters"
             )
-        subject_fields = _fields_in(subject)
+        subject_fields = _fields_in(subject, fields)
         # The subject is a header, not a body: a link there is not the one line
         # the reader clicks, and it is not checked the way the body is.
         if subject_fields["link"]:
             raise TemplateError(f"The {language} subject must not contain {{link}}")
-        if has_url(_as_sent(subject)):
+        if has_url(_as_sent(subject, values=check_values)):
             raise TemplateError(f"The {language} subject must not contain a link")
-        body_fields = _fields_in(body)
+        body_fields = _fields_in(body, fields)
         if body_fields["link"] == 0:
             raise TemplateError(f"The {language} body must contain {{link}}")
         if body_fields["link"] > 1:
@@ -269,7 +290,7 @@ def validate_templates(data: object) -> dict[str, dict[str, str]]:
         # The recovery link itself is the only address the message may carry,
         # so the placeholder stands for nothing while the rest is read: an
         # address typed into the text by hand is still there to be found.
-        if has_url(_as_sent(body, link="")):
+        if has_url(_as_sent(body, link="", values=check_values)):
             raise TemplateError(
                 f"The {language} body must not contain a link other than {{link}}"
             )
@@ -277,29 +298,51 @@ def validate_templates(data: object) -> dict[str, dict[str, str]]:
     return checked
 
 
-def parse_templates(raw: str) -> dict[str, dict[str, str]]:
-    """Read the stored JSON, or raise TemplateError.
+def _load(raw: str) -> object:
+    """The stored JSON, or TemplateError.
 
     A value edited by hand may nest deeper than the parser's stack; that is a
     bad template like any other, not an error that reaches the reader, which
     would make a known address answer differently from an unknown one.
     """
     try:
-        data = json.loads(raw)
+        return json.loads(raw)
     except (TypeError, ValueError, RecursionError) as exc:
         raise TemplateError("Email templates are not valid JSON") from exc
-    return validate_templates(data)
+
+
+def parse_templates(raw: str) -> dict[str, dict[str, str]]:
+    """Read the stored recovery templates, or raise TemplateError."""
+    return validate_templates(_load(raw))
+
+
+def parse_first_access_templates(raw: str) -> dict[str, dict[str, str]]:
+    """Read the stored first-access templates, or raise TemplateError."""
+    return validate_first_access_templates(_load(raw))
+
+
+def _effective(
+    saved: dict[str, dict[str, str]] | None, defaults: dict[str, dict[str, str]]
+) -> dict[str, dict[str, str]]:
+    saved = saved or {}
+    return {
+        language: dict(saved.get(language) or defaults[language])
+        for language in TEMPLATE_LANGUAGES
+    }
 
 
 def effective_templates(
     saved: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, dict[str, str]]:
     """What would be sent: the saved template per language, else the built-in one."""
-    saved = saved or {}
-    return {
-        language: dict(saved.get(language) or DEFAULT_TEMPLATES[language])
-        for language in TEMPLATE_LANGUAGES
-    }
+    return _effective(saved, DEFAULT_TEMPLATES)
+
+
+def effective_first_access_templates(
+    saved: dict[str, dict[str, str]] | None = None,
+) -> dict[str, dict[str, str]]:
+    """The first-access templates that would be sent, saved or built in."""
+    return _effective(saved, DEFAULT_FIRST_ACCESS_TEMPLATES)
 
 
 def render_template(
@@ -314,13 +357,27 @@ def render_template(
     return template["subject"].format(**values), template["body"].format(**values)
 
 
-def password_reset_link(token: str, settings: Settings | None = None) -> str:
-    """The page the recipient opens to choose a new password."""
+#: A language tag as the app's languages are written ("pt-BR", "zh-CN", "es").
+_LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+
+
+def password_reset_link(
+    token: str, settings: Settings | None = None, *, language: object = None
+) -> str:
+    """The page the recipient opens to choose a new password.
+
+    With the account's language the page opens in it (`lng`, read by the
+    app's language detection), as the message does. The stored preference is
+    free-form JSON, so only a plain language tag is carried.
+    """
     settings = settings or get_settings()
-    return (
+    link = (
         f"{settings.frontend_url.rstrip('/')}/reset-password"
         f"?token={quote(token, safe='')}"
     )
+    if isinstance(language, str) and _LANGUAGE_TAG.fullmatch(language):
+        link += f"&lng={language}"
+    return link
 
 
 def password_reset_email(
@@ -341,9 +398,8 @@ def password_reset_email(
 
 
 #: The message an account the operator opened gets, to set its first password
-#: (#1967). Built in for now; editing it from the admin screen comes with the
-#: recovery templates' editor.
-FIRST_ACCESS_TEMPLATES: dict[str, dict[str, str]] = {
+#: (#1967). An administrator may replace it like the recovery one.
+DEFAULT_FIRST_ACCESS_TEMPLATES: dict[str, dict[str, str]] = {
     "en": {
         "subject": "Your {app_name} account is ready",
         "body": (
@@ -353,10 +409,6 @@ FIRST_ACCESS_TEMPLATES: dict[str, dict[str, str]] = {
             "{link}\n\n"
             "If you were not expecting this, ignore this message.\n"
         ),
-        "hour": "1 hour",
-        "hours": "{n} hours",
-        "minute": "1 minute",
-        "minutes": "{n} minutes",
     },
     "pt": {
         "subject": "Sua conta no {app_name} está pronta",
@@ -367,27 +419,82 @@ FIRST_ACCESS_TEMPLATES: dict[str, dict[str, str]] = {
             "{link}\n\n"
             "Se você não esperava por isso, ignore esta mensagem.\n"
         ),
-        "hour": "1 hora",
-        "hours": "{n} horas",
-        "minute": "1 minuto",
-        "minutes": "{n} minutos",
+    },
+}
+
+#: How `{lifetime}` reads in each template language. Not part of the
+#: template: the unit follows the configured lifetime, not the text.
+LIFETIME_WORDS: dict[str, dict[str, str]] = {
+    "en": {"hour": "1 hour", "hours": "{n} hours", "minute": "1 minute", "minutes": "{n} minutes"},
+    "pt": {"hour": "1 hora", "hours": "{n} horas", "minute": "1 minuto", "minutes": "{n} minutos"},
+}
+
+
+def _lifetime(language: str, minutes: int) -> str:
+    """The link's lifetime as the message says it: in hours when it is a whole
+    number of them, in minutes otherwise, so the promise matches the expiry."""
+    words = LIFETIME_WORDS[language]
+    n, unit = (minutes // 60, "hour") if minutes % 60 == 0 else (minutes, "minute")
+    return words[unit] if n == 1 else words[f"{unit}s"].format(n=n)
+
+
+def first_access_email(
+    to: str,
+    link: str,
+    language: object,
+    token_minutes: int,
+    *,
+    app_name: str = "Securo",
+    templates: dict[str, dict[str, str]] | None = None,
+) -> Email:
+    """The first-access message in the account's language."""
+    language = template_language(language)
+    template = effective_first_access_templates(templates)[language]
+    values = {"app_name": app_name, "link": link, "lifetime": _lifetime(language, token_minutes)}
+    return Email(
+        to=to, subject=template["subject"].format(**values), text=template["body"].format(**values)
+    )
+
+
+#: The message a workspace invitation sends (ADR 0062). It names neither the
+#: workspace nor who sent it: both are typed by the inviter, and in an email
+#: they would let anyone with an account dress a link up as someone else's.
+#: The page the link opens shows them, after the reader chose to open it.
+INVITATION_TEMPLATES: dict[str, dict[str, str]] = {
+    "en": {
+        "subject": "You were invited to a workspace on {app_name}",
+        "body": (
+            "Hi,\n\n"
+            "Someone invited this address to share a workspace on {app_name}.\n"
+            "Open the link below to see the invitation and accept it. It is valid for {lifetime}:\n\n"
+            "{link}\n\n"
+            "If you were not expecting this, ignore this message: nothing changes until you accept.\n"
+        ),
+    },
+    "pt": {
+        "subject": "Você recebeu um convite para um espaço no {app_name}",
+        "body": (
+            "Olá,\n\n"
+            "Alguém convidou este endereço para compartilhar um espaço no {app_name}.\n"
+            "Abra o link abaixo para ver o convite e aceitá-lo. Ele vale por {lifetime}:\n\n"
+            "{link}\n\n"
+            "Se você não esperava por isso, ignore esta mensagem: nada muda até você aceitar.\n"
+        ),
     },
 }
 
 
-def _lifetime(template: dict[str, str], minutes: int) -> str:
-    """The link's lifetime as the message says it: in hours when it is a whole
-    number of them, in minutes otherwise, so the promise matches the expiry."""
-    n, unit = (minutes // 60, "hour") if minutes % 60 == 0 else (minutes, "minute")
-    return template[unit] if n == 1 else template[f"{unit}s"].format(n=n)
+_DAYS = {"en": "{n} days", "pt": "{n} dias"}
 
 
-def first_access_email(
-    to: str, link: str, language: object, token_minutes: int, *, app_name: str = "Securo"
+def invitation_email(
+    to: str, link: str, language: object, days: int, *, app_name: str = "Securo"
 ) -> Email:
-    """The first-access message in the account's language."""
-    template = FIRST_ACCESS_TEMPLATES[template_language(language)]
-    values = {"app_name": app_name, "link": link, "lifetime": _lifetime(template, token_minutes)}
+    """The invitation message, in the inviter's language: the reader's is not
+    known, and looking it up would treat a known address differently."""
+    language = template_language(language)
+    template = INVITATION_TEMPLATES[language]
+    values = {"app_name": app_name, "link": link, "lifetime": _DAYS[language].format(n=days)}
     return Email(
         to=to, subject=template["subject"].format(**values), text=template["body"].format(**values)
     )
@@ -412,7 +519,9 @@ async def send_email(message: Email, settings: Settings | None = None) -> None:
         await anyio.to_thread.run_sync(_send_now, settings, message)
 
 
-async def deliver(message: Email, settings: Settings | None = None) -> None:
+async def deliver(
+    message: Email, settings: Settings | None = None, *, kind: str = "password recovery"
+) -> None:
     """Send after the response is on its way, logging a refusal instead of raising.
 
     The forgot-password answer must not depend on the provider: a slow or
@@ -435,7 +544,8 @@ async def deliver(message: Email, settings: Settings | None = None) -> None:
         else:
             detail = ""
         logger.warning(
-            "Could not send the password recovery email to %s (%s%s)",
+            "Could not send the %s email to %s (%s%s)",
+            kind,
             message.to,
             type(exc).__name__,
             detail,

@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from app.core.app_clock import use_timezone
 from app.worker import celery_app
 from app.core.config import get_settings
-from app.core.money import bounded_conversion
-from app.core.row_security import workspace_makers
+from app.core.money import quantize_bounded_conversion
+from app.core.row_security import in_session_workspace, workspace_makers
 from app.models.transaction import Transaction
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.asset import Asset
@@ -37,6 +37,23 @@ async def _backfill_primary_amounts() -> dict:
         await engine.dispose()
 
 
+def _unstamped_transactions(session: AsyncSession):
+    """Candidate transactions: never stamped, or stamped with the 1:1 fallback.
+
+    The workspace is named as well as left to the policy, for the reason
+    `fx_rate_tasks._candidates_to_heal` gives: without it the planner has an OR
+    to satisfy, and a job that runs once per workspace scans the whole table
+    each time (#2114).
+    """
+    return select(Transaction).where(
+        in_session_workspace(session, Transaction.workspace_id),
+        or_(
+            Transaction.amount_primary.is_(None),
+            Transaction.fx_rate_used == 1,
+        ),
+    )
+
+
 async def _backfill_in(session_maker) -> dict:
     """One-time backfill / heal of amount_primary.
 
@@ -61,14 +78,7 @@ async def _backfill_in(session_maker) -> dict:
         # 2. Collect candidate transactions: never stamped OR stamped with the
         #    1:1 fallback. Same-currency rows are filtered out so we never
         #    re-touch legitimate 1:1 conversions.
-        tx_result = await session.execute(
-            select(Transaction).where(
-                or_(
-                    Transaction.amount_primary.is_(None),
-                    Transaction.fx_rate_used == 1,
-                )
-            )
-        )
+        tx_result = await session.execute(_unstamped_transactions(session))
         candidate_txs = [
             tx for tx in tx_result.scalars().all()
             if tx.currency != _primary(tx.user_id)
@@ -99,8 +109,8 @@ async def _backfill_in(session_maker) -> dict:
                 )
                 if rate is None:
                     continue  # still no rate — leave as-is, heal next run
-                tx.amount_primary = bounded_conversion(
-                    (Decimal(str(tx.amount)) * rate).quantize(Decimal("0.01"))
+                tx.amount_primary = quantize_bounded_conversion(
+                    Decimal(str(tx.amount)) * rate
                 )
                 tx.fx_rate_used = rate
                 # A repair of the reporting stamp: a bank charge or an
@@ -111,7 +121,7 @@ async def _backfill_in(session_maker) -> dict:
                 stats["transactions"] += 1
             except Exception:
                 # Left as it was, not half stamped: the account leg can
-                # convert past the column after the primary one fit (#422).
+                # convert past the column after the primary one fit (#1795).
                 tx.amount_primary, tx.fx_rate_used = before
                 logger.exception("Failed to backfill tx %s", tx.id)
         await session.commit()
@@ -137,7 +147,9 @@ async def _backfill_in(session_maker) -> dict:
                 )
                 if rate is None:
                     continue
-                rec.amount_primary = (Decimal(str(rec.amount)) * rate).quantize(Decimal("0.01"))
+                rec.amount_primary = quantize_bounded_conversion(
+                    Decimal(str(rec.amount)) * rate
+                )
                 rec.fx_rate_used = rate
                 stats["recurring"] += 1
             except Exception:

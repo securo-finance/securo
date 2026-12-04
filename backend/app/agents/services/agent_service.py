@@ -95,6 +95,7 @@ async def create_agent(
         similarity_threshold=data.similarity_threshold,
         extra=data.extra or {},
         auto_context=data.auto_context,
+        memory_enabled=data.memory_enabled,
     )
     session.add(agent)
     if data.tools is not None:

@@ -13,72 +13,93 @@ logger = logging.getLogger(__name__)
 ASYNC_POSTGRES_DRIVER = "postgresql+asyncpg"
 
 
-def asyncpg_connect_args(database_url: str, force_custom_plans: bool) -> dict[str, object]:
+# Settings the engine sends when it opens a connection. A pooler that refuses
+# one of them makes the engine connect again without any of them.
+SESSION_SETTINGS = ("plan_cache_mode", "jit")
+
+
+def asyncpg_connect_args(
+    database_url: str, force_custom_plans: bool, jit: bool = True
+) -> dict[str, object]:
     """Arguments the asyncpg driver takes for this database.
 
-    ``plan_cache_mode`` is a PostgreSQL setting, so it only goes to PostgreSQL
-    on asyncpg: the test database is SQLite and another driver would reject an
-    argument it does not know. With the setting off nothing is sent and the
-    server's own plan_cache_mode stays, which is the way out for an instance
-    behind a connection pooler that refuses an unknown startup parameter.
+    ``plan_cache_mode`` and ``jit`` are PostgreSQL settings, so they only go to
+    PostgreSQL on asyncpg: the test database is SQLite and another driver would
+    reject an argument it does not know.
+
+    force_custom_plans plans each statement with the values of its call (issue
+    #584). jit=False turns JIT compilation off for the API's own connections,
+    whatever the server says: the bundled database already starts with it off
+    (#583), but one created before that, or one outside Compose, still has it
+    on, and the transaction list with shared parts crossed its cost threshold
+    and spent more time compiling than running (#663). A setting left on sends
+    nothing and keeps the server's own value, which is the way out for an
+    instance behind a connection pooler that refuses an unknown startup
+    parameter.
     """
-    if not force_custom_plans or not database_url.startswith(ASYNC_POSTGRES_DRIVER):
+    if not database_url.startswith(ASYNC_POSTGRES_DRIVER):
         return {}
-    return {"server_settings": {"plan_cache_mode": "force_custom_plan"}}
+    server_settings: dict[str, str] = {}
+    if force_custom_plans:
+        server_settings["plan_cache_mode"] = "force_custom_plan"
+    if not jit:
+        server_settings["jit"] = "off"
+    return {"server_settings": server_settings} if server_settings else {}
 
 
-def refuses_plan_cache_mode(error: BaseException) -> bool:
-    """Whether a connection was refused for the plan_cache_mode startup setting.
+def refuses_session_setting(error: BaseException) -> bool:
+    """Whether a connection was refused for one of the startup settings.
 
     PgBouncer answers "unsupported startup parameter: plan_cache_mode"; a server
     or proxy that does not know the setting answers "unrecognized configuration
     parameter". Any other failure is a real one and is raised as it is.
     """
     message = str(error).lower()
-    return "plan_cache_mode" in message and (
+    return any(name in message for name in SESSION_SETTINGS) and (
         "unsupported startup parameter" in message
         or "unrecognized configuration parameter" in message
     )
 
 
-def connect_without_refused_plan_setting(engine: AsyncEngine) -> None:
-    """Retry a refused connection once without plan_cache_mode, then stop sending it.
+def connect_without_refused_session_settings(engine: AsyncEngine) -> None:
+    """Retry a refused connection once without the startup settings, then stop sending them.
 
-    The setting is on by default (issue #584). An instance whose database sits
-    behind a pooler that refuses unknown startup parameters (PgBouncer in
-    transaction mode) could not connect at all after upgrading. The first
-    refusal logs a warning and every later connection of this engine goes
-    without the setting, so the API stays up and the server's own
-    plan_cache_mode applies.
+    plan_cache_mode is on by default (issue #584) and jit goes off by default
+    (#663). An instance whose database sits behind a pooler that refuses
+    unknown startup parameters (PgBouncer in transaction mode) could not
+    connect at all after upgrading. The first refusal logs a warning and every
+    later connection of this engine goes without them, so the API stays up and
+    the server's own values apply.
     """
     state = {"drop": False}
 
     @event.listens_for(engine.sync_engine, "do_connect")
     def _connect(dialect, conn_rec, cargs, cparams):
         if state["drop"]:
-            _drop_plan_setting(cparams)
+            _drop_session_settings(cparams)
             return None
         try:
             return dialect.connect(*cargs, **cparams)
         except Exception as error:
-            if not refuses_plan_cache_mode(error) or not _drop_plan_setting(cparams):
+            if not refuses_session_setting(error) or not _drop_session_settings(cparams):
                 raise
             state["drop"] = True
             logger.warning(
-                "The database connection refused the plan_cache_mode startup "
-                "parameter (%s); connecting without it. Set DB_FORCE_CUSTOM_PLANS=false "
-                "to silence this, or allow the parameter in the pooler "
-                "(PgBouncer: ignore_startup_parameters).",
+                "The database connection refused a startup parameter (%s); "
+                "connecting without plan_cache_mode and jit. Set "
+                "DB_FORCE_CUSTOM_PLANS=false and DB_JIT=on to silence this, or "
+                "allow the parameters in the pooler (PgBouncer: "
+                "ignore_startup_parameters).",
                 error,
             )
             return dialect.connect(*cargs, **cparams)
 
 
-def _drop_plan_setting(cparams: dict) -> bool:
+def _drop_session_settings(cparams: dict) -> bool:
     server_settings = cparams.get("server_settings")
-    if not server_settings or "plan_cache_mode" not in server_settings:
+    if not server_settings or not any(name in server_settings for name in SESSION_SETTINGS):
         return False
-    rest = {k: v for k, v in server_settings.items() if k != "plan_cache_mode"}
+    rest = {k: v for k, v in server_settings.items() if k not in SESSION_SETTINGS}
     if rest:
         cparams["server_settings"] = rest
     else:
@@ -99,7 +120,7 @@ def create_app_engine(database_url: str | None = None) -> AsyncEngine:
     (issue #1901).
     """
     url = database_url or settings.database_url
-    connect_args = asyncpg_connect_args(url, settings.db_force_custom_plans)
+    connect_args = asyncpg_connect_args(url, settings.db_force_custom_plans, settings.db_jit)
     engine = create_async_engine(
         url,
         echo=settings.debug,
@@ -109,7 +130,7 @@ def create_app_engine(database_url: str | None = None) -> AsyncEngine:
         connect_args=connect_args,
     )
     if connect_args:
-        connect_without_refused_plan_setting(engine)
+        connect_without_refused_session_settings(engine)
     return engine
 
 

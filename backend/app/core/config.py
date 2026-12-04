@@ -65,6 +65,37 @@ class Settings(BaseSettings):
     # set, the app links to it from a limit message and shows nothing else
     # about why the limit exists.
     quota_info_url: str = ""
+    # Optional page where the holder of an account on a managed instance
+    # manages their subscription (#2093). When set, the user menu links to it
+    # with the person's email as `?email=`; read only with managed_instance on.
+    account_management_url: str = ""
+    # The workspace assistant on a managed instance (ADR 0064). All four are
+    # the operator's and are read on every run, so a change reaches the
+    # assistants that already exist after a restart, with no migration.
+    # Provider and model fall back to AGENTS_DEFAULT_PROVIDER and
+    # AGENTS_DEFAULT_MODEL, with the instance's AGENTS_* keys; the
+    # temperature falls back to 0.4. The prompt replaces the one in
+    # app/agents/services/managed_assistant.py; MANAGED_ASSISTANT_PROMPT_FILE
+    # names a file holding it and wins over MANAGED_ASSISTANT_PROMPT.
+    managed_assistant_provider: str = ""
+    managed_assistant_model: str = ""
+    managed_assistant_temperature: float | None = None
+    managed_assistant_prompt: str = ""
+    managed_assistant_prompt_file: str = ""
+
+    @field_validator("managed_assistant_temperature", mode="before")
+    @classmethod
+    def _blank_managed_assistant_temperature_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("managed_assistant_temperature")
+    @classmethod
+    def _managed_assistant_temperature_range(cls, value: float | None) -> float | None:
+        if value is not None and (not isfinite(value) or not 0 <= value <= 2):
+            raise ValueError("MANAGED_ASSISTANT_TEMPERATURE must be between 0 and 2")
+        return value
 
     # Database
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/securo"
@@ -84,6 +115,13 @@ class Settings(BaseSettings):
     # which is what an instance behind a connection pooler that refuses an
     # unknown startup parameter needs.
     db_force_custom_plans: bool = True
+    # PostgreSQL JIT compilation for the API's connections. Off by default, the
+    # same as the bundled database (#583), and sent on each connection so a
+    # database still running with it on does not compile the larger plans: the
+    # transaction list with shared parts spent more time compiling than running
+    # (#663). DB_JIT=on keeps the server's own value; the Compose files pass the
+    # same variable to the database.
+    db_jit: bool = False
 
     # Auth. Signs session and password-reset tokens and derives the key that
     # encrypts saved credentials. Left unset (or on a public default), the
@@ -109,6 +147,16 @@ class Settings(BaseSettings):
     # Set explicitly only when the URL registered in the provider dashboard
     # differs from where the app is served.
     pluggy_oauth_redirect_uri: str = ""
+    # The signing secret of the application's webhook (whsec_...), from the
+    # Pluggy Dashboard. Empty means no webhook: the route is not mounted and
+    # connections sync on the hourly schedule only (ADR 0004). The previous
+    # one is accepted too, for the minutes a rotation takes.
+    pluggy_webhook_secret: SecretStr = SecretStr("")
+    pluggy_webhook_secret_previous: SecretStr = SecretStr("")
+    # On only while the signing secret is being regenerated: Pluggy then signs
+    # with the new one at once and never retries a 401, so a signature that
+    # doesn't verify answers 503 and comes back once the new secret is in.
+    pluggy_webhook_rotating: bool = False
     # Gates the BrasilAPI outbound lookup in _lookup_bank_info (pluggy.py).
     # Off by default: no third-party call happens until a deploy opts in.
     brasilapi_institution_lookup_enabled: bool = False
@@ -153,7 +201,7 @@ class Settings(BaseSettings):
 
     # FX Rates
     openexchangerates_app_id: str = ""
-    supported_currencies: str = "USD,EUR,GBP,BRL,CAD,AUD,CHF,ARS,JPY,MXN,INR,SEK,DKK,NOK,PLN,CZK,HUF,RON,CRC,IDR,COP,PEN,UYU,CLP,DOP,KZT,RUB,GTQ,PHP,UAH,NZD,VND,SGD,AZN,TRY,PKR,MDL,AED,THB,EGP,MYR,CNY,SAR,QAR,JMD,RSD,MKD,HKD,TWD,ZAR,GEL,ILS"  # comma-separated list
+    supported_currencies: str = "USD,EUR,GBP,BRL,CAD,AUD,CHF,ARS,JPY,MXN,INR,SEK,DKK,NOK,PLN,CZK,HUF,RON,CRC,IDR,COP,PEN,UYU,CLP,DOP,KZT,RUB,GTQ,PHP,UAH,NZD,VND,SGD,AZN,TRY,PKR,MDL,AED,THB,EGP,MYR,CNY,SAR,QAR,JMD,RSD,MKD,HKD,TWD,ZAR,GEL,ILS,TZS"  # comma-separated list
     fx_sync_mode: str = "on_demand"  # "on_demand" or "scheduled"
 
     # Storage
@@ -383,6 +431,10 @@ class Settings(BaseSettings):
     @property
     def oidc_login_available(self) -> bool:
         return bool(self.oidc_enabled and self.oidc_client_id and self.oidc_discovery_url)
+
+    @property
+    def pluggy_webhook_enabled(self) -> bool:
+        return bool(self.pluggy_webhook_secret.get_secret_value())
 
     @model_validator(mode="after")
     def validate_storage_settings(self) -> "Settings":
