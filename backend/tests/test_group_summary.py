@@ -143,16 +143,24 @@ async def test_summary_is_in_the_group_currency_not_the_viewers(
         f"/api/groups/{group['id']}/members", headers=auth_headers, json={"name": "Ana"}
     )).json()
 
-    for quote, rate in (("BRL", "5.00"), ("NOK", "10.00")):
+    # The real dollar moves between March and April: each USD row must be
+    # converted at the rate of its own date.
+    for quote, rate, on in (
+        ("BRL", "5.00", date(2026, 3, 1)),
+        ("NOK", "10.00", date(2026, 3, 1)),
+        ("BRL", "6.00", date(2026, 4, 1)),
+        ("NOK", "10.00", date(2026, 4, 1)),
+    ):
         session.add(FxRate(
             id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
-            rate=Decimal(rate), date=date(2026, 3, 1), source="test",
+            rate=Decimal(rate), date=on, source="test",
         ))
 
     labour, materials = test_categories[0], test_categories[1]
     rows = (
         # amount, currency, amount_primary (NOK), type, category, date
         (Decimal("100.00"), "BRL", Decimal("200.00"), "debit", labour, date(2026, 3, 2)),
+        (Decimal("10.00"), "USD", Decimal("100.00"), "debit", materials, date(2026, 3, 3)),
         (Decimal("50.00"), "BRL", Decimal("100.00"), "debit", materials, date(2026, 4, 6)),
         (Decimal("10.00"), "USD", Decimal("100.00"), "debit", materials, date(2026, 4, 7)),
         (Decimal("80.00"), "BRL", Decimal("160.00"), "credit", labour, date(2026, 4, 10)),
@@ -188,18 +196,75 @@ async def test_summary_is_in_the_group_currency_not_the_viewers(
     )).json()
 
     assert body["default_currency"] == "BRL"
-    # 100.00 + 50.00 BRL, and US$ 10.00 at 5 BRL per dollar; no credit.
-    assert Decimal(body["total_moved"]) == Decimal("200.00")
+    # March: 100.00 BRL and US$ 10.00 at 5 BRL per dollar. April: 50.00 BRL
+    # and US$ 10.00 at 6 BRL per dollar. The credit counts nowhere.
+    assert Decimal(body["total_moved"]) == Decimal("260.00")
     assert [(m["month"], Decimal(m["total"])) for m in body["months"]] == [
-        ("2026-03", Decimal("100.00")),
-        ("2026-04", Decimal("100.00")),
+        ("2026-03", Decimal("150.00")),
+        ("2026-04", Decimal("110.00")),
     ]
     by_category = {c["category_id"]: Decimal(c["total"]) for c in body["categories"]}
     assert by_category == {
         str(labour.id): Decimal("100.00"),
-        str(materials.id): Decimal("100.00"),
+        str(materials.id): Decimal("160.00"),
     }
     assert sum(by_category.values()) == Decimal(body["total_moved"])
+
+
+async def test_summary_rounds_each_converted_row_whatever_its_category(
+    client, auth_headers, session, test_user, test_workspace, test_account, test_categories
+):
+    """Two US$ 0.01 debits in a EUR group at 0.60 euro per dollar.
+
+    Each is EUR 0.01 on its own. Summing them before converting gave
+    EUR 0.01 when they shared a category and EUR 0.02 when they didn't, so
+    recategorizing a row moved the headline.
+    """
+    resp = await client.post(
+        "/api/groups",
+        headers=auth_headers,
+        json={"name": "Trip", "kind": "social", "default_currency": "EUR"},
+    )
+    assert resp.status_code == 201, resp.text
+    group = resp.json()
+    member = (await client.post(
+        f"/api/groups/{group['id']}/members", headers=auth_headers, json={"name": "Bea"}
+    )).json()
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="EUR",
+        rate=Decimal("0.60"), date=date(2026, 6, 1), source="test",
+    ))
+    for i in range(2):
+        txn = Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            category_id=test_categories[0].id,
+            description=f"Coffee {i}",
+            amount=Decimal("0.01"),
+            currency="USD",
+            date=date(2026, 6, 2),
+            type="debit",
+            source="manual",
+        )
+        session.add(txn)
+        session.add(TransactionSplit(
+            id=uuid.uuid4(),
+            transaction_id=txn.id,
+            group_member_id=uuid.UUID(member["id"]),
+            workspace_id=test_workspace.id,
+            share_amount=Decimal("0.01"),
+            share_type="exact",
+        ))
+    await session.commit()
+
+    body = (await client.get(
+        f"/api/groups/{group['id']}/summary", headers=auth_headers
+    )).json()
+    assert Decimal(body["total_moved"]) == Decimal("0.02")
+    assert [Decimal(m["total"]) for m in body["months"]] == [Decimal("0.02")]
+    assert [Decimal(c["total"]) for c in body["categories"]] == [Decimal("0.02")]
 
 
 async def test_summary_empty_group(client, auth_headers, test_user):
