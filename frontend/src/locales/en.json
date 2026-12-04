@@ -4956,6 +4956,8 @@
     "sectionLinked": "Linked to reimbursements",
     "sectionNet": "Counts as {{amount}} in reports",
     "sectionLeft": "{{amount}} not linked yet",
+    "disabledTransfer": "Unavailable because this transaction is a transfer. Unlink the transfer to link reimbursements.",
+    "disabledTransferLinked": "This transaction is a transfer, so its reimbursement links don't count. Unlink the transfer to use them again.",
     "errors": {
       "transfer": "A transfer cannot be linked as a reimbursement.",
       "excluded": "A transaction left out of reports cannot be linked as a reimbursement.",
@@ -4968,7 +4970,8 @@
       "beyondAmount": "A reimbursement cannot be linked for more than its amount.",
       "shrink": "The amount cannot be less than what is linked out of it.",
       "unlinkFirstDirection": "Unlink the reimbursements before changing the direction.",
-      "unlinkFirstGroupSplit": "Unlink the reimbursements before splitting among people."
+      "unlinkFirstGroupSplit": "Unlink the reimbursements before splitting among people.",
+      "unlinkFirstTransfer": "Unlink the reimbursements before linking it as a transfer."
     }
   },
   "notifications": {

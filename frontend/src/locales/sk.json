@@ -5152,6 +5152,8 @@
     "sectionLinked": "Prepojené s náhradami",
     "sectionNet": "V prehľadoch sa počíta ako {{amount}}",
     "sectionLeft": "Zatiaľ neprepojené {{amount}}",
+    "disabledTransfer": "Nedostupné, pretože táto transakcia je prevod. Ak chcete prepojiť náhrady, zrušte prepojenie prevodu.",
+    "disabledTransferLinked": "Táto transakcia je prevod, takže jej prepojené náhrady sa nezapočítavajú. Zrušením prepojenia prevodu ich znova použijete.",
     "errors": {
       "transfer": "Prevod nemožno prepojiť ako náhradu.",
       "excluded": "Transakciu vyradenú z prehľadov nemožno prepojiť ako náhradu.",
@@ -5164,7 +5166,8 @@
       "beyondAmount": "Náhradu nemožno prepojiť na viac, než je jej suma.",
       "shrink": "Suma nemôže byť nižšia, než čo je z nej už prepojené.",
       "unlinkFirstDirection": "Pred zmenou smeru zrušte prepojenie náhrad.",
-      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad."
+      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad.",
+      "unlinkFirstTransfer": "Pred prepojením ako prevod zrušte prepojenie náhrad."
     }
   },
   "notifications": {

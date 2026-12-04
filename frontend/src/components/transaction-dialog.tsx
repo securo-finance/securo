@@ -2185,9 +2185,10 @@ function TransactionForm({
         <MortgagePaymentEditor transaction={transaction} accounts={accounts} />
       )}
 
-      {/* Rows reports already leave out, or net another way (transfers,
-          settlements, splits among people), cannot be linked. */}
-      {!isCreating && transaction && !transaction.is_shared && !transaction.transfer_pair_id
+      {/* Rows reports already leave out, or net another way (settlements,
+          splits among people), cannot be linked. Nor can a transfer, which
+          the section says itself. */}
+      {!isCreating && transaction && !transaction.is_shared
         && !transaction.is_ignored && !transaction.exclude_from_pnl
         && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
         && !splits?.splits.length && (
