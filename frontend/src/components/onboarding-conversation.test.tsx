@@ -90,21 +90,21 @@ describe('OnboardingConversation', () => {
 
     expect(screen.getByText("Hi! I'm Securo. A few quick taps and I'll set things up around what you want.")).toBeInTheDocument()
     await user.type(screen.getByLabelText('Your first name'), 'Ana')
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByText('Nice to meet you, Ana.')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText('Nice to meet you, Ana.')).toBeInTheDocument()
 
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
-    await user.click(screen.getByRole('button', { name: 'Build an emergency fund' }))
-    await user.click(screen.getByRole('button', { name: /Save for a dream/ }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Build an emergency fund' }))
+    await user.click(await screen.findByRole('button', { name: /Save for a dream/ }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
 
     // The follow-up question is the first intent's.
-    expect(screen.getByText('How many months of safety do you want?')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '6 months' }))
-    expect(screen.getByText("With your numbers in, I'll work out how big your reserve should be.")).toBeInTheDocument()
+    expect(await screen.findByText('How many months of safety do you want?')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '6 months' }))
+    expect(await screen.findByText("With your numbers in, I'll work out how big your reserve should be.")).toBeInTheDocument()
     // No bank provider configured: importing leads.
     expect(screen.queryByRole('button', { name: 'Connect my bank' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Later' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith({
@@ -122,7 +122,7 @@ describe('OnboardingConversation', () => {
     api.onboarding.get.mockResolvedValue(state({ can_open_business: false }))
     const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
 
     expect(await screen.findByRole('button', { name: 'Just me' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'My business' })).not.toBeInTheDocument()
@@ -133,15 +133,15 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'My business' }))
     const nameField = screen.getByLabelText('Business name')
     await user.clear(nameField)
     await user.type(nameField, 'Atelier Lima')
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: 'Bill and get paid on time' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: 'Import a statement' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Bill and get paid on time' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Import a statement' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'import', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
@@ -158,7 +158,7 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
     await user.type(screen.getByLabelText('Tell me in your own words'), 'a trip to Japan next year{Enter}')
 
@@ -166,7 +166,7 @@ describe('OnboardingConversation', () => {
     expect(api.onboarding.interpret).toHaveBeenCalledWith('a trip to Japan next year', 'personal')
     // Both follow-up questions were answered: straight to the numbers.
     expect(screen.queryByText('What are you saving for?')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Later' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
 
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: { agentId: 'ag-1', conversationId: 'cv-1' } }),
@@ -183,7 +183,7 @@ describe('OnboardingConversation', () => {
     api.onboarding.interpret.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ intents: [] })
     const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
     await user.type(screen.getByLabelText('Tell me in your own words'), 'hmm{Enter}')
     await user.type(await screen.findByLabelText('Tell me in your own words'), 'something{Enter}')
@@ -198,11 +198,11 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
-    await user.click(screen.getByRole('button', { name: 'See where my money goes' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: 'Later' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.greeting).toHaveBeenCalledTimes(1)
@@ -217,10 +217,10 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
     await user.type(screen.getByLabelText('Tell me in your own words'), 'a trip{Enter}')
-    await user.click(screen.getByRole('button', { name: 'Skip setup' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip setup' }))
     await waitFor(() => expect(api.onboarding.skip).toHaveBeenCalled())
     answer({ intents: ['dream'], branch: {} })
 
@@ -237,7 +237,7 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip setup' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip setup' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard' }))
     expect(api.onboarding.skip).toHaveBeenCalled()
@@ -252,9 +252,9 @@ describe('OnboardingConversation', () => {
     expect(screen.getByText(/^Hi, Leo! I'm Securo\./)).toBeInTheDocument()
     expect(screen.queryByLabelText('Your first name')).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
-    await user.click(screen.getByRole('button', { name: 'See where my money goes' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: 'Later' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     // Kept as it was, not overwritten by an empty answer.
@@ -269,14 +269,14 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await screen.findByRole('button', { name: 'Just me' })
     await user.type(screen.getByLabelText('Tell me in your own words'), 'my wife and I want to split the bills{Enter}')
 
     expect(await screen.findByText('Got it: Me and my partner or family · Run the household money together.')).toBeInTheDocument()
     expect(api.onboarding.interpret).toHaveBeenCalledWith('my wife and I want to split the bills', undefined)
     // Straight to the follow-up of household: how they split.
-    expect(screen.getByText('How do you split expenses?')).toBeInTheDocument()
+    expect(await screen.findByText('How do you split expenses?')).toBeInTheDocument()
   })
 
   it('asks the assistant one follow-up, offers its answers and keeps the reply', async () => {
@@ -285,16 +285,16 @@ describe('OnboardingConversation', () => {
     const onDone = vi.fn()
     const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
-    await user.click(screen.getByRole('button', { name: 'Save for a dream' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: 'A trip' }))
-    await user.click(screen.getByRole('button', { name: 'In a year' }))
+    await user.click(await screen.findByRole('button', { name: 'Save for a dream' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'A trip' }))
+    await user.click(await screen.findByRole('button', { name: 'In a year' }))
 
     expect(await screen.findByText('Roughly how much will the trip cost?')).toBeInTheDocument()
     expect(api.onboarding.followUp).toHaveBeenCalledWith({ audience: 'personal', intents: ['dream'], branch: { what: 'trip', when: '1y' } })
-    await user.click(screen.getByRole('button', { name: '$3k to $8k' }))
+    await user.click(await screen.findByRole('button', { name: '$3k to $8k' }))
     await user.click(await screen.findByRole('button', { name: 'Later' }))
 
     await waitFor(() => expect(onDone).toHaveBeenCalled())
@@ -307,11 +307,11 @@ describe('OnboardingConversation', () => {
     api.onboarding.get.mockResolvedValue(state({ assistant: true }))
     const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
 
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
     await user.click(await screen.findByRole('button', { name: 'Just me' }))
-    await user.click(screen.getByRole('button', { name: 'Build an emergency fund' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(screen.getByRole('button', { name: '6 months' }))
+    await user.click(await screen.findByRole('button', { name: 'Build an emergency fund' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: '6 months' }))
 
     expect(await screen.findByRole('button', { name: 'Later' })).toBeInTheDocument()
     expect(api.onboarding.followUp).toHaveBeenCalledTimes(1)
