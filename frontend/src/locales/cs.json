@@ -1798,7 +1798,11 @@
     "wallet": "Peněženka",
     "selectWallet": "Vybrat peněženku",
     "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence.",
-    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu."
+    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu.",
+    "notFound": "Tento cíl už neexistuje.",
+    "linkedAccountNotFound": "Propojený účet nebyl nalezen.",
+    "linkedAssetNotFound": "Propojené aktivum nebylo nalezeno.",
+    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",

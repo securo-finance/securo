@@ -1704,7 +1704,11 @@
     "wallet": "钱包",
     "selectWallet": "选择钱包",
     "walletHint": "通过所选钱包中全部资产的总价值追踪此目标。",
-    "saveFailed": "无法保存目标，请重试。"
+    "saveFailed": "无法保存目标，请重试。",
+    "notFound": "此目标已不存在。",
+    "linkedAccountNotFound": "未找到关联的账户。",
+    "linkedAssetNotFound": "未找到关联的资产。",
+    "linkedWalletNotFound": "未找到关联的钱包。"
   },
   "recurring": {
     "makeFromTransaction": "基于此交易新建周期性交易",

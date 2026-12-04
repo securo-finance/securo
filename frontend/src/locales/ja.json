@@ -1704,7 +1704,11 @@
     "wallet": "ウォレット",
     "selectWallet": "ウォレットを選択",
     "walletHint": "選択したウォレット内の全資産の合計値でこの目標を追跡します。",
-    "saveFailed": "目標を保存できませんでした。もう一度お試しください。"
+    "saveFailed": "目標を保存できませんでした。もう一度お試しください。",
+    "notFound": "この目標はもう存在しません。",
+    "linkedAccountNotFound": "リンクされた口座が見つかりません。",
+    "linkedAssetNotFound": "リンクされた資産が見つかりません。",
+    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",

@@ -1719,7 +1719,11 @@
     "wallet": "ארנק",
     "selectWallet": "בחירת ארנק",
     "walletHint": "מעקב אחר היעד לפי השווי המשולב של כל הנכסים בארנק שנבחר.",
-    "saveFailed": "לא ניתן היה לשמור את היעד. נסו שוב."
+    "saveFailed": "לא ניתן היה לשמור את היעד. נסו שוב.",
+    "notFound": "היעד הזה כבר לא קיים.",
+    "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
+    "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
+    "linkedWalletNotFound": "התיק המקושר לא נמצא."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",

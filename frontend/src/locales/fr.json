@@ -1710,7 +1710,11 @@
     "wallet": "Portefeuille",
     "selectWallet": "Sélectionner un portefeuille",
     "walletHint": "Suivez cet objectif avec la valeur combinée de tous les actifs du portefeuille sélectionné.",
-    "saveFailed": "L'objectif n'a pas pu être enregistré. Réessayez."
+    "saveFailed": "L'objectif n'a pas pu être enregistré. Réessayez.",
+    "notFound": "Cet objectif n'existe plus.",
+    "linkedAccountNotFound": "Le compte lié est introuvable.",
+    "linkedAssetNotFound": "L'actif lié est introuvable.",
+    "linkedWalletNotFound": "Le portefeuille lié est introuvable."
   },
   "recurring": {
     "makeFromTransaction": "Nouvelle récurrence à partir de cette transaction",

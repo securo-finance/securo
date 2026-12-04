@@ -1782,7 +1782,11 @@
     "wallet": "Peňaženka",
     "selectWallet": "Vybrať peňaženku",
     "walletHint": "Sleduj tento cieľ podľa celkovej hodnoty všetkých aktív vo vybranej peňaženke.",
-    "saveFailed": "Cieľ sa nepodarilo uložiť. Skúste to znova."
+    "saveFailed": "Cieľ sa nepodarilo uložiť. Skúste to znova.",
+    "notFound": "Tento cieľ už neexistuje.",
+    "linkedAccountNotFound": "Prepojený účet sa nenašiel.",
+    "linkedAssetNotFound": "Prepojené aktívum sa nenašlo.",
+    "linkedWalletNotFound": "Prepojená peňaženka sa nenašla."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakcia z tejto transakcie",

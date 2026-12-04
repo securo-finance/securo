@@ -1765,7 +1765,11 @@
     "wallet": "Portfel",
     "selectWallet": "Wybierz portfel",
     "walletHint": "Śledź ten cel według łącznej wartości wszystkich aktywów w wybranym portfelu.",
-    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie."
+    "saveFailed": "Nie udało się zapisać celu. Spróbuj ponownie.",
+    "notFound": "Ten cel już nie istnieje.",
+    "linkedAccountNotFound": "Nie znaleziono powiązanego konta.",
+    "linkedAssetNotFound": "Nie znaleziono powiązanego aktywa.",
+    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela."
   },
   "recurring": {
     "makeFromTransaction": "Nowa cykliczna z tej transakcji",

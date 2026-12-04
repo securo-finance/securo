@@ -1710,7 +1710,11 @@
     "wallet": "Portafoglio",
     "selectWallet": "Seleziona portafoglio",
     "walletHint": "Monitora questo obiettivo con il valore combinato di tutti gli asset nel portafoglio selezionato.",
-    "saveFailed": "Non è stato possibile salvare l'obiettivo. Riprova."
+    "saveFailed": "Non è stato possibile salvare l'obiettivo. Riprova.",
+    "notFound": "Questo obiettivo non esiste più.",
+    "linkedAccountNotFound": "Il conto collegato non è stato trovato.",
+    "linkedAssetNotFound": "L'attività collegata non è stata trovata.",
+    "linkedWalletNotFound": "Il portafoglio collegato non è stato trovato."
   },
   "recurring": {
     "makeFromTransaction": "Nuova ricorrente da questa transazione",

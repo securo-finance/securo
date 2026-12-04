@@ -1705,7 +1705,11 @@
     "wallet": "Portfolio",
     "selectWallet": "Portfolio auswählen",
     "walletHint": "Verfolge dieses Ziel mit dem Gesamtwert aller Vermögenswerte im ausgewählten Portfolio.",
-    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut."
+    "saveFailed": "Das Ziel konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+    "notFound": "Dieses Ziel existiert nicht mehr.",
+    "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
+    "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
