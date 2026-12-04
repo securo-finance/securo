@@ -3384,7 +3384,8 @@
     "introWelcome": "ברוכים הבאים",
     "introWelcomeNamed": "ברוכים הבאים, {{name}}",
     "introTagline": "הכסף שלכם, בדרך שלכם.",
-    "introSkip": "לחצו או הקישו על מקש כלשהו כדי להמשיך"
+    "introSkip": "לחצו או הקישו על מקש כלשהו כדי להמשיך",
+    "loadFailed": "לא הצלחתי לטעון את השאלות."
   },
   "gettingStarted": {
     "doneTitle": "הכול מוגדר",

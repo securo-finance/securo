@@ -3355,7 +3355,8 @@
     "introWelcome": "Üdv",
     "introWelcomeNamed": "Üdv, {{name}}",
     "introTagline": "A pénzed, a te szabályaid szerint.",
-    "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz"
+    "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz",
+    "loadFailed": "Nem sikerült betölteni a kérdéseket."
   },
   "gettingStarted": {
     "doneTitle": "Minden be van állítva",

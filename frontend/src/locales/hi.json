@@ -3355,7 +3355,8 @@
     "introWelcome": "स्वागत है",
     "introWelcomeNamed": "स्वागत है, {{name}}",
     "introTagline": "आपका पैसा, आपके तरीके से।",
-    "introSkip": "जारी रखने के लिए क्लिक करें या कोई भी कुंजी दबाएँ"
+    "introSkip": "जारी रखने के लिए क्लिक करें या कोई भी कुंजी दबाएँ",
+    "loadFailed": "सवाल लोड नहीं हो सके।"
   },
   "gettingStarted": {
     "doneTitle": "सब सेट है",

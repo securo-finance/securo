@@ -335,7 +335,9 @@ export function AppLayout() {
   // The first sign-in starts on an empty page with the conversation alone;
   // the app appears as it hands over. Both returns keep the conversation in
   // the same place, so it is not remounted when the app joins it.
-  const conversation = showFirstAccess ? (
+  // Mounted once the workspace list is known: a business workspace starts
+  // the conversation on its own questions.
+  const conversation = showFirstAccess && !workspaceLoading ? (
     <OnboardingConversation onLeaving={handleOnboardingLeaving} onDone={handleOnboardingDone} />
   ) : null
   if (showFirstAccess && !onboardingLeaving) {

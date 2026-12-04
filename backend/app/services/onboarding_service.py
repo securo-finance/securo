@@ -17,6 +17,7 @@ Nothing here creates a goal, a budget or any other figure: those are offered
 to confirm, never applied.
 """
 
+import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import datetime, timezone
@@ -175,15 +176,19 @@ async def save(
         # (one the operator opened with the account) takes the answers;
         # otherwise a new one opens. Refused here too, not only hidden in the
         # conversation: the limit is read again under the quota's own lock.
-        target = await _unanswered_business(session, user) or await create_workspace(
-            session,
-            name=(business_name or "").strip()[:100] or "Business",
-            creator=user,
-            kind="business",
-            default_currency=workspace.default_currency,
-            locale=workspace.locale,
-            self_membership=True,
-            commit_defaults=False,
+        target = (
+            await _moved_to(session, user, workspace)
+            or await _unanswered_business(session, user)
+            or await create_workspace(
+                session,
+                name=(business_name or "").strip()[:100] or "Business",
+                creator=user,
+                kind="business",
+                default_currency=workspace.default_currency,
+                locale=workspace.locale,
+                self_membership=True,
+                commit_defaults=False,
+            )
         )
         target.onboarding = _record(answers, source=source)
         workspace.onboarding = {**_record(None, source=source), "moved_to": str(target.id)}
@@ -196,7 +201,10 @@ async def save(
     return workspace
 
 
-async def _unanswered_business(session: AsyncSession, user: User) -> Optional[Workspace]:
+def _business_it_runs(user: User):
+    """The business workspaces this account owns as a member, or runs as their
+    manager (one created without joining it), that may still be written to;
+    not one handed to someone else to run."""
     from sqlalchemy import or_, select
 
     from app.models.workspace import WorkspaceMember
@@ -204,25 +212,46 @@ async def _unanswered_business(session: AsyncSession, user: User) -> Optional[Wo
     owner = select(WorkspaceMember.workspace_id).where(
         WorkspaceMember.user_id == user.id, WorkspaceMember.role == "owner"
     )
+    return select(Workspace).where(
+        or_(Workspace.id.in_(owner), Workspace.managed_by_user_id == user.id),
+        Workspace.kind == "business",
+        Workspace.is_archived.is_(False),
+        # Nothing may be written into a suspended workspace, the owner's
+        # answers included.
+        Workspace.status == WORKSPACE_ACTIVE,
+        Workspace.account_suspended_at.is_(None),
+    )
+
+
+async def _unanswered_business(session: AsyncSession, user: User) -> Optional[Workspace]:
     found = await session.execute(
-        select(Workspace)
-        .where(
-            # One the account owns as a member, or runs as its manager (a
-            # workspace created without joining it); not one handed to someone
-            # else to run.
-            or_(Workspace.id.in_(owner), Workspace.managed_by_user_id == user.id),
-            Workspace.kind == "business",
-            Workspace.is_archived.is_(False),
-            Workspace.onboarding.is_(None),
-            # Nothing may be written into a suspended workspace, the owner's
-            # answers included; a new one opens instead.
-            Workspace.status == WORKSPACE_ACTIVE,
-            Workspace.account_suspended_at.is_(None),
-        )
-        .order_by(Workspace.created_at)
-        .limit(1)
+        _business_it_runs(user).where(Workspace.onboarding.is_(None)).order_by(Workspace.created_at).limit(1)
     )
     return found.scalar_one_or_none()
+
+
+async def _moved_to(session: AsyncSession, user: User, workspace: Workspace) -> Optional[Workspace]:
+    """Where an earlier business answer from this workspace went, if it did.
+
+    A repeated save (a retry after a timeout) lands there again instead of
+    opening a second business; a destination the account no longer runs is
+    refused rather than replaced behind its back.
+    """
+    record = workspace.onboarding if isinstance(workspace.onboarding, dict) else {}
+    moved = record.get("moved_to")
+    if not moved:
+        return None
+    try:
+        target_id = uuid.UUID(str(moved))
+    except ValueError:
+        return None
+    found = await session.execute(_business_it_runs(user).where(Workspace.id == target_id))
+    target = found.scalar_one_or_none()
+    if target is None:
+        raise OnboardingError(
+            "business_unavailable", "The business workspace these answers went to is no longer available.", 409
+        )
+    return target
 
 
 async def skip(session: AsyncSession, workspace: Workspace) -> None:

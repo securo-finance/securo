@@ -368,4 +368,61 @@ describe('OnboardingConversation', () => {
 
 
 
+
+  it('shows a reply typed to the follow-up once', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.followUp.mockResolvedValue({ question: 'How much will it cost?', suggestions: [] })
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(await screen.findByRole('button', { name: 'Save for a dream' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'A trip' }))
+    await user.click(await screen.findByRole('button', { name: 'In a year' }))
+    await screen.findByText('How much will it cost?')
+    await user.type(await screen.findByLabelText('Tell me in your own words'), 'About 6000{Enter}')
+
+    await screen.findByRole('button', { name: 'Later' })
+    expect(screen.getAllByText('About 6000')).toHaveLength(1)
+  })
+
+  it('lets nothing else answer while the assistant reads a sentence', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.interpret.mockImplementation(() => new Promise(() => {}))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await screen.findByRole('button', { name: 'Just me' })
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'we share the bills{Enter}')
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Just me' }).closest('[inert]')).not.toBeNull())
+    // Skipping the whole setup stays possible.
+    expect(screen.getByRole('button', { name: 'Skip setup' }).closest('[inert]')).toBeNull()
+  })
+
+  it('offers to retry when the questions do not load', async () => {
+    api.onboarding.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(state())
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('button', { name: 'Just me' })).toBeInTheDocument()
+    expect(screen.queryByText("I couldn't load the questions.")).not.toBeInTheDocument()
+  })
+
+  it('still finishes when the browser refuses to store its note', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string) => {
+      if (key.startsWith('onboarding_completed')) throw new Error('QuotaExceededError')
+    })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(screen.getByRole('button', { name: 'Skip setup' }))
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(api.onboarding.skip).toHaveBeenCalled()
+    setItem.mockRestore()
+  })
 })

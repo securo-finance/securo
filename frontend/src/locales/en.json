@@ -3355,7 +3355,8 @@
     "introWelcome": "Welcome",
     "introWelcomeNamed": "Welcome, {{name}}",
     "introTagline": "Your money, on your terms.",
-    "introSkip": "Click or press any key to continue"
+    "introSkip": "Click or press any key to continue",
+    "loadFailed": "I couldn't load the questions."
   },
   "gettingStarted": {
     "doneTitle": "You're set up",

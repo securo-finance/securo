@@ -3357,7 +3357,8 @@
     "introWelcome": "Welkom",
     "introWelcomeNamed": "Welkom, {{name}}",
     "introTagline": "Uw geld, op uw manier.",
-    "introSkip": "Klik of druk op een toets om verder te gaan"
+    "introSkip": "Klik of druk op een toets om verder te gaan",
+    "loadFailed": "De vragen konden niet worden geladen."
   },
   "gettingStarted": {
     "doneTitle": "Je bent klaar",

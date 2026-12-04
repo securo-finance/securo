@@ -7,9 +7,19 @@
 const key = (userId: string) => `onboarding_completed:${userId}`
 
 export function onboardingDoneHere(userId: string): boolean {
-  return localStorage.getItem(key(userId)) === 'true'
+  try {
+    return localStorage.getItem(key(userId)) === 'true'
+  } catch {
+    return false
+  }
 }
 
+/** Best effort: the account keeps the real answer, so a browser that refuses
+ *  the write (a full quota, private mode) must not stop anything. */
 export function markOnboardingDoneHere(userId: string): void {
-  localStorage.setItem(key(userId), 'true')
+  try {
+    localStorage.setItem(key(userId), 'true')
+  } catch {
+    // The account save that follows records it.
+  }
 }

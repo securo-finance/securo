@@ -3355,7 +3355,8 @@
     "introWelcome": "ようこそ",
     "introWelcomeNamed": "ようこそ、{{name}}さん",
     "introTagline": "あなたのお金を、あなたのやり方で。",
-    "introSkip": "クリックするか任意のキーを押して続ける"
+    "introSkip": "クリックするか任意のキーを押して続ける",
+    "loadFailed": "質問を読み込めませんでした。"
   },
   "gettingStarted": {
     "doneTitle": "設定が完了しました",

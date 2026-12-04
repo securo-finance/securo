@@ -31,15 +31,16 @@ vi.mock('@/contexts/auth-context', async () => {
     }),
   }
 })
+const loading = vi.hoisted(() => ({ value: false }))
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({
+    isLoading: loading.value,
     current: workspace,
     workspaces: [workspace],
     switchWorkspace: vi.fn(),
     refresh: vi.fn(),
     hasModule: () => false,
     canWrite: true,
-    isLoading: false,
   }),
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
@@ -86,6 +87,7 @@ vi.mock('@/components/onboarding-conversation', async () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  loading.value = false
   localStorage.clear()
   localStorage.setItem('token', 'jwt')
   state.user = {
@@ -156,5 +158,22 @@ it('still opens for a new account on a browser where someone else already went t
   localStorage.setItem('onboarding_completed:someone-else', 'true')
   renderShell()
 
+  expect(await screen.findByRole('dialog', { name: 'First-run conversation' })).toBeInTheDocument()
+})
+
+it('waits for the workspace list before the conversation starts', async () => {
+  loading.value = true
+  const { rerender } = renderShell()
+
+  expect(screen.queryByRole('dialog', { name: 'First-run conversation' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
+  loading.value = false
+  rerender(
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<p>Dashboard page</p>} />
+      </Route>
+    </Routes>,
+  )
   expect(await screen.findByRole('dialog', { name: 'First-run conversation' })).toBeInTheDocument()
 })

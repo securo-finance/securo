@@ -3521,7 +3521,8 @@
     "introWelcome": "Vitaj",
     "introWelcomeNamed": "Vitaj, {{name}}",
     "introTagline": "Tvoje peniaze, po tvojom.",
-    "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom"
+    "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom",
+    "loadFailed": "Otázky sa nepodarilo načítať."
   },
   "gettingStarted": {
     "doneTitle": "Máte nastavené",

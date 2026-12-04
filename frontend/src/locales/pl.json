@@ -3489,7 +3489,8 @@
     "introWelcome": "Witaj",
     "introWelcomeNamed": "Witaj, {{name}}",
     "introTagline": "Twoje pieniądze, na Twoich zasadach.",
-    "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować"
+    "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować",
+    "loadFailed": "Nie udało się wczytać pytań."
   },
   "gettingStarted": {
     "doneTitle": "Wszystko skonfigurowane",

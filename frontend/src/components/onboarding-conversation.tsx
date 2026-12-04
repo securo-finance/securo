@@ -80,7 +80,11 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const queryClient = useQueryClient()
   const language = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
 
-  const { data: state } = useQuery({ queryKey: ['onboarding'], queryFn: onboardingApi.get, staleTime: Infinity })
+  const { data: state, isError: stateFailed, refetch: retryState, isFetching: stateLoading } = useQuery({
+    queryKey: ['onboarding'],
+    queryFn: onboardingApi.get,
+    staleTime: Infinity,
+  })
   const { data: providers } = useQuery({
     queryKey: ['connections', 'providers'],
     queryFn: connections.getProviders,
@@ -319,11 +323,12 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     const text = freeText.trim()
     if (!text || reading) return
     setFreeText('')
-    say({ from: 'me', text })
     if (stage === 'followUp') {
+      // A reply to the assistant's own question: shown once, by the answer.
       answerFollowUp(text)
       return
     }
+    say({ from: 'me', text })
     setReading(true)
     try {
       const read = await onboardingApi.interpret(text, audience ?? undefined)
@@ -613,9 +618,19 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
           'border-t bg-card/60 backdrop-blur transition-opacity duration-300',
           (leaving || !settled) && 'pointer-events-none opacity-0',
         )}
-        inert={!settled || Boolean(leaving)}
+        // While the assistant reads a sentence, nothing else may answer the
+        // same question; skipping the whole setup stays in the header.
+        inert={!settled || Boolean(leaving) || reading}
       >
         <div className="space-y-3 px-5 py-4">
+          {stateFailed && !state && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+              <span>{t(`${K}.loadFailed`)}</span>
+              <Button size="sm" variant="outline" disabled={stateLoading} onClick={() => void retryState()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
           {stage === 'name' && (
             <form
               className="flex flex-wrap gap-2 sm:flex-nowrap"

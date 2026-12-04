@@ -3356,7 +3356,8 @@
     "introWelcome": "Willkommen",
     "introWelcomeNamed": "Willkommen, {{name}}",
     "introTagline": "Dein Geld, nach deinen Regeln.",
-    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren"
+    "introSkip": "Klicke oder drücke eine Taste, um fortzufahren",
+    "loadFailed": "Die Fragen konnten nicht geladen werden."
   },
   "gettingStarted": {
     "doneTitle": "Alles eingerichtet",

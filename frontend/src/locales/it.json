@@ -3370,7 +3370,8 @@
     "introWelcome": "Benvenuto",
     "introWelcomeNamed": "Benvenuto, {{name}}",
     "introTagline": "I tuoi soldi, a modo tuo.",
-    "introSkip": "Fai clic o premi un tasto per continuare"
+    "introSkip": "Fai clic o premi un tasto per continuare",
+    "loadFailed": "Non sono riuscito a caricare le domande."
   },
   "gettingStarted": {
     "doneTitle": "Tutto configurato",

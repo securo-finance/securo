@@ -459,3 +459,39 @@ def test_a_priced_dream_is_proposed_even_with_no_transactions():
         {"intent": "household", "state": "no_data", "finding": None}, "pt-BR", record, "BRL"
     )
     assert [p["proposed"]["name"] for p in found] == ["Meu sonho"]
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_business_save_lands_on_the_same_workspace(client, session, test_workspace, auth_headers):
+    body = {"audience": "business", "intents": ["cash_flow"], "business_name": "Atelier Lima"}
+    first = await client.post(URL, headers=auth_headers, json=body)
+    again = await client.post(URL, headers=auth_headers, json={**body, "intents": ["get_paid"]})
+
+    assert first.status_code == again.status_code == 200, again.text
+    assert again.json()["workspace_id"] == first.json()["workspace_id"]
+    businesses = (await session.execute(select(Workspace).where(Workspace.kind == "business"))).scalars().all()
+    assert len(businesses) == 1
+    await session.refresh(businesses[0])
+    assert businesses[0].onboarding["intents"] == ["get_paid"]
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_save_is_refused_when_its_business_is_gone(client, session, test_workspace, auth_headers):
+    first = await client.post(URL, headers=auth_headers, json={"audience": "business", "intents": []})
+    gone = await session.get(Workspace, uuid.UUID(first.json()["workspace_id"]))
+    gone.is_archived = True
+    await session.commit()
+
+    again = await client.post(URL, headers=auth_headers, json={"audience": "business", "intents": []})
+
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "business_unavailable"
+
+
+def test_a_dream_is_priced_in_the_workspace_currency_whatever_the_finding_says():
+    record = {"intents": ["dream"], "branch": {"what": "trip"},
+              "notes": [{"question": "Quanto?", "answer": "R$ 10 a 25 mil", "value": "17500"}]}
+    discovery = {"intent": "dream", "state": "with_data",
+                 "finding": {"kind": "subscriptions", "count": 2, "monthly": 50.0, "currency": "USD"}}
+    [goal] = onboarding_discovery_service.proposals(discovery, "pt-BR", record, "BRL")
+    assert goal["proposed"]["currency"] == "BRL"

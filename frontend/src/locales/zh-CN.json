@@ -3355,7 +3355,8 @@
     "introWelcome": "欢迎",
     "introWelcomeNamed": "欢迎，{{name}}",
     "introTagline": "你的钱，你做主。",
-    "introSkip": "点击或按任意键继续"
+    "introSkip": "点击或按任意键继续",
+    "loadFailed": "无法加载问题。"
   },
   "gettingStarted": {
     "doneTitle": "设置完成",

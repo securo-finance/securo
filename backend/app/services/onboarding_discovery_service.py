@@ -244,7 +244,8 @@ def proposals(
         if intent == "reserve" and by_kind.get("reserve", {}).get("target"):
             out.append(_reserve_goal(by_kind["reserve"], language))
         elif intent == "dream":
-            dream = _dream_goal(record, language, finding.get("currency") or currency)
+            # Priced in the workspace's currency: the follow-up asked in it.
+            dream = _dream_goal(record, language, currency or finding.get("currency"))
             if dream:
                 out.append(dream)
         elif intent in ("spending", "debt", "expenses") and not budget_done:

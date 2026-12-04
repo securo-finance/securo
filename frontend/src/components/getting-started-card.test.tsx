@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 
 import { GettingStartedCard } from '@/components/getting-started-card'
@@ -125,6 +125,10 @@ describe('GettingStartedCard', () => {
   })
 
   it('shows the first finding of their own once there is data', async () => {
+    // The finding is December's: say so from December, whenever this runs.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-15T12:00:00'))
+    onTestFinished(() => { vi.useRealTimers() })
     api.dashboard.gettingStarted.mockResolvedValue({ ...NONE, accounts: true, transactions: true })
     api.onboarding.get.mockResolvedValue({ answers: { intents: ['spending'] } })
     api.onboarding.discovery.mockResolvedValue({

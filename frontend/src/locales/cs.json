@@ -3537,7 +3537,8 @@
     "introWelcome": "Vítejte",
     "introWelcomeNamed": "Vítejte, {{name}}",
     "introTagline": "Vaše peníze, po vašem.",
-    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou"
+    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou",
+    "loadFailed": "Otázky se nepodařilo načíst."
   },
   "gettingStarted": {
     "doneTitle": "Máte nastaveno",
