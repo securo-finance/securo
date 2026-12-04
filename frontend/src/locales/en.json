@@ -2302,6 +2302,8 @@
     "colAvgPrice": "Avg price",
     "colCurrentPrice": "Current",
     "colReturn": "Return",
+    "colTotalReturn": "Total return",
+    "unrealized": "Unrealized",
     "colBalance": "Total",
     "colPortfolioPct": "% port.",
     "colDates": "Period",

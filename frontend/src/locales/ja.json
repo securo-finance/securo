@@ -2302,6 +2302,8 @@
     "colAvgPrice": "平均単価",
     "colCurrentPrice": "現在値",
     "colReturn": "リターン",
+    "colTotalReturn": "トータルリターン",
+    "unrealized": "含み損益",
     "colBalance": "合計",
     "colPortfolioPct": "組入%",
     "colDates": "保有期間",
