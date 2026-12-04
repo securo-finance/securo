@@ -4546,6 +4546,8 @@
     "sectionLinked": "Visszatérítésekkel összekapcsolva",
     "sectionNet": "A jelentésekben {{amount}} összeggel számít",
     "sectionLeft": "{{amount}} még nincs összekapcsolva",
+    "disabledTransfer": "Nem érhető el, mert ez a tranzakció átvezetés. A visszatérítések összekapcsolásához bontsd az átvezetés kapcsolatát.",
+    "disabledTransferLinked": "Ez a tranzakció átvezetés, ezért a visszatérítési kapcsolatai nem számítanak. Az újbóli használatukhoz bontsd az átvezetés kapcsolatát.",
     "errors": {
       "transfer": "Átvezetés nem kapcsolható össze visszatérítésként.",
       "excluded": "A jelentésekből kihagyott tranzakció nem kapcsolható össze visszatérítésként.",

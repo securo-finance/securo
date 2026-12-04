@@ -4708,6 +4708,8 @@
     "sectionLinked": "Połączono ze zwrotami",
     "sectionNet": "Liczy się w raportach jako {{amount}}",
     "sectionLeft": "Jeszcze niepołączone: {{amount}}",
+    "disabledTransfer": "Niedostępne, ponieważ ta transakcja jest przelewem. Odłącz przelew, aby powiązać zwroty.",
+    "disabledTransferLinked": "Ta transakcja jest przelewem, więc powiązane zwroty się nie liczą. Odłącz przelew, aby znów z nich korzystać.",
     "errors": {
       "transfer": "Przelewu własnego nie można połączyć jako zwrotu.",
       "excluded": "Transakcji wyłączonej z raportów nie można połączyć jako zwrotu.",

@@ -4561,6 +4561,8 @@
     "sectionLinked": "Collegato a rimborsi",
     "sectionNet": "Conta come {{amount}} nei report",
     "sectionLeft": "{{amount}} ancora non collegato",
+    "disabledTransfer": "Non disponibile perché questa transazione è un trasferimento. Scollega il trasferimento per collegare i rimborsi.",
+    "disabledTransferLinked": "Questa transazione è un trasferimento, quindi i rimborsi collegati non contano. Scollega il trasferimento per usarli di nuovo.",
     "errors": {
       "transfer": "Un trasferimento non può essere collegato come rimborso.",
       "excluded": "Una transazione esclusa dai report non può essere collegata come rimborso.",

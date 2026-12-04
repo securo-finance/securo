@@ -4546,6 +4546,8 @@
     "sectionLinked": "已关联报销",
     "sectionNet": "在报表中计为 {{amount}}",
     "sectionLeft": "{{amount}} 尚未关联",
+    "disabledTransfer": "此交易是转账，因此无法使用。请先取消转账关联，再关联报销。",
+    "disabledTransferLinked": "此交易是转账，因此其报销关联不会计入。取消转账关联后即可重新生效。",
     "errors": {
       "transfer": "转账不能关联为报销。",
       "excluded": "不计入报表的交易不能关联为报销。",

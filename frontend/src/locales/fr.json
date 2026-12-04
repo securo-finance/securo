@@ -4561,6 +4561,8 @@
     "sectionLinked": "Lié à des remboursements",
     "sectionNet": "Compte pour {{amount}} dans les rapports",
     "sectionLeft": "{{amount}} pas encore lié",
+    "disabledTransfer": "Indisponible, car cette transaction est un virement. Déliez le virement pour lier des remboursements.",
+    "disabledTransferLinked": "Cette transaction est un virement, ses remboursements liés ne comptent donc pas. Déliez le virement pour les réutiliser.",
     "errors": {
       "transfer": "Un virement ne peut pas être lié comme remboursement.",
       "excluded": "Une transaction exclue des rapports ne peut pas être liée comme remboursement.",

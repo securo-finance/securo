@@ -4548,6 +4548,8 @@
     "sectionLinked": "Gekoppeld aan terugbetalingen",
     "sectionNet": "Telt als {{amount}} in rapporten",
     "sectionLeft": "{{amount}} nog niet gekoppeld",
+    "disabledTransfer": "Niet beschikbaar omdat deze transactie een overboeking is. Ontkoppel de overboeking om terugbetalingen te koppelen.",
+    "disabledTransferLinked": "Deze transactie is een overboeking, dus de gekoppelde terugbetalingen tellen niet mee. Ontkoppel de overboeking om ze weer te gebruiken.",
     "errors": {
       "transfer": "Een overboeking kan niet als terugbetaling worden gekoppeld.",
       "excluded": "Een transactie die buiten rapporten valt, kan niet als terugbetaling worden gekoppeld.",

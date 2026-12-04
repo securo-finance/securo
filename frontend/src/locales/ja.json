@@ -4546,6 +4546,8 @@
     "sectionLinked": "精算に紐付け済み",
     "sectionNet": "レポートでは {{amount}} として計上",
     "sectionLeft": "未紐付け {{amount}}",
+    "disabledTransfer": "この取引は振替のため利用できません。精算を紐付けるには振替のリンクを解除してください。",
+    "disabledTransferLinked": "この取引は振替のため、精算の紐付けは反映されません。再び反映するには振替のリンクを解除してください。",
     "errors": {
       "transfer": "振替は精算として紐付けできません。",
       "excluded": "レポートから除外された取引は精算として紐付けできません。",

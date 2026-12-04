@@ -4547,6 +4547,8 @@
     "sectionLinked": "Mit Erstattungen verknüpft",
     "sectionNet": "Zählt in Berichten als {{amount}}",
     "sectionLeft": "{{amount}} noch nicht verknüpft",
+    "disabledTransfer": "Nicht verfügbar, weil diese Transaktion eine Überweisung ist. Hebe die Überweisungsverknüpfung auf, um Erstattungen zu verknüpfen.",
+    "disabledTransferLinked": "Diese Transaktion ist eine Überweisung, daher zählen ihre Erstattungsverknüpfungen nicht. Hebe die Überweisungsverknüpfung auf, um sie wieder zu nutzen.",
     "errors": {
       "transfer": "Eine Umbuchung kann nicht als Erstattung verknüpft werden.",
       "excluded": "Eine aus Berichten ausgeschlossene Buchung kann nicht als Erstattung verknüpft werden.",

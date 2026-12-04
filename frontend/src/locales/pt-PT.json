@@ -4560,6 +4560,8 @@
     "sectionLinked": "Associado a reembolsos",
     "sectionNet": "Conta como {{amount}} nos relatórios",
     "sectionLeft": "{{amount}} ainda por associar",
+    "disabledTransfer": "Indisponível porque esta transação é uma transferência. Desassocie a transferência para associar reembolsos.",
+    "disabledTransferLinked": "Esta transação é uma transferência, pelo que os reembolsos associados não contam. Desassocie a transferência para os voltar a usar.",
     "errors": {
       "transfer": "Uma transferência não pode ser associada como reembolso.",
       "excluded": "Uma transação fora dos relatórios não pode ser associada como reembolso.",
