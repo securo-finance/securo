@@ -1323,6 +1323,15 @@ async def get_account_summary(
             date_from, date_to,
             account.statement_close_day, account.payment_due_day,
         )
+    if cycle is not None and bill_id is not None:
+        # A published bill's view sends its due-to-due window, which can
+        # also read as the purchase cycle of a later bill (close 6 / due 5).
+        # The rule only holds when that cycle is this bill's own.
+        bill_due = await session.scalar(
+            select(CreditCardBill.due_date).where(CreditCardBill.id == bill_id)
+        )
+        if bill_due != cycle["this"]:
+            cycle = None
 
     def _membership():
         """Window predicate for these totals: the plain date window, or

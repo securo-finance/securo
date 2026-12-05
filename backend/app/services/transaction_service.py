@@ -858,6 +858,17 @@ async def get_transactions(
                 cycle = cc_cycle_bill_due_dates(
                     from_date, to_date, acct_row[1], acct_row[2]
                 )
+    if cycle is not None and bill_id is not None:
+        # A published bill's view sends its due-to-due window, which can
+        # also read as the purchase cycle of a later bill (close 6 / due 5).
+        # The rule only holds when that cycle is this bill's own.
+        from app.models.credit_card_bill import CreditCardBill  # local — avoid cycle
+
+        bill_due = await session.scalar(
+            select(CreditCardBill.due_date).where(CreditCardBill.id == bill_id)
+        )
+        if bill_due != cycle["this"]:
+            cycle = None
     override = Transaction.effective_bill_date
     # Bill-based membership of this one cycle; None for any other window.
     in_cycle = None
