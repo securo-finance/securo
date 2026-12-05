@@ -868,6 +868,8 @@ async def buy_into_holding(
             Asset.ticker == ticker,
             Asset.valuation_method == "market_price",
             Asset.group_id == data.group_id,
+            # An archived holding is put away: a buy never lands in it.
+            Asset.is_archived.is_(False),
         )
         # Locked like the other ledger writes: its units are read below and
         # written after the quote lookup.

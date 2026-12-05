@@ -10,12 +10,15 @@ from decimal import Decimal
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.user import User
+from app.schemas.asset import MarketSymbolQuote
+from app.services import asset_transaction_service
 
 
 @pytest_asyncio.fixture
@@ -722,3 +725,78 @@ async def test_buy_by_ticker_never_writes_to_a_synced_holding(
     assert r.json()["detail"].startswith("This holding is synced from a bank connection")
     await session.refresh(synced)
     assert synced.units == Decimal("100")
+
+
+class _QuoteAnyTicker:
+    """Quotes every ticker, for a buy that opens a new holding."""
+
+    async def get_quote(self, symbol: str) -> MarketSymbolQuote:
+        return MarketSymbolQuote(
+            symbol=symbol, name="Vale", price=60.0, currency="BRL", quote_type="EQUITY",
+        )
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_skips_an_archived_hand_kept_holding_next_to_a_synced_twin(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection,
+):
+    """An archived hand-kept holding is not where a buy goes: with only the
+    synced twin left, the buy is refused as for a synced holding alone."""
+    archived = _ticker_holding(test_user, test_workspace, "7")
+    archived.is_archived = True
+    synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    session.add_all([archived, synced])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("This holding is synced from a bank connection")
+    for asset, units in ((archived, "7"), (synced, "100")):
+        await session.refresh(asset)
+        assert asset.units == Decimal(units)
+    assert (await session.execute(select(AssetTransaction))).first() is None
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_opens_a_new_holding_when_the_only_match_is_archived(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, monkeypatch,
+):
+    archived = _ticker_holding(test_user, test_workspace, "7")
+    archived.is_archived = True
+    session.add(archived)
+    await session.commit()
+    monkeypatch.setattr(
+        asset_transaction_service, "get_market_price_provider", lambda: _QuoteAnyTicker()
+    )
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] != str(archived.id)
+    assert r.json()["units"] == 5
+    await session.refresh(archived)
+    assert archived.units == Decimal("7")
+    archived_txs = await client.get(f"/api/assets/{archived.id}/transactions", headers=auth_headers)
+    assert archived_txs.json() == []
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_goes_to_the_active_hand_kept_holding_not_the_archived_one(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user: User, test_workspace,
+):
+    """An archived twin does not count as a second hand-kept holding."""
+    archived = _ticker_holding(test_user, test_workspace, "7")
+    archived.is_archived = True
+    active = _ticker_holding(test_user, test_workspace, "1")
+    session.add_all([archived, active])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] == str(active.id)
+    await session.refresh(archived)
+    assert archived.units == Decimal("7")
