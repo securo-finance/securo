@@ -124,7 +124,7 @@ describe('BankConnectDialog reconnect sync timeout', () => {
 
     await waitFor(() =>
       expect(api.toastError).toHaveBeenCalledWith(
-        t('quota.reached.max_bank_connections', { current: 2, maximum: 2 }),
+        t('quota.reached.max_bank_connections', { maximum: 2, count: 2 }),
         undefined,
       ),
     )
