@@ -1805,7 +1805,7 @@ async def propose_create_goal(
     apply: bool = False,
 ) -> dict[str, Any]:
     try:
-        resolved_currency = parse_supported_currency(currency or "BRL")
+        resolved_currency = parse_supported_currency("BRL" if currency is None else currency)
     except ValueError as exc:
         return {"error": str(exc)}
     resolved_deadline = parse_date(deadline) if deadline else None

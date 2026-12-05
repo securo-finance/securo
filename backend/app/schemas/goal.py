@@ -21,7 +21,9 @@ class GoalCreate(BaseModel):
     name: str
     target_amount: Decimal
     current_amount: Decimal = Decimal("0")
-    currency: str = "USD"
+    # `validate_default` so an instance that does not offer USD refuses an
+    # omitted currency instead of storing USD.
+    currency: str = Field(default="USD", validate_default=True)
     target_date: Optional[_Date] = None
     tracking_type: str = "manual"
     account_id: Optional[uuid.UUID] = None

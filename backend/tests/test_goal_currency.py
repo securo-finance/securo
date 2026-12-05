@@ -120,15 +120,34 @@ async def test_a_goal_stored_with_an_invalid_currency_still_reads_and_edits(
 
 
 @pytest.mark.asyncio
+async def test_create_goal_validates_the_default_currency_too(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, monkeypatch
+):
+    """With an instance that does not offer USD, an omitted currency is
+    refused like an explicit unsupported one, not stored as USD."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "supported_currencies", "EUR")
+
+    omitted = await client.post(
+        "/api/goals", json={"name": "Trip", "target_amount": "10.00"}, headers=auth_headers
+    )
+    assert omitted.status_code == 422, omitted.text
+    assert "unsupported currency code" in omitted.text
+    assert await _goal_count(session) == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("apply", [False, True])
+@pytest.mark.parametrize("currency", ["XYZ", ""])
 async def test_propose_create_goal_refuses_an_unsupported_currency(
-    session: AsyncSession, test_user: User, apply: bool
+    session: AsyncSession, test_user: User, apply: bool, currency: str
 ):
     handler = REGISTRY["propose_create_goal"].handler
     ctx = CallContext(user_id=test_user.id, external=True)
     result = await handler(
         session=session, ctx=ctx, name="Trip", target_amount=10.0,
-        currency="XYZ", apply=apply,
+        currency=currency, apply=apply,
     )
     assert "unsupported currency code" in result["error"]
     assert await _goal_count(session) == 0
