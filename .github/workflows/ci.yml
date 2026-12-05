@@ -463,3 +463,54 @@ jobs:
               --set config.agentsEnabled=true > "$t.yaml"
             grep -q 'name: wait-for-schema' "$t.yaml" || { echo "$t does not wait for the schema"; exit 1; }
           done
+
+      # The default values keep HTTPRoute off, so the render above never
+      # reaches it. Render it with empty and populated annotations and check
+      # the parsed YAML metadata so indentation or quoting mistakes cannot slip by.
+      - name: Check HTTPRoute annotations render in metadata
+        if: steps.helm-changes.outputs.run_helm != 'false'
+        run: |
+          helm lint charts/securo \
+            --set httpRoute.enabled=true \
+            --set-json 'httpRoute.parentRefs=[{"name":"external-gateway","namespace":"gateway-system"}]' \
+            --set-json 'httpRoute.annotations={"gethomepage.dev/enabled":"true","gethomepage.dev/name":"Securo"}'
+          helm template securo-test charts/securo \
+            --show-only templates/common/httproute.yaml \
+            --set httpRoute.enabled=true \
+            --set-json 'httpRoute.parentRefs=[{"name":"external-gateway","namespace":"gateway-system"}]' \
+            > httproute-empty.yaml
+          yq -o=json '.' httproute-empty.yaml > httproute-empty.json
+          helm template securo-test charts/securo \
+            --show-only templates/common/httproute.yaml \
+            --set httpRoute.enabled=true \
+            --set-json 'httpRoute.parentRefs=[{"name":"external-gateway","namespace":"gateway-system"}]' \
+            --set-json 'httpRoute.annotations={"gethomepage.dev/enabled":"true","gethomepage.dev/name":"Securo"}' \
+            > httproute-annotated.yaml
+          yq -o=json '.' httproute-annotated.yaml > httproute-annotated.json
+          yq -o=json '.' charts/securo/values.yaml > values.json
+          python3 - <<'PY'
+          import json
+
+          with open("values.json") as f:
+              values = json.load(f)
+          assert values["httpRoute"]["annotations"] == {}, values["httpRoute"]
+
+          with open("httproute-empty.json") as f:
+              empty = json.load(f)
+          assert empty["apiVersion"] == "gateway.networking.k8s.io/v1", empty
+          assert empty["kind"] == "HTTPRoute", empty
+          assert empty["metadata"]["labels"]["app.kubernetes.io/name"] == "securo", empty["metadata"]
+          assert "annotations" not in empty["metadata"], empty["metadata"]
+
+          with open("httproute-annotated.json") as f:
+              annotated = json.load(f)
+          assert annotated["apiVersion"] == "gateway.networking.k8s.io/v1", annotated
+          assert annotated["kind"] == "HTTPRoute", annotated
+          assert annotated["metadata"]["labels"]["app.kubernetes.io/name"] == "securo", annotated["metadata"]
+          annotations = annotated["metadata"].get("annotations")
+          assert annotations == {
+              "gethomepage.dev/enabled": "true",
+              "gethomepage.dev/name": "Securo",
+          }, annotations
+          assert all(isinstance(v, str) for v in annotations.values()), annotations
+          PY
