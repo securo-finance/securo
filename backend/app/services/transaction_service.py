@@ -909,10 +909,18 @@ async def get_transactions(
                     cycle = cc_cycle_bill_due_dates(
                         from_date, to_date, acct_row[1], acct_row[2]
                     )
-        bill_based = cycle is not None and not cycle["degenerate"]
         override = Transaction.effective_bill_date
+        # Bill-based membership of this one cycle; None for any other window.
         in_cycle = None
-        if bill_based:
+        # Only the cycle still open today also catches overrides past its own
+        # bill (issue #162): no bar exists for those yet.
+        past_this_bill = None
+        if (
+            cycle is not None
+            and not cycle["degenerate"]
+            and from_date is not None
+            and to_date is not None
+        ):
             in_cycle = or_(
                 _and(
                     override.is_(None),
@@ -921,6 +929,8 @@ async def get_transactions(
                 ),
                 _and(override > cycle["prev"], override <= cycle["this"]),
             )
+            if to_date >= app_today():
+                past_this_bill = override > cycle["this"]
         # Cycle-math fallback (no bill_id was passed). The opt-in
         # `unbilled_only` flag is for callers that need a cycle without a
         # published bill on a CC account whose date window may overlap a
@@ -929,15 +939,14 @@ async def get_transactions(
         # list and other generic callers leave it False.
         if unbilled_only:
             base_query = base_query.where(Transaction.bill_id.is_(None))
-        if unbilled_only and bill_based:
+        if unbilled_only and in_cycle is not None:
             # Same bill-based rule as a published bill's cycle, so an
             # override lands on the one unbilled bar whose due date it
-            # names (#806). Only the cycle still open today also catches
-            # overrides past its own bill (issue #162): no bar exists for
-            # those yet. A closed cycle whose bill is not published yet has
-            # later bars after it, and catching there counted the row twice.
-            if to_date >= app_today():
-                in_cycle = or_(in_cycle, override > cycle["this"])
+            # names (#806). A closed cycle whose bill is not published yet
+            # has later bars after it, so it does not catch overrides past
+            # its bill: catching there counted the row twice.
+            if past_this_bill is not None:
+                in_cycle = or_(in_cycle, past_this_bill)
             base_query = base_query.where(in_cycle)
         elif unbilled_only and to_date is not None:
             # Forward-pointing override catch (issue #162) for windows that
@@ -955,7 +964,7 @@ async def get_transactions(
                     override > to_date,
                 ),
             ))
-        elif bill_based:
+        elif in_cycle is not None:
             base_query = base_query.where(in_cycle)
         else:
             if from_date:

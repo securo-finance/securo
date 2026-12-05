@@ -1882,6 +1882,7 @@ class TestOverrideOnCycleWithoutPublishedBill:
             session, account.id, test_workspace.id,
             date_from=window[0], date_to=window[1], unbilled_only=True,
         )
+        assert summary is not None
         return {t.id for t in txs}, summary["projected_expenses"]
 
     @pytest.mark.asyncio
