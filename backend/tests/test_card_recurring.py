@@ -512,6 +512,23 @@ async def test_a_varying_bill_seen_all_year_costs_what_was_billed(session):
 
 
 @pytest.mark.asyncio
+async def test_a_varying_bill_on_the_window_start_day_counts_twelve_bills_a_year(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    # Billed on the 4th from Dec 2025 to Dec 2026, looked at on Dec 4 2026:
+    # the window holds both Dec 4ths, 13 bills, but a year holds 12.
+    bills = [*_SUPPLIER_BILLS, "1100.00"]
+    months = [(2025, 12)] + [(2026, m) for m in range(1, 13)]
+    for (year, month), amount in zip(months, bills):
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", amount, date(year, month, 4)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+
+    [item] = result.items
+    assert item.annual_cost == sum(Decimal(a) for a in bills[1:]) == Decimal("12895.63")
+
+
+@pytest.mark.asyncio
 async def test_a_varying_bill_seen_for_part_of_the_year_costs_its_average_times_twelve(session):
     user_id, ws, card, _ = await _card_workspace(session)
     bills = _SUPPLIER_BILLS[:7]

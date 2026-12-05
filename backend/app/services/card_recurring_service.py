@@ -221,7 +221,12 @@ def _item(
             # Over a whole year it cost what was billed (a skipped month
             # included); seen for less, its average stands for the months unseen.
             covers_year = (today - rows[0][0].date).days >= window_days - SUBSCRIPTION_GAP_DAYS[1]
-            annual = total if covers_year else monthly * 12
+            # The window holds both ends, so a bill on the same day of the
+            # month can be seen 13 times; a year is the last window_days.
+            year_total = sum(
+                (a for tx, a in rows if (today - tx.date).days < window_days), Decimal("0")
+            )
+            annual = year_total if covers_year else monthly * 12
         else:
             monthly = last_amount  # the current price, not an average over old ones
             annual = monthly * 12
