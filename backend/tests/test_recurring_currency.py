@@ -179,6 +179,49 @@ async def test_a_bill_stored_with_an_invalid_currency_still_lists_and_edits(
 
 
 @pytest.mark.asyncio
+async def test_update_rechecks_the_currency_against_the_locked_bill(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user: User,
+    test_workspace, test_account: Account, monkeypatch,
+):
+    """An edit that fixed the bill's code while this one waited for the lock
+    means the old unsupported code is no longer the bill's own: refused."""
+    from app.services import recurring_transaction_service as service
+
+    row = RecurringTransaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Legacy",
+        amount=Decimal("100.00"),
+        currency="ZZ",
+        type="debit",
+        frequency="monthly",
+        day_of_month=10,
+        start_date=date(2026, 1, 10),
+        next_occurrence=date(2026, 1, 10),
+    )
+    session.add(row)
+    await session.commit()
+
+    original = service.get_recurring_transaction
+
+    async def fixed_while_waiting(*args, for_update: bool = False, **kwargs):
+        recurring = await original(*args, for_update=for_update, **kwargs)
+        if for_update and recurring is not None:
+            recurring.currency = "BRL"
+        return recurring
+
+    monkeypatch.setattr(service, "get_recurring_transaction", fixed_while_waiting)
+    response = await client.patch(
+        f"/api/recurring-transactions/{row.id}",
+        json={"description": "Renamed", "currency": "ZZ"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422, response.text
+    assert "unsupported currency code" in response.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("apply", [False, True])
 @pytest.mark.parametrize("currency", ["ZZZ", "", "  "])
 async def test_propose_create_recurring_refuses_an_invalid_currency(

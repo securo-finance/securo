@@ -270,6 +270,12 @@ async def update_recurring_transaction(
     )
     if not recurring:
         return None
+    if "currency" in update_data:
+        # Checked again against the locked row: an edit that committed while
+        # this one waited may have moved the bill off the code sent back.
+        update_data["currency"] = check_transaction_currency(
+            update_data["currency"], recurring.currency
+        )
     # Same payload rules as a transaction: absent keeps the parts, a list
     # replaces them, an empty list undoes the split.
     lines_payload = data.category_lines if "category_lines" in update_data else None
