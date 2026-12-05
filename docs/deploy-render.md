@@ -95,16 +95,26 @@ Now we deploy the core engine of the application, connecting it to our cloud Dat
 | `PLUGGY_CLIENT_ID` | `your-pluggy-client-id` |
 | `PLUGGY_CLIENT_SECRET` | `your-pluggy-client-secret` |
 | `TRUSTED_PROXY_HOPS` | `7` |
+| `TRUSTED_PROXY_NETWORKS` | Trusted proxy networks/CIDRs. For this public topology, use the default private/loopback ranges plus Cloudflare edge ranges and the Render edge range observed in your deployment (see notice below). |
 
-> ℹ️ **Security & Network Notice – TRUSTED_PROXY_HOPS:**
-> Set `TRUSTED_PROXY_HOPS` on the **backend** service. Use `7` for the public Web Service topology described in this guide (backend behind the Cloudflare/Render ingress); use `4` when the backend is a Private Service reached directly by the frontend nginx.
+> ℹ️ **Security & Network Notice – TRUSTED_PROXY_HOPS / TRUSTED_PROXY_NETWORKS:**
+> Set both variables on the **backend** service.
 >
-> The frontend nginx emits four `X-Forwarded-For` entries (client, Cloudflare edge, Render edge and nginx's loopback peer). A public backend sits behind the same ingress, which appends three more entries, so the real client is the 7th from the right. A Private Service reached directly by nginx only receives the four nginx entries.
+> `TRUSTED_PROXY_HOPS` is the maximum number of reverse-proxy hops to trust in front of the backend. `TRUSTED_PROXY_NETWORKS` is the comma-separated list of networks/CIDRs considered trusted proxies. On `main` (ADR 0024), a hop is only crossed when the current peer address is inside `TRUSTED_PROXY_NETWORKS`; the walk stops at the first address outside those networks (the real client).
 >
-> This was measured on the public topology: five failed logins from one public IP returned `400` and the sixth returned `429`; a single login from a different public IP immediately returned `400`, which proves the buckets are keyed by the real client.
+> **Public Web Service (this free-tier guide):** use `TRUSTED_PROXY_HOPS=7`. The frontend nginx emits four `X-Forwarded-For` entries (client, Cloudflare edge, Render edge and nginx's loopback peer), and the public backend ingress adds three more, so the real client is the 7th from the right. Because Cloudflare and Render edge peers are public addresses (outside the default private/loopback ranges), set `TRUSTED_PROXY_NETWORKS` to the defaults plus Cloudflare ranges and the Render edge range observed for your deployment. Example (includes the Render edge range observed in this deployment: `74.220.48.0/24`):
 >
-> - **If set too low:** `hops[-N]` lands on an internal proxy address. If that address is stable, every visitor shares one login bucket (spurious `429`); if it rotates between requests, each request gets a fresh bucket and the brute-force limit never fires. Logs also show proxy IPs instead of the client.
-> - **If set too high:** a chain shorter than the configured count falls back to `unknown`, again sharing one bucket; a chain long enough because of client-supplied entries means headers from untrusted clients are trusted, allowing spoofed client IPs.
+> `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32,74.220.48.0/24`
+>
+> **Private Service reached directly by the frontend nginx:** use `TRUSTED_PROXY_HOPS=4` (or a higher limit) and keep the default private/loopback `TRUSTED_PROXY_NETWORKS`, because the nginx peer is already a private address.
+>
+> This was measured on the public topology: with `TRUSTED_PROXY_HOPS=7` and the networks above, five failed logins from one public IP returned `400` and the sixth returned `429`; a single login from a different public IP immediately returned `400`, so buckets are separated by the real client. A forged `X-Forwarded-For` header did not create a new bucket (a request with a forged header still returned `429` on the exhausted IP), and direct calls to the public backend URL with a forged `X-Forwarded-For` were rate-limited by the real connection IP.
+>
+> - **If set too low / missing trusted ranges:** the walk lands on a shared proxy address, or stops at a public edge address not listed in `TRUSTED_PROXY_NETWORKS`, so visitors can share one login bucket (spurious `429`). If the selected address rotates, each request can get a fresh bucket and the brute-force limit never fires.
+> - **If set too high / networks too broad:** trusting ranges you do not control (or `0.0.0.0/0`) lets untrusted clients spoof `X-Forwarded-For` and bypass per-client rate limiting.
+
+> **Security Notice – Backend Network Isolation:**
+> For maximum security, deploy the backend as a **Private Service** behind the Nginx frontend reverse proxy so it remains isolated from the public internet. If deployed as a public Web Service (e.g., using Render's free plan), direct access to the backend API bypasses the frontend Nginx layer. In that public topology, keep `TRUSTED_PROXY_NETWORKS` restricted to the real proxy ranges (do not use `0.0.0.0/0`) so forged `X-Forwarded-For` headers are not trusted.
 
 > **Security Notice – Registration:**
 > Set `REGISTRATION_ENABLED=false` before the first deploy to close public sign-ups. The environment variable decides the initial state; once an administrator saves a value in **Admin -> Settings**, that saved value wins.
