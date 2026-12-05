@@ -25,6 +25,7 @@ from app.core.shared_scope import (
 )
 from app.models.account import Account
 from app.models.category import Category
+from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.category_defaults import (
@@ -208,14 +209,38 @@ def preclassified_to_bill(bill_due_date):
     bill due on ``bill_due_date`` (sync-pending charges of the open bill,
     issue #92). ``compute_effective_date`` always lands after the purchase
     date, so an ``effective_date`` equal to the purchase date is only the
-    fallback of a card without both cycle days, not a placement. NULL-safe,
-    so it can be negated."""
+    fallback of a card without both cycle days, not a placement, except on
+    a sync-pending row, which the pending guard keeps off every other bill.
+    NULL-safe, so it can be negated."""
     return func.coalesce(
         and_(
             Transaction.effective_date == bill_due_date,
-            Transaction.effective_date > Transaction.date,
+            or_(
+                Transaction.effective_date > Transaction.date,
+                and_(Transaction.source == "sync", Transaction.status == "pending"),
+            ),
         ),
         False,
+    )
+
+
+def filed_on_a_bill(other_than=None):
+    """A row whose ``effective_date`` (later than its purchase date, so a
+    placement and not the fallback) is the due date of one of its card's
+    bills, other than the one due on ``other_than`` when given. Such a row
+    counts on that bill only, so the purchase window of another bill does
+    not take it too. The bill table is aliased so a ``other_than`` subquery
+    on it is not correlated to this one."""
+    bill = aliased(CreditCardBill)
+    bill_match = [
+        bill.account_id == Transaction.account_id,
+        bill.due_date == Transaction.effective_date,
+    ]
+    if other_than is not None:
+        bill_match.append(bill.due_date != other_than)
+    return and_(
+        Transaction.effective_date > Transaction.date,
+        exists(select(bill.id).where(*bill_match)),
     )
 
 
@@ -237,8 +262,9 @@ def in_bill_window(
     ``credit_card_service.bill_purchase_window``, so a purchase made after
     the close counts only on the next bill, or by ``preclassified_to_bill``
     when the cycle math already filed it on this bill's due date
-    ``bill_due_date``. Without a purchase window every row is placed by the
-    bill window."""
+    ``bill_due_date``. A row filed on another existing bill
+    (``filed_on_a_bill``) stays there, so a row counts on one bill at most.
+    Without a purchase window every row is placed by the bill window."""
     bounds = []
     if date_from is not None:
         bounds.append(date_col >= date_from)
@@ -256,7 +282,10 @@ def in_bill_window(
         and_(
             not_(by_bill_window),
             or_(
-                and_(date_col >= first, date_col <= last),
+                and_(
+                    date_col >= first, date_col <= last,
+                    not_(filed_on_a_bill(other_than=bill_due_date)),
+                ),
                 preclassified_to_bill(bill_due_date),
             ),
         ),

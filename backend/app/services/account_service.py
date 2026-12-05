@@ -37,13 +37,13 @@ from app.services._query_filters import (
     counts_as_pnl,
     counts_in_current_balance,
     counts_on_bill,
+    filed_on_a_bill,
     in_bill_window,
     is_card_repayment,
     is_confirmed,
     is_inside_provider_snapshot,
     is_not_future,
     is_not_ignored,
-    preclassified_to_bill,
     line_amount,
     line_category_id,
     line_account_or_amount,
@@ -1358,9 +1358,10 @@ async def get_account_summary(
         due date. Keeps older debt and this cycle's rows disjoint, so a
         charge moved onto the previous bill counts as older debt. With a
         selected bill, an unlinked purchase without an override is older
-        debt only when it was made before this bill's cycle and the cycle
-        math did not file it on this bill; payments into the card stay on
-        the bill window, as in `in_bill_window`."""
+        debt only when it was made before this bill's cycle, unless it is
+        filed on this bill or a later one (`filed_on_a_bill`), where it
+        counts instead; payments into the card stay on the bill window, as
+        in `in_bill_window`."""
         if purchase_window is not None:
             by_bill_window = or_(
                 Transaction.bill_id.is_not(None),
@@ -1372,7 +1373,10 @@ async def get_account_summary(
                 and_(
                     not_(by_bill_window),
                     bucket_date < purchase_window[0],
-                    not_(preclassified_to_bill(active_due_subq)),
+                    not_(and_(
+                        filed_on_a_bill(),
+                        Transaction.effective_date >= date_from,
+                    )),
                 ),
             )
         if cycle is None or cycle["degenerate"]:

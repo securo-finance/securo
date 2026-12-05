@@ -359,6 +359,51 @@ async def test_row_filed_on_the_bill_is_not_also_older_debt(session, test_user, 
 
     assert unlinked.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
     assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("0.00")
+    # Its purchase date falls in the November cycle, but it is filed on
+    # December, so November leaves it out (the page's 45-day window).
+    nov_start = nov.due_date - timedelta(days=45)
+    nov_rows, _, _ = await get_transactions(
+        session, test_workspace.id, test_user.id, account_id=account.id, bill_id=nov.id,
+        from_date=nov_start, to_date=nov.due_date, accounting_mode="cash",
+    )
+    assert unlinked.id not in {tx.id for tx in nov_rows}
+    assert await _total(
+        session, test_workspace, account, nov_start, nov.due_date, bill_id=nov.id,
+    ) == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_purchase_counts_when_the_bank_moves_the_due_date(session, test_user, test_workspace):
+    """The bank moved the December bill to 07/12 (a business day). An
+    unlinked purchase of 10/11 computes 05/12, the due date of no bill, so
+    it still counts by the cycle it was made in."""
+    account = await _card(session, test_user, test_workspace, 25, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 7), "0")
+    purchase = await _purchase(session, test_user, test_workspace, account, date(2026, 11, 10), "25.00")
+    await session.commit()
+
+    assert purchase.effective_date == date(2026, 12, 5)
+    assert purchase.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("25.00")
+
+
+@pytest.mark.asyncio
+async def test_pending_purchase_on_the_due_date_stays_on_one_bill(session, test_user, test_workspace):
+    """Without a due day, a sync-pending purchase made on 05/12 keeps its
+    purchase date as effective date. The pending guard keeps it off the
+    January bill, so it stays on the December bill it names rather than
+    on none."""
+    account = await _card(session, test_user, test_workspace, 25, None)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "0")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "0")
+    pending = await _purchase(session, test_user, test_workspace, account, date(2026, 12, 5), "100.00")
+    pending.status = "pending"
+    await session.commit()
+
+    assert pending.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert pending.id not in await _bill_rows(session, test_user, test_workspace, account, jan, dec)
 
 
 @pytest.mark.parametrize(
