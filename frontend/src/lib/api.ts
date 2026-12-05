@@ -803,6 +803,7 @@ export const transactions = {
     exclude_transfers?: boolean
     user_pnl_only?: boolean
     exclude_ignored?: boolean
+    exclude_hidden_from_dashboard?: boolean
     flagged?: boolean
     flag_due?: FlagDue
     unpaid_only?: boolean

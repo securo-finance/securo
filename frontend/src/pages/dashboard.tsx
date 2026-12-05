@@ -40,7 +40,7 @@ import {
   DefaultTooltipContent,
   ResponsiveContainer,
 } from 'recharts'
-import { Check, CheckCircle2, CalendarIcon, ChevronDown, Clock, Paperclip, Plus, RotateCcw, ArrowUpDown, HelpCircle, EyeClosed, AlertCircle, LayoutDashboard } from 'lucide-react'
+import { Check, CheckCircle2, CalendarIcon, ChevronDown, Clock, Paperclip, Plus, RotateCcw, ArrowUpDown, AlertCircle, LayoutDashboard } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import { GettingStartedCard } from '@/components/getting-started-card'
@@ -379,6 +379,10 @@ export default function DashboardPage() {
       to: monthEnd,
       limit: 500,
       exclude_transfers: true,
+      // Ignored rows count nowhere, so the month's list leaves them out, and
+      // so does a row marked hidden from it, which still counts (#2056).
+      exclude_ignored: true,
+      exclude_hidden_from_dashboard: true,
       account_ids: acctIds,
     }),
     enabled: !noAccounts && shows('transactions'),
@@ -811,7 +815,6 @@ export default function DashboardPage() {
     groupId: string | null
     parentOwnerName: string | null
     groupName: string | null
-    isIgnored: boolean
     installmentNumber: number | null
     totalInstallments: number | null
     showPendingBadge: boolean
@@ -868,7 +871,6 @@ export default function DashboardPage() {
         groupId,
         parentOwnerName: isShared ? tx.parent_owner_name ?? null : null,
         groupName: groupId ? groupNameById.get(groupId) ?? null : null,
-        isIgnored: tx.is_ignored,
         installmentNumber: tx.installment_number,
         totalInstallments: tx.total_installments,
         showPendingBadge: shouldShowPendingBadge(tx),
@@ -900,7 +902,6 @@ export default function DashboardPage() {
         groupId: null,
         parentOwnerName: null,
         groupName: null,
-        isIgnored: false,
         installmentNumber: null,
         totalInstallments: null,
         showPendingBadge: false,
@@ -914,7 +915,10 @@ export default function DashboardPage() {
   }, [currentMonthTxs, projectedTxs, txSortDesc, groupNameById])
 
   const txTotalPages = Math.ceil(allDisplayRows.length / txPerPage)
-  const pagedRows = allDisplayRows.slice((txPage - 1) * txPerPage, txPage * txPerPage)
+  // Rows can leave the month while it is open (deleted, ignored or hidden
+  // from the dashboard), so the page is clamped to the ones left (#2056).
+  const shownTxPage = Math.min(txPage, Math.max(txTotalPages, 1))
+  const pagedRows = allDisplayRows.slice((shownTxPage - 1) * txPerPage, shownTxPage * txPerPage)
   const txListLoading = currentTxLoading || projectedTxLoading
 
   // Savings rate display
@@ -1752,9 +1756,6 @@ export default function DashboardPage() {
                                 <Clock size={12} className="text-amber-500" role="img" aria-label={t('transactions.pending')} />
                               </span>
                             )}
-                            {row.isIgnored && (
-                              <EyeClosed className="h-3 w-3 text-gray-500 shrink-0" />
-                            )}
                             {row.attachmentCount > 0 && (
                               <Paperclip size={11} className="text-muted-foreground shrink-0" />
                             )}
@@ -1777,8 +1778,8 @@ export default function DashboardPage() {
 
                         {/* Amount */}
                         <div className="shrink-0 text-end">
-                          <span className={`text-sm font-bold tabular-nums ${row.isIgnored ? 'text-gray-500' : row.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
-                            {mask(ltrAmount(`${row.isIgnored ? ' ' : row.type === 'credit' ? '+' : '\u2212'}${formatCurrency(Math.abs(row.amount), row.currency, locale)}`))}
+                          <span className={`text-sm font-bold tabular-nums ${row.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
+                            {mask(ltrAmount(`${row.type === 'credit' ? '+' : '\u2212'}${formatCurrency(Math.abs(row.amount), row.currency, locale)}`))}
                           </span>
                           {row.isShared && row.parentTotal != null && (
                             <div className="text-[10px] text-muted-foreground tabular-nums mt-0.5">
@@ -1872,13 +1873,6 @@ export default function DashboardPage() {
                                       <Clock size={12} className="text-amber-500" role="img" aria-label={t('transactions.pending')} />
                                     </span>
                                   )}
-                                  {row.isIgnored && (
-                                    <span className="ms-2 inline-flex items-center gap-1 text-xs text-gray-600 font-normal bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5">
-                                      <EyeClosed className="h-3 w-3" />
-                                      {t('transactions.ignored')}
-                                      <span title={t('transactions.ignoreTransferHint')}><HelpCircle className="h-3 w-3 text-blue-400" /></span>
-                                    </span>
-                                  )}
                                   {row.attachmentCount > 0 && (
                                     <Paperclip size={12} className="text-muted-foreground shrink-0" />
                                   )}
@@ -1903,8 +1897,8 @@ export default function DashboardPage() {
                             })()}
                           </TableCell>
                           <TableCell className="py-2.5 pe-5 text-end">
-                            <span className={`text-sm font-semibold tabular-nums ${row.isIgnored ? 'text-gray-500' : row.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
-                              {mask(ltrAmount(`${row.isIgnored ? ' ' : row.type === 'credit' ? '+' : '-'}${formatCurrency(Math.abs(row.amount), row.currency, locale)}`))}
+                            <span className={`text-sm font-semibold tabular-nums ${row.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
+                              {mask(ltrAmount(`${row.type === 'credit' ? '+' : '-'}${formatCurrency(Math.abs(row.amount), row.currency, locale)}`))}
                             </span>
                             {row.isShared && row.parentTotal != null && (
                               <span className="block text-[10px] text-muted-foreground tabular-nums">
@@ -1939,19 +1933,19 @@ export default function DashboardPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage <= 1}
-                          onClick={() => setTxPage(txPage - 1)}
+                          disabled={shownTxPage <= 1}
+                          onClick={() => setTxPage(shownTxPage - 1)}
                         >
                           {t('dashboard.previous')}
                         </Button>
                         <span className="text-sm text-muted-foreground">
-                          {txPage} / {txTotalPages}
+                          {shownTxPage} / {txTotalPages}
                         </span>
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage >= txTotalPages}
-                          onClick={() => setTxPage(txPage + 1)}
+                          disabled={shownTxPage >= txTotalPages}
+                          onClick={() => setTxPage(shownTxPage + 1)}
                         >
                           {t('dashboard.next')}
                         </Button>

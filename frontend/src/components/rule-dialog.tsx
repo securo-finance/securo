@@ -791,7 +791,7 @@ export function RuleDialog({
                   <div key={i} className="space-y-1">
                     <div className="relative grid min-w-0 gap-2 pe-7 sm:flex sm:items-center sm:pe-0">
                       <select
-                        className={`${SELECT_CLASS} w-full sm:w-40 sm:shrink-0`}
+                        className={`${SELECT_CLASS} w-full sm:w-auto sm:shrink-0`}
                         value={action.op}
                         onChange={(e) => updateAction(i, 'op', e.target.value)}
                       >
@@ -800,10 +800,15 @@ export function RuleDialog({
                         <option value="set_payee">{t('rules.setPayee')}</option>
                         <option value="append_notes">{t('rules.appendNotes')}</option>
                         <option value="ignore">{t('rules.ignoreAction')}</option>
+                        <option value="hide_from_dashboard">{t('rules.hideFromDashboardAction')}</option>
                       </select>
                       {action.op === 'ignore' ? (
                         <span className="min-w-0 text-sm italic text-muted-foreground sm:w-0 sm:flex-1">
                           {t('rules.ignoreActionHint')}
+                        </span>
+                      ) : action.op === 'hide_from_dashboard' ? (
+                        <span className="min-w-0 text-sm italic text-muted-foreground sm:w-0 sm:flex-1">
+                          {t('rules.hideFromDashboardActionHint')}
                         </span>
                       ) : action.op === 'set_category' ? (
                         <div className="w-full min-w-0 sm:w-0 sm:flex-1">

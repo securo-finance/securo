@@ -6545,6 +6545,8 @@ async def _sync_connection(
                     )
                     if preview.is_ignored:
                         placeholder.is_ignored = True
+                    if preview.hide_from_dashboard:
+                        placeholder.hide_from_dashboard = True
                     merged_count += 1
                     continue
 
