@@ -1575,6 +1575,9 @@ async def get_portfolio_trend(
     sell_date_by_aid: dict[str, date] = {}
     all_dates: set[date] = set()
     today = app_today()
+    # The last day the trend may reach: a sale after it has not happened
+    # yet as far as this trend is concerned.
+    cutoff = min(today, until) if until else today
 
     for asset in active_assets:
         aid = str(asset.id)
@@ -1593,9 +1596,9 @@ async def get_portfolio_trend(
 
         # If the asset was sold and a sell_price is recorded, treat it as the
         # asset's terminal value on sell_date so the chart reflects the
-        # realized value before dropping to 0. A sale dated after today has
-        # not happened yet: the holding keeps its current value until then.
-        if asset.sell_date is not None and asset.sell_date <= today:
+        # realized value before dropping to 0. A sale dated after the cutoff
+        # has not happened yet: the holding keeps its current value until then.
+        if asset.sell_date is not None and asset.sell_date <= cutoff:
             sell_date_by_aid[aid] = asset.sell_date
             if asset.sell_price is not None:
                 vals = [(d, v) for d, v in vals if d <= asset.sell_date]
@@ -1607,7 +1610,7 @@ async def get_portfolio_trend(
             all_dates.add(d)
         # The drop to 0 needs a point after the sale; without one the last
         # row, and so the total, still counts the sold asset.
-        if vals and asset.sell_date is not None and asset.sell_date < today:
+        if vals and asset.sell_date is not None and asset.sell_date < cutoff:
             all_dates.add(asset.sell_date)
             all_dates.add(asset.sell_date + timedelta(days=1))
 

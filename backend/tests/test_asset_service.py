@@ -1190,6 +1190,37 @@ async def test_portfolio_trend_keeps_scheduled_sale_out_until_its_date(
 
 
 @pytest.mark.asyncio
+async def test_portfolio_trend_sale_after_until_stays_out_of_the_trend(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch,
+):
+    """`until` before today is the trend's last day: a sale between `until`
+    and today draws no point past `until`, and the holding keeps its value."""
+    today = date(2026, 12, 5)
+    until = today - timedelta(days=4)
+    monkeypatch.setattr(asset_service, "app_today", lambda: today)
+
+    sold = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Sold",
+        type="other", currency="BRL", valuation_method="manual", position=0,
+        sell_date=until + timedelta(days=2), sell_price=Decimal("120"),
+    )
+    session.add(sold)
+    await session.flush()
+    session.add(AssetValue(
+        id=uuid.uuid4(), asset_id=sold.id, amount=Decimal("100"),
+        date=until - timedelta(days=1), source="manual",
+    ))
+    await session.commit()
+
+    trend = await get_portfolio_trend(
+        session, test_workspace.id, test_user.id, primary_currency="BRL", until=until,
+    )
+    assert max(r["date"] for r in trend["trend"]) <= until.isoformat()
+    assert trend["trend"][-1][str(sold.id)] == pytest.approx(100.0)
+    assert trend["total"] == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
 async def test_portfolio_trend_total_consistent_with_get_asset_values_at(
     session: AsyncSession, test_user: User, test_workspace,
 ):
