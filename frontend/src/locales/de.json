@@ -5214,5 +5214,28 @@
     "gone": "Diese Einladung ist nicht mehr gültig. Bitte die Person, die sie gesendet hat, um eine neue.",
     "missing": "Dieser Link ist unvollständig. Öffne den Link aus der Einladung erneut.",
     "accountExists": "Für diese Adresse gibt es bereits ein Konto. Melde dich an, um die Einladung anzunehmen."
+  },
+  "cardRecurring": {
+    "title": "Wiederkehrend auf Ihren Karten",
+    "description": "Gefunden in Kartenzahlungen der letzten 12 Monate. Ratenzahlungen und Überweisungen sind ausgenommen.",
+    "subscriptions": "Abos",
+    "habits": "Gewohnheiten",
+    "activeTotal": "Aktiv: {{amount}}/Monat",
+    "habitsTotal": "{{amount}} in 12 Monaten",
+    "perMonth": "{{amount}}/Monat",
+    "perYear": "{{amount}} in 12 Monaten",
+    "active": "Aktiv",
+    "stopped": "Beendet",
+    "charges": "Belastungen: {{count}}",
+    "hide": "Aus dieser Liste ausblenden",
+    "unhide": "Wieder anzeigen",
+    "showHidden": "Ausgeblendete anzeigen ({{count}})",
+    "hideHidden": "Ausgeblendete verbergen",
+    "none": "Nichts gefunden.",
+    "unconverted": "Belastungen in {{currencies}} sind ausgenommen: kein Wechselkurs vorhanden.",
+    "installmentsLeftOut": "Ausgenommene Ratenzeilen: {{count}}",
+    "subscriptionsHint": "Gleicher Betrag, etwa einmal im Monat.",
+    "habitsHint": "Häufige Ausgaben am selben Ort, wechselnde Beträge.",
+    "onlyActive": "Nur aktive"
   }
 }

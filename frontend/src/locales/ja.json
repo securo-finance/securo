@@ -5213,5 +5213,28 @@
     "gone": "この招待は無効になっています。送信者に新しい招待を依頼してください。",
     "missing": "このリンクは不完全です。招待のリンクをもう一度開いてください。",
     "accountExists": "このアドレスのアカウントは既に存在します。サインインして招待を承諾してください。"
+  },
+  "cardRecurring": {
+    "title": "カードの定期的な支払い",
+    "description": "過去12か月のカード利用から検出しました。分割払いと振込は除外しています。",
+    "subscriptions": "サブスクリプション",
+    "habits": "習慣",
+    "activeTotal": "有効: {{amount}}/月",
+    "habitsTotal": "12か月で{{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12か月で{{amount}}",
+    "active": "有効",
+    "stopped": "停止",
+    "charges": "請求: {{count}}件",
+    "hide": "この一覧から非表示",
+    "unhide": "再表示",
+    "showHidden": "非表示を表示 ({{count}})",
+    "hideHidden": "非表示を隠す",
+    "none": "見つかりませんでした。",
+    "unconverted": "{{currencies}} の請求は為替レートがないため除外しています。",
+    "installmentsLeftOut": "除外した分割払いの行: {{count}}",
+    "subscriptionsHint": "ほぼ毎月、同じ金額。",
+    "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",
+    "onlyActive": "有効のみ"
   }
 }

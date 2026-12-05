@@ -5423,5 +5423,28 @@
     "gone": "Táto pozvánka už neplatí. Požiadajte odosielateľa o novú.",
     "missing": "Tento odkaz je neúplný. Otvorte odkaz z pozvánky znova.",
     "accountExists": "Účet s touto adresou už existuje. Prihláste sa a pozvánku prijmite."
+  },
+  "cardRecurring": {
+    "title": "Opakované platby na vašich kartách",
+    "description": "Nájdené v platbách kartou za posledných 12 mesiacov. Splátky a prevody sú vynechané.",
+    "subscriptions": "Predplatné",
+    "habits": "Zvyky",
+    "activeTotal": "Aktívne: {{amount}}/mesiac",
+    "habitsTotal": "{{amount}} za 12 mesiacov",
+    "perMonth": "{{amount}}/mesiac",
+    "perYear": "{{amount}} za 12 mesiacov",
+    "active": "Aktívne",
+    "stopped": "Ukončené",
+    "charges": "Platby: {{count}}",
+    "hide": "Skryť z tohto zoznamu",
+    "unhide": "Znova zobraziť",
+    "showHidden": "Zobraziť skryté ({{count}})",
+    "hideHidden": "Schovať skryté",
+    "none": "Nič sa nenašlo.",
+    "unconverted": "Platby v {{currencies}} sú vynechané: chýba výmenný kurz.",
+    "installmentsLeftOut": "Vynechané splátky: {{count}}",
+    "subscriptionsHint": "Rovnaká suma, približne raz mesačne.",
+    "habitsHint": "Časté výdavky na rovnakom mieste, rôzne sumy.",
+    "onlyActive": "Len aktívne"
   }
 }

@@ -5234,5 +5234,28 @@
     "gone": "Este convite já não é válido. Peça um novo a quem o enviou.",
     "missing": "Esta ligação está incompleta. Abra novamente a ligação do convite.",
     "accountExists": "Já existe uma conta com este endereço. Inicie sessão para aceitar o convite."
+  },
+  "cardRecurring": {
+    "title": "Recorrentes nos seus cartões",
+    "description": "Encontradas nas compras com cartão dos últimos 12 meses. Prestações e transferências ficam de fora.",
+    "subscriptions": "Subscrições",
+    "habits": "Hábitos",
+    "activeTotal": "Ativas: {{amount}}/mês",
+    "habitsTotal": "{{amount}} em 12 meses",
+    "perMonth": "{{amount}}/mês",
+    "perYear": "{{amount}} em 12 meses",
+    "active": "Ativa",
+    "stopped": "Parou",
+    "charges": "Cobranças: {{count}}",
+    "hide": "Ocultar desta lista",
+    "unhide": "Mostrar novamente",
+    "showHidden": "Mostrar ocultos ({{count}})",
+    "hideHidden": "Esconder ocultos",
+    "none": "Nada encontrado.",
+    "unconverted": "Cobranças em {{currencies}} ficaram de fora: não há taxa de câmbio para elas.",
+    "installmentsLeftOut": "Prestações deixadas de fora: {{count}}",
+    "subscriptionsHint": "Mesmo valor, cerca de uma vez por mês.",
+    "habitsHint": "Gastos frequentes no mesmo sítio, com valores variados.",
+    "onlyActive": "Só ativas"
   }
 }

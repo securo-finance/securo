@@ -5235,5 +5235,28 @@
     "gone": "Esta invitación ya no es válida. Pide una nueva a quien la envió.",
     "missing": "Este enlace está incompleto. Vuelve a abrir el enlace de la invitación.",
     "accountExists": "Ya existe una cuenta con esta dirección. Inicia sesión para aceptar la invitación."
+  },
+  "cardRecurring": {
+    "title": "Recurrentes en tus tarjetas",
+    "description": "Encontrados en los cargos de tarjeta de los últimos 12 meses. Las cuotas y las transferencias quedan fuera.",
+    "subscriptions": "Suscripciones",
+    "habits": "Hábitos",
+    "activeTotal": "Activas: {{amount}}/mes",
+    "habitsTotal": "{{amount}} en 12 meses",
+    "perMonth": "{{amount}}/mes",
+    "perYear": "{{amount}} en 12 meses",
+    "active": "Activa",
+    "stopped": "Se detuvo",
+    "charges": "Cargos: {{count}}",
+    "hide": "Ocultar de esta lista",
+    "unhide": "Mostrar de nuevo",
+    "showHidden": "Mostrar ocultos ({{count}})",
+    "hideHidden": "Esconder ocultos",
+    "none": "No se encontró nada.",
+    "unconverted": "Los cargos en {{currencies}} quedan fuera: no hay tipo de cambio para ellos.",
+    "installmentsLeftOut": "Cuotas dejadas fuera: {{count}}",
+    "subscriptionsHint": "Mismo importe, más o menos una vez al mes.",
+    "habitsHint": "Gastos frecuentes en el mismo lugar, con importes variables.",
+    "onlyActive": "Solo activas"
   }
 }

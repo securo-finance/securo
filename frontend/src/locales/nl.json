@@ -5215,5 +5215,28 @@
     "gone": "Deze uitnodiging is niet meer geldig. Vraag de afzender om een nieuwe.",
     "missing": "Deze link is onvolledig. Open de link uit de uitnodiging opnieuw.",
     "accountExists": "Er bestaat al een account met dit adres. Log in om de uitnodiging te accepteren."
+  },
+  "cardRecurring": {
+    "title": "Terugkerend op je kaarten",
+    "description": "Gevonden in kaartbetalingen van de afgelopen 12 maanden. Termijnbetalingen en overboekingen tellen niet mee.",
+    "subscriptions": "Abonnementen",
+    "habits": "Gewoonten",
+    "activeTotal": "Actief: {{amount}}/maand",
+    "habitsTotal": "{{amount}} in 12 maanden",
+    "perMonth": "{{amount}}/maand",
+    "perYear": "{{amount}} in 12 maanden",
+    "active": "Actief",
+    "stopped": "Gestopt",
+    "charges": "Afschrijvingen: {{count}}",
+    "hide": "Verbergen in deze lijst",
+    "unhide": "Weer tonen",
+    "showHidden": "Verborgen tonen ({{count}})",
+    "hideHidden": "Verborgen verbergen",
+    "none": "Niets gevonden.",
+    "unconverted": "Afschrijvingen in {{currencies}} tellen niet mee: er is geen wisselkoers.",
+    "installmentsLeftOut": "Termijnregels niet meegeteld: {{count}}",
+    "subscriptionsHint": "Zelfde bedrag, ongeveer eens per maand.",
+    "habitsHint": "Vaak uitgaven op dezelfde plek, wisselende bedragen.",
+    "onlyActive": "Alleen actieve"
   }
 }
