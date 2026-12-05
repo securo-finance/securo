@@ -26,7 +26,12 @@ from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.core.currency import normalize_currency_code, same_currency
+from app.core.currency import (
+    check_transaction_currency,
+    clean_currency_input,
+    normalize_currency_code,
+    same_currency,
+)
 from app.core.money import (
     MAX_FX_RATE,
     MAX_MONEY_AMOUNT,
@@ -1191,7 +1196,15 @@ async def propose_create_recurring_transaction(
 
     target_start = parse_date(start_date) or _today()
     target_end = parse_date(end_date) if end_date else None
-    resolved_currency = (currency or acc.currency or "USD").upper()
+    # The account's currency only when none was sent: an empty or unsupported
+    # code gets the same error as POST /api/recurring-transactions.
+    try:
+        cleaned = clean_currency_input(
+            acc.currency if currency is None else currency, allow_null=False
+        )
+        resolved_currency = check_transaction_currency(str(cleaned), acc.currency)
+    except ValueError as exc:
+        return {"error": str(exc)}
     preview = {
         "kind": "create_recurring_transaction",
         "proposed": {
