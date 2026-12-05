@@ -2270,7 +2270,7 @@
       "split_in_future": "un frazionamento non può avere una data futura",
       "nothing_held_before_split": "nessuna unità detenuta prima del frazionamento",
       "too_large": "renderebbe la posizione troppo grande da salvare",
-      "holding_moved": "la posizione è stata rinominata o spostata in un altro portafoglio durante l’importazione",
+      "holding_moved": "la posizione è stata rinominata, spostata in un altro portafoglio o archiviata durante l’importazione",
       "ambiguous_holding": "questo portafoglio ha più di una posizione manuale di questo titolo; registra l’ordine su quella giusta"
     },
     "splitRatio": "{{old}} → {{new}}"

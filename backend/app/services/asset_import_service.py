@@ -603,7 +603,8 @@ async def _holdings_in_other_wallets(
     AAPL already sits in another is a legitimate thing to do — two brokers,
     two positions. It is also exactly what a mis-picked wallet looks like, and
     the portfolio then counts the same shares twice, so the preview says it out
-    loud instead of leaving it to be noticed later.
+    loud instead of leaving it to be noticed later. An archived holding is put
+    away and counts in no portfolio, so it is no reason to warn.
     """
     if not tickers:
         return {}
@@ -615,6 +616,7 @@ async def _holdings_in_other_wallets(
             Asset.valuation_method == 'market_price',
             Asset.group_id.is_not(None) if group_id is None else Asset.group_id != group_id,
             Asset.ticker.in_(sorted({t.upper() for t in tickers})),
+            Asset.is_archived.is_(False),
         )
     )
     return {asset.ticker.upper(): (asset, name) for asset, name in result.all() if asset.ticker}
@@ -1008,10 +1010,14 @@ async def _recheck_before_write(
         )
         for asset in locked.scalars().all():
             ticker = by_id[asset.id]
-            if (asset.ticker or '').upper() != ticker or asset.group_id != group_id:
-                # Renamed, or moved out of this wallet, while the quotes were
-                # on their way: the position this file matched is no longer
-                # the one its rows would land on.
+            if (
+                (asset.ticker or '').upper() != ticker
+                or asset.group_id != group_id
+                or asset.is_archived
+            ):
+                # Renamed, moved out of this wallet, or archived while the
+                # quotes were on their way: the position this file matched is
+                # no longer the one its rows would land on.
                 moved.add(ticker)
                 continue
             holdings[ticker] = asset

@@ -2270,7 +2270,7 @@
       "split_in_future": "une division ne peut pas être datée dans le futur",
       "nothing_held_before_split": "aucune unité détenue avant la division",
       "too_large": "rendrait la position trop grande pour être enregistrée",
-      "holding_moved": "la position a été renommée ou a changé de portefeuille pendant l’import",
+      "holding_moved": "la position a été renommée, a changé de portefeuille ou a été archivée pendant l’import",
       "ambiguous_holding": "ce portefeuille contient plusieurs positions saisies à la main pour ce titre ; enregistrez l’ordre sur la bonne"
     },
     "splitRatio": "{{old}} → {{new}}"

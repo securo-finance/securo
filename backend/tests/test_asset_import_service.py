@@ -985,6 +985,59 @@ async def test_warns_harder_when_the_same_orders_are_already_in_another_wallet(
     ]
 
 
+@pytest.mark.asyncio
+async def test_an_archived_holding_in_another_wallet_raises_no_warning(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """An archived holding counts in no portfolio, so the shares cannot be
+    counted twice through it, even when it holds the very same orders."""
+    from app.models.asset_group import AssetGroup
+
+    wallet = AssetGroup(id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id, name="Corretora B")
+    session.add(wallet)
+    await session.flush()
+    await session.commit()
+
+    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,10,100.00")
+    await _import(session, test_workspace, test_user, content, provider, group_id=wallet.id)
+    await session.execute(update(Asset).values(is_archived=True))
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, content, provider, dry_run=True)
+
+    assert summary["warnings"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_cross_wallet_warning_names_the_active_holding_next_to_an_archived_one(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """With an archived and an active holding of the ticker in other wallets,
+    the warning is about the active one, whichever the database returns last."""
+    from app.models.asset_group import AssetGroup
+
+    put_away = AssetGroup(id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id, name="Old broker")
+    active = AssetGroup(id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id, name="Corretora B")
+    session.add_all([put_away, active])
+    await session.flush()
+    for wallet, archived in ((active, False), (put_away, True)):
+        session.add(Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Apple", type="stock", currency="USD", valuation_method="market_price",
+            ticker="AAPL", group_id=wallet.id, units=Decimal("5"), is_archived=archived,
+        ))
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price",
+        "AAPL,2026-01-15,10,100.00",
+    ), provider, dry_run=True)
+
+    assert [(w.ticker, w.reason, w.wallet) for w in summary["warnings"]] == [
+        ("AAPL", "exists_in_other_wallet", "Corretora B"),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # History and undo
 # ---------------------------------------------------------------------------
@@ -1917,14 +1970,14 @@ class MovingTheHoldingWhileTheQuotesArrive(FakeProvider):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("field", ["group_id", "ticker"])
+@pytest.mark.parametrize("field", ["group_id", "ticker", "is_archived"])
 async def test_a_row_whose_holding_moved_while_the_quotes_arrived_is_left_out(
     session: AsyncSession, test_user: User, test_workspace: Workspace, field: str
 ):
     """The lock reads the holding again, and what it reads is what the row
-    has to match: a holding moved to another wallet (or renamed) is no longer
-    the position this file's rows were measured against, so they are reported
-    and left out instead of written onto somebody else's holding."""
+    has to match: a holding moved to another wallet, renamed or archived is no
+    longer the position this file's rows were measured against, so they are
+    reported and left out instead of written onto a holding put away."""
     asset = await _apple_in_usd(session, test_user, test_workspace)
     session.add(AssetTransaction(
         asset_id=asset.id, workspace_id=test_workspace.id, kind="buy",
@@ -1938,7 +1991,11 @@ async def test_a_row_whose_holding_moved_while_the_quotes_arrived_is_left_out(
     session.add(wallet)
     await session.commit()
 
-    change = {"group_id": wallet.id} if field == "group_id" else {"ticker": "AAPL2"}
+    change = {
+        "group_id": {"group_id": wallet.id},
+        "ticker": {"ticker": "AAPL2"},
+        "is_archived": {"is_archived": True},
+    }[field]
     provider = MovingTheHoldingWhileTheQuotesArrive(session, asset, **change)
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price",

@@ -2392,7 +2392,7 @@
       "split_in_future": "split nemôže mať budúci dátum",
       "nothing_held_before_split": "pred splitom nie sú držané žiadne kusy",
       "too_large": "pozícia by bola príliš veľká na uloženie",
-      "holding_moved": "pozícia bola počas importu premenovaná alebo presunutá do inej peňaženky",
+      "holding_moved": "pozícia bola počas importu premenovaná, presunutá do inej peňaženky alebo archivovaná",
       "ambiguous_holding": "táto peňaženka má viac ručne vedených pozícií tohto tickera; zapíšte pokyn do tej správnej"
     },
     "splitRatio": "{{old}} → {{new}}"
