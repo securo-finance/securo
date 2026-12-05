@@ -4,8 +4,8 @@ type ProfitAsset = Pick<
   Asset,
   | 'gain_loss'
   | 'purchase_price'
+  | 'is_sold'
   | 'realized_gain'
-  | 'sell_date'
   | 'sell_price'
   | 'sold_cost'
   | 'total_invested'
@@ -13,7 +13,7 @@ type ProfitAsset = Pick<
 >
 
 export function getAssetProfit(asset: ProfitAsset) {
-  const amount = asset.sell_date
+  const amount = asset.is_sold
     ? asset.realized_gain ?? (
       asset.sell_price != null && asset.purchase_price != null
         ? asset.sell_price - asset.purchase_price

@@ -847,6 +847,7 @@
     "passkeyNeverUsed": "אף פעם"
   },
   "dashboard": {
+    "uncategorized": "ללא קטגוריה",
     "title": "לוח בקרה",
     "greetingMorning": "בוקר טוב",
     "greetingAfternoon": "צהריים טובים",
@@ -1395,6 +1396,7 @@
     "syncDone": "הסנכרון הושלם",
     "syncRateLimited": "הגעתם למגבלה היומית של הבנק, לא נמשכו נתונים חדשים. נסו שוב מאוחר יותר.",
     "syncPartial": "חלק מהחשבונות עודכנו, אך עבור האחרים הגעתם למגבלה היומית של הבנק. ניסיון נוסף יתבצע מאוחר יותר.",
+    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע — רעננו בעוד רגע כדי לבדוק.",
     "syncError": "הסנכרון נכשל",
     "syncFailure": {
       "failedAt": "הסנכרון האחרון נכשל ב־{{when}}.",
@@ -2283,7 +2285,8 @@
       "split_in_future": "פיצול לא יכול להיות בתאריך עתידי",
       "nothing_held_before_split": "אין יחידות לפני הפיצול",
       "too_large": "הנכס יהיה גדול מכדי לשמור אותו",
-      "holding_moved": "הפוזיציה שונתה או הועברה לארנק אחר במהלך הייבוא"
+      "holding_moved": "הפוזיציה שונתה, הועברה לארנק אחר או הועברה לארכיון במהלך הייבוא",
+      "ambiguous_holding": "בארנק זה יש יותר מפוזיציה ידנית אחת של הנייר הזה; רשמו את הפקודה בפוזיציה הנכונה"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2427,6 +2430,7 @@
     "sourcePurchase": "רכישה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",
+    "valueTooLarge": "{{field}}: הערך גדול מדי. המקסימום הוא {{max}}.",
     "sold": "נמכר",
     "synced": "מסונכרן",
     "syncedFrom": "סונכרן מ-{{source}}",
@@ -2548,7 +2552,34 @@
     "confirmRegenerate": "פרמטרי הצמיחה השתנו. כל הערכים שנוצרו אוטומטית יימחקו ויחושבו מחדש. ערכים ידניים יישמרו.",
     "regenerate": "יצירה מחדש",
     "linkedLoans": "הלוואות מקושרות",
-    "propertyEquity": "שווי {{value}} · חוב {{debt}} · הון עצמי {{equity}}"
+    "propertyEquity": "שווי {{value}} · חוב {{debt}} · הון עצמי {{equity}}",
+    "performanceCustomBenchmarkHint": "מדדי ייחוס מותאמים אישית משלבים 2 עד 6 רכיבים עם איזון מחדש יומי למשקלי היעד שלהם, לאחר המרת כל רכיב למטבע התיק שלך.",
+    "customBenchmarksTitle": "מדדי ייחוס מותאמים אישית",
+    "customBenchmarkCreate": "צור מדד ייחוס מותאם אישית",
+    "customBenchmarkCreateTitle": "צור מדד ייחוס מותאם אישית",
+    "customBenchmarkEditTitle": "ערוך מדד ייחוס מותאם אישית",
+    "customBenchmarkDialogDescription": "שלב 2 עד 6 מדדים, תעודות סל, מניות או מטבעות קריפטו למדד ייחוס מותאם אישית עם משקלי יעד.",
+    "customBenchmarkNameLabel": "שם מדד הייחוס",
+    "customBenchmarkNamePlaceholder": "לדוגמה, 80/20 Global",
+    "customBenchmarkSearchLabel": "הוסף רכיב",
+    "customBenchmarkSearchPlaceholder": "חפש מדד, תעודת סל, מניה או קריפטו…",
+    "customBenchmarkComponentsLabel": "רכיבים ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "חפש למעלה כדי להוסיף 2 עד 6 רכיבים.",
+    "customBenchmarkNeedMoreComponents": "הוסף לפחות {{min}} רכיבים.",
+    "customBenchmarkWeightLabel": "משקל עבור {{name}} (%)",
+    "customBenchmarkSplitEqually": "חלק שווה בשווה",
+    "customBenchmarkTotalExact": "סה״כ: 100%",
+    "customBenchmarkTotalRemaining": "סה״כ: {{total}}% (נותרו {{remaining}}%)",
+    "customBenchmarkTotalOver": "סה״כ: {{total}}% (חריגה של {{over}}%)",
+    "customBenchmarkInvalidWeight": "כל משקל חייב להיות בין 0.01% ל-99.99% עם עד 2 ספרות אחרי הנקודה.",
+    "customBenchmarkRemoveComponent": "הסר את {{name}}",
+    "customBenchmarkEditLabel": "ערוך את {{name}}",
+    "customBenchmarkDeleteLabel": "מחק את {{name}}",
+    "customBenchmarkCreated": "מדד הייחוס המותאם אישית «{{name}}» נוצר",
+    "customBenchmarkUpdated": "מדד הייחוס המותאם אישית «{{name}}» עודכן",
+    "customBenchmarkDeleted": "מדד הייחוס המותאם אישית «{{name}}» נמחק",
+    "customBenchmarkSaveError": "לא ניתן היה לשמור את מדד הייחוס המותאם אישית.",
+    "customBenchmarkDeleteError": "לא ניתן היה למחוק את מדד הייחוס המותאם אישית."
   },
   "reports": {
     "section": "ניתוח",
@@ -3357,6 +3388,7 @@
     "reading": "קורא…",
     "understood": "הבנתי: {{intents}}.",
     "notUnderstood": "לא הצלחתי לשייך את זה. בחרו את האפשרות הקרובה ביותר למעלה.",
+    "noAssistant": "העוזר עדיין לא הוגדר במרחב הזה, ולכן אני לא יכול לקרוא משפטים. בחרו את האפשרות הקרובה ביותר למעלה.",
     "numbers": {
       "debt": "בואו נגלה כמה כרטיס האשראי באמת עולה לכם. מאיפה מגיעים המספרים שלכם?",
       "spending": "הביאו את המספרים שלכם ואראה לכם לאן הלך הכסף.",
@@ -5259,5 +5291,30 @@
     "gone": "ההזמנה הזו כבר לא בתוקף. בקשו הזמנה חדשה ממי ששלח אותה.",
     "missing": "הקישור חסר. פתחו שוב את הקישור מההזמנה.",
     "accountExists": "כבר קיים חשבון עם הכתובת הזו. התחברו כדי לאשר את ההזמנה."
+  },
+  "cardRecurring": {
+    "title": "חיובים חוזרים בכרטיסים שלך",
+    "description": "נמצאו בחיובי הכרטיס ב-12 החודשים האחרונים. תשלומים והעברות אינם נכללים.",
+    "subscriptions": "מינויים",
+    "habits": "הרגלים",
+    "activeTotal": "פעילים: {{amount}} לחודש",
+    "habitsTotal": "{{amount}} ב-12 חודשים",
+    "perMonth": "{{amount}} לחודש",
+    "perYear": "{{amount}} ב-12 חודשים",
+    "active": "פעיל",
+    "stopped": "הופסק",
+    "charges": "חיובים: {{count}}",
+    "hide": "הסתר מרשימה זו",
+    "unhide": "הצג שוב",
+    "showHidden": "הצג מוסתרים ({{count}})",
+    "hideHidden": "הסתר מוסתרים",
+    "none": "לא נמצא דבר.",
+    "unconverted": "חיובים ב-{{currencies}} אינם נכללים: אין שער חליפין.",
+    "installmentsLeftOut": "שורות תשלומים שלא נכללו: {{count}}",
+    "subscriptionsHint": "מחויב בערך פעם בחודש. סכום שמשתנה הרבה מוצג כממוצע.",
+    "perMonthAverage": "ממוצע {{amount}} לחודש",
+    "lastCharge": "חיוב אחרון: {{amount}}",
+    "habitsHint": "הוצאות תכופות באותו מקום, בסכומים משתנים.",
+    "onlyActive": "פעילים בלבד"
   }
 }

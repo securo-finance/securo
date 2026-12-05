@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "未使用"
   },
   "dashboard": {
+    "uncategorized": "未分類",
     "title": "ダッシュボード",
     "greetingMorning": "おはようございます",
     "greetingAfternoon": "こんにちは",
@@ -1380,6 +1381,7 @@
     "syncDone": "同期が完了しました",
     "syncRateLimited": "銀行の1日の利用上限に達したため、新しいデータは取得されませんでした。しばらくしてから再度お試しください。",
     "syncPartial": "一部の口座は更新されましたが、残りの口座は銀行の1日の利用上限に達しました。後ほど再試行されます。",
+    "syncTimedOut": "同期の応答待ちがタイムアウトしました。バックグラウンドで完了する可能性があるため、しばらくしてから再読み込みして確認してください。",
     "syncError": "同期に失敗しました",
     "syncFailure": {
       "failedAt": "前回の同期は {{when}} に失敗しました。",
@@ -2263,7 +2265,8 @@
       "split_in_future": "分割の日付を未来にすることはできません",
       "nothing_held_before_split": "分割前に保有数量がありません",
       "too_large": "保有が大きすぎて保存できません",
-      "holding_moved": "インポート中に保有資産の名前が変更されたか、別のウォレットに移動されました"
+      "holding_moved": "インポート中に保有資産の名前が変更されたか、別のウォレットに移動されたか、アーカイブされました",
+      "ambiguous_holding": "このウォレットにはこのティッカーの手動管理の保有資産が複数あります。該当する保有資産に注文を記録してください"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2404,6 +2407,7 @@
     "sourcePurchase": "取得",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
+    "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
     "sold": "売却済み",
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",
@@ -2525,7 +2529,34 @@
     "performanceTradeImportNoHistory": "銀行に履歴がありません",
     "performanceTradeImportRetry": "再試行",
     "linkedLoans": "紐付けたローン",
-    "propertyEquity": "評価額 {{value}} · 負債 {{debt}} · 純資産 {{equity}}"
+    "propertyEquity": "評価額 {{value}} · 負債 {{debt}} · 純資産 {{equity}}",
+    "performanceCustomBenchmarkHint": "カスタムベンチマークは、各構成要素をポートフォリオの通貨に換算したうえで、2〜6個の構成要素を目標比率へ毎日リバランスしながら合成します。",
+    "customBenchmarksTitle": "カスタムベンチマーク",
+    "customBenchmarkCreate": "カスタムベンチマークを作成",
+    "customBenchmarkCreateTitle": "カスタムベンチマークを作成",
+    "customBenchmarkEditTitle": "カスタムベンチマークを編集",
+    "customBenchmarkDialogDescription": "2〜6個の指数・ETF・株式・暗号資産を目標比率で組み合わせてカスタムベンチマークを作成します。",
+    "customBenchmarkNameLabel": "ベンチマーク名",
+    "customBenchmarkNamePlaceholder": "例: 80/20 Global",
+    "customBenchmarkSearchLabel": "構成要素を追加",
+    "customBenchmarkSearchPlaceholder": "指数・ETF・株式・暗号資産を検索…",
+    "customBenchmarkComponentsLabel": "構成要素 ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "上から検索して2〜6個の構成要素を追加してください。",
+    "customBenchmarkNeedMoreComponents": "少なくとも{{min}}個の構成要素を追加してください。",
+    "customBenchmarkWeightLabel": "{{name}}の比率 (%)",
+    "customBenchmarkSplitEqually": "均等に配分",
+    "customBenchmarkTotalExact": "合計: 100%",
+    "customBenchmarkTotalRemaining": "合計: {{total}}% (残り {{remaining}}%)",
+    "customBenchmarkTotalOver": "合計: {{total}}% ({{over}}% 超過)",
+    "customBenchmarkInvalidWeight": "各比率は0.01%から99.99%の間で、小数点以下2桁までにしてください。",
+    "customBenchmarkRemoveComponent": "{{name}}を削除",
+    "customBenchmarkEditLabel": "{{name}}を編集",
+    "customBenchmarkDeleteLabel": "{{name}}を削除",
+    "customBenchmarkCreated": "カスタムベンチマーク「{{name}}」を作成しました",
+    "customBenchmarkUpdated": "カスタムベンチマーク「{{name}}」を更新しました",
+    "customBenchmarkDeleted": "カスタムベンチマーク「{{name}}」を削除しました",
+    "customBenchmarkSaveError": "カスタムベンチマークを保存できませんでした。",
+    "customBenchmarkDeleteError": "カスタムベンチマークを削除できませんでした。"
   },
   "reports": {
     "section": "分析",
@@ -3328,6 +3359,7 @@
     "reading": "読み取り中…",
     "understood": "了解です：{{intents}}。",
     "notUnderstood": "うまく判断できませんでした。上からいちばん近い選択肢を選んでください。",
+    "noAssistant": "このスペースではアシスタントがまだ設定されていないため、文章は読み取れません。上からいちばん近い選択肢を選んでください。",
     "numbers": {
       "debt": "カードに実際いくらかかっているか見てみましょう。数字はどこから取り込みますか？",
       "spending": "数字を取り込めば、お金がどこへ行ったかお見せします。",
@@ -5212,5 +5244,30 @@
     "gone": "この招待は無効になっています。送信者に新しい招待を依頼してください。",
     "missing": "このリンクは不完全です。招待のリンクをもう一度開いてください。",
     "accountExists": "このアドレスのアカウントは既に存在します。サインインして招待を承諾してください。"
+  },
+  "cardRecurring": {
+    "title": "カードの定期的な支払い",
+    "description": "過去12か月のカード利用から検出しました。分割払いと振込は除外しています。",
+    "subscriptions": "サブスクリプション",
+    "habits": "習慣",
+    "activeTotal": "有効: {{amount}}/月",
+    "habitsTotal": "12か月で{{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12か月で{{amount}}",
+    "active": "有効",
+    "stopped": "停止",
+    "charges": "請求: {{count}}件",
+    "hide": "この一覧から非表示",
+    "unhide": "再表示",
+    "showHidden": "非表示を表示 ({{count}})",
+    "hideHidden": "非表示を隠す",
+    "none": "見つかりませんでした。",
+    "unconverted": "{{currencies}} の請求は為替レートがないため除外しています。",
+    "installmentsLeftOut": "除外した分割払いの行: {{count}}",
+    "subscriptionsHint": "ほぼ毎月請求。金額が大きく変わるものは平均を表示します。",
+    "perMonthAverage": "平均 {{amount}}/月",
+    "lastCharge": "最終請求: {{amount}}",
+    "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",
+    "onlyActive": "有効のみ"
   }
 }

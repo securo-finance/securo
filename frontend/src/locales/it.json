@@ -837,6 +837,7 @@
     "passkeyNeverUsed": "Mai"
   },
   "dashboard": {
+    "uncategorized": "Senza categoria",
     "title": "Dashboard",
     "greetingMorning": "Buongiorno",
     "greetingAfternoon": "Buon pomeriggio",
@@ -1386,6 +1387,7 @@
     "syncDone": "Sincronizzazione completata",
     "syncRateLimited": "Limite giornaliero della banca raggiunto, nessun dato nuovo recuperato. Riprova più tardi.",
     "syncPartial": "Alcuni conti sono stati aggiornati, ma per gli altri è stato raggiunto il limite giornaliero della banca. Verranno riprovati più tardi.",
+    "syncTimedOut": "La sincronizzazione è andata in timeout in attesa di risposta. Potrebbe comunque completarsi in background: aggiorna tra un momento per verificare.",
     "syncError": "Sincronizzazione fallita",
     "syncFailure": {
       "failedAt": "L'ultima sincronizzazione è fallita il {{when}}.",
@@ -2269,7 +2271,8 @@
       "split_in_future": "un frazionamento non può avere una data futura",
       "nothing_held_before_split": "nessuna unità detenuta prima del frazionamento",
       "too_large": "renderebbe la posizione troppo grande da salvare",
-      "holding_moved": "la posizione è stata rinominata o spostata in un altro portafoglio durante l’importazione"
+      "holding_moved": "la posizione è stata rinominata, spostata in un altro portafoglio o archiviata durante l’importazione",
+      "ambiguous_holding": "questo portafoglio ha più di una posizione manuale di questo titolo; registra l’ordine su quella giusta"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2413,6 +2416,7 @@
     "sourcePurchase": "Acquisto",
     "valueAdded": "Valore aggiunto",
     "valueDeleted": "Valore eliminato",
+    "valueTooLarge": "{{field}} è troppo grande. Il massimo consentito è {{max}}.",
     "sold": "Venduto",
     "synced": "Sincronizzato",
     "syncedFrom": "Sincronizzato da {{source}}",
@@ -2534,7 +2538,34 @@
     "confirmRegenerate": "I parametri di crescita sono cambiati. Tutti i valori generati automaticamente saranno eliminati e ricalcolati. I valori manuali saranno mantenuti.",
     "regenerate": "Rigenera",
     "linkedLoans": "Prestiti collegati",
-    "propertyEquity": "Valore {{value}} · Debito {{debt}} · Patrimonio netto {{equity}}"
+    "propertyEquity": "Valore {{value}} · Debito {{debt}} · Patrimonio netto {{equity}}",
+    "performanceCustomBenchmarkHint": "Gli indici personalizzati combinano da 2 a 6 componenti con ribilanciamento giornaliero ai pesi obiettivo, dopo aver convertito ciascun componente nella valuta del tuo portafoglio.",
+    "customBenchmarksTitle": "Indici personalizzati",
+    "customBenchmarkCreate": "Crea indice personalizzato",
+    "customBenchmarkCreateTitle": "Crea indice personalizzato",
+    "customBenchmarkEditTitle": "Modifica indice personalizzato",
+    "customBenchmarkDialogDescription": "Combina da 2 a 6 indici, ETF, azioni o cripto in un indice di riferimento personalizzato con pesi obiettivo.",
+    "customBenchmarkNameLabel": "Nome dell’indice",
+    "customBenchmarkNamePlaceholder": "es. 80/20 Global",
+    "customBenchmarkSearchLabel": "Aggiungi componente",
+    "customBenchmarkSearchPlaceholder": "Cerca un indice, ETF, azione o cripto…",
+    "customBenchmarkComponentsLabel": "Componenti ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Cerca sopra per aggiungere da 2 a 6 componenti.",
+    "customBenchmarkNeedMoreComponents": "Aggiungi almeno {{min}} componenti.",
+    "customBenchmarkWeightLabel": "Peso per {{name}} (%)",
+    "customBenchmarkSplitEqually": "Dividi equamente",
+    "customBenchmarkTotalExact": "Totale: 100%",
+    "customBenchmarkTotalRemaining": "Totale: {{total}}% ({{remaining}}% rimanente)",
+    "customBenchmarkTotalOver": "Totale: {{total}}% ({{over}}% in eccesso)",
+    "customBenchmarkInvalidWeight": "Ogni peso deve essere compreso tra 0,01% e 99,99% con al massimo 2 decimali.",
+    "customBenchmarkRemoveComponent": "Rimuovi {{name}}",
+    "customBenchmarkEditLabel": "Modifica {{name}}",
+    "customBenchmarkDeleteLabel": "Elimina {{name}}",
+    "customBenchmarkCreated": "Indice personalizzato «{{name}}» creato",
+    "customBenchmarkUpdated": "Indice personalizzato «{{name}}» aggiornato",
+    "customBenchmarkDeleted": "Indice personalizzato «{{name}}» eliminato",
+    "customBenchmarkSaveError": "Impossibile salvare l’indice personalizzato.",
+    "customBenchmarkDeleteError": "Impossibile eliminare l’indice personalizzato."
   },
   "reports": {
     "section": "Analisi",
@@ -3343,6 +3374,7 @@
     "reading": "Sto leggendo…",
     "understood": "Capito: {{intents}}.",
     "notUnderstood": "Non sono riuscito a inquadrarlo. Scegli l'opzione più vicina qui sopra.",
+    "noAssistant": "L'assistente non è ancora configurato in questo spazio, quindi non posso leggere frasi. Scegli l'opzione più vicina qui sopra.",
     "numbers": {
       "debt": "Scopriamo quanto ti costa davvero la carta. Da dove arrivano i tuoi numeri?",
       "spending": "Porta i tuoi numeri e ti mostro dove sono finiti i soldi.",
@@ -5234,5 +5266,30 @@
     "gone": "Questo invito non è più valido. Chiedine uno nuovo a chi lo ha inviato.",
     "missing": "Questo link è incompleto. Riapri il link dell'invito.",
     "accountExists": "Esiste già un account con questo indirizzo. Accedi per accettare l'invito."
+  },
+  "cardRecurring": {
+    "title": "Ricorrenti sulle tue carte",
+    "description": "Trovati negli addebiti con carta degli ultimi 12 mesi. Rate e bonifici sono esclusi.",
+    "subscriptions": "Abbonamenti",
+    "habits": "Abitudini",
+    "activeTotal": "Attivi: {{amount}}/mese",
+    "habitsTotal": "{{amount}} in 12 mesi",
+    "perMonth": "{{amount}}/mese",
+    "perYear": "{{amount}} in 12 mesi",
+    "active": "Attivo",
+    "stopped": "Interrotto",
+    "charges": "Addebiti: {{count}}",
+    "hide": "Nascondi da questo elenco",
+    "unhide": "Mostra di nuovo",
+    "showHidden": "Mostra nascosti ({{count}})",
+    "hideHidden": "Nascondi nascosti",
+    "none": "Nessun risultato.",
+    "unconverted": "Gli addebiti in {{currencies}} sono esclusi: manca il tasso di cambio.",
+    "installmentsLeftOut": "Righe di rate escluse: {{count}}",
+    "subscriptionsHint": "Addebitato circa una volta al mese. Un importo che varia molto mostra la media.",
+    "perMonthAverage": "media {{amount}}/mese",
+    "lastCharge": "Ultimo addebito: {{amount}}",
+    "habitsHint": "Spese frequenti nello stesso posto, importi variabili.",
+    "onlyActive": "Solo attive"
   }
 }

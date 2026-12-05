@@ -1,3 +1,4 @@
+import axios from 'axios'
 import type { SyncFailureCode } from '@/types'
 
 /** What the user can do about a failed sync. */
@@ -33,16 +34,26 @@ export function syncFailureAction(code: SyncFailureCode): SyncFailureAction {
 const RECONNECT_CODES = new Set(['credentials_invalid', 'setup_token_used', 'no_accounts_linked'])
 
 /**
+ * Whether a manual sync failed with HTTP 504 (gateway timeout). The proxy
+ * stopped waiting for a response while the backend may still finish the sync
+ * in the background — not an error returned by the bank (issue #2016).
+ */
+export function isSyncGatewayTimeout(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 504
+}
+
+/**
  * The failure code of a manual sync that failed, from its HTTP status and
  * `detail`, matching what the backend stores on the connection. Null when
  * it is not a bank failure: the message is for the operator (a provider the
- * server is not configured for) or the connection was disconnected.
+ * server is not configured for), a proxy timed out (504), the connection was
+ * disconnected, or no HTTP response arrived.
  */
 export function syncFailureCodeFromResponse(
   status: number | undefined,
   detail: unknown,
 ): SyncFailureCode | null {
-  if (status === 503) return null
+  if (status === undefined || status === 503 || status === 504) return null
   if (status === 410) return 'consent_expired'
   if (status === 409) {
     const code =

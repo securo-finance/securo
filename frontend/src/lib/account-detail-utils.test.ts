@@ -1,7 +1,9 @@
+import { format } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 
 import {
   applyTransactionToBalance,
+  cyclesAfterNewestBill,
   excludeMaterializedProjections,
   mergeRunningBalances,
   runningBalanceChartFrom,
@@ -177,5 +179,40 @@ describe('runningBalanceChartFrom', () => {
 
   it('stays inside the cap when the range ends on Feb 29', () => {
     expect(runningBalanceChartFrom('2000-01-01', '2024-02-29')).toBe('2014-03-01')
+  })
+})
+
+describe('cyclesAfterNewestBill', () => {
+  // Close day 3: cycles run from the 3rd to the 2nd of the next month.
+  const cycleOf = (ref: Date) => {
+    const y = ref.getFullYear()
+    const m = ref.getDate() >= 3 ? ref.getMonth() : ref.getMonth() - 1
+    return {
+      start: format(new Date(y, m, 3), 'yyyy-MM-dd'),
+      end: format(new Date(y, m + 1, 2), 'yyyy-MM-dd'),
+    }
+  }
+
+  it('adds the closed cycle whose bill is not published yet', () => {
+    // The newest bill closed on Nov 3, ending the Oct 3 to Nov 2 cycle. On
+    // Dec 5 the Nov 3 to Dec 2 cycle has closed but has no bill yet.
+    expect(cyclesAfterNewestBill('2026-11-03', new Date(2026, 11, 5), cycleOf)).toEqual([
+      { start: '2026-11-03', end: '2026-12-02' },
+      { start: '2026-12-03', end: '2027-01-02' },
+    ])
+  })
+
+  it('adds only the open cycle when the newest bill covers the closed one', () => {
+    expect(cyclesAfterNewestBill('2026-12-03', new Date(2026, 11, 5), cycleOf)).toEqual([
+      { start: '2026-12-03', end: '2027-01-02' },
+    ])
+  })
+
+  it('adds every closed cycle since the newest bill', () => {
+    expect(cyclesAfterNewestBill('2026-10-03', new Date(2026, 11, 5), cycleOf)).toEqual([
+      { start: '2026-10-03', end: '2026-11-02' },
+      { start: '2026-11-03', end: '2026-12-02' },
+      { start: '2026-12-03', end: '2027-01-02' },
+    ])
   })
 })

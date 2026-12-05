@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "从未"
   },
   "dashboard": {
+    "uncategorized": "未分类",
     "title": "仪表盘",
     "greetingMorning": "早上好",
     "greetingAfternoon": "下午好",
@@ -1380,6 +1381,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已达到银行每日同步次数上限，未获取到新数据，请稍后再试。",
     "syncPartial": "部分账户已更新，其余账户已达到银行每日上限，稍后将自动重试。",
+    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成——请稍后刷新查看。",
     "syncError": "同步失败",
     "syncFailure": {
       "failedAt": "上次同步失败于 {{when}}。",
@@ -2263,7 +2265,8 @@
       "split_in_future": "拆股日期不能晚于今天",
       "nothing_held_before_split": "拆股前未持有任何份额",
       "too_large": "导入后持仓规模超出存储上限",
-      "holding_moved": "导入过程中该持仓被重命名或移动到了其他钱包"
+      "holding_moved": "导入过程中该持仓被重命名、移动到了其他钱包或被归档",
+      "ambiguous_holding": "此钱包中该代码有多个手动维护的持仓；请在对应的持仓上记录该订单"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2404,6 +2407,7 @@
     "sourcePurchase": "买入",
     "valueAdded": "估值已添加",
     "valueDeleted": "估值已删除",
+    "valueTooLarge": "{{field}}过大，最大值为 {{max}}。",
     "sold": "已卖出",
     "synced": "已同步",
     "syncedFrom": "同步自 {{source}}",
@@ -2525,7 +2529,34 @@
     "confirmRegenerate": "增长参数已更改。所有自动生成的估值将被删除并重新计算，手动输入的估值将予以保留。",
     "regenerate": "重新生成",
     "linkedLoans": "关联贷款",
-    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}"
+    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}",
+    "performanceCustomBenchmarkHint": "自定义基准将每个成分换算为您投资组合的币种后，按目标权重每日再平衡，组合 2 至 6 个成分。",
+    "customBenchmarksTitle": "自定义基准",
+    "customBenchmarkCreate": "创建自定义基准",
+    "customBenchmarkCreateTitle": "创建自定义基准",
+    "customBenchmarkEditTitle": "编辑自定义基准",
+    "customBenchmarkDialogDescription": "将 2 至 6 个指数、ETF、股票或加密货币按目标权重组合成自定义基准。",
+    "customBenchmarkNameLabel": "基准名称",
+    "customBenchmarkNamePlaceholder": "例如 80/20 Global",
+    "customBenchmarkSearchLabel": "添加成分",
+    "customBenchmarkSearchPlaceholder": "搜索指数、ETF、股票或加密货币…",
+    "customBenchmarkComponentsLabel": "成分 ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "请在上方搜索以添加 2 至 6 个成分。",
+    "customBenchmarkNeedMoreComponents": "请至少添加 {{min}} 个成分。",
+    "customBenchmarkWeightLabel": "{{name}} 的权重 (%)",
+    "customBenchmarkSplitEqually": "平均分配",
+    "customBenchmarkTotalExact": "总计: 100%",
+    "customBenchmarkTotalRemaining": "总计: {{total}}%（剩余 {{remaining}}%）",
+    "customBenchmarkTotalOver": "总计: {{total}}%（超出 {{over}}%）",
+    "customBenchmarkInvalidWeight": "每项权重必须在 0.01% 到 99.99% 之间，最多保留 2 位小数。",
+    "customBenchmarkRemoveComponent": "移除 {{name}}",
+    "customBenchmarkEditLabel": "编辑 {{name}}",
+    "customBenchmarkDeleteLabel": "删除 {{name}}",
+    "customBenchmarkCreated": "已创建自定义基准“{{name}}”",
+    "customBenchmarkUpdated": "已更新自定义基准“{{name}}”",
+    "customBenchmarkDeleted": "已删除自定义基准“{{name}}”",
+    "customBenchmarkSaveError": "无法保存自定义基准。",
+    "customBenchmarkDeleteError": "无法删除自定义基准。"
   },
   "reports": {
     "section": "统计分析",
@@ -3328,6 +3359,7 @@
     "reading": "正在读取…",
     "understood": "明白了：{{intents}}。",
     "notUnderstood": "我没能理解这一条。请在上面选一个最接近的选项。",
+    "noAssistant": "此空间尚未设置助手，所以我无法读取句子。请在上面选一个最接近的选项。",
     "numbers": {
       "debt": "来看看信用卡到底让你花了多少钱。你的数据从哪里来？",
       "spending": "导入你的数据，我来告诉你钱都花到哪儿了。",
@@ -5212,5 +5244,30 @@
     "gone": "此邀请已失效。请向发送者索取新的邀请。",
     "missing": "此链接不完整。请重新打开邀请中的链接。",
     "accountExists": "该地址已有账户。请登录后接受邀请。"
+  },
+  "cardRecurring": {
+    "title": "银行卡上的周期性消费",
+    "description": "来自过去 12 个月的刷卡记录。分期和转账不计入。",
+    "subscriptions": "订阅",
+    "habits": "习惯",
+    "activeTotal": "进行中：{{amount}}/月",
+    "habitsTotal": "12 个月共 {{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12 个月共 {{amount}}",
+    "active": "进行中",
+    "stopped": "已停止",
+    "charges": "扣款：{{count}} 次",
+    "hide": "从此列表中隐藏",
+    "unhide": "重新显示",
+    "showHidden": "显示已隐藏（{{count}}）",
+    "hideHidden": "收起已隐藏",
+    "none": "未找到。",
+    "unconverted": "{{currencies}} 的扣款未计入：没有汇率。",
+    "installmentsLeftOut": "未计入的分期记录：{{count}}",
+    "subscriptionsHint": "大约每月扣费一次。金额变化较大的显示平均值。",
+    "perMonthAverage": "平均 {{amount}}/月",
+    "lastCharge": "最近一次扣费：{{amount}}",
+    "habitsHint": "在同一处频繁消费，金额不固定。",
+    "onlyActive": "仅显示有效"
   }
 }
