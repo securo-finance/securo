@@ -600,3 +600,48 @@ async def test_two_plans_of_one_brand_keep_a_key_each(session):
     result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 8, 25))
 
     assert sorted(i.key for i in result.items) == ["google:41.90", "google:9.99"]
+
+
+@pytest.mark.asyncio
+async def test_a_one_off_purchase_after_the_last_bill_is_not_the_new_price(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 12):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, m, 9)))
+    # 21 days after the last bill, before the next one is due.
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "49.90", date(2026, 11, 30)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 2))
+
+    [item] = result.items
+    assert (item.key, item.last_amount, item.monthly_cost, item.annual_cost) == (
+        "apple:monthly",
+        Decimal("14.90"),
+        Decimal("14.90"),
+        Decimal("178.80"),
+    )
+    assert result.active_subscriptions_monthly == Decimal("14.90")
+    assert result.active_subscriptions_annual == Decimal("178.80")
+
+
+@pytest.mark.asyncio
+async def test_a_one_off_purchase_does_not_change_a_subscriptions_key(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 12):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, m, 9)))
+    await session.commit()
+
+    async def subscription_ids(reference_date):
+        result = await detect_card_recurring(session, ws.id, reference_date=reference_date)
+        return [i.key for i in result.items if i.kind == CardRecurringKindEnum.SUBSCRIPTION]
+
+    assert await subscription_ids(date(2026, 11, 12)) == ["apple:monthly"]
+    # One purchase two days after a bill, then the plan goes on into 2027.
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "49.90", date(2026, 11, 11)))
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, 12, 9)))
+    for m in range(1, 4):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2027, m, 9)))
+    await session.commit()
+
+    assert await subscription_ids(date(2026, 11, 12)) == ["apple:monthly"]
+    assert await subscription_ids(date(2027, 3, 12)) == ["apple:monthly"]
