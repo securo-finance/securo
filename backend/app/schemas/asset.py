@@ -125,6 +125,9 @@ class AssetRead(BaseModel):
     purchase_price: Optional[float] = None
     sell_date: Optional[_date] = None
     sell_price: Optional[float] = None
+    # True once sell_date has come (workspace's today). A sale dated in the
+    # future leaves the holding held, and in the totals, until that day.
+    is_sold: bool = False
     growth_type: Optional[str] = None
     growth_rate: Optional[float] = None
     growth_frequency: Optional[str] = None
@@ -158,7 +161,7 @@ class AssetRead(BaseModel):
     total_invested: Optional[float] = None
     realized_gain: Optional[float] = None
     transaction_count: int = 0
-    # Closed holdings only (sell_date set), on list and single reads: what the
+    # Closed holdings only (is_sold), on list and single reads: what the
     # sold units cost (`sold_cost`) and brought in after sell fees
     # (`sale_proceeds`), and the average buy and sell price per unit, in the
     # units held after any split. From the ledger, or from the purchase and

@@ -10,7 +10,7 @@ from sqlalchemy import select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_clock import app_timezone, app_today
+from app.core.app_clock import app_timezone, app_today, today_in, workspace_timezone
 from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.models.account import Account
 from app.models.asset import (
@@ -23,6 +23,7 @@ from app.models.asset import (
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.core.config import get_settings
 from app.providers.market_price import (
     MarketPriceProvider,
@@ -219,6 +220,7 @@ def _asset_to_read(
         purchase_price=float(asset.purchase_price) if asset.purchase_price is not None else None,
         sell_date=asset.sell_date,
         sell_price=float(asset.sell_price) if asset.sell_price is not None else None,
+        is_sold=is_sold(asset),
         growth_type=asset.growth_type,
         growth_rate=float(asset.growth_rate) if asset.growth_rate is not None else None,
         growth_frequency=asset.growth_frequency,
@@ -864,7 +866,8 @@ async def _fill_closed_positions(
     # Local import: asset_transaction_service imports this module.
     from app.services import asset_transaction_service
 
-    sold = [(a, r) for a, r in zip(assets, reads) if a.sell_date is not None]
+    today = app_today()
+    sold = [(a, r) for a, r in zip(assets, reads) if is_sold(a, today)]
     ledger_ids = [a.id for a, r in sold if r.transaction_count > 0]
     by_asset: dict[uuid.UUID, list[AssetTransaction]] = {}
     if ledger_ids:
@@ -1667,16 +1670,26 @@ async def get_portfolio_trend(
 
 
 def held_on(as_of_date: Optional[date] = None):
-    """Filter for assets held on `as_of_date`.
+    """Filter for assets held on `as_of_date` (today when left out).
 
-    With no date (the live view) only assets with no sell_date count, as
-    before. With a date, an asset sold after that date was still held on it,
-    so a past snapshot includes it. From the sale day on it is left out:
-    by then the proceeds are usually recorded in an account.
+    An asset sold after that date was still held on it, so it counts: a past
+    snapshot includes it, and a sale scheduled for a future date only takes
+    the holding out from that date on. From the sale day on it is left out:
+    by then the proceeds are usually recorded in an account. `is_sold` is the
+    same rule for one asset.
     """
-    if as_of_date is None:
-        return Asset.sell_date.is_(None)
-    return or_(Asset.sell_date.is_(None), Asset.sell_date > as_of_date)
+    on = as_of_date if as_of_date is not None else app_today()
+    return or_(Asset.sell_date.is_(None), Asset.sell_date > on)
+
+
+def is_sold(asset: Asset, today: Optional[date] = None) -> bool:
+    """Whether the asset's sale date has come (today when left out).
+
+    A sale dated in the future leaves the asset held until then, the same
+    rule `held_on` applies to queries.
+    """
+    on = today if today is not None else app_today()
+    return asset.sell_date is not None and asset.sell_date <= on
 
 
 async def get_asset_values_at(
@@ -1694,8 +1707,8 @@ async def get_asset_values_at(
     multi-tenant code paths), otherwise treated as a legacy user_id
     filter. Both branches honor the `is_archived=False` filter.
 
-    - as_of_date=None: uses live prices (current view); sold assets are
-      left out.
+    - as_of_date=None: uses live prices (current view); assets whose sale
+      date has come are left out, and a sale dated later still counts.
     - as_of_date set: uses the latest AssetValue on or before that date,
       falling back to purchase_price only if the asset existed by that date.
       An asset sold after that date was still held on it and counts, the
@@ -1912,6 +1925,18 @@ async def _last_split_dates(
     return {aid: d for aid, d in rows.all()}
 
 
+async def _workspace_todays(
+    session: AsyncSession, workspace_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, date]:
+    """Today's date in each workspace's own calendar, in one query."""
+    if not workspace_ids:
+        return {}
+    rows = await session.execute(
+        select(Workspace.id, Workspace.timezone).where(Workspace.id.in_(workspace_ids))
+    )
+    return {wid: today_in(workspace_timezone(name)) for wid, name in rows.all()}
+
+
 async def refresh_all_market_prices(
     session: AsyncSession,
     *,
@@ -1938,7 +1963,12 @@ async def refresh_all_market_prices(
     conditions = [
         Asset.valuation_method == "market_price",
         Asset.is_archived == False,
-        Asset.sell_date.is_(None),
+        # A sale dated in the future leaves the holding priced until then, in
+        # its own workspace's calendar. The scheduled sweep runs outside any
+        # workspace, and two calendars sit at most two days apart, so the
+        # query keeps every sale that may still be ahead somewhere and each
+        # holding is then held to its workspace's date below.
+        held_on(app_today() - timedelta(days=2)),
         Asset.ticker.isnot(None),
         in_active_workspace(Asset.workspace_id),
     ]
@@ -1947,6 +1977,8 @@ async def refresh_all_market_prices(
 
     result = await session.execute(select(Asset).where(*conditions))
     assets = list(result.scalars().all())
+    todays = await _workspace_todays(session, {asset.workspace_id for asset in assets})
+    assets = [a for a in assets if not is_sold(a, todays.get(a.workspace_id))]
 
     if not assets:
         return {"refreshed": 0, "skipped": 0, "rate_limited": 0}
@@ -2022,7 +2054,15 @@ async def refresh_all_market_prices(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    current_by_id = {asset.id: asset for asset in locked.scalars().all()}
+    locked_rows = list(locked.scalars().all())
+    # The provider may have answered after midnight somewhere: a holding
+    # whose sale day came while it waited is sold now and is left alone.
+    todays = await _workspace_todays(session, {asset.workspace_id for asset in locked_rows})
+    current_by_id = {
+        asset.id: asset
+        for asset in locked_rows
+        if not is_sold(asset, todays.get(asset.workspace_id))
+    }
 
     # Split dates are read only now, after the holdings are locked: a split
     # recorded while the provider was answering must be seen by this write,
