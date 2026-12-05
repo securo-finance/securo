@@ -1432,7 +1432,6 @@
     "confirmClose": "Encerrar esta conta? Ela será ocultada dos totais.",
     "confirmCloseBank": "Isso também interromperá a sincronização desta conta.",
     "mergedCount": "{{count}} transações mescladas com dados sincronizados",
-    "selectConnector": "Selecionar Conector",
     "selectConnectorDesc": "Escolha um provedor de conexão bancária",
     "connectorNotConfigured": "Este conector requer configuração. Configure as credenciais necessárias para habilitá-lo.",
     "connectorAskAdmin": "Este conector não está configurado. Peça a um administrador para configurá-lo.",
@@ -1449,8 +1448,7 @@
       "simplefin": {
         "name": "Bancos dos EUA e do Canadá",
         "description": "Bancos dos Estados Unidos e do Canadá."
-      },
-      "unavailable": "Indisponível no momento. Tente mais tarde."
+      }
     },
     "selectCountry": "Selecione o país",
     "selectCountryDesc": "Escolha o país do seu banco",
@@ -1567,9 +1565,6 @@
     "importPending": "Importar transações pendentes",
     "syncAssets": "Importar ativos de investimento",
     "syncAssetsHint": "Quando desativado, esta conexão sincroniza contas e transações, mas não altera os investimentos do provedor.",
-    "initialSyncSettings": "Opções de sincronização",
-    "initialSyncSettingsDesc": "Escolha o que o Securo deve importar antes de abrir o conector.",
-    "continueToConnector": "Continuar para o conector",
     "providerFailed": "O provedor bancário não conseguiu concluir o pedido. Tente de novo em instantes.",
     "syncFailed": "A sincronização falhou. Tente de novo em instantes."
   },

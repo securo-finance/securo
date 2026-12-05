@@ -1426,7 +1426,6 @@
     "confirmClose": "Close this account? It will be hidden from totals.",
     "confirmCloseBank": "This will also stop syncing this account.",
     "mergedCount": "{{count}} transactions merged with synced data",
-    "selectConnector": "Select Connector",
     "selectConnectorDesc": "Choose a bank connection provider",
     "connectorNotConfigured": "This connector requires configuration. Set up the required credentials to enable it.",
     "connectorAskAdmin": "This connector is not set up. Ask an administrator to configure it.",
@@ -1443,8 +1442,7 @@
       "simplefin": {
         "name": "US and Canadian banks",
         "description": "Banks in the United States and Canada."
-      },
-      "unavailable": "Unavailable right now. Please try again later."
+      }
     },
     "selectCountry": "Select country",
     "selectCountryDesc": "Choose the country your bank is in",
@@ -1561,9 +1559,6 @@
     "importPending": "Import pending transactions",
     "syncAssets": "Import investment assets",
     "syncAssetsHint": "When disabled, this connection syncs accounts and transactions but leaves provider investment holdings untouched.",
-    "initialSyncSettings": "Sync options",
-    "initialSyncSettingsDesc": "Choose what Securo should import before opening the connector.",
-    "continueToConnector": "Continue to connector",
     "providerFailed": "The bank provider could not complete the request. Try again in a moment.",
     "syncFailed": "The sync failed. Try again in a moment."
   },

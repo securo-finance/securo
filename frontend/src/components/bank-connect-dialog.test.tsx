@@ -133,3 +133,35 @@ describe('BankConnectDialog reconnect sync timeout', () => {
     expect(onClose).toHaveBeenCalled()
   })
 })
+
+describe('BankConnectDialog first connection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.getConnectToken.mockResolvedValue('tok-connect')
+    api.handleCallback.mockResolvedValue({ id: 'conn-new', status: 'active' })
+  })
+
+  it('opens the bank widget straight away and imports holdings by default', async () => {
+    const { user } = renderWithProviders(
+      <BankConnectDialog open onClose={vi.fn()} provider="pluggy" supportsAssetSync />,
+    )
+
+    // No options step stands between the picker and the bank's own screen.
+    await user.click(await screen.findByRole('button', { name: 'Complete Pluggy' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await waitFor(() =>
+      expect(api.handleCallback).toHaveBeenCalledWith('item-1', 'pluggy', undefined, { sync_assets: true }),
+    )
+  })
+
+  it('sends no asset setting for a provider that imports no holdings', async () => {
+    const { user } = renderWithProviders(<BankConnectDialog open onClose={vi.fn()} provider="pluggy" />)
+
+    await user.click(await screen.findByRole('button', { name: 'Complete Pluggy' }))
+
+    await waitFor(() =>
+      expect(api.handleCallback).toHaveBeenCalledWith('item-1', 'pluggy', undefined, undefined),
+    )
+  })
+})
