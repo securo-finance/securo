@@ -26,7 +26,11 @@ from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.core.currency import normalize_currency_code, same_currency
+from app.core.currency import (
+    normalize_currency_code,
+    parse_supported_currency,
+    same_currency,
+)
 from app.core.money import (
     MAX_FX_RATE,
     MAX_MONEY_AMOUNT,
@@ -1804,7 +1808,10 @@ async def propose_create_goal(
     color: str | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
-    resolved_currency = (currency or "BRL").upper()
+    try:
+        resolved_currency = parse_supported_currency("BRL" if currency is None else currency)
+    except ValueError as exc:
+        return {"error": str(exc)}
     resolved_deadline = parse_date(deadline) if deadline else None
     resolved_initial = float(initial_amount) if initial_amount is not None else 0.0
     preview = {
