@@ -7,8 +7,9 @@ So card charges are grouped by brand (the first significant word once the
 card network's noise is gone), then split by amount band:
 
 - a band billed about once a month at a stable amount is a subscription;
-- a brand billed once a month whose amount varies past one band (a
-  supplier's bill) is one subscription, costed at its average;
+- a brand billed once a month whose amount left one band is one
+  subscription: at its current price when the price moved, at its average
+  when the amount varies bill to bill (a supplier's bill);
 - what is left of a brand, seen in at least ``HABIT_MIN_MONTHS`` of the
   window, is a habit (rides, fuel, coffee), summed per brand.
 
@@ -177,6 +178,21 @@ def _billed_monthly(rows: list[tuple[Transaction, Decimal]]) -> bool:
     return len(rows) / _months(rows) <= SUBSCRIPTION_MAX_PER_MONTH
 
 
+def _price_moved(
+    rows: list[tuple[Transaction, Decimal]], bands: list[list[tuple[Transaction, Decimal]]]
+) -> bool:
+    """Each band is one stretch of the series in date order.
+
+    39.90 until May and 55.90 since is a price that moved, even one charge
+    after the change; 990, 1260, 1050, 1383 is a bill that varies, its bands
+    taking turns.
+    """
+    band_of = {id(row): n for n, band in enumerate(bands) for row in band}
+    ordered = [band_of[id(row)] for row in sorted(rows, key=lambda r: r[0].date)]
+    stretches = 1 + sum(a != b for a, b in zip(ordered, ordered[1:]))
+    return stretches == len(bands)
+
+
 def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
     if not _billed_monthly(rows):
         return False
@@ -198,12 +214,17 @@ def _item(
     rows = sorted(rows, key=lambda r: r[0].date)
     last_tx, last_amount = rows[-1]
     if kind == CardRecurringKindEnum.SUBSCRIPTION:
+        total = sum((a for _, a in rows), Decimal("0"))
         if variable:
             # A bill that changes every month costs its average, not its last amount.
-            monthly = sum((a for _, a in rows), Decimal("0")) / len(rows)
+            monthly = total / len(rows)
+            # Over a whole year it cost what was billed (a skipped month
+            # included); seen for less, its average stands for the months unseen.
+            covers_year = (today - rows[0][0].date).days >= window_days - SUBSCRIPTION_GAP_DAYS[1]
+            annual = total if covers_year else monthly * 12
         else:
             monthly = last_amount  # the current price, not an average over old ones
-        annual = monthly * 12
+            annual = monthly * 12
         # A brand that is one subscription keeps one key whether its amounts
         # fall in one band or several: a hidden row stays hidden when an old
         # amount leaves the window. Only a brand with several plans keys them
@@ -302,8 +323,9 @@ async def detect_card_recurring(
         habit_rows = rows
         if len(rows) / _months(rows) <= HABIT_ONLY_ABOVE_PER_MONTH:
             bands = amount_bands(rows, amount=lambda r: r[1])
-            # A supplier billed every month at an amount that varies more than
-            # a band holds: its bands are one bill, not several stopped plans.
+            # A brand billed every month whose amount left one band is one
+            # subscription, not several stopped plans: at its current price
+            # when the price moved, at its average when every bill differs.
             if len(bands) > 1 and _months(rows) >= HABIT_MIN_MONTHS and _billed_monthly(rows):
                 items.append(
                     _item(
@@ -313,7 +335,8 @@ async def detect_card_recurring(
                         currency,
                         today,
                         LOOKBACK_DAYS,
-                        variable=True,
+                        variable=not _price_moved(rows, bands),
+                        whole_brand=True,
                     )
                 )
                 continue
