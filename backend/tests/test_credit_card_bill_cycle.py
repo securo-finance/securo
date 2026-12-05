@@ -316,6 +316,51 @@ async def test_unpaired_payment_after_close_stays_older_debt(session, test_user,
     assert await _bill_total(session, test_workspace, account, jan, dec) == Decimal("30.00")
 
 
+@pytest.mark.asyncio
+async def test_fallback_effective_date_is_not_a_bill_placement(session, test_user, test_workspace):
+    """Without a due day the effective date is the purchase date itself, so
+    a purchase on 05/12 only looks filed on the December bill (due 05/12).
+    It was made after the close (25/11) and counts on the January bill only."""
+    account = await _card(session, test_user, test_workspace, 25, None)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "0")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "0")
+    purchase = await _purchase(session, test_user, test_workspace, account, date(2026, 12, 5), "100.00")
+    await session.commit()
+
+    assert purchase.effective_date == dec.due_date
+    assert purchase.id not in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert purchase.id in await _bill_rows(session, test_user, test_workspace, account, jan, dec)
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_row_filed_on_the_bill_is_not_also_older_debt(session, test_user, test_workspace):
+    """A row the bank unlinked from the December bill keeps its due date
+    (05/12) as effective date, though it was made before the cycle (20/10).
+    It counts on the December bill, so it is not also older debt that the
+    paired payment of 28/11 would settle first."""
+    account = await _card(session, test_user, test_workspace, 25, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "160.00")
+    await _purchase(session, test_user, test_workspace, account, date(2026, 11, 10), "100.00", bill=dec)
+    unlinked = await _purchase(session, test_user, test_workspace, account, date(2026, 10, 20), "60.00")
+    unlinked.effective_date = dec.due_date
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="payment 2026-11-28",
+        amount=Decimal("160.00"), currency="BRL", amount_primary=Decimal("160.00"),
+        date=date(2026, 11, 28),
+        effective_date=compute_effective_date(date(2026, 11, 28), 25, 5),
+        type="credit", source="manual", status="posted",
+        transfer_pair_id=uuid.uuid4(), created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    assert unlinked.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("0.00")
+
+
 @pytest.mark.parametrize(
     "start, end, close_day, expected",
     [

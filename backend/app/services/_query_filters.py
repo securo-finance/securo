@@ -203,6 +203,22 @@ def is_card_repayment():
     )
 
 
+def preclassified_to_bill(bill_due_date):
+    """A row no bill is linked to that the cycle math already filed on the
+    bill due on ``bill_due_date`` (sync-pending charges of the open bill,
+    issue #92). ``compute_effective_date`` always lands after the purchase
+    date, so an ``effective_date`` equal to the purchase date is only the
+    fallback of a card without both cycle days, not a placement. NULL-safe,
+    so it can be negated."""
+    return func.coalesce(
+        and_(
+            Transaction.effective_date == bill_due_date,
+            Transaction.effective_date > Transaction.date,
+        ),
+        False,
+    )
+
+
 def in_bill_window(
     date_col,
     date_from: Optional[date],
@@ -219,10 +235,10 @@ def in_bill_window(
     date pays this bill, not the cycle it was made in. Any other row is
     placed by the cycle it was made in, ``purchase_window`` from
     ``credit_card_service.bill_purchase_window``, so a purchase made after
-    the close counts only on the next bill, or by its ``effective_date``
-    when that already names this bill's due date ``bill_due_date`` (the
-    sync classified it to this bill). Without a purchase window every row
-    is placed by the bill window."""
+    the close counts only on the next bill, or by ``preclassified_to_bill``
+    when the cycle math already filed it on this bill's due date
+    ``bill_due_date``. Without a purchase window every row is placed by the
+    bill window."""
     bounds = []
     if date_from is not None:
         bounds.append(date_col >= date_from)
@@ -241,7 +257,7 @@ def in_bill_window(
             not_(by_bill_window),
             or_(
                 and_(date_col >= first, date_col <= last),
-                Transaction.effective_date == bill_due_date,
+                preclassified_to_bill(bill_due_date),
             ),
         ),
     )
