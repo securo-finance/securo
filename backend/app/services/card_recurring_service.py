@@ -7,6 +7,8 @@ So card charges are grouped by brand (the first significant word once the
 card network's noise is gone), then split by amount band:
 
 - a band billed about once a month at a stable amount is a subscription;
+- a brand billed once a month whose amount varies past one band (a
+  supplier's bill) is one subscription, costed at its average;
 - what is left of a brand, seen in at least ``HABIT_MIN_MONTHS`` of the
   window, is a habit (rides, fuel, coffee), summed per brand.
 
@@ -37,7 +39,9 @@ from app.services.recurring_detector_service import amount_in_currency, pnl_tran
 LOOKBACK_DAYS = 365
 BAND_TOLERANCE = Decimal("0.20")  # a price increase up to 20% stays in its band
 SUBSCRIPTION_MIN_CHARGES = 3
-SUBSCRIPTION_GAP_DAYS = (25, 35)  # median days between charges
+SUBSCRIPTION_GAP_DAYS = (25, 35)  # days between two monthly charges
+SUBSCRIPTION_MONTHLY_GAP_SHARE = 2 / 3  # of the gaps; the rest may be a skipped month
+SUBSCRIPTION_MIN_GAP_DAYS = 20  # two charges closer than this are not one a month
 SUBSCRIPTION_MAX_PER_MONTH = 1.2
 SUBSCRIPTION_MAX_AMOUNT_CV = 0.15  # coefficient of variation of the amounts
 HABIT_ONLY_ABOVE_PER_MONTH = 3.0  # a brand charged this often is a habit, whatever the bands
@@ -151,7 +155,13 @@ def _sellers(rows: list[tuple[Transaction, Decimal]]) -> set[str]:
     } - {""}
 
 
-def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
+def _billed_monthly(rows: list[tuple[Transaction, Decimal]]) -> bool:
+    """Charged about once a month, by one seller.
+
+    Most gaps fall in SUBSCRIPTION_GAP_DAYS (a skipped month may be left)
+    and none is shorter than SUBSCRIPTION_MIN_GAP_DAYS: a median alone let
+    two buys on one day and gaps of 80 days pass as monthly.
+    """
     if len(rows) < SUBSCRIPTION_MIN_CHARGES:
         return False
     # The same price from different sellers of a marketplace is shopping.
@@ -160,9 +170,15 @@ def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
     rows = sorted(rows, key=lambda r: r[0].date)
     gaps = [(rows[i][0].date - rows[i - 1][0].date).days for i in range(1, len(rows))]
     low, high = SUBSCRIPTION_GAP_DAYS
-    if not low <= statistics.median(gaps) <= high:
+    if min(gaps) < SUBSCRIPTION_MIN_GAP_DAYS:
         return False
-    if len(rows) / _months(rows) > SUBSCRIPTION_MAX_PER_MONTH:
+    if sum(low <= g <= high for g in gaps) < SUBSCRIPTION_MONTHLY_GAP_SHARE * len(gaps):
+        return False
+    return len(rows) / _months(rows) <= SUBSCRIPTION_MAX_PER_MONTH
+
+
+def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
+    if not _billed_monthly(rows):
         return False
     amounts = [float(a) for _, a in rows]
     mean = statistics.mean(amounts)
@@ -176,10 +192,16 @@ def _item(
     currency: str,
     today: date,
     window_days: int,
+    variable: bool = False,
 ) -> CardRecurringItem:
     rows = sorted(rows, key=lambda r: r[0].date)
     last_tx, last_amount = rows[-1]
-    if kind == CardRecurringKindEnum.SUBSCRIPTION:
+    if variable:
+        # A bill that changes every month costs its average, not its last amount.
+        monthly = sum((a for _, a in rows), Decimal("0")) / len(rows)
+        annual = monthly * 12
+        key = f"{brand}:monthly"
+    elif kind == CardRecurringKindEnum.SUBSCRIPTION:
         monthly = last_amount  # the current price, not an average over old ones
         annual = monthly * 12
         key = f"{brand}:{statistics.median([a for _, a in rows]):.2f}"
@@ -272,8 +294,24 @@ async def detect_card_recurring(
     for brand, rows in by_brand.items():
         habit_rows = rows
         if len(rows) / _months(rows) <= HABIT_ONLY_ABOVE_PER_MONTH:
+            bands = amount_bands(rows, amount=lambda r: r[1])
+            # A supplier billed every month at an amount that varies more than
+            # a band holds: its bands are one bill, not several stopped plans.
+            if len(bands) > 1 and _months(rows) >= HABIT_MIN_MONTHS and _billed_monthly(rows):
+                items.append(
+                    _item(
+                        brand,
+                        CardRecurringKindEnum.SUBSCRIPTION,
+                        rows,
+                        currency,
+                        today,
+                        LOOKBACK_DAYS,
+                        variable=True,
+                    )
+                )
+                continue
             habit_rows, subscription_bands = [], []
-            for band in amount_bands(rows, amount=lambda r: r[1]):
+            for band in bands:
                 if _is_subscription(band):
                     subscription_bands.append(band)
                 else:
