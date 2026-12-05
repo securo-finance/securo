@@ -249,7 +249,8 @@ export function WorkspaceSwitcher({
             <Settings size={14} />
             <span className="flex-1">{t('workspace.settingsMenu', 'Workspace settings')}</span>
           </DropdownMenuItem>
-          {!cannotCreate && (
+          {/* An account being closed can't create workspaces (ADR 0059). */}
+          {!cannotCreate && !user.closing_on && (
             <DropdownMenuItem
               onClick={() => setCreateOpen(true)}
               className="flex items-center gap-2"

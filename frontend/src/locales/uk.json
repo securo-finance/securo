@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Ніколи"
   },
   "dashboard": {
+    "uncategorized": "Без категорії",
     "title": "Панель",
     "greetingMorning": "Доброго ранку",
     "greetingAfternoon": "Добрий день",
@@ -1403,6 +1404,7 @@
     "syncDone": "Синхронізацію завершено",
     "syncRateLimited": "Досягнуто добовий ліміт банку, нових даних не отримано. Спробуйте пізніше.",
     "syncPartial": "Частину рахунків оновлено, але для решти досягнуто добовий ліміт банку. Їх буде оновлено пізніше.",
+    "syncTimedOut": "Минув час очікування відповіді під час синхронізації. Вона все ще може завершитися у фоновому режимі — оновіть сторінку за мить, щоб перевірити.",
     "syncError": "Синхронізація не вдалася",
     "syncFailure": {
       "failedAt": "Остання синхронізація не вдалася {{when}}.",
@@ -2306,7 +2308,8 @@
       "split_in_future": "спліт не може мати майбутню дату",
       "nothing_held_before_split": "до спліту в позиції немає паперів",
       "too_large": "позиція стане завеликою для збереження",
-      "holding_moved": "позицію було перейменовано або переміщено до іншого гаманця під час імпорту"
+      "holding_moved": "позицію було перейменовано, переміщено до іншого гаманця або архівовано під час імпорту",
+      "ambiguous_holding": "у цьому гаманці кілька позицій за цим тикером, що ведуться вручну; запишіть угоду в потрібну"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2453,6 +2456,7 @@
     "sourcePurchase": "Купівля",
     "valueAdded": "Вартість додано",
     "valueDeleted": "Вартість видалено",
+    "valueTooLarge": "{{field}}: завелике значення. Максимум {{max}}.",
     "sold": "Продано",
     "synced": "Синхронізовано",
     "syncedFrom": "Синхронізовано з {{source}}",
@@ -2574,7 +2578,34 @@
     "confirmRegenerate": "Параметри зростання змінено. Усі автоматично згенеровані значення буде видалено та перераховано. Ручні значення збережуться.",
     "regenerate": "Перегенерувати",
     "linkedLoans": "Пов’язані кредити",
-    "propertyEquity": "Вартість {{value}} · Борг {{debt}} · Власний капітал {{equity}}"
+    "propertyEquity": "Вартість {{value}} · Борг {{debt}} · Власний капітал {{equity}}",
+    "performanceCustomBenchmarkHint": "Користувацькі бенчмарки поєднують від 2 до 6 компонентів із щоденним ребалансуванням до цільових часток після конвертації кожного компонента у валюту вашого портфеля.",
+    "customBenchmarksTitle": "Користувацькі бенчмарки",
+    "customBenchmarkCreate": "Створити бенчмарк",
+    "customBenchmarkCreateTitle": "Створити користувацький бенчмарк",
+    "customBenchmarkEditTitle": "Редагувати користувацький бенчмарк",
+    "customBenchmarkDialogDescription": "Поєднайте від 2 до 6 індексів, ETF, акцій або криптовалют у користувацький бенчмарк із цільовими частками.",
+    "customBenchmarkNameLabel": "Назва бенчмарка",
+    "customBenchmarkNamePlaceholder": "напр., 80/20 Global",
+    "customBenchmarkSearchLabel": "Додати компонент",
+    "customBenchmarkSearchPlaceholder": "Знайти індекс, ETF, акцію або криптовалюту…",
+    "customBenchmarkComponentsLabel": "Компоненти ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Скористайтеся пошуком вище, щоб додати від 2 до 6 компонентів.",
+    "customBenchmarkNeedMoreComponents": "Додайте щонайменше {{min}} компоненти.",
+    "customBenchmarkWeightLabel": "Частка для {{name}} (%)",
+    "customBenchmarkSplitEqually": "Розділити порівну",
+    "customBenchmarkTotalExact": "Разом: 100%",
+    "customBenchmarkTotalRemaining": "Разом: {{total}}% (залишилось {{remaining}}%)",
+    "customBenchmarkTotalOver": "Разом: {{total}}% (перевищення {{over}}%)",
+    "customBenchmarkInvalidWeight": "Кожна частка має бути від 0,01% до 99,99% і містити щонайбільше 2 знаки після коми.",
+    "customBenchmarkRemoveComponent": "Видалити {{name}}",
+    "customBenchmarkEditLabel": "Редагувати {{name}}",
+    "customBenchmarkDeleteLabel": "Видалити {{name}}",
+    "customBenchmarkCreated": "Створено користувацький бенчмарк «{{name}}»",
+    "customBenchmarkUpdated": "Оновлено користувацький бенчмарк «{{name}}»",
+    "customBenchmarkDeleted": "Видалено користувацький бенчмарк «{{name}}»",
+    "customBenchmarkSaveError": "Не вдалося зберегти користувацький бенчмарк.",
+    "customBenchmarkDeleteError": "Не вдалося видалити користувацький бенчмарк."
   },
   "reports": {
     "section": "Аналітика",
@@ -3389,6 +3420,7 @@
     "reading": "Читаю…",
     "understood": "Зрозумів: {{intents}}.",
     "notUnderstood": "Не вдалося це розпізнати. Виберіть найближчий варіант вище.",
+    "noAssistant": "Асистента в цьому просторі ще не налаштовано, тому я не можу читати фрази. Виберіть найближчий варіант вище.",
     "numbers": {
       "debt": "Дізнаймося, скільки вам насправді коштує картка. Звідки візьмемо ваші цифри?",
       "spending": "Додайте свої цифри, і я покажу, куди пішли гроші.",
@@ -5308,5 +5340,30 @@
     "gone": "Це запрошення більше не дійсне. Попросіть відправника надіслати нове.",
     "missing": "Посилання неповне. Відкрийте посилання із запрошення ще раз.",
     "accountExists": "Обліковий запис із цією адресою вже існує. Увійдіть, щоб прийняти запрошення."
+  },
+  "cardRecurring": {
+    "title": "Регулярні платежі за картками",
+    "description": "Знайдено у списаннях за картками за останні 12 місяців. Розстрочки й перекази не враховуються.",
+    "subscriptions": "Підписки",
+    "habits": "Звички",
+    "activeTotal": "Активні: {{amount}}/міс.",
+    "habitsTotal": "{{amount}} за 12 місяців",
+    "perMonth": "{{amount}}/міс.",
+    "perYear": "{{amount}} за 12 місяців",
+    "active": "Активна",
+    "stopped": "Припинена",
+    "charges": "Списань: {{count}}",
+    "hide": "Приховати з цього списку",
+    "unhide": "Показати знову",
+    "showHidden": "Показати приховані ({{count}})",
+    "hideHidden": "Сховати приховані",
+    "none": "Нічого не знайдено.",
+    "unconverted": "Списання в {{currencies}} не враховуються: немає обмінного курсу.",
+    "installmentsLeftOut": "Рядків розстрочки не враховано: {{count}}",
+    "subscriptionsHint": "Списується приблизно раз на місяць. Якщо сума сильно змінюється, показано середнє.",
+    "perMonthAverage": "у середньому {{amount}}/міс.",
+    "lastCharge": "Останнє списання: {{amount}}",
+    "habitsHint": "Часті витрати в одному місці, суми різні.",
+    "onlyActive": "Лише активні"
   }
 }

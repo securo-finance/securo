@@ -859,6 +859,7 @@
     "passkeyNeverUsed": "Nikdy"
   },
   "dashboard": {
+    "uncategorized": "Bez kategorie",
     "title": "Přehled",
     "greetingMorning": "Dobré ráno",
     "greetingAfternoon": "Dobré odpoledne",
@@ -1462,6 +1463,7 @@
     "syncDone": "Synchronizace dokončena",
     "syncRateLimited": "Dosáhnuto denního limitu banky, žádná nová data nebyla stažena. Zkuste to prosím později.",
     "syncPartial": "Některé účty byly aktualizovány, ale u ostatních byl dosažen denní limit banky. Zkusíme je znovu později.",
+    "syncTimedOut": "Synchronizace vypršela při čekání na odpověď. Může se ještě dokončit na pozadí — zkuste stránku za chvíli obnovit.",
     "syncError": "Synchronizace selhala",
     "syncFailure": {
       "failedAt": "Poslední synchronizace selhala {{when}}.",
@@ -2417,7 +2419,8 @@
       "split_in_future": "split nemůže mít budoucí datum",
       "nothing_held_before_split": "před splitem nejsou drženy žádné kusy",
       "too_large": "pozice by byla příliš velká na uložení",
-      "holding_moved": "pozice byla během importu přejmenována nebo přesunuta do jiné peněženky"
+      "holding_moved": "pozice byla během importu přejmenována, přesunuta do jiné peněženky nebo archivována",
+      "ambiguous_holding": "tato peněženka má více ručně vedených pozic tohoto tickeru; zapište pokyn do té správné"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2566,6 +2569,7 @@
     "sourcePurchase": "Nákup",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",
+    "valueTooLarge": "{{field}}: hodnota je příliš vysoká. Maximum je {{max}}.",
     "sold": "Prodáno",
     "synced": "Synchronizováno",
     "syncedFrom": "Synchronizováno z {{source}}",
@@ -2685,7 +2689,34 @@
     "total": "Celkem",
     "confirmRegenerateTitle": "Přepočítat hodnoty?",
     "confirmRegenerate": "Parametry růstu se změnily. Všechny automaticky vygenerované hodnoty se smažou a přepočítají. Ruční hodnoty zůstanou zachovány.",
-    "regenerate": "Přepočítat"
+    "regenerate": "Přepočítat",
+    "performanceCustomBenchmarkHint": "Vlastní benchmarky kombinují 2 až 6 složek s denním rebalancováním na cílové váhy po převodu každé složky do měny vašeho portfolia.",
+    "customBenchmarksTitle": "Vlastní benchmarky",
+    "customBenchmarkCreate": "Vytvořit vlastní benchmark",
+    "customBenchmarkCreateTitle": "Vytvořit vlastní benchmark",
+    "customBenchmarkEditTitle": "Upravit vlastní benchmark",
+    "customBenchmarkDialogDescription": "Zkombinujte 2 až 6 indexů, ETF, akcií nebo kryptoměn do vlastního benchmarku s cílovými váhami.",
+    "customBenchmarkNameLabel": "Název benchmarku",
+    "customBenchmarkNamePlaceholder": "např. 80/20 Global",
+    "customBenchmarkSearchLabel": "Přidat složku",
+    "customBenchmarkSearchPlaceholder": "Vyhledat index, ETF, akcii nebo kryptoměnu…",
+    "customBenchmarkComponentsLabel": "Složky ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Vyhledejte výše a přidejte 2 až 6 složek.",
+    "customBenchmarkNeedMoreComponents": "Přidejte alespoň {{min}} složky.",
+    "customBenchmarkWeightLabel": "Váha pro {{name}} (%)",
+    "customBenchmarkSplitEqually": "Rozdělit rovnoměrně",
+    "customBenchmarkTotalExact": "Celkem: 100 %",
+    "customBenchmarkTotalRemaining": "Celkem: {{total}} % (zbývá {{remaining}} %)",
+    "customBenchmarkTotalOver": "Celkem: {{total}} % (přesah {{over}} %)",
+    "customBenchmarkInvalidWeight": "Každá váha musí být mezi 0,01 % a 99,99 % s nejvýše 2 desetinnými místy.",
+    "customBenchmarkRemoveComponent": "Odebrat {{name}}",
+    "customBenchmarkEditLabel": "Upravit {{name}}",
+    "customBenchmarkDeleteLabel": "Smazat {{name}}",
+    "customBenchmarkCreated": "Vlastní benchmark „{{name}}“ byl vytvořen",
+    "customBenchmarkUpdated": "Vlastní benchmark „{{name}}“ byl aktualizován",
+    "customBenchmarkDeleted": "Vlastní benchmark „{{name}}“ byl smazán",
+    "customBenchmarkSaveError": "Vlastní benchmark se nepodařilo uložit.",
+    "customBenchmarkDeleteError": "Vlastní benchmark se nepodařilo smazat."
   },
   "reports": {
     "section": "Analytika",
@@ -3520,6 +3551,7 @@
     "reading": "Čtu…",
     "understood": "Rozumím: {{intents}}.",
     "notUnderstood": "Tohle jsem nedokázal zařadit. Vyberte nejbližší možnost výše.",
+    "noAssistant": "Asistent zatím v tomto prostoru není nastavený, takže věty číst nemůžu. Vyberte nejbližší možnost výše.",
     "numbers": {
       "debt": "Zjistěme, kolik vás karta doopravdy stojí. Odkud jsou vaše čísla?",
       "spending": "Přidejte svá čísla a ukážu vám, kam peníze odešly.",
@@ -5447,5 +5479,30 @@
     "gone": "Tato pozvánka už neplatí. Požádejte odesílatele o novou.",
     "missing": "Tento odkaz je neúplný. Otevřete odkaz z pozvánky znovu.",
     "accountExists": "Účet s touto adresou už existuje. Přihlaste se a pozvánku přijměte."
+  },
+  "cardRecurring": {
+    "title": "Opakované platby na vašich kartách",
+    "description": "Nalezeno v platbách kartou za posledních 12 měsíců. Splátky a převody jsou vynechány.",
+    "subscriptions": "Předplatné",
+    "habits": "Zvyky",
+    "activeTotal": "Aktivní: {{amount}}/měsíc",
+    "habitsTotal": "{{amount}} za 12 měsíců",
+    "perMonth": "{{amount}}/měsíc",
+    "perYear": "{{amount}} za 12 měsíců",
+    "active": "Aktivní",
+    "stopped": "Ukončeno",
+    "charges": "Platby: {{count}}",
+    "hide": "Skrýt z tohoto seznamu",
+    "unhide": "Znovu zobrazit",
+    "showHidden": "Zobrazit skryté ({{count}})",
+    "hideHidden": "Schovat skryté",
+    "none": "Nic nenalezeno.",
+    "unconverted": "Platby v {{currencies}} jsou vynechány: chybí směnný kurz.",
+    "installmentsLeftOut": "Vynechané splátky: {{count}}",
+    "subscriptionsHint": "Účtováno zhruba jednou měsíčně. U výrazně proměnlivé částky se zobrazuje průměr.",
+    "perMonthAverage": "průměrně {{amount}}/měsíc",
+    "lastCharge": "Poslední platba: {{amount}}",
+    "habitsHint": "Častá útrata na stejném místě, různé částky.",
+    "onlyActive": "Jen aktivní"
   }
 }

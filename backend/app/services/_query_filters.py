@@ -805,6 +805,8 @@ async def _others_share_in_primary(
     row,
     primary_currency: Optional[str],
     rates: dict[tuple[str, date], Optional[Decimal]],
+    *,
+    in_cents: bool = True,
 ) -> Optional[Decimal]:
     """The non-owner shares of one row, in the primary currency.
 
@@ -816,6 +818,12 @@ async def _others_share_in_primary(
     number in the primary currency. ``rates`` keeps each currency and date
     the aggregation resolved, found or not, so a day with no rate is looked
     up once rather than once per row.
+
+    The share comes back in cents, so every report subtracts the same ones.
+    A caller that adds several parts of one row and rounds the sum itself
+    (reimbursement netting splits one refund's cents over its allocations)
+    asks for ``in_cents=False``: rounding each part first lets the sum drift
+    a cent from the row's own.
     """
     _id, _cat, _type, currency, amount, amount_primary, tx_date, others = row
     others = Decimal(str(others or 0))
@@ -825,6 +833,8 @@ async def _others_share_in_primary(
         return others
     full = abs(Decimal(str(amount or 0)))
     if amount_primary is not None and full:
+        if not in_cents:
+            return others * abs(Decimal(str(amount_primary))) / full
         return others_in_stamp(others, amount, amount_primary)
     if (currency or "").upper() == primary_currency.upper():
         return others
@@ -839,7 +849,7 @@ async def _others_share_in_primary(
     rate = rates[key]
     if rate is None:
         return None
-    return as_stored_amount(others * rate)
+    return as_stored_amount(others * rate) if in_cents else others * rate
 
 
 def others_in_stamp(others, amount, stamp) -> Decimal:

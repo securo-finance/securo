@@ -835,6 +835,63 @@ def _counterparty_tax_id(document: object) -> tuple[Optional[str], Optional[str]
     return kind, value.strip()
 
 
+#: Pluggy categories that only say money moved, not whose account it reached.
+#: Banks file a salary or a Pix from a friend under them as readily as a move
+#: between the person's own accounts.
+_GENERIC_TRANSFER_CATEGORIES = frozenset({"transfer", "transfers", "wire transfers"})
+
+
+#: What a written CPF or CNPJ is made of: ASCII digits and its punctuation.
+#: Anything else (a letter, a mask, a non-ASCII digit) means the value is not
+#: a document, even when stripping it would leave the right number of digits.
+_DOCUMENT_CHARACTERS = frozenset("0123456789.-/")
+
+
+def _full_document_digits(document: object) -> Optional[str]:
+    """The digits of an unmasked CPF or CNPJ, or None when they can't be compared."""
+    if not isinstance(document, dict):
+        return None
+    value = document.get("value")
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or not set(value) <= _DOCUMENT_CHARACTERS:
+        return None
+    digits = "".join(c for c in value if c in "0123456789")
+    return digits if len(digits) in (11, 14) else None
+
+
+def _transfer_category(txn: dict) -> Optional[str]:
+    """Pluggy's category, made specific when it is a generic transfer.
+
+    A generic transfer whose payer and receiver carry the same document is a
+    move between the person's own accounts ("Same person transfer"); with
+    different documents it is money to or from someone else ("Third party
+    transfers"), which counts as income or expense. Without two full documents
+    to compare, the bank's category is kept.
+    """
+    category = txn.get("category")
+    if not isinstance(category, str):
+        # A number or an object here would break the category lookup and,
+        # with it, the whole sync run.
+        return None
+    base = category.split(" - ", 1)[0].strip().casefold()
+    if base not in _GENERIC_TRANSFER_CATEGORIES:
+        return category
+    payment = txn.get("paymentData")
+    if not isinstance(payment, dict):
+        return category
+    payer, receiver = (
+        _full_document_digits(party.get("documentNumber"))
+        if isinstance(party := payment.get(side), dict)
+        else None
+        for side in ("payer", "receiver")
+    )
+    if payer is None or receiver is None:
+        return category
+    return "Same person transfer" if payer == receiver else "Third party transfers"
+
+
 class PluggyProvider(BankProvider):
     """Pluggy (MeuPluggy) open finance provider.
 
@@ -1505,7 +1562,7 @@ class PluggyProvider(BankProvider):
             type=txn_type,
             currency=txn.get("currencyCode"),
             amount_in_account_currency=amount_in_account_currency,
-            pluggy_category=txn.get("category"),
+            pluggy_category=_transfer_category(txn),
             status=status,
             payee=choice.name,
             payee_tax_id_kind=choice.tax_id_kind,

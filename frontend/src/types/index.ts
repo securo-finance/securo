@@ -1486,6 +1486,37 @@ export interface FailedRow {
   error_reason: string
 }
 
+/** A brand charged again and again on a credit card (`/api/forecast/card-recurring`). */
+export interface CardRecurringItem {
+  key: string
+  brand: string
+  kind: 'subscription' | 'habit'
+  merchant_names: string[]
+  account_id: string
+  occurrence_count: number
+  months_with_charges: number
+  first_seen_date: string
+  last_seen_date: string
+  last_amount: string
+  monthly_cost: string
+  annual_cost: string
+  /** A subscription whose bill varies: monthly_cost is its average. */
+  amount_varies: boolean
+  currency: string
+  is_active: boolean
+}
+
+export interface CardRecurringResponse {
+  workspace_id: string
+  currency: string
+  items: CardRecurringItem[]
+  active_subscriptions_monthly: string
+  active_subscriptions_annual: string
+  habits_annual: string
+  installment_rows_left_out: number
+  unconverted_currencies: string[]
+}
+
 export interface RecurringTransaction {
   id: string
   user_id: string
@@ -1782,6 +1813,8 @@ export interface Asset {
   purchase_price: number | null
   sell_date: string | null
   sell_price: number | null
+  // True once sell_date has come; a sale dated later leaves the holding held until then.
+  is_sold: boolean
   growth_type: string | null
   growth_rate: number | null
   growth_frequency: string | null
@@ -1912,11 +1945,34 @@ export interface MarketSymbolQuote {
   quote_type: string | null
 }
 
+export type BenchmarkProvider = 'yahoo' | 'b3' | 'custom'
+
 export interface BenchmarkMatch {
   symbol: string
   name: string
   exchange: string | null
+  provider: BenchmarkProvider
+}
+
+export interface CustomBenchmarkComponent {
   provider: 'yahoo' | 'b3'
+  symbol: string
+  name: string
+  exchange: string | null
+  weight: number
+}
+
+export interface CustomBenchmark {
+  id: string
+  name: string
+  components: CustomBenchmarkComponent[]
+}
+
+export type CustomBenchmarkComponentInput = CustomBenchmarkComponent
+
+export interface CustomBenchmarkInput {
+  name: string
+  components: CustomBenchmarkComponentInput[]
 }
 
 export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
@@ -1958,7 +2014,7 @@ export interface PortfolioRisk {
 export interface BenchmarkPerformance {
   key: string
   symbol: string
-  provider: 'yahoo' | 'b3'
+  provider: BenchmarkProvider
   benchmark_return: number | null
   excess_return: number | null
   source_error?: 'unavailable' | 'rate_limited' | 'no_data' | 'no_fx_rate' | null

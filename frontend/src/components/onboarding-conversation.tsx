@@ -64,6 +64,11 @@ const prefersReducedMotion = () =>
 
 const K = 'onboardingChat'
 
+/** The assistant routes' 404 when the workspace has no agent to answer. */
+const isNoAssistant = (err: unknown) =>
+  (err as { response?: { data?: { detail?: { code?: string } } } } | null)?.response?.data?.detail?.code ===
+  'no_assistant'
+
 /**
  * The first screen after the first sign-in, whether the person signed up or
  * the account was opened for them: a short conversation on an empty page.
@@ -92,7 +97,10 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     staleTime: 1000 * 60 * 10,
   })
   const catalog: OnboardingCatalog | undefined = state?.catalog
-  const assistant = Boolean(state?.assistant)
+  // Set when the assistant routes say this workspace has no agent after all
+  // (removed while the conversation ran): the box goes away with it.
+  const [assistantGone, setAssistantGone] = useState(false)
+  const assistant = Boolean(state?.assistant) && !assistantGone
   const startsInBusiness = current?.kind === 'business'
   const audiences = (catalog?.audiences ?? []).filter((a) => a !== 'business' || state?.can_open_business)
 
@@ -373,8 +381,14 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         return
       }
       goToBranch(chosen, given)
-    } catch {
-      if (!endingRef.current) say({ from: 'securo', key: 'notUnderstood' })
+    } catch (err) {
+      if (endingRef.current) return
+      if (isNoAssistant(err)) {
+        setAssistantGone(true)
+        say({ from: 'securo', key: 'noAssistant' })
+        return
+      }
+      say({ from: 'securo', key: 'notUnderstood' })
     } finally {
       setReading(false)
     }
@@ -403,14 +417,21 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         source,
         ...(audience === 'business' && !startsInBusiness ? { business_name: businessName } : {}),
       })
+      // Whether the assistant speaks last is the workspace it ends in's
+      // question: a switch asks that workspace again.
+      let assistantThere = assistant
       if (saved.switched) {
         // In the background: the list must not show as loading meanwhile.
         await refresh({ background: true })
         await switchWorkspace(saved.workspace_id)
+        assistantThere = await onboardingApi
+          .get()
+          .then((there) => Boolean(there.assistant))
+          .catch(() => false)
       }
       // The first steps read the answers just saved.
       await queryClient.invalidateQueries({ queryKey: ['onboarding'] })
-      if (assistant) {
+      if (assistantThere) {
         // Its last words point at where the assistant lives from now on, and
         // open the chat it hands over to; written here, not by the model.
         const signOff = t(`${K}.signOff`)

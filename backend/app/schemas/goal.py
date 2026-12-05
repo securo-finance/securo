@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.currency import parse_supported_currency
 from app.schemas.category import ICON_MAX_LENGTH
 
 
@@ -14,12 +15,22 @@ def _require_finite(v: Optional[Decimal]) -> Optional[Decimal]:
     return v
 
 
+def _check_goal_currency(value: object) -> object:
+    # "XYZ" and "US1" used to be stored as typed and summed 1:1 into the
+    # primary currency; "brl" was stored lower-case and never matched BRL.
+    if value is None:
+        raise ValueError("currency cannot be null")
+    return parse_supported_currency(value) if isinstance(value, str) else value
+
+
 class GoalCreate(BaseModel):
     name: str
     target_amount: Decimal
     current_amount: Decimal = Decimal("0")
     initial_amount: Optional[Decimal] = None
-    currency: str = "USD"
+    # `validate_default` so an instance that does not offer USD refuses an
+    # omitted currency instead of storing USD.
+    currency: str = Field(default="USD", validate_default=True)
     target_date: Optional[_Date] = None
     tracking_type: str = "manual"
     account_id: Optional[uuid.UUID] = None
@@ -33,6 +44,11 @@ class GoalCreate(BaseModel):
     @classmethod
     def validate_finite_amounts(cls, v: Optional[Decimal]) -> Optional[Decimal]:
         return _require_finite(v)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return _check_goal_currency(value)
 
     @field_validator("tracking_type")
     @classmethod
@@ -63,6 +79,13 @@ class GoalUpdate(BaseModel):
     @classmethod
     def validate_finite_amounts(cls, v: Optional[Decimal]) -> Optional[Decimal]:
         return _require_finite(v)
+
+    # Leaving it out changes nothing; an explicit null is a 422, not a 500
+    # on the NOT NULL column.
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return _check_goal_currency(value)
 
     @field_validator("status")
     @classmethod
