@@ -1441,7 +1441,6 @@
     "confirmClose": "לסגור את החשבון? הוא יוסתר מהסיכומים.",
     "confirmCloseBank": "פעולה זו תעצור גם את סנכרון החשבון.",
     "mergedCount": "{{count}} תנועות מוזגו עם נתונים מסונכרנים",
-    "selectConnector": "בחירת מחבר",
     "selectConnectorDesc": "בחרו ספק חיבור בנקאי",
     "connectorNotConfigured": "מחבר זה דורש הגדרה. הגדירו את פרטי הגישה הנדרשים כדי להפעיל אותו.",
     "connectorAskAdmin": "מחבר זה אינו מוגדר. בקשו ממנהל מערכת להגדיר אותו.",
@@ -1458,8 +1457,7 @@
       "simplefin": {
         "name": "בנקים בארה״ב ובקנדה",
         "description": "בנקים בארצות הברית ובקנדה."
-      },
-      "unavailable": "לא זמין כרגע. נסו שוב מאוחר יותר."
+      }
     },
     "selectCountry": "בחירת מדינה",
     "selectCountryDesc": "בחרו את המדינה שבה נמצא הבנק",
@@ -1576,9 +1574,6 @@
     "importPending": "ייבוא תנועות ממתינות",
     "syncAssets": "ייבוא נכסי השקעה",
     "syncAssetsHint": "כשמושבת, החיבור מסנכרן חשבונות ותנועות אך לא נוגע באחזקות ההשקעה של הספק.",
-    "initialSyncSettings": "אפשרויות סנכרון",
-    "initialSyncSettingsDesc": "בחרו מה Securo ייבא לפני פתיחת המחבר.",
-    "continueToConnector": "המשך למחבר",
     "providerFailed": "ספק הבנקאות לא הצליח להשלים את הבקשה. נסו שוב בעוד רגע.",
     "syncFailed": "הסנכרון נכשל. נסו שוב בעוד רגע."
   },

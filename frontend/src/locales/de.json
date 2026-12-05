@@ -1427,7 +1427,6 @@
     "confirmClose": "Möchtest du dieses Konto schließen? Es wird in den Summen nicht mehr berücksichtigt.",
     "confirmCloseBank": "Dadurch wird auch die Synchronisierung dieses Kontos gestoppt.",
     "mergedCount": "{{count}} Transaktionen mit synchronisierten Daten zusammengeführt",
-    "selectConnector": "Schnittstelle auswählen",
     "selectConnectorDesc": "Wähle einen Anbieter für die Bankverbindung",
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
@@ -1444,8 +1443,7 @@
       "simplefin": {
         "name": "Banken in den USA und Kanada",
         "description": "Banken in den Vereinigten Staaten und Kanada."
-      },
-      "unavailable": "Derzeit nicht verfügbar. Bitte später erneut versuchen."
+      }
     },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
@@ -1562,9 +1560,6 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
-    "initialSyncSettings": "Synchronisierungsoptionen",
-    "initialSyncSettingsDesc": "Wähle aus, was Securo importieren soll, bevor der Connector geöffnet wird.",
-    "continueToConnector": "Weiter zum Connector",
     "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
     "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
