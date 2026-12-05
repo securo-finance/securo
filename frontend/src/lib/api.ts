@@ -113,6 +113,8 @@ import type {
   MarketSymbolMatch,
   MarketSymbolQuote,
   BenchmarkMatch,
+  CustomBenchmark,
+  CustomBenchmarkInput,
   HoldingTradeImport,
   PerformanceMethod,
   PortfolioPerformance,
@@ -1801,6 +1803,16 @@ export const dashboard = {
   },
 }
 
+function normalizeCustomBenchmark(benchmark: CustomBenchmark): CustomBenchmark {
+  return {
+    ...benchmark,
+    components: benchmark.components.map((component) => ({
+      ...component,
+      weight: Number(component.weight),
+    })),
+  }
+}
+
 // Assets
 export const assets = {
   // workspaceId pins the read to one workspace, for a caller whose cache
@@ -1866,6 +1878,39 @@ export const assets = {
   benchmarkSearch: async (q: string, limit = 15): Promise<BenchmarkMatch[]> => {
     const { data } = await api.get('/assets/benchmarks/search', { params: { q, limit } })
     return data
+  },
+  listCustomBenchmarks: async (workspaceId?: string | null): Promise<CustomBenchmark[]> => {
+    const { data } = await api.get<CustomBenchmark[]>(
+      '/assets/benchmarks/custom',
+      workspaceHeader(workspaceId),
+    )
+    return data.map(normalizeCustomBenchmark)
+  },
+  createCustomBenchmark: async (
+    payload: CustomBenchmarkInput,
+    workspaceId?: string | null,
+  ): Promise<CustomBenchmark> => {
+    const { data } = await api.post<CustomBenchmark>(
+      '/assets/benchmarks/custom',
+      payload,
+      workspaceHeader(workspaceId),
+    )
+    return normalizeCustomBenchmark(data)
+  },
+  updateCustomBenchmark: async (
+    id: string,
+    payload: CustomBenchmarkInput,
+    workspaceId?: string | null,
+  ): Promise<CustomBenchmark> => {
+    const { data } = await api.patch<CustomBenchmark>(
+      `/assets/benchmarks/custom/${id}`,
+      payload,
+      workspaceHeader(workspaceId),
+    )
+    return normalizeCustomBenchmark(data)
+  },
+  deleteCustomBenchmark: async (id: string, workspaceId?: string | null): Promise<void> => {
+    await api.delete(`/assets/benchmarks/custom/${id}`, workspaceHeader(workspaceId))
   },
   performance: async (
     benchmarks: BenchmarkMatch[],

@@ -1,9 +1,9 @@
 import uuid
 from datetime import date as _date, datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Literal, Optional, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from app.core.money import MAX_MONEY_AMOUNT, bounded_asset_value
 from app.schemas.ordering import OrderedIds
@@ -411,3 +411,110 @@ class PortfolioInvestedPoint(BaseModel):
 
     date: _date
     amount: float
+
+
+class CustomBenchmarkComponentInput(BaseModel):
+    """One weighted market index inside a custom blended benchmark payload."""
+
+    provider: Literal["yahoo", "b3"]
+    symbol: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    exchange: Optional[str] = Field(default=None, max_length=64)
+    weight: Decimal = Field(gt=Decimal("0"), lt=Decimal("100"))
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def normalize_provider(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("symbol", mode="before")
+    @classmethod
+    def normalize_symbol(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("exchange", mode="before")
+    @classmethod
+    def normalize_exchange(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("weight")
+    @classmethod
+    def validate_weight(cls, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("weight must be a finite number")
+        if value <= Decimal("0") or value >= Decimal("100"):
+            raise ValueError("weight must be greater than 0 and less than 100")
+        quantized = value.quantize(Decimal("0.01"))
+        if quantized != value:
+            raise ValueError("weight must have at most 2 decimal places")
+        return quantized
+
+
+class _CustomBenchmarkPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    components: list[CustomBenchmarkComponentInput] = Field(min_length=2, max_length=6)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @model_validator(mode="after")
+    def validate_components(self) -> Self:
+        seen: set[tuple[str, str]] = set()
+        total = Decimal("0.00")
+        for component in self.components:
+            key = (component.provider, component.symbol)
+            if key in seen:
+                raise ValueError(f"Duplicate component: {component.provider}:{component.symbol}")
+            seen.add(key)
+            total += component.weight
+        if total != Decimal("100.00"):
+            raise ValueError("Component weights must sum to 100.00")
+        return self
+
+
+class CustomBenchmarkCreate(_CustomBenchmarkPayload):
+    """Payload to create a workspace custom benchmark."""
+
+
+class CustomBenchmarkUpdate(_CustomBenchmarkPayload):
+    """Payload to replace a workspace custom benchmark."""
+
+
+class CustomBenchmarkComponentRead(BaseModel):
+    """Serialized component of a custom blended benchmark."""
+
+    provider: str
+    symbol: str
+    name: str
+    exchange: Optional[str] = None
+    weight: Decimal
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CustomBenchmarkRead(BaseModel):
+    """Serialized workspace custom benchmark with ordered components."""
+
+    id: uuid.UUID
+    name: str
+    components: list[CustomBenchmarkComponentRead]
+
+    model_config = ConfigDict(from_attributes=True)

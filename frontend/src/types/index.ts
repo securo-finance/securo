@@ -1943,11 +1943,34 @@ export interface MarketSymbolQuote {
   quote_type: string | null
 }
 
+export type BenchmarkProvider = 'yahoo' | 'b3' | 'custom'
+
 export interface BenchmarkMatch {
   symbol: string
   name: string
   exchange: string | null
+  provider: BenchmarkProvider
+}
+
+export interface CustomBenchmarkComponent {
   provider: 'yahoo' | 'b3'
+  symbol: string
+  name: string
+  exchange: string | null
+  weight: number
+}
+
+export interface CustomBenchmark {
+  id: string
+  name: string
+  components: CustomBenchmarkComponent[]
+}
+
+export type CustomBenchmarkComponentInput = CustomBenchmarkComponent
+
+export interface CustomBenchmarkInput {
+  name: string
+  components: CustomBenchmarkComponentInput[]
 }
 
 export type PortfolioPerformancePeriod = '3m' | '6m' | 'ytd' | '1y' | '3y' | '5y'
@@ -1989,7 +2012,7 @@ export interface PortfolioRisk {
 export interface BenchmarkPerformance {
   key: string
   symbol: string
-  provider: 'yahoo' | 'b3'
+  provider: BenchmarkProvider
   benchmark_return: number | null
   excess_return: number | null
   source_error?: 'unavailable' | 'rate_limited' | 'no_data' | 'no_fx_rate' | null
