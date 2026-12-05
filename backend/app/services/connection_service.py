@@ -3164,6 +3164,8 @@ def _merge_sync_metadata(
                 transaction.external_id,
                 transaction.date,
                 transaction.original_description or transaction.description,
+                transaction.import_id,
+                transaction.payee,
             )
         transaction.import_id = None
         replace_external_id = True

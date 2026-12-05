@@ -44,11 +44,27 @@ def statement_rows_of(raw_data: object) -> list[dict]:
 
 
 def with_statement_row(
-    raw_data: object, external_id: str, on: _date, description: Optional[str]
+    raw_data: object,
+    external_id: str,
+    on: _date,
+    description: Optional[str],
+    import_id: Optional[uuid.UUID] = None,
+    payee: Optional[str] = None,
 ) -> dict:
-    """`raw_data` with one more statement row recorded, as a new dict."""
+    """`raw_data` with one more statement row recorded, as a new dict.
+
+    `import_id`, for a row adopted from an import, is the import it came
+    from: an import whose OFX dates were read in UTC may have stored the row
+    a day off its statement date, and still matches it there. `payee` is the
+    statement row's counterparty when it named one: a bank may reuse a FITID
+    and memo for entries to different people.
+    """
     base = dict(raw_data) if isinstance(raw_data, dict) else {}
     row = {"external_id": external_id, "date": on.isoformat(), "description": description}
+    if import_id is not None:
+        row["import_id"] = str(import_id)
+    if payee:
+        row["payee"] = payee
     rows = statement_rows_of(base)
     base[STATEMENT_ROWS_KEY] = rows if row in rows else [*rows, row]
     return base

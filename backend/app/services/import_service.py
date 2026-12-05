@@ -4,6 +4,7 @@ import io
 import re
 import unicodedata
 import uuid
+from collections import Counter, deque
 from collections.abc import Awaitable, Callable, Collection
 from typing import Optional
 import warnings
@@ -1319,10 +1320,27 @@ class _StatementRows:
         # lost its FITID: it is recognised by its fields, and only when no
         # row has the FITID itself, since it may be another entry's.
         statement_key = (
-            (txn_data.external_id, txn_data.date.isoformat(), txn_data.description)
-            if txn_data.external_id
-            else None
+            (txn_data.external_id, txn_data.description) if txn_data.external_id else None
         )
+        utc_dated = {str(i) for i in utc_dated_import_ids}
+
+        def records_this_row(recorded: dict) -> bool:
+            if (recorded.get("external_id"), recorded.get("description")) != statement_key:
+                return False
+            if (
+                recorded.get("payee")
+                and txn_data.payee_raw
+                and recorded["payee"] != txn_data.payee_raw
+            ):
+                return False
+            try:
+                on = date.fromisoformat(str(recorded.get("date")))
+            except ValueError:
+                return False
+            return on == txn_data.date or (
+                recorded.get("import_id") in utc_dated and abs((on - txn_data.date).days) <= 1
+            )
+
         adopted_match: Optional[Transaction] = None
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
@@ -1335,11 +1353,7 @@ class _StatementRows:
             if statement_key is not None:
                 recorded = statement_rows_of(row.raw_data)
                 if recorded:
-                    if any(
-                        (r.get("external_id"), r.get("date"), r.get("description"))
-                        == statement_key
-                        for r in recorded
-                    ):
+                    if any(records_this_row(r) for r in recorded):
                         return row
                     continue
                 if row.source in LOCAL_IMPORT_SOURCES and row.import_id is None:
@@ -1347,6 +1361,9 @@ class _StatementRows:
                         adopted_match = row
                     continue
                 if row.external_id != txn_data.external_id:
+                    continue
+                if row.payee and txn_data.payee_raw and row.payee != txn_data.payee_raw:
+                    # The same FITID and memo for another counterparty.
                     continue
                 if row.date == txn_data.date or (
                     row.import_id in utc_dated_import_ids
@@ -1497,35 +1514,35 @@ async def import_transactions(
     # Left out of the pairing, since they are skipped for something else:
     # a row the account already holds (by FITID, recorded statement row, or
     # fields), whose stored row is then no one's copy; a row repeating an
-    # earlier file row's FITID, date, type, amount and text (some banks reuse
-    # a FITID for distinct entries of one day, to different people); and a
-    # row without a FITID repeating, by its fields, an earlier file row that
-    # has one, as the loop below would find it. A synced row that already
-    # records another statement row is that row's, not a candidate.
+    # earlier file row's FITID, date, type, amount, text and counterparty
+    # (some banks reuse a FITID for distinct entries of one day, to
+    # different people); and a row without a FITID repeating, by its fields,
+    # an earlier file row that is sure to land (held by nothing, with no
+    # synced row to repeat), each such row taken by one repeat, as the loop
+    # below would find them. A synced row that already records another
+    # statement row is that row's, not a candidate.
     synced_copy_of: dict[int, Transaction] = {}
     in_file_repeat: set[int] = set()
     if should_detect_duplicates:
         claimed: set[uuid.UUID] = set()
         candidates: dict[int, list[tuple[int, Transaction]]] = {}
         fitid_keys: set[tuple] = set()
-        fitid_fields: set[tuple] = set()
         synced_pool = [
             row
             for row in statement_rows.rows
             if row.source in _SYNCED_SOURCES and not statement_rows_of(row.raw_data)
         ]
+
+        def fields_of(txn_data: TransactionImport) -> tuple:
+            return (txn_data.date, txn_data.type, _cents(txn_data.amount), txn_data.description)
+
         for index, txn_data in enumerate(included):
-            fields = (txn_data.date, txn_data.type, _cents(txn_data.amount), txn_data.description)
             if txn_data.external_id:
-                key = (txn_data.external_id, *fields)
+                key = (txn_data.external_id, *fields_of(txn_data), txn_data.payee_raw)
                 if key in fitid_keys:
                     in_file_repeat.add(index)
                     continue
                 fitid_keys.add(key)
-                fitid_fields.add(fields)
-            elif fields in fitid_fields:
-                in_file_repeat.add(index)
-                continue
             held = statement_rows.duplicate_of(txn_data, utc_dated_import_ids, claimed)
             if held is not None:
                 claimed.add(held.id)
@@ -1544,26 +1561,49 @@ async def import_transactions(
                 ):
                     found.append((distance, row))
             found.sort(key=lambda pair: pair[0])
+        landing: Counter[tuple] = Counter()
+        for index in list(candidates):
+            fields = fields_of(included[index])
+            if not included[index].external_id and landing[fields]:
+                landing[fields] -= 1
+                del candidates[index]
+            elif not candidates[index]:
+                landing[fields] += 1
+
+        # Shortest augmenting paths, breadth first: a row takes a free copy
+        # in reach before it displaces another row onto a farther one.
         owner: dict[uuid.UUID, int] = {}
-
-        def pair(index: int, reach: int, seen: set[uuid.UUID]) -> bool:
-            for distance, row in candidates[index]:
-                if distance > reach:
-                    break
-                if row.id in seen:
-                    continue
-                seen.add(row.id)
-                holder = owner.get(row.id)
-                if holder is None or pair(holder, reach, seen):
-                    owner[row.id] = index
-                    synced_copy_of[index] = row
-                    return True
-            return False
-
         for reach in range(_MATCH_REACH_DAYS + 1):
-            for index in candidates:
-                if index not in synced_copy_of:
-                    pair(index, reach, set())
+            for start in candidates:
+                if start in synced_copy_of:
+                    continue
+                came: dict[uuid.UUID, int] = {}
+                queue = deque([start])
+                while queue:
+                    index = queue.popleft()
+                    free = None
+                    for distance, row in candidates[index]:
+                        if distance > reach:
+                            break
+                        if row.id in came:
+                            continue
+                        came[row.id] = index
+                        holder = owner.get(row.id)
+                        if holder is None:
+                            free = row
+                            break
+                        queue.append(holder)
+                    if free is not None:
+                        row = free
+                        while True:
+                            index = came[row.id]
+                            previous = synced_copy_of.get(index)
+                            owner[row.id] = index
+                            synced_copy_of[index] = row
+                            if previous is None:
+                                break
+                            row = previous
+                        break
 
     for index, txn_data in enumerate(included):
         # Resolve currency: CSV value > account currency
@@ -1589,7 +1629,11 @@ async def import_transactions(
                 if txn_data.external_id:
                     # The synced row now stands for this statement row.
                     copy.raw_data = with_statement_row(
-                        copy.raw_data, txn_data.external_id, txn_data.date, txn_data.description
+                        copy.raw_data,
+                        txn_data.external_id,
+                        txn_data.date,
+                        txn_data.description,
+                        payee=txn_data.payee_raw,
                     )
             else:
                 duplicate = statement_rows.duplicate_of(
