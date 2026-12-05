@@ -5254,7 +5254,7 @@
     "none": "Nada encontrado.",
     "unconverted": "Cobranças em {{currencies}} ficaram de fora: não há taxa de câmbio para elas.",
     "installmentsLeftOut": "Prestações deixadas de fora: {{count}}",
-    "subscriptionsHint": "Cobrado cerca de uma vez por mês. Uma conta que varia aparece pela média.",
+    "subscriptionsHint": "Cobrado cerca de uma vez por mês. Uma conta que varia muito aparece pela média.",
     "perMonthAverage": "média de {{amount}}/mês",
     "lastCharge": "Última cobrança: {{amount}}",
     "habitsHint": "Gastos frequentes no mesmo sítio, com valores variados.",

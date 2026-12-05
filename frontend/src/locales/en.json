@@ -5233,7 +5233,7 @@
     "none": "Nothing found.",
     "unconverted": "Charges in {{currencies}} are left out: there is no exchange rate for them.",
     "installmentsLeftOut": "Installment rows left out: {{count}}",
-    "subscriptionsHint": "Billed about once a month. A bill that varies shows its average.",
+    "subscriptionsHint": "Billed about once a month. A bill that varies a lot shows its average.",
     "perMonthAverage": "{{amount}}/month on average",
     "lastCharge": "Last charge: {{amount}}",
     "habitsHint": "Frequent spending at the same place, amounts vary.",

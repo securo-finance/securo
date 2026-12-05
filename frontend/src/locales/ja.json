@@ -5233,7 +5233,7 @@
     "none": "見つかりませんでした。",
     "unconverted": "{{currencies}} の請求は為替レートがないため除外しています。",
     "installmentsLeftOut": "除外した分割払いの行: {{count}}",
-    "subscriptionsHint": "ほぼ毎月請求。金額が変わるものは平均を表示します。",
+    "subscriptionsHint": "ほぼ毎月請求。金額が大きく変わるものは平均を表示します。",
     "perMonthAverage": "平均 {{amount}}/月",
     "lastCharge": "最終請求: {{amount}}",
     "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",

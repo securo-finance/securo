@@ -5233,7 +5233,7 @@
     "none": "未找到。",
     "unconverted": "{{currencies}} 的扣款未计入：没有汇率。",
     "installmentsLeftOut": "未计入的分期记录：{{count}}",
-    "subscriptionsHint": "大约每月扣费一次。金额有变化的显示平均值。",
+    "subscriptionsHint": "大约每月扣费一次。金额变化较大的显示平均值。",
     "perMonthAverage": "平均 {{amount}}/月",
     "lastCharge": "最近一次扣费：{{amount}}",
     "habitsHint": "在同一处频繁消费，金额不固定。",

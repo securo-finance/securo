@@ -5233,7 +5233,7 @@
     "none": "Nincs találat.",
     "unconverted": "A(z) {{currencies}} pénznemű terhelések kimaradnak: nincs árfolyam.",
     "installmentsLeftOut": "Kihagyott részletsorok: {{count}}",
-    "subscriptionsHint": "Nagyjából havonta terhelik. Változó összegnél az átlag látszik.",
+    "subscriptionsHint": "Nagyjából havonta terhelik. Erősen változó összegnél az átlag látszik.",
     "perMonthAverage": "átlag {{amount}}/hó",
     "lastCharge": "Utolsó terhelés: {{amount}}",
     "habitsHint": "Gyakori költés ugyanott, változó összegekkel.",

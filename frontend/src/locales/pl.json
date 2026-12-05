@@ -5409,7 +5409,7 @@
     "none": "Nic nie znaleziono.",
     "unconverted": "Obciążenia w {{currencies}} są pominięte: brak kursu wymiany.",
     "installmentsLeftOut": "Pominięte raty: {{count}}",
-    "subscriptionsHint": "Pobierane mniej więcej raz w miesiącu. Przy zmiennej kwocie widać średnią.",
+    "subscriptionsHint": "Pobierane mniej więcej raz w miesiącu. Przy mocno zmiennej kwocie widać średnią.",
     "perMonthAverage": "średnio {{amount}}/mies.",
     "lastCharge": "Ostatnie obciążenie: {{amount}}",
     "habitsHint": "Częste wydatki w tym samym miejscu, różne kwoty.",

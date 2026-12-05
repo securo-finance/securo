@@ -5443,7 +5443,7 @@
     "none": "Nič sa nenašlo.",
     "unconverted": "Platby v {{currencies}} sú vynechané: chýba výmenný kurz.",
     "installmentsLeftOut": "Vynechané splátky: {{count}}",
-    "subscriptionsHint": "Účtované približne raz mesačne. Pri meniacej sa sume sa zobrazuje priemer.",
+    "subscriptionsHint": "Účtované približne raz mesačne. Pri výrazne meniacej sa sume sa zobrazuje priemer.",
     "perMonthAverage": "priemerne {{amount}}/mesiac",
     "lastCharge": "Posledná platba: {{amount}}",
     "habitsHint": "Časté výdavky na rovnakom mieste, rôzne sumy.",
