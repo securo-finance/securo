@@ -1440,6 +1440,7 @@ async def import_transactions(
                     date_tolerance_days=_MATCH_REACH_DAYS,
                     exclude_ids=matched_existing_ids,
                     candidates=statement_rows.rows if source not in _SYNCED_SOURCES else None,
+                    card=account is not None and account.type == "credit_card",
                 )
             if duplicate:
                 matched_existing_ids.add(duplicate.id)
