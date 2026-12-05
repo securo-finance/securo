@@ -1492,3 +1492,44 @@ async def test_a_fitid_row_falling_back_takes_no_copy_of_another_fitid(
     assert (imported, skipped) == (1, 2)
     assert [r["external_id"] for r in statement_rows_of(near.raw_data)] == ["fit-other"]
     assert [r["external_id"] for r in statement_rows_of(far.raw_data)] == ["fit-x"]
+
+
+@pytest.mark.asyncio
+async def test_a_row_without_fitid_takes_no_copy_a_later_fitid_row_owns(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The day-6 copy stands for fit-z, which the file lists: the day-5 row
+    without a FITID is another entry and lands, fit-z is skipped."""
+    from app.models.transaction import with_statement_row
+
+    owned = _synced(test_user, test_workspace, test_account, 6)
+    owned.raw_data = with_statement_row(None, "fit-z", date(2026, 3, 6), "Pix Z")
+    session.add(owned)
+    await session.commit()
+
+    rows = [_pix("Pix", 5, None), _pix("Pix Z", 6, "fit-z")]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_the_fallback_takes_no_copy_a_later_fitid_row_owns(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The day-5 row loses its placeholder to the day-4 row; the only copy in
+    reach stands for fit-z, listed later, so the day-5 row lands."""
+    from app.models.transaction import with_statement_row
+
+    await _placeholder(session, test_user, test_workspace, test_account, "PIX 2", 5)
+    owned = _synced(test_user, test_workspace, test_account, 6)
+    owned.raw_data = with_statement_row(None, "fit-z", date(2026, 3, 6), "Pix Z")
+    session.add(owned)
+    await session.commit()
+
+    rows = [_pix("pix 2", 4, "fit-o", None), _pix("PIX 2", 5, None), _pix("Pix Z", 6, "fit-z")]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (2, 1)

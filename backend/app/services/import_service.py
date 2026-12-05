@@ -1548,12 +1548,6 @@ async def import_transactions(
         claimed: set[uuid.UUID] = set()
         candidates: dict[int, list[tuple[int, Transaction]]] = {}
         fitid_keys: set[tuple] = set()
-        synced_pool[:] = [
-            row
-            for row in statement_rows.rows
-            if row.source in _SYNCED_SOURCES and row.id not in owned_here
-        ]
-
         # Synced rows recording a statement row this file lists: that row's.
         by_fitid: dict[str, list[TransactionImport]] = {}
         for txn_data in included:
@@ -1569,6 +1563,12 @@ async def import_transactions(
                 for txn_data in by_fitid.get(str(recorded.get("external_id")), ())
             )
         )
+
+        synced_pool[:] = [
+            row
+            for row in statement_rows.rows
+            if row.source in _SYNCED_SOURCES and row.id not in owned_here
+        ]
 
         def fields_of(txn_data: TransactionImport) -> tuple:
             return (txn_data.date, txn_data.type, _cents(txn_data.amount), txn_data.description)
