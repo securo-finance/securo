@@ -188,12 +188,18 @@ def account_totals_aggregate_first(
 
 
 def is_card_repayment():
-    """The credit leg of a transfer into a card: a payment toward its bills.
-    The bill totals net these against older debt first (issue #668)."""
+    """A payment into a card: the credit leg of a transfer, which the bill
+    totals net against older debt first (issue #668), or an unpaired credit
+    filed in a transfer-like category, which `counts_on_bill` keeps off the
+    bill and leaves to the older debt."""
+    transfer_category = and_(
+        Transaction.category_id.is_not(None),
+        Transaction.category_id.in_(_transfer_category_ids()),
+    )
     return and_(
         Transaction.type == "credit",
-        Transaction.transfer_pair_id.is_not(None),
         Transaction.source != "opening_balance",
+        or_(Transaction.transfer_pair_id.is_not(None), transfer_category),
     )
 
 

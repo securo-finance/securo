@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 
 from app.models.account import Account
+from app.models.category import Category
 from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
 from app.services import account_service
@@ -274,6 +275,45 @@ async def test_payment_after_close_pays_the_closed_bill(session, test_user, test
     assert payment.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
     assert payment.id not in await _bill_rows(session, test_user, test_workspace, account, jan, dec)
     assert await _bill_total(session, test_workspace, account, jan, dec) == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_unpaired_payment_after_close_stays_older_debt(session, test_user, test_workspace):
+    """An unpaired payment filed in a transfer-like category (28/11, after
+    the close) settles the December bill as older debt, like a paired one:
+    the January bill's later paired payment of 50 still nets against
+    January's purchase."""
+    account = await _card(session, test_user, test_workspace, 25, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "100.00")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "0")
+    transfers = Category(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Card payment", treat_as_transfer=True,
+    )
+    session.add(transfers)
+    await session.flush()
+    await _purchase(session, test_user, test_workspace, account, date(2026, 11, 10), "100.00", bill=dec)
+    await _purchase(session, test_user, test_workspace, account, date(2026, 12, 1), "80.00")
+
+    def credit(on, amount, **extra):
+        return Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account.id, description=f"payment {on}",
+            amount=Decimal(amount), currency="BRL", amount_primary=Decimal(amount),
+            date=on, effective_date=compute_effective_date(on, 25, 5),
+            type="credit", source="manual", status="posted",
+            created_at=datetime.now(timezone.utc), **extra,
+        )
+
+    unpaired = credit(date(2026, 11, 28), "100.00", category_id=transfers.id)
+    session.add_all([unpaired, credit(date(2026, 12, 20), "50.00", transfer_pair_id=uuid.uuid4())])
+    await session.commit()
+
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("100.00")
+    assert unpaired.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert unpaired.id not in await _bill_rows(session, test_user, test_workspace, account, jan, dec)
+    assert await _bill_total(session, test_workspace, account, jan, dec) == Decimal("30.00")
 
 
 @pytest.mark.parametrize(

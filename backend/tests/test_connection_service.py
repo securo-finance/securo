@@ -8237,20 +8237,29 @@ async def test_sync_refiles_unlinked_rows_when_the_close_day_changes(
         date=date(2026, 4, 22), type="debit", source="manual", status="posted",
         bill_id=bill.id,
     )
+    # A synced row still on the legacy 1970 date: the sync repairs its date
+    # and effective_date together only while both are on the sentinel.
+    legacy = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="LEGACY", amount=Decimal("5"), currency="BRL",
+        date=date(1970, 12, 31), effective_date=date(1970, 12, 31),
+        type="debit", source="sync", status="posted",
+    )
     apply_effective_date(manual, account)
     apply_effective_date(linked, account, bill_due_date=bill.due_date)
-    session.add_all([manual, linked])
+    session.add_all([manual, linked, legacy])
     await session.commit()
     # Close 20: the cycle of 22/04 closes on 20/05, due 28/05.
     assert manual.effective_date == date(2026, 5, 28)
 
     await sync(25)
 
-    await session.refresh(manual)
-    await session.refresh(linked)
+    for tx in (manual, linked, legacy):
+        await session.refresh(tx)
     # Close 25: the cycle of 22/04 closes on 25/04, due 28/04.
     assert manual.effective_date == date(2026, 4, 28)
     assert linked.effective_date == date(2026, 5, 10)
+    assert legacy.effective_date == date(1970, 12, 31)
 
 
 @pytest.mark.asyncio

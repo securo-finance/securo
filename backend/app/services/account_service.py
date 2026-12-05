@@ -939,7 +939,11 @@ async def _recompute_effective_dates(session: AsyncSession, account: Account) ->
     it: the sync only refiles a row when its `bill_id` changes, so dropping
     it here would leave the row on the cycle-math date for good. Only this
     account's bills count: a row moved here from another card keeps its old
-    `bill_id`, and that card's due date says nothing about this one."""
+    `bill_id`, and that card's due date says nothing about this one.
+
+    A synced row still on the legacy 1970 date is left alone: the sync
+    repairs its date and effective_date together only while both are still
+    on the sentinel (`connection_service._merge_sync_metadata`)."""
     result = await session.execute(
         select(Transaction).where(Transaction.account_id == account.id)
     )
@@ -955,6 +959,8 @@ async def _recompute_effective_dates(session: AsyncSession, account: Account) ->
         )
         due_dates = {bill_id: due_date for bill_id, due_date in rows.all()}
     for tx in transactions:
+        if tx.source == "sync" and tx.date.year <= 1970:
+            continue
         bill_due_date = due_dates.get(tx.bill_id) if tx.bill_id is not None else None
         apply_effective_date(tx, account, bill_due_date=bill_due_date)
 
