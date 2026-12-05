@@ -60,6 +60,9 @@ def _counted_ids():
         select(Transaction.id)
         .where(
             counts_as_user_pnl_row(),
+            # A row stored with another type counts in no direction's total,
+            # so there is nothing to take it off.
+            Transaction.type.in_(tuple(_OPPOSITE)),
             ~exists().where(TransactionSplit.transaction_id == Transaction.id),
         )
         .correlate(None)

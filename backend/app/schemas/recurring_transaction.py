@@ -21,7 +21,7 @@ class RecurringTransactionCreate(BaseModel):
     description: str
     amount: Decimal
     currency: str = "USD"
-    type: str  # debit, credit
+    type: Literal["debit", "credit"]
     frequency: str  # weekly, biweekly, monthly, quarterly, semiannual, yearly
     weekend_adjustment: WeekendAdjustment = "none"
     day_of_month: Optional[DayOfMonth] = None
@@ -56,7 +56,7 @@ class RecurringTransactionUpdate(BaseModel):
     description: Optional[str] = None
     amount: Optional[Decimal] = None
     currency: Optional[str] = None
-    type: Optional[str] = None
+    type: Optional[Literal["debit", "credit"]] = None
     frequency: Optional[RecurringFrequency] = None
     weekend_adjustment: Optional[WeekendAdjustment] = None
     day_of_month: Optional[DayOfMonth] = None

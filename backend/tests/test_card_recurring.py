@@ -350,3 +350,355 @@ async def test_a_labelled_installment_on_its_own_date_is_left_out(session):
 
     assert result.items == []
     assert result.installment_rows_left_out == 5  # 01/01 is no installment of 1
+
+
+# A supplier billed on the 9th of every month, each bill a different amount.
+_SUPPLIER_BILLS = (
+    "757.50 1383.52 990.17 1259.99 1050.00 1100.00 980.00 1210.00 870.00 1020.00 1088.19 843.76"
+).split()
+
+
+@pytest.mark.asyncio
+async def test_a_supplier_billed_monthly_at_varying_amounts_is_one_active_subscription(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for n, amount in enumerate(_SUPPLIER_BILLS):
+        billed_on = date(2025 + (11 + n) // 12, (11 + n) % 12 + 1, 9)  # Dec 2025 to Nov 2026
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", amount, billed_on))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+
+    # Its amounts fall in several bands; it used to be two stopped "plans".
+    [item] = result.items
+    assert (item.brand, item.kind, item.is_active) == (
+        "embalagens",
+        CardRecurringKindEnum.SUBSCRIPTION,
+        True,
+    )
+    assert item.occurrence_count == 12
+    assert item.annual_cost == sum(Decimal(a) for a in _SUPPLIER_BILLS) == Decimal("12553.13")
+    assert item.monthly_cost == Decimal("1046.09")
+    assert item.key == "embalagens:monthly"  # stays the same as the amounts change
+
+
+@pytest.mark.asyncio
+async def test_a_store_visited_now_and_then_is_not_a_subscription(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    # Six buys near one price: gaps of 14, 0, 31, 81 and 82 days, median 31.
+    for d in ("02-15", "03-01", "03-01", "04-01", "06-21", "09-11"):
+        session.add(
+            _tx(user_id, ws, card, "CARREFOUR PINHEIROS", "614.39", date.fromisoformat(f"2026-{d}"))
+        )
+    for d, amount in (("02-06", "120.00"), ("03-08", "85.00")):
+        session.add(
+            _tx(user_id, ws, card, "CARREFOUR PINHEIROS", amount, date.fromisoformat(f"2026-{d}"))
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 10, 5))
+
+    assert result.items == []
+
+
+@pytest.mark.asyncio
+async def test_fixed_subscriptions_and_a_fee_that_skipped_a_month_keep_their_price(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 9):
+        session.add(_tx(user_id, ws, card, "NETFLIX.COM", "44.90", date(2026, m, 17)))
+        session.add(_tx(user_id, ws, card, "EBN*SPOTIFY", "21.90", date(2026, m, 2)))
+        session.add(_tx(user_id, ws, card, "SMART FIT", "119.90", date(2026, m, 5)))
+    # A school fee with no charge in April: one gap of 61 days among monthly ones.
+    for m in (1, 2, 3, 5, 6, 7, 8):
+        session.add(_tx(user_id, ws, card, "ESCOLA ABC", "850.00", date(2026, m, 10)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 8, 20))
+
+    subs = {
+        i.key: (i.monthly_cost, i.is_active)
+        for i in result.items
+        if i.kind == CardRecurringKindEnum.SUBSCRIPTION
+    }
+    assert subs == {
+        "netflix:monthly": (Decimal("44.90"), True),
+        "spotify:monthly": (Decimal("21.90"), True),
+        "smart:monthly": (Decimal("119.90"), True),
+        "escola:monthly": (Decimal("850.00"), True),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_bill_keeps_its_key_when_an_old_amount_leaves_the_window(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    # One bill of 150, then 100 every month: two bands while the 150 is seen.
+    session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", "150.00", date(2025, 12, 9)))
+    for m in range(1, 12):
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", "100.00", date(2026, m, 9)))
+    await session.commit()
+
+    before = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+    after = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 10))
+
+    # A row hidden by its key must stay hidden once the 150 is out of the year.
+    assert [(i.key, i.monthly_cost) for i in before.items] == [
+        ("embalagens:monthly", Decimal("100.00"))
+    ]
+    assert [(i.key, i.monthly_cost) for i in after.items] == [
+        ("embalagens:monthly", Decimal("100.00"))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_price_change_past_one_band_shows_the_current_price(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 9):
+        # Up 40% in June; up 59% in August, one charge ago; down 50% in May.
+        session.add(
+            _tx(user_id, ws, card, "NETFLIX.COM", "39.90" if m < 6 else "55.90", date(2026, m, 17))
+        )
+        session.add(
+            _tx(user_id, ws, card, "EBN*SPOTIFY", "21.90" if m < 8 else "34.90", date(2026, m, 2))
+        )
+        session.add(
+            _tx(user_id, ws, card, "SMART FIT", "149.90" if m < 5 else "74.90", date(2026, m, 5))
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 8, 20))
+
+    assert {
+        i.key: (i.kind, i.monthly_cost, i.annual_cost, i.is_active, i.occurrence_count)
+        for i in result.items
+    } == {
+        "netflix:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("55.90"),
+            Decimal("670.80"),
+            True,
+            8,
+        ),
+        "spotify:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("34.90"),
+            Decimal("418.80"),
+            True,
+            8,
+        ),
+        "smart:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("74.90"),
+            Decimal("898.80"),
+            True,
+            8,
+        ),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_discount_that_ended_shows_the_regular_price_not_an_average(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 13):
+        # Half price from May to July, then back to 55.90.
+        session.add(
+            _tx(
+                user_id,
+                ws,
+                card,
+                "NETFLIX.COM",
+                "27.95" if 5 <= m <= 7 else "55.90",
+                date(2026, m, 17),
+            )
+        )
+        # One month at half price in March.
+        session.add(
+            _tx(user_id, ws, card, "SMART FIT", "59.95" if m == 3 else "119.90", date(2026, m, 5))
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 20))
+
+    assert {
+        i.key: (i.kind, i.monthly_cost, i.annual_cost, i.is_active, i.occurrence_count)
+        for i in result.items
+    } == {
+        # The averages would be 48.91 and 114.90.
+        "netflix:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("55.90"),
+            Decimal("670.80"),
+            True,
+            12,
+        ),
+        "smart:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("119.90"),
+            Decimal("1438.80"),
+            True,
+            12,
+        ),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_varying_bill_seen_all_year_costs_what_was_billed(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    # Dec 2025 to Nov 2026 with no bill in May: 11 bills over the year.
+    bills = [a for n, a in enumerate(_SUPPLIER_BILLS) if n != 5]
+    months = [(2025, 12)] + [(2026, m) for m in (1, 2, 3, 4, 6, 7, 8, 9, 10, 11)]
+    for (year, month), amount in zip(months, bills):
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", amount, date(year, month, 9)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+
+    [item] = result.items
+    assert item.annual_cost == sum(Decimal(a) for a in bills) == Decimal("11453.13")
+    assert item.monthly_cost == Decimal("1041.19")  # average bill; x12 would be 12494.32
+
+
+@pytest.mark.asyncio
+async def test_a_varying_bill_on_the_window_start_day_counts_twelve_bills_a_year(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    # Billed on the 4th from Dec 2025 to Dec 2026, looked at on Dec 4 2026:
+    # the window holds both Dec 4ths, 13 bills, but a year holds 12.
+    bills = [*_SUPPLIER_BILLS, "1100.00"]
+    months = [(2025, 12)] + [(2026, m) for m in range(1, 13)]
+    for (year, month), amount in zip(months, bills):
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", amount, date(year, month, 4)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+
+    [item] = result.items
+    assert item.annual_cost == sum(Decimal(a) for a in bills[1:]) == Decimal("12895.63")
+
+
+@pytest.mark.asyncio
+async def test_a_varying_bill_seen_for_part_of_the_year_costs_its_average_times_twelve(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    bills = _SUPPLIER_BILLS[:7]
+    for m, amount in zip(range(5, 12), bills):  # May to Nov 2026
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", amount, date(2026, m, 9)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+
+    [item] = result.items
+    assert sum(Decimal(a) for a in bills) == Decimal("7521.18")
+    assert item.monthly_cost == Decimal("1074.45")
+    assert item.annual_cost == Decimal("12893.45")  # 7521.18 / 7 x 12
+
+
+@pytest.mark.asyncio
+async def test_two_plans_of_one_brand_keep_a_key_each(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 9):
+        session.add(_tx(user_id, ws, card, "GOOGLE STORAGE", "9.99", date(2026, m, 3)))
+        session.add(_tx(user_id, ws, card, "GOOGLE YOUTUBE", "41.90", date(2026, m, 20)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 8, 25))
+
+    assert sorted(i.key for i in result.items) == ["google:41.90", "google:9.99"]
+
+
+@pytest.mark.asyncio
+async def test_a_one_off_purchase_after_the_last_bill_is_not_the_new_price(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 12):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, m, 9)))
+    # 21 days after the last bill, before the next one is due.
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "49.90", date(2026, 11, 30)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 2))
+
+    [item] = result.items
+    assert (item.key, item.last_amount, item.monthly_cost, item.annual_cost) == (
+        "apple:monthly",
+        Decimal("14.90"),
+        Decimal("14.90"),
+        Decimal("178.80"),
+    )
+    assert result.active_subscriptions_monthly == Decimal("14.90")
+    assert result.active_subscriptions_annual == Decimal("178.80")
+
+
+@pytest.mark.asyncio
+async def test_a_one_off_purchase_does_not_change_a_subscriptions_key(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 12):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, m, 9)))
+    await session.commit()
+
+    async def subscription_ids(reference_date):
+        result = await detect_card_recurring(session, ws.id, reference_date=reference_date)
+        return [i.key for i in result.items if i.kind == CardRecurringKindEnum.SUBSCRIPTION]
+
+    assert await subscription_ids(date(2026, 11, 12)) == ["apple:monthly"]
+    # One purchase two days after a bill, then the plan goes on into 2027.
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "49.90", date(2026, 11, 11)))
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, 12, 9)))
+    for m in range(1, 4):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2027, m, 9)))
+    await session.commit()
+
+    assert await subscription_ids(date(2026, 11, 12)) == ["apple:monthly"]
+    assert await subscription_ids(date(2027, 3, 12)) == ["apple:monthly"]
+
+
+@pytest.mark.asyncio
+async def test_a_one_off_purchase_after_a_price_change_is_not_the_new_price(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 6):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "14.90", date(2026, m, 9)))
+    for m in range(6, 12):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "29.90", date(2026, m, 9)))
+    session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "49.90", date(2026, 11, 30)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 2))
+
+    [item] = result.items
+    assert (item.key, item.monthly_cost, item.annual_cost) == (
+        "apple:monthly",
+        Decimal("29.90"),
+        Decimal("358.80"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_one_off_purchase_beside_a_varying_bill_keeps_it_a_subscription(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 12):
+        amount = "100.00" if m % 2 else "200.00"
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", amount, date(2026, m, 9)))
+    session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", "500.00", date(2026, 11, 11)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 11, 20))
+
+    [item] = result.items
+    assert item.kind == CardRecurringKindEnum.SUBSCRIPTION
+    assert (item.key, item.monthly_cost) == ("embalagens:monthly", Decimal("145.45"))
+    assert result.active_subscriptions_monthly == Decimal("145.45")
+
+
+@pytest.mark.asyncio
+async def test_a_plan_keeps_its_key_when_the_brands_other_plan_stops_qualifying(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for n in range(13):
+        session.add(
+            _tx(user_id, ws, card, "APPLE.COM/BILL", "19.90", date(2026 + n // 12, n % 12 + 1, 5))
+        )
+    for m in range(1, 4):
+        session.add(_tx(user_id, ws, card, "APPLE.COM/BILL", "59.90", date(2026, m, 27)))
+    await session.commit()
+
+    async def plan_key(reference_date):
+        result = await detect_card_recurring(session, ws.id, reference_date=reference_date)
+        [key] = [i.key for i in result.items if i.last_amount == Decimal("19.90")]
+        return key
+
+    # The 59.90 plan still has three charges in the window, then only two.
+    assert await plan_key(date(2027, 1, 20)) == await plan_key(date(2027, 2, 1)) == "apple:monthly"
