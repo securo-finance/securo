@@ -1300,10 +1300,12 @@ async def get_account_summary(
     # date sits in the NEXT cycle's window, issue #563).
     # The same rule holds for a cycle without a published bill
     # (`unbilled_only`), so an override counts on one bar only (#806).
+    # A published bill (`bill_id`) applies it to its rows without a bill
+    # link, so an override set before the bill was published still lands
+    # on that bill and on no other bar.
     cycle = None
     if (
         explicit_window
-        and bill_id is None
         and account.type == "credit_card"
     ):
         cycle = cc_cycle_bill_due_dates(
@@ -1383,8 +1385,7 @@ async def get_account_summary(
                     Transaction.effective_bill_date.is_(None),
                     Transaction.effective_date != active_due_subq,
                 )),
-                bucket_date >= date_from,
-                bucket_date <= date_to,
+                _membership(),
             )
             return query.where(or_(Transaction.bill_id == bill_id, unlinked_in_window))
         # Cycle-math fallback. Opt-in `unbilled_only` excludes already-billed

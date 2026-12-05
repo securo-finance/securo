@@ -1958,6 +1958,54 @@ class TestOverrideOnCycleWithoutPublishedBill:
         assert closed_total == pytest.approx(100.00)
         assert open_total == pytest.approx(255.55)
 
+    @pytest.mark.asyncio
+    async def test_override_made_before_its_bill_lands_on_it_once_published(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        """The override names the 12-05 bill while it does not exist yet;
+        the bill is then published and the manual row keeps no bill link.
+        The published bill must take it, and the open bar must not."""
+        from app.models.credit_card_bill import CreditCardBill
+        from app.services.account_service import get_account_summary
+        from app.services.transaction_service import get_transactions
+
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2026, 12, 5),
+        )
+        dec = CreditCardBill(
+            user_id=test_user.id, account_id=account.id,
+            external_id="dec", due_date=date(2026, 12, 5),
+            total_amount=Decimal("0"), currency="BRL",
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        session.add(dec)
+        await session.commit()
+        await session.refresh(moved)
+        assert moved.bill_id is None
+
+        bill_txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id, account_id=account.id,
+            from_date=self.CLOSED[0], to_date=self.CLOSED[1], bill_id=dec.id,
+            statement_view=True, accounting_mode="cash",
+        )
+        bill_summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=self.CLOSED[0], date_to=self.CLOSED[1], bill_id=dec.id,
+        )
+        assert bill_summary is not None
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert {t.id for t in bill_txs} == {moved.id, closed_row.id}
+        assert open_ids == {open_row.id}
+        assert bill_summary["projected_expenses"] == pytest.approx(155.55)
+        assert open_total == pytest.approx(200.00)
+
 
 # ---------------------------------------------------------------------------
 # Bill totals answer to the bank, not to the reporting filters.
