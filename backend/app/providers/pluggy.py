@@ -841,14 +841,23 @@ def _counterparty_tax_id(document: object) -> tuple[Optional[str], Optional[str]
 _GENERIC_TRANSFER_CATEGORIES = frozenset({"transfer", "transfers", "wire transfers"})
 
 
+#: What a written CPF or CNPJ is made of: ASCII digits and its punctuation.
+#: Anything else (a letter, a mask, a non-ASCII digit) means the value is not
+#: a document, even when stripping it would leave the right number of digits.
+_DOCUMENT_CHARACTERS = frozenset("0123456789.-/")
+
+
 def _full_document_digits(document: object) -> Optional[str]:
     """The digits of an unmasked CPF or CNPJ, or None when they can't be compared."""
     if not isinstance(document, dict):
         return None
     value = document.get("value")
-    if not isinstance(value, str) or "*" in value:
+    if not isinstance(value, str):
         return None
-    digits = "".join(c for c in value if c.isdigit())
+    value = value.strip()
+    if not value or not set(value) <= _DOCUMENT_CHARACTERS:
+        return None
+    digits = "".join(c for c in value if c in "0123456789")
     return digits if len(digits) in (11, 14) else None
 
 

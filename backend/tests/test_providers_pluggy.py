@@ -1699,7 +1699,13 @@ def _transfer_txn(
         ("Transfers", "n/a", "-", "CREDIT", "Transfers"),
         ("Transfers", "111.444", "111.444.777-35", "CREDIT", "Transfers"),
         ("Transfers", "111.444.777-355", "111.444.777-35", "CREDIT", "Transfers"),
-        ("Transfers", "111.444.841-2*", "111.444.777-35", "CREDIT", "Transfers"),
+        ("Transfers", "111.444.777-3*", "111.444.777-35", "CREDIT", "Transfers"),
+        # Valid only once the extra characters are stripped: still not a document.
+        ("Transfers", "111.444.777-35x", "529.982.247-25", "CREDIT", "Transfers"),
+        ("Transfers", "111 444 777 35", "529.982.247-25", "CREDIT", "Transfers"),
+        ("Transfers", "\u0661\u0661\u0661\u0664\u0664\u0664\u0667\u0667\u0667\u0663\u0665", "529.982.247-25", "CREDIT", "Transfers"),
+        # Whitespace around a well-formed document is only padding.
+        ("Transfers", " 111.444.777-35 ", "11144477735", "CREDIT", "Same person transfer"),
         # A TED Pluggy files as "Wire transfers" follows the same documents.
         ("Wire transfers", "11.222.333/0001-81", "111.444.777-35", "CREDIT", "Third party transfers"),
         # Other categories are left alone even when the documents differ.
