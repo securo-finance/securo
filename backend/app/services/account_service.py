@@ -1298,11 +1298,12 @@ async def get_account_summary(
     # (previous due date, due date] range contains the override, not to the
     # purchase window that contains it (for due-before-close cards a due
     # date sits in the NEXT cycle's window, issue #563).
+    # The same rule holds for a cycle without a published bill
+    # (`unbilled_only`), so an override counts on one bar only (#806).
     cycle = None
     if (
         explicit_window
         and bill_id is None
-        and not unbilled_only
         and account.type == "credit_card"
     ):
         cycle = cc_cycle_bill_due_dates(
@@ -1389,6 +1390,19 @@ async def get_account_summary(
         # Cycle-math fallback. Opt-in `unbilled_only` excludes already-billed
         # txs so an in-progress cycle's bar/total doesn't double-count past-
         # bill txs whose date falls in the window (see get_transactions).
+        if unbilled_only and cycle is not None and not cycle["degenerate"]:
+            # Bill-based membership, mirroring get_transactions: an
+            # override counts on the one unbilled bar whose due date it
+            # names (#806). Only the cycle still open today also takes
+            # overrides past its own bill (issue #162), since no bar exists
+            # for those yet; a closed cycle awaiting its bill has later
+            # bars, and catching there counted the row twice.
+            in_cycle = _membership()
+            if date_to >= today:
+                in_cycle = or_(
+                    in_cycle, Transaction.effective_bill_date > cycle["this"],
+                )
+            return query.where(Transaction.bill_id.is_(None), in_cycle)
         if unbilled_only:
             # Forward-pointing override catch (issue #162): mirror
             # get_transactions so the in-progress cycle's totals include

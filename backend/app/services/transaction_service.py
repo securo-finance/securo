@@ -844,24 +844,87 @@ async def get_transactions(
             bill_predicates.append(_and(*unlinked_clauses))
         base_query = base_query.where(or_(*bill_predicates))
     else:
+        from sqlalchemy import and_ as _and
+
+        # Single-account date window: if it is exactly one bill cycle of a
+        # credit card account, membership is bill-based, not window-based.
+        # A manual effective_bill_date names a bill by its DUE date, and a
+        # due date can sit inside the NEXT cycle's purchase window (close 24
+        # / due 18: the Aug bill is due 08-18, inside the Sep window 07-24 to
+        # 08-23), so window bucketing put overridden txs on the wrong bill
+        # and emptied their own bill (issue #563). The rule: no override
+        # stays in the window exactly as before; an override belongs to this
+        # bill when it falls after the previous bill's due date and on or
+        # before this bill's due date, so every override date maps to
+        # exactly one bill. Any other window shape, or an account whose
+        # close/due days make two bills share a due date (degenerate), keeps
+        # the historical behavior untouched.
+        cycle = None
+        if from_date is not None and to_date is not None:
+            # The list endpoint funnels the single account_id param into
+            # account_ids, so accept either shape when exactly one account
+            # is in scope.
+            single_account = account_id
+            if single_account is None and account_ids is not None and len(account_ids) == 1:
+                single_account = account_ids[0]
+            if single_account is not None:
+                acct_row = (
+                    await session.execute(
+                        select(
+                            Account.type,
+                            Account.statement_close_day,
+                            Account.payment_due_day,
+                        ).where(Account.id == single_account)
+                    )
+                ).first()
+                if acct_row is not None and acct_row[0] == "credit_card":
+                    cycle = cc_cycle_bill_due_dates(
+                        from_date, to_date, acct_row[1], acct_row[2]
+                    )
+        override = Transaction.effective_bill_date
+        # Bill-based membership of this one cycle; None for any other window.
+        in_cycle = None
+        # Only the cycle still open today also catches overrides past its own
+        # bill (issue #162): no bar exists for those yet.
+        past_this_bill = None
+        if (
+            cycle is not None
+            and not cycle["degenerate"]
+            and from_date is not None
+            and to_date is not None
+        ):
+            in_cycle = or_(
+                _and(
+                    override.is_(None),
+                    filter_date_col >= from_date,
+                    filter_date_col <= to_date,
+                ),
+                _and(override > cycle["prev"], override <= cycle["this"]),
+            )
+            if to_date >= app_today():
+                past_this_bill = override > cycle["this"]
         # Cycle-math fallback (no bill_id was passed). The opt-in
-        # `unbilled_only` flag is for callers that need the in-progress
-        # cycle on a CC account whose date window may overlap a closed
-        # bill's range — they ask us to exclude already-billed txs so the
-        # in-progress bar / list doesn't double-count them. The global
-        # /transactions list and other generic callers leave it False.
+        # `unbilled_only` flag is for callers that need a cycle without a
+        # published bill on a CC account whose date window may overlap a
+        # closed bill's range — they ask us to exclude already-billed txs so
+        # the bar / list doesn't double-count them. The global /transactions
+        # list and other generic callers leave it False.
         if unbilled_only:
             base_query = base_query.where(Transaction.bill_id.is_(None))
-        # Forward-pointing override catch (issue #162): a manual override
-        # pointing past this cycle's right edge (e.g., user wants the tx
-        # on a future bill that doesn't exist yet) won't fit any closed
-        # bill window either — past bills are by definition behind us.
-        # Honor the user's explicit intent by including those orphans in
-        # the in-progress cycle so the tx stays visible until a real bill
-        # eventually anchors it. Limited to `unbilled_only` so the global
-        # /transactions list isn't reshaped by the same rule.
-        if unbilled_only and to_date is not None:
-            from sqlalchemy import and_ as _and
+        if unbilled_only and in_cycle is not None:
+            # Same bill-based rule as a published bill's cycle, so an
+            # override lands on the one unbilled bar whose due date it
+            # names (#806). A closed cycle whose bill is not published yet
+            # has later bars after it, so it does not catch overrides past
+            # its bill: catching there counted the row twice.
+            if past_this_bill is not None:
+                in_cycle = or_(in_cycle, past_this_bill)
+            base_query = base_query.where(in_cycle)
+        elif unbilled_only and to_date is not None:
+            # Forward-pointing override catch (issue #162) for windows that
+            # are not one cycle: a manual override pointing past this
+            # window's right edge won't fit any closed bill window either,
+            # so the window keeps it visible until a real bill anchors it.
             window_clauses = []
             if from_date:
                 window_clauses.append(filter_date_col >= from_date)
@@ -869,69 +932,17 @@ async def get_transactions(
             base_query = base_query.where(or_(
                 _and(*window_clauses),
                 _and(
-                    Transaction.effective_bill_date.is_not(None),
-                    Transaction.effective_bill_date > to_date,
+                    override.is_not(None),
+                    override > to_date,
                 ),
             ))
+        elif in_cycle is not None:
+            base_query = base_query.where(in_cycle)
         else:
-            # Single-account date window: if it is exactly one bill cycle of
-            # a credit card account, membership is bill-based, not
-            # window-based. A manual effective_bill_date names a bill by its
-            # DUE date, and a due date can sit inside the NEXT cycle's
-            # purchase window (close 24 / due 18: the Aug bill is due 08-18,
-            # inside the Sep window 07-24 to 08-23), so window bucketing
-            # put overridden txs on the wrong bill and emptied their own
-            # bill (issue #563). The rule: no override stays in the window
-            # exactly as before; an override belongs to this bill when it
-            # falls after the previous bill's due date and on or before
-            # this bill's due date, so every override date maps to exactly
-            # one bill. Any other window shape, or an account whose
-            # close/due days make two bills share a due date (degenerate),
-            # keeps the historical behavior untouched.
-            cycle = None
-            if from_date is not None and to_date is not None:
-                # The list endpoint funnels the single account_id param into
-                # account_ids, so accept either shape when exactly one
-                # account is in scope.
-                single_account = account_id
-                if single_account is None and account_ids is not None and len(account_ids) == 1:
-                    single_account = account_ids[0]
-                if single_account is not None:
-                    acct_row = (
-                        await session.execute(
-                            select(
-                                Account.type,
-                                Account.statement_close_day,
-                                Account.payment_due_day,
-                            ).where(Account.id == single_account)
-                        )
-                    ).first()
-                    if acct_row is not None and acct_row[0] == "credit_card":
-                        cycle = cc_cycle_bill_due_dates(
-                            from_date, to_date, acct_row[1], acct_row[2]
-                        )
-            if cycle is None or cycle["degenerate"]:
-                if from_date:
-                    base_query = base_query.where(filter_date_col >= from_date)
-                if to_date:
-                    base_query = base_query.where(filter_date_col <= to_date)
-            else:
-                from sqlalchemy import and_ as _and
-
-                override = Transaction.effective_bill_date
-                base_query = base_query.where(
-                    or_(
-                        _and(
-                            override.is_(None),
-                            filter_date_col >= from_date,
-                            filter_date_col <= to_date,
-                        ),
-                        _and(
-                            override > cycle["prev"],
-                            override <= cycle["this"],
-                        ),
-                    )
-                )
+            if from_date:
+                base_query = base_query.where(filter_date_col >= from_date)
+            if to_date:
+                base_query = base_query.where(filter_date_col <= to_date)
     if search:
         term = f"%{search}%"
         base_query = base_query.where(
