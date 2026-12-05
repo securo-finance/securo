@@ -821,6 +821,31 @@ async def delete_transaction(
     return await asset_service.get_asset(session, asset.id, workspace_id)
 
 
+def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
+    """The holding a buy by ticker consolidates onto, or None for a new one.
+
+    A wallet can hold the same ticker twice, e.g. one typed by hand next to
+    one a bank connection syncs. The buy goes to the hand-kept one and never
+    to a synced one; with no hand-kept one, a synced match is refused as
+    before. Two hand-kept ones leave no right answer, so the person records
+    the buy on the holding they mean.
+    """
+    manual = [asset for asset in matches if asset.connection_id is None]
+    if len(manual) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This wallet has {len(manual)} holdings of {ticker}. "
+                "Record the buy on the holding itself."
+            ),
+        )
+    if manual:
+        return manual[0]
+    if matches:
+        _raise_if_synced(matches[0])
+    return None
+
+
 async def buy_into_holding(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -848,9 +873,7 @@ async def buy_into_holding(
         # written after the quote lookup.
         .with_for_update()
     )
-    asset = result.scalar_one_or_none()
-    if asset is not None:
-        _raise_if_synced(asset)
+    asset = _holding_to_buy_into(list(result.scalars().all()), ticker)
     ledger = [] if asset is None else await _load_txs(session, asset.id)
 
     if asset is None:
