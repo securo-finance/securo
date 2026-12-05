@@ -4,7 +4,7 @@ import io
 import re
 import unicodedata
 import uuid
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Awaitable, Callable, Collection
 from typing import Optional
 import warnings
@@ -1281,6 +1281,60 @@ def _records_statement_row(
         and abs((on - txn_data.date).days) <= 1
     )
 
+def _fitid_identity(
+    row: Transaction, txn_data: TransactionImport, utc_dated_import_ids: Collection[uuid.UUID]
+) -> Optional[bool]:
+    """Whether a stored row is a file row's by its FITID: True when they name
+    the same counterparty, False when one side names none, None when it is
+    not. Ownership and lookup both ask this, so they never disagree.
+
+    A row that records the statement rows it stands for is matched by those
+    records. A row still carrying the FITID it was imported with (a placeholder
+    an import upgraded among them) is matched by it, with the counterparty
+    its records name when it kept another payee. A synced row's or an adopted
+    row's id is the provider's, not a FITID.
+    """
+    if (
+        not txn_data.external_id
+        or row.type != txn_data.type
+        or _cents(row.amount) != _cents(txn_data.amount)
+    ):
+        return None
+    recorded = statement_rows_of(row.raw_data)
+    identity: Optional[bool] = None
+    for r in recorded:
+        if _records_statement_row(r, txn_data, utc_dated_import_ids, exact=True):
+            return True
+        if identity is None and _records_statement_row(r, txn_data, utc_dated_import_ids):
+            identity = False
+    if identity is not None:
+        return identity
+    if (
+        row.external_id != txn_data.external_id
+        or row.source in _SYNCED_SOURCES and recorded
+        or row.source in LOCAL_IMPORT_SOURCES and row.import_id is None
+    ):
+        return None
+    if not (
+        row.date == txn_data.date
+        or (row.import_id in utc_dated_import_ids and abs((row.date - txn_data.date).days) <= 1)
+    ):
+        return None
+    named = {
+        str(r.get("payee")).casefold()
+        for r in recorded
+        if r.get("external_id") == txn_data.external_id and r.get("payee")
+    } or ({row.payee.casefold()} if row.payee else set())
+    payee = (txn_data.payee_raw or "").casefold()
+    if payee and payee in named:
+        return True
+    if not named and not payee:
+        return True
+    if not named or not payee:
+        return False
+    return None
+
+
 _MATCH_REACH_DAYS = 3
 
 
@@ -1347,9 +1401,6 @@ class _StatementRows:
         # lost its FITID: it is recognised by its fields, and only when no
         # row has the FITID itself, since it may be another entry's.
         statement_key = txn_data.external_id or None
-        def records_this_row(recorded: dict, exact: bool) -> bool:
-            return _records_statement_row(recorded, txn_data, utc_dated_import_ids, exact=exact)
-
         # A match where one side names no counterparty (a row imported before
         # names were read, a record of an unnamed row) is taken only when no
         # row matches with the same counterparty, stands for one entry, and is
@@ -1368,38 +1419,18 @@ class _StatementRows:
                 and txn_data.description in (row.description, row.original_description)
             )
             if statement_key:
-                recorded = statement_rows_of(row.raw_data)
-                if recorded:
-                    if any(records_this_row(r, True) for r in recorded):
-                        return row
-                    if (
-                        lenient_match is None
-                        and lenient_free(row)
-                        and any(records_this_row(r, False) for r in recorded)
-                    ):
-                        lenient_match = row
-                    continue
-                if row.source in LOCAL_IMPORT_SOURCES and row.import_id is None:
+                if (
+                    row.source in LOCAL_IMPORT_SOURCES
+                    and row.import_id is None
+                    and not statement_rows_of(row.raw_data)
+                ):
                     if adopted_match is None and fields_match:
                         adopted_match = row
                     continue
-                if row.external_id != txn_data.external_id:
-                    continue
-                payees = ((row.payee or "").casefold(), (txn_data.payee_raw or "").casefold())
-                if payees[0] != payees[1] and all(payees):
-                    # The same FITID and memo for another counterparty.
-                    continue
-                if not (
-                    row.date == txn_data.date
-                    or (
-                        row.import_id in utc_dated_import_ids
-                        and abs((row.date - txn_data.date).days) <= 1
-                    )
-                ):
-                    continue
-                if payees[0] == payees[1]:
+                identity = _fitid_identity(row, txn_data, utc_dated_import_ids)
+                if identity:
                     return row
-                if lenient_match is None and lenient_free(row):
+                if identity is False and lenient_match is None and lenient_free(row):
                     lenient_match = row
             elif fields_match and row.id not in owned_by_file:
                 # A row recording a statement row this file lists is that
@@ -1563,54 +1594,25 @@ async def import_transactions(
         for txn_data in included:
             if txn_data.external_id:
                 by_fitid.setdefault(txn_data.external_id, []).append(txn_data)
-        # Stored rows recording a statement row this file lists (a synced
-        # row one was skipped against, a row a sync adopted, a placeholder one
-        # upgraded), and rows a file row repeats by FITID with the same
-        # counterparty, are that row's: no row matches them by its fields, or
-        # by its FITID with a counterparty one side does not name, first.
-        owned_here = {
-            row.id
-            for row in statement_rows.rows
-            if any(
-                txn_data.type == row.type
-                and _cents(txn_data.amount) == _cents(row.amount)
-                and _records_statement_row(recorded, txn_data, utc_dated_import_ids)
-                for recorded in statement_rows_of(row.raw_data)
-                for txn_data in by_fitid.get(str(recorded.get("external_id")), ())
-            )
-            or any(
-                txn_data.date == row.date
-                and txn_data.type == row.type
-                and _cents(txn_data.amount) == _cents(row.amount)
-                and (txn_data.payee_raw or "").casefold() == (row.payee or "").casefold()
-                for txn_data in by_fitid.get(row.external_id or "", ())
-            )
-        }
-        # Of those, the rows a file row matches with its own counterparty: a
-        # match where one side names no one does not take them.
-        exact_owners = {
-            row.id
-            for row in statement_rows.rows
-            if row.id in owned_here
-            and (
-                any(
-                    txn_data.type == row.type
-                    and _cents(txn_data.amount) == _cents(row.amount)
-                    and _records_statement_row(
-                        recorded, txn_data, utc_dated_import_ids, exact=True
-                    )
-                    for recorded in statement_rows_of(row.raw_data)
-                    for txn_data in by_fitid.get(str(recorded.get("external_id")), ())
-                )
-                or any(
-                    txn_data.date == row.date
-                    and txn_data.type == row.type
-                    and _cents(txn_data.amount) == _cents(row.amount)
-                    and (txn_data.payee_raw or "").casefold() == (row.payee or "").casefold()
-                    for txn_data in by_fitid.get(row.external_id or "", ())
-                )
-            )
-        }
+        # Stored rows a file row is by its FITID (a record, the FITID it
+        # still carries) are that row's: no row takes them by its fields
+        # first; and those it is with the same counterparty, no row takes by
+        # a FITID match where one side names no one.
+        owned_here: set[uuid.UUID] = set()
+        exact_owners: set[uuid.UUID] = set()
+        for row in statement_rows.rows:
+            fitids = {row.external_id} | {
+                str(r.get("external_id")) for r in statement_rows_of(row.raw_data)
+            }
+            identities = {
+                _fitid_identity(row, txn_data, utc_dated_import_ids)
+                for fitid in fitids
+                for txn_data in by_fitid.get(fitid or "", ())
+            }
+            if True in identities:
+                exact_owners.add(row.id)
+            if identities - {None}:
+                owned_here.add(row.id)
 
         def same_counterparty(a: TransactionImport, b: TransactionImport) -> bool:
             # One parser read both rows: a name on one and none on the other
@@ -1625,7 +1627,8 @@ async def import_transactions(
 
         claimed: set[uuid.UUID] = set()
         entries: list[int] = []  # rows neither held nor repeats, in file order
-        repeatable: Counter[tuple] = Counter()  # unrepeated FITID entries, by fields
+        repeatable: dict[tuple, list[int]] = {}  # unrepeated FITID entries, by fields
+        repeat_of: dict[int, int] = {}  # a row without a FITID -> the entry it repeats
         seen_fitids: dict[str, list[TransactionImport]] = {}
         for index, txn_data in enumerate(included):
             if txn_data.external_id:
@@ -1650,13 +1653,13 @@ async def import_transactions(
                 skip_against[index] = held
                 claimed.add(held.id)
                 continue
-            if not txn_data.external_id and repeatable[fields_of(txn_data)]:
-                repeatable[fields_of(txn_data)] -= 1
+            if not txn_data.external_id and repeatable.get(fields_of(txn_data)):
+                repeat_of[index] = repeatable[fields_of(txn_data)].pop(0)
                 in_file_repeat.add(index)
                 continue
             entries.append(index)
             if txn_data.external_id:
-                repeatable[fields_of(txn_data)] += 1
+                repeatable.setdefault(fields_of(txn_data), []).append(index)
 
         synced_pool = [
             row
@@ -1664,7 +1667,8 @@ async def import_transactions(
             if row.source in _SYNCED_SOURCES and row.id not in claimed
         ]
         candidates: dict[int, list[tuple[int, Transaction]]] = {}
-        for index in entries:
+
+        async def find_candidates(index: int) -> None:
             txn_data = included[index]
             found = candidates[index] = []
             for row in synced_pool:
@@ -1681,42 +1685,57 @@ async def import_transactions(
                     found.append((distance, row))
             found.sort(key=lambda pair: pair[0])
 
+        for index in entries:
+            await find_candidates(index)
+
         # Shortest augmenting paths, breadth first and without recursion: a
         # row takes a free copy in reach before it displaces another row onto
         # a farther one.
         copy_of: dict[int, Transaction] = {}
         owner: dict[uuid.UUID, int] = {}
-        for reach in range(_MATCH_REACH_DAYS + 1):
-            for start in entries:
-                if start in copy_of:
-                    continue
-                came: dict[uuid.UUID, int] = {}
-                queue = deque([start])
-                while queue:
-                    index = queue.popleft()
-                    free = None
-                    for distance, row in candidates[index]:
-                        if distance > reach:
-                            break
-                        if row.id in came:
-                            continue
-                        came[row.id] = index
-                        holder = owner.get(row.id)
-                        if holder is None:
-                            free = row
-                            break
-                        queue.append(holder)
-                    if free is not None:
-                        row = free
-                        while True:
-                            index = came[row.id]
-                            previous = copy_of.get(index)
-                            owner[row.id] = index
-                            copy_of[index] = row
-                            if previous is None:
+
+        def pair(starts: list[int]) -> None:
+            for reach in range(_MATCH_REACH_DAYS + 1):
+                for start in starts:
+                    if start in copy_of:
+                        continue
+                    came: dict[uuid.UUID, int] = {}
+                    queue = deque([start])
+                    while queue:
+                        index = queue.popleft()
+                        free = None
+                        for distance, row in candidates[index]:
+                            if distance > reach:
                                 break
-                            row = previous
-                        break
+                            if row.id in came:
+                                continue
+                            came[row.id] = index
+                            holder = owner.get(row.id)
+                            if holder is None:
+                                free = row
+                                break
+                            queue.append(holder)
+                        if free is not None:
+                            row = free
+                            while True:
+                                index = came[row.id]
+                                previous = copy_of.get(index)
+                                owner[row.id] = index
+                                copy_of[index] = row
+                                if previous is None:
+                                    break
+                                row = previous
+                            break
+
+        pair(entries)
+        # A row without a FITID repeats an entry that lands. One that took a
+        # synced copy instead lands nothing to repeat: the row is an entry of
+        # its own after all, paired with the copies left, and lands without.
+        promoted = [index for index, entry in repeat_of.items() if entry in copy_of]
+        for index in promoted:
+            in_file_repeat.discard(index)
+            await find_candidates(index)
+        pair(promoted)
         skip_against.update(copy_of)
         recorded_by = {i: c for i, c in copy_of.items() if included[i].external_id}
     # A placeholder a row is skipped against stands for that row: a row that

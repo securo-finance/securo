@@ -1700,6 +1700,18 @@ async def test_an_unnamed_record_stands_for_the_unnamed_entry_only(
         session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
     )
     assert (imported, skipped) == (1, 1)
+    landed = (
+        (
+            await session.execute(
+                select(Transaction.payee).where(
+                    Transaction.account_id == test_account.id, Transaction.source != "sync"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert landed == ["BOB EXEMPLO"]
 
 
 @pytest.mark.asyncio
@@ -1745,3 +1757,126 @@ async def test_unnamed_rows_under_one_fitid_with_other_text_are_two_entries(
         session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
     )
     assert (imported, skipped) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_an_upgraded_placeholder_is_found_by_its_fitid_after_a_memo_change(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    placeholder = await _placeholder(
+        session, test_user, test_workspace, test_account, "Pix recebido", 5
+    )
+    placeholder.payee = "Household"
+    await session.commit()
+    await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [_pix("Pix recebido", 5, "fit-p", "ALICE EXEMPLO")],
+        "ofx",
+    )
+    revised = [_pix("Pix recebido - revisado", 5, "fit-p", "ALICE EXEMPLO")]
+    assert (
+        await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id, revised, "ofx"
+        )
+    )[:2] == (0, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_synced_row_is_not_kept_for_a_fitid_equal_to_its_provider_id(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The synced row records an unnamed fit-a. Bob's fit-a takes it; a row
+    whose FITID happens to equal the provider's id is not its owner."""
+    from app.models.transaction import with_statement_row
+
+    copy = _synced(test_user, test_workspace, test_account, 4, "Pix")
+    copy.external_id = "provider-a"
+    copy.payee = "ALICE EXEMPLO"
+    copy.raw_data = with_statement_row(None, "fit-a", date(2026, 3, 4), "Pix")
+    session.add(copy)
+    await session.commit()
+
+    rows = [_pix("Pix", 4, "fit-a", "BOB EXEMPLO"), _pix("Outro", 4, "provider-a", "ALICE EXEMPLO")]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)
+    landed = (
+        (
+            await session.execute(
+                select(Transaction.payee).where(
+                    Transaction.account_id == test_account.id, Transaction.source != "sync"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert landed == ["ALICE EXEMPLO"]
+
+
+@pytest.mark.asyncio
+async def test_an_exact_counterparty_keeps_its_row_across_the_utc_day(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """A UTC-dated import stored Alice's March 4 row on March 5. The file lists
+    an unnamed fit-a before Alice's: Alice keeps her row, the unnamed lands."""
+    await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [_pix("Pix", 4, "fit-a", "ALICE EXEMPLO")],
+        "ofx",
+    )
+    stored = (
+        await session.execute(select(Transaction).where(Transaction.account_id == test_account.id))
+    ).scalar_one()
+    log = await session.get(ImportLog, stored.import_id)
+    assert log is not None
+    log.ofx_utc_dates = True
+    stored.date = date(2026, 3, 5)
+    await session.commit()
+
+    rows = [_pix("Pix", 4, "fit-a", None), _pix("Pix", 4, "fit-a", "ALICE EXEMPLO")]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_row_without_fitid_lands_when_the_row_it_repeats_takes_a_copy(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Alice's FITID row and Bob's row without one share day, memo and amount.
+    Alice takes her synced copy and lands nothing for Bob to repeat: Bob
+    lands."""
+    alice = _synced(test_user, test_workspace, test_account, 6, "Transfer")
+    alice.payee = "ALICE EXEMPLO"
+    session.add(alice)
+    await session.commit()
+
+    rows = [
+        _pix("Pix recebido", 5, "fit-a", "ALICE EXEMPLO"),
+        _pix("Pix recebido", 5, None, "BOB EXEMPLO"),
+    ]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)
+    landed = (
+        (
+            await session.execute(
+                select(Transaction.payee).where(
+                    Transaction.account_id == test_account.id, Transaction.source != "sync"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert landed == ["BOB EXEMPLO"]
