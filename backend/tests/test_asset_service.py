@@ -1237,6 +1237,45 @@ async def test_portfolio_trend_total_leaves_out_asset_sold_today(
 
 
 @pytest.mark.asyncio
+async def test_portfolio_trend_keeps_sale_day_when_its_only_value_was_that_day(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch,
+):
+    """A holding valued only on its sale day leaves no value in the chart,
+    but that day still gets a point: the holdings still held are converted at
+    its rate (USD 100 at 6.0 = BRL 600, not 500 from the earlier rate)."""
+    early, sale = date(2026, 3, 2), date(2026, 3, 9)
+    monkeypatch.setattr(asset_service, "app_today", lambda: date(2026, 3, 20))
+    for fx_date, fx_rate in [(early, "5.0"), (sale, "6.0")]:
+        session.add(FxRate(
+            id=uuid.uuid4(), base_currency="USD", quote_currency="BRL",
+            date=fx_date, rate=Decimal(fx_rate), source="test",
+        ))
+    held = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Stock", type="investment", currency="USD", valuation_method="manual", position=0,
+    )
+    sold = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Car", type="vehicle", currency="BRL", valuation_method="manual", position=1,
+        sell_date=sale, sell_price=Decimal("300"),
+    )
+    session.add_all([held, sold])
+    await session.flush()
+    session.add_all([
+        AssetValue(id=uuid.uuid4(), asset_id=held.id, amount=Decimal("100"), date=early, source="manual"),
+        AssetValue(id=uuid.uuid4(), asset_id=sold.id, amount=Decimal("300"), date=sale, source="manual"),
+    ])
+    await session.commit()
+
+    trend = await get_portfolio_trend(session, test_workspace.id, test_user.id, primary_currency="BRL")
+
+    last = trend["trend"][-1]
+    assert last["date"] == sale.isoformat()
+    assert last[str(sold.id)] == 0.0
+    assert trend["total"] == pytest.approx(600.0)
+
+
+@pytest.mark.asyncio
 async def test_portfolio_trend_total_consistent_with_get_asset_values_at(
     session: AsyncSession, test_user: User, test_workspace,
 ):

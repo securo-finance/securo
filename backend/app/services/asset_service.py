@@ -1590,6 +1590,7 @@ async def get_portfolio_trend(
         asset_currency[aid] = asset.currency
 
         vals = values_map[aid]
+        had_values = bool(vals)
 
         # A sale dated after today has not happened yet: the holding keeps
         # its current value until then.
@@ -1612,8 +1613,10 @@ async def get_portfolio_trend(
         for d, _ in vals:
             all_dates.add(d)
         # The drop to 0 needs a point of its own; without one the last row,
-        # and so the total, still counts the sold asset.
-        if vals and aid in drop_on_by_aid and drop_on_by_aid[aid] <= today:
+        # and so the total, still counts the sold asset. A holding whose only
+        # valuation fell on its sale day still marks that day, so the rest of
+        # the portfolio is converted at its rate.
+        if (vals or had_values) and aid in drop_on_by_aid and drop_on_by_aid[aid] <= today:
             all_dates.add(drop_on_by_aid[aid])
             if count_sale_day:
                 all_dates.add(cast(date, sell_date))

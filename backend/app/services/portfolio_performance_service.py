@@ -1025,8 +1025,15 @@ async def _cash_flows(
     end_date: date,
     *,
     use_gross_values: bool = False,
+    liquidate_on_sale_day: bool = False,
 ) -> CashFlows:
-    """Money moved into and out of the holdings, per date."""
+    """Money moved into and out of the holdings, per date.
+
+    A holding without a ledger leaves through its sale proceeds the day after
+    sell_date, when the performance series values it at 0. With
+    ``liquidate_on_sale_day`` the proceeds leave on sell_date itself, the day
+    the portfolio chart drops the holding (the "Invested" line needs that).
+    """
     asset_ids = [asset.id for asset in assets]
     tx_rows = list(
         (
@@ -1268,9 +1275,13 @@ async def _cash_flows(
                 record(point_date, value)
             break
 
-        if asset.sell_date is None or not (start_date <= asset.sell_date < end_date):
+        if asset.sell_date is None:
             continue
-        liquidation_date = asset.sell_date + timedelta(days=1)
+        liquidation_date = (
+            asset.sell_date if liquidate_on_sale_day else asset.sell_date + timedelta(days=1)
+        )
+        if not start_date < liquidation_date <= end_date:
+            continue
         sell_price = asset.sell_price
         if sell_price is None:
             # Sold without a price (left blank, or a provider redemption with
