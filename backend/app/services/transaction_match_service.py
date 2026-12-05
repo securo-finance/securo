@@ -28,27 +28,43 @@ _CARD_SPELLINGS = (
 )
 # The file names the purchase the tax is on, in quotes; the feed only says it
 # is on one. Matched before punctuation is dropped, so other IOF (on credit,
-# on a withdrawal) stays distinct.
-_QUOTED_IOF = re.compile(r'^\s*iof de ["\u201c\u201d].+["\u201c\u201d]\s*$')
+# on a withdrawal) stays distinct. The quoted form normalizes to the feed's
+# text plus the merchant after a "|" (never left in normalized text): it
+# matches the feed's text, and another quoted IOF only for the same merchant.
+_QUOTED_IOF = re.compile(r'^\s*iof de ["\u201c\u201d](.+)["\u201c\u201d]\s*$')
 _IOF_ON_PURCHASE = "iof de compra internacional"
+
+
+def _collapse(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", text).split())
 
 
 def _normalize_description(value: str | None, *, card: bool = False) -> str:
     text = unicodedata.normalize("NFKD", (value or "").casefold())
     text = "".join(char for char in text if not unicodedata.combining(char))
-    if card and _QUOTED_IOF.match(text):
-        return _IOF_ON_PURCHASE
-    text = " ".join(re.sub(r"[^\w]+", " ", text).split())
+    if card and (quoted := _QUOTED_IOF.match(text)):
+        return f"{_IOF_ON_PURCHASE}|{_collapse(quoted[1])}"
+    text = _collapse(text)
     if card:
         for pattern, replacement in _CARD_SPELLINGS:
             text = pattern.sub(replacement, text)
     return text
 
 
+def _normalized_match(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    # A quoted IOF against the feed's text, which names no merchant.
+    return ("|" in a) != ("|" in b) and a.partition("|")[0] == b.partition("|")[0]
+
+
 def descriptions_match(a: str | None, b: str | None, *, card: bool = False) -> bool:
     """Match only normalized merchant text; never infer from shared fragments."""
-    normalized = [_normalize_description(value, card=card) for value in (a, b)]
-    return bool(normalized[0]) and normalized[0] == normalized[1]
+    return _normalized_match(
+        _normalize_description(a, card=card), _normalize_description(b, card=card)
+    )
 
 
 async def find_unique_transaction_match(
@@ -144,24 +160,23 @@ async def find_unique_transaction_match(
     if len(matches) <= 1:
         return matches[0] if matches else None
 
-    incoming_exact = {
+    incoming_exact = [
         normalized
         for value in incoming_descriptions
         if (normalized := _normalize_description(value, card=card))
-    }
+    ]
     exact_matches = [
         candidate
         for candidate in matches
-        if incoming_exact
-        & {
-            normalized
+        if any(
+            _normalized_match(incoming, _normalize_description(value, card=card))
+            for incoming in incoming_exact
             for value in (
                 candidate.description,
                 candidate.original_description,
                 candidate.payee,
             )
-            if (normalized := _normalize_description(value, card=card))
-        }
+        )
     ]
     if exact_matches:
         # Indistinguishable exact candidates form a multiset. Consume one

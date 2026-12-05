@@ -25,6 +25,7 @@ from app.services.transaction_match_service import descriptions_match
         ("Estorno de Padaria Exemplo - NuPay", "Padaria Exemplo - NuPay"),
         ("IOF de compra internacional", 'IOF de "Loja Exterior"'),
         ("IOF de compra internacional", "IOF de \u201cLoja Exterior\u201d"),
+        ('IOF de "Loja Exterior"', "IOF de \u201cLoja Exterior\u201d"),
     ],
 )
 def test_one_charge_in_both_spellings_matches(feed: str, statement: str):
@@ -48,6 +49,8 @@ def test_one_charge_in_both_spellings_matches(feed: str, statement: str):
         # Another IOF than the one on an international purchase.
         ("IOF de compra internacional", "IOF de cheque especial"),
         ("IOF de saque no exterior", "IOF de cheque especial"),
+        # Two quoted IOF name two purchases.
+        ('IOF de "Loja Exterior"', 'IOF de "Outra Loja"'),
         # The method, the word or the installment count only where Nubank
         # writes them.
         ("Padaria Exemplo", "Padaria NuPay Exemplo"),
@@ -203,3 +206,25 @@ async def test_two_iof_charges_take_one_feed_row_each(
         session, test_workspace.id, test_user.id, test_account.id, statement, "ofx"
     )
     assert (imported, skipped) == (1, 2)
+
+
+@pytest.mark.asyncio
+async def test_a_quoted_iof_does_not_take_another_purchases_quoted_iof(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """A synced row a rule relabeled keeps its quoted text: the IOF of another
+    purchase, same amount and day, is not taken for it."""
+    test_account.type = "credit_card"
+    session.add(
+        _feed_row(test_user, test_workspace, test_account, 'IOF de "Loja Exterior"', "debit", 7)
+    )
+    await session.commit()
+    imported, _, _, _ = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [_statement_row('IOF de "Outra Loja"', "debit", 7, "fit-1")],
+        "ofx",
+    )
+    assert imported == 1
