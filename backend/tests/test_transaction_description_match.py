@@ -347,3 +347,49 @@ async def test_the_matcher_prefers_the_same_purchases_iof_to_a_generic_one(
         card=True,
     )
     assert match is rows[1]
+
+
+@pytest.mark.asyncio
+async def test_a_generic_iof_takes_no_row_among_different_purchases(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Two rows name the IOF of two purchases; the incoming row only says it
+    is an IOF on a purchase. Either could be it: the matcher takes neither."""
+    rows = [
+        _iof_feed_row(
+            test_user,
+            test_workspace,
+            test_account,
+            row_id,
+            description,
+            description,
+        )
+        for row_id, description in (
+            ("00000000-0000-0000-0000-000000000001", 'IOF de "Loja Exterior"'),
+            ("ffffffff-0000-0000-0000-000000000002", 'IOF de "Outra Loja"'),
+        )
+    ]
+    incoming = _statement_row("IOF de compra internacional", "debit", 7, "provider-1")
+    assert (
+        await find_unique_transaction_match(
+            session, test_account.id, incoming, ("sync",), candidates=rows, card=True
+        )
+        is None
+    )
+    # A generic row has the incoming text itself: it is taken. Generic rows
+    # alone are one multiset, consumed in a fixed order.
+    generic = "IOF de compra internacional"
+    rows[1].description = rows[1].original_description = generic
+    assert (
+        await find_unique_transaction_match(
+            session, test_account.id, incoming, ("sync",), candidates=rows, card=True
+        )
+        is rows[1]
+    )
+    rows[0].description = rows[0].original_description = generic
+    assert (
+        await find_unique_transaction_match(
+            session, test_account.id, incoming, ("sync",), candidates=rows, card=True
+        )
+        is rows[0]
+    )

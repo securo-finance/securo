@@ -179,5 +179,8 @@ async def find_unique_transaction_match(
     # A row naming the same text (the same merchant's IOF) before one that
     # only says it is an IOF on a purchase. Indistinguishable candidates form
     # a multiset: consume one deterministically; the caller's exclusions
-    # prevent reusing it.
+    # prevent reusing it. Matched only through the generic IOF, rows naming
+    # different purchases are a guess, never taken.
+    if not strict and len({frozenset(_quoted_merchants(texts_of(c))) for c in matches}) > 1:
+        return None
     return min(strict or matches, key=lambda candidate: str(candidate.id))
