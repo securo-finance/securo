@@ -240,6 +240,9 @@ async def initialize_tools(
     )
     if getattr(claimed, "rowcount", 0) != 1:
         # Another request initialized it, or the owner saved a list: keep it.
+        # End the transaction first, so the workspace lock taken above does not
+        # stay held through the rest of the caller's turn.
+        await session.commit()
         await session.refresh(agent)
         return
     existing = {(r.server, r.tool_name) for r in await list_tools(session, agent.id)}
