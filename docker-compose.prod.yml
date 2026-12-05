@@ -267,6 +267,7 @@ services:
     environment:
       BACKEND_URL: http://backend:8000
       FRONTEND_URL: http://localhost:3000
+      NGINX_CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE:-30m}
     depends_on:
       backend: { condition: service_healthy }
     restart: unless-stopped
