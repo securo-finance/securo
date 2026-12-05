@@ -408,6 +408,12 @@ jobs:
         if: steps.helm-changes.outputs.run_helm != 'false'
         run: helm lint charts/securo
 
+      # Pods on a ReadWriteOnce claim must be recreated, not rolled, or the
+      # new pod waits on another node for the old pod's volume (#2187).
+      - name: Check the Deployment strategy follows the volumes
+        if: steps.helm-changes.outputs.run_helm != 'false'
+        run: python3 .github/ci/test_helm_strategy.py
+
       - name: Validate Helm Chart with Kubeconform
         if: steps.helm-changes.outputs.run_helm != 'false'
         run: |

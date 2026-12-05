@@ -162,6 +162,18 @@ backend:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Deployment strategy. Empty picks one from the volumes the pod mounts:
+  # Recreate when any of them is ReadWriteOnce (the default accessMode under
+  # `persistence`), so an upgrade on a multi-node cluster does not leave the
+  # new pod waiting for a volume the old pod still holds; RollingUpdate when
+  # they are all ReadWriteMany or persistence is off. Anything set here is
+  # used as given, for example:
+  #   strategy:
+  #     type: RollingUpdate
+  #     rollingUpdate:
+  #       maxSurge: 0
+  #       maxUnavailable: 1
+  strategy: {}
 
 # Frontend configuration
 frontend:
@@ -200,6 +212,8 @@ celeryWorker:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Same as `backend.strategy`, for the worker Deployment.
+  strategy: {}
 
 # Celery Beat configuration
 celeryBeat:
@@ -218,6 +232,8 @@ celeryBeat:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Same as `backend.strategy`, for the beat Deployment.
+  strategy: {}
 
 # Database migration Job, a plain Job (not a Helm hook) that runs the backend
 # image on every install and upgrade. The new pods don't wait for this Job to
@@ -261,6 +277,8 @@ mcpServer:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Same as `backend.strategy`, for the MCP server Deployment.
+  strategy: {}
 
 # Plugins with code. Off by default: a plugin with code runs in its own
 # container next to the backend, never inside the API process. The runner
