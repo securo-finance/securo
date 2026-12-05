@@ -109,4 +109,15 @@ describe('CardRecurringSection', () => {
 
     expect(screen.queryByText('PET SHOP')).not.toBeInTheDocument()
   })
+
+  it('gives the name its own line on a phone, so it is not cut to one letter', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    await screen.findByText('PET SHOP')
+    // jsdom has no layout: the class is what puts the name on a line of its
+    // own below sm and leaves the desktop row as it was.
+    for (const name of screen.getAllByTestId('card-recurring-name')) {
+      expect(name).toHaveClass('max-sm:basis-full', 'flex-1', 'truncate')
+    }
+  })
 })

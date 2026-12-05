@@ -83,10 +83,16 @@ export function CardRecurringSection() {
         (hidden.has(item.key) || !item.is_active) && 'opacity-60',
       )}
     >
-      <span className="font-medium text-foreground min-w-0 flex-1 truncate" title={item.merchant_names.join(' / ')}>
+      {/* On a phone the name takes the first line and the rest goes below it:
+          sharing one line with the status, amount and button left one letter. */}
+      <span
+        data-testid="card-recurring-name"
+        className="font-medium text-foreground min-w-0 flex-1 truncate max-sm:basis-full"
+        title={item.merchant_names.join(' / ')}
+      >
         {item.merchant_names[0] ?? item.brand}
       </span>
-      <span className="text-xs text-muted-foreground">
+      <span className="text-xs text-muted-foreground max-sm:min-w-0 max-sm:flex-1 max-sm:truncate">
         {item.is_active ? t('cardRecurring.active') : t('cardRecurring.stopped')}
         {' · '}
         {t('cardRecurring.charges', { count: item.occurrence_count })}
