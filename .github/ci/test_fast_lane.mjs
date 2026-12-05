@@ -599,6 +599,35 @@ for (const [file, what] of EXISTING_BLOCKED) {
   });
 }
 
+// The assistant and the MCP server are held as a whole: #2068 changed tool
+// permissions in two files whose names no other rule reads, and merged.
+for (const file of [
+  'backend/app/agents/api/agents.py',
+  'backend/app/agents/services/agent_service.py',
+  'backend/app/agents/runtime/executor.py',
+  'backend/mcp_server/registry.py',
+  'backend/mcp_server/tools/transactions.py',
+]) {
+  scenario(`${file} refuses as AI agents or MCP server`, async () => {
+    const { merged, log } = await evaluate({ threads: [], files: [{ filename: file }] });
+    assert.ok(!merged, `expected a refusal, got a merge: ${log}`);
+    assert.ok(log.includes('(AI agents or MCP server)'), `expected the reason: ${log}`);
+  });
+}
+
+// Their tests and their documentation are not held by it.
+scenario('agent tests and agent docs still merge', async () => {
+  const { merged, log } = await evaluate({
+    threads: [],
+    files: [
+      { filename: 'backend/tests/test_agents_api.py' },
+      { filename: 'backend/tests/test_mcp_server.py' },
+      { filename: 'backend/app/agents/README.md' },
+    ],
+  });
+  assert.ok(merged, `expected a merge, got: ${log}`);
+});
+
 // The rule the new one sits beside still catches what it always did, and says
 // it in its own words: a service named for a sync is refused as `sync or
 // plugin`, not as the new group.
