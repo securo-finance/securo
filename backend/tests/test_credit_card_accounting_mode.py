@@ -1748,7 +1748,7 @@ class TestEffectiveBillDateFiltersList:
 
     @pytest.mark.asyncio
     async def test_override_past_in_progress_window_lands_in_in_progress(
-        self, session, test_user, test_workspace, cc_account
+        self, session, test_user, test_workspace, cc_account, monkeypatch
     ):
         """User sets `effective_bill_date` to a date past the in-progress
         cycle's right edge — typically because they want the tx on a future
@@ -1758,6 +1758,10 @@ class TestEffectiveBillDateFiltersList:
         Otherwise the tx vanishes (issue #162)."""
         from app.services.transaction_service import get_transactions
         from app.services.account_service import get_account_summary
+
+        # The window below is the cycle still open on this day; only that
+        # cycle catches overrides past it (#806).
+        _freeze_today(monkeypatch, date(2026, 5, 4))
 
         # Tx with override well past the in-progress cycle's right edge
         tx = await _make_tx(
@@ -1790,7 +1794,168 @@ class TestEffectiveBillDateFiltersList:
         )
 
         assert summary is not None
-        assert summary["monthly_expenses"] == 59.90
+        # With today inside the window, the 06-11 override is still ahead,
+        # so it counts as a forecast on this cycle.
+        assert summary["projected_expenses"] == 59.90
+
+
+def _freeze_today(monkeypatch, day: date) -> None:
+    """Pin "today" for the cycle list and the card summary."""
+    monkeypatch.setattr("app.services.transaction_service.app_today", lambda: day)
+    monkeypatch.setattr("app.services.account_service.app_today", lambda: day)
+
+
+# ---------------------------------------------------------------------------
+# A manual override on a card cycle without a published bill (#806).
+#
+# Close 25 / due 5, newest published bill due 2026-11-05, today 2026-12-05.
+# The strip shows two bars without a bill after it: the cycle that closed
+# 11-24 (due 12-05) and the one still open (due 2027-01-05). A purchase
+# overridden onto the 12-05 bill used to show on both: in the first through
+# the "override past the window" catch, and in the second because its
+# override date sits in that window.
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def cc_account_close25_due5(session, test_user, test_connection):
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        connection_id=test_connection.id,
+        external_id="cc-806",
+        name="close 25 card",
+        type="credit_card",
+        balance=Decimal("0"),
+        currency="BRL",
+        statement_close_day=25,
+        payment_due_day=5,
+        credit_limit=Decimal("5000"),
+    )
+    session.add(account)
+    await session.commit()
+    await session.refresh(account)
+    return account
+
+
+class TestOverrideOnCycleWithoutPublishedBill:
+    CLOSED = (date(2026, 10, 25), date(2026, 11, 24))  # bill due 2026-12-05
+    OPEN = (date(2026, 11, 25), date(2026, 12, 24))    # bill due 2027-01-05
+
+    async def _setup(self, session, test_user, account, override: date):
+        from app.models.credit_card_bill import CreditCardBill
+
+        session.add(CreditCardBill(
+            user_id=test_user.id, account_id=account.id,
+            external_id="nov", due_date=date(2026, 11, 5),
+            total_amount=Decimal("0"), currency="BRL",
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        ))
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 15), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = override
+        apply_effective_date(moved, account)
+        closed_row = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 10), Decimal("100.00"), source="manual",
+        )
+        open_row = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 12, 1), Decimal("200.00"), source="manual",
+        )
+        await session.commit()
+        return moved, closed_row, open_row
+
+    async def _bar(self, session, test_user, test_workspace, account, window):
+        from app.services.account_service import get_account_summary
+        from app.services.transaction_service import get_transactions
+
+        txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id, account_id=account.id,
+            from_date=window[0], to_date=window[1],
+            unbilled_only=True, statement_view=True, accounting_mode="cash",
+        )
+        summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=window[0], date_to=window[1], unbilled_only=True,
+        )
+        return {t.id for t in txs}, summary["projected_expenses"]
+
+    @pytest.mark.asyncio
+    async def test_override_lands_only_on_the_bar_it_names(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2026, 12, 5),
+        )
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert closed_ids == {moved.id, closed_row.id}
+        assert open_ids == {open_row.id}
+        assert closed_total == pytest.approx(155.55)
+        assert open_total == pytest.approx(200.00)
+        # Nothing counted twice across the bars without a bill.
+        assert closed_total + open_total == pytest.approx(355.55)
+
+    @pytest.mark.asyncio
+    async def test_override_past_every_bar_stays_on_the_open_one(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        """An override on a bill with no bar yet (issue #162) is caught by
+        the cycle still open today, and only by it."""
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2027, 2, 5),
+        )
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert closed_ids == {closed_row.id}
+        assert open_ids == {moved.id, open_row.id}
+        assert closed_total == pytest.approx(100.00)
+        assert open_total == pytest.approx(255.55)
+
+    @pytest.mark.asyncio
+    async def test_override_on_the_open_bill_stays_on_the_open_bar(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2027, 1, 5),
+        )
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert closed_ids == {closed_row.id}
+        assert open_ids == {moved.id, open_row.id}
+        assert closed_total == pytest.approx(100.00)
+        assert open_total == pytest.approx(255.55)
 
 
 # ---------------------------------------------------------------------------
