@@ -27,6 +27,32 @@ if TYPE_CHECKING:
 #: to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
 
+#: Key a stored row carries in `raw_data`: the statement rows it stands for,
+#: each as {"external_id", "date", "description"}. A row a sync adopted from
+#: an import keeps there the FITID the sync replaced, and a synced row an
+#: imported statement row was skipped against records that row, so a later
+#: import tells that entry from another with the same amount and day.
+STATEMENT_ROWS_KEY = "securo_statement_rows"
+
+
+def statement_rows_of(raw_data: object) -> list[dict]:
+    """The statement rows a stored row stands for (see STATEMENT_ROWS_KEY)."""
+    if not isinstance(raw_data, dict):
+        return []
+    rows = raw_data.get(STATEMENT_ROWS_KEY)
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def with_statement_row(
+    raw_data: object, external_id: str, on: _date, description: Optional[str]
+) -> dict:
+    """`raw_data` with one more statement row recorded, as a new dict."""
+    base = dict(raw_data) if isinstance(raw_data, dict) else {}
+    row = {"external_id": external_id, "date": on.isoformat(), "description": description}
+    rows = statement_rows_of(base)
+    base[STATEMENT_ROWS_KEY] = rows if row in rows else [*rows, row]
+    return base
+
 #: Sources whose rows are money that already moved: a bank statement, a
 #: statement file the user imported, a group settle-up (which records money
 #: already handed over) and an account's opening balance (the money the account
