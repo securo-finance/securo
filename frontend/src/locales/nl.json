@@ -2266,7 +2266,8 @@
       "split_in_future": "een split kan niet in de toekomst liggen",
       "nothing_held_before_split": "geen eenheden in bezit vóór de split",
       "too_large": "zou de positie te groot maken om op te slaan",
-      "holding_moved": "de positie is tijdens de import hernoemd of naar een andere portefeuille verplaatst"
+      "holding_moved": "de positie is tijdens de import hernoemd of naar een andere portefeuille verplaatst",
+      "ambiguous_holding": "deze portefeuille heeft meer dan één handmatige positie van deze ticker; boek de order op de juiste"
     },
     "splitRatio": "{{old}} → {{new}}"
   },

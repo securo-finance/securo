@@ -2264,7 +2264,8 @@
       "split_in_future": "a felosztás nem lehet jövőbeli dátumú",
       "nothing_held_before_split": "a felosztás előtt nincs darab a pozícióban",
       "too_large": "a pozíció túl nagy lenne a mentéshez",
-      "holding_moved": "a pozíció az import közben átnevezésre került vagy másik pénztárcába került"
+      "holding_moved": "a pozíció az import közben átnevezésre került vagy másik pénztárcába került",
+      "ambiguous_holding": "ebben a pénztárcában több kézzel vezetett pozíció van ehhez a tickerhez; rögzítse a megbízást a megfelelőn"
     },
     "splitRatio": "{{old}} → {{new}}"
   },

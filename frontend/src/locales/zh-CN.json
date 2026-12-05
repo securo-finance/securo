@@ -2264,7 +2264,8 @@
       "split_in_future": "拆股日期不能晚于今天",
       "nothing_held_before_split": "拆股前未持有任何份额",
       "too_large": "导入后持仓规模超出存储上限",
-      "holding_moved": "导入过程中该持仓被重命名或移动到了其他钱包"
+      "holding_moved": "导入过程中该持仓被重命名或移动到了其他钱包",
+      "ambiguous_holding": "此钱包中该代码有多个手动维护的持仓；请在对应的持仓上记录该订单"
     },
     "splitRatio": "{{old}} → {{new}}"
   },

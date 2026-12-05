@@ -552,18 +552,43 @@ async def _existing_holdings(
     workspace_id: uuid.UUID,
     group_id: Optional[uuid.UUID],
     tickers: list[str],
-) -> dict[str, Asset]:
+) -> tuple[dict[str, Asset], set[str]]:
+    """The holding each ticker's rows land on in this wallet, and the tickers
+    no row can land on.
+
+    The same rules as a buy by ticker (`_holding_to_buy_into`): an archived
+    holding is put away and never matched; next to a synced twin the hand-kept
+    holding takes the rows; two hand-kept ones leave no right answer, so their
+    ticker is returned apart and its rows are refused rather than opening a
+    third. Unlike the buy, a synced holding alone still takes the rows, which
+    keeps its units (#1874).
+    """
     if not tickers:
-        return {}
+        return {}, set()
     result = await session.execute(
-        select(Asset).where(
+        select(Asset)
+        .where(
             Asset.workspace_id == workspace_id,
             Asset.valuation_method == 'market_price',
             Asset.group_id == group_id,
             Asset.ticker.in_(sorted({t.upper() for t in tickers})),
+            Asset.is_archived.is_(False),
         )
+        .order_by(Asset.id)
     )
-    return {a.ticker.upper(): a for a in result.scalars().all() if a.ticker}
+    matches: dict[str, list[Asset]] = {}
+    for asset in result.scalars().all():
+        if asset.ticker:
+            matches.setdefault(asset.ticker.upper(), []).append(asset)
+    holdings: dict[str, Asset] = {}
+    ambiguous: set[str] = set()
+    for ticker, assets in matches.items():
+        manual = [a for a in assets if a.connection_id is None]
+        if len(manual) > 1:
+            ambiguous.add(ticker)
+        else:
+            holdings[ticker] = manual[0] if manual else assets[0]
+    return holdings, ambiguous
 
 
 async def _holdings_in_other_wallets(
@@ -1085,7 +1110,7 @@ async def import_orders(
         # see what this one writes, not the holdings as they were.
         await _lock_imported_tickers(session, workspace_id, sorted({t.upper() for t in tickers}))
 
-    holdings = await _existing_holdings(session, workspace_id, group_id, tickers)
+    holdings, ambiguous = await _existing_holdings(session, workspace_id, group_id, tickers)
     existing_rows = await _ledger_rows(session, [a.id for a in holdings.values()])
     seen = _fingerprints(existing_rows)
 
@@ -1106,7 +1131,7 @@ async def import_orders(
                 wallet=wallet_name,
             ))
 
-    missing_tickers = sorted({t for t in tickers if t not in holdings})
+    missing_tickers = sorted({t for t in tickers if t not in holdings and t not in ambiguous})
     resolvable = await resolve_tickers(missing_tickers, market_provider=market_provider) if missing_tickers else {}
 
     # The currency each holding is priced in. A holding to be created takes
@@ -1154,6 +1179,11 @@ async def import_orders(
 
     for raw_order in ordered:
         order = _stored_order(raw_order)
+        if order.ticker in ambiguous:
+            # Two hand-kept holdings of this ticker in the wallet: the person
+            # records the order on the one they mean, as a buy by ticker asks.
+            errors.append(AssetImportRowError(row=order.row, reason='ambiguous_holding', ticker=order.ticker))
+            continue
         if order.ticker not in holdings and not resolvable.get(order.ticker, False):
             errors.append(AssetImportRowError(row=order.row, reason='unknown_ticker', ticker=order.ticker))
             continue
