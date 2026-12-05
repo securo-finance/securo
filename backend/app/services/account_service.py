@@ -1220,6 +1220,43 @@ async def reopen_account(
     account.is_closed = False
     account.closed_at = None
 
+    # If an incremental cursor-based plugin connection skipped deltas for this
+    # account while it was closed, queue its earliest pre-skip plugin state so
+    # the next sync replays those missed deltas without interrupting open accounts.
+    if account.connection_id is not None and account.external_id:
+        from app.models.bank_connection import BankConnection
+        from app.plugins.provider import (
+            CLOSED_ACCOUNT_REPLAY_STATES_KEY,
+            PENDING_REPLAY_STATE_KEY,
+        )
+
+        bank = await session.get(BankConnection, account.connection_id)
+        if bank is not None and isinstance(bank.settings, dict):
+            replay_states = bank.settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY)
+            if isinstance(replay_states, dict) and account.external_id in replay_states:
+                saved_entry = replay_states[account.external_id]
+                remaining = {
+                    k: v for k, v in replay_states.items() if k != account.external_id
+                }
+                new_settings = dict(bank.settings)
+                if remaining:
+                    new_settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = remaining
+                else:
+                    new_settings.pop(CLOSED_ACCOUNT_REPLAY_STATES_KEY, None)
+                if isinstance(saved_entry, dict) and isinstance(saved_entry.get("state"), dict):
+                    existing_pending = new_settings.get(PENDING_REPLAY_STATE_KEY)
+                    saved_seq = int(saved_entry.get("seq", 0))
+                    if (
+                        not isinstance(existing_pending, dict)
+                        or not isinstance(existing_pending.get("state"), dict)
+                        or saved_seq < int(existing_pending.get("seq", 0))
+                    ):
+                        new_settings[PENDING_REPLAY_STATE_KEY] = {
+                            "seq": saved_seq,
+                            "state": dict(saved_entry["state"]),
+                        }
+                bank.settings = new_settings
+
     await session.commit()
     await session.refresh(account)
     return account

@@ -136,6 +136,15 @@ class AccountData:
     # current and savings accounts CARD) stores this instead of the card
     # reading. None = the provider did not read it as a card.
     non_card_balance: Optional[Decimal] = None
+    # Loan accounts only: contract terms when the provider exposes them
+    # (e.g. Plaid liabilities for student loans and mortgages, ADR 0058).
+    loan_kind: Optional[str] = None
+    loan_original_amount: Optional[Decimal] = None
+    loan_interest_rate: Optional[Decimal] = None
+    loan_rate_period: Optional[str] = None
+    loan_term_months: Optional[int] = None
+    loan_first_payment_date: Optional[date] = None
+    loan_amortization: Optional[str] = None
     # Whether the provider actually published this account's balance.
     # None means unspecified; Pluggy sets False on a credit card reporting
     # balance == 0 without confirming zero utilization via creditLimit and
@@ -174,6 +183,9 @@ class TransactionData:
     # This belongs to the transaction rather than the account because a single
     # credit-card account can have additional or virtual cards. Never the PAN.
     card_masked_number: Optional[str] = None
+    # Provider-side external_id of an earlier pending transaction that this
+    # posted transaction explicitly settles (e.g. Plaid `pending_transaction_id`).
+    replaces_external_id: Optional[str] = None
 
 
 @dataclass
@@ -562,4 +574,12 @@ class BankProvider(ABC):
         The sync layer falls back to locally-computed cycle math in that case
         (see app.services.credit_card_service).
         """
+        return []
+
+    async def get_removed_transaction_ids(
+        self, credentials: dict, account_external_id: str
+    ) -> list[str]:
+        """External IDs of transactions the provider explicitly removed since
+        the previous cursor (for cursor-based incremental syncs, ADR 0058).
+        Default is none."""
         return []

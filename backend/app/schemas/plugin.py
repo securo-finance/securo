@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PluginFieldRead(BaseModel):
@@ -302,16 +302,51 @@ class PluginConnectionUpdate(BaseModel):
 class PluginConnectionCreated(BaseModel):
     connection: PluginConnectionRead
     authorize_url: str | None = Field(description="For sign-in integrations: send the browser here.")
+    oauth_state: str | None = Field(
+        default=None,
+        description="Single-use state token for the browser to keep across hosted sign-in redirects that omit state.",
+    )
 
 
 class PluginAuthorizeRead(BaseModel):
     authorize_url: str
     redirect_uri: str
+    oauth_state: str | None = Field(
+        default=None,
+        description="Single-use state token for the browser to keep across hosted sign-in redirects that omit state.",
+    )
 
 
 class PluginOAuthCallback(BaseModel):
-    code: str = Field(min_length=1, max_length=4096)
+    code: str | None = Field(default=None, max_length=4096)
     state: str = Field(min_length=1, max_length=256)
+    params: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("code")
+    @classmethod
+    def _clean_code(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("invalid authorization code")
+        return value
+
+    @field_validator("state")
+    @classmethod
+    def _clean_state(cls, value: str) -> str:
+        if not value.strip() or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+            raise ValueError("invalid OAuth state")
+        return value
+
+    @field_validator("params")
+    @classmethod
+    def _bounded_params(cls, value: dict[str, str]) -> dict[str, str]:
+        if len(value) > 32:
+            raise ValueError("too many callback parameters")
+        for key, item in value.items():
+            if not key or len(key) > 128 or len(item) > 4096:
+                raise ValueError("callback parameter invalid or too long")
+            if "\x00" in key or "\x00" in item:
+                raise ValueError("callback parameter contains invalid characters")
+        return value
 
 
 class PluginApplyRequest(BaseModel):

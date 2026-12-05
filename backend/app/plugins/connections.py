@@ -23,9 +23,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
+import hashlib
 import logging
 import secrets as secrets_module
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -42,13 +46,21 @@ from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import logos, runner, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
-from app.plugins.provider import PluginPayloadProvider, provider_name
+from app.plugins.provider import (
+    CLOSED_ACCOUNT_REPLAY_SEQ_KEY,
+    CLOSED_ACCOUNT_REPLAY_STATES_KEY,
+    PENDING_REPLAY_STATE_KEY,
+    PluginPayloadProvider,
+    provider_name,
+)
 from app.services import access_token_service, notification_service, oauth_state, quota_service
 
 logger = logging.getLogger(__name__)
 
 #: Keys of `secrets` that belong to Securo, not to the plugin.
 _API_TOKEN = "__securo_api_token"
+_OAUTH_STATE_HASH = "__securo_oauth_state_hash"
+_MAX_AUTHORIZE_URL_LENGTH = 4096
 #: Longest wait after repeated failures before the next scheduled sync.
 _MAX_BACKOFF = timedelta(hours=24)
 STATUSES = ("pending", "active", "error", "needs_auth")
@@ -61,6 +73,10 @@ _BANK_GONE = "its bank connection is gone; remove it and connect again"
 
 class PluginConnectionError(Exception):
     """The request can't be carried out; the message is safe to show."""
+
+
+class ConnectionBusy(PluginConnectionError):
+    """The connection's per-connection lock is held right now; callers may retry shortly."""
 
 
 class ConnectionNotFound(Exception):
@@ -127,6 +143,33 @@ async def create(
     lang: str,
 ) -> tuple[PluginConnection, str | None]:
     """A new connection, and the sign-in link when the integration uses OAuth."""
+    connection, link, _ = await create_with_oauth(
+        session,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        can_write=can_write,
+        plugin_id=plugin_id,
+        integration_key=integration_key,
+        name=name,
+        values=values,
+        lang=lang,
+    )
+    return connection, link
+
+
+async def create_with_oauth(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    can_write: bool,
+    plugin_id: str,
+    integration_key: str,
+    name: str,
+    values: dict[str, Any],
+    lang: str,
+) -> tuple[PluginConnection, str | None, str | None]:
+    """A new connection, its sign-in link, and its single-use OAuth state when the integration uses OAuth."""
     record, manifest = await _installed(session, workspace_id, plugin_id)
     integration = _integration(manifest, integration_key)
     if integration.is_provider:
@@ -177,15 +220,20 @@ async def create(
     await _follow_routines(session, connection, integration)
     await session.commit()
     await session.refresh(connection)
-    link = None
+    connection_id = connection.id
+    link: str | None = None
+    state: str | None = None
     if integration.auth == "oauth":
         try:
-            link = await authorize_url(session, connection, user_id=user_id, record=record)
+            link, state = await start_oauth(session, connection, user_id=user_id, record=record)
         except Exception:
             # Without a sign-in link the connection can't be finished: don't leave it (or its token) behind.
-            await delete(session, connection)
+            await session.rollback()
+            stale = await session.get(PluginConnection, connection_id)
+            if stale is not None:
+                await delete(session, stale, notify_plugin=False)
             raise
-    return connection, link
+    return connection, link, state
 
 
 async def _add_bank(session: AsyncSession, connection: PluginConnection, institution: str, user_id: uuid.UUID) -> None:
@@ -258,7 +306,7 @@ async def update_values(
     """
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
-        raise PluginConnectionError("this connection is syncing right now; try again in a moment")
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
     try:
         await session.refresh(connection)
         return await _update_values(session, connection, name=name, values=values)
@@ -386,6 +434,7 @@ async def _call(
     record: WorkspacePlugin | None = None,
     *,
     timeout: int | None = None,
+    reinstall: bool = True,
 ) -> tuple[Any, dict[str, Any]]:
     """Call the connection's plugin; returns the result and the opened secrets.
 
@@ -419,7 +468,7 @@ async def _call(
         except runner.RunnerRefused as exc:
             # The runner lost this commit (a new volume, a race with a removal):
             # put it back from the catalog when the catalog still pins it, once.
-            if exc.status != 404 or not await _reinstall(record):
+            if not reinstall or exc.status != 404 or not await _reinstall(record):
                 raise
             result = await run()
     except runner.PluginCallFailed as exc:
@@ -466,11 +515,43 @@ async def _reinstall(record: WorkspacePlugin) -> bool:
         return False
 
 
-async def authorize_url(
-    session: AsyncSession, connection: PluginConnection, *, user_id: uuid.UUID, record: WorkspacePlugin | None = None
-) -> str:
-    """The service's sign-in link for this connection, built by the plugin."""
-    state = await oauth_state.store_state(
+def _state_hash(state: str) -> str:
+    return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+
+async def _discard_oauth_state(state: str) -> None:
+    try:
+        await oauth_state.consume_state(state)
+    except Exception:  # noqa: BLE001 - best-effort cleanup must not mask the primary error
+        logger.debug("Couldn't discard OAuth state", exc_info=True)
+
+
+def _validate_authorize_url(url: Any) -> str:
+    """Require an unambiguous, browser-safe https:// sign-in URL."""
+    if not isinstance(url, str) or not url or len(url) > _MAX_AUTHORIZE_URL_LENGTH:
+        raise PluginConnectionError("the plugin didn't return an https sign-in link")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+        raise PluginConnectionError("the plugin didn't return an https sign-in link")
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        raise PluginConnectionError("the plugin didn't return an https sign-in link") from None
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or not hostname
+        or "\\" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise PluginConnectionError("the plugin didn't return an https sign-in link")
+    return url
+
+
+async def _new_oauth_state(connection: PluginConnection, user_id: uuid.UUID) -> str:
+    return await oauth_state.store_state(
         {
             "kind": "plugin",
             "connection_id": str(connection.id),
@@ -478,34 +559,195 @@ async def authorize_url(
             "workspace_id": str(connection.workspace_id),
         }
     )
-    result, _ = await _call(session, connection, "oauth_url", {"redirect_uri": redirect_uri(), "state": state}, record)
-    url = result.get("url") if isinstance(result, dict) else result
-    if not isinstance(url, str) or urlsplit(url).scheme != "https":
-        raise PluginConnectionError("the plugin didn't return an https sign-in link")
-    return url
 
 
-async def finish_oauth(
-    session: AsyncSession, *, workspace_id: uuid.UUID, user_id: uuid.UUID, code: str, state: str
-) -> PluginConnection:
-    payload = await oauth_state.consume_state(state)
+async def authorize_url(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    user_id: uuid.UUID,
+    record: WorkspacePlugin | None = None,
+    state: str | None = None,
+) -> str:
+    """The service's sign-in link for this connection, built by the plugin.
+
+    A plugin may return ``secrets`` and/or ``state`` alongside ``url`` (ADR 0058).
+    Store ephemeral handshake values that must survive a concurrent sync (for
+    example a PKCE verifier or a Hosted Link token) in ``secrets``, which
+    ``_keep`` merges key-by-key, whereas ``state`` replaces the connection's
+    cursor dict as a whole. Holds ``plugin-sync:{connection.id}`` and refreshes
+    the connection first so saving handshake values cannot overwrite a token
+    rotated by a concurrent sync. Also binds the active state token digest to
+    the connection so an earlier sign-in callback cannot exchange against newer
+    handshake state.
+    """
+    if record is None:
+        record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
+    elif record.manifest:
+        manifest = parse_manifest(record.manifest)
+    else:
+        raise PluginConnectionError(f"{connection.plugin_id} isn't installed in this workspace")
+    if _integration(manifest, connection.integration).auth != "oauth":
+        raise PluginConnectionError("this connection doesn't use sign-in")
+
+    lock = f"plugin-sync:{connection.id}"
+    if not await _acquire(lock):
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+    owned_token: str | None = None
+    try:
+        refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+        if refreshed is None or refreshed.workspace_id != connection.workspace_id:
+            raise ConnectionNotFound
+        connection = refreshed
+        if state is None:
+            owned_token = await _new_oauth_state(connection, user_id)
+            token = owned_token
+        else:
+            token = state
+        result, secrets = await _call(
+            session,
+            connection,
+            "oauth_url",
+            {
+                "redirect_uri": redirect_uri(),
+                "state": token,
+                "connection_state": dict(connection.state or {}),
+            },
+            record,
+        )
+        url = _validate_authorize_url(result.get("url") if isinstance(result, dict) else result)
+        bound_secrets = {**secrets, _OAUTH_STATE_HASH: _state_hash(token)}
+        connection.secrets = vault.seal(bound_secrets)
+        if isinstance(result, dict) and (
+            isinstance(result.get("secrets"), dict) or isinstance(result.get("state"), dict)
+        ):
+            _keep(connection, result, bound_secrets)
+        await session.commit()
+        owned_token = None
+        return url
+    finally:
+        if owned_token is not None:
+            await _discard_oauth_state(owned_token)
+        await _release(lock)
+
+
+async def start_oauth(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    user_id: uuid.UUID,
+    record: WorkspacePlugin | None = None,
+) -> tuple[str, str]:
+    """Start a sign-in flow and return ``(authorize_url, state)``."""
+    token = await _new_oauth_state(connection, user_id)
+    try:
+        url = await authorize_url(session, connection, user_id=user_id, record=record, state=token)
+    except Exception:
+        await _discard_oauth_state(token)
+        raise
+    return url, token
+
+
+def _oauth_state_connection_id(
+    payload: dict[str, Any] | None, *, user_id: uuid.UUID, workspace_id: uuid.UUID
+) -> uuid.UUID | None:
     if (
-        not payload
+        not isinstance(payload, dict)
         or payload.get("kind") != "plugin"
         or payload.get("user_id") != str(user_id)
         or payload.get("workspace_id") != str(workspace_id)
     ):
+        return None
+    raw_connection_id = payload.get("connection_id")
+    if not isinstance(raw_connection_id, str):
+        return None
+    try:
+        return uuid.UUID(raw_connection_id)
+    except ValueError:
+        return None
+
+
+async def finish_oauth(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    code: str | None = None,
+    state: str,
+    params: dict[str, str] | None = None,
+) -> PluginConnection:
+    payload = await oauth_state.peek_state(state)
+    connection_id = _oauth_state_connection_id(payload, user_id=user_id, workspace_id=workspace_id)
+    if connection_id is None:
         raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
-    connection = await get_connection(session, workspace_id, uuid.UUID(payload["connection_id"]))
-    result, secrets = await _call(session, connection, "oauth_exchange", {"code": code, "redirect_uri": redirect_uri()})
-    signed_in = _keep(connection, result, secrets)
-    connection.status = "pending"
-    connection.last_error = None
-    if signed_in:
-        await _forget_bank_failure(session, connection)
-    await _mirror_status(session, connection)
-    await session.commit()
-    return connection
+    connection = await get_connection(session, workspace_id, connection_id)
+    lock = f"plugin-sync:{connection.id}"
+    if not await _acquire(lock):
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+    try:
+        refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+        if refreshed is None or refreshed.workspace_id != workspace_id:
+            raise ConnectionNotFound
+        connection = refreshed
+        try:
+            current_secrets = vault.unseal(connection.secrets)
+        except vault.SealBroken as exc:
+            raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
+        active_hash = current_secrets.get(_OAUTH_STATE_HASH)
+        if active_hash is not None and (
+            not isinstance(active_hash, str)
+            or not secrets_module.compare_digest(active_hash, _state_hash(state))
+        ):
+            await _discard_oauth_state(state)
+            raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
+        consumed = await oauth_state.consume_state(state)
+        if _oauth_state_connection_id(consumed, user_id=user_id, workspace_id=workspace_id) != connection.id:
+            raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
+        record, _ = await _installed(session, connection.workspace_id, connection.plugin_id)
+        previous_secrets = dict(current_secrets)
+        previous_state = copy.deepcopy(dict(connection.state or {}))
+        result, secrets = await _call(
+            session,
+            connection,
+            "oauth_exchange",
+            {
+                "code": code or "",
+                "redirect_uri": redirect_uri(),
+                "params": dict(params or {}),
+                "connection_state": dict(connection.state or {}),
+            },
+        )
+        if _OAUTH_STATE_HASH in secrets:
+            secrets = {**secrets, _OAUTH_STATE_HASH: ""}
+            connection.secrets = vault.seal(secrets)
+        signed_in = _keep(connection, result, secrets)
+        connection.status = "pending"
+        connection.failures = 0
+        connection.last_error = None
+        if signed_in:
+            await _forget_bank_failure(session, connection)
+        retire_previous = isinstance(result, dict) and result.get("retire_previous") is True
+        if signed_in and (
+            retire_previous or (isinstance(result, dict) and result.get("state") is not None)
+        ):
+            await _clear_bank_replay_state(session, connection)
+        replaced_target = (
+            _build_disconnect_target(
+                connection,
+                commit=record.commit,
+                raw_secrets=previous_secrets,
+                state=previous_state,
+            )
+            if retire_previous
+            else None
+        )
+        await _mirror_status(session, connection)
+        await session.commit()
+        if replaced_target is not None:
+            await notify_disconnect_targets([replaced_target])
+        return connection
+    finally:
+        await _release(lock)
 
 
 async def _forget_bank_failure(session: AsyncSession, connection: PluginConnection) -> None:
@@ -518,10 +760,31 @@ async def _forget_bank_failure(session: AsyncSession, connection: PluginConnecti
         bank.settings = {k: v for k, v in settings.items() if k != LAST_SYNC_FAILURE_KEY}
 
 
-def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> bool:
-    """Store what a call handed back: new secrets (merged) and a new cursor.
+async def _clear_bank_replay_state(session: AsyncSession, connection: PluginConnection) -> None:
+    """Drop stale closed-account incremental replay cursors after credentials/state reset."""
+    if connection.bank_connection_id is None:
+        return
+    bank = await session.get(BankConnection, connection.bank_connection_id)
+    settings = (bank.settings if bank is not None else None) or {}
+    replay_keys = (
+        CLOSED_ACCOUNT_REPLAY_STATES_KEY,
+        CLOSED_ACCOUNT_REPLAY_SEQ_KEY,
+        PENDING_REPLAY_STATE_KEY,
+    )
+    if bank is not None and any(k in settings for k in replay_keys):
+        bank.settings = {k: v for k, v in settings.items() if k not in replay_keys}
 
-    True when the call handed back secrets of its own to store."""
+
+def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> bool:
+    """Store what a call handed back: new secrets (merged) and a replacement cursor dict.
+
+    A key set to ``None`` in ``secrets`` is removed from the sealed store,
+    letting a plugin clean up ephemeral handshake values (e.g. a link token).
+    Because ``state`` replaces ``connection.state`` as a whole, plugins should
+    keep ephemeral sign-in handshake values in ``secrets`` rather than ``state``.
+    Returns True when the call handed back at least one non-null secret of its
+    own to store.
+    """
     if not isinstance(result, dict):
         return False
     stored = False
@@ -529,8 +792,14 @@ def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) ->
     if isinstance(new_secrets, dict):
         own = {k: v for k, v in new_secrets.items() if not str(k).startswith("__securo_")}
         if own:
-            connection.secrets = vault.seal({**secrets, **own})
-            stored = True
+            merged = dict(secrets)
+            for key, value in own.items():
+                if value is None:
+                    merged.pop(key, None)
+                else:
+                    merged[key] = value
+                    stored = True
+            connection.secrets = vault.seal(merged)
     new_state = result.get("state")
     if isinstance(new_state, dict):
         connection.state = new_state
@@ -557,8 +826,22 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     try:
         # Read again under the lock: another sync may have moved the cursor or the secrets.
         await session.refresh(connection)
+        pre_sync_state = copy.deepcopy(dict(connection.state or {}))
+        consumed_pending_replay: dict[str, Any] | None = None
+        if connection.bank_connection_id is not None:
+            bank_for_state = await session.get(BankConnection, connection.bank_connection_id)
+            if bank_for_state is not None:
+                await session.refresh(bank_for_state)
+            pending_entry = (
+                (bank_for_state.settings or {}).get(PENDING_REPLAY_STATE_KEY)
+                if bank_for_state is not None and isinstance(bank_for_state.settings, dict)
+                else None
+            )
+            if isinstance(pending_entry, dict) and isinstance(pending_entry.get("state"), dict):
+                pre_sync_state = copy.deepcopy(dict(pending_entry["state"]))
+                consumed_pending_replay = copy.deepcopy(pending_entry)
         params: dict[str, Any] = {
-            "state": dict(connection.state or {}),
+            "state": copy.deepcopy(pre_sync_state),
             "last_sync_at": connection.last_sync_at.isoformat() if connection.last_sync_at else None,
         }
         provides: list[str] | None = None
@@ -584,7 +867,17 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                 _keep(connection, result, secrets)
                 _succeeded(connection)
             else:
-                await _write_payload(session, connection, provides, result, secrets, commit, manifest)
+                await _write_payload(
+                    session,
+                    connection,
+                    provides,
+                    result,
+                    secrets,
+                    commit,
+                    manifest,
+                    pre_sync_state=pre_sync_state,
+                    consumed_pending_replay=consumed_pending_replay,
+                )
         await _mirror_status(session, connection)
         await session.commit()
         return connection
@@ -619,6 +912,9 @@ async def _write_payload(
     secrets: dict[str, Any],
     commit: str,
     manifest: Manifest,
+    *,
+    pre_sync_state: dict[str, Any] | None = None,
+    consumed_pending_replay: dict[str, Any] | None = None,
 ) -> None:
     """Write what `sync` returned through the bank sync pipeline, then keep the plugin's cursor.
 
@@ -637,19 +933,27 @@ async def _write_payload(
     except PayloadError as exc:
         _failed(connection, str(exc), needs_auth=False)
         return
+    skipped_closed_incremental: set[str] = set()
     if payload is not None:
         bank = await session.get(BankConnection, connection.bank_connection_id)
         if bank is None:
             _failed(connection, _BANK_GONE, needs_auth=False)
             return
         connection_id, workspace_id, bank_id, user_id = connection.id, connection.workspace_id, bank.id, bank.user_id
+        payload_provider = PluginPayloadProvider(
+            bank.provider,
+            payload,
+            logo_urls,
+            scope=bank.external_id,
+            complete_feed=_integration(manifest, connection.integration).complete_feed,
+        )
         try:
             await connection_service.sync_connection(
-                session, bank_id, workspace_id, user_id,
-                provider=PluginPayloadProvider(
-                    bank.provider, payload, logo_urls, scope=bank.external_id,
-                    complete_feed=_integration(manifest, connection.integration).complete_feed,
-                ),
+                session,
+                bank_id,
+                workspace_id,
+                user_id,
+                provider=payload_provider,
             )
         except connection_service.WorkspaceSuspendedError:
             # Suspended while this run waited for the connection lock: nothing
@@ -671,10 +975,36 @@ async def _write_payload(
             await session.refresh(refreshed)
             _failed(refreshed, f"Securo couldn't save what the plugin returned ({type(exc).__name__})", needs_auth=False)
             return
+        skipped_closed_incremental = set(payload_provider.skipped_closed_incremental_accounts)
         await session.refresh(connection)
     else:
         # No records, so the pipeline's check never ran: check here before the cursor moves.
         await _recheck_quota(session, connection, reply, secrets)
+    if connection.bank_connection_id is not None and (
+        consumed_pending_replay is not None or skipped_closed_incremental
+    ):
+        bank = await session.get(BankConnection, connection.bank_connection_id)
+        if bank is not None:
+            await session.refresh(bank)
+            new_settings = dict(bank.settings or {})
+            if (
+                consumed_pending_replay is not None
+                and new_settings.get(PENDING_REPLAY_STATE_KEY) == consumed_pending_replay
+            ):
+                new_settings.pop(PENDING_REPLAY_STATE_KEY, None)
+            if skipped_closed_incremental:
+                replay_states = dict(new_settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY) or {})
+                seq = int(new_settings.get(CLOSED_ACCOUNT_REPLAY_SEQ_KEY) or 0) + 1
+                added_any = False
+                saved_snapshot = copy.deepcopy(dict(pre_sync_state or {}))
+                for ext_id in sorted(skipped_closed_incremental):
+                    if ext_id not in replay_states:
+                        replay_states[ext_id] = {"seq": seq, "state": copy.deepcopy(saved_snapshot)}
+                        added_any = True
+                new_settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = replay_states
+                if added_any:
+                    new_settings[CLOSED_ACCOUNT_REPLAY_SEQ_KEY] = seq
+            bank.settings = new_settings
     _keep(connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
 
@@ -917,17 +1247,163 @@ def _routine_failed(routine: PluginConnectionRoutine, message: str) -> None:
     routine.last_run_at = _now()
 
 
-async def delete(session: AsyncSession, connection: PluginConnection) -> None:
-    await _drop_bank(session, connection, keep_records=False)
-    await _revoke_token(session, connection)
-    await _drop_routines(session, connection)
-    await notification_service.connection_changed(session, connection, removed=True)
-    await session.delete(connection)
-    await session.commit()
+_DISCONNECT_TIMEOUT = 15
 
 
-async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str) -> int:
-    """Every connection of a plugin being removed from a workspace (not committed)."""
+@dataclass(frozen=True)
+class DisconnectTarget:
+    """Captured plugin connection data used to run `disconnect` after commit."""
+
+    plugin_id: str
+    connection_id: uuid.UUID
+    commit: str
+    config: dict[str, Any]
+    secrets: dict[str, Any]
+    state: dict[str, Any]
+    securo: dict[str, Any]
+
+
+def _build_disconnect_target(
+    connection: PluginConnection,
+    *,
+    commit: str,
+    raw_secrets: dict[str, Any],
+    state: dict[str, Any] | None = None,
+) -> DisconnectTarget | None:
+    if not runner.configured() or not commit:
+        return None
+    plugin_secrets = {k: v for k, v in raw_secrets.items() if not k.startswith("__securo_")}
+    if not plugin_secrets:
+        return None
+    return DisconnectTarget(
+        plugin_id=connection.plugin_id,
+        connection_id=connection.id,
+        commit=commit,
+        config=copy.deepcopy(dict(connection.config or {})),
+        secrets=copy.deepcopy(plugin_secrets),
+        state=copy.deepcopy(dict(connection.state or {}) if state is None else dict(state)),
+        securo=_securo(connection, raw_secrets),
+    )
+
+
+async def _capture_disconnect(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    commit: str | None = None,
+) -> DisconnectTarget | None:
+    """Capture everything `disconnect` needs before local rows are deleted."""
+    if not runner.configured() or not connection.secrets:
+        return None
+    try:
+        raw_secrets = vault.unseal(connection.secrets)
+    except vault.SealBroken:
+        return None
+    resolved_commit = commit
+    if not resolved_commit:
+        try:
+            record, _ = await _installed(session, connection.workspace_id, connection.plugin_id)
+        except (ConnectionNotFound, PluginConnectionError):
+            return None
+        resolved_commit = record.commit
+    return _build_disconnect_target(connection, commit=resolved_commit, raw_secrets=raw_secrets)
+
+
+async def _notify_disconnect_target(target: DisconnectTarget) -> None:
+    """Best-effort post-commit remote revocation (e.g. Plaid `/item/remove`, ADR 0058).
+
+    Never hits the plugin catalog (`reinstall=False` semantics) and never raises
+    so local removal is never undone. Missing `disconnect` hooks (`LookupError`)
+    and connections without an Item (`skipped: true`) stay quiet; unconfirmed
+    removals (`removed: false`) and other errors are logged with secrets masked.
+    """
+    if not runner.configured():
+        return
+    try:
+        async with runner.RunnerClient() as client:
+            result = await client.call(
+                target.plugin_id,
+                "disconnect",
+                {"state": target.state},
+                secrets=target.secrets,
+                config=target.config,
+                securo=target.securo,
+                commit=target.commit,
+                timeout=_DISCONNECT_TIMEOUT,
+            )
+    except runner.PluginCallFailed as exc:
+        if exc.kind == "LookupError":
+            return
+        logger.warning(
+            "Plugin disconnect hook failed for %s connection %s: %s",
+            target.plugin_id,
+            target.connection_id,
+            mask(exc.message, target.secrets),
+        )
+        return
+    except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
+        logger.warning(
+            "Couldn't run plugin disconnect hook for %s connection %s: %s",
+            target.plugin_id,
+            target.connection_id,
+            mask(str(exc), target.secrets),
+        )
+        return
+    if isinstance(result, dict) and result.get("removed") is False and not result.get("skipped"):
+        logger.warning(
+            "Plugin disconnect hook did not confirm remote removal for %s connection %s",
+            target.plugin_id,
+            target.connection_id,
+        )
+
+
+async def notify_disconnect_targets(targets: Sequence[DisconnectTarget]) -> None:
+    """Run captured post-commit disconnect hooks sequentially and best-effort."""
+    for target in targets:
+        await _notify_disconnect_target(target)
+
+
+async def delete(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    notify_plugin: bool = True,
+) -> None:
+    lock = f"plugin-sync:{connection.id}"
+    if not await _acquire(lock):
+        raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+    try:
+        refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+        if refreshed is None:
+            return
+        connection = refreshed
+        target = await _capture_disconnect(session, connection) if notify_plugin else None
+        await _drop_bank(session, connection, keep_records=False)
+        await _revoke_token(session, connection)
+        await _drop_routines(session, connection)
+        await notification_service.connection_changed(session, connection, removed=True)
+        await session.delete(connection)
+        await session.commit()
+        if target is not None:
+            await notify_disconnect_targets([target])
+    finally:
+        await _release(lock)
+
+
+async def delete_all(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    plugin_id: str,
+    *,
+    commit: str | None = None,
+    pending_disconnects: list[DisconnectTarget] | None = None,
+) -> int:
+    """Every connection of a plugin being removed from a workspace (not committed).
+
+    Callers that commit the deletion pass ``pending_disconnects`` and run
+    ``notify_disconnect_targets(pending_disconnects)`` after commit so a commit
+    failure never revokes remote credentials still stored locally.
+    """
     rows = await session.scalars(
         select(PluginConnection).where(
             PluginConnection.workspace_id == workspace_id, PluginConnection.plugin_id == plugin_id
@@ -935,6 +1411,10 @@ async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
     )
     count = 0
     for connection in rows.all():
+        if pending_disconnects is not None:
+            target = await _capture_disconnect(session, connection, commit=commit)
+            if target is not None:
+                pending_disconnects.append(target)
         await _drop_bank(session, connection, keep_records=True)
         await _revoke_token(session, connection)
         await _drop_routines(session, connection)
@@ -944,14 +1424,24 @@ async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
     return count
 
 
-async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, manifest: Manifest, *, lang: str) -> None:
+async def follow_manifest(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    manifest: Manifest,
+    *,
+    lang: str,
+    previous_commit: str | None = None,
+    pending_disconnects: list[DisconnectTarget] | None = None,
+) -> None:
     """After an update the owner agreed to, connections act with the new scopes (not committed).
 
     Each connection's token gets exactly the manifest's scopes. A plugin that
     starts declaring scopes gets a token per connection; one that stops has
     its tokens revoked. A connection whose integration starts providing
     records gets its bank connection; one whose integration stops is removed,
-    as is one whose integration is gone.
+    as is one whose integration is gone. Callers pass ``previous_commit`` and
+    ``pending_disconnects`` so retired integrations run their previous commit's
+    `disconnect` hook after commit and before the previous commit is released.
     """
     scopes = [s.scope for s in manifest.api_scopes]
     rows = await session.scalars(
@@ -965,6 +1455,10 @@ async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, manife
         if integration is None or (connection.bank_connection_id is not None and not integration.is_provider):
             # The new version dropped this integration, or no longer syncs it
             # as a bank: nothing can run it as it was set up anymore.
+            if pending_disconnects is not None:
+                target = await _capture_disconnect(session, connection, commit=previous_commit)
+                if target is not None:
+                    pending_disconnects.append(target)
             await _drop_bank(session, connection, keep_records=True)
             await _revoke_token(session, connection)
             await _drop_routines(session, connection)
