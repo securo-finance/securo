@@ -47,11 +47,16 @@ def _bound_money_field(
     )
 
 
+# What a row may be stored as. Any other value was a 201 that reports ignored
+# and refund netting crashed on.
+TransactionType = Literal["debit", "credit"]
+
+
 class TransactionBase(BaseModel):
     description: str
     amount: Decimal
     date: _Date
-    type: str  # debit, credit
+    type: TransactionType
     external_id: Optional[str] = None
     currency: Optional[str] = None
     fx_rate: Optional[Decimal] = None
@@ -178,7 +183,7 @@ class TransactionUpdate(BaseModel):
     description: Optional[str] = None
     amount: Optional[Decimal] = None
     date: Optional[_Date] = None
-    type: Optional[str] = None
+    type: Optional[TransactionType] = None
     currency: Optional[str] = None
     account_id: Optional[uuid.UUID] = None
     category_id: Optional[uuid.UUID] = None
@@ -318,6 +323,8 @@ class TransactionSettledBy(BaseModel):
 
 
 class TransactionRead(TransactionBase):
+    # A row stored before writes were checked keeps loading.
+    type: str  # ty: ignore[incompatible-attribute-override]
     id: uuid.UUID
     user_id: uuid.UUID
     account_id: Optional[uuid.UUID] = None
