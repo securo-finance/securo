@@ -16,7 +16,7 @@ from app.core.config import get_settings
 from app.models.bank_connection import BankConnection
 from app.providers import get_provider as real_get_provider
 from app.providers.pluggy import PluggyProvider
-from app.services import connection_service
+from app.services import connection_service, pluggy_webhook_service
 from app.services.provider_settings import set_workspace_credentials
 
 OWN = {"pluggy_client_id": "own-client", "pluggy_client_secret": "own-secret"}
@@ -53,6 +53,7 @@ def built():
 
     with (
         patch.object(connection_service, "get_provider", recording),
+        patch.object(pluggy_webhook_service, "get_provider", recording),
         patch.object(PluggyProvider, "_ensure_api_key", no_network),
     ):
         yield clients
@@ -114,6 +115,16 @@ async def test_sync_reauth_holdings_and_trades_use_the_workspace_client(
     )
     assert len(built) >= 4
     assert set(built) == {"own-client"}
+
+
+@pytest.mark.asyncio
+async def test_webhook_status_refresh_uses_the_workspace_client(session, own_client, built):
+    """A notification without a client id still reads the item under the
+    client it lives under, so an `item/deleted` can't disconnect a live one."""
+    connection_id = own_client.id
+    with pytest.raises(Reached):
+        await pluggy_webhook_service.refresh_item_status(session, connection_id, "item/deleted")
+    assert built == ["own-client"]
 
 
 @pytest.mark.asyncio

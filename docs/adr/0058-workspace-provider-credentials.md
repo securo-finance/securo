@@ -12,7 +12,7 @@ Some providers keep a connection only under the account that created it. A Plugg
 
 ## Decision
 
-- `workspace_provider_credentials` (`backend/app/models/workspace_provider_credential.py`) holds a workspace's values, encrypted like the instance ones and never returned. `resolve_settings(session, workspace_id)` in `backend/app/services/provider_settings.py` lays them over the instance settings. Every path that builds a provider for a workspace passes it: connect and reconnect tokens, institutions, OAuth, reauth, sync, holdings and trades.
+- `workspace_provider_credentials` (`backend/app/models/workspace_provider_credential.py`) holds a workspace's values, encrypted like the instance ones and never returned. `resolve_settings(session, workspace_id)` in `backend/app/services/provider_settings.py` lays them over the instance settings. Every path that builds a provider for a workspace passes it: connect and reconnect tokens, institutions, OAuth, reauth, sync, holdings and trades, and the Pluggy webhook's status refresh.
 - A workspace without its own values uses the instance account. A saved value that can't be decrypted makes the provider unavailable there. It never falls back to the instance account.
 - Which providers take workspace values is `WORKSPACE_PROVIDERS` in `provider_settings.py`: the fields, and the field that names the account connections are created under. Only Pluggy is listed. The provider status returns `workspace_fields`, so the admin screen needs only texts for a new one.
 - A change that would move connections to another account is refused with `409 provider_account_change`. That covers a workspace given another account, a workspace's values removed when the instance account differs, and the instance account changed while workspaces without their own values have connections. A new secret for the same account is allowed. So is replacing a value that can't be read, so the admin can recover.
@@ -25,6 +25,7 @@ Some providers keep a connection only under the account that created it. A Plugg
 
 - Anything a provider caches from its credentials has to be keyed by account, not held once per process. Pluggy's API keys are.
 - The connection picker reads the workspace's own values, so `GET /api/connections/providers` now needs a signed-in member of the workspace.
+- Pluggy's webhook is set up for the instance client and checked with the instance's secret. A notification naming a workspace's own client is ignored, so those connections sync on the schedule only.
 - Credentials belong to the workspace, not to the person: two people sharing one workspace share its account.
 - Adding a provider takes an entry in `WORKSPACE_PROVIDERS`, a per-account cache where it has one, its texts under `providerSettings.workspaces.<provider>`, and an input of its own for a value that isn't one line (`docs/provider-settings.md`).
 
