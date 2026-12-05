@@ -2014,11 +2014,14 @@ async def refresh_all_market_prices(
     # Their workspaces are held first: the re-read then leaves out one
     # suspended while the provider answered, and a suspension that comes later
     # waits for this commit instead of landing between the re-read and the
-    # writes (ADR 0052).
+    # writes (ADR 0052). The rows are locked in id order, the order every
+    # other write that locks several holdings uses, so a refresh and a buy
+    # landing together cannot each hold one row and wait on the other.
     await hold_active(session, {asset.workspace_id for asset in assets})
     locked = await session.execute(
         select(Asset)
         .where(Asset.id.in_([asset.id for asset in assets]), *conditions)
+        .order_by(Asset.id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
