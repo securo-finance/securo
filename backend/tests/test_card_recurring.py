@@ -379,6 +379,7 @@ async def test_a_supplier_billed_monthly_at_varying_amounts_is_one_active_subscr
     assert item.annual_cost == sum(Decimal(a) for a in _SUPPLIER_BILLS) == Decimal("12553.13")
     assert item.monthly_cost == Decimal("1046.09")
     assert item.key == "embalagens:monthly"  # stays the same as the amounts change
+    assert item.amount_varies  # the screen labels 1046.09 as an average
 
 
 @pytest.mark.asyncio
@@ -622,6 +623,7 @@ async def test_a_one_off_purchase_after_the_last_bill_is_not_the_new_price(sessi
     )
     assert result.active_subscriptions_monthly == Decimal("14.90")
     assert result.active_subscriptions_annual == Decimal("178.80")
+    assert not item.amount_varies
 
 
 @pytest.mark.asyncio
@@ -665,6 +667,7 @@ async def test_a_one_off_purchase_after_a_price_change_is_not_the_new_price(sess
         Decimal("29.90"),
         Decimal("358.80"),
     )
+    assert not item.amount_varies  # a price change shows the current price, not an average
 
 
 @pytest.mark.asyncio

@@ -286,6 +286,7 @@ def _item(
         last_amount=last_amount.quantize(Decimal("0.01")),
         monthly_cost=monthly.quantize(Decimal("0.01")),
         annual_cost=annual.quantize(Decimal("0.01")),
+        amount_varies=kind == CardRecurringKindEnum.SUBSCRIPTION and variable,
         currency=currency,
         is_active=_billing(rows, today),
     )

@@ -104,10 +104,18 @@ export function CardRecurringSection() {
         {' · '}
         {t('cardRecurring.charges', { count: item.occurrence_count })}
       </span>
-      <span className="tabular-nums text-foreground whitespace-nowrap">
-        {item.kind === 'subscription'
-          ? t('cardRecurring.perMonth', { amount: money(item.monthly_cost) })
-          : t('cardRecurring.perYear', { amount: money(item.annual_cost) })}
+      {/* A bill that varies costs its average, said on the row itself; the
+          last charge is a hover away for comparison. */}
+      <span
+        data-testid="card-recurring-amount"
+        className="tabular-nums text-foreground whitespace-nowrap"
+        title={item.amount_varies ? t('cardRecurring.lastCharge', { amount: money(item.last_amount) }) : undefined}
+      >
+        {item.kind !== 'subscription'
+          ? t('cardRecurring.perYear', { amount: money(item.annual_cost) })
+          : item.amount_varies
+            ? t('cardRecurring.perMonthAverage', { amount: money(item.monthly_cost) })
+            : t('cardRecurring.perMonth', { amount: money(item.monthly_cost) })}
       </span>
       <Button
         variant="ghost"

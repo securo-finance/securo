@@ -110,7 +110,9 @@ class CardRecurringItem(BaseModel):
     """A brand charged again and again on a credit card: a fixed monthly
     subscription, or a habit (frequent charges of any amount)."""
 
-    key: str  # brand, plus the amount band for a subscription; stable across runs
+    # Stable across runs: "brand:monthly" for a brand that is one subscription,
+    # "brand:<price>" for each plan of a brand with several, "brand:habit".
+    key: str
     brand: str
     kind: CardRecurringKindEnum
     merchant_names: list[str]
@@ -122,6 +124,9 @@ class CardRecurringItem(BaseModel):
     last_amount: Decimal
     monthly_cost: Decimal
     annual_cost: Decimal
+    # A subscription whose bill varies month to month: monthly_cost is its
+    # average, not its last amount.
+    amount_varies: bool = False
     currency: str
     is_active: bool
 

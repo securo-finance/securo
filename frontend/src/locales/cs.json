@@ -5460,7 +5460,9 @@
     "none": "Nic nenalezeno.",
     "unconverted": "Platby v {{currencies}} jsou vynechány: chybí směnný kurz.",
     "installmentsLeftOut": "Vynechané splátky: {{count}}",
-    "subscriptionsHint": "Stejná částka, zhruba jednou měsíčně.",
+    "subscriptionsHint": "Účtováno zhruba jednou měsíčně. U výrazně proměnlivé částky se zobrazuje průměr.",
+    "perMonthAverage": "průměrně {{amount}}/měsíc",
+    "lastCharge": "Poslední platba: {{amount}}",
     "habitsHint": "Častá útrata na stejném místě, různé částky.",
     "onlyActive": "Jen aktivní"
   }

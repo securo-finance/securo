@@ -5235,7 +5235,9 @@
     "none": "Nichts gefunden.",
     "unconverted": "Belastungen in {{currencies}} sind ausgenommen: kein Wechselkurs vorhanden.",
     "installmentsLeftOut": "Ausgenommene Ratenzeilen: {{count}}",
-    "subscriptionsHint": "Gleicher Betrag, etwa einmal im Monat.",
+    "subscriptionsHint": "Etwa einmal im Monat abgerechnet. Stark schwankende Beträge zeigen den Durchschnitt.",
+    "perMonthAverage": "Ø {{amount}}/Monat",
+    "lastCharge": "Letzte Abbuchung: {{amount}}",
     "habitsHint": "Häufige Ausgaben am selben Ort, wechselnde Beträge.",
     "onlyActive": "Nur aktive"
   }
