@@ -152,6 +152,50 @@ describe('OnboardingConversation', () => {
     expect(ws.switchWorkspace).toHaveBeenCalledWith('ws-biz')
   })
 
+  /** Ends in a business workspace the save switches to, through taps only. */
+  async function endInBusiness(user: ReturnType<typeof renderWithProviders>['user']) {
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'My business' }))
+    await user.type(screen.getByLabelText('Business name'), 'Atelier Lima')
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Bill and get paid on time' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Later' }))
+  }
+
+  it('lets the assistant of the workspace it switches to speak, when the first one has none', async () => {
+    api.onboarding.get
+      .mockResolvedValueOnce(state({ assistant: false }))
+      .mockResolvedValue(state({ assistant: true }))
+    api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-biz', switched: true })
+    api.onboarding.greeting.mockResolvedValue({ agent_id: 'ag-biz', conversation_id: 'cv-biz' })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await endInBusiness(user)
+
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: { agentId: 'ag-biz', conversationId: 'cv-biz' } }),
+    )
+    expect(ws.switchWorkspace).toHaveBeenCalledWith('ws-biz')
+    expect(api.onboarding.greeting).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to the dashboard when the workspace it switches to has no assistant', async () => {
+    api.onboarding.get
+      .mockResolvedValueOnce(state({ assistant: true }))
+      .mockResolvedValue(state({ assistant: false }))
+    api.onboarding.save.mockResolvedValue({ workspace_id: 'ws-biz', switched: true })
+    const onDone = vi.fn()
+    const { user } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await endInBusiness(user)
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
+    expect(api.onboarding.greeting).not.toHaveBeenCalled()
+    expect(screen.queryByText(/^Whenever you need me/)).not.toBeInTheDocument()
+  })
+
   it('reads a sentence with the assistant, skips what it answered, and lets it speak first', async () => {
     api.onboarding.get.mockResolvedValue(state({ assistant: true }))
     api.onboarding.interpret.mockResolvedValue({ audience: 'personal', intents: ['dream'], branch: { what: 'trip', when: '1y' } })

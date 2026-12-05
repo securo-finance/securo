@@ -417,14 +417,21 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         source,
         ...(audience === 'business' && !startsInBusiness ? { business_name: businessName } : {}),
       })
+      // Whether the assistant speaks last is the workspace it ends in's
+      // question: a switch asks that workspace again.
+      let assistantThere = assistant
       if (saved.switched) {
         // In the background: the list must not show as loading meanwhile.
         await refresh({ background: true })
         await switchWorkspace(saved.workspace_id)
+        assistantThere = await onboardingApi
+          .get()
+          .then((there) => Boolean(there.assistant))
+          .catch(() => false)
       }
       // The first steps read the answers just saved.
       await queryClient.invalidateQueries({ queryKey: ['onboarding'] })
-      if (assistant) {
+      if (assistantThere) {
         // Its last words point at where the assistant lives from now on, and
         // open the chat it hands over to; written here, not by the model.
         const signOff = t(`${K}.signOff`)
