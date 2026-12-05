@@ -130,6 +130,14 @@ async def allocated_from(
     return {cid: Decimal(str(total or 0)) for cid, total in result.all()}
 
 
+_DIRECTIONS = ("debit", "credit")
+
+
+class LinkTypeError(ValueError):
+    """A row stored with a type other than debit or credit, which no netting
+    can place, offered as one end of a link."""
+
+
 async def replace_allocations(
     session: AsyncSession,
     anchor: Transaction,
@@ -144,6 +152,9 @@ async def replace_allocations(
         await _clear_anchor(session, anchor.id)
         return
 
+    # Unlinking above stays open to such a row, so an old link can be undone.
+    if anchor.type not in _DIRECTIONS:
+        raise LinkTypeError("Only a debit or a credit can be linked to a reimbursement")
     reason = await link_block_reason(session, anchor)
     if reason:
         raise ValueError(reason)
@@ -192,6 +203,8 @@ async def replace_allocations(
     resolved: list[tuple[uuid.UUID, Decimal]] = []
     for item in allocations:
         counterpart = counterparts[item.counterpart_id]
+        if counterpart.type not in _DIRECTIONS:
+            raise LinkTypeError("Only a debit or a credit can be linked to a reimbursement")
         if counterpart.type == anchor.type:
             raise ValueError("A reimbursement must go in the opposite direction")
         reason = await link_block_reason(session, counterpart)

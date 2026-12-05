@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import func, select
 
 import mcp_server.tools  # noqa: F401 -- registers the MCP handlers
 from app.core.app_clock import app_today
@@ -128,3 +129,119 @@ async def test_reports_and_budgets_survive_an_old_row_with_an_invalid_type(
     ]:
         response = await client.get(url, headers=auth_headers)
         assert response.status_code == 200, (url, response.text[:300])
+
+
+def _stored_row(test_user, test_workspace, test_account, type_, amount):
+    return Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id, description="Row", amount=Decimal(amount),
+        currency=test_account.currency, date=date(2026, 1, 15), type=type_,
+        source="manual",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_end", ["anchor", "counterpart"])
+async def test_a_link_with_an_old_row_of_another_type_is_refused(
+    client, session, auth_headers, test_user, test_workspace, test_account, old_end
+):
+    """Neither end of a link may be a row stored as "expense": the netting
+    places only debits and credits, so such a link would count nowhere."""
+    old = _stored_row(test_user, test_workspace, test_account, "expense", "100")
+    other = _stored_row(
+        test_user, test_workspace, test_account,
+        "credit" if old_end == "anchor" else "debit", "40",
+    )
+    session.add_all([old, other])
+    await session.commit()
+    anchor, counterpart = (old, other) if old_end == "anchor" else (other, old)
+
+    response = await client.put(
+        f"/api/transactions/{anchor.id}/reimbursements",
+        json={"allocations": [{"counterpart_id": str(counterpart.id), "amount": "40.00"}]},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422, response.text
+    links = await session.scalar(select(func.count()).select_from(ReimbursementAllocation))
+    assert links == 0
+
+
+@pytest.mark.asyncio
+async def test_an_old_link_on_a_row_of_another_type_can_still_be_undone(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    anchor = _stored_row(test_user, test_workspace, test_account, "expense", "100")
+    refund = _stored_row(test_user, test_workspace, test_account, "credit", "40")
+    session.add_all([anchor, refund])
+    await session.flush()
+    session.add(
+        ReimbursementAllocation(
+            workspace_id=test_workspace.id, anchor_id=anchor.id,
+            counterpart_id=refund.id, amount=Decimal("40"),
+        )
+    )
+    await session.commit()
+
+    response = await client.put(
+        f"/api/transactions/{anchor.id}/reimbursements",
+        json={"allocations": []},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200, response.text
+
+
+def _recurring_payload(account_id, type_):
+    return {
+        "account_id": str(account_id),
+        "description": "Rent",
+        "amount": "1000.00",
+        "frequency": "monthly",
+        "start_date": str(date(2026, 1, 5)),
+        "type": type_,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("type_", INVALID_TYPES)
+async def test_recurring_create_and_update_refuse_a_type_other_than_debit_or_credit(
+    client, auth_headers, test_account, type_
+):
+    created = await client.post(
+        "/api/recurring-transactions",
+        json=_recurring_payload(test_account.id, type_),
+        headers=auth_headers,
+    )
+    assert created.status_code == 422, created.text
+
+    valid = await client.post(
+        "/api/recurring-transactions",
+        json=_recurring_payload(test_account.id, "debit"),
+        headers=auth_headers,
+    )
+    assert valid.status_code == 201, valid.text
+    updated = await client.patch(
+        f"/api/recurring-transactions/{valid.json()['id']}",
+        json={"type": type_},
+        headers=auth_headers,
+    )
+    assert updated.status_code == 422, updated.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("type_", INVALID_TYPES)
+async def test_import_confirm_refuses_a_type_other_than_debit_or_credit(
+    client, session, auth_headers, test_account, type_
+):
+    response = await client.post(
+        "/api/transactions/import",
+        json={
+            "account_id": str(test_account.id),
+            "transactions": [_payload(test_account.id, type_)],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422, response.text
+    assert await session.scalar(select(func.count()).select_from(Transaction)) == 0
