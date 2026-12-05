@@ -145,6 +145,11 @@ export default function RulesPage() {
     queryFn: categoryGroupsApi.list,
   })
 
+  const { data: allCategoryGroupsList } = useQuery({
+    queryKey: ['categoryGroups', 'management'],
+    queryFn: categoryGroupsApi.listIncludingHidden,
+  })
+
   const { data: accountsList } = useQuery({
     queryKey: ['accounts'],
     queryFn: () => accountsApi.list(),
@@ -320,6 +325,10 @@ export default function RulesPage() {
   const displayCategories = useMemo(
     () => allCategoriesList ?? categoriesList ?? [],
     [allCategoriesList, categoriesList],
+  )
+  const displayCategoryGroups = useMemo(
+    () => allCategoryGroupsList ?? categoryGroupsList ?? [],
+    [allCategoryGroupsList, categoryGroupsList],
   )
   const payees = useMemo(() => payeesList ?? [], [payeesList])
 
@@ -651,7 +660,18 @@ export default function RulesPage() {
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground font-mono truncate">
-                      {conditionSummary(rule.conditions, rule.conditions_op, t, (c) => c.field === 'payee_id' ? (payees.find(p => p.id === c.value)?.name ?? String(c.value)) : undefined)}
+                      {conditionSummary(rule.conditions, rule.conditions_op, t, (c) => {
+                        if (c.field === 'payee_id') {
+                          return payees.find(p => p.id === c.value)?.name ?? String(c.value)
+                        }
+                        if (c.field === 'category_id') {
+                          return displayCategories.find(cat => cat.id === c.value)?.name ?? String(c.value)
+                        }
+                        if (c.field === 'category_group_id') {
+                          return displayCategoryGroups.find(g => g.id === c.value)?.name ?? String(c.value)
+                        }
+                        return undefined
+                      })}
                     </p>
                     <p className="text-xs text-emerald-600 font-medium mt-0.5">
                       {actionSummary(rule.actions, displayCategories, payees, t)}
@@ -764,6 +784,7 @@ export default function RulesPage() {
         categories={categories}
         categoryGroups={categoryGroupsList ?? []}
         currentCategories={allCategoriesList ?? []}
+        currentCategoryGroups={allCategoryGroupsList ?? []}
         accounts={accountsList ?? []}
         payees={payees}
         onSave={(data) => {

@@ -2,7 +2,7 @@
 import re
 import unicodedata
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
@@ -73,17 +73,89 @@ def _to_date(val) -> date | None:
     return None
 
 
-def _match_condition(condition: dict, tx: "Transaction") -> bool:
+def _as_uuid(val) -> uuid.UUID | None:
+    if isinstance(val, uuid.UUID):
+        return val
+    if val is None:
+        return None
+    try:
+        return uuid.UUID(str(val).strip())
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def canonical_uuid_str(val: object) -> str | None:
+    """Return a canonical lowercase UUID string, or None if not a valid UUID."""
+    parsed = _as_uuid(val)
+    return str(parsed) if parsed is not None else None
+
+
+def conditions_reference_id(
+    conditions: list | None,
+    field_name: str,
+    target_id: uuid.UUID,
+) -> bool:
+    """Return True if any top-level or nested leaf condition matches `(field_name, target_id)`."""
+    target = str(target_id)
+    for node in conditions or []:
+        if _is_group(node):
+            if conditions_reference_id(node.get("conditions"), field_name, target_id):
+                return True
+            continue
+        if (
+            isinstance(node, dict)
+            and node.get("field") == field_name
+            and canonical_uuid_str(node.get("value")) == target
+        ):
+            return True
+    return False
+
+
+def repoint_condition_id(
+    conditions: list | None,
+    field_name: str,
+    source_id: uuid.UUID,
+    destination_id: uuid.UUID,
+) -> list[dict]:
+    """Return a new condition tree with `(field_name, source_id)` rewritten to `destination_id`."""
+    source = str(source_id)
+    replacement = str(destination_id)
+    rebuilt: list[dict] = []
+    for node in conditions or []:
+        if _is_group(node):
+            rebuilt.append(
+                {
+                    **node,
+                    "conditions": repoint_condition_id(
+                        node.get("conditions"),
+                        field_name,
+                        source_id,
+                        destination_id,
+                    ),
+                }
+            )
+            continue
+        if (
+            isinstance(node, dict)
+            and node.get("field") == field_name
+            and canonical_uuid_str(node.get("value")) == source
+        ):
+            rebuilt.append({**node, "value": replacement})
+            continue
+        rebuilt.append(node)
+    return rebuilt
+
+
+def _match_condition(
+    condition: dict,
+    tx: "Transaction",
+    *,
+    category_group_map: Mapping[uuid.UUID, uuid.UUID | None] | None = None,
+    split_category_ids: Collection[uuid.UUID] | None = None,
+) -> bool:
     field = condition.get("field", "")
     op = condition.get("op", "")
     value = condition.get("value")
-
-    tx_val = getattr(tx, field, None)
-
-    # A row the provider never labelled cannot satisfy a condition on its
-    # label, and negated ops would otherwise match every such row.
-    if field == "provider_category" and not tx_val:
-        return False
 
     # A blank value matches everything: "" is a substring of any string, every
     # string starts/ends with it, an empty regex always matches, and numeric
@@ -92,6 +164,53 @@ def _match_condition(condition: dict, tx: "Transaction") -> bool:
     # match rather than recategorizing their whole ledger. Explicit 0/False
     # are real values and pass through.
     if value is None or (isinstance(value, str) and not value.strip()):
+        return False
+
+    if field in ("category_id", "category_group_id"):
+        if op not in ("equals", "not_equals"):
+            return False
+        target_id = _as_uuid(value)
+        if target_id is None:
+            return False
+
+        # Collect every category the transaction carries: its single category_id
+        # plus any category-split line ids (split rows keep category_id = None).
+        tx_cat_ids: set[uuid.UUID] = set()
+        raw_cat_id = _as_uuid(getattr(tx, "category_id", None))
+        if raw_cat_id is not None:
+            tx_cat_ids.add(raw_cat_id)
+        if split_category_ids:
+            for split_cat_id in split_category_ids:
+                parsed = _as_uuid(split_cat_id)
+                if parsed is not None:
+                    tx_cat_ids.add(parsed)
+
+        if field == "category_id":
+            matched = target_id in tx_cat_ids
+        else:
+            tx_group_ids: set[uuid.UUID] = set()
+            if category_group_map is not None:
+                for cat_id in tx_cat_ids:
+                    group_id = category_group_map.get(cat_id)
+                    if group_id is not None:
+                        tx_group_ids.add(group_id)
+            else:
+                # Fallback for pure unit tests that attach an in-memory `category`
+                # object without passing a workspace `category_group_map`. Read
+                # directly from `__dict__` so SQLAlchemy never lazy-loads.
+                cat_obj = tx.__dict__.get("category")
+                raw_group_id = _as_uuid(getattr(cat_obj, "group_id", None))
+                if raw_group_id is not None:
+                    tx_group_ids.add(raw_group_id)
+            matched = target_id in tx_group_ids
+
+        return matched if op == "equals" else not matched
+
+    tx_val = getattr(tx, field, None)
+
+    # A row the provider never labelled cannot satisfy a condition on its
+    # label, and negated ops would otherwise match every such row.
+    if field == "provider_category" and not tx_val:
         return False
 
     # String operators
@@ -177,7 +296,13 @@ def _is_group(node: dict) -> bool:
     return isinstance(node, dict) and isinstance(node.get("conditions"), list)
 
 
-def _match_group(group: dict, tx: "Transaction") -> bool:
+def _match_group(
+    group: dict,
+    tx: "Transaction",
+    *,
+    category_group_map: Mapping[uuid.UUID, uuid.UUID | None] | None = None,
+    split_category_ids: Collection[uuid.UUID] | None = None,
+) -> bool:
     """Evaluate one nested group: its leaves joined by the group's own operator.
 
     Groups hold leaves only, which caps a rule at two levels. A nested group
@@ -187,13 +312,28 @@ def _match_group(group: dict, tx: "Transaction") -> bool:
     conditions = group.get("conditions") or []
     if not conditions:
         return False
-    results = [_match_condition(c, tx) for c in conditions]
+    results = [
+        _match_condition(
+            c,
+            tx,
+            category_group_map=category_group_map,
+            split_category_ids=split_category_ids,
+        )
+        for c in conditions
+    ]
     if group.get("op") == "or":
         return any(results)
     return all(results)  # "and" is default
 
 
-def evaluate_conditions(conditions_op: str, conditions: list[dict], tx: "Transaction") -> bool:
+def evaluate_conditions(
+    conditions_op: str,
+    conditions: list[dict],
+    tx: "Transaction",
+    *,
+    category_group_map: Mapping[uuid.UUID, uuid.UUID | None] | None = None,
+    split_category_ids: Collection[uuid.UUID] | None = None,
+) -> bool:
     """Return True if the transaction matches the rule's conditions.
 
     Each entry is either a leaf condition (`field`/`op`/`value`) or a group that
@@ -203,7 +343,19 @@ def evaluate_conditions(conditions_op: str, conditions: list[dict], tx: "Transac
     if not conditions:
         return False
     results = [
-        _match_group(node, tx) if _is_group(node) else _match_condition(node, tx)
+        _match_group(
+            node,
+            tx,
+            category_group_map=category_group_map,
+            split_category_ids=split_category_ids,
+        )
+        if _is_group(node)
+        else _match_condition(
+            node,
+            tx,
+            category_group_map=category_group_map,
+            split_category_ids=split_category_ids,
+        )
         for node in conditions
     ]
     if conditions_op == "or":

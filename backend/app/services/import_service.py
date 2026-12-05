@@ -1104,6 +1104,7 @@ async def enrich_with_category_suggestions(
     categories = category_result.scalars().all()
     assignable_categories = await get_assignable_category_ids(session, workspace_id)
     category_name_map = {str(c.id): c.name for c in categories}
+    category_group_map = {c.id: c.group_id for c in categories}
     category_name_to_id = {
         c.name.strip().lower(): c.id
         for c in categories
@@ -1133,7 +1134,12 @@ async def enrich_with_category_suggestions(
         for rule in rules:
             conditions = rule.conditions or []
             actions = rule.actions or []
-            if evaluate_conditions(rule.conditions_op, conditions, proxy):
+            if evaluate_conditions(
+                rule.conditions_op,
+                conditions,
+                proxy,
+                category_group_map=category_group_map,
+            ):
                 category_set = apply_rule_actions(
                     actions,
                     proxy,
