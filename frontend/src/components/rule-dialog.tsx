@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
+import { getAccountName } from '@/lib/account-utils'
 import {
   assignedConditionPayeeIds,
   availableConditionPayees,
@@ -457,8 +457,6 @@ export function RuleDialog({
   initialData?: RuleDialogInitialData
 }) {
   const { t } = useTranslation()
-  const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
-
   const defaultConditions: RuleConditionNode[] = initialData?.conditions ?? rule?.conditions ?? [newCondition()]
   const defaultActions: RuleAction[] = initialData?.actions ?? rule?.actions as RuleAction[] ?? [{ op: 'set_category', value: '' }]
 
@@ -702,7 +700,7 @@ export function RuleDialog({
                       <ConditionRow
                         key={j}
                         condition={cond}
-                        accounts={sortedAccounts}
+                        accounts={accounts}
                         payees={conditionPayeesFor(cond)}
                         onChange={(field, val) => updateGroupCondition(i, j, field, val)}
                         onRemove={() => removeGroupCondition(i, j)}
@@ -720,7 +718,7 @@ export function RuleDialog({
                   <ConditionRow
                     key={i}
                     condition={node}
-                    accounts={sortedAccounts}
+                    accounts={accounts}
                     payees={conditionPayeesFor(node)}
                     onChange={(field, val) => updateCondition(i, field, val)}
                     onRemove={() => removeCondition(i)}

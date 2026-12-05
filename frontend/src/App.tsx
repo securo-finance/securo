@@ -31,7 +31,7 @@ if (typeof window !== 'undefined' && window.location.pathname === '/' && localSt
   DashboardPage.preload().catch(() => undefined)
 }
 const TransactionsPage = lazy(() => import('@/pages/transactions'))
-const AccountsPage = lazy(() => import('@/pages/accounts'))
+const AccountsPage = lazy(() => import('@/pages/account/page'))
 const AccountDetailPage = lazy(() => import('@/pages/account-detail'))
 const ImportPage = lazy(() => import('@/pages/import'))
 const NotificationsPage = lazy(() => import('@/pages/notifications'))
