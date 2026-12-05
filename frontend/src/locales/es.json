@@ -1387,6 +1387,7 @@
     "syncDone": "Sincronización completada",
     "syncRateLimited": "Límite diario del banco alcanzado, no se ha obtenido ningún dato nuevo. Inténtalo más tarde.",
     "syncPartial": "Algunas cuentas se han actualizado, pero se alcanzó el límite diario del banco para las demás. Se volverá a intentar más tarde.",
+    "syncTimedOut": "Se agotó el tiempo de espera de la sincronización. Es posible que aún termine en segundo plano; actualiza en un momento para comprobarlo.",
     "syncError": "Error de sincronización",
     "syncFailure": {
       "failedAt": "La última sincronización falló el {{when}}.",

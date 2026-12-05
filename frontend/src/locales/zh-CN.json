@@ -1381,6 +1381,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已达到银行每日同步次数上限，未获取到新数据，请稍后再试。",
     "syncPartial": "部分账户已更新，其余账户已达到银行每日上限，稍后将自动重试。",
+    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成——请稍后刷新查看。",
     "syncError": "同步失败",
     "syncFailure": {
       "failedAt": "上次同步失败于 {{when}}。",

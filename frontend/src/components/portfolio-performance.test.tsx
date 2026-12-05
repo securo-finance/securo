@@ -481,6 +481,36 @@ describe('PortfolioPerformance', () => {
     await waitFor(() => expect(assets.tradeImport).toHaveBeenCalledTimes(2))
   })
 
+  it('warns of a timeout when a trade-import retry returns 504', async () => {
+    vi.mocked(assets.tradeImport).mockResolvedValue({
+      available: true,
+      enabled: true,
+      issues: [
+        {
+          connection_id: 'connection-a',
+          asset_id: 'asset-a',
+          name: 'Carbon Fund',
+          ticker: null,
+          status: 'incomplete',
+        },
+      ],
+    })
+    vi.mocked(connections.sync).mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 504'), {
+        isAxiosError: true,
+        response: { status: 504, data: '<html>504 Gateway Time-out</html>' },
+      }),
+    )
+    const { user } = renderPerformance({ canManage: true })
+
+    await screen.findByText('Carbon Fund')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(toastMock.warning).toHaveBeenCalledWith(i18n.t('accounts.syncTimedOut')))
+    expect(toastMock.error).not.toHaveBeenCalled()
+    expect(toastMock.success).not.toHaveBeenCalled()
+  })
+
   it('does not list import problems to someone who cannot manage the workspace', async () => {
     renderPerformance()
     await screen.findByText('+12.50%')
