@@ -1358,25 +1358,25 @@ async def get_account_summary(
         due date. Keeps older debt and this cycle's rows disjoint, so a
         charge moved onto the previous bill counts as older debt. With a
         selected bill, an unlinked purchase without an override is older
-        debt only when it was made before this bill's cycle, unless it is
-        filed on this bill or a later one (`filed_on_a_bill`), where it
-        counts instead; payments into the card stay on the bill window, as
-        in `in_bill_window`."""
+        debt when it is filed on an earlier bill (`filed_on_a_bill`, by its
+        effective date) or, when it is filed on none, when it was made
+        before this bill's cycle; payments into the card stay on the bill
+        window, as in `in_bill_window`."""
         if purchase_window is not None:
             by_bill_window = or_(
                 Transaction.bill_id.is_not(None),
                 Transaction.effective_bill_date.is_not(None),
                 is_card_repayment(),
             )
+            filed = filed_on_a_bill()
             return or_(
                 and_(by_bill_window, bucket_date < date_from),
                 and_(
                     not_(by_bill_window),
-                    bucket_date < purchase_window[0],
-                    not_(and_(
-                        filed_on_a_bill(),
-                        Transaction.effective_date >= date_from,
-                    )),
+                    or_(
+                        and_(filed, Transaction.effective_date < date_from),
+                        and_(not_(filed), bucket_date < purchase_window[0]),
+                    ),
                 ),
             )
         if cycle is None or cycle["degenerate"]:

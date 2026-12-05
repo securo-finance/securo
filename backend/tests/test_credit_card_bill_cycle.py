@@ -373,6 +373,44 @@ async def test_row_filed_on_the_bill_is_not_also_older_debt(session, test_user, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "due_day, made_on, status",
+    [
+        # Filed on December (effective date 05/12), made inside January's cycle.
+        (5, date(2026, 11, 28), "posted"),
+        # No due day: a sync-pending purchase on 05/12 stays on December.
+        (None, date(2026, 12, 5), "pending"),
+    ],
+)
+async def test_row_filed_on_an_earlier_bill_is_older_debt(
+    session, test_user, test_workspace, due_day, made_on, status,
+):
+    """A row the December bill takes by its effective date is older debt
+    for January whatever its purchase date, so January's later payment of
+    50 settles it first and January still reads its 80 of charges."""
+    account = await _card(session, test_user, test_workspace, 25, due_day)
+    await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "0")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "80.00")
+    await _purchase(session, test_user, test_workspace, account, date(2026, 12, 1), "80.00", bill=jan)
+    filed = await _purchase(session, test_user, test_workspace, account, made_on, "60.00")
+    filed.effective_date = dec.due_date
+    filed.status = status
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="payment 2026-12-20",
+        amount=Decimal("50.00"), currency="BRL", amount_primary=Decimal("50.00"),
+        date=date(2026, 12, 20), effective_date=date(2026, 12, 20),
+        type="credit", source="manual", status="posted",
+        transfer_pair_id=uuid.uuid4(), created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    assert filed.id not in await _bill_rows(session, test_user, test_workspace, account, jan, dec)
+    assert await _bill_total(session, test_workspace, account, jan, dec) == Decimal("80.00")
+
+
+@pytest.mark.asyncio
 async def test_purchase_counts_when_the_bank_moves_the_due_date(session, test_user, test_workspace):
     """The bank moved the December bill to 07/12 (a business day). An
     unlinked purchase of 10/11 computes 05/12, the due date of no bill, so

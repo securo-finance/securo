@@ -204,33 +204,38 @@ def is_card_repayment():
     )
 
 
+def _effective_date_is_a_placement():
+    """Whether a row's ``effective_date`` places it on a bill.
+    ``compute_effective_date`` always lands after the purchase date, so an
+    ``effective_date`` equal to the purchase date is only the fallback of a
+    card without both cycle days, except on a sync-pending row, which the
+    pending guard keeps off every bill whose due date it does not name."""
+    return or_(
+        Transaction.effective_date > Transaction.date,
+        and_(Transaction.source == "sync", Transaction.status == "pending"),
+    )
+
+
 def preclassified_to_bill(bill_due_date):
     """A row no bill is linked to that the cycle math already filed on the
     bill due on ``bill_due_date`` (sync-pending charges of the open bill,
-    issue #92). ``compute_effective_date`` always lands after the purchase
-    date, so an ``effective_date`` equal to the purchase date is only the
-    fallback of a card without both cycle days, not a placement, except on
-    a sync-pending row, which the pending guard keeps off every other bill.
-    NULL-safe, so it can be negated."""
+    issue #92). NULL-safe, so it can be negated."""
     return func.coalesce(
         and_(
             Transaction.effective_date == bill_due_date,
-            or_(
-                Transaction.effective_date > Transaction.date,
-                and_(Transaction.source == "sync", Transaction.status == "pending"),
-            ),
+            _effective_date_is_a_placement(),
         ),
         False,
     )
 
 
 def filed_on_a_bill(other_than=None):
-    """A row whose ``effective_date`` (later than its purchase date, so a
-    placement and not the fallback) is the due date of one of its card's
+    """A row whose ``effective_date`` places it on one of its card's
     bills, other than the one due on ``other_than`` when given. Such a row
     counts on that bill only, so the purchase window of another bill does
-    not take it too. The bill table is aliased so a ``other_than`` subquery
-    on it is not correlated to this one."""
+    not take it too, and it is older debt exactly for the bills after it.
+    The bill table is aliased so a ``other_than`` subquery on it is not
+    correlated to this one."""
     bill = aliased(CreditCardBill)
     bill_match = [
         bill.account_id == Transaction.account_id,
@@ -239,7 +244,7 @@ def filed_on_a_bill(other_than=None):
     if other_than is not None:
         bill_match.append(bill.due_date != other_than)
     return and_(
-        Transaction.effective_date > Transaction.date,
+        _effective_date_is_a_placement(),
         exists(select(bill.id).where(*bill_match)),
     )
 
