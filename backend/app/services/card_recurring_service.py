@@ -193,18 +193,25 @@ def _item(
     today: date,
     window_days: int,
     variable: bool = False,
+    whole_brand: bool = False,
 ) -> CardRecurringItem:
     rows = sorted(rows, key=lambda r: r[0].date)
     last_tx, last_amount = rows[-1]
-    if variable:
-        # A bill that changes every month costs its average, not its last amount.
-        monthly = sum((a for _, a in rows), Decimal("0")) / len(rows)
+    if kind == CardRecurringKindEnum.SUBSCRIPTION:
+        if variable:
+            # A bill that changes every month costs its average, not its last amount.
+            monthly = sum((a for _, a in rows), Decimal("0")) / len(rows)
+        else:
+            monthly = last_amount  # the current price, not an average over old ones
         annual = monthly * 12
-        key = f"{brand}:monthly"
-    elif kind == CardRecurringKindEnum.SUBSCRIPTION:
-        monthly = last_amount  # the current price, not an average over old ones
-        annual = monthly * 12
-        key = f"{brand}:{statistics.median([a for _, a in rows]):.2f}"
+        # A brand that is one subscription keeps one key whether its amounts
+        # fall in one band or several: a hidden row stays hidden when an old
+        # amount leaves the window. Only a brand with several plans keys them
+        # by price.
+        if variable or whole_brand:
+            key = f"{brand}:monthly"
+        else:
+            key = f"{brand}:{statistics.median([a for _, a in rows]):.2f}"
     else:
         annual = sum((a for _, a in rows), Decimal("0")) * 365 / window_days
         monthly = annual / 12
@@ -334,6 +341,7 @@ async def detect_card_recurring(
                         currency,
                         today,
                         LOOKBACK_DAYS,
+                        whole_brand=len(band) == len(rows),
                     )
                 )
         if habit_rows and _months(habit_rows) >= HABIT_MIN_MONTHS:

@@ -420,8 +420,42 @@ async def test_fixed_subscriptions_and_a_fee_that_skipped_a_month_keep_their_pri
         if i.kind == CardRecurringKindEnum.SUBSCRIPTION
     }
     assert subs == {
-        "netflix:44.90": (Decimal("44.90"), True),
-        "spotify:21.90": (Decimal("21.90"), True),
-        "smart:119.90": (Decimal("119.90"), True),
-        "escola:850.00": (Decimal("850.00"), True),
+        "netflix:monthly": (Decimal("44.90"), True),
+        "spotify:monthly": (Decimal("21.90"), True),
+        "smart:monthly": (Decimal("119.90"), True),
+        "escola:monthly": (Decimal("850.00"), True),
     }
+
+
+@pytest.mark.asyncio
+async def test_a_bill_keeps_its_key_when_an_old_amount_leaves_the_window(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    # One bill of 150, then 100 every month: two bands while the 150 is seen.
+    session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", "150.00", date(2025, 12, 9)))
+    for m in range(1, 12):
+        session.add(_tx(user_id, ws, card, "EMBALAGENS PAULISTA", "100.00", date(2026, m, 9)))
+    await session.commit()
+
+    before = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 4))
+    after = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 10))
+
+    # A row hidden by its key must stay hidden once the 150 is out of the year.
+    assert [(i.key, i.monthly_cost) for i in before.items] == [
+        ("embalagens:monthly", Decimal("104.17"))
+    ]
+    assert [(i.key, i.monthly_cost) for i in after.items] == [
+        ("embalagens:monthly", Decimal("100.00"))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_two_plans_of_one_brand_keep_a_key_each(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 9):
+        session.add(_tx(user_id, ws, card, "GOOGLE STORAGE", "9.99", date(2026, m, 3)))
+        session.add(_tx(user_id, ws, card, "GOOGLE YOUTUBE", "41.90", date(2026, m, 20)))
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 8, 25))
+
+    assert sorted(i.key for i in result.items) == ["google:41.90", "google:9.99"]
