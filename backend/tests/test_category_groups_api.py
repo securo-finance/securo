@@ -199,4 +199,106 @@ async def test_delete_system_group(
     assert group_id not in {g["id"] for g in groups_after.json()}
 
 
+@pytest.mark.asyncio
+async def test_delete_group_refused_while_referenced_by_rule_condition(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+):
+    """Deleting a category group still referenced by any rule's `category_group_id`
+    condition (top-level or nested, active or inactive) returns 409 Conflict so
+    rules remain editable and workspace backups remain restorable."""
+    from app.services import backup_service
+
+    g1_resp = await client.post(
+        "/api/category-groups", json={"name": "Housing Guard"}, headers=auth_headers
+    )
+    g2_resp = await client.post(
+        "/api/category-groups", json={"name": "Nested Guard"}, headers=auth_headers
+    )
+    assert g1_resp.status_code == 201
+    assert g2_resp.status_code == 201
+    g1_id = g1_resp.json()["id"]
+    g2_id = g2_resp.json()["id"]
+
+    # Create active rule referencing g1 (top-level, uppercase UUID normalized on save)
+    r1_resp = await client.post(
+        "/api/rules",
+        json={
+            "name": "Housing group rule",
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": g1_id.upper()}
+            ],
+            "actions": [{"op": "append_notes", "value": "#housing"}],
+        },
+        headers=auth_headers,
+    )
+    assert r1_resp.status_code == 201
+    r1_id = r1_resp.json()["id"]
+    assert r1_resp.json()["conditions"][0]["value"] == g1_id
+
+    # Create inactive rule referencing g2 inside a nested condition group (uppercase UUID normalized on save)
+    r2_resp = await client.post(
+        "/api/rules",
+        json={
+            "name": "Nested inactive group rule",
+            "conditions_op": "and",
+            "conditions": [
+                {
+                    "op": "or",
+                    "conditions": [
+                        {
+                            "field": "category_group_id",
+                            "op": "not_equals",
+                            "value": f" {g2_id.upper()} ",
+                        }
+                    ],
+                }
+            ],
+            "actions": [{"op": "append_notes", "value": "#nested"}],
+            "priority": 5,
+            "is_active": False,
+        },
+        headers=auth_headers,
+    )
+    assert r2_resp.status_code == 201
+    assert r2_resp.json()["conditions"][0]["conditions"][0]["value"] == g2_id
+
+    # Both groups are refused with 409 Conflict.
+    assert (await client.delete(f"/api/category-groups/{g1_id}", headers=auth_headers)).status_code == 409
+    assert (await client.delete(f"/api/category-groups/{g2_id}", headers=auth_headers)).status_code == 409
+
+    # Even after toggling r1 inactive, deleting g1 is still refused.
+    toggle_resp = await client.patch(
+        f"/api/rules/{r1_id}", json={"is_active": False}, headers=auth_headers
+    )
+    assert toggle_resp.status_code == 200
+    assert (await client.delete(f"/api/category-groups/{g1_id}", headers=auth_headers)).status_code == 409
+
+    # Backup + restore into a new workspace works cleanly for both groups and rules.
+    await session.refresh(test_workspace)
+    archive = await backup_service.build_backup_zip(
+        session,
+        test_workspace,
+        content=backup_service.BackupContent.both,
+    )
+    restored = await backup_service.restore_backup_bytes(
+        session,
+        data=archive,
+        target_user_id=test_user.id,
+        current_workspace=test_workspace,
+        content=backup_service.BackupContent.both,
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+    assert restored.restored_counts["rules"] == 2
+
+    # Removing r1 unlocks deleting g1.
+    assert (await client.delete(f"/api/rules/{r1_id}", headers=auth_headers)).status_code == 204
+    assert (await client.delete(f"/api/category-groups/{g1_id}", headers=auth_headers)).status_code == 204
+
+
+
 

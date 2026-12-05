@@ -37,6 +37,7 @@ from app.plugins.provenance import (
     rule_content_hash,
 )
 from app.services.category_defaults import DEFAULT_GROUPS, name_variants
+from app.services.category_group_service import get_rules_referencing_category_group
 from app.services.category_service import get_category_usage
 from app.services.rule_service import (
     ensure_default_categories,
@@ -298,7 +299,11 @@ async def _plan(
             await session.execute(select(Category.id).where(Category.group_id == row.id))
         ).scalars().all()
         empty = all(member in deleted_categories for member in members)
-        bucket = "delete" if is_untouched(row) and empty else "release"
+        referencing_rules = await get_rules_referencing_category_group(
+            session, workspace_id, row.id, include_inactive=True
+        )
+        held_by_rules = any(r.id not in deleted_rules for r in referencing_rules)
+        bucket = "delete" if is_untouched(row) and empty and not held_by_rules else "release"
         buckets[bucket].append(Item(GROUPS, key, row.name, row.id))
 
     plan = SyncPlan(

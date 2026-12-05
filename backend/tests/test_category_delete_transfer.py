@@ -810,3 +810,190 @@ async def test_category_transfer_does_not_commit_halfway_while_looking_up_a_rate
     session.expire_all()
     assert (await _reload(session, Transaction, transaction_id)).category_id == source_id
     assert await session.get(Category, source_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_usage_and_delete_refusal_for_category_id_rule_conditions(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    test_categories: list[Category],
+):
+    """Rules matching a category in `conditions` (top-level or nested, active or
+    inactive) count as usage and block deletion without a destination, without
+    being falsely treated as `set_category` rules when hiding."""
+    source = test_categories[0]
+    top_rule = Rule(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Top-level category cond",
+        conditions_op="and",
+        conditions=[
+            {"field": "category_id", "op": "equals", "value": f" {str(source.id).upper()} "}
+        ],
+        actions=[{"op": "append_notes", "value": "#top"}],
+        priority=1,
+        is_active=True,
+    )
+    nested_inactive_rule = Rule(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Nested inactive category cond",
+        conditions_op="and",
+        conditions=[
+            {
+                "op": "or",
+                "conditions": [
+                    {"field": "category_id", "op": "not_equals", "value": str(source.id)}
+                ],
+            }
+        ],
+        actions=[{"op": "append_notes", "value": "#nested"}],
+        priority=2,
+        is_active=False,
+    )
+    session.add_all([top_rule, nested_inactive_rule])
+    await session.commit()
+
+    # Hide-time rule check only surfaces `set_category` rules.
+    assigning_resp = await client.get(
+        f"/api/categories/{source.id}/rule-usage", headers=auth_headers
+    )
+    assert assigning_resp.status_code == 200
+    assert assigning_resp.json()["rules"] == []
+
+    # Delete-time usage check includes condition-only rules (active + inactive).
+    usage_resp = await client.get(
+        f"/api/categories/{source.id}/usage", headers=auth_headers
+    )
+    assert usage_resp.status_code == 200
+    usage = usage_resp.json()
+    assert len(usage["rules"]) == 2
+    assert {r["name"] for r in usage["rules"]} == {
+        "Top-level category cond",
+        "Nested inactive category cond",
+    }
+
+    # Deleting without a transfer destination must be refused with 409.
+    delete_resp = await client.delete(
+        f"/api/categories/{source.id}", headers=auth_headers
+    )
+    assert delete_resp.status_code == 409
+    assert await session.get(Category, source.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_transfer_repoints_category_id_conditions_and_preserves_edit_and_backup(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    test_categories: list[Category],
+):
+    """Transferring a deleted category repoints top-level and nested `category_id`
+    conditions (including inactive rules), so later rule edits and workspace
+    backup restores keep succeeding."""
+    from app.services import backup_service
+
+    source, destination = test_categories[0], test_categories[1]
+    top_rule = Rule(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Top-level category cond",
+        conditions_op="and",
+        conditions=[
+            {"field": "category_id", "op": "equals", "value": str(source.id).upper()},
+            {"field": "description", "op": "contains", "value": "RENT"},
+        ],
+        actions=[{"op": "append_notes", "value": "#rent"}],
+        priority=1,
+        is_active=True,
+    )
+    nested_inactive_rule = Rule(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Nested inactive category cond",
+        conditions_op="and",
+        conditions=[
+            {
+                "op": "or",
+                "conditions": [
+                    {"field": "category_id", "op": "equals", "value": str(source.id)},
+                ],
+            }
+        ],
+        actions=[
+            {"op": "set_category", "value": str(source.id)},
+            {"op": "append_notes", "value": "#nested"},
+        ],
+        priority=2,
+        is_active=False,
+    )
+    session.add_all([top_rule, nested_inactive_rule])
+    await session.commit()
+
+    source_id, destination_id = source.id, destination.id
+    top_rule_id, nested_rule_id = top_rule.id, nested_inactive_rule.id
+    user_id = test_user.id
+
+    delete_resp = await client.delete(
+        f"/api/categories/{source_id}",
+        headers=auth_headers,
+        params={"transfer_to_category_id": str(destination_id)},
+    )
+    assert delete_resp.status_code == 204
+
+    session.expire_all()
+    assert await session.get(Category, source_id) is None
+
+    reloaded_top = await _reload(session, Rule, top_rule_id)
+    assert reloaded_top.conditions[0] == {
+        "field": "category_id",
+        "op": "equals",
+        "value": str(destination_id),
+    }
+    assert reloaded_top.conditions[1] == {
+        "field": "description",
+        "op": "contains",
+        "value": "RENT",
+    }
+
+    reloaded_nested = await _reload(session, Rule, nested_rule_id)
+    assert reloaded_nested.conditions[0]["conditions"][0] == {
+        "field": "category_id",
+        "op": "equals",
+        "value": str(destination_id),
+    }
+    assert reloaded_nested.actions[0] == {
+        "op": "set_category",
+        "value": str(destination_id),
+    }
+
+    # Editing the rule without re-sending conditions (e.g. toggling is_active) must succeed.
+    patch_resp = await client.patch(
+        f"/api/rules/{top_rule_id}",
+        json={"is_active": False},
+        headers=auth_headers,
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["is_active"] is False
+
+    # Workspace backup + restore into a new workspace must succeed without "Category not found".
+    await session.refresh(test_workspace)
+    archive = await backup_service.build_backup_zip(
+        session,
+        test_workspace,
+        content=backup_service.BackupContent.both,
+    )
+    restored = await backup_service.restore_backup_bytes(
+        session,
+        data=archive,
+        target_user_id=user_id,
+        current_workspace=test_workspace,
+        content=backup_service.BackupContent.both,
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+    assert restored.restored_counts["rules"] == 2
