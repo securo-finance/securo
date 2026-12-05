@@ -15,7 +15,10 @@ workspaces created before a rename aren't given a duplicate.
 
 import json
 import unicodedata
+import uuid
+from collections.abc import Iterable
 from importlib.resources import files
+from typing import Optional
 
 # importlib.resources (rather than Path(__file__)) so the file is found in
 # every install mode (editable, wheel, or zipped) as long as it's declared
@@ -62,3 +65,60 @@ for _default_key, _default_data in DEFAULT_CATEGORIES.items():
     DEFAULT_KEY_TO_VARIANTS[_default_key] = _normalized_variants
     for _variant_norm in _normalized_variants:
         VARIANT_TO_DEFAULT_KEY.setdefault(_variant_norm, _default_key)
+
+GROUP_VARIANT_TO_DEFAULT_KEY: dict[str, str] = {}
+for _group_key, _group_data in DEFAULT_GROUPS.items():
+    for _group_variant in name_variants(_group_data):
+        GROUP_VARIANT_TO_DEFAULT_KEY.setdefault(
+            normalize_category_name(_group_variant), _group_key
+        )
+
+
+def default_category_key_for_name(name: str) -> Optional[str]:
+    """Return the canonical default category key matching `name` in any locale/alias, if any."""
+    return VARIANT_TO_DEFAULT_KEY.get(normalize_category_name(name))
+
+
+def default_group_key_for_name(name: str) -> Optional[str]:
+    """Return the canonical default category-group key matching `name` in any locale/alias, if any."""
+    return GROUP_VARIANT_TO_DEFAULT_KEY.get(normalize_category_name(name))
+
+
+def default_category_source_keys(
+    rows: Iterable[tuple[uuid.UUID, Optional[str], Optional[str], bool, bool]],
+) -> dict[str, str]:
+    """Map canonical default category keys to category UUID strings for stamped default rows.
+
+    Each tuple is `(id, source, source_key, is_system, is_hidden)`. Only rows with
+    `source is None` (Securo's own defaults, never a plugin's contributed categories)
+    are considered. Ties break deterministically: visible before hidden, system before
+    custom, then lowest UUID string.
+    """
+    best: dict[str, tuple[tuple[bool, bool, str], str]] = {}
+    for cid, source, source_key, is_system, is_hidden in rows:
+        if source is not None or not source_key or source_key not in DEFAULT_CATEGORIES:
+            continue
+        cid_str = str(cid)
+        rank = (bool(is_hidden), not bool(is_system), cid_str)
+        current = best.get(source_key)
+        if current is None or rank < current[0]:
+            best[source_key] = (rank, cid_str)
+    return {key: cid_str for key, (_, cid_str) in best.items()}
+
+
+def default_group_source_keys(
+    rows: Iterable[tuple[uuid.UUID, Optional[str], Optional[str], bool, bool]],
+) -> dict[str, uuid.UUID]:
+    """Map canonical default group keys to group UUIDs for stamped default rows.
+
+    Same precedence rules as :func:`default_category_source_keys`.
+    """
+    best: dict[str, tuple[tuple[bool, bool, str], uuid.UUID]] = {}
+    for gid, source, source_key, is_system, is_hidden in rows:
+        if source is not None or not source_key or source_key not in DEFAULT_GROUPS:
+            continue
+        rank = (bool(is_hidden), not bool(is_system), str(gid))
+        current = best.get(source_key)
+        if current is None or rank < current[0]:
+            best[source_key] = (rank, gid)
+    return {key: gid for key, (_, gid) in best.items()}

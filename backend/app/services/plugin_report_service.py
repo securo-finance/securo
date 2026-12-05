@@ -39,6 +39,7 @@ from app.services._query_filters import (
     reporting_date_col,
     with_category_lines,
 )
+from app.services.category_defaults import default_category_source_keys
 from app.services.rule_service import resolve_default_category_keys
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.viewer_currency import viewer_currency
@@ -105,14 +106,32 @@ async def _category_ids(
     """
     rows = (
         await session.execute(
-            select(Category.id, Category.name, Category.source, Category.source_key).where(
-                Category.workspace_id == workspace_id
-            )
+            select(
+                Category.id,
+                Category.name,
+                Category.source,
+                Category.source_key,
+                Category.is_system,
+                Category.is_hidden,
+            ).where(Category.workspace_id == workspace_id)
         )
     ).all()
-    own = {source_key: cid for cid, _, source, source_key in rows if source == manifest.id and source_key}
-    by_name = {name: cid for cid, name, _, _ in rows}
-    defaults = {k: uuid.UUID(v) for k, v in resolve_default_category_keys({n: str(c) for n, c in by_name.items()}).items()}
+    own = {source_key: cid for cid, _, source, source_key, _, _ in rows if source == manifest.id and source_key}
+    by_name = {name: cid for cid, name, _, _, _, _ in rows}
+    unkeyed_by_name = {
+        name: str(cid) for cid, name, _, source_key, _, _ in rows if source_key is None
+    }
+    by_default_key = default_category_source_keys(
+        (cid, source, source_key, is_sys, is_hid)
+        for cid, _, source, source_key, is_sys, is_hid in rows
+    )
+    defaults = {
+        k: uuid.UUID(v)
+        for k, v in resolve_default_category_keys(
+            unkeyed_by_name,
+            categories_by_source_key=by_default_key,
+        ).items()
+    }
     contributed = {c.key: c for c in manifest.contributes.categories}
     found: set[uuid.UUID] = set()
     for key in keys:

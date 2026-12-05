@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -217,6 +217,7 @@ async def remove_rule_pack(
 # --- Rules installed before packs recorded their origin -----------------------------
 
 
+@overload
 def find_pack_rule(
     *,
     name: str,
@@ -225,15 +226,45 @@ def find_pack_rule(
     actions: Any,
     priority: int,
     category_names: Mapping[str, str],
+) -> tuple[RulePack, PackRule] | None: ...
+
+
+@overload
+def find_pack_rule(
+    *,
+    name: str,
+    conditions_op: str,
+    conditions: Any,
+    actions: Any,
+    priority: int,
+    category_names: Mapping[str, str],
+    category_source_keys: Mapping[str, str | None] | None,
+) -> tuple[RulePack, PackRule] | None: ...
+
+
+def find_pack_rule(
+    *,
+    name: str,
+    conditions_op: str,
+    conditions: Any,
+    actions: Any,
+    priority: int,
+    category_names: Mapping[str, str],
+    category_source_keys: Mapping[str, str | None] | None = None,
 ) -> tuple[RulePack, PackRule] | None:
     """The pack rule an existing rule is an untouched copy of, if any.
 
     For rules installed before packs recorded their origin. A rule matches
     only when it is exactly what installing the pack produced: same name,
     conditions and priority, and the same actions with the category being
-    this workspace's copy of the pack's default one (`category_names` maps
-    category ids to names). An edited rule never matches, and neither does a
-    rule two packs could equally have produced.
+    this workspace's copy of the pack's default one. `category_names` maps
+    category ids to display names; callers that know canonical default
+    identities pass them separately via `category_source_keys` (mapping
+    category ids to Securo default `source_key` values for `source is None`
+    rows, or `None` otherwise) so a renamed default still matches while a
+    custom category whose display name happens to equal a default key (e.g.
+    ``"groceries"``) never does. An edited rule never matches, and neither
+    does a rule two packs could equally have produced.
     """
     matches = []
     for pack in built_in_packs().values():
@@ -244,13 +275,24 @@ def find_pack_rule(
                 and rule.conditions_op == conditions_op
                 and template["conditions"] == conditions
                 and rule.priority == priority
-                and _same_actions(actions, template["actions"], category_names)
+                and _same_actions(
+                    actions,
+                    template["actions"],
+                    category_names,
+                    category_source_keys=category_source_keys,
+                )
             ):
                 matches.append((pack, rule))
     return matches[0] if len(matches) == 1 else None
 
 
-def _same_actions(actions: Any, expected: list[dict[str, Any]], category_names: Mapping[str, str]) -> bool:
+def _same_actions(
+    actions: Any,
+    expected: list[dict[str, Any]],
+    category_names: Mapping[str, str],
+    *,
+    category_source_keys: Mapping[str, str | None] | None = None,
+) -> bool:
     if not isinstance(actions, list) or len(actions) != len(expected):
         return False
     for action, want in zip(actions, expected):
@@ -261,7 +303,19 @@ def _same_actions(actions: Any, expected: list[dict[str, Any]], category_names: 
                 return False
             continue
         default = DEFAULT_CATEGORIES.get(want["value"])
-        category = category_names.get(str(action.get("value")))
-        if default is None or category not in name_variants(default):
+        if default is None:
+            return False
+        cat_id = str(action.get("value"))
+        source_key = (
+            category_source_keys.get(cat_id)
+            if category_source_keys is not None
+            else None
+        )
+        if source_key is not None and source_key != "":
+            if source_key != want["value"]:
+                return False
+            continue
+        category = category_names.get(cat_id)
+        if category not in name_variants(default):
             return False
     return True
