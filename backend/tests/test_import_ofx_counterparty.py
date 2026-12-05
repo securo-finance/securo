@@ -1632,21 +1632,21 @@ async def test_named_and_unnamed_rows_of_one_fitid_count_alike_in_one_file_or_tw
     two entries, whether the unnamed one came in an earlier file or not, and
     in either order."""
     unnamed, bob = _pix("Pix", 5, "fit-f", None), _pix("Pix", 5, "fit-f", "BOB EXEMPLO")
-    total = 0
     if split:
-        total += (
+        assert (
             await import_transactions(
                 session, test_workspace.id, test_user.id, test_account.id, [unnamed], "ofx"
             )
-        )[0]
+        )[:2] == (1, 0)
     order = [bob, unnamed] if bob_first else [unnamed, bob]
-    for _ in range(2):  # the second import adds nothing
-        total += (
-            await import_transactions(
-                session, test_workspace.id, test_user.id, test_account.id, order, "ofx"
-            )
-        )[0]
-    assert total == 2
+    first = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, order, "ofx"
+    )
+    assert first[0] == (1 if split else 2)
+    replay = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, order, "ofx"
+    )
+    assert replay[:2] == (0, 2)
 
 
 @pytest.mark.asyncio
@@ -1676,3 +1676,72 @@ async def test_a_reused_fitid_on_a_credit_and_a_debit_is_two_entries(
         session, test_workspace.id, test_user.id, test_account.id, [credit, debit], "ofx"
     )
     assert (imported, skipped) == (2, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bob_first", [False, True])
+async def test_an_unnamed_record_stands_for_the_unnamed_entry_only(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account, bob_first
+):
+    """The copy records fit-n with no name. The file lists that entry and Bob
+    under the same FITID: the unnamed one is skipped against the copy and Bob
+    lands, in either order."""
+    from app.models.transaction import with_statement_row
+
+    copy = _synced(test_user, test_workspace, test_account, 4, "Pix recebido")
+    copy.raw_data = with_statement_row(None, "fit-n", date(2026, 3, 4), "Pix recebido")
+    session.add(copy)
+    await session.commit()
+
+    unnamed = _pix("Pix recebido", 4, "fit-n", None)
+    bob = _pix("Pix recebido", 4, "fit-n", "BOB EXEMPLO")
+    rows = [bob, unnamed] if bob_first else [unnamed, bob]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_an_exact_counterparty_wins_over_an_unnamed_stored_row(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """A row imported before names were read holds the FITID. Alice takes it,
+    Bob lands; the statement again in the other order lands nothing."""
+    await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [_pix("Pix", 5, "fit-f", None)],
+        "ofx",
+    )
+    alice, bob = _pix("Pix", 5, "fit-f", "ALICE EXEMPLO"), _pix("Pix", 5, "fit-f", "BOB EXEMPLO")
+    assert (
+        await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id, [alice, bob], "ofx"
+        )
+    )[:2] == (1, 1)
+    assert (
+        await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id, [bob, alice], "ofx"
+        )
+    )[:2] == (0, 2)
+
+
+@pytest.mark.asyncio
+async def test_unnamed_rows_under_one_fitid_with_other_text_are_two_entries(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Two purchases of one day and amount under one FITID, no names, other
+    merchants in the text; only the first has a synced copy."""
+    copy = _synced(test_user, test_workspace, test_account, 5, "Padaria Exemplo")
+    copy.payee = None
+    session.add(copy)
+    await session.commit()
+
+    rows = [_pix("Padaria Exemplo", 5, "fit-c", None), _pix("Mercado Exemplo", 5, "fit-c", None)]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)

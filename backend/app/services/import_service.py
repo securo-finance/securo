@@ -1254,22 +1254,23 @@ _SYNCED_SOURCES = frozenset({"sync"})
 
 
 def _records_statement_row(
-    recorded: dict, txn_data: TransactionImport, utc_dated_import_ids: Collection[uuid.UUID]
+    recorded: dict,
+    txn_data: TransactionImport,
+    utc_dated_import_ids: Collection[uuid.UUID],
+    *,
+    exact: bool = False,
 ) -> bool:
     """Whether a statement row a stored row records (STATEMENT_ROWS_KEY) is
     this file row: its FITID, text and counterparty (when both name one, in
-    any letter case), on its date, or a day off for a row a UTC-dated import
-    stored."""
+    any letter case; `exact`, also when one names no one), on its date, or a
+    day off for a row a UTC-dated import stored."""
     if not txn_data.external_id or (recorded.get("external_id"), recorded.get("description")) != (
         txn_data.external_id,
         txn_data.description,
     ):
         return False
-    if (
-        recorded.get("payee")
-        and txn_data.payee_raw
-        and str(recorded["payee"]).casefold() != txn_data.payee_raw.casefold()
-    ):
+    payees = (str(recorded.get("payee") or "").casefold(), (txn_data.payee_raw or "").casefold())
+    if payees[0] != payees[1] and (exact or all(payees)):
         return False
     try:
         on = date.fromisoformat(str(recorded.get("date")))
@@ -1316,6 +1317,7 @@ class _StatementRows:
         utc_dated_import_ids: Collection[uuid.UUID],
         matched_existing_ids: Collection[uuid.UUID],
         owned_by_file: Collection[uuid.UUID] = (),
+        exact_owners: Collection[uuid.UUID] = (),
     ) -> Optional[Transaction]:
         """The first row the file row repeats, or None.
 
@@ -1345,9 +1347,17 @@ class _StatementRows:
         # lost its FITID: it is recognised by its fields, and only when no
         # row has the FITID itself, since it may be another entry's.
         statement_key = txn_data.external_id or None
-        def records_this_row(recorded: dict) -> bool:
-            return _records_statement_row(recorded, txn_data, utc_dated_import_ids)
+        def records_this_row(recorded: dict, exact: bool) -> bool:
+            return _records_statement_row(recorded, txn_data, utc_dated_import_ids, exact=exact)
 
+        # A match where one side names no counterparty (a row imported before
+        # names were read, a record of an unnamed row) is taken only when no
+        # row matches with the same counterparty, stands for one entry, and is
+        # never a row some file row matches with its own counterparty.
+        def lenient_free(row: Transaction) -> bool:
+            return row.id not in matched_existing_ids and row.id not in exact_owners
+
+        lenient_match: Optional[Transaction] = None
         adopted_match: Optional[Transaction] = None
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
@@ -1360,8 +1370,14 @@ class _StatementRows:
             if statement_key:
                 recorded = statement_rows_of(row.raw_data)
                 if recorded:
-                    if any(records_this_row(r) for r in recorded):
+                    if any(records_this_row(r, True) for r in recorded):
                         return row
+                    if (
+                        lenient_match is None
+                        and lenient_free(row)
+                        and any(records_this_row(r, False) for r in recorded)
+                    ):
+                        lenient_match = row
                     continue
                 if row.source in LOCAL_IMPORT_SOURCES and row.import_id is None:
                     if adopted_match is None and fields_match:
@@ -1370,25 +1386,26 @@ class _StatementRows:
                 if row.external_id != txn_data.external_id:
                     continue
                 payees = ((row.payee or "").casefold(), (txn_data.payee_raw or "").casefold())
-                if payees[0] != payees[1]:
-                    if all(payees):
-                        # The same FITID and memo for another counterparty.
-                        continue
-                    if row.id in owned_by_file or row.id in matched_existing_ids:
-                        # One side names no one (a row imported before
-                        # names were read): it stands for one entry, and
-                        # not one the file repeats with its own name.
-                        continue
-                if row.date == txn_data.date or (
-                    row.import_id in utc_dated_import_ids
-                    and abs((row.date - txn_data.date).days) <= 1
+                if payees[0] != payees[1] and all(payees):
+                    # The same FITID and memo for another counterparty.
+                    continue
+                if not (
+                    row.date == txn_data.date
+                    or (
+                        row.import_id in utc_dated_import_ids
+                        and abs((row.date - txn_data.date).days) <= 1
+                    )
                 ):
+                    continue
+                if payees[0] == payees[1]:
                     return row
+                if lenient_match is None and lenient_free(row):
+                    lenient_match = row
             elif fields_match and row.id not in owned_by_file:
                 # A row recording a statement row this file lists is that
                 # row's; recording another, it is any format's match.
                 return row
-        return adopted_match
+        return lenient_match or adopted_match
 
 
 async def import_transactions(
@@ -1569,10 +1586,38 @@ async def import_transactions(
                 for txn_data in by_fitid.get(row.external_id or "", ())
             )
         }
+        # Of those, the rows a file row matches with its own counterparty: a
+        # match where one side names no one does not take them.
+        exact_owners = {
+            row.id
+            for row in statement_rows.rows
+            if row.id in owned_here
+            and (
+                any(
+                    txn_data.type == row.type
+                    and _cents(txn_data.amount) == _cents(row.amount)
+                    and _records_statement_row(
+                        recorded, txn_data, utc_dated_import_ids, exact=True
+                    )
+                    for recorded in statement_rows_of(row.raw_data)
+                    for txn_data in by_fitid.get(str(recorded.get("external_id")), ())
+                )
+                or any(
+                    txn_data.date == row.date
+                    and txn_data.type == row.type
+                    and _cents(txn_data.amount) == _cents(row.amount)
+                    and (txn_data.payee_raw or "").casefold() == (row.payee or "").casefold()
+                    for txn_data in by_fitid.get(row.external_id or "", ())
+                )
+            )
+        }
 
         def same_counterparty(a: TransactionImport, b: TransactionImport) -> bool:
             # One parser read both rows: a name on one and none on the other
-            # is a difference, not a gap.
+            # is a difference, not a gap. With no name on either, the text is
+            # all that tells two merchants apart.
+            if not (a.payee_raw or b.payee_raw):
+                return a.description == b.description
             return (a.payee_raw or "").casefold() == (b.payee_raw or "").casefold()
 
         def fields_of(txn_data: TransactionImport) -> tuple:
@@ -1599,7 +1644,7 @@ async def import_transactions(
                     in_file_repeat.add(index)
                     continue
             held = statement_rows.duplicate_of(
-                txn_data, utc_dated_import_ids, claimed, owned_here
+                txn_data, utc_dated_import_ids, claimed, owned_here, exact_owners
             )
             if held is not None:
                 skip_against[index] = held
