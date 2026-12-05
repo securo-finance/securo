@@ -54,8 +54,10 @@ export function ColorField({ value, onChange, onValidityChange, name }: ColorFie
           value={text}
           onChange={(e) => {
             setText(e.target.value)
+            // Reported even when it equals the current color: typing it is
+            // still an explicit choice the form may want to know about.
             const color = parseColor(e.target.value)
-            if (color && color !== value) onChange(color)
+            if (color) onChange(color)
           }}
           onBlur={() => {
             const color = parseColor(text)
