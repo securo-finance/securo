@@ -645,3 +645,80 @@ async def test_manual_sold_holding_reads_its_closed_position_from_prices(
     b = (await client.get(f"/api/assets/{no_units.json()['id']}", headers=auth_headers)).json()
     assert (b["sold_cost"], b["sale_proceeds"]) == (1000.0, 1500.0)
     assert b["average_buy_price"] is None and b["average_sell_price"] is None
+
+
+def _ticker_holding(user: User, workspace, units: str, connection_id=None) -> Asset:
+    return Asset(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, name="Vale",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="VALE3.SA",
+        last_price=Decimal("60.00"), units=Decimal(units), position=0,
+        connection_id=connection_id, source="manual" if connection_id is None else "pluggy",
+    )
+
+
+async def _buy_vale(client: AsyncClient, auth_headers: dict):
+    return await client.post(
+        "/api/assets/buy",
+        headers=auth_headers,
+        json={"ticker": "VALE3.SA", "quantity": 5, "price": 60, "date": "2026-01-01"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_skips_the_synced_twin(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection,
+):
+    """A hand-kept and a synced holding of the same ticker in one wallet:
+    the buy goes to the hand-kept one and the synced one keeps its units."""
+    manual = _ticker_holding(test_user, test_workspace, "0")
+    synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    session.add_all([manual, synced])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] == str(manual.id)
+    assert r.json()["units"] == 5
+    await session.refresh(synced)
+    assert synced.units == Decimal("100")
+    synced_txs = await client.get(f"/api/assets/{synced.id}/transactions", headers=auth_headers)
+    assert synced_txs.json() == []
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_with_two_hand_kept_holdings_asks_which(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user: User, test_workspace,
+):
+    first = _ticker_holding(test_user, test_workspace, "1")
+    second = _ticker_holding(test_user, test_workspace, "2")
+    session.add_all([first, second])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "This wallet has 2 holdings of VALE3.SA. Record the buy on the holding itself."
+    )
+    for asset, units in ((first, "1"), (second, "2")):
+        await session.refresh(asset)
+        assert asset.units == Decimal(units)
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_never_writes_to_a_synced_holding(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection,
+):
+    synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    session.add(synced)
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("This holding is synced from a bank connection")
+    await session.refresh(synced)
+    assert synced.units == Decimal("100")
