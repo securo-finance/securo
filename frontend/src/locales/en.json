@@ -3330,6 +3330,7 @@
     "reading": "Reading…",
     "understood": "Got it: {{intents}}.",
     "notUnderstood": "I couldn't place that. Pick the closest option above.",
+    "noAssistant": "The assistant isn't set up in this workspace yet, so I can't read sentences. Pick the closest option above.",
     "numbers": {
       "debt": "Let's find out what the card is really costing you. Where do your numbers come from?",
       "spending": "Bring in your numbers and I'll show you where the money went.",

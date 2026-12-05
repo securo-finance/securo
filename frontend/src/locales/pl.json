@@ -3464,6 +3464,7 @@
     "reading": "Czytam…",
     "understood": "Rozumiem: {{intents}}.",
     "notUnderstood": "Nie udało mi się tego dopasować. Wybierz najbliższą opcję powyżej.",
+    "noAssistant": "Asystent nie jest jeszcze skonfigurowany w tej przestrzeni, więc nie mogę czytać zdań. Wybierz najbliższą opcję powyżej.",
     "numbers": {
       "debt": "Sprawdźmy, ile naprawdę kosztuje cię karta. Skąd pochodzą twoje liczby?",
       "spending": "Dodaj swoje liczby, a pokażę ci, gdzie poszły pieniądze.",

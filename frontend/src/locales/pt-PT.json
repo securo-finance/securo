@@ -3344,6 +3344,7 @@
     "reading": "A ler…",
     "understood": "Percebi: {{intents}}.",
     "notUnderstood": "Não consegui encaixar isso. Escolhe a opção mais próxima acima.",
+    "noAssistant": "O assistente ainda não está configurado neste espaço, por isso não consigo ler frases. Escolhe a opção mais próxima acima.",
     "numbers": {
       "debt": "Vamos descobrir quanto o cartão te custa de verdade. De onde vêm os teus números?",
       "spending": "Traz os teus números e eu mostro-te para onde foi o dinheiro.",

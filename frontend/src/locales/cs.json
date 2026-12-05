@@ -3512,6 +3512,7 @@
     "reading": "Čtu…",
     "understood": "Rozumím: {{intents}}.",
     "notUnderstood": "Tohle jsem nedokázal zařadit. Vyberte nejbližší možnost výše.",
+    "noAssistant": "Asistent zatím v tomto prostoru není nastavený, takže věty číst nemůžu. Vyberte nejbližší možnost výše.",
     "numbers": {
       "debt": "Zjistěme, kolik vás karta doopravdy stojí. Odkud jsou vaše čísla?",
       "spending": "Přidejte svá čísla a ukážu vám, kam peníze odešly.",

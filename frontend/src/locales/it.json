@@ -3345,6 +3345,7 @@
     "reading": "Sto leggendo…",
     "understood": "Capito: {{intents}}.",
     "notUnderstood": "Non sono riuscito a inquadrarlo. Scegli l'opzione più vicina qui sopra.",
+    "noAssistant": "L'assistente non è ancora configurato in questo spazio, quindi non posso leggere frasi. Scegli l'opzione più vicina qui sopra.",
     "numbers": {
       "debt": "Scopriamo quanto ti costa davvero la carta. Da dove arrivano i tuoi numeri?",
       "spending": "Porta i tuoi numeri e ti mostro dove sono finiti i soldi.",
