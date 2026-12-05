@@ -120,4 +120,14 @@ describe('CardRecurringSection', () => {
       expect(name).toHaveClass('max-sm:basis-full', 'flex-1', 'truncate')
     }
   })
+
+  it('wraps the status on a phone instead of cutting it, so active and stopped stay readable', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    await screen.findByText('PET SHOP')
+    for (const status of screen.getAllByTestId('card-recurring-status')) {
+      expect(status).toHaveClass('max-sm:min-w-0', 'max-sm:flex-1', 'max-sm:break-words')
+      expect(status.className).not.toMatch(/truncate/)
+    }
+  })
 })

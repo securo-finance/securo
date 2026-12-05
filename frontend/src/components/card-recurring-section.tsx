@@ -84,7 +84,9 @@ export function CardRecurringSection() {
       )}
     >
       {/* On a phone the name takes the first line and the rest goes below it:
-          sharing one line with the status, amount and button left one letter. */}
+          sharing one line with the status, amount and button left one letter.
+          Below the name, the status wraps rather than truncating, so "Active"
+          and "Stopped" stay readable at 320 px next to the amount and button. */}
       <span
         data-testid="card-recurring-name"
         className="font-medium text-foreground min-w-0 flex-1 truncate max-sm:basis-full"
@@ -92,12 +94,15 @@ export function CardRecurringSection() {
       >
         {item.merchant_names[0] ?? item.brand}
       </span>
-      <span className="text-xs text-muted-foreground max-sm:min-w-0 max-sm:flex-1 max-sm:truncate">
+      <span
+        data-testid="card-recurring-status"
+        className="text-xs text-muted-foreground max-sm:min-w-0 max-sm:flex-1 max-sm:break-words"
+      >
         {item.is_active ? t('cardRecurring.active') : t('cardRecurring.stopped')}
         {' · '}
         {t('cardRecurring.charges', { count: item.occurrence_count })}
       </span>
-      <span className="tabular-nums text-foreground">
+      <span className="tabular-nums text-foreground whitespace-nowrap">
         {item.kind === 'subscription'
           ? t('cardRecurring.perMonth', { amount: money(item.monthly_cost) })
           : t('cardRecurring.perYear', { amount: money(item.annual_cost) })}
