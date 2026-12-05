@@ -3755,7 +3755,11 @@
         "create_routine": "Nowa rutyna",
         "update_routine": "Zmień rutynę",
         "delete_routine": "Usuń rutynę",
-        "run_routine": "Uruchom rutynę teraz"
+        "run_routine": "Uruchom rutynę teraz",
+        "create_asset": "Dodaj aktywo",
+        "update_asset": "Zaktualizuj aktywo",
+        "archive_assets": "Archiwizuj aktywa",
+        "asset_purchase_backfill": "Uzupełnij historię zakupu aktywa"
       },
       "summary": {
         "categorize_one": "{{count}} transakcja → {{category}}",
@@ -3788,14 +3792,25 @@
         "createRoutine": "Rutyna „{{name}}”: {{when}}. {{instructions}}",
         "updateRoutine": "Rutyna „{{name}}”: {{changes}}",
         "deleteRoutine": "Usuń rutynę „{{name}}” i jej raporty",
-        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie"
+        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archiwizuj {{count}} aktywów: {{names}}",
+        "unarchiveAssets": "Przywróć {{count}} aktywów: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "zakup {{amount}} dnia {{date}}",
+        "assetBackfillValues": "{{count}} wycena(y)",
+        "regenerateGrowth": "ponownie wygeneruj historię wzrostu"
       },
       "routineChange": {
         "pause": "wstrzymaj",
         "resume": "włącz ponownie",
         "name": "zmień nazwę na „{{name}}”",
         "instructions": "nowe instrukcje: {{instructions}}"
-      }
+      },
+      "stale": "nieaktualna",
+      "staleTargets": "{{count}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
+      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje — poproś o nową propozycję"
     },
     "conversation": {
       "rename": "Zmień nazwę",

@@ -3644,7 +3644,11 @@
         "create_routine": "नया रूटीन",
         "update_routine": "रूटीन बदलें",
         "delete_routine": "रूटीन हटाएँ",
-        "run_routine": "रूटीन अभी चलाएँ"
+        "run_routine": "रूटीन अभी चलाएँ",
+        "create_asset": "संपत्ति जोड़ें",
+        "update_asset": "संपत्ति अपडेट करें",
+        "archive_assets": "संपत्तियाँ संग्रहीत करें",
+        "asset_purchase_backfill": "संपत्ति खरीद इतिहास भरें"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3674,14 +3678,25 @@
         "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "रूटीन \"{{name}}\": {{changes}}",
         "deleteRoutine": "रूटीन \"{{name}}\" और उसकी रिपोर्टें हटाएँ",
-        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी"
+        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} संपत्ति(याँ) संग्रहीत करें: {{names}}",
+        "unarchiveAssets": "{{count}} संपत्ति(याँ) पुनर्स्थापित करें: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "{{date}} को {{amount}} की खरीद",
+        "assetBackfillValues": "{{count}} मूल्य स्नैपशॉट",
+        "regenerateGrowth": "वृद्धि इतिहास पुनः बनाएँ"
       },
       "routineChange": {
         "pause": "रोकें",
         "resume": "फिर से चालू करें",
         "name": "नाम बदलकर \"{{name}}\"",
         "instructions": "नए निर्देश: {{instructions}}"
-      }
+      },
+      "stale": "पुराना",
+      "staleTargets": "{{count}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
+      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें"
     },
     "conversation": {
       "rename": "नाम बदलें",

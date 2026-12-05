@@ -3644,7 +3644,11 @@
         "create_routine": "新しいルーティン",
         "update_routine": "ルーティンを変更",
         "delete_routine": "ルーティンを削除",
-        "run_routine": "ルーティンを今すぐ実行"
+        "run_routine": "ルーティンを今すぐ実行",
+        "create_asset": "資産を追加",
+        "update_asset": "資産を更新",
+        "archive_assets": "資産をアーカイブ",
+        "asset_purchase_backfill": "資産の購入履歴を補完"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3674,14 +3678,25 @@
         "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}",
         "updateRoutine": "ルーティン「{{name}}」: {{changes}}",
         "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除",
-        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます"
+        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}}件の資産をアーカイブ: {{names}}",
+        "unarchiveAssets": "{{count}}件の資産を復元: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "{{date}}に{{amount}}で購入",
+        "assetBackfillValues": "{{count}}件の評価履歴",
+        "regenerateGrowth": "成長履歴を再生成"
       },
       "routineChange": {
         "pause": "一時停止",
         "resume": "再開",
         "name": "名前を「{{name}}」に変更",
         "instructions": "新しい指示: {{instructions}}"
-      }
+      },
+      "stale": "期限切れ",
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください"
     },
     "conversation": {
       "rename": "名前を変更",

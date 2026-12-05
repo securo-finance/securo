@@ -3644,7 +3644,11 @@
         "create_routine": "新建例行任务",
         "update_routine": "更改例行任务",
         "delete_routine": "移除例行任务",
-        "run_routine": "立即运行例行任务"
+        "run_routine": "立即运行例行任务",
+        "create_asset": "添加资产",
+        "update_asset": "更新资产",
+        "archive_assets": "归档资产",
+        "asset_purchase_backfill": "补录资产买入历史"
       },
       "summary": {
         "categorize": "{{count}} 笔交易 → {{category}}",
@@ -3674,14 +3678,25 @@
         "createRoutine": "例行任务“{{name}}”：{{when}}。{{instructions}}",
         "updateRoutine": "例行任务“{{name}}”：{{changes}}",
         "deleteRoutine": "移除例行任务“{{name}}”及其报告",
-        "runRoutine": "立即运行“{{name}}”；报告将以通知形式送达"
+        "runRoutine": "立即运行“{{name}}”；报告将以通知形式送达",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "归档 {{count}} 项资产：{{names}}",
+        "unarchiveAssets": "恢复 {{count}} 项资产：{{names}}",
+        "assetPurchaseBackfill": "{{name}}：{{details}}",
+        "assetBackfillPurchase": "于 {{date}} 买入 {{amount}}",
+        "assetBackfillValues": "{{count}} 条估值快照",
+        "regenerateGrowth": "重新生成增长历史"
       },
       "routineChange": {
         "pause": "暂停",
         "resume": "重新开启",
         "name": "重命名为“{{name}}”",
         "instructions": "新的说明：{{instructions}}"
-      }
+      },
+      "stale": "已过期",
+      "staleTargets": "{{count}} 项目标资产已不存在 — 请请求新的提议",
+      "staleTargetsPartial": "已更新 {{updated}} 项资产，但 {{missing}} 项目标资产已不存在 — 请请求新的提议"
     },
     "conversation": {
       "rename": "重命名",

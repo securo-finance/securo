@@ -3633,7 +3633,11 @@
         "create_routine": "Nova rotina",
         "update_routine": "Mudar rotina",
         "delete_routine": "Remover rotina",
-        "run_routine": "Executar rotina agora"
+        "run_routine": "Executar rotina agora",
+        "create_asset": "Adicionar ativo",
+        "update_asset": "Atualizar ativo",
+        "archive_assets": "Arquivar ativos",
+        "asset_purchase_backfill": "Preencher histórico de compra do ativo"
       },
       "summary": {
         "categorize": "{{count}} transação(ões) → {{category}}",
@@ -3663,14 +3667,25 @@
         "createRoutine": "Rotina \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Rotina \"{{name}}\": {{changes}}",
         "deleteRoutine": "Remover a rotina \"{{name}}\" e os relatórios dela",
-        "runRoutine": "Executar \"{{name}}\" agora; o relatório chega como notificação"
+        "runRoutine": "Executar \"{{name}}\" agora; o relatório chega como notificação",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Arquivar {{count}} ativo(s): {{names}}",
+        "unarchiveAssets": "Restaurar {{count}} ativo(s): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "compra de {{amount}} em {{date}}",
+        "assetBackfillValues": "{{count}} registro(s) de valor",
+        "regenerateGrowth": "regenerar histórico de crescimento"
       },
       "routineChange": {
         "pause": "pausar",
         "resume": "ligar de novo",
         "name": "renomear para \"{{name}}\"",
         "instructions": "novas instruções: {{instructions}}"
-      }
+      },
+      "stale": "desatualizada",
+      "staleTargets": "{{count}} ativo(s) de destino não existem mais — peça uma nova proposta",
+      "staleTargetsPartial": "{{updated}} ativo(s) atualizado(s), mas {{missing}} ativo(s) de destino não existem mais — peça uma nova proposta"
     },
     "conversation": {
       "rename": "Renomear",

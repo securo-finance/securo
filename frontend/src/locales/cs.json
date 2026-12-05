@@ -3830,7 +3830,11 @@
         "create_routine": "Nová rutina",
         "update_routine": "Změnit rutinu",
         "delete_routine": "Odebrat rutinu",
-        "run_routine": "Spustit rutinu hned"
+        "run_routine": "Spustit rutinu hned",
+        "create_asset": "Přidat aktivum",
+        "update_asset": "Aktualizovat aktivum",
+        "archive_assets": "Archivovat aktiva",
+        "asset_purchase_backfill": "Doplnit historii nákupu aktiva"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -3864,14 +3868,25 @@
         "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Rutina „{{name}}“: {{changes}}",
         "deleteRoutine": "Odebrat rutinu „{{name}}“ i s jejími zprávami",
-        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení"
+        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivovat {{count}} aktivum/aktiv: {{names}}",
+        "unarchiveAssets": "Obnovit {{count}} aktivum/aktiv: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "nákup {{amount}} dne {{date}}",
+        "assetBackfillValues": "{{count}} záznam(ů) hodnoty",
+        "regenerateGrowth": "znovu vygenerovat historii růstu"
       },
       "routineChange": {
         "pause": "pozastavit",
         "resume": "znovu zapnout",
         "name": "přejmenovat na „{{name}}“",
         "instructions": "nové pokyny: {{instructions}}"
-      }
+      },
+      "stale": "zastaralé",
+      "staleTargets": "{{count}} cílových aktiv již neexistuje — požádejte o nový návrh",
+      "staleTargetsPartial": "{{updated}} aktiv bylo aktualizováno, ale {{missing}} cílových aktiv již neexistuje — požádejte o nový návrh"
     },
     "conversation": {
       "rename": "Přejmenovat",

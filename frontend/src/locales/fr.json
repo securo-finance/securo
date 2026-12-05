@@ -3659,7 +3659,11 @@
         "create_routine": "Nouvelle routine",
         "update_routine": "Modifier la routine",
         "delete_routine": "Retirer la routine",
-        "run_routine": "Lancer la routine maintenant"
+        "run_routine": "Lancer la routine maintenant",
+        "create_asset": "Ajouter un actif",
+        "update_asset": "Mettre à jour l'actif",
+        "archive_assets": "Archiver les actifs",
+        "asset_purchase_backfill": "Compléter l'historique d'achat de l'actif"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3689,14 +3693,25 @@
         "createRoutine": "Routine « {{name}} » : {{when}}. {{instructions}}",
         "updateRoutine": "Routine « {{name}} » : {{changes}}",
         "deleteRoutine": "Retirer la routine « {{name}} » et ses rapports",
-        "runRoutine": "Lancer « {{name}} » maintenant ; le rapport arrive en notification"
+        "runRoutine": "Lancer « {{name}} » maintenant ; le rapport arrive en notification",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archiver {{count}} actif(s) : {{names}}",
+        "unarchiveAssets": "Restaurer {{count}} actif(s) : {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "achat {{amount}} le {{date}}",
+        "assetBackfillValues": "{{count}} relevé(s) de valeur",
+        "regenerateGrowth": "régénérer l'historique de croissance"
       },
       "routineChange": {
         "pause": "la mettre en pause",
         "resume": "la réactiver",
         "name": "la renommer « {{name}} »",
         "instructions": "nouvelles instructions : {{instructions}}"
-      }
+      },
+      "stale": "obsolète",
+      "staleTargets": "{{count}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
+      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition"
     },
     "conversation": {
       "rename": "Renommer",
