@@ -270,10 +270,11 @@ _MEMO_TRANSFER_KINDS = frozenset(
         "transferencia enviada pelo pix",
     }
 )
-#: A CPF, masked or not ("•••.456.789-••", "***.456.789-**", "123.456.789-09"),
-#: or a CNPJ ("12.345.678/0001-90").
+#: A CPF, masked or not ("•••.444.777-••", "***.444.777-**", "111.444.777-35"),
+#: or a CNPJ ("11.222.333/0001-81"), in ASCII digits.
 _MEMO_DOCUMENT = re.compile(
-    r"^(?:[\d•*xX]{3}\.\d{3}\.\d{3}-[\d•*xX]{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})$"
+    r"^(?:[0-9•*xX]{3}\.[0-9]{3}\.[0-9]{3}-[0-9•*xX]{2}"
+    r"|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})$"
 )
 
 
@@ -1458,7 +1459,33 @@ async def import_transactions(
     importing_user = await session.get(User, user_id)  # noqa: F841
     payee_ids: dict[str, uuid.UUID] = {}
 
-    for txn_data in included:
+    # Which synced row each file row repeats, decided for the whole file
+    # before any row lands: nearest day first, widening one day at a time.
+    # Asked row by row, the first row reached took any synced row within
+    # reach, so with the same counterparty and amount on nearby days it could
+    # take a later day's copy, skip itself, and leave that later row to be
+    # imported twice while its own entry was lost.
+    synced_copy_of: dict[int, Transaction] = {}
+    if should_detect_duplicates:
+        claimed: set[uuid.UUID] = set()
+        for reach in range(_MATCH_REACH_DAYS + 1):
+            for index, txn_data in enumerate(included):
+                if index in synced_copy_of:
+                    continue
+                copy = await find_unique_transaction_match(
+                    session,
+                    account_id,
+                    txn_data,
+                    _SYNCED_SOURCES,
+                    date_tolerance_days=reach,
+                    exclude_ids=claimed,
+                    candidates=statement_rows.rows if source not in _SYNCED_SOURCES else None,
+                )
+                if copy is not None:
+                    synced_copy_of[index] = copy
+                    claimed.add(copy.id)
+
+    for index, txn_data in enumerate(included):
         # Resolve currency: CSV value > account currency
         txn_currency = txn_data.currency or account_currency
 
@@ -1477,15 +1504,9 @@ async def import_transactions(
                 txn_data, utc_dated_import_ids, matched_existing_ids
             )
             if not duplicate:
-                duplicate = await find_unique_transaction_match(
-                    session,
-                    account_id,
-                    txn_data,
-                    _SYNCED_SOURCES,
-                    date_tolerance_days=_MATCH_REACH_DAYS,
-                    exclude_ids=matched_existing_ids,
-                    candidates=statement_rows.rows if source not in _SYNCED_SOURCES else None,
-                )
+                copy = synced_copy_of.get(index)
+                if copy is not None and copy.id not in matched_existing_ids:
+                    duplicate = copy
             if duplicate:
                 matched_existing_ids.add(duplicate.id)
                 skipped += 1

@@ -11,19 +11,20 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.services.import_service import import_transactions, parse_ofx
+from app.services.import_service import _memo_counterparty, import_transactions, parse_ofx
 
 
-def _ofx(*memos: str, payee: str | None = None) -> bytes:
+def _ofx(*memos: str, payee: str | None = None, days: tuple[int, ...] = ()) -> bytes:
     rows = "".join(
         "<STMTTRN>\n"
         "<TRNTYPE>CREDIT\n"
-        "<DTPOSTED>20260304000000[-3:BRT]\n"
+        f"<DTPOSTED>202603{days[index] if days else 4:02d}000000[-3:BRT]\n"
         "<TRNAMT>125.40\n"
         f"<FITID>fit-{index}\n"
         + (f"<NAME>{payee}\n" if payee else "")
@@ -64,6 +65,11 @@ def _ofx(*memos: str, payee: str | None = None) -> bytes:
             "Ana Exemplo Costa",
         ),
         ("Transferência enviada - JOAO EXEMPLO - ***.444.777-** - BANCO EXEMPLO", "JOAO EXEMPLO"),
+        # An unmasked CPF, an x mask, and stray spaces around the parts.
+        ("Transferência recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35 - BANCO", "FULANO EXEMPLO"),
+        ("Transferência recebida pelo Pix - FULANO EXEMPLO - xxx.444.777-xx - BANCO", "FULANO EXEMPLO"),
+        ("Transferência  recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35 - BANCO", "FULANO EXEMPLO"),
+        ("Transferência recebida pelo Pix -  FULANO EXEMPLO  - 111.444.777-35 - BANCO", "FULANO EXEMPLO"),
     ],
 )
 def test_counterparty_of_a_transfer_memo_becomes_the_payee(memo, expected):
@@ -85,11 +91,22 @@ def test_counterparty_of_a_transfer_memo_becomes_the_payee(memo, expected):
         # No name between the kind and the document.
         "Transferência recebida pelo Pix -  - •••.444.777-•• - BANCO EXEMPLO",
         "Transferência recebida pelo Pix - •••.444.777-•• - •••.444.777-•• - BANCO EXEMPLO",
+        # Only ASCII digits make a document.
+        "Transferência recebida pelo Pix - MARIA SILVA SANTOS - ١١١.٤٤٤.٧٧٧-٣٥ - BANCO EXEMPLO",
+        # A document with anything after it, or a digit short, is not one.
+        "Transferência recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35x - BANCO EXEMPLO",
+        "Transferência recebida pelo Pix - FULANO EXEMPLO - •••.444.777-•• extra - BANCO EXEMPLO",
+        "Transferência recebida pelo Pix - FULANO EXEMPLO - 11.222.333/0001-8 - BANCO EXEMPLO",
     ],
 )
 def test_other_memos_leave_the_payee_empty(memo):
     [row] = parse_ofx(_ofx(memo))
     assert row.payee_raw is None
+
+
+@pytest.mark.parametrize("memo", [None, "", "-", "n/a"])
+def test_no_memo_has_no_counterparty(memo):
+    assert _memo_counterparty(memo) is None
 
 
 def test_a_name_tag_wins_over_the_memo():
@@ -136,3 +153,77 @@ async def test_statement_skips_the_pix_a_connection_already_synced(
     )
 
     assert (imported, skipped) == (1, 1)
+    landed = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == test_account.id, Transaction.source != "sync"
+            )
+        )
+    ).scalar_one()
+    # The imported Pix carries its counterparty as payee and keeps the memo.
+    assert landed.payee == "CARLOS EXEMPLO"
+    assert landed.payee_id is not None
+    assert landed.description.startswith("Transferência recebida pelo Pix - CARLOS EXEMPLO - ")
+
+
+def _synced_pix(test_user, test_workspace, test_account, day: int) -> Transaction:
+    return Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        external_id=f"provider-pix-{day}",
+        description="Transferência Recebida|COLEGA EXEMPLO",
+        payee="COLEGA EXEMPLO",
+        amount=Decimal("125.40"),
+        date=date(2026, 3, day),
+        type="credit",
+        source="sync",
+        status="posted",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "file_days,synced_days,expected_imported",
+    [
+        # Only the later day is synced: the earlier row is not its copy.
+        ((4, 6), (6,), [4]),
+        # The nearer file row claims the synced one, whatever the file order.
+        ((4, 5), (6,), [4]),
+        ((5, 4), (6,), [4]),
+        # Both synced: each file row is the copy of its own day.
+        ((4, 6), (6, 4), []),
+    ],
+)
+async def test_same_counterparty_and_amount_on_nearby_days_match_their_own_day(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace,
+    test_account: Account,
+    file_days,
+    synced_days,
+    expected_imported,
+):
+    for day in synced_days:
+        session.add(_synced_pix(test_user, test_workspace, test_account, day))
+    await session.commit()
+
+    memo = (
+        "Transferência recebida pelo Pix - COLEGA EXEMPLO - •••.444.777-•• - "
+        "BANCO EXEMPLO S.A. (0001) Agência: 1 Conta: 12345-6"
+    )
+    rows = parse_ofx(_ofx(*(memo for _ in file_days), days=file_days))
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (len(expected_imported), len(file_days) - len(expected_imported))
+    landed = (
+        await session.execute(
+            select(Transaction.date).where(
+                Transaction.account_id == test_account.id, Transaction.source != "sync"
+            )
+        )
+    ).scalars().all()
+    assert sorted(d.day for d in landed) == expected_imported
