@@ -62,7 +62,7 @@ from app.schemas.recurring_transaction import (
     WeekendAdjustment,
 )
 from app.schemas.rule import RuleAction, RuleCondition, RuleCreate
-from app.schemas.transaction import TransactionCreate, TransactionUpdate
+from app.schemas.transaction import TransactionCreate, TransactionType, TransactionUpdate
 from app.schemas.transaction_category_line import TransactionCategoryLinesInput
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import (
@@ -879,7 +879,7 @@ async def propose_create_transaction(
     ctx: CallContext,
     description: str,
     amount: float,
-    type: str,
+    type: TransactionType,
     account_id: str,
     category_id: str | None = None,
     date: str | None = None,
@@ -890,6 +890,8 @@ async def propose_create_transaction(
     category_lines: dict[str, Any] | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
+    if type not in ("debit", "credit"):
+        return {"error": "type must be 'debit' or 'credit'"}
     ws_id = await resolve_workspace_id(session, ctx)
     acc_id = parse_uuid(account_id)
     acc = (
@@ -1141,7 +1143,7 @@ async def propose_create_recurring_transaction(
     ctx: CallContext,
     description: str,
     amount: float,
-    type: str,
+    type: TransactionType,
     frequency: str,
     account_id: str,
     weekend_adjustment: WeekendAdjustment = "none",
@@ -1153,6 +1155,8 @@ async def propose_create_recurring_transaction(
     category_lines: dict[str, Any] | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
+    if type not in ("debit", "credit"):
+        return {"error": "type must be 'debit' or 'credit'"}
     if frequency in ("monthly", "quarterly", "semiannual") and not day_of_month:
         return {"error": "day_of_month is required for monthly, quarterly, or semiannual frequency"}
     ws_id = await resolve_workspace_id(session, ctx)
