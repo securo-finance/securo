@@ -585,6 +585,7 @@ describe('PortfolioPerformance', () => {
       name: 'Tesla',
       ticker: 'TSLA',
       sell_date: '2026-08-01',
+      is_sold: true,
     } as Asset
     const { user } = renderPerformance({ holdings: [...holdings, sold] })
 

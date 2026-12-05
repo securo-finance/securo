@@ -443,7 +443,7 @@ export function PortfolioPerformance({
     <span className="truncate">
       {holding.name}
       {holding.ticker ? ` · ${holding.ticker}` : ''}
-      {holding.sell_date ? ` · ${t('assets.sold')}` : ''}
+      {holding.is_sold ? ` · ${t('assets.sold')}` : ''}
     </span>
   )
 
