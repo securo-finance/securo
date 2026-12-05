@@ -30,7 +30,7 @@ from app.providers.base import (
     ReservedBalanceData,
     TransactionData,
 )
-from app.providers.enable_banking import EnableBankingProvider
+from app.providers.enable_banking import EnableBankingProvider, _txn_fingerprint
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
     _find_existing_connected_account,
@@ -771,6 +771,57 @@ async def test_handle_oauth_callback_reuses_the_connection_holding_the_same_acco
     assert [c.id for c in connections] == [conn.id]
     rows = (await session.execute(select(Account).order_by(Account.name))).scalars().all()
     assert [a.id for a in rows] == [checking.id, retired.id]
+
+
+@pytest.mark.asyncio
+async def test_rebind_rekeys_fingerprinted_entries_to_the_new_uid(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2193: a reauthorised account keeps matching its entries without a reference.
+
+    Such an entry is keyed by a fingerprint of the account uid, and the uid
+    changes on every reauthorisation. Unless the held rows move to the new
+    uid's id, the first sync after the reconnect inserts them all again.
+    """
+    conn = await _make_connection(session, test_user.id, "Trade Republic")
+    conn.provider = "enable_banking"
+    conn.workspace_id = test_workspace.id
+    account = _linked_account(
+        session, test_user.id, test_workspace.id, conn, "uid-old", "hash-checking",
+    )
+    no_ref = {
+        "booking_date": "2026-11-20",
+        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+        "credit_debit_indicator": "DBIT",
+        "remittance_information": ["Coffee"],
+    }
+    with_ref = {**no_ref, "entry_reference": "ref-1"}
+    rows = []
+    for raw, external_id in (
+        (no_ref, _txn_fingerprint("uid-old", no_ref)), (with_ref, "ref-1-id"),
+    ):
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+            external_id=external_id, description="Coffee", amount=Decimal("12.50"),
+            date=date(2026, 11, 20), effective_date=date(2026, 11, 20),
+            type="debit", source="sync", status="posted", raw_data=raw,
+        )
+        session.add(tx)
+        rows.append(tx)
+    await session.commit()
+
+    found = await _find_existing_connected_account(
+        session, conn,
+        AccountData(
+            external_id="uid-new", name="Giro", type="checking",
+            balance=Decimal("0"), currency="EUR", stable_external_id="hash-checking",
+        ),
+        None, {"uid-new"},
+    )
+
+    assert found is not None and found.id == account.id
+    assert rows[0].external_id == _txn_fingerprint("uid-new", no_ref)
+    assert rows[1].external_id == "ref-1-id"
 
 
 @pytest.mark.asyncio
