@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.providers.base import TransactionData
 from app.schemas.transaction import TransactionImport
+from app.services.connection_service import _merge_sync_metadata
 from app.services.import_service import _memo_counterparty, import_transactions, parse_ofx
 
 
@@ -411,3 +413,40 @@ async def test_a_fitid_repeat_takes_no_synced_copy_from_a_later_row(
     ).scalars().all()
     assert [d.day for d in landed] == [4]
 
+
+@pytest.mark.asyncio
+async def test_reimporting_a_statement_a_sync_adopted_skips_its_rows(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """A sync that adopts an imported row (now possible, the row has a payee)
+    puts the provider's id in place of the FITID; importing the statement
+    again must still recognise the row by its fields."""
+    memo = (
+        "Transferência recebida pelo Pix - COLEGA EXEMPLO - •••.444.777-•• - "
+        "BANCO EXEMPLO S.A. (0001) Agência: 1 Conta: 12345-6"
+    )
+    await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, parse_ofx(_ofx(memo)), "ofx"
+    )
+    row = (
+        await session.execute(select(Transaction).where(Transaction.account_id == test_account.id))
+    ).scalar_one()
+    _merge_sync_metadata(
+        row,
+        TransactionData(
+            external_id="provider-1",
+            description="Pix recebido COLEGA EXEMPLO",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            raw_data={"id": "provider-1"},
+        ),
+    )
+    await session.commit()
+    assert (row.external_id, row.import_id) == ("provider-1", None)
+
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, parse_ofx(_ofx(memo)), "ofx"
+    )
+
+    assert (imported, skipped) == (0, 1)

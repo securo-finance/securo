@@ -33,6 +33,7 @@ from app.schemas.transaction_category_line import (
     TransactionCategoryLinesInput,
 )
 from app.services import category_line_service, reconciliation_service, recurring_match_service
+from app.services.connection_service import LOCAL_IMPORT_SOURCES
 from app.services.credit_card_service import apply_effective_date
 from app.services.category_service import get_assignable_category_ids
 from app.services.rule_engine import apply_rule_actions, evaluate_conditions, merge_notes
@@ -1314,7 +1315,11 @@ class _StatementRows:
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
                 continue
-            if txn_data.external_id:
+            # A file row a sync adopted carries the provider's id in place of
+            # its FITID and has left its import (`_merge_sync_metadata`); it is
+            # still recognised by its fields, which the sync leaves as they were.
+            adopted = row.source in LOCAL_IMPORT_SOURCES and row.import_id is None
+            if txn_data.external_id and not adopted:
                 if row.external_id != txn_data.external_id:
                     continue
                 if row.date == txn_data.date or (
