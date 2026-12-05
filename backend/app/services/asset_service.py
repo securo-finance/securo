@@ -1627,9 +1627,12 @@ async def get_portfolio_trend(
         # The drop to 0 needs a point of its own; without one the last row,
         # and so the total, still counts the sold asset. A holding whose only
         # valuation fell on its sale day still marks that day, so the rest of
-        # the portfolio is converted at its rate.
-        if (vals or had_values) and aid in drop_on_by_aid and drop_on_by_aid[aid] <= cutoff:
-            all_dates.add(drop_on_by_aid[aid])
+        # the portfolio is converted at its rate. With `count_sale_day` the
+        # sale day is a point even when the drop falls past the cutoff: a sale
+        # made today takes its proceeds at today's rate, not yesterday's.
+        if (vals or had_values) and aid in drop_on_by_aid:
+            if drop_on_by_aid[aid] <= cutoff:
+                all_dates.add(drop_on_by_aid[aid])
             if count_sale_day:
                 all_dates.add(cast(date, sell_date))
 
