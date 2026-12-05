@@ -12411,3 +12411,130 @@ async def test_sync_files_only_same_person_pluggy_transfers_as_transfers(
     }
     assert rows["third-party"].category_id is None
     assert rows["same-person"].category_id == transfers.id
+
+
+async def _sync_over_statement_rows(
+    session, test_user, test_workspace, account_type: str, statement: list, feed: list
+) -> list[str]:
+    """Sync an account whose statement file was imported first; return the
+    external ids the account ends with."""
+    conn = await _make_connection(session, test_user.id, "Card Bank")
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn.id,
+        external_id="acct-1",
+        name="Account",
+        type=account_type,
+        balance=Decimal("0"),
+        currency="BRL",
+    )
+    session.add(account)
+    account_id = account.id
+    for i, (description, kind, day) in enumerate(statement):
+        session.add(
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=account_id,
+                external_id=f"fit-{i}",
+                description=description,
+                amount=Decimal("42.17"),
+                date=date(2026, 3, day),
+                type=kind,
+                currency="BRL",
+                source="ofx",
+            )
+        )
+    await session.commit()
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "x"})
+    provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id="acct-1",
+                name="Account",
+                type=account_type,
+                balance=Decimal("0"),
+                currency="BRL",
+            )
+        ]
+    )
+    provider.get_transactions = AsyncMock(
+        return_value=[
+            TransactionData(
+                external_id=f"feed-{i}",
+                description=description,
+                amount=Decimal("42.17"),
+                date=date(2026, 3, day),
+                type=kind,
+                currency="BRL",
+                raw_data={"id": f"feed-{i}"},
+            )
+            for i, (description, kind, day) in enumerate(feed)
+        ]
+    )
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch(
+            "app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock
+        ),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+    session.expire_all()
+    return sorted(
+        (
+            await session.execute(
+                select(Transaction.external_id).where(
+                    Transaction.account_id == account_id,
+                    Transaction.source != "opening_balance",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_adopts_card_statement_rows_in_nubank_spellings(
+    session, test_user, test_workspace
+):
+    ids = await _sync_over_statement_rows(
+        session,
+        test_user,
+        test_workspace,
+        "credit_card",
+        statement=[
+            ("Padaria Exemplo - NuPay", "debit", 5),
+            ("Loja Exemplo - Parcela 1/3", "debit", 7),
+            ('IOF de "Loja Exterior"', "debit", 7),
+            ("Padaria Exemplo - NuPay", "credit", 8),
+        ],
+        feed=[
+            ("Padaria Exemplo", "debit", 5),
+            ("Loja Exemplo 1/3", "debit", 6),
+            ("IOF de compra internacional", "debit", 7),
+            ("Estorno de Padaria Exemplo - NuPay", "credit", 8),
+        ],
+    )
+    assert ids == [f"feed-{i}" for i in range(4)]
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_checking_reversal_apart_from_the_credit_it_reverses(
+    session, test_user, test_workspace
+):
+    ids = await _sync_over_statement_rows(
+        session,
+        test_user,
+        test_workspace,
+        "checking",
+        statement=[("Estorno de Pix", "credit", 11)],
+        feed=[("Pix", "credit", 10)],
+    )
+    assert ids == ["feed-0", "fit-0"]

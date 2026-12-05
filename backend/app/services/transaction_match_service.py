@@ -1,4 +1,5 @@
 import re
+import unicodedata
 import uuid
 from collections.abc import Collection, Iterable
 from datetime import timedelta
@@ -8,17 +9,66 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.money import as_stored_amount
+from app.models.account import Account
 from app.models.transaction import Transaction
 
 
-def _normalize_description(value: str | None) -> str:
-    return " ".join(re.sub(r"[^\w]+", " ", (value or "").casefold()).split())
+# One card charge as two sources write it: Nubank's statement file and its
+# Open Finance feed (Pluggy). Applied to the normalized text of both sides,
+# on credit card accounts only: on a checking account "Estorno de Pix" is a
+# reversal, not the "Pix" it reverses.
+_CARD_SPELLINGS = (
+    # The feed names a refund "Estorno de <charge>"; the file repeats the
+    # charge's text on the credit. The type tells a refund from the charge.
+    (re.compile(r"^estorno de "), ""),
+    # The file adds the payment method: "Uber - NuPay" is the feed's "Uber".
+    (re.compile(r" nupay$"), ""),
+    # "<merchant> - Parcela 1/12" in the file, "<merchant> 1/12" in the feed.
+    (re.compile(r" parcela (\d+ \d+)$"), r" \1"),
+)
+# The file names the purchase the tax is on, in quotes; the feed only says it
+# is on one. Matched before punctuation is dropped, so other IOF (on credit,
+# on a withdrawal) stays distinct. The quoted form normalizes to the feed's
+# text plus the merchant after a "|" (never left in normalized text): it
+# matches the feed's text, and another quoted IOF only for the same merchant.
+_QUOTED_IOF = re.compile(r'^\s*iof de ["\u201c\u201d](.+)["\u201c\u201d]\s*$')
+_IOF_ON_PURCHASE = "iof de compra internacional"
 
 
-def descriptions_match(a: str | None, b: str | None) -> bool:
+def _collapse(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", text).split())
+
+
+def _normalize_description(value: str | None, *, card: bool = False) -> str:
+    text = unicodedata.normalize("NFKD", (value or "").casefold())
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    if card and (quoted := _QUOTED_IOF.match(text)):
+        return f"{_IOF_ON_PURCHASE}|{_collapse(quoted[1])}"
+    text = _collapse(text)
+    if card:
+        for pattern, replacement in _CARD_SPELLINGS:
+            text = pattern.sub(replacement, text)
+    return text
+
+
+def _normalized_match(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    # A quoted IOF against the feed's text, which names no merchant.
+    return ("|" in a) != ("|" in b) and a.partition("|")[0] == b.partition("|")[0]
+
+
+def _quoted_merchants(texts: Iterable[str]) -> set[str]:
+    return {text.partition("|")[2] for text in texts if "|" in text}
+
+
+def descriptions_match(a: str | None, b: str | None, *, card: bool = False) -> bool:
     """Match only normalized merchant text; never infer from shared fragments."""
-    normalized = [_normalize_description(value) for value in (a, b)]
-    return bool(normalized[0]) and normalized[0] == normalized[1]
+    return _normalized_match(
+        _normalize_description(a, card=card), _normalize_description(b, card=card)
+    )
 
 
 async def find_unique_transaction_match(
@@ -32,6 +82,7 @@ async def find_unique_transaction_match(
     exclude_ids: Collection[uuid.UUID] = (),
     exclude_external_ids: Collection[str] = (),
     candidates: Optional[Iterable[Transaction]] = None,
+    card: Optional[bool] = None,
 ) -> Optional[Transaction]:
     """Return one unambiguous imported/provider counterpart, never a guess.
 
@@ -41,6 +92,10 @@ async def find_unique_transaction_match(
     filtered here on the same terms the query uses, amounts compared as the
     column stores them: the query rounded the bound amount to the column's
     scale before matching (issue #616).
+
+    `card` says whether the account is a credit card, whose charges the
+    statement file and the feed spell differently; left out, it is read
+    from the account when a row is in reach.
     """
     date_lo = txn_data.date - timedelta(days=date_tolerance_days)
     date_hi = txn_data.date + timedelta(days=date_tolerance_days)
@@ -84,48 +139,48 @@ async def find_unique_transaction_match(
             )
         found = list((await session.execute(statement)).scalars().all())
 
-    incoming_descriptions = (
-        txn_data.description,
-        getattr(txn_data, "payee", None),
-        getattr(txn_data, "payee_raw", None),
-    )
-    matches = [
-        candidate
-        for candidate in found
-        if any(
-            descriptions_match(candidate_description, incoming_description)
-            for candidate_description in (
-                candidate.description,
-                candidate.original_description,
-                candidate.payee,
-            )
-            for incoming_description in incoming_descriptions
+    if card is None:
+        card = bool(found) and (
+            await session.scalar(select(Account.type).where(Account.id == account_id))
+        ) == "credit_card"
+    is_card = bool(card)
+    incoming_texts = [
+        normalized
+        for value in (
+            txn_data.description,
+            getattr(txn_data, "payee", None),
+            getattr(txn_data, "payee_raw", None),
         )
+        if (normalized := _normalize_description(value, card=is_card))
     ]
+    incoming_merchants = _quoted_merchants(incoming_texts)
+
+    def texts_of(candidate: Transaction) -> list[str]:
+        return [
+            normalized
+            for value in (candidate.description, candidate.original_description, candidate.payee)
+            if (normalized := _normalize_description(value, card=is_card))
+        ]
+
+    matches: list[Transaction] = []
+    strict: list[Transaction] = []
+    for candidate in found:
+        texts = texts_of(candidate)
+        merchants = _quoted_merchants(texts)
+        if incoming_merchants and merchants and not incoming_merchants & merchants:
+            # The IOF of another purchase, whatever generic text it also kept.
+            continue
+        if any(_normalized_match(incoming, text) for incoming in incoming_texts for text in texts):
+            matches.append(candidate)
+            if set(incoming_texts) & set(texts):
+                strict.append(candidate)
     if len(matches) <= 1:
         return matches[0] if matches else None
-
-    incoming_exact = {
-        normalized
-        for value in incoming_descriptions
-        if (normalized := _normalize_description(value))
-    }
-    exact_matches = [
-        candidate
-        for candidate in matches
-        if incoming_exact
-        & {
-            normalized
-            for value in (
-                candidate.description,
-                candidate.original_description,
-                candidate.payee,
-            )
-            if (normalized := _normalize_description(value))
-        }
-    ]
-    if exact_matches:
-        # Indistinguishable exact candidates form a multiset. Consume one
-        # deterministically; the caller's exclusions prevent reusing it.
-        return min(exact_matches, key=lambda candidate: str(candidate.id))
-    return None
+    # A row naming the same text (the same merchant's IOF) before one that
+    # only says it is an IOF on a purchase. Indistinguishable candidates form
+    # a multiset: consume one deterministically; the caller's exclusions
+    # prevent reusing it. Matched only through the generic IOF, rows naming
+    # different purchases are a guess, never taken.
+    if not strict and len({frozenset(_quoted_merchants(texts_of(c))) for c in matches}) > 1:
+        return None
+    return min(strict or matches, key=lambda candidate: str(candidate.id))
