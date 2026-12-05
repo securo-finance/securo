@@ -190,6 +190,60 @@ async def test_an_old_link_on_a_row_of_another_type_can_still_be_undone(
     )
 
     assert response.status_code == 200, response.text
+    session.expire_all()
+    links = await session.scalar(select(func.count()).select_from(ReimbursementAllocation))
+    assert links == 0
+
+
+@pytest.mark.asyncio
+async def test_an_old_row_that_already_has_refunds_is_refused_as_a_type_error(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    """The type is checked before the chain rules, so an "expense" row with a
+    link of its own still gets the 422, not the chain's 400."""
+    old = _stored_row(test_user, test_workspace, test_account, "expense", "100")
+    its_refund = _stored_row(test_user, test_workspace, test_account, "credit", "10")
+    anchor = _stored_row(test_user, test_workspace, test_account, "credit", "50")
+    session.add_all([old, its_refund, anchor])
+    await session.flush()
+    session.add(
+        ReimbursementAllocation(
+            workspace_id=test_workspace.id, anchor_id=old.id,
+            counterpart_id=its_refund.id, amount=Decimal("10"),
+        )
+    )
+    await session.commit()
+
+    response = await client.put(
+        f"/api/transactions/{anchor.id}/reimbursements",
+        json={"allocations": [{"counterpart_id": str(old.id), "amount": "40.00"}]},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.asyncio
+async def test_an_old_row_of_another_type_is_never_offered_for_a_link(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    debit = _stored_row(test_user, test_workspace, test_account, "debit", "100")
+    refund = _stored_row(test_user, test_workspace, test_account, "credit", "40")
+    old = _stored_row(test_user, test_workspace, test_account, "expense", "40")
+    session.add_all([debit, refund, old])
+    await session.commit()
+
+    offered = await client.get(
+        f"/api/transactions/{debit.id}/reimbursement-candidates", headers=auth_headers
+    )
+    from_old = await client.get(
+        f"/api/transactions/{old.id}/reimbursement-candidates", headers=auth_headers
+    )
+
+    assert offered.status_code == 200, offered.text
+    assert [row["id"] for row in offered.json()] == [str(refund.id)]
+    assert from_old.status_code == 200, from_old.text
+    assert from_old.json() == []
 
 
 def _recurring_payload(account_id, type_):
