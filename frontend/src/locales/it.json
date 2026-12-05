@@ -5255,7 +5255,9 @@
     "none": "Nessun risultato.",
     "unconverted": "Gli addebiti in {{currencies}} sono esclusi: manca il tasso di cambio.",
     "installmentsLeftOut": "Righe di rate escluse: {{count}}",
-    "subscriptionsHint": "Stesso importo, circa una volta al mese.",
+    "subscriptionsHint": "Addebitato circa una volta al mese. Un importo che varia mostra la media.",
+    "perMonthAverage": "media {{amount}}/mese",
+    "lastCharge": "Ultimo addebito: {{amount}}",
     "habitsHint": "Spese frequenti nello stesso posto, importi variabili.",
     "onlyActive": "Solo attive"
   }

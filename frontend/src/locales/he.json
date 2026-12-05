@@ -5280,7 +5280,9 @@
     "none": "לא נמצא דבר.",
     "unconverted": "חיובים ב-{{currencies}} אינם נכללים: אין שער חליפין.",
     "installmentsLeftOut": "שורות תשלומים שלא נכללו: {{count}}",
-    "subscriptionsHint": "אותו סכום, בערך פעם בחודש.",
+    "subscriptionsHint": "מחויב בערך פעם בחודש. סכום משתנה מוצג כממוצע.",
+    "perMonthAverage": "ממוצע {{amount}} לחודש",
+    "lastCharge": "חיוב אחרון: {{amount}}",
     "habitsHint": "הוצאות תכופות באותו מקום, בסכומים משתנים.",
     "onlyActive": "פעילים בלבד"
   }

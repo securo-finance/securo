@@ -5235,7 +5235,9 @@
     "none": "Niets gevonden.",
     "unconverted": "Afschrijvingen in {{currencies}} tellen niet mee: er is geen wisselkoers.",
     "installmentsLeftOut": "Termijnregels niet meegeteld: {{count}}",
-    "subscriptionsHint": "Zelfde bedrag, ongeveer eens per maand.",
+    "subscriptionsHint": "Ongeveer eens per maand afgeschreven. Een wisselend bedrag toont het gemiddelde.",
+    "perMonthAverage": "gem. {{amount}}/maand",
+    "lastCharge": "Laatste afschrijving: {{amount}}",
     "habitsHint": "Vaak uitgaven op dezelfde plek, wisselende bedragen.",
     "onlyActive": "Alleen actieve"
   }

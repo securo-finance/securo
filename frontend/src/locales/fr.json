@@ -5255,7 +5255,9 @@
     "none": "Rien trouvé.",
     "unconverted": "Les paiements en {{currencies}} sont exclus : aucun taux de change disponible.",
     "installmentsLeftOut": "Lignes d'échéances exclues : {{count}}",
-    "subscriptionsHint": "Même montant, environ une fois par mois.",
+    "subscriptionsHint": "Facturé environ une fois par mois. Un montant qui varie est affiché en moyenne.",
+    "perMonthAverage": "{{amount}}/mois en moyenne",
+    "lastCharge": "Dernier prélèvement : {{amount}}",
     "habitsHint": "Dépenses fréquentes au même endroit, montants variables.",
     "onlyActive": "Actives seulement"
   }

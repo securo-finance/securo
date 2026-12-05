@@ -5255,7 +5255,9 @@
     "none": "Nada encontrado.",
     "unconverted": "Cobranças em {{currencies}} ficaram de fora: não há cotação para elas.",
     "installmentsLeftOut": "Parcelas deixadas de fora: {{count}}",
-    "subscriptionsHint": "Mesmo valor, cerca de uma vez por mês.",
+    "subscriptionsHint": "Cobrado cerca de uma vez por mês. Conta que varia aparece pela média.",
+    "perMonthAverage": "média de {{amount}}/mês",
+    "lastCharge": "Última cobrança: {{amount}}",
     "habitsHint": "Gastos frequentes no mesmo lugar, com valores variados.",
     "onlyActive": "Só ativas"
   }

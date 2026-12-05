@@ -1500,6 +1500,8 @@ export interface CardRecurringItem {
   last_amount: string
   monthly_cost: string
   annual_cost: string
+  /** A subscription whose bill varies: monthly_cost is its average. */
+  amount_varies: boolean
   currency: string
   is_active: boolean
 }

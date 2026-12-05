@@ -5255,7 +5255,9 @@
     "none": "No se encontró nada.",
     "unconverted": "Los cargos en {{currencies}} quedan fuera: no hay tipo de cambio para ellos.",
     "installmentsLeftOut": "Cuotas dejadas fuera: {{count}}",
-    "subscriptionsHint": "Mismo importe, más o menos una vez al mes.",
+    "subscriptionsHint": "Se cobra más o menos una vez al mes. Si el importe varía, se muestra la media.",
+    "perMonthAverage": "media de {{amount}}/mes",
+    "lastCharge": "Último cargo: {{amount}}",
     "habitsHint": "Gastos frecuentes en el mismo lugar, con importes variables.",
     "onlyActive": "Solo activas"
   }
