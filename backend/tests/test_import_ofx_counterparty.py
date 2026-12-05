@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.schemas.transaction import TransactionImport
 from app.services.import_service import _memo_counterparty, import_transactions, parse_ofx
 
 
@@ -227,3 +228,186 @@ async def test_same_counterparty_and_amount_on_nearby_days_match_their_own_day(
         )
     ).scalars().all()
     assert sorted(d.day for d in landed) == expected_imported
+
+
+@pytest.mark.asyncio
+async def test_a_row_already_imported_does_not_take_the_synced_copy_of_another(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The file's first row is in the account from an earlier import (same
+    FITID); the second is the synced Pix. The first may not reserve the synced
+    row, or the second finds it taken and lands twice."""
+    memo = (
+        "Transferência recebida pelo Pix - COLEGA EXEMPLO - •••.444.777-•• - "
+        "BANCO EXEMPLO S.A. (0001) Agência: 1 Conta: 12345-6"
+    )
+    session.add(_synced_pix(test_user, test_workspace, test_account, 4))
+    session.add(
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            external_id="fit-0",
+            description=memo,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            source="import",
+            status="posted",
+        )
+    )
+    await session.commit()
+
+    rows = parse_ofx(_ofx(memo, memo))
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (0, 2)
+    count = (
+        await session.execute(select(Transaction.id).where(Transaction.account_id == test_account.id))
+    ).scalars().all()
+    assert len(count) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_synced_row_held_by_its_fields_is_no_other_rows_copy(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The first file row repeats the day-5 synced row by its fields; the
+    second, by counterparty, must take the day-6 one, not the held row."""
+    session.add(_synced_pix(test_user, test_workspace, test_account, 5))
+    session.add(_synced_pix(test_user, test_workspace, test_account, 6))
+    await session.commit()
+
+    rows = [
+        TransactionImport(
+            description="Transferência Recebida|COLEGA EXEMPLO",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 5),
+            type="credit",
+        ),
+        TransactionImport(
+            description="Pix recebido COLEGA EXEMPLO",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 5),
+            type="credit",
+            external_id="fit-b",
+            payee_raw="COLEGA EXEMPLO",
+        ),
+    ]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (0, 2)
+
+
+@pytest.mark.asyncio
+async def test_two_rows_repeating_one_imported_row_leave_the_synced_copy_to_the_second(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Without a FITID, one earlier row is repeated by one file row only; the
+    other file row is the synced row's copy."""
+    description = "Pix recebido COLEGA EXEMPLO"
+    session.add(
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            description=description,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            source="import",
+            status="posted",
+        )
+    )
+    session.add(_synced_pix(test_user, test_workspace, test_account, 4))
+    await session.commit()
+
+    def row() -> TransactionImport:
+        return TransactionImport(
+            description=description,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            payee_raw="COLEGA EXEMPLO",
+        )
+
+    imported, skipped, _, _ = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [row(), row()],
+        "ofx",
+    )
+
+    assert (imported, skipped) == (0, 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("synced", [False, True])
+async def test_a_fitid_the_file_repeats_lands_once_with_or_without_a_synced_copy(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account, synced
+):
+    """The bank repeats one entry under one FITID; a synced copy of it must
+    not turn the repeat into a second row."""
+    if synced:
+        session.add(_synced_pix(test_user, test_workspace, test_account, 4))
+        await session.commit()
+    memo = (
+        "Transferência recebida pelo Pix - COLEGA EXEMPLO - •••.444.777-•• - "
+        "BANCO EXEMPLO S.A. (0001) Agência: 1 Conta: 12345-6"
+    )
+    rows = parse_ofx(_ofx(memo, memo))
+    rows[1].external_id = rows[0].external_id
+
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == ((0, 2) if synced else (1, 1))
+    ids = (
+        await session.execute(select(Transaction.id).where(Transaction.account_id == test_account.id))
+    ).scalars().all()
+    assert len(ids) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_fitid_repeat_takes_no_synced_copy_from_a_later_row(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The repeat of an entry is skipped as that entry; if it took the synced
+    copy in reach, the row that copy belongs to would land twice."""
+    session.add(_synced_pix(test_user, test_workspace, test_account, 5))
+    await session.commit()
+
+    def row(fitid: str, day: int, payee: str) -> TransactionImport:
+        return TransactionImport(
+            description=f"Pix recebido {payee}",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, day),
+            type="credit",
+            external_id=fitid,
+            payee_raw=payee,
+        )
+
+    rows = [row("fit-f", 4, "OUTRO EXEMPLO"), row("fit-f", 4, "COLEGA EXEMPLO"), row("fit-g", 7, "COLEGA EXEMPLO")]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (1, 2)
+    landed = (
+        await session.execute(
+            select(Transaction.date).where(
+                Transaction.account_id == test_account.id, Transaction.source != "sync"
+            )
+        )
+    ).scalars().all()
+    assert [d.day for d in landed] == [4]
+

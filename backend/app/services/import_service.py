@@ -1464,13 +1464,31 @@ async def import_transactions(
     # Asked row by row, the first row reached took any synced row within
     # reach, so with the same counterparty and amount on nearby days it could
     # take a later day's copy, skip itself, and leave that later row to be
-    # imported twice while its own entry was lost.
+    # imported twice while its own entry was lost. A row the account already
+    # holds (by FITID, or by its fields) is skipped for that below, so it
+    # takes no synced copy here, and the rows it repeats are no one's copy.
+    # So is a row repeating an earlier file row's FITID, date, type and
+    # amount: it is that row again, whether that row lands or not.
     synced_copy_of: dict[int, Transaction] = {}
+    in_file_repeat: set[int] = set()
     if should_detect_duplicates:
         claimed: set[uuid.UUID] = set()
+        already_held: set[int] = set()
+        fitid_keys: set[tuple] = set()
+        for index, txn_data in enumerate(included):
+            if txn_data.external_id:
+                key = (txn_data.external_id, txn_data.date, txn_data.type, _cents(txn_data.amount))
+                if key in fitid_keys:
+                    in_file_repeat.add(index)
+                    continue
+                fitid_keys.add(key)
+            held = statement_rows.duplicate_of(txn_data, utc_dated_import_ids, claimed)
+            if held is not None:
+                already_held.add(index)
+                claimed.add(held.id)
         for reach in range(_MATCH_REACH_DAYS + 1):
             for index, txn_data in enumerate(included):
-                if index in synced_copy_of:
+                if index in synced_copy_of or index in already_held or index in in_file_repeat:
                     continue
                 copy = await find_unique_transaction_match(
                     session,
@@ -1500,6 +1518,9 @@ async def import_transactions(
             # this run or an overlapping earlier statement added it.
             # Formats without unique IDs fall back to transaction fields; compare
             # both descriptions because rules may have changed the displayed one.
+            if index in in_file_repeat:
+                skipped += 1
+                continue
             duplicate = statement_rows.duplicate_of(
                 txn_data, utc_dated_import_ids, matched_existing_ids
             )
