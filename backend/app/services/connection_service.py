@@ -42,7 +42,7 @@ from app.models.collection import collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_EDITED_KEY, Transaction, with_statement_row
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.transaction_split import TransactionSplit
 from app.models.transaction_category_line import TransactionCategoryLine
@@ -3160,6 +3160,17 @@ def _merge_sync_metadata(
         if transaction.effective_date.year <= 1970:
             transaction.effective_date = txn_data.date
     if transaction.source in LOCAL_IMPORT_SOURCES:
+        if transaction.import_id is not None and transaction.external_id:
+            # Adopted from its import: the FITID the provider's id replaces
+            # is kept, so importing the statement again finds this row.
+            transaction.raw_data = with_statement_row(
+                transaction.raw_data,
+                transaction.external_id,
+                transaction.date,
+                transaction.original_description or transaction.description,
+                transaction.import_id,
+                transaction.payee,
+            )
         transaction.import_id = None
         replace_external_id = True
     if txn_data.external_id and (replace_external_id or not transaction.external_id):
