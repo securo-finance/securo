@@ -4,6 +4,12 @@ import type { Workspace, WorkspaceRole } from '@/types'
 
 interface WorkspaceContextType {
   current: Workspace | null
+  /**
+   * The workspace requests go to: the active one, or while the list is still
+   * loading, the one this browser used last. Lets a read start before the
+   * list arrives, under the key the list then confirms.
+   */
+  requestWorkspaceId?: string | null
   workspaces: Workspace[]
   isLoading: boolean
   /**

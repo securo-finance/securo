@@ -224,7 +224,7 @@ describe('AccountsPage connection limit (#1972)', () => {
     await user.click(await screen.findByRole('button', { name: 'connect bank' }))
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2 }), undefined),
+      expect(toast.error).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2, count: 2 }), undefined),
     )
     expect(screen.queryByTestId('connector-select')).not.toBeInTheDocument()
   })

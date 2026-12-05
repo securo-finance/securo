@@ -1,15 +1,41 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  compactTickStep,
   formatAmountInput,
   formatCompactCurrency,
+  formatCompactNumber,
   formatCurrency,
   formatSignedAmount,
+  formatUnits,
   parseAmountInput,
   resolveDateLocale,
   resolveDateOrder,
   resolveDisplayLocale,
+  unitsInputValue,
 } from '@/lib/format'
+
+describe('formatUnits', () => {
+  it('writes the smallest quantity as a plain decimal in the account language', () => {
+    expect(formatUnits(0.00000001, 'pt-BR')).toBe('0,00000001')
+    expect(formatUnits(0.00000001, 'en-US')).toBe('0.00000001')
+    expect(formatUnits(1.628024, 'pt-BR')).toBe('1,628024')
+  })
+
+  it('keeps whole and two-decimal quantities as before', () => {
+    expect(formatUnits(10, 'pt-BR')).toBe('10')
+    expect(formatUnits(12500, 'en-US')).toBe('12500')
+    expect(formatUnits(2.5, 'en-US')).toBe('2.5')
+  })
+})
+
+describe('unitsInputValue', () => {
+  it('fills a number input without an exponent', () => {
+    expect(unitsInputValue(0.00000001)).toBe('0.00000001')
+    expect(unitsInputValue(10)).toBe('10')
+    expect(unitsInputValue(null)).toBe('')
+  })
+})
 
 /**
  * Intl separates the symbol from the digits with a non-breaking or narrow
@@ -41,6 +67,7 @@ describe('resolveDisplayLocale', () => {
     expect(resolveDisplayLocale('auto', 'ZAR')).toBe('en-ZA')
     expect(resolveDisplayLocale('auto', 'GEL')).toBe('en-GE')
     expect(resolveDisplayLocale('auto', 'ILS')).toBe('en-IL')
+    expect(resolveDisplayLocale('auto', 'TZS')).toBe('en-TZ')
   })
 
   it('treats a missing number format like auto', () => {
@@ -268,6 +295,63 @@ describe('formatAmountInput', () => {
 
   it('falls back to a dot format on a malformed locale', () => {
     expect(formatAmountInput(1.5, 'not a locale')).toBe('1.50')
+  })
+})
+
+describe('formatCompactNumber', () => {
+  it('goes past millions to billions and trillions', () => {
+    // Hand-built suffixes stopped at "M": ten billion read "10000.0M" and the
+    // 56px axis clipped it to "0000.0M".
+    expect(formatCompactNumber(9.9e9, 'en-US')).toBe('9.9B')
+    expect(formatCompactNumber(1e10, 'en-US')).toBe('10B')
+    expect(formatCompactNumber(1e13, 'en-US')).toBe('10T')
+  })
+
+  it('uses the locale forms', () => {
+    expect(normalize(formatCompactNumber(9.9e9, 'pt-BR'))).toBe('9,9 bi')
+    expect(normalize(formatCompactNumber(1e10, 'pt-BR'))).toBe('10 bi')
+    expect(normalize(formatCompactNumber(1e13, 'pt-BR'))).toBe('10 tri')
+  })
+
+  it('keeps small ticks and the sign', () => {
+    expect(formatCompactNumber(950, 'en-US')).toBe('950')
+    expect(formatCompactNumber(12_500, 'en-US')).toBe('12.5K')
+    expect(formatCompactNumber(-2_400_000, 'en-US')).toBe('-2.4M')
+  })
+
+  it('stays short enough for the axis at every magnitude', () => {
+    for (const value of [9.9e9, 1e10, 1e13, -1e13]) {
+      expect(normalize(formatCompactNumber(value, 'pt-BR')).length).toBeLessThanOrEqual(7)
+    }
+  })
+
+  it('tells close ticks apart on a narrow range', () => {
+    // A value chart scaled to its own min and max puts 1.00B to 1.04B on
+    // the axis: one decimal turned every tick into "1B".
+    const ticks = [1e9, 1.01e9, 1.02e9, 1.03e9, 1.04e9]
+    const step = compactTickStep([1e9, 1.04e9])
+    expect(ticks.map(v => formatCompactNumber(v, 'en-US', step))).toEqual([
+      '1B', '1.01B', '1.02B', '1.03B', '1.04B',
+    ])
+    expect(ticks.map(v => normalize(formatCompactNumber(v, 'pt-BR', step)))).toEqual([
+      '1 bi', '1,01 bi', '1,02 bi', '1,03 bi', '1,04 bi',
+    ])
+  })
+
+  it('tells quarter steps apart', () => {
+    const ticks = [1e9, 1.0025e9, 1.005e9, 1.0075e9, 1.01e9]
+    const step = compactTickStep(ticks)
+    expect(ticks.map(v => formatCompactNumber(v, 'en-US', step))).toEqual([
+      '1B', '1.0025B', '1.005B', '1.0075B', '1.01B',
+    ])
+  })
+
+  it('keeps the short form when the range is wide', () => {
+    const step = compactTickStep([0, 1e10])
+    expect(formatCompactNumber(7.5e9, 'en-US', step)).toBe('7.5B')
+    expect(formatCompactNumber(0, 'en-US', step)).toBe('0')
+    expect(compactTickStep([5e9, 5e9])).toBeUndefined()
+    expect(compactTickStep([])).toBeUndefined()
   })
 })
 

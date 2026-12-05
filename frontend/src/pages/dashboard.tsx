@@ -43,6 +43,7 @@ import {
 import { Check, CheckCircle2, CalendarIcon, ChevronDown, Clock, Paperclip, Plus, RotateCcw, ArrowUpDown, HelpCircle, EyeClosed, AlertCircle, LayoutDashboard } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
+import { GettingStartedCard } from '@/components/getting-started-card'
 import { PageRefreshButton } from '@/components/page-refresh-button'
 import { BudgetSpendingProgress } from '@/components/budget-spending-progress'
 import { CategoryIcon } from '@/components/category-icon'
@@ -54,7 +55,6 @@ import { TransactionDialog, type SaveAction, type TransactionSavePayload } from 
 import { extractApiError } from '@/lib/api-errors'
 import { TransactionCalendarView } from '@/components/transaction-calendar-view'
 import { TransactionsViewSwitcher, type TransactionsViewMode } from '@/components/transactions-view-switcher'
-import { Switch } from '@/components/ui/switch'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -62,7 +62,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import type { Rule, Transaction } from '@/types'
+import type { Rule, Transaction, TransactionApplyScope } from '@/types'
 import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
@@ -287,7 +287,10 @@ export default function DashboardPage() {
     ),
     [requestedComparisonMonths, availableComparisonMonths, selectedMonth],
   )
-  const comparisonMonths = validComparisonMonths.length > 0 ? validComparisonMonths : defaultMonths
+  // With no months in the URL the server picks the same default (the months
+  // with data among the previous 12), so the chart is asked for at once
+  // instead of after the list of months.
+  const defaultComparison = requestedComparisonMonths.length === 0
 
   useEffect(() => {
     // Only prune once the options have loaded; a failed request must not drop a shared selection.
@@ -342,23 +345,32 @@ export default function DashboardPage() {
   })
 
 
-  // Netting counts rows linked by reimbursements for the user's share only.
-  // It is a whole-workspace view: a collection scopes the chart to some
-  // accounts, which cannot say which side of a link they hold, so the switch
-  // is only offered without one.
-  const [netting, setNetting] = useState(true)
-  const canNet = acctIds === undefined
-
+  // The balance chart always counts rows linked by reimbursements for the
+  // user's share only. The switch to show the gross balance is not offered
+  // in the interface; it may come back later as a setting.
+  const requestedMonths = validComparisonMonths.length > 0 ? validComparisonMonths : defaultMonths
   const { data: balanceHistory, isLoading: balanceHistoryLoading } = useQuery({
-    queryKey: ['dashboard', 'balance-history', selectedMonth, activeAccountIds, comparisonMonths, netting],
+    queryKey: [
+      'dashboard', 'balance-history', selectedMonth, activeAccountIds,
+      defaultComparison ? 'default' : requestedMonths,
+    ],
     queryFn: () => dashboard.balanceHistory(
       monthParam,
       acctIds,
-      comparisonMonths.length > 0 ? comparisonMonths.map((value) => `${value}-01`) : undefined,
-      netting,
+      !defaultComparison && requestedMonths.length > 0
+        ? requestedMonths.map((value) => `${value}-01`)
+        : undefined,
+      true,
     ),
-    enabled: !noAccounts && !comparisonMonthsLoading && shows('balance-flow'),
+    enabled: !noAccounts && (defaultComparison || !comparisonMonthsLoading) && shows('balance-flow'),
   })
+  // What the chart compares to. By default, the months the server used, so
+  // the line drawn always matches the data it came with (a list of months
+  // read later may already count a newer month); the local default only
+  // stands in before the chart answers.
+  const comparisonMonths = defaultComparison
+    ? balanceHistory?.comparison_months ?? requestedMonths
+    : requestedMonths
 
   const { data: currentMonthTxs, isLoading: currentTxLoading } = useQuery({
     queryKey: ['transactions', 'cumulative', selectedMonth, activeAccountIds],
@@ -441,10 +453,23 @@ export default function DashboardPage() {
   const canWrite = useContext(WorkspaceContext)?.canWrite ?? false
 
   // Unlike updateMutation, this leaves the panel and dialog open.
+  // A quick pick sets one row. The toast offers the same rule the transaction
+  // dialog's "Create rule" builds, so the rows like it can follow in one step.
   const quickCategorizeMutation = useMutation({
-    mutationFn: ({ id, categoryId }: { id: string; categoryId: string }) =>
-      transactions.update(id, { category_id: categoryId }),
-    onSuccess: () => invalidateFinancialQueries(queryClient),
+    mutationFn: ({ tx, categoryId }: { tx: Transaction; categoryId: string }) =>
+      transactions.update(tx.id, { category_id: categoryId }),
+    onSuccess: (_result, { tx, categoryId }) => {
+      invalidateFinancialQueries(queryClient)
+      // Without the Rules module there is no rule to offer (the API refuses it).
+      if (!hasModule('rules')) return
+      toast.success(t('dashboard.quickCategorized'), {
+        duration: 8000,
+        action: {
+          label: t('transactions.createRule'),
+          onClick: () => handleCreateRuleFromTransaction({ ...tx, category_id: categoryId }),
+        },
+      })
+    },
     onError: (err: unknown) => toast.error(extractApiError(err, t('common.error'))),
   })
 
@@ -530,7 +555,8 @@ export default function DashboardPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => transactions.delete(id),
+    mutationFn: (payload: { id: string; applyTo?: TransactionApplyScope }) =>
+      transactions.delete(payload.id, payload.applyTo ?? 'this'),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
       closeEditDialog()
@@ -1249,6 +1275,9 @@ export default function DashboardPage() {
                         type: 'debit',
                         from: monthStart,
                         to: monthEnd,
+                        // The category total counts only the user's share of
+                        // a split, as the Expenses card does.
+                        ownShare: true,
                       })}
                     >
                       <div className="flex items-center gap-3">
@@ -1342,18 +1371,6 @@ export default function DashboardPage() {
                       )}
                     </PopoverContent>
                   </Popover>
-                  {canNet && (
-                    <span className="inline-flex items-center gap-1.5" title={t('dashboard.balanceReimbursementsHint')}>
-                      <span id="balance-reimbursements-label" className="text-[11px] font-medium text-muted-foreground">
-                        {t('dashboard.balanceReimbursements')}
-                      </span>
-                      <Switch
-                        checked={netting}
-                        onCheckedChange={setNetting}
-                        aria-labelledby="balance-reimbursements-label"
-                      />
-                    </span>
-                  )}
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {new Date(`${selectedMonth}-01T00:00:00`).toLocaleDateString(dateLocale)} → {new Date(`${selectedMonth}-${String(lastCurrentPoint?.day ?? monthLastDay(selectedMonth)).padStart(2, '0')}T00:00:00`).toLocaleDateString(dateLocale)}
@@ -2043,6 +2060,8 @@ export default function DashboardPage() {
         }
       />
 
+      {!editing && <GettingStartedCard />}
+
       {editing && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
           <p className="text-sm text-muted-foreground">{t('library.editingDashboard')}</p>
@@ -2106,8 +2125,9 @@ export default function DashboardPage() {
           categories: categoriesList ?? [],
           groups: categoryGroupsList ?? [],
           onCategorize: (tx, categoryId) =>
-            quickCategorizeMutation.mutateAsync({ id: tx.id, categoryId }),
+            quickCategorizeMutation.mutateAsync({ tx, categoryId }),
         } : undefined}
+        accounts={accountsList}
       />
 
       <TransactionDialog
@@ -2121,9 +2141,7 @@ export default function DashboardPage() {
         onSave={(data, _recurring, _installment, _files, action) => {
           if (editingTx) updateMutation.mutate({ id: editingTx.id, ...data, action })
         }}
-        onDelete={() => {
-          if (editingTx) deleteMutation.mutate(editingTx.id)
-        }}
+        onDelete={editingTx ? (applyTo) => deleteMutation.mutate({ id: editingTx.id, applyTo }) : undefined}
         onUnlinkTransfer={(pairId) => unlinkTransferMutation.mutate(pairId)}
         onCreateRule={(tx) => {
           closeEditDialog()

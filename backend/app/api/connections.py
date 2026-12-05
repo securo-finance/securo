@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -38,6 +39,20 @@ from app.services.transfer_detection_service import detect_transfer_pairs, unlin
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 
+logger = logging.getLogger(__name__)
+
+# What the client sees when a call fails in a way no handler above it shaped.
+# The exception's own text can carry SQL and its parameters, or a provider's
+# raw answer, so it goes to the server log and never into the response
+# (task 645).
+PROVIDER_FAILED = "The bank provider could not complete the request. Try again in a moment."
+SYNC_FAILED = "The sync failed. Try again in a moment."
+
+
+def _unexpected(status_code: int, detail: str, action: str) -> HTTPException:
+    logger.exception("Connection call failed: %s", action)
+    return HTTPException(status_code=status_code, detail=detail)
+
 
 @router.get("/providers")
 async def get_available_providers(
@@ -71,10 +86,9 @@ async def create_connect_token(
         return ConnectTokenResponse(**token_data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create connect token: {str(e)}",
+    except Exception:
+        raise _unexpected(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "create connect token"
         )
 
 
@@ -129,11 +143,8 @@ async def list_provider_institutions(
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to load institutions: {str(e)}",
-        )
+    except Exception:
+        raise _unexpected(status.HTTP_502_BAD_GATEWAY, PROVIDER_FAILED, "load institutions")
 
 
 @router.post("/oauth/callback", response_model=BankConnectionRead)
@@ -176,11 +187,8 @@ async def oauth_callback(
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to connect: {str(e)}",
-        )
+    except Exception:
+        raise _unexpected(status.HTTP_400_BAD_REQUEST, PROVIDER_FAILED, "oauth callback")
 
 
 @router.post(
@@ -200,10 +208,9 @@ async def get_reauth_url(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except NotImplementedError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to build reauth URL: {str(e)}",
+    except Exception:
+        raise _unexpected(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "build reauth URL"
         )
 
 
@@ -265,11 +272,8 @@ async def sync_connection(
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(e))
     except ProviderNotConfiguredError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Sync failed: {str(e)}",
-        )
+    except Exception:
+        raise _unexpected(status.HTTP_500_INTERNAL_SERVER_ERROR, SYNC_FAILED, "sync")
 
 
 @router.post("/{connection_id}/reconnect-token", response_model=ReconnectTokenResponse)
@@ -305,10 +309,9 @@ async def get_reconnect_token(
             workspace_id=ctx.workspace.id,
         )
         return ReconnectTokenResponse(**token_data)
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create reconnect token: {str(e)}",
+    except Exception:
+        raise _unexpected(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "create reconnect token"
         )
 
 

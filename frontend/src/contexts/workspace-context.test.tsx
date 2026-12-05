@@ -68,6 +68,38 @@ describe('loading', () => {
     expect(workspacesApi.list).not.toHaveBeenCalled()
   })
 
+  it('asks for the list with a stored token while the session is still being checked', async () => {
+    // One round trip instead of two on every reload: the list does not wait
+    // for /users/me, and the answer to it does not ask again.
+    useAuth.mockReturnValue({ user: null, token: 'jwt', isLoading: true })
+    workspacesApi.list.mockResolvedValue([makeWorkspace()])
+
+    const { result, rerender } = renderHook(() => useWorkspace(), { wrapper })
+    expect(workspacesApi.list).toHaveBeenCalledTimes(1)
+
+    signedIn()
+    rerender()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.current?.id).toBe('ws-1')
+
+    useAuth.mockReturnValue({ user: { id: 'u1', theme: 'other' }, token: 'jwt', isLoading: false })
+    rerender()
+    expect(workspacesApi.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a list asked for early when the session cannot be checked', async () => {
+    useAuth.mockReturnValue({ user: null, token: 'jwt', isLoading: true })
+    workspacesApi.list.mockResolvedValue([makeWorkspace()])
+
+    const { result, rerender } = renderHook(() => useWorkspace(), { wrapper })
+    await waitFor(() => expect(result.current.workspaces).toHaveLength(1))
+
+    useAuth.mockReturnValue({ user: null, token: 'jwt', isLoading: false })
+    rerender()
+    await waitFor(() => expect(result.current.workspaces).toEqual([]))
+    expect(result.current.current).toBeNull()
+  })
+
   it('reports empty once auth settles with no session', async () => {
     useAuth.mockReturnValue({ user: null, token: null, isLoading: false })
 

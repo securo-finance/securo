@@ -11,6 +11,12 @@ import { monthLabel } from '@/lib/month-utils'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account, DashboardSummary } from '@/types'
 
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('sonner')>()),
+  toast: toastMock,
+}))
+
 const layouts = vi.hoisted(() => ({
   saved: {} as Record<string, { id: string }[] | null>,
   saves: [] as { surface: string; ids: string[]; items: { id: string; span?: number }[] }[],
@@ -65,6 +71,9 @@ vi.mock('@/hooks/use-display-locale', () => ({
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
 }))
+
+// Covered on its own in getting-started-card.test.tsx.
+vi.mock('@/components/getting-started-card', () => ({ GettingStartedCard: () => null }))
 
 const preferences = vi.hoisted(() => ({ currency_display: 'USD' }))
 
@@ -499,26 +508,19 @@ describe('Dashboard balance netting switch', () => {
 
   const lastHistoryCall = () => api.dashboard.balanceHistory.mock.calls.at(-1)
 
-  it('starts netted and asks for the real balance when switched off', async () => {
-    const { user } = renderDashboard()
+  it('always asks for the netted balance and offers no switch', async () => {
+    renderDashboard()
 
-    const toggle = await screen.findByRole('switch', { name: t('dashboard.balanceReimbursements') })
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(lastHistoryCall()?.[3]).toBe(true))
-
-    await user.click(toggle)
-
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    await waitFor(() => expect(lastHistoryCall()?.[3]).toBe(false))
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
-  it('offers no switch for a collection, which scopes the chart to some accounts', async () => {
+  it('asks for the netted balance with a collection too', async () => {
     collectionFilter.activeAccountIds = ['checking']
     renderDashboard()
 
-    await waitFor(() => expect(api.dashboard.balanceHistory).toHaveBeenCalled())
-
-    expect(screen.queryByRole('switch', { name: t('dashboard.balanceReimbursements') })).not.toBeInTheDocument()
+    await waitFor(() => expect(lastHistoryCall()?.[3]).toBe(true))
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 })
 
@@ -857,12 +859,53 @@ describe('Dashboard balance comparisons', () => {
       expect(screen.getByRole('button', { name: (name) => name.startsWith(t('dashboard.compareMonths')) }))
         .toHaveTextContent(`${t('dashboard.compareMonths')} (2)`)
     })
+    // The server picks the same default, so the chart is asked for once, without months.
+    expect(api.dashboard.balanceHistory).toHaveBeenCalledTimes(1)
+    expect(api.dashboard.balanceHistory).toHaveBeenCalledWith('2026-04-01', undefined, undefined, true)
+  })
+
+  it('compares to the months the chart came with when the list of months differs', async () => {
+    api.dashboard.balanceHistoryMonths.mockResolvedValue(['2026-02', '2026-03'])
+    api.dashboard.balanceHistory.mockResolvedValue({
+      current: [],
+      opening_balance: 0,
+      baseline: [],
+      comparison: [],
+      comparison_months: ['2026-02'],
+      comparison_month: '2026-02',
+      comparison_opening_balance: 0,
+    })
+
+    renderDashboard('/?month=2026-04')
+
+    await waitFor(() => expect(api.dashboard.balanceHistoryMonths).toHaveBeenCalled())
+    // One month: the picker is named after it, not "Compare months (2)".
     await waitFor(() => {
-      expect(api.dashboard.balanceHistory).toHaveBeenCalledWith(
-        '2026-04-01',
-        undefined,
-        ['2025-06-01', '2026-03-01'], true,
-      )
+      expect(screen.getByRole('button', { name: monthLabel('2026-02', 'en') })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: `${t('dashboard.compareMonths')} (2)` })).not.toBeInTheDocument()
+  })
+
+  it('asks for the chart without waiting for the list of months', async () => {
+    api.dashboard.balanceHistoryMonths.mockReturnValue(new Promise(() => {}))
+    api.dashboard.balanceHistory.mockResolvedValue({
+      current: [],
+      opening_balance: 0,
+      baseline: [],
+      comparison: null,
+      comparison_months: ['2026-01', '2026-03'],
+      comparison_month: null,
+      comparison_opening_balance: null,
+    })
+
+    renderDashboard('/?month=2026-04')
+
+    await waitFor(() => {
+      expect(api.dashboard.balanceHistory).toHaveBeenCalledWith('2026-04-01', undefined, undefined, true)
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: (name) => name.startsWith(t('dashboard.compareMonths')) }))
+        .toHaveTextContent(`${t('dashboard.compareMonths')} (2)`)
     })
   })
 
@@ -1089,6 +1132,27 @@ it('switches the Income drill-down to the user share when the collection is clea
 })
 
 
+it('lists only the user share of a split expense in a category drill-down, like its total', async () => {
+  api.dashboard.spendingByCategory.mockResolvedValue([
+    { category_id: 'concerts', category_name: 'Concerts', projected_total: 30, total: 30 },
+  ])
+  api.transactions.list.mockResolvedValue({
+    items: [{
+      id: 'tickets', description: 'Tickets for seven', date: '2026-11-23', type: 'debit',
+      amount: 100, amount_primary: 100, currency: 'USD', status: 'posted', category: null,
+      attachment_count: 0, splits: [], is_shared: true, viewer_share: 30, user_id: 'friend',
+    }],
+    total: 1,
+  })
+  const { user } = renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  await user.click(await screen.findByText('Concerts'))
+  const panel = screen.getByRole('complementary')
+  // The row lists the user's $30 share, not the $100 paid, as the category total does.
+  expect(await within(panel).findByText('-$30.00')).toBeInTheDocument()
+  expect(within(panel).queryByText('-$100.00')).not.toBeInTheDocument()
+  expect(within(panel).getByText(/part of \$100\.00/)).toBeInTheDocument()
+})
+
 it('identifies each category in its spending progress bar accessible name', async () => {
   api.dashboard.spendingByCategory.mockResolvedValue([
     { category_id: 'rent', category_name: 'Rent', projected_total: 450, total: 450 },
@@ -1199,6 +1263,74 @@ describe('Dashboard uncategorized drill-down', () => {
     status: 'posted', source: 'manual', notes: null, attachment_count: 0, splits: [],
     viewer_share: null, is_shared: false, user_id: 'user-1', transfer_pair_id: null,
     is_ignored: false, tags: [],
+  })
+
+  it('offers a rule for the rows like it after a quick pick', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
+    api.categories.list.mockResolvedValue([
+      { id: 'cat-invest', name: 'Investments', icon: null, color: '#10b981', group_id: null },
+    ])
+    api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
+      params?.uncategorized
+        ? { items: [uncategorized('first', 'Investment income', '2026-09-01')], total: 1 }
+        : { items: [], total: 0 }
+    ))
+    api.transactions.update.mockResolvedValue({})
+    toastMock.success.mockClear()
+
+    const workspace = { canWrite: true, hasModule: () => true }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <TooltipProvider delayDuration={0}><DashboardPage /></TooltipProvider>
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-09' },
+    )
+
+    await user.click(await screen.findByText(t('dashboard.categorizeNow'), { exact: false }))
+    await user.click(await screen.findByRole('button', { name: t('dashboard.drillDownQuickCategorize') }))
+    await user.click(await screen.findByText('Investments'))
+
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith('first', { category_id: 'cat-invest' }))
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalled())
+    const [message, options] = toastMock.success.mock.calls.at(-1)!
+    expect(message).toBe(t('dashboard.quickCategorized'))
+    expect(options.action.label).toBe(t('transactions.createRule'))
+
+    act(() => options.action.onClick())
+
+    // The rule dialog opens on the picked row: its description, its new category.
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByDisplayValue('Investment income')).toBeInTheDocument()
+    expect(within(dialog).getByText('Investments')).toBeInTheDocument()
+  })
+
+  it('offers no rule after a quick pick when the Rules module is off', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
+    api.categories.list.mockResolvedValue([
+      { id: 'cat-invest', name: 'Investments', icon: null, color: '#10b981', group_id: null },
+    ])
+    api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
+      params?.uncategorized
+        ? { items: [uncategorized('first', 'Investment income', '2026-09-01')], total: 1 }
+        : { items: [], total: 0 }
+    ))
+    api.transactions.update.mockResolvedValue({})
+    toastMock.success.mockClear()
+
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'rules' }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <TooltipProvider delayDuration={0}><DashboardPage /></TooltipProvider>
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-09' },
+    )
+
+    await user.click(await screen.findByText(t('dashboard.categorizeNow'), { exact: false }))
+    await user.click(await screen.findByRole('button', { name: t('dashboard.drillDownQuickCategorize') }))
+    await user.click(await screen.findByText('Investments'))
+
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith('first', { category_id: 'cat-invest' }))
+    expect(toastMock.success).not.toHaveBeenCalledWith(t('dashboard.quickCategorized'), expect.anything())
   })
 
   it('saves a row and loads the next one into the open dialog with Save & Next', async () => {

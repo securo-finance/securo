@@ -36,13 +36,41 @@ from app.schemas.asset import (
     PerformanceMethod,
     PortfolioPerformancePoint,
     PortfolioPerformanceRead,
+    PortfolioRiskRead,
 )
 from app.services import asset_service
 from app.services.fx_rate_service import convert
 from app.services.money_weighted_return import Legs, solve_on_points
+from app.services.portfolio_risk import risk_for_cumulative_series
+from app.services.risk_metrics import RiskMetrics
 
 
 logger = logging.getLogger(__name__)
+
+
+def _risk_read(
+    series: list[tuple[date, float]],
+    metrics: Optional[RiskMetrics],
+) -> Optional[PortfolioRiskRead]:
+    """Serialize risk statistics, rounding like the returns next to them."""
+
+    if metrics is None:
+        return None
+
+    def rounded(value: Optional[float]) -> Optional[float]:
+        return round(value, 6) if value is not None else None
+
+    return PortfolioRiskRead(
+        start_date=series[0][0],
+        observations=metrics.observations,
+        annualized_return=rounded(metrics.annualized_return),
+        annualized_volatility=rounded(metrics.annualized_volatility),
+        max_drawdown=rounded(metrics.max_drawdown),
+        current_drawdown=rounded(metrics.current_drawdown),
+        sharpe=rounded(metrics.sharpe),
+        sortino=rounded(metrics.sortino),
+        calmar=rounded(metrics.calmar),
+    )
 
 
 _PERIOD_MONTHS = {"3m": 3, "6m": 6, "1y": 12, "3y": 36, "5y": 60}
@@ -617,6 +645,46 @@ def _benchmark_index_returns(
         return []
     baseline = prices[0][1]
     return [(point_date, (price / baseline - 1.0) * 100.0) for point_date, price in prices]
+
+
+def _benchmark_risk_returns(
+    prices: list[tuple[date, float]],
+    observation_dates: set[date],
+    start_date: date,
+    end_date: date,
+) -> list[tuple[date, float]]:
+    """Benchmark returns on the portfolio's risk observation dates.
+
+    The displayed series carries the last close across weekends, holidays and
+    portfolio valuation dates so it can be drawn as a line. Those filled
+    points are not new market observations. Risk instead samples the benchmark
+    on exactly the dates the portfolio contributes: the last known close is
+    carried to each one, so both series describe the same intervals.
+    """
+
+    baseline = _last_on_or_before(prices, start_date)
+    if baseline is None or baseline[1] <= 0:
+        return []
+    dates = sorted(
+        {
+            start_date,
+            *(
+                point_date
+                for point_date in observation_dates
+                if start_date < point_date <= end_date
+            ),
+        }
+    )
+    if len(dates) < 2:
+        return []
+    base = baseline[1]
+    points: list[tuple[date, float]] = []
+    for point_date in dates:
+        price = _last_on_or_before(prices, point_date)
+        if price is None:
+            continue
+        points.append((point_date, (price[1] / base - 1.0) * 100.0))
+    return points
 
 
 def _benchmark_prices(
@@ -1347,6 +1415,7 @@ async def get_portfolio_performance_multi(
         )
     benchmark_returns: dict[str, list[tuple[date, float]]] = {}
     benchmark_starts: dict[str, date] = {}
+    benchmark_pairs: dict[str, list[tuple[date, float]]] = {}
     shadows: dict[str, tuple[list[tuple[date, float]], dict[date, Legs]]] = {}
     # The chart shows every benchmark on every date any series has, so each
     # one is converted on all of them: a close only another benchmark adds
@@ -1364,7 +1433,7 @@ async def get_portfolio_performance_multi(
         if pairs is None:
             source_errors[key] = "no_fx_rate"
             continue
-        close_dates = [point.date for point in history]
+        close_dates = {point.date for point in history}
         # Compared from the portfolio's start when the benchmark has a close
         # on or before it (the look-back covers weekends and holidays), else
         # from its own first close.
@@ -1375,6 +1444,7 @@ async def get_portfolio_performance_multi(
         if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
             source_errors[key] = "no_data"
             continue
+        benchmark_pairs[key] = pairs
         if method == "mwr":
             # The shadow buys what the portfolio held on the benchmark's own
             # start, then follows the money moved after it.
@@ -1427,6 +1497,35 @@ async def get_portfolio_performance_multi(
         # Never substitute a different successful benchmark for a failed one.
         point.benchmark = point.benchmarks.get(primary_key) if primary_key else None
     portfolio_return = portfolio_returns[-1][1] if portfolio_returns else None
+    portfolio_risk = None
+    risk_start = None
+    if method == "twr":
+        # Early performance points can be synthetic flats while the selected
+        # holdings do not all have an observed valuation yet. Measuring their
+        # zero returns as volatility understates the risk of the period that
+        # follows, so both the portfolio and each benchmark use the same
+        # observed window. MWR is one IRR path, not a series of periodic
+        # portfolio returns, so classic risk statistics do not apply to it.
+        risk_series: list[tuple[date, float]] = []
+        for point in portfolio_returns:
+            if point[0] < observation_boundary:
+                continue
+            # Keep the boundary as the baseline even when it falls on a
+            # weekend. Later weekend snapshots only count when their return
+            # changed: crypto and other 24/7 holdings must keep real moves,
+            # while a carried price must not add a fake zero-return day.
+            if (
+                not risk_series
+                or point[0].weekday() < 5
+                or point[1] != risk_series[-1][1]
+            ):
+                risk_series.append(point)
+        if risk_series:
+            risk_start = risk_series[0][0]
+            portfolio_risk = _risk_read(
+                risk_series,
+                risk_for_cumulative_series(risk_series, window_end=last_date),
+            )
     benchmark_metrics: list[BenchmarkPerformanceRead] = []
     for provider_name, symbol in benchmarks:
         key = f"{provider_name}:{symbol}"
@@ -1442,6 +1541,29 @@ async def get_portfolio_performance_multi(
             )
             if window_return is not None:
                 excess_return = window_return - benchmark_return
+        benchmark_risk = None
+        pairs = benchmark_pairs.get(key)
+        if (
+            method == "twr"
+            and risk_start is not None
+            and pairs is not None
+        ):
+            benchmark_risk_series = _benchmark_risk_returns(
+                pairs,
+                {point_date for point_date, _ in risk_series},
+                risk_start,
+                last_date,
+            )
+            if benchmark_risk_series:
+                benchmark_risk = _risk_read(
+                    benchmark_risk_series,
+                    # The last close is usually before last_date (a weekend,
+                    # a holiday, today's session still open): the year is
+                    # the window's, not the one up to that close.
+                    risk_for_cumulative_series(
+                        benchmark_risk_series, window_end=last_date
+                    ),
+                )
         benchmark_metrics.append(
             BenchmarkPerformanceRead(
                 key=key,
@@ -1453,6 +1575,7 @@ async def get_portfolio_performance_multi(
                 ),
                 excess_return=(round(excess_return, 6) if excess_return is not None else None),
                 source_error=source_errors.get(key),
+                risk=benchmark_risk,
             )
         )
     first_metric = benchmark_metrics[0] if benchmark_metrics else None
@@ -1469,6 +1592,7 @@ async def get_portfolio_performance_multi(
         benchmarks=benchmark_metrics,
         points=points,
         money_weighted=money_weighted,
+        risk=portfolio_risk,
     )
 
 

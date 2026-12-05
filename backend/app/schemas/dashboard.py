@@ -82,6 +82,9 @@ class BalanceHistory(BaseModel):
     opening_balance: float
     baseline: list[DailyBaseline]  # cumulative change since month opening
     comparison: Optional[list[DailyBalance]] = None
+    # The months ("YYYY-MM") the chart was compared to: the ones asked for,
+    # or when none were, those with data among the previous 12.
+    comparison_months: list[str] = []
     comparison_month: Optional[str] = None
     comparison_opening_balance: Optional[float] = None
 
@@ -117,3 +120,14 @@ class ProjectedTransaction(BaseModel):
     # Split template: `category_*` are empty and the parts are listed here.
     has_category_lines: bool = False
     category_lines: list[ProjectedCategoryLine] = []
+
+
+class GettingStartedProgress(BaseModel):
+    """Which first steps the workspace has already taken."""
+
+    accounts: bool
+    transactions: bool
+    bank_connection: bool
+    budget: bool
+    goal: bool
+    shared: bool

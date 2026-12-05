@@ -11,6 +11,7 @@ from app.core import row_security
 from app.core.app_clock import app_timezone, app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
+from app.core.money import as_stored_amount
 from app.core.shared_scope import in_bound_workspace
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
@@ -46,6 +47,11 @@ from app.services.asset_service import get_asset_values_at
 from app.services.fx_rate_service import RateBook, _resolve_rate, convert
 from app.services.viewer_currency import viewer_currency
 from app.models.user import User
+
+# Name of the spending bucket with no category. The web app shows its own
+# translated label for it (the row with no category_id); this is only what
+# other API callers read.
+UNCATEGORIZED_NAME = "Uncategorized"
 
 BASELINE_MONTHS = 12
 BASELINE_MIN_MONTHS = 3
@@ -312,6 +318,7 @@ async def _sum_to_primary(
     buckets: dict[str, float],
     primary_currency: str,
     target_date: Optional[date],
+    rates: Optional[dict[str, Optional[Decimal]]] = None,
 ) -> tuple[float, bool]:
     """Sum per-currency buckets in the primary currency, real rates only.
 
@@ -319,7 +326,11 @@ async def _sum_to_primary(
     returned flag reports the estimate, so the UI can surface it instead of
     a foreign balance passing as converted (issue #1165, same rule as the
     account list in app/api/accounts.py).
+
+    ``rates`` keeps each currency's resolved rate (or its absence) for the
+    other sums of the same read, at the same ``target_date``.
     """
+    rates = {} if rates is None else rates
     total = 0.0
     fx_fallback = False
     for currency, amount in buckets.items():
@@ -329,12 +340,16 @@ async def _sum_to_primary(
         if not amount:
             # Zero is zero in any currency: no rate needed, nothing estimated.
             continue
-        rate = await _resolve_rate(session, currency, primary_currency, target_date)
+        if currency not in rates:
+            rates[currency] = await _resolve_rate(
+                session, currency, primary_currency, target_date
+            )
+        rate = rates[currency]
         if rate is None:
             fx_fallback = True
             total += float(amount)
             continue
-        total += float((Decimal(str(amount)) * rate).quantize(Decimal("0.01")))
+        total += float(as_stored_amount(Decimal(str(amount)) * rate))
     return total, fx_fallback
 
 
@@ -384,9 +399,20 @@ async def get_summary(
     # ``total_balance`` is deliberately current/posted-only. Forecast rows are
     # accumulated separately so a future installment or pending bank row never
     # silently changes the number labelled as the current balance.
-    total_balance = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, open_on_cutoff=True,
+    # Net worth, cash and investment accounts read the same accounts at the
+    # same cutoff, so they are summed in one pass (issue #697). Cash vs
+    # investment *accounts* (issue #959) are typed so the UI never labels
+    # brokerage cash as "available"; net worth still includes both + assets.
+    balances = await _balances_by_currency_for_types(
+        session, workspace_id, cutoff, account_ids,
+        {
+            "total": None,
+            "cash": _CASH_ACCOUNT_TYPES,
+            "investment": _INVESTMENT_ACCOUNT_TYPES,
+        },
+        open_on_cutoff=True,
     )
+    total_balance = balances["total"]
     projected_balance = dict(total_balance)
 
     # For current/future months, project the balance by adding recurring
@@ -622,17 +648,8 @@ async def get_summary(
         group_ids=(asset_group_ids or []) if filtered else None,
     )
 
-    # Cash vs investment *accounts* (issue #959). Same cutoff / account filter
-    # as total_balance, but typed so the UI never labels brokerage cash as
-    # "available". Net worth (total_balance) still includes both + assets.
-    cash_balance = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, account_types=_CASH_ACCOUNT_TYPES,
-        open_on_cutoff=True,
-    )
-    investment_accounts = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, account_types=_INVESTMENT_ACCOUNT_TYPES,
-        open_on_cutoff=True,
-    )
+    cash_balance = balances["cash"]
+    investment_accounts = balances["investment"]
 
     # Add asset values to total balance
     for currency, amount in assets_value.items():
@@ -642,17 +659,18 @@ async def get_summary(
     # Convert totals to primary currency. A currency bucket without a real
     # rate stays at its native amount and sets the flag, so the estimate is
     # visible instead of foreign money passing as converted (issue #1165).
+    cutoff_rates: dict[str, Optional[Decimal]] = {}
     total_balance_primary, fx_fallback = await _sum_to_primary(
-        session, total_balance, primary_currency, cutoff
+        session, total_balance, primary_currency, cutoff, cutoff_rates
     )
     projected_balance_primary, projected_fx_fallback = await _sum_to_primary(
-        session, projected_balance, primary_currency, cutoff
+        session, projected_balance, primary_currency, cutoff, cutoff_rates
     )
     cash_balance_primary, cash_fx_fallback = await _sum_to_primary(
-        session, cash_balance, primary_currency, cutoff
+        session, cash_balance, primary_currency, cutoff, cutoff_rates
     )
     investment_accounts_primary, investment_fx_fallback = await _sum_to_primary(
-        session, investment_accounts, primary_currency, cutoff
+        session, investment_accounts, primary_currency, cutoff, cutoff_rates
     )
     fx_fallback = (
         fx_fallback
@@ -929,7 +947,7 @@ async def get_spending_by_category(
     for row in result.all():
         cat_id = str(row[0]) if row[0] else None
         spending_map[cat_id] = {
-            "name": row[1] or "Sem categoria",
+            "name": row[1] or UNCATEGORIZED_NAME,
             "icon": row[2] or "circle-help",
             "color": row[3] or "#6B7280",
             "total": abs(float(row[4] or 0)),
@@ -998,11 +1016,11 @@ async def get_spending_by_category(
                 cat_id = str(cat_uuid)
                 meta = unmapped_meta.get(
                     cat_uuid,
-                    {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"},
+                    {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"},
                 )
             else:
                 cat_id = None
-                meta = {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"}
+                meta = {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"}
             if cat_id in spending_map:
                 spending_map[cat_id]["total"] += share_total
             else:
@@ -1035,7 +1053,7 @@ async def get_spending_by_category(
             if cat_row:
                 cat_cache[cat_id] = {"name": cat_row[0], "icon": cat_row[1], "color": cat_row[2]}
             else:
-                cat_cache[cat_id] = {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"}
+                cat_cache[cat_id] = {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"}
 
         # Convert projection amount to primary currency
         proj_amount, _ = await convert(
@@ -1046,7 +1064,7 @@ async def get_spending_by_category(
         if cat_id in spending_map:
             spending_map[cat_id]["projected"] += proj_amount_float
         else:
-            info = cat_cache.get(cat_id, {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"})
+            info = cat_cache.get(cat_id, {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"})
             spending_map[cat_id] = {
                 "name": info["name"],
                 "icon": info["icon"],
@@ -1089,7 +1107,7 @@ async def get_spending_by_category(
             cat_id = str(part_category_id) if part_category_id else None
             if cat_id and cat_id not in cat_cache:
                 cat_cache[cat_id] = {
-                    "name": category.name if category else "Sem categoria",
+                    "name": category.name if category else UNCATEGORIZED_NAME,
                     "icon": category.icon if category else "circle-help",
                     "color": category.color if category else "#6B7280",
                 }
@@ -1099,7 +1117,7 @@ async def get_spending_by_category(
             else:
                 info = cat_cache.get(
                     cat_id,
-                    {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"},
+                    {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"},
                 )
                 spending_map[cat_id] = {**info, "total": 0.0, "projected": projected_amount}
 
@@ -1369,7 +1387,7 @@ async def get_projected_transactions(
             )
             if rate is not None:
                 amt_primary = float(
-                    (Decimal(str(rec.amount)) * rate).quantize(Decimal("0.01"))
+                    as_stored_amount(Decimal(str(rec.amount)) * rate)
                 )
 
         for occ_date, report_date in occurrences:
@@ -1797,19 +1815,48 @@ async def _total_balance_by_currency(
     including those closed since, the same set the net-worth report sums for
     that date. Without it only accounts open today are counted.
     """
+    totals = await _balances_by_currency_for_types(
+        session, workspace_id, cutoff, account_ids,
+        {"selected": account_types},
+        include_pending=include_pending,
+        open_on_cutoff=open_on_cutoff,
+    )
+    return totals["selected"]
+
+
+async def _balances_by_currency_for_types(
+    session: AsyncSession, workspace_id: uuid.UUID, cutoff: date,
+    account_ids: Optional[list[uuid.UUID]],
+    type_sets: dict[str, Optional[frozenset[str]]],
+    *,
+    include_pending: bool = False,
+    open_on_cutoff: bool = False,
+) -> dict[str, dict[str, float]]:
+    """``_total_balance_by_currency`` for several account-type filters at once.
+
+    Each key of ``type_sets`` gets the totals of its filter (``None`` for every
+    account), the same numbers a separate call per filter returns. The
+    accounts are loaded and summed once for all of them: the dashboard summary
+    asks for net worth, cash and investment accounts on every load, and three
+    separate passes were most of its statements (issue #697).
+    """
     if open_on_cutoff:
-        accounts = [
+        all_accounts = [
             a for a in await _get_open_accounts(
                 session, workspace_id, account_ids, closed_after=cutoff
             )
             if _open_on(a, cutoff)
         ]
     else:
-        accounts = await _get_open_accounts(session, workspace_id, account_ids)
-    if account_types is not None:
-        accounts = [a for a in accounts if a.type in account_types]
+        all_accounts = await _get_open_accounts(session, workspace_id, account_ids)
+    selections = {
+        key: [a for a in all_accounts if types is None or a.type in types]
+        for key, types in type_sets.items()
+    }
+    chosen_ids = {a.id for chosen in selections.values() for a in chosen}
+    accounts = [a for a in all_accounts if a.id in chosen_ids]
     if not accounts:
-        return {}
+        return {key: {} for key in type_sets}
 
     today = app_today()
     balance_cutoff = min(cutoff, today)
@@ -1849,7 +1896,6 @@ async def _total_balance_by_currency(
                 Transaction.status == "pending",
             )
 
-    totals: dict[str, float] = {}
     balances: dict[uuid.UUID, float] = {}
     for account in accounts:
         if account.connection_id:
@@ -1864,26 +1910,34 @@ async def _total_balance_by_currency(
             bal = manual_sums.get(account.id, 0.0)
         balances[account.id] = bal
 
-    grouped: dict[str, list[Account]] = {}
-    for account in accounts:
-        key = account.shared_balance_group or str(account.id)
-        grouped.setdefault(key, []).append(account)
+    shared_current: dict[uuid.UUID, float] = {}
 
-    for group in grouped.values():
-        total = sum(balances[account.id] for account in group)
-        if len(group) > 1 and group[0].shared_balance_group:
-            # Every card in the group carries the same shared debt, so `total`
-            # counts it len(group) times; strip the duplicates.
-            current_shared = await _account_balance_at(
-                session,
-                group[0],
-                today,
-                include_pending=include_pending,
-            )
-            total -= current_shared * (len(group) - 1)
-        currency = group[0].currency
-        totals[currency] = totals.get(currency, 0) + total
-    return totals
+    async def totals_of(chosen: list[Account]) -> dict[str, float]:
+        grouped: dict[str, list[Account]] = {}
+        for account in chosen:
+            key = account.shared_balance_group or str(account.id)
+            grouped.setdefault(key, []).append(account)
+
+        totals: dict[str, float] = {}
+        for group in grouped.values():
+            total = sum(balances[account.id] for account in group)
+            if len(group) > 1 and group[0].shared_balance_group:
+                # Every card in the group carries the same shared debt, so
+                # `total` counts it len(group) times; strip the duplicates.
+                first = group[0].id
+                if first not in shared_current:
+                    shared_current[first] = await _account_balance_at(
+                        session,
+                        group[0],
+                        today,
+                        include_pending=include_pending,
+                    )
+                total -= shared_current[first] * (len(group) - 1)
+            currency = group[0].currency
+            totals[currency] = totals.get(currency, 0) + total
+        return totals
+
+    return {key: await totals_of(chosen) for key, chosen in selections.items()}
 
 
 async def _balance_at(
@@ -2405,11 +2459,17 @@ async def get_balance_history_months(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     account_ids: Optional[list[uuid.UUID]] = None,
+    accounting_mode: Optional[str] = None,
 ) -> list[str]:
+    """The months ("YYYY-MM") with posted data the chart can compare to.
+
+    `accounting_mode` spares the read when the caller already has it.
+    """
     if account_ids is not None and not account_ids:
         return []
 
-    accounting_mode = await get_credit_card_accounting_mode(session)
+    if accounting_mode is None:
+        accounting_mode = await get_credit_card_accounting_mode(session)
     date_col = _balance_history_date_expr(accounting_mode)
     tx_year = extract("year", date_col)
     tx_month = extract("month", date_col)
@@ -2437,6 +2497,30 @@ async def get_balance_history_months(
     return [f"{int(year):04d}-{int(month):02d}" for year, month in result.all()]
 
 
+async def _default_comparison_months(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    viewed_month: date,
+    account_ids: Optional[list[uuid.UUID]],
+    accounting_mode: str,
+) -> Optional[list[date]]:
+    """The months with data among the 12 before the viewed one.
+
+    The same months the dashboard picks from `get_balance_history_months`
+    when the person chose none, so it can ask for the chart without asking
+    for the months first. None (the last 12) when none of them has data.
+    """
+    first = _months_before(viewed_month, BASELINE_MONTHS)[0]
+    months = [
+        date(int(value[:4]), int(value[5:7]), 1)
+        for value in await get_balance_history_months(
+            session, workspace_id, account_ids, accounting_mode
+        )
+    ]
+    selected = [month for month in months if first <= month < viewed_month]
+    return selected or None
+
+
 async def get_balance_history(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2458,6 +2542,13 @@ async def get_balance_history(
         month = app_today().replace(day=1)
 
     month_start, month_end = _month_range(month)
+    accounting_mode = await get_credit_card_accounting_mode(session)
+    date_col = _balance_history_date_expr(accounting_mode)
+
+    if comparison_months is None:
+        comparison_months = await _default_comparison_months(
+            session, workspace_id, month_start, account_ids, accounting_mode
+        )
     selected_comparison_months = _normalize_comparison_months(
         comparison_months, month_start
     )
@@ -2466,9 +2557,6 @@ async def get_balance_history(
     is_current = month_start.year == today.year and month_start.month == today.month
     days_in_month = (month_end - month_start).days
     cutoff_day = today.day if is_current else days_in_month
-
-    accounting_mode = await get_credit_card_accounting_mode(session)
-    date_col = _balance_history_date_expr(accounting_mode)
 
     # Look up the user's primary currency once so the helpers can avoid
     # re-querying.
@@ -2717,6 +2805,7 @@ async def get_balance_history(
         opening_balance=round(current_start, 2),
         baseline=baseline,
         comparison=comparison,
+        comparison_months=[value.strftime("%Y-%m") for value in selected_comparison_months],
         comparison_month=(
             comparison_month.strftime("%Y-%m") if comparison_month else None
         ),

@@ -9,11 +9,13 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import and_, case, exists, func, literal_column, or_, select
+from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
+from app.core import row_security
+from app.core.money import as_stored_amount
 from app.core.shared_scope import (
     bound_workspace_id,
     in_bound_workspace,
@@ -280,21 +282,52 @@ def line_amount():
     )
 
 
+def _lines_before():
+    """What the joined part's earlier lines (by position) add up to."""
+    earlier = aliased(TransactionCategoryLine, name="earlier_line")
+    return (
+        select(func.coalesce(func.sum(earlier.amount), 0))
+        .where(
+            earlier.transaction_id == CATEGORY_LINE.transaction_id,
+            earlier.position < CATEGORY_LINE.position,
+        )
+        .correlate(CATEGORY_LINE)
+        .scalar_subquery()
+    )
+
+
+def _line_share_in_cents(total):
+    """The joined part's share of `total`, a row-level figure in cents.
+
+    Each part is the rounded running total through it minus the rounded
+    running total before it, so the parts are whole cents and add up to
+    `total` exactly (10.00 in three equal lines is 3.33, 3.34 and 3.33).
+    Unrounded shares (3.333...) left every view to round on its own: the
+    Statement per category, the dashboard per month, the budget not at all.
+    Multiplying before dividing keeps an exact share exact (150 * 100 / 150
+    is 100); the `* 1.0` keeps SQLite from dividing two integers.
+    """
+    whole = func.nullif(func.abs(Transaction.amount), 0)
+    before = _lines_before()
+
+    def running(amount):
+        return func.round((total * amount * literal_column("1.0")) / whole, 2)
+
+    return case(
+        (CATEGORY_LINE.id.is_(None), total),
+        else_=running(before + CATEGORY_LINE.amount) - running(before),
+    )
+
+
 def line_amount_primary(viewer: Optional["ViewerCurrency"] = None):
     """The joined part's `amount_primary` (NULL when the row has none).
 
-    Multiplying before dividing keeps the result exact whenever the part's
-    share is (150 * 100 / 150 is 100, where 150 * (100 / 150) carries a
-    rounded ratio into every total). The `* 1.0` keeps SQLite from dividing
-    two integers. With a `viewer`, the stamp is read in their currency, so
-    another member's row is converted instead of taken as theirs.
+    In whole cents that add up to the row's own, see `_line_share_in_cents`.
+    With a `viewer`, the stamp is read in their currency, so another
+    member's row is converted instead of taken as theirs.
     """
     primary = viewer.amount() if viewer is not None else Transaction.amount_primary
-    return case(
-        (CATEGORY_LINE.id.is_(None), primary),
-        else_=(primary * CATEGORY_LINE.amount * literal_column("1.0"))
-        / func.nullif(func.abs(Transaction.amount), 0),
-    )
+    return _line_share_in_cents(primary)
 
 
 def line_primary_or_amount(viewer: Optional["ViewerCurrency"] = None):
@@ -307,11 +340,7 @@ def line_amount_account():
 
     Same arithmetic as `line_amount_primary`, for the account's currency.
     """
-    return case(
-        (CATEGORY_LINE.id.is_(None), Transaction.amount_account),
-        else_=(Transaction.amount_account * CATEGORY_LINE.amount * literal_column("1.0"))
-        / func.nullif(func.abs(Transaction.amount), 0),
-    )
+    return _line_share_in_cents(Transaction.amount_account)
 
 
 def line_account_or_amount():
@@ -367,10 +396,40 @@ def is_transfer_row():
     """SQL filter for a transaction *list*: the row is a paired transfer, or
     its category or any of its category lines is transfer-like. A list shows
     whole rows, so it cannot join the lines."""
+    shared = []
+    if row_security.enabled():
+        shared.append(shared_row_where(lambda c: or_(c.transfer, c.transfer_amount.is_not(None))))
     return or_(
         is_transfer(Transaction.category_id),
         any_line_in(_transfer_category_ids()),
+        *shared,
     )
+
+
+def shared_classification():
+    """The owner's classification of the rows shared from another workspace,
+    for row security, where their categories and lines are hidden (ADR 0043,
+    issue #2080). See `securo_shared_classification` in `row_security`."""
+    return (
+        func.securo_shared_classification()
+        .table_valued(
+            "transaction_id", "transfer", "ignored", "lines_counting",
+            "transfer_amount", "outside_amount",
+        )
+        .render_derived()
+    )
+
+
+def shared_row_where(pick):
+    """SQL filter: the row is a shared one whose classification meets
+    `pick(columns)`. Read as `id = ANY(ARRAY(...))`, one InitPlan, so the
+    planner keeps the list's own access path."""
+    c = shared_classification().c
+    ids = func.array(
+        select(c.transaction_id).where(pick(c)).scalar_subquery(),
+        type_=ARRAY(Uuid),
+    )
+    return Transaction.id == any_(ids)
 
 
 def counts_as_pnl(category_id):
@@ -395,7 +454,25 @@ def counts_as_pnl(category_id):
     Does NOT exclude `source='opening_balance'` — callers that already
     filter those keep doing so; this helper only handles the transfer-like
     exclusion family so both rules stay visible at each call site.
+
+    With row security on, the categories and category lines of a row shared
+    from another workspace are hidden (ADR 0043), so the category test above
+    lets every such row through. Postgres names the ones their owner keeps
+    out, and they stay out here too (issue #2080).
     """
+    shared_outside = []
+    if row_security.enabled():
+        by_lines = category_id is not Transaction.category_id
+
+        def out(c):
+            # By the row's own category, as this judges a row; by lines, also
+            # a split row none of whose lines counts, as it judges each part.
+            flags = [c.transfer, c.ignored]
+            if by_lines:
+                flags.append(c.lines_counting.is_(False))
+            return or_(*flags)
+
+        shared_outside.append(~shared_row_where(out))
     return and_(
         Transaction.transfer_pair_id.is_(None),
         Transaction.is_ignored.is_(False),
@@ -408,6 +485,7 @@ def counts_as_pnl(category_id):
         # parent transaction. So we keep credits, drop debits.
         ~and_(Transaction.source == "settlement", Transaction.type == "debit"),
         or_(category_id.is_(None), category_id.not_in(_non_pnl_category_ids())),
+        *shared_outside,
     )
 
 
@@ -428,19 +506,21 @@ def user_pnl_parts(tx: Transaction) -> list[tuple[Optional[uuid.UUID], Optional[
     ):
         return []
 
-    def counts(category: Optional[Category]) -> bool:
-        return not (category and (category.treat_as_transfer or category.is_ignored))
-
     if not tx.has_category_lines or not tx.category_lines:
-        return [(tx.category_id, tx.category, Decimal("1"))] if counts(tx.category) else []
+        return [(tx.category_id, tx.category, Decimal("1"))] if category_counts_as_pnl(tx.category) else []
     total = abs(Decimal(str(tx.amount)))
     if not total:
         return []
     return [
         (line.category_id, line.category, Decimal(str(line.amount)) / total)
         for line in tx.category_lines
-        if counts(line.category)
+        if category_counts_as_pnl(line.category)
     ]
+
+
+def category_counts_as_pnl(category: Optional[Category]) -> bool:
+    """Python twin of the category half of `counts_as_pnl`."""
+    return not (category and (category.treat_as_transfer or category.is_ignored))
 
 
 def user_pnl_ratio(tx: Transaction) -> Decimal:
@@ -556,6 +636,10 @@ def counts_as_user_pnl_row():
     """SQL filter for a transaction *list*: the row counts toward the user's
     P/L, judging a split row by its parts (it counts when any part does).
     A list shows whole rows, so it cannot join the lines."""
+    shared = []
+    if row_security.enabled():
+        # The lines of a row shared from another workspace are hidden.
+        shared.append(shared_row_where(lambda c: c.lines_counting.is_(True)))
     return and_(
         counts_as_user_pnl(Transaction.category_id),
         or_(
@@ -564,6 +648,7 @@ def counts_as_user_pnl_row():
                 TransactionCategoryLine.transaction_id == Transaction.id,
                 TransactionCategoryLine.category_id.not_in(_non_pnl_category_ids()),
             ),
+            *shared,
         ),
     )
 
@@ -720,6 +805,8 @@ async def _others_share_in_primary(
     row,
     primary_currency: Optional[str],
     rates: dict[tuple[str, date], Optional[Decimal]],
+    *,
+    in_cents: bool = True,
 ) -> Optional[Decimal]:
     """The non-owner shares of one row, in the primary currency.
 
@@ -731,6 +818,12 @@ async def _others_share_in_primary(
     number in the primary currency. ``rates`` keeps each currency and date
     the aggregation resolved, found or not, so a day with no rate is looked
     up once rather than once per row.
+
+    The share comes back in cents, so every report subtracts the same ones.
+    A caller that adds several parts of one row and rounds the sum itself
+    (reimbursement netting splits one refund's cents over its allocations)
+    asks for ``in_cents=False``: rounding each part first lets the sum drift
+    a cent from the row's own.
     """
     _id, _cat, _type, currency, amount, amount_primary, tx_date, others = row
     others = Decimal(str(others or 0))
@@ -740,7 +833,9 @@ async def _others_share_in_primary(
         return others
     full = abs(Decimal(str(amount or 0)))
     if amount_primary is not None and full:
-        return others * abs(Decimal(str(amount_primary))) / full
+        if not in_cents:
+            return others * abs(Decimal(str(amount_primary))) / full
+        return others_in_stamp(others, amount, amount_primary)
     if (currency or "").upper() == primary_currency.upper():
         return others
 
@@ -754,7 +849,25 @@ async def _others_share_in_primary(
     rate = rates[key]
     if rate is None:
         return None
-    return (others * rate).quantize(Decimal("0.01"))
+    return as_stored_amount(others * rate) if in_cents else others * rate
+
+
+def others_in_stamp(others, amount, stamp) -> Decimal:
+    """``others``, a part of a row in the row's own currency, at the rate
+    the row's ``stamp`` holds, rounded to cents (ADR 0008).
+
+    A converted part is usually a fraction of a cent. Every report takes it
+    off its totals through here, one row at a time, so each one subtracts
+    the same cents: summing exact parts let the statement, which rounds per
+    category, land a cent away from the dashboard, which rounds the total,
+    and left budgets with values like 208.36417.
+    """
+    full = abs(Decimal(str(amount or 0)))
+    if not full:
+        return Decimal("0")
+    return as_stored_amount(
+        Decimal(str(others or 0)) * abs(Decimal(str(stamp or 0))) / full
+    )
 
 
 async def owner_split_offset_pnl(
@@ -967,68 +1080,78 @@ async def viewer_shares_in_primary(
     and its drill-down agree to the cent (#269). A row without a stamp has
     its shares converted from the row's currency, as before.
 
+    Each share is rounded to cents before it is added (ADR 0008): a converted
+    share is usually a fraction of a cent, and adding the exact values would
+    let a total grouped by category round apart from the same total taken
+    whole, a cent off between the statement and the dashboard.
+
     ``where`` holds the caller's filters; the query joins `TransactionSplit`
     to `Transaction`.
     """
+    from app.core.money import as_stored_amount
     from app.models.transaction_split import TransactionSplit
     from app.services.fx_rate_service import convert as _convert
     from app.services.viewer_currency import viewer_currency
 
     if viewer is None:
         viewer = await viewer_currency(session, primary_currency)
-    share_primary = (
-        TransactionSplit.share_amount
-        * func.abs(viewer.amount())
-        * literal_column("1.0")
-        / func.nullif(func.abs(Transaction.amount), 0)
-    )
-
-    def _by_type(value):
-        return (
-            func.sum(case((Transaction.type == "credit", value), else_=0)),
-            func.sum(case((Transaction.type == "debit", value), else_=0)),
-        )
 
     out: dict[tuple, tuple[Decimal, Decimal]] = {}
 
-    def _add(key: tuple, income, expense) -> None:
-        prev_income, prev_expense = out.get(key, (Decimal("0"), Decimal("0")))
-        out[key] = (
-            prev_income + Decimal(str(income or 0)),
-            prev_expense + Decimal(str(expense or 0)),
-        )
+    def _add(key: tuple, txn_type: str, share: Decimal) -> None:
+        income, expense = out.get(key, (Decimal("0"), Decimal("0")))
+        share = as_stored_amount(share)
+        if txn_type == "credit":
+            income += share
+        elif txn_type == "debit":
+            expense += share
+        out[key] = (income, expense)
 
+    # One row per share: the arithmetic runs on Decimals here, not in the
+    # database, so every engine rounds the same value.
     stamped = await session.execute(
-        select(*keys, *_by_type(share_primary))
+        select(
+            *keys,
+            Transaction.type,
+            TransactionSplit.share_amount,
+            viewer.amount(),
+            Transaction.amount,
+        )
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .where(*where, Transaction.amount_primary.isnot(None))
-        .group_by(*keys)
     )
     for row in stamped.all():
-        _add(tuple(row[: len(keys)]), row[-2], row[-1])
+        txn_type, share, stamp, amount = row[-4:]
+        full = abs(Decimal(str(amount or 0)))
+        if not full:
+            continue
+        _add(
+            tuple(row[: len(keys)]),
+            txn_type,
+            Decimal(str(share or 0)) * abs(Decimal(str(stamp or 0))) / full,
+        )
 
     unstamped = await session.execute(
-        select(*keys, Transaction.currency, *_by_type(TransactionSplit.share_amount))
+        select(*keys, Transaction.type, TransactionSplit.share_amount, Transaction.currency)
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .where(*where, Transaction.amount_primary.is_(None))
-        .group_by(*keys, Transaction.currency)
     )
+    rates: dict[str, Decimal] = {}
     for row in unstamped.all():
-        currency, raw_income, raw_expense = row[-3], row[-2], row[-1]
-        income = expense = Decimal("0")
-        if raw_income:
-            income, _ = await _convert(
-                session, Decimal(str(raw_income)), currency, primary_currency
-            )
-        if raw_expense:
-            expense, _ = await _convert(
-                session, Decimal(str(raw_expense)), currency, primary_currency
+        txn_type, share, currency = row[-3:]
+        if currency not in rates:
+            _, rates[currency] = await _convert(
+                session, Decimal("1"), currency, primary_currency
             )
         # Signed, like the stamped rows: an exact split may give the viewer
         # a negative share, which lowers the total instead of adding to it.
-        _add(tuple(row[: len(keys)]), income, expense)
+        _add(
+            tuple(row[: len(keys)]),
+            txn_type,
+            Decimal(str(share or 0)) * rates[currency],
+        )
     return out
 
 

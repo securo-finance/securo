@@ -264,6 +264,41 @@ async def test_the_quota_counts_connections_across_workspaces_and_reads_nothing_
         assert public is False
 
 
+async def test_a_provider_webhook_finds_its_connections_by_id_alone(stack):
+    """Issue #2210: Pluggy's webhook knows only the item id. Unbound, the
+    restricted role reads no connection, and the definer function answers with
+    the ids the provider's id names, in any workspace, and nothing else."""
+    from app.services import pluggy_webhook_service
+
+    await _seed(stack)
+    connections = TABLES["bank_connections"]
+    mine, theirs = stack.rows["bank_connections", A]["id"], stack.rows["bank_connections", B]["id"]
+    async with _unchecked(stack) as session:
+        for row_id, item in ((mine, "item-a"), (theirs, "item-b")):
+            await session.execute(
+                connections.update().where(connections.c.id == row_id).values(provider="pluggy", external_id=item)
+            )
+    async with stack.app() as session:
+        assert await session.scalar(select(func.count()).select_from(connections)) == 0
+        assert await row_security.provider_connection_ids(session, "pluggy", "item-a") == [mine]
+        assert await row_security.provider_connection_ids(session, "pluggy", "item-b") == [theirs]
+        assert await row_security.provider_connection_ids(session, "enable_banking", "item-a") == []
+        assert await row_security.provider_connection_ids(session, "pluggy", "item-unknown") == []
+        # The webhook then binds each connection's own workspace to load it.
+        found = await pluggy_webhook_service._connections(session, "item-b")
+        assert [(c.id, c.workspace_id) for c in found] == [(theirs, B)]
+    async with stack.bound(A)() as session:
+        # Bound to one workspace, the ids of another's connection still come
+        # back, and the rows stay hidden.
+        assert await row_security.provider_connection_ids(session, "pluggy", "item-b") == [theirs]
+        assert await session.scalar(select(func.count()).select_from(connections)) == 1
+    async with stack.owner() as session:
+        public = await session.scalar(text(
+            "SELECT has_function_privilege('public', 'securo_provider_connections(text, text)', 'EXECUTE')"
+        ))
+        assert public is False
+
+
 async def test_the_quota_counts_assistant_messages_across_workspaces_and_reads_nothing_else(stack):
     """ADR 0050: the monthly assistant count crosses workspaces the same way."""
     from app.services import quota_service

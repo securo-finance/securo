@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { IconPicker } from '@/components/icon-picker'
 import { PluginsSection } from '@/components/plugins-section'
 import { DocumentAiSettingsSection } from '@/components/document-ai-settings-section'
+import { VoiceInputSettingsSection } from '@/components/voice-input-settings-section'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { CategoryIcon } from '@/components/category-icon'
 import {
@@ -93,7 +94,7 @@ export default function WorkspaceSettingsPage() {
   // removal and archiving stay open in both, as the server allows them.
   const canEdit = canManage && canWrite
   const canChangeRoles = canManage && current?.status !== 'suspended'
-  const { pluginsEnabled, documentAiEnabled } = useFeatureFlags()
+  const { pluginsEnabled, documentAiEnabled, voiceInputEnabled } = useFeatureFlags()
   const { user: currentUser, updateUser } = useAuth()
   const queryClient = useQueryClient()
 
@@ -571,7 +572,7 @@ export default function WorkspaceSettingsPage() {
 
       {/* Members card */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-muted-foreground" />
             <h2 className="text-base font-semibold">{t('workspace.members')}</h2>
@@ -598,17 +599,22 @@ export default function WorkspaceSettingsPage() {
             {members.map((m) => {
               const isMe = m.user_id === currentUser?.id
               return (
+                // On a phone the role select and the remove button take a
+                // line of their own, so the name and email keep the width
+                // they need to stay readable (they wrap there instead of
+                // being cut). From `sm` up it is one row, as before.
                 <li
                   key={m.id}
-                  className="py-3 px-4 flex items-center gap-3 hover:bg-muted/30 transition-colors"
+                  data-testid="workspace-member"
+                  className="py-3 px-4 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 hover:bg-muted/30 transition-colors"
                 >
-                  <Avatar className="h-9 w-9">
+                  <Avatar className="h-9 w-9 shrink-0">
                     <AvatarFallback className="bg-primary/15 text-primary text-xs font-semibold">
                       {(m.display_name || m.email).slice(0, 2).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">
+                    <p className="text-sm font-medium break-all sm:truncate">
                       {m.display_name || m.email}
                       {isMe && (
                         <span className="ms-2 text-xs text-muted-foreground">
@@ -617,42 +623,47 @@ export default function WorkspaceSettingsPage() {
                       )}
                     </p>
                     {m.display_name && (
-                      <p className="text-xs text-muted-foreground truncate">{m.email}</p>
+                      <p className="text-xs text-muted-foreground break-all sm:truncate">{m.email}</p>
                     )}
                   </div>
-                  {canChangeRoles && !isMe ? (
-                    <select
-                      value={m.role}
-                      onChange={(e) =>
-                        roleChangeMutation.mutate({
-                          member: m,
-                          role: e.target.value as WorkspaceRole,
-                        })
-                      }
-                      className="h-9 w-32 rounded-lg border border-input bg-card px-2 text-sm"
-                    >
-                      {(['owner', 'editor', 'viewer'] as WorkspaceRole[]).map((r) => (
-                        <option key={r} value={r}>
-                          {labelForRole(r, t)}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <Badge variant="secondary" className="text-[11px]">
-                      {labelForRole(m.role, t)}
-                    </Badge>
-                  )}
-                  {canManage && !isMe && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setRemoveTarget(m)}
-                      title={t('workspace.remove')}
-                      className="rounded-lg"
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  )}
+                  <div
+                    data-testid="workspace-member-actions"
+                    className="flex w-full sm:w-auto shrink-0 items-center justify-end gap-3"
+                  >
+                    {canChangeRoles && !isMe ? (
+                      <select
+                        value={m.role}
+                        onChange={(e) =>
+                          roleChangeMutation.mutate({
+                            member: m,
+                            role: e.target.value as WorkspaceRole,
+                          })
+                        }
+                        className="h-9 w-32 rounded-lg border border-input bg-card px-2 text-sm"
+                      >
+                        {(['owner', 'editor', 'viewer'] as WorkspaceRole[]).map((r) => (
+                          <option key={r} value={r}>
+                            {labelForRole(r, t)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Badge variant="secondary" className="text-[11px]">
+                        {labelForRole(m.role, t)}
+                      </Badge>
+                    )}
+                    {canManage && !isMe && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setRemoveTarget(m)}
+                        title={t('workspace.remove')}
+                        className="rounded-lg"
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
                 </li>
               )
             })}
@@ -708,8 +719,11 @@ export default function WorkspaceSettingsPage() {
 
       {documentAiEnabled && canManage && <DocumentAiSettingsSection />}
 
-      {/* Danger zone — owners only */}
-      {canManage && (
+      {voiceInputEnabled && canManage && <VoiceInputSettingsSection />}
+
+      {/* Danger zone — owners only. An account being closed can't archive
+          (the server refuses it, ADR 0059); a suspended workspace still can. */}
+      {canManage && !currentUser?.closing_on && (
         <section className="space-y-4 rounded-xl border bg-card p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

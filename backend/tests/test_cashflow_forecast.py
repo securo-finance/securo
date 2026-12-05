@@ -671,6 +671,81 @@ async def test_cashflow_forecast_matches_monthly_payroll_by_date(
     assert forecast.summary.total_projected_inflow == Decimal(projected_income)
 
 
+_UNEVEN_PAYDAYS = tuple(
+    (date(2026, month, day), amount)
+    for month in (7, 8, 9)
+    for day, amount in ((5, "600.00"), (20, "400.00"))
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("history", "projected_income"),
+    [
+        (_UNEVEN_PAYDAYS, "3000.00"),
+        # A real biweekly deposit of the same name drifts around the month:
+        # it is another income, not the two halves.
+        (tuple((d, "500.00") for d in _BIWEEKLY_PAYDAYS), "6000.00"),
+    ],
+    ids=["twice-monthly-uneven-halves", "separate-biweekly-payroll"],
+)
+async def test_cashflow_forecast_matches_twice_monthly_payroll_with_uneven_halves(
+    session, history, projected_income,
+):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Uneven Payroll")
+    for next_date, amount in ((date(2026, 10, 5), "600.00"), (date(2026, 10, 20), "400.00")):
+        payroll = _manual_recurring(
+            user_id, ws.id, checking.id, "Payroll", "monthly", next_date,
+            amount=Decimal(amount),
+        )
+        payroll.type = "credit"
+        session.add(payroll)
+    for tx_date, amount in history:
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Payroll", amount, tx_date,
+            source="sync", type="credit",
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=91, include_discretionary_burn=False,
+        reference_date=date(2026, 10, 1),
+    )
+
+    assert forecast.summary.total_projected_inflow == Decimal(projected_income)
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_third_payroll_rule_keeps_the_twice_monthly_match(session):
+    # A monthly bonus under the same name is a third rule; the two 1000 halves
+    # still explain the detected payroll, so it is not projected again.
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Payroll Bonus")
+    for next_date, amount in (
+        (date(2026, 10, 15), "1000.00"),
+        (date(2026, 10, 31), "1000.00"),
+        (date(2026, 10, 10), "100.00"),
+    ):
+        payroll = _manual_recurring(
+            user_id, ws.id, checking.id, "Payroll", "monthly", next_date,
+            amount=Decimal(amount),
+        )
+        payroll.type = "credit"
+        session.add(payroll)
+    for tx_date in _EXACT_PAYDAYS:
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "Payroll", "1000.00", tx_date,
+            source="sync", type="credit",
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=91, include_discretionary_burn=False,
+        reference_date=date(2026, 10, 1),
+    )
+
+    assert forecast.summary.total_projected_inflow == Decimal("6300.00")
+
+
 @pytest.mark.asyncio
 async def test_cashflow_forecast_keeps_unrelated_bill_on_same_cadence(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Other Bill WS")
@@ -798,6 +873,37 @@ async def test_cashflow_forecast_name_match_within_guards_counts_bill_once(sessi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rule_name", "spellings"),
+    [
+        # The latest charge names the detected item, and it is the glued one.
+        ("Spotify", ("EBN *SPOTIFY", "EBN*SPOTIFY", "EBN *SPOTIFY", "EBN*SPOTIFY")),
+        ("Spotify", ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY")),
+        # A rule named the way the bank glues it, without the asterisk.
+        ("EBNSPOTIFY", ("EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY", "EBN*SPOTIFY")),
+    ],
+    ids=["mixed-spellings-latest-glued", "always-glued", "rule-named-glued"],
+)
+async def test_cashflow_forecast_manual_rule_absorbs_charge_glued_to_asterisk(session, rule_name, spellings):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Glued Asterisk WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, rule_name, "monthly", date(2026, 9, 10), amount=Decimal("40.90"),
+    ))
+    for month, name in zip((5, 6, 7, 8), spellings):
+        session.add(_posted_debit(user_id, ws.id, checking.id, name, "40.90", date(2026, month, 10)))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=60, include_discretionary_burn=False,
+        reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.summary.total_projected_outflow == Decimal("81.80")
+    bill_day = next(p for p in forecast.daily_trajectory if p.date == date(2026, 9, 10))
+    assert bill_day.events == [f"-40.90 {rule_name}"]
+
+
+@pytest.mark.asyncio
 async def test_cashflow_forecast_burn_keeps_one_off_named_like_a_rule(session):
     user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Name WS")
     session.add(_manual_recurring(
@@ -828,6 +934,59 @@ async def test_cashflow_forecast_burn_keeps_debit_named_like_a_detected_inflow(s
     )
 
     assert forecast.daily_trajectory[1].discretionary_burn == Decimal("10.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_every_spelling_of_a_detected_charge(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Spelling WS")
+    # One monthly charge the bank prints two ways; all of it is recurring.
+    for tx_date, name in (
+        (date(2026, 6, 10), "EBN*SPOTIFY"),
+        (date(2026, 7, 10), "EBN   *SPOTIFY"),
+        (date(2026, 8, 10), "EBN*SPOTIFY"),
+    ):
+        session.add(_posted_debit(user_id, ws.id, checking.id, name, "40.90", tx_date))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_detected_charge_with_stacked_prefixes(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Prefix WS")
+    # Normalizing twice would strip "card purchase" too and miss these charges.
+    for tx_date in (date(2026, 6, 10), date(2026, 7, 10), date(2026, 8, 10)):
+        session.add(_posted_debit(
+            user_id, ws.id, checking.id, "POS DEBIT CARD PURCHASE NETFLIX", "40.90", tx_date,
+        ))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_cashflow_forecast_burn_leaves_out_payment_of_multi_word_manual_bill(session):
+    user_id, ws, checking = await _forecast_workspace(session, "Forecast Burn Rent WS")
+    session.add(_manual_recurring(
+        user_id, ws.id, checking.id, "Apartment Rent", "monthly", date(2026, 9, 15),
+        amount=Decimal("900.00"),
+    ))
+    session.add(_posted_debit(user_id, ws.id, checking.id, "APARTMENT RENT", "900.00", date(2026, 8, 15)))
+    await session.commit()
+
+    forecast = await generate_cashflow_forecast(
+        session, ws.id, horizon_days=7, reference_date=date(2026, 9, 1),
+    )
+
+    assert forecast.daily_trajectory[1].discretionary_burn == Decimal("0.00")
 
 
 @pytest.mark.asyncio

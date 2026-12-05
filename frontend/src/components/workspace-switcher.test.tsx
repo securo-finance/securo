@@ -25,7 +25,11 @@ vi.mock('@/contexts/workspace-context', () => ({
   }),
 }))
 
-const account = vi.hoisted(() => ({ email: 'someone@example.com', isHolder: false }))
+const account = vi.hoisted(() => ({
+  email: 'someone@example.com',
+  isHolder: false,
+  closingOn: null as string | null,
+}))
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({
     user: {
@@ -34,6 +38,7 @@ vi.mock('@/contexts/auth-context', () => ({
       is_superuser: false,
       is_2fa_enabled: false,
       is_account_holder: account.isHolder,
+      closing_on: account.closingOn,
     },
     logout: vi.fn(),
   }),
@@ -83,6 +88,7 @@ afterEach(() => {
   flags.accountManagementUrl = null
   account.email = 'someone@example.com'
   account.isHolder = false
+  account.closingOn = null
 })
 
 function renderSwitcher(
@@ -154,7 +160,7 @@ it('says which limit filled when the new workspace is refused', async () => {
 
   await waitFor(() =>
     expect(api.toastError).toHaveBeenCalledWith(
-      t('quota.reached.max_business_workspaces', { maximum: 1 }),
+      t('quota.reached.max_business_workspaces', { maximum: 1, count: 1 }),
       undefined,
     ),
   )
@@ -173,7 +179,7 @@ it('stops before the attempt when the chosen kind is already full', async () => 
   await openCreateDialog(user)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    t('quota.reached.max_personal_workspaces', { maximum: 1 }),
+    t('quota.reached.max_personal_workspaces', { maximum: 1, count: 1 }),
   )
   expect(screen.queryByRole('link', { name: t('quota.learnMore') })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('common.create') })).toBeDisabled()
@@ -183,6 +189,17 @@ it('stops before the attempt when the chosen kind is already full', async () => 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('common.create') })).toBeEnabled()
   expect(api.create).not.toHaveBeenCalled()
+})
+
+it('leaves New workspace out of the menu while the account is being closed', async () => {
+  account.closingOn = '2026-12-31'
+  const user = userEvent.setup()
+  renderSwitcher()
+
+  await user.click(screen.getByRole('button', { name: /Personal/ }))
+  await screen.findByRole('menuitem', { name: t('workspace.settingsMenu') })
+
+  expect(screen.queryByRole('menuitem', { name: t('workspace.create') })).not.toBeInTheDocument()
 })
 
 it('opens the help documentation in a new tab from the account menu', async () => {

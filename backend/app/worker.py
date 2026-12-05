@@ -88,6 +88,14 @@ if feature_flag("PLUGINS_ENABLED"):
         "schedule": 60 * 5,
     }
 
+if feature_flag("AGENTS_ENABLED"):
+    # Routines (ADR 0070): only with agents on. Checks every minute which are
+    # due; each run is its own task.
+    celery_app.conf.beat_schedule["fire-agent-routines"] = {
+        "task": "app.agents.tasks.routines.fire_due_routines",
+        "schedule": 60,
+    }
+
 celery_app.conf.include = [
     "app.tasks.sync_tasks",
     "app.tasks.recurring_tasks",
@@ -102,4 +110,5 @@ celery_app.conf.include = [
     # Optional agents module — registering the import is harmless when
     # AGENTS_ENABLED=false (the task just won't be dispatched).
     "app.agents.tasks.ingest",
+    "app.agents.tasks.routines",
 ]

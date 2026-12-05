@@ -55,7 +55,7 @@ it('says the connection limit filled when the bank comes back refused (#1972)', 
   })
 
   await waitFor(() =>
-    expect(api.toastError).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 1 }), undefined),
+    expect(api.toastError).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 1, count: 1 }), undefined),
   )
   expect(api.toastError).not.toHaveBeenCalledWith(t('accounts.connectError'))
 })
