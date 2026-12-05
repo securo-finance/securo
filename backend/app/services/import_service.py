@@ -260,6 +260,49 @@ def is_document_file(filename: str, content: bytes) -> bool:
     )
 
 
+#: How a Brazilian statement memo names a transfer before its counterparty
+#: ("Transferência recebida pelo Pix - <name> - <document> - <bank>"), folded.
+_MEMO_TRANSFER_KINDS = frozenset(
+    {
+        "transferencia recebida",
+        "transferencia enviada",
+        "transferencia recebida pelo pix",
+        "transferencia enviada pelo pix",
+    }
+)
+#: A CPF, masked or not ("•••.456.789-••", "***.456.789-**", "123.456.789-09"),
+#: or a CNPJ ("12.345.678/0001-90").
+_MEMO_DOCUMENT = re.compile(
+    r"^(?:[\d•*xX]{3}\.\d{3}\.\d{3}-[\d•*xX]{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})$"
+)
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return " ".join(
+        "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().split()
+    )
+
+
+def _memo_counterparty(memo: str | None) -> Optional[str]:
+    """The counterparty a transfer memo names, or None.
+
+    Nubank, and banks with its layout, send no <NAME> on a Pix and write
+    "<kind> - <name> - <document> - <bank, branch and account>" in the memo.
+    Only that exact shape is read: a known transfer kind first, a CPF or CNPJ
+    third, so a name is never guessed out of free text.
+    """
+    if not memo:
+        return None
+    parts = [part.strip() for part in memo.split(" - ")]
+    if len(parts) < 3 or _fold(parts[0]) not in _MEMO_TRANSFER_KINDS:
+        return None
+    name, document = parts[1], parts[2]
+    if not name or _MEMO_DOCUMENT.match(name) or not _MEMO_DOCUMENT.match(document):
+        return None
+    return name
+
+
 def parse_ofx(content: bytes) -> list[TransactionImport]:
     """Parse OFX file content and return transactions."""
     content = _preprocess_ofx(content)
@@ -286,7 +329,9 @@ def parse_ofx(content: bytes) -> list[TransactionImport]:
 
     for account in ofx.accounts:
         for txn in account.statement.transactions:
-            raw_payee = getattr(txn, 'payee', None) or None
+            # Without a <NAME>, a transfer memo may still name the counterparty;
+            # as the payee it lets a synced copy of the row be recognised.
+            raw_payee = getattr(txn, 'payee', None) or _memo_counterparty(txn.memo)
             description = txn.memo or txn.payee or "Unknown"
             if _is_balance_summary_row(description):
                 continue
