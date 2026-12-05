@@ -1502,12 +1502,18 @@ async def get_portfolio_trend(
     use_gross_values: bool = False,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    until: Optional[date] = None,
 ) -> dict:
     """Get portfolio trend data for stacked area chart.
     Returns asset metadata + pivoted trend with fill-forward values.
     Sold assets are included so their pre-sell history still contributes
     to the historical total; their contribution drops to 0 the day after
     sell_date.
+
+    `until` leaves out values dated after it, so a valuation or trade dated
+    ahead does not draw a point past that day and the last row matches the
+    holdings' value on it. The chart passes today; the invested and
+    performance services leave it unset and still see entries dated ahead.
 
     `primary_currency` lets callers request a specific reporting currency.
     Otherwise `user_id` resolves the user's display currency, with the app
@@ -1581,6 +1587,9 @@ async def get_portfolio_trend(
         asset_currency[aid] = asset.currency
 
         vals = values_map[aid]
+        if until is not None:
+            vals = [(d, v) for d, v in vals if d <= until]
+            values_map[aid] = vals
 
         # If the asset was sold and a sell_price is recorded, treat it as the
         # asset's terminal value on sell_date so the chart reflects the
