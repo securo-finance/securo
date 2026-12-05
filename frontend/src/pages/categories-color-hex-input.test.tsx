@@ -105,6 +105,41 @@ describe('the color text box in the category dialog', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(save).toBeEnabled()
   })
+
+  it('keeps a typed color when the group changes afterwards', async () => {
+    api.categoryGroups.listIncludingHidden.mockResolvedValue([
+      {
+        id: 'housing',
+        user_id: 'user-1',
+        name: 'Housing',
+        icon: 'folder',
+        color: '#e1b99d',
+        position: 0,
+        is_system: false,
+        is_hidden: false,
+        categories: [],
+      },
+    ])
+    await openDialog('Add Category')
+    await screen.findByRole('option', { name: 'Housing' })
+
+    fireEvent.change(colorText(), { target: { value: '#22c55e' } })
+    fireEvent.change(
+      document.querySelector<HTMLSelectElement>('select[name="group_id"]')!,
+      { target: { value: 'housing' } },
+    )
+
+    expect(picker().value).toBe('#22c55e')
+    expect(colorText().value).toBe('#22c55e')
+
+    typeName('Rent')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.categories.create).toHaveBeenCalled())
+    expect(api.categories.create.mock.calls[0][0]).toMatchObject({
+      color: '#22c55e',
+      group_id: 'housing',
+    })
+  })
 })
 
 describe('the color text box in the group dialog', () => {
