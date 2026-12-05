@@ -60,6 +60,10 @@ def _normalized_match(a: str, b: str) -> bool:
     return ("|" in a) != ("|" in b) and a.partition("|")[0] == b.partition("|")[0]
 
 
+def _quoted_merchants(texts: Iterable[str]) -> set[str]:
+    return {text.partition("|")[2] for text in texts if "|" in text}
+
+
 def descriptions_match(a: str | None, b: str | None, *, card: bool = False) -> bool:
     """Match only normalized merchant text; never infer from shared fragments."""
     return _normalized_match(
@@ -139,47 +143,41 @@ async def find_unique_transaction_match(
         card = bool(found) and (
             await session.scalar(select(Account.type).where(Account.id == account_id))
         ) == "credit_card"
-    incoming_descriptions = (
-        txn_data.description,
-        getattr(txn_data, "payee", None),
-        getattr(txn_data, "payee_raw", None),
-    )
-    matches = [
-        candidate
-        for candidate in found
-        if any(
-            descriptions_match(candidate_description, incoming_description, card=card)
-            for candidate_description in (
-                candidate.description,
-                candidate.original_description,
-                candidate.payee,
-            )
-            for incoming_description in incoming_descriptions
+    is_card = bool(card)
+    incoming_texts = [
+        normalized
+        for value in (
+            txn_data.description,
+            getattr(txn_data, "payee", None),
+            getattr(txn_data, "payee_raw", None),
         )
+        if (normalized := _normalize_description(value, card=is_card))
     ]
+    incoming_merchants = _quoted_merchants(incoming_texts)
+
+    def texts_of(candidate: Transaction) -> list[str]:
+        return [
+            normalized
+            for value in (candidate.description, candidate.original_description, candidate.payee)
+            if (normalized := _normalize_description(value, card=is_card))
+        ]
+
+    matches: list[Transaction] = []
+    strict: list[Transaction] = []
+    for candidate in found:
+        texts = texts_of(candidate)
+        merchants = _quoted_merchants(texts)
+        if incoming_merchants and merchants and not incoming_merchants & merchants:
+            # The IOF of another purchase, whatever generic text it also kept.
+            continue
+        if any(_normalized_match(incoming, text) for incoming in incoming_texts for text in texts):
+            matches.append(candidate)
+            if set(incoming_texts) & set(texts):
+                strict.append(candidate)
     if len(matches) <= 1:
         return matches[0] if matches else None
-
-    incoming_exact = [
-        normalized
-        for value in incoming_descriptions
-        if (normalized := _normalize_description(value, card=card))
-    ]
-    exact_matches = [
-        candidate
-        for candidate in matches
-        if any(
-            _normalized_match(incoming, _normalize_description(value, card=card))
-            for incoming in incoming_exact
-            for value in (
-                candidate.description,
-                candidate.original_description,
-                candidate.payee,
-            )
-        )
-    ]
-    if exact_matches:
-        # Indistinguishable exact candidates form a multiset. Consume one
-        # deterministically; the caller's exclusions prevent reusing it.
-        return min(exact_matches, key=lambda candidate: str(candidate.id))
-    return None
+    # A row naming the same text (the same merchant's IOF) before one that
+    # only says it is an IOF on a purchase. Indistinguishable candidates form
+    # a multiset: consume one deterministically; the caller's exclusions
+    # prevent reusing it.
+    return min(strict or matches, key=lambda candidate: str(candidate.id))

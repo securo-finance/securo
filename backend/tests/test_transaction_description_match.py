@@ -14,7 +14,10 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.transaction import TransactionImport
 from app.services.import_service import import_transactions
-from app.services.transaction_match_service import descriptions_match
+from app.services.transaction_match_service import (
+    descriptions_match,
+    find_unique_transaction_match,
+)
 
 
 @pytest.mark.parametrize(
@@ -228,3 +231,119 @@ async def test_a_quoted_iof_does_not_take_another_purchases_quoted_iof(
         "ofx",
     )
     assert imported == 1
+
+
+def _iof_feed_row(
+    test_user, test_workspace, test_account, row_id: str, description: str, original: str
+) -> Transaction:
+    row = _feed_row(test_user, test_workspace, test_account, description, "debit", 7)
+    row.id = uuid.UUID(row_id)
+    row.original_description = original
+    return row
+
+
+@pytest.mark.asyncio
+async def test_a_quoted_iof_is_not_taken_through_the_generic_text_a_row_kept(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """A rule renamed a synced IOF to its purchase; the generic text stays in
+    `original_description`. The IOF of another purchase is not taken for it."""
+    test_account.type = "credit_card"
+    session.add(
+        _iof_feed_row(
+            test_user,
+            test_workspace,
+            test_account,
+            "00000000-0000-0000-0000-000000000001",
+            'IOF de "Loja Exterior"',
+            "IOF de compra internacional",
+        )
+    )
+    await session.commit()
+    imported, _, _, _ = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [_statement_row('IOF de "Outra Loja"', "debit", 7, "fit-1")],
+        "ofx",
+    )
+    assert imported == 1
+
+
+@pytest.mark.asyncio
+async def test_a_quoted_iof_takes_its_own_purchase_before_a_generic_row(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Two synced IOF of one amount and day: a generic one, sorting first, and
+    one a rule named after its purchase. The named purchase takes its own row
+    and the other purchase the generic one."""
+    test_account.type = "credit_card"
+    generic = "IOF de compra internacional"
+    session.add(
+        _iof_feed_row(
+            test_user,
+            test_workspace,
+            test_account,
+            "00000000-0000-0000-0000-000000000001",
+            generic,
+            generic,
+        )
+    )
+    named = 'IOF de "Loja Exterior"'
+    session.add(
+        _iof_feed_row(
+            test_user,
+            test_workspace,
+            test_account,
+            "ffffffff-0000-0000-0000-000000000002",
+            named,
+            named,
+        )
+    )
+    await session.commit()
+    statement = [
+        _statement_row(named, "debit", 7, "fit-1"),
+        _statement_row('IOF de "Outra Loja"', "debit", 7, "fit-2"),
+    ]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, statement, "ofx"
+    )
+    assert (imported, skipped) == (0, 2)
+
+
+@pytest.mark.asyncio
+async def test_the_matcher_prefers_the_same_purchases_iof_to_a_generic_one(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Asked with both rows at once (as a sync asks), the matcher gives the
+    named purchase its own row, though the generic one sorts first."""
+    generic = "IOF de compra internacional"
+    named = 'IOF de "Loja Exterior"'
+    rows = [
+        _iof_feed_row(
+            test_user,
+            test_workspace,
+            test_account,
+            "00000000-0000-0000-0000-000000000001",
+            generic,
+            generic,
+        ),
+        _iof_feed_row(
+            test_user,
+            test_workspace,
+            test_account,
+            "ffffffff-0000-0000-0000-000000000002",
+            named,
+            named,
+        ),
+    ]
+    match = await find_unique_transaction_match(
+        session,
+        test_account.id,
+        _statement_row(named, "debit", 7, "fit-1"),
+        ("sync",),
+        candidates=rows,
+        card=True,
+    )
+    assert match is rows[1]
