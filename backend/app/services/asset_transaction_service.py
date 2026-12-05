@@ -872,7 +872,9 @@ async def buy_into_holding(
             Asset.is_archived.is_(False),
         )
         # Locked like the other ledger writes: its units are read below and
-        # written after the quote lookup.
+        # written after the quote lookup. By id, like the order import, so two
+        # writers matching the same holdings never take them in opposite order.
+        .order_by(Asset.id)
         .with_for_update()
     )
     asset = _holding_to_buy_into(list(result.scalars().all()), ticker)
