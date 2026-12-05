@@ -1596,8 +1596,8 @@ async def test_update_transfer_propagates_metadata_without_changing_synced_value
         {"amount": Decimal("999.99")},
         {"date": date(2025, 3, 10)},
         {"amount": Decimal("999.99"), "date": date(2025, 3, 10)},
-        # A null amount is refused by the schema itself now (issue #321).
-        {"date": None},
+        # A null amount or date is refused by the schema itself now (issue
+        # #321, internal QA task 809), in tests/test_transaction_update_nulls.py.
     ],
 )
 async def test_update_synced_transaction_rejects_provider_fields_before_metadata(
