@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select
+from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -183,6 +183,45 @@ def account_totals_aggregate_first(
     if account_filter is not None:
         query = query.where(account_filter(grouped, Account))
     return query
+
+
+def in_bill_window(
+    date_col,
+    date_from: Optional[date],
+    date_to: Optional[date],
+    purchase_window: Optional[tuple[date, date]],
+    bill_due_date,
+):
+    """Whether a row no bill is linked to belongs to the bill whose window
+    is ``[date_from, date_to]`` (previous due date + 1, due date).
+
+    A row moved by hand onto a bill (``effective_bill_date``, #162) names it
+    by its due date, so it is placed by the bill window. Any other row is
+    placed by the cycle it was made in, ``purchase_window`` from
+    ``credit_card_service.bill_purchase_window``, so a purchase made after
+    the close counts only on the next bill, or by its ``effective_date``
+    when that already names this bill's due date ``bill_due_date`` (the
+    sync classified it to this bill). Without a purchase window every row
+    is placed by the bill window."""
+    bounds = []
+    if date_from is not None:
+        bounds.append(date_col >= date_from)
+    if date_to is not None:
+        bounds.append(date_col <= date_to)
+    in_window = and_(true(), *bounds)
+    if purchase_window is None:
+        return in_window
+    first, last = purchase_window
+    return or_(
+        and_(Transaction.effective_bill_date.is_not(None), in_window),
+        and_(
+            Transaction.effective_bill_date.is_(None),
+            or_(
+                and_(date_col >= first, date_col <= last),
+                Transaction.effective_date == bill_due_date,
+            ),
+        ),
+    )
 
 
 def reporting_date_col(accounting_mode: str):

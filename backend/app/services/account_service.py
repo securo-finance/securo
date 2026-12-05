@@ -36,6 +36,7 @@ from app.services._query_filters import (
     counts_as_pnl,
     counts_in_current_balance,
     counts_on_bill,
+    in_bill_window,
     is_confirmed,
     is_inside_provider_snapshot,
     is_not_future,
@@ -50,6 +51,7 @@ from app.services._query_filters import (
 from app.services import loan_schedule, mortgage_service
 from app.services.credit_card_service import (
     apply_effective_date,
+    bill_purchase_window,
     cc_cycle_bill_due_dates,
     compute_available_credit,
     get_cycle_dates,
@@ -1330,13 +1332,39 @@ async def get_account_summary(
             and_(override > cycle["prev"], override <= cycle["this"]),
         )
 
+    # A selected bill places the rows no bill is linked to by the cycle they
+    # were made in (see `in_bill_window`), not by purchase date up to the
+    # due date (internal QA task 801).
+    purchase_window = (
+        bill_purchase_window(date_from, date_to, account.statement_close_day)
+        if bill_id is not None and explicit_window and account.type == "credit_card"
+        else None
+    )
+
     def _before_window():
         """Rows that belong to an earlier cycle than this one, under the
         same rule as `_membership`: without a cycle, anything bucketed
         before the window; with one, rows without an override bucketed
         before the window plus overrides on or before the previous bill's
         due date. Keeps older debt and this cycle's rows disjoint, so a
-        charge moved onto the previous bill counts as older debt."""
+        charge moved onto the previous bill counts as older debt. With a
+        selected bill, an unlinked row without an override is older debt
+        only when it was made before this bill's cycle."""
+        if purchase_window is not None:
+            return or_(
+                and_(
+                    or_(
+                        Transaction.bill_id.is_not(None),
+                        Transaction.effective_bill_date.is_not(None),
+                    ),
+                    bucket_date < date_from,
+                ),
+                and_(
+                    Transaction.bill_id.is_(None),
+                    Transaction.effective_bill_date.is_(None),
+                    bucket_date < purchase_window[0],
+                ),
+            )
         if cycle is None or cycle["degenerate"]:
             return bucket_date < date_from
         override = Transaction.effective_bill_date
@@ -1382,8 +1410,9 @@ async def get_account_summary(
                     Transaction.effective_bill_date.is_(None),
                     Transaction.effective_date != active_due_subq,
                 )),
-                bucket_date >= date_from,
-                bucket_date <= date_to,
+                in_bill_window(
+                    bucket_date, date_from, date_to, purchase_window, active_due_subq,
+                ),
             )
             return query.where(or_(Transaction.bill_id == bill_id, unlinked_in_window))
         # Cycle-math fallback. Opt-in `unbilled_only` excludes already-billed

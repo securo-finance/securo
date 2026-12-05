@@ -71,7 +71,11 @@ from app.services import (
 )
 from app.services.account_service import get_account, get_running_balances
 from app.services.primary_restamp_service import typed_primary_amount
-from app.services.credit_card_service import apply_effective_date, cc_cycle_bill_due_dates
+from app.services.credit_card_service import (
+    apply_effective_date,
+    bill_purchase_window,
+    cc_cycle_bill_due_dates,
+)
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -89,6 +93,7 @@ from app.services._query_filters import (
     category_counts_as_pnl,
     counts_as_pnl,
     counts_as_user_pnl_row,
+    in_bill_window,
     is_not_ignored,
     is_transfer,
     is_transfer_row,
@@ -837,10 +842,18 @@ async def get_transactions(
                     Transaction.effective_date != active_due_subq,
                 )),
             ]
-            if from_date:
-                unlinked_clauses.append(filter_date_col >= from_date)
-            if to_date:
-                unlinked_clauses.append(filter_date_col <= to_date)
+            # Same placement as the bill's totals: an unlinked purchase
+            # counts on the bill its cycle closes into, so one made after
+            # the close stays off it (internal QA task 801).
+            close_day = (await session.execute(
+                select(Account.statement_close_day)
+                .join(CreditCardBill, CreditCardBill.account_id == Account.id)
+                .where(CreditCardBill.id == bill_id)
+            )).scalar_one_or_none()
+            unlinked_clauses.append(in_bill_window(
+                filter_date_col, from_date, to_date,
+                bill_purchase_window(from_date, to_date, close_day), active_due_subq,
+            ))
             bill_predicates.append(_and(*unlinked_clauses))
         base_query = base_query.where(or_(*bill_predicates))
     else:

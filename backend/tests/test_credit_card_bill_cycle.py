@@ -1,0 +1,254 @@
+"""A purchase belongs to one bill, whether or not the bank linked it yet.
+
+A synced bill carries the purchases the bank linked to it. Purchases with no
+bill yet are placed by the cycle they were made in: from the previous bill's
+close day up to the day before this bill's close. The bill view used to place
+them by purchase date up to the bill's DUE date instead, so a purchase made
+between the close and the due date counted on the closed bill and again on
+the next cycle (internal QA task 801).
+"""
+
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+import pytest_asyncio
+
+from app.models.account import Account
+from app.models.credit_card_bill import CreditCardBill
+from app.models.transaction import Transaction
+from app.services import account_service
+from app.services.account_service import get_account_summary
+from app.services.credit_card_service import (
+    bill_purchase_window,
+    close_date_for_bill,
+    compute_effective_date,
+)
+from app.services.transaction_service import get_transactions
+
+TODAY = date(2026, 12, 4)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_today(monkeypatch):
+    monkeypatch.setattr(account_service, "app_today", lambda: TODAY)
+
+
+async def _card(session, user, workspace, close_day, due_day) -> Account:
+    account = Account(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        name=f"card {close_day}/{due_day}", type="credit_card",
+        balance=Decimal("0"), currency="BRL",
+        statement_close_day=close_day, payment_due_day=due_day,
+    )
+    session.add(account)
+    await session.flush()
+    return account
+
+
+async def _bill(session, user, workspace, account, due, total) -> CreditCardBill:
+    bill = CreditCardBill(
+        user_id=user.id, workspace_id=workspace.id, account_id=account.id,
+        external_id=f"bill-{due.isoformat()}", due_date=due,
+        total_amount=Decimal(total), currency="BRL",
+        created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
+    )
+    session.add(bill)
+    await session.flush()
+    return bill
+
+
+async def _purchase(
+    session, user, workspace, account, on, amount, *, bill=None, override=None,
+) -> Transaction:
+    effective = override or (bill.due_date if bill else compute_effective_date(
+        on, account.statement_close_day, account.payment_due_day,
+    ))
+    tx = Transaction(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        account_id=account.id, description=f"purchase {on}",
+        amount=Decimal(amount), currency="BRL", amount_primary=Decimal(amount),
+        date=on, effective_date=effective, effective_bill_date=override,
+        type="debit", source="sync", status="posted",
+        bill_id=bill.id if bill else None,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(tx)
+    await session.flush()
+    return tx
+
+
+def _bill_window(bill, prev_bill):
+    """The window the account page sends for a bill (rangeForBill)."""
+    return prev_bill.due_date + timedelta(days=1), bill.due_date
+
+
+async def _total(session, workspace, account, start, end, **scope):
+    """The card's "Bill total" for a window, as the account page reads it."""
+    summary = await get_account_summary(
+        session, account.id, workspace.id, date_from=start, date_to=end, **scope,
+    )
+    assert summary is not None
+    return Decimal(str(summary["projected_expenses"])).quantize(Decimal("0.01"))
+
+
+async def _bill_total(session, workspace, account, bill, prev_bill):
+    start, end = _bill_window(bill, prev_bill)
+    return await _total(session, workspace, account, start, end, bill_id=bill.id)
+
+
+async def _bill_rows(session, user, workspace, account, bill, prev_bill):
+    start, end = _bill_window(bill, prev_bill)
+    rows, _, _ = await get_transactions(
+        session, workspace.id, user.id, account_id=account.id, bill_id=bill.id,
+        from_date=start, to_date=end, accounting_mode="cash",
+    )
+    return {tx.id for tx in rows}
+
+
+async def _open_cycle_total(session, workspace, account, start, end):
+    return await _total(session, workspace, account, start, end, unbilled_only=True)
+
+
+@pytest_asyncio.fixture
+async def card_c(session, test_user, test_workspace):
+    """Closes on the 25th, due on the 5th. The December bill (closed 25/11)
+    is published; the purchases of 27/11 and 02/12 have no bill yet."""
+    account = await _card(session, test_user, test_workspace, 25, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "300.00")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "1596.35")
+    await _purchase(session, test_user, test_workspace, account, date(2026, 10, 10), "300.00", bill=nov)
+    linked = [
+        await _purchase(session, test_user, test_workspace, account, date(2026, 10, 25), "500.00", bill=dec),
+        await _purchase(session, test_user, test_workspace, account, date(2026, 11, 24), "1096.35", bill=dec),
+    ]
+    after_close = [
+        await _purchase(session, test_user, test_workspace, account, date(2026, 11, 27), "212.26"),
+        await _purchase(session, test_user, test_workspace, account, date(2026, 12, 2), "249.27"),
+    ]
+    await session.commit()
+    return account, nov, dec, linked, after_close
+
+
+@pytest.mark.asyncio
+async def test_purchase_after_close_stays_off_the_closed_bill(session, test_user, test_workspace, card_c):
+    account, nov, dec, linked, after_close = card_c
+
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("1596.35")
+    assert await _bill_rows(session, test_user, test_workspace, account, dec, nov) == {
+        tx.id for tx in linked
+    }
+    # The open cycle [25/11, 24/12] is the only place they count.
+    assert await _open_cycle_total(
+        session, test_workspace, account, date(2026, 11, 25), date(2026, 12, 24),
+    ) == Decimal("461.53")
+
+
+@pytest.mark.asyncio
+async def test_each_purchase_counts_in_one_bar(session, test_user, test_workspace, card_c):
+    account, nov, dec, _, _ = card_c
+    # Oldest bill: the page sends a 45-day window before its due date.
+    nov_total = await _total(
+        session, test_workspace, account,
+        nov.due_date - timedelta(days=45), nov.due_date, bill_id=nov.id,
+    )
+    dec_total = await _bill_total(session, test_workspace, account, dec, nov)
+    open_total = await _open_cycle_total(
+        session, test_workspace, account, date(2026, 11, 25), date(2026, 12, 24),
+    )
+
+    assert (nov_total, dec_total, open_total) == (
+        Decimal("300.00"), Decimal("1596.35"), Decimal("461.53"),
+    )
+    spent = Decimal("300.00") + Decimal("1596.35") + Decimal("461.53")
+    assert nov_total + dec_total + open_total == spent
+
+
+@pytest.mark.asyncio
+async def test_unbilled_purchase_before_close_counts_on_the_bill(session, test_user, test_workspace, card_c):
+    """A manual purchase the bank never linked still counts on the bill its
+    cycle closes into, including one made between the previous close and
+    the previous due date (it was never part of the November bill)."""
+    account, nov, dec, _, _ = card_c
+    before_prev_due = await _purchase(session, test_user, test_workspace, account, date(2026, 11, 1), "40.00")
+    before_close = await _purchase(session, test_user, test_workspace, account, date(2026, 11, 20), "30.00")
+    await session.commit()
+
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("1666.35")
+    rows = await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert {before_prev_due.id, before_close.id} <= rows
+    nov_rows, _, _ = await get_transactions(
+        session, test_workspace.id, test_user.id, account_id=account.id, bill_id=nov.id,
+        from_date=nov.due_date - timedelta(days=45), to_date=nov.due_date,
+        accounting_mode="cash",
+    )
+    assert before_prev_due.id not in {tx.id for tx in nov_rows}
+
+
+@pytest.mark.asyncio
+async def test_bill_override_still_wins(session, test_user, test_workspace, card_c):
+    """A purchase after the close, moved by hand onto the December bill
+    (#162) with a date that is not the bill's due date, so no bill is
+    linked, still counts there."""
+    account, nov, dec, _, _ = card_c
+    moved = await _purchase(
+        session, test_user, test_workspace, account, date(2026, 11, 28), "10.00",
+        override=date(2026, 12, 3),
+    )
+    await session.commit()
+
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("1606.35")
+    assert moved.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "prev_due, due, last_in, first_out",
+    [
+        # Closes on the 31st, so on the 30th in November.
+        (date(2026, 11, 10), date(2026, 12, 10), date(2026, 11, 29), date(2026, 11, 30)),
+        # And on the 28th in February.
+        (date(2027, 2, 10), date(2027, 3, 10), date(2027, 2, 27), date(2027, 2, 28)),
+    ],
+)
+async def test_card_closing_on_the_31st(
+    session, test_user, test_workspace, prev_due, due, last_in, first_out,
+):
+    account = await _card(session, test_user, test_workspace, 31, 10)
+    prev = await _bill(session, test_user, test_workspace, account, prev_due, "0")
+    bill = await _bill(session, test_user, test_workspace, account, due, "0")
+    inside = await _purchase(session, test_user, test_workspace, account, last_in, "70.00")
+    outside = await _purchase(session, test_user, test_workspace, account, first_out, "90.00")
+    await session.commit()
+
+    rows = await _bill_rows(session, test_user, test_workspace, account, bill, prev)
+    assert inside.id in rows
+    assert outside.id not in rows
+
+
+@pytest.mark.parametrize(
+    "start, end, close_day, expected",
+    [
+        # Close 25 / due 5: the December bill holds 25/10 to 24/11.
+        (date(2026, 11, 6), date(2026, 12, 5), 25, (date(2026, 10, 25), date(2026, 11, 24))),
+        # Due before close (close 24 / due 18): the August bill holds 24/06 to 23/07.
+        (date(2026, 7, 19), date(2026, 8, 18), 24, (date(2026, 6, 24), date(2026, 7, 23))),
+        # Close 31 clamps to the month's last day.
+        (date(2026, 11, 11), date(2026, 12, 10), 31, (date(2026, 10, 31), date(2026, 11, 29))),
+        (None, date(2026, 12, 10), 31, None),
+        (date(2026, 11, 11), date(2026, 12, 10), None, None),
+    ],
+)
+def test_bill_purchase_window(start, end, close_day, expected):
+    assert bill_purchase_window(start, end, close_day) == expected
+
+
+def test_close_date_for_bill_matches_the_cycle_math():
+    for due_day, close_day in ((5, 25), (18, 24), (10, 31), (25, 5)):
+        purchase = date(2026, 1, 1)
+        while purchase < date(2027, 3, 1):
+            due = compute_effective_date(purchase, close_day, due_day)
+            close = close_date_for_bill(due, close_day)
+            assert close - timedelta(days=40) < purchase < close, (purchase, due, close)
+            purchase += timedelta(days=1)
