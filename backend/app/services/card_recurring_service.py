@@ -181,16 +181,18 @@ def _billed_monthly(rows: list[tuple[Transaction, Decimal]]) -> bool:
 def _price_moved(
     rows: list[tuple[Transaction, Decimal]], bands: list[list[tuple[Transaction, Decimal]]]
 ) -> bool:
-    """Each band is one stretch of the series in date order.
+    """The price stepped from one level to another instead of going up and down.
 
-    39.90 until May and 55.90 since is a price that moved, even one charge
-    after the change; 990, 1260, 1050, 1383 is a bill that varies, its bands
-    taking turns.
+    In date order each band is one stretch, except at most one band that
+    comes back once. 39.90 until May and 55.90 since is a price that moved,
+    even one charge after the change; 55.90, a three-month discount at 27.95,
+    then 55.90 again is a promo that ended. 990, 1260, 1050, 1383 is a bill
+    that varies, its bands taking turns again and again.
     """
     band_of = {id(row): n for n, band in enumerate(bands) for row in band}
     ordered = [band_of[id(row)] for row in sorted(rows, key=lambda r: r[0].date)]
     stretches = 1 + sum(a != b for a, b in zip(ordered, ordered[1:]))
-    return stretches == len(bands)
+    return stretches - len(bands) <= 1
 
 
 def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:

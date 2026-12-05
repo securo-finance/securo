@@ -495,6 +495,51 @@ async def test_a_price_change_past_one_band_shows_the_current_price(session):
 
 
 @pytest.mark.asyncio
+async def test_a_discount_that_ended_shows_the_regular_price_not_an_average(session):
+    user_id, ws, card, _ = await _card_workspace(session)
+    for m in range(1, 13):
+        # Half price from May to July, then back to 55.90.
+        session.add(
+            _tx(
+                user_id,
+                ws,
+                card,
+                "NETFLIX.COM",
+                "27.95" if 5 <= m <= 7 else "55.90",
+                date(2026, m, 17),
+            )
+        )
+        # One month at half price in March.
+        session.add(
+            _tx(user_id, ws, card, "SMART FIT", "59.95" if m == 3 else "119.90", date(2026, m, 5))
+        )
+    await session.commit()
+
+    result = await detect_card_recurring(session, ws.id, reference_date=date(2026, 12, 20))
+
+    assert {
+        i.key: (i.kind, i.monthly_cost, i.annual_cost, i.is_active, i.occurrence_count)
+        for i in result.items
+    } == {
+        # The averages would be 48.91 and 114.90.
+        "netflix:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("55.90"),
+            Decimal("670.80"),
+            True,
+            12,
+        ),
+        "smart:monthly": (
+            CardRecurringKindEnum.SUBSCRIPTION,
+            Decimal("119.90"),
+            Decimal("1438.80"),
+            True,
+            12,
+        ),
+    }
+
+
+@pytest.mark.asyncio
 async def test_a_varying_bill_seen_all_year_costs_what_was_billed(session):
     user_id, ws, card, _ = await _card_workspace(session)
     # Dec 2025 to Nov 2026 with no bill in May: 11 bills over the year.
