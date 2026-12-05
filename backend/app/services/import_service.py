@@ -293,12 +293,12 @@ def _memo_counterparty(memo: str | None) -> Optional[str]:
     Nubank, and banks with its layout, send no <NAME> on a Pix and write
     "<kind> - <name> - <document> - <bank, branch and account>" in the memo.
     Only that exact shape is read: a known transfer kind first, a CPF or CNPJ
-    third, so a name is never guessed out of free text.
+    third and the bank after it, so a name is never guessed out of free text.
     """
     if not memo:
         return None
     parts = [part.strip() for part in memo.split(" - ")]
-    if len(parts) < 3 or _fold(parts[0]) not in _MEMO_TRANSFER_KINDS:
+    if len(parts) < 4 or not parts[3] or _fold(parts[0]) not in _MEMO_TRANSFER_KINDS:
         return None
     name, document = parts[1], parts[2]
     if not name or _MEMO_DOCUMENT.match(name) or not _MEMO_DOCUMENT.match(document):
@@ -1284,13 +1284,11 @@ _MATCH_REACH_DAYS = 3
 
 
 class _StatementRows:
-    """The account's rows around the file's dates, and the rows this import adds.
+    """The account's rows around the file's dates.
 
     Duplicate detection asks, for every file row, whether the account
-    already holds it, a row this same file added included. Loaded once and
-    kept up to date as rows land, the rows answer that in memory, on the
-    terms the per-row query used. They are the session's own objects, so a
-    placeholder an earlier row upgraded is seen as it now is.
+    already holds it. Loaded once, before any row lands, the rows answer
+    that in memory, on the terms the per-row query used.
     """
 
     def __init__(self, rows: list[Transaction]):
@@ -1311,9 +1309,6 @@ class _StatementRows:
             .order_by(Transaction.created_at, Transaction.id)
         )
         return cls(list(result.scalars().all()))
-
-    def add(self, transaction: Transaction) -> None:
-        self.rows.append(transaction)
 
     def duplicate_of(
         self,
@@ -1374,21 +1369,24 @@ class _StatementRows:
                     continue
                 if row.external_id != txn_data.external_id:
                     continue
-                if (
-                    row.payee
-                    and txn_data.payee_raw
-                    and row.payee.casefold() != txn_data.payee_raw.casefold()
-                ):
-                    # The same FITID and memo for another counterparty.
-                    continue
+                payees = ((row.payee or "").casefold(), (txn_data.payee_raw or "").casefold())
+                if payees[0] != payees[1]:
+                    if all(payees):
+                        # The same FITID and memo for another counterparty.
+                        continue
+                    if row.id in owned_by_file or row.id in matched_existing_ids:
+                        # One side names no one (a row imported before
+                        # names were read): it stands for one entry, and
+                        # not one the file repeats with its own name.
+                        continue
                 if row.date == txn_data.date or (
                     row.import_id in utc_dated_import_ids
                     and abs((row.date - txn_data.date).days) <= 1
                 ):
                     return row
             elif fields_match and row.id not in owned_by_file:
-                # A synced row recording a statement row this file lists is
-                # that row's; recording another, it is any format's match.
+                # A row recording a statement row this file lists is that
+                # row's; recording another, it is any format's match.
                 return row
         return adopted_match
 
@@ -1477,7 +1475,6 @@ async def import_transactions(
     imported = 0
     landed: list[Transaction] = []
     skipped = 0
-    matched_existing_ids: set[uuid.UUID] = set()
     effective_format = (detected_format or source or "").lower()
     should_detect_duplicates = detect_duplicates if effective_format == "csv" else True
     # Imports parsed before OFX offsets were dropped: only their rows may sit
@@ -1521,104 +1518,132 @@ async def import_transactions(
     importing_user = await session.get(User, user_id)  # noqa: F841
     payee_ids: dict[str, uuid.UUID] = {}
 
-    # Which synced row each file row repeats, decided for the whole file
-    # before any row lands. Asked row by row, the first row reached took any
-    # synced row within reach, so with the same counterparty and amount on
-    # nearby days it could take another day's copy and leave that day's row
-    # to be imported twice. Instead the rows and the synced rows each could
-    # repeat are paired as many as can be, nearest day first: a row keeps a
-    # copy unless another row needs it and it can reach one farther away.
+    # What each file row is, decided for the whole file before any row lands,
+    # so that no row's outcome depends on what an earlier row did on its way
+    # in (a copy it took, a placeholder it upgraded). Every skipped row maps
+    # to the row it repeats; the loop below only carries the decisions out.
     #
-    # Left out of the pairing, since they are skipped for something else:
-    # a row the account already holds (by FITID, recorded statement row, or
-    # fields), whose stored row is then no one's copy; a row repeating an
-    # earlier file row's FITID, date, type, amount, text and counterparty
-    # (some banks reuse a FITID for distinct entries of one day, to
-    # different people); and a row without a FITID repeating, by its fields,
-    # an earlier file row that is sure to land (held by nothing, with no
-    # synced row to repeat), each such row taken by one repeat, as the loop
-    # below would find them. A synced row that already records another
-    # statement row is that row's, not a candidate.
-    synced_copy_of: dict[int, Transaction] = {}
+    # 1. Rows the account already holds: `duplicate_of` against the stored
+    #    rows, in file order, a row matched by its fields matched once.
+    # 2. Repeats within the file. A row with a FITID repeats an earlier one
+    #    with the same FITID, date, type, amount and counterparty (some banks
+    #    reuse a FITID for entries of one day to different people). A row without one repeats, by its fields, an earlier file row
+    #    with a FITID the account does not hold, each such row repeated once;
+    #    identical rows without a FITID are distinct entries.
+    # 3. Synced rows the rest repeat, paired as many as can be, nearest day
+    #    first: matched row by row, the first row reached took any synced row
+    #    in reach, so with one counterparty and amount on nearby days it could
+    #    take another day's copy and leave that day's row to land twice. A
+    #    synced row recording a statement row this file lists is that row's
+    #    (step 1 gives it to that row, and no row without a FITID takes it by
+    #    its fields first); one recording any other FITID is no FITID row's.
+    # 4. Anything left lands.
+    skip_against: dict[int, Transaction] = {}
     in_file_repeat: set[int] = set()
-    held_rows: set[int] = set()
-    synced_pool: list[Transaction] = []
-    owned_here: set[uuid.UUID] = set()
+    recorded_by: dict[int, Transaction] = {}
     if should_detect_duplicates:
-        claimed: set[uuid.UUID] = set()
-        candidates: dict[int, list[tuple[int, Transaction]]] = {}
-        fitid_keys: set[tuple] = set()
-        # Synced rows recording a statement row this file lists: that row's.
         by_fitid: dict[str, list[TransactionImport]] = {}
         for txn_data in included:
             if txn_data.external_id:
                 by_fitid.setdefault(txn_data.external_id, []).append(txn_data)
-        owned_here.update(
+        # Stored rows recording a statement row this file lists (a synced
+        # row one was skipped against, a row a sync adopted, a placeholder one
+        # upgraded), and rows a file row repeats by FITID with the same
+        # counterparty, are that row's: no row matches them by its fields, or
+        # by its FITID with a counterparty one side does not name, first.
+        owned_here = {
             row.id
             for row in statement_rows.rows
-            if row.source in _SYNCED_SOURCES
-            and any(
-                _records_statement_row(recorded, txn_data, utc_dated_import_ids)
+            if any(
+                txn_data.type == row.type
+                and _cents(txn_data.amount) == _cents(row.amount)
+                and _records_statement_row(recorded, txn_data, utc_dated_import_ids)
                 for recorded in statement_rows_of(row.raw_data)
                 for txn_data in by_fitid.get(str(recorded.get("external_id")), ())
             )
-        )
+            or any(
+                txn_data.date == row.date
+                and txn_data.type == row.type
+                and _cents(txn_data.amount) == _cents(row.amount)
+                and (txn_data.payee_raw or "").casefold() == (row.payee or "").casefold()
+                for txn_data in by_fitid.get(row.external_id or "", ())
+            )
+        }
 
-        synced_pool[:] = [
-            row
-            for row in statement_rows.rows
-            if row.source in _SYNCED_SOURCES and row.id not in owned_here
-        ]
+        def same_counterparty(a: TransactionImport, b: TransactionImport) -> bool:
+            # One parser read both rows: a name on one and none on the other
+            # is a difference, not a gap.
+            return (a.payee_raw or "").casefold() == (b.payee_raw or "").casefold()
 
         def fields_of(txn_data: TransactionImport) -> tuple:
             return (txn_data.date, txn_data.type, _cents(txn_data.amount), txn_data.description)
 
+        claimed: set[uuid.UUID] = set()
+        entries: list[int] = []  # rows neither held nor repeats, in file order
+        repeatable: Counter[tuple] = Counter()  # unrepeated FITID entries, by fields
+        seen_fitids: dict[str, list[TransactionImport]] = {}
         for index, txn_data in enumerate(included):
             if txn_data.external_id:
-                key = (txn_data.external_id, *fields_of(txn_data), txn_data.payee_raw)
-                if key in fitid_keys:
+                # A repeat of an earlier row of the file is that row, whatever
+                # the account holds (an adopted row matched by its fields, say).
+                earlier_rows = seen_fitids.setdefault(txn_data.external_id, [])
+                repeats = any(
+                    earlier.date == txn_data.date
+                    and earlier.type == txn_data.type
+                    and _cents(earlier.amount) == _cents(txn_data.amount)
+                    and same_counterparty(earlier, txn_data)
+                    for earlier in earlier_rows
+                )
+                earlier_rows.append(txn_data)
+                if repeats:
                     in_file_repeat.add(index)
                     continue
-                fitid_keys.add(key)
             held = statement_rows.duplicate_of(
                 txn_data, utc_dated_import_ids, claimed, owned_here
             )
             if held is not None:
+                skip_against[index] = held
                 claimed.add(held.id)
-                held_rows.add(index)
                 continue
-            candidates[index] = []
-        for index, found in candidates.items():
+            if not txn_data.external_id and repeatable[fields_of(txn_data)]:
+                repeatable[fields_of(txn_data)] -= 1
+                in_file_repeat.add(index)
+                continue
+            entries.append(index)
+            if txn_data.external_id:
+                repeatable[fields_of(txn_data)] += 1
+
+        synced_pool = [
+            row
+            for row in statement_rows.rows
+            if row.source in _SYNCED_SOURCES and row.id not in claimed
+        ]
+        candidates: dict[int, list[tuple[int, Transaction]]] = {}
+        for index in entries:
             txn_data = included[index]
+            found = candidates[index] = []
             for row in synced_pool:
-                if row.id in claimed or row.type != txn_data.type:
-                    continue
-                if txn_data.external_id and statement_rows_of(row.raw_data):
-                    # It stands for another FITID: `duplicate_of` decides.
+                if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
                     continue
                 distance = abs((row.date - txn_data.date).days)
-                if distance > _MATCH_REACH_DAYS or _cents(row.amount) != _cents(txn_data.amount):
+                if distance > _MATCH_REACH_DAYS:
+                    continue
+                if txn_data.external_id and statement_rows_of(row.raw_data):
                     continue
                 if await find_unique_transaction_match(
                     session, account_id, txn_data, _SYNCED_SOURCES, candidates=[row]
                 ):
                     found.append((distance, row))
             found.sort(key=lambda pair: pair[0])
-        landing: Counter[tuple] = Counter()
-        for index in list(candidates):
-            fields = fields_of(included[index])
-            if not included[index].external_id and landing[fields]:
-                landing[fields] -= 1
-                del candidates[index]
-            elif not candidates[index]:
-                landing[fields] += 1
 
-        # Shortest augmenting paths, breadth first: a row takes a free copy
-        # in reach before it displaces another row onto a farther one.
+        # Shortest augmenting paths, breadth first and without recursion: a
+        # row takes a free copy in reach before it displaces another row onto
+        # a farther one.
+        copy_of: dict[int, Transaction] = {}
         owner: dict[uuid.UUID, int] = {}
         for reach in range(_MATCH_REACH_DAYS + 1):
-            for start in candidates:
-                if start in synced_copy_of:
+            for start in entries:
+                if start in copy_of:
                     continue
                 came: dict[uuid.UUID, int] = {}
                 queue = deque([start])
@@ -1640,84 +1665,44 @@ async def import_transactions(
                         row = free
                         while True:
                             index = came[row.id]
-                            previous = synced_copy_of.get(index)
+                            previous = copy_of.get(index)
                             owner[row.id] = index
-                            synced_copy_of[index] = row
+                            copy_of[index] = row
                             if previous is None:
                                 break
                             row = previous
                         break
+        skip_against.update(copy_of)
+        recorded_by = {i: c for i, c in copy_of.items() if included[i].external_id}
+    # A placeholder a row is skipped against stands for that row: a row that
+    # lands does not upgrade it, and looks for the next placeholder instead.
+    reserved_ids = {row.id for row in skip_against.values()}
+    if incoming_pool is not None and reserved_ids:
+        incoming_pool.placeholders = [
+            pair for pair in incoming_pool.placeholders if pair[0].id not in reserved_ids
+        ]
 
     for index, txn_data in enumerate(included):
         # Resolve currency: CSV value > account currency
         txn_currency = txn_data.currency or account_currency
 
-        if should_detect_duplicates:
-            # Prefer an external ID (OFX FITID), with date retained because some
-            # Brazilian cards reuse one purchase FITID across monthly installments,
-            # and amount and type retained because some banks reuse one FITID for
-            # several distinct entries posted on the same day. The date may differ
-            # by one day only for rows of imports parsed before OFX offsets were
-            # dropped, which can sit on the neighbouring day. Any other row a day
-            # apart is a distinct entry (a recurring fee under one FITID), whether
-            # this run or an overlapping earlier statement added it.
-            # Formats without unique IDs fall back to transaction fields; compare
-            # both descriptions because rules may have changed the displayed one.
-            if index in in_file_repeat:
-                skipped += 1
-                continue
-            copy = synced_copy_of.get(index)
-            if copy is not None and copy.id not in matched_existing_ids:
-                duplicate = copy
-                if txn_data.external_id:
-                    # The synced row now stands for this statement row.
-                    copy.raw_data = with_statement_row(
-                        copy.raw_data,
-                        txn_data.external_id,
-                        txn_data.date,
-                        txn_data.description,
-                        payee=txn_data.payee_raw,
-                    )
-            else:
-                duplicate = statement_rows.duplicate_of(
-                    txn_data, utc_dated_import_ids, matched_existing_ids, owned_here
+        if index in in_file_repeat:
+            skipped += 1
+            continue
+        duplicate = skip_against.get(index)
+        if duplicate is not None:
+            copy = recorded_by.get(index)
+            if copy is not None and txn_data.external_id:
+                # The synced row now stands for this statement row.
+                copy.raw_data = with_statement_row(
+                    copy.raw_data,
+                    txn_data.external_id,
+                    txn_data.date,
+                    txn_data.description,
+                    payee=txn_data.payee_raw,
                 )
-                if duplicate is None and index in held_rows:
-                    # Held by a row an earlier file row has since taken (a
-                    # placeholder it upgraded, its text replaced): the row
-                    # was left out of the pairing, so it takes a synced copy
-                    # no other row reserved, nearest day first.
-                    reserved = {c.id for c in synced_copy_of.values()}
-                    free = [
-                        row
-                        for row in synced_pool
-                        if row.id not in reserved
-                        and row.id not in matched_existing_ids
-                        and not (txn_data.external_id and statement_rows_of(row.raw_data))
-                    ]
-                    for reach in range(_MATCH_REACH_DAYS + 1) if free else ():
-                        duplicate = await find_unique_transaction_match(
-                            session,
-                            account_id,
-                            txn_data,
-                            _SYNCED_SOURCES,
-                            date_tolerance_days=reach,
-                            candidates=free,
-                        )
-                        if duplicate is not None:
-                            if txn_data.external_id:
-                                duplicate.raw_data = with_statement_row(
-                                    duplicate.raw_data,
-                                    txn_data.external_id,
-                                    txn_data.date,
-                                    txn_data.description,
-                                    payee=txn_data.payee_raw,
-                                )
-                            break
-            if duplicate:
-                matched_existing_ids.add(duplicate.id)
-                skipped += 1
-                continue
+            skipped += 1
+            continue
 
         import_payee_id = None
         import_payee_raw = getattr(txn_data, "payee_raw", None)
@@ -1810,6 +1795,16 @@ async def import_transactions(
             # wins, the charge only fills what is still empty, and only its
             # provenance is recorded outright.
             placeholder.original_description = txn_data.description
+            if txn_data.external_id:
+                # It keeps the bill's payee: the statement row it now stands
+                # for is recorded, so importing the file again finds it.
+                placeholder.raw_data = with_statement_row(
+                    placeholder.raw_data,
+                    txn_data.external_id,
+                    txn_data.date,
+                    txn_data.description,
+                    payee=txn_data.payee_raw,
+                )
             # A bill kept in a foreign currency is answered by a charge in
             # the account's own (#1073): the row takes the charged currency.
             currency_changed = placeholder.currency != txn_currency
@@ -1905,12 +1900,9 @@ async def import_transactions(
 
         # Written with the rest of the batch at the next flush rather than
         # one INSERT per row; the id is set here, since the lookups below
-        # and the duplicate detection of later rows read it.
+        # read it.
         incoming.id = uuid.uuid4()
         session.add(incoming)
-        statement_rows.add(incoming)
-        if should_detect_duplicates and not txn_data.external_id:
-            matched_existing_ids.add(incoming.id)
         if recurring_link is not None:
             recurring_match_service.advance_past(recurring_link, txn_data.date)
 
