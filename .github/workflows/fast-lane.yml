@@ -247,8 +247,16 @@ jobs:
             // `deployment` rule. Every path that is code keeps matching: a
             // rename still reports its previous name, so moving a blocked file
             // into a documentation path does not hide it.
+            //
+            // A docs/ folder alone does not make a file documentation: the
+            // exception used to take any path with docs/ in it, so
+            // `backend/app/agents/docs/tools.py` skipped every rule. Under docs/
+            // only text and images are exempt; code there is read like code
+            // anywhere else.
             const isDocumentation = (p) =>
-              /\.(md|mdx)$/i.test(p) || /(^|\/)docs\//i.test(p);
+              /\.(md|mdx)$/i.test(p)
+              || (/(^|\/)docs\//i.test(p)
+                && /\.(txt|rst|png|jpe?g|gif|svg|webp)$/i.test(p));
 
             // A refusal used to exist only in this run's log, and a log expires:
             // the pull request a person had already approved looked exactly as
