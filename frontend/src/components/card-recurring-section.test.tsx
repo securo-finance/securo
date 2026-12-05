@@ -126,8 +126,20 @@ describe('CardRecurringSection', () => {
 
     await screen.findByText('PET SHOP')
     for (const status of screen.getAllByTestId('card-recurring-status')) {
-      expect(status).toHaveClass('max-sm:min-w-0', 'max-sm:flex-1', 'max-sm:break-words')
+      expect(status).toHaveClass('max-sm:flex-1', 'max-sm:break-words')
       expect(status.className).not.toMatch(/truncate/)
+    }
+  })
+
+  it('never lets the status shrink below its longest word, so it only breaks between words', async () => {
+    renderWithProviders(<CardRecurringSection />)
+
+    await screen.findByText('PET SHOP')
+    for (const status of screen.getAllByTestId('card-recurring-status')) {
+      // min-w-0 let the status shrink to 1-15 px, and break-words then split
+      // "Active" into "Ac/ti/ve"; break-all or wrap-anywhere would do the same.
+      expect(status.className).not.toMatch(/(^|\s)(max-sm:)?min-w-0(\s|$)/)
+      expect(status.className).not.toMatch(/break-all|wrap-anywhere/)
     }
   })
 })

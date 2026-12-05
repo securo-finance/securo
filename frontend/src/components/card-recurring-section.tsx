@@ -86,7 +86,9 @@ export function CardRecurringSection() {
       {/* On a phone the name takes the first line and the rest goes below it:
           sharing one line with the status, amount and button left one letter.
           Below the name, the status wraps rather than truncating, so "Active"
-          and "Stopped" stay readable at 320 px next to the amount and button. */}
+          and "Stopped" stay readable at 320 px next to the amount and button.
+          It keeps its automatic min-width (its longest word): with min-w-0 it
+          shrank to a few pixels and break-words split it letter by letter. */}
       <span
         data-testid="card-recurring-name"
         className="font-medium text-foreground min-w-0 flex-1 truncate max-sm:basis-full"
@@ -96,7 +98,7 @@ export function CardRecurringSection() {
       </span>
       <span
         data-testid="card-recurring-status"
-        className="text-xs text-muted-foreground max-sm:min-w-0 max-sm:flex-1 max-sm:break-words"
+        className="text-xs text-muted-foreground max-sm:flex-1 max-sm:break-words"
       >
         {item.is_active ? t('cardRecurring.active') : t('cardRecurring.stopped')}
         {' · '}
