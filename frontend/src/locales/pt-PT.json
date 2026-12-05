@@ -2269,7 +2269,8 @@
       "split_in_future": "o desdobramento não pode ter data futura",
       "nothing_held_before_split": "nenhuma unidade detida antes do desdobramento",
       "too_large": "deixaria o ativo demasiado grande para guardar",
-      "holding_moved": "a posição foi renomeada ou mudou de carteira enquanto a importação decorria"
+      "holding_moved": "a posição foi renomeada ou mudou de carteira enquanto a importação decorria",
+      "ambiguous_holding": "esta carteira tem mais de uma posição manual deste ativo; registe a ordem na posição certa"
     },
     "splitRatio": "{{old}} → {{new}}"
   },

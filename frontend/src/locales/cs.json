@@ -2408,7 +2408,8 @@
       "split_in_future": "split nemůže mít budoucí datum",
       "nothing_held_before_split": "před splitem nejsou drženy žádné kusy",
       "too_large": "pozice by byla příliš velká na uložení",
-      "holding_moved": "pozice byla během importu přejmenována nebo přesunuta do jiné peněženky"
+      "holding_moved": "pozice byla během importu přejmenována nebo přesunuta do jiné peněženky",
+      "ambiguous_holding": "tato peněženka má více ručně vedených pozic tohoto tickeru; zapište pokyn do té správné"
     },
     "splitRatio": "{{old}} → {{new}}"
   },

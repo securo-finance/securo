@@ -2270,7 +2270,8 @@
       "split_in_future": "un split no puede tener fecha futura",
       "nothing_held_before_split": "no hay unidades antes del split",
       "too_large": "dejaría el activo demasiado grande para guardarlo",
-      "holding_moved": "la posición cambió de nombre o de cartera mientras se ejecutaba la importación"
+      "holding_moved": "la posición cambió de nombre o de cartera mientras se ejecutaba la importación",
+      "ambiguous_holding": "esta cartera tiene más de una posición manual de este activo; registra la orden en la que corresponda"
     },
     "splitRatio": "{{old}} → {{new}}"
   },

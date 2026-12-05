@@ -800,3 +800,29 @@ async def test_buy_by_ticker_goes_to_the_active_hand_kept_holding_not_the_archiv
     assert r.json()["id"] == str(active.id)
     await session.refresh(archived)
     assert archived.units == Decimal("7")
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_opens_a_hand_kept_holding_when_the_only_match_is_an_archived_synced_one(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection, monkeypatch,
+):
+    """Before #2255 an archived synced holding still answered for the ticker
+    and the buy was refused (422). Put away, it no longer does: the buy opens
+    a new hand-kept holding and the synced one keeps its units."""
+    archived_synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    archived_synced.is_archived = True
+    session.add(archived_synced)
+    await session.commit()
+    monkeypatch.setattr(
+        asset_transaction_service, "get_market_price_provider", lambda: _QuoteAnyTicker()
+    )
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] != str(archived_synced.id)
+    created = await session.get(Asset, uuid.UUID(r.json()["id"]))
+    assert created is not None and created.connection_id is None and not created.is_archived
+    await session.refresh(archived_synced)
+    assert archived_synced.units == Decimal("100")
