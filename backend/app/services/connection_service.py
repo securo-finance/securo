@@ -331,9 +331,13 @@ PLUGGY_CATEGORY_MAP = {
     "Education": "Educação",
     "Subscriptions": "Assinaturas",
     "Online services": "Assinaturas",
+    # A generic transfer with two different documents reaches the Pluggy
+    # provider as "Third party transfers", which is left unmapped: a salary or
+    # a Pix to someone else is income or an expense, not a transfer.
     "Transfer": "Transferências",
     "Transfers": "Transferências",
     "Wire transfers": "Transferências",
+    "Same person transfer": "Transferências",
 }
 
 

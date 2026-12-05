@@ -12326,3 +12326,88 @@ async def test_first_import_keeps_the_posted_id_when_a_stale_pending_twin_follow
         await session.execute(select(Transaction).where(Transaction.external_id.is_not(None)))
     ).scalars().all()
     assert [(row.external_id, row.status) for row in rows] == [("p2", "posted")]
+
+
+@pytest.mark.asyncio
+async def test_match_pluggy_same_person_transfer(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Pluggy's "Same person transfer", and its sub-categories, are a move
+    between own accounts."""
+    transfers = await _make_category(session, test_user.id, "Transferências")
+    for name in ("Same person transfer", "Same person transfer - PIX"):
+        assert await _match_pluggy_category(session, test_workspace.id, name) == transfers.id
+
+
+@pytest.mark.asyncio
+async def test_match_pluggy_third_party_transfer_is_not_a_transfer(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A Pix to or from someone else (salary included) is income or an expense,
+    so it is not filed under the transfer category."""
+    await _make_category(session, test_user.id, "Transferências")
+    for name in ("Third party transfers", "Third party transfer - PIX"):
+        assert await _match_pluggy_category(session, test_workspace.id, name) is None
+
+
+@pytest.mark.asyncio
+async def test_sync_files_only_same_person_pluggy_transfers_as_transfers(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A Pluggy "Transfers" row between two different documents (a salary, a
+    Pix from someone else) is stored without the transfer category, so it
+    counts as income; one between the same document is filed as a transfer."""
+    from app.providers.pluggy import PluggyProvider
+
+    transfers = await _make_category(session, test_user.id, "Transferências")
+    conn = await _make_connection(session, test_user.id, "Pluggy Bank")
+
+    def raw(id_: str, payer: str, receiver: str) -> dict:
+        return {
+            "id": id_,
+            "description": "Transferência Recebida|ALGUEM",
+            "amount": 100,
+            "date": date.today().isoformat(),
+            "type": "CREDIT",
+            "category": "Transfers",
+            "paymentData": {
+                "payer": {"documentNumber": {"type": "CPF", "value": payer}},
+                "receiver": {"documentNumber": {"type": "CPF", "value": receiver}},
+            },
+        }
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="pluggy-acc", name="Checking",
+            type="checking", balance=Decimal("200"), currency="BRL",
+        ),
+    ])
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        PluggyProvider._parse_transaction(
+            raw("third-party", "11.222.333/0001-81", "111.444.777-35"), "auto"
+        ),
+        PluggyProvider._parse_transaction(
+            raw("same-person", "111.444.777-35", "111.444.777-35"), "auto"
+        ),
+    ])
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = {
+        t.external_id: t
+        for t in (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.external_id.in_(["third-party", "same-person"])
+                )
+            )
+        ).scalars()
+    }
+    assert rows["third-party"].category_id is None
+    assert rows["same-person"].category_id == transfers.id
