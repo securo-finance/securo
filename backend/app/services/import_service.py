@@ -1312,14 +1312,25 @@ class _StatementRows:
         the query rounded the file's amount to the column's scale, and a row
         this import added matches as it will be written.
         """
+        # A file row a sync adopted carries the provider's id in place of its
+        # FITID and has left its import (`_merge_sync_metadata`); it is still
+        # recognised by its fields, which the sync leaves as they were. Only
+        # when no row has the FITID itself: the adopted row may be another
+        # entry's, one the same statement lists further down.
+        adopted_match: Optional[Transaction] = None
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
                 continue
-            # A file row a sync adopted carries the provider's id in place of
-            # its FITID and has left its import (`_merge_sync_metadata`); it is
-            # still recognised by its fields, which the sync leaves as they were.
-            adopted = row.source in LOCAL_IMPORT_SOURCES and row.import_id is None
-            if txn_data.external_id and not adopted:
+            fields_match = (
+                row.date == txn_data.date
+                and row.id not in matched_existing_ids
+                and txn_data.description in (row.description, row.original_description)
+            )
+            if txn_data.external_id:
+                if row.source in LOCAL_IMPORT_SOURCES and row.import_id is None:
+                    if adopted_match is None and fields_match:
+                        adopted_match = row
+                    continue
                 if row.external_id != txn_data.external_id:
                     continue
                 if row.date == txn_data.date or (
@@ -1327,13 +1338,9 @@ class _StatementRows:
                     and abs((row.date - txn_data.date).days) <= 1
                 ):
                     return row
-            elif (
-                row.date == txn_data.date
-                and row.id not in matched_existing_ids
-                and txn_data.description in (row.description, row.original_description)
-            ):
+            elif fields_match:
                 return row
-        return None
+        return adopted_match
 
 
 async def import_transactions(
@@ -1475,6 +1482,7 @@ async def import_transactions(
     # So is a row repeating an earlier file row's FITID, date, type and
     # amount: it is that row again, whether that row lands or not.
     synced_copy_of: dict[int, Transaction] = {}
+    released_copies: list[Transaction] = []
     in_file_repeat: set[int] = set()
     if should_detect_duplicates:
         claimed: set[uuid.UUID] = set()
@@ -1529,10 +1537,28 @@ async def import_transactions(
             duplicate = statement_rows.duplicate_of(
                 txn_data, utc_dated_import_ids, matched_existing_ids
             )
-            if not duplicate:
-                copy = synced_copy_of.get(index)
-                if copy is not None and copy.id not in matched_existing_ids:
-                    duplicate = copy
+            reserved = synced_copy_of.get(index)
+            if duplicate and reserved is not None and reserved.id != duplicate.id:
+                # Skipped as a repeat of a row this import added: the synced
+                # copy it reserved is free for a later row that repeats it.
+                released_copies.append(reserved)
+            elif not duplicate:
+                if reserved is not None and reserved.id not in matched_existing_ids:
+                    duplicate = reserved
+                elif reserved is None and released_copies:
+                    # Nearest day first, as the copies were reserved.
+                    free = [c for c in released_copies if c.id not in matched_existing_ids]
+                    for reach in range(_MATCH_REACH_DAYS + 1):
+                        duplicate = await find_unique_transaction_match(
+                            session,
+                            account_id,
+                            txn_data,
+                            _SYNCED_SOURCES,
+                            date_tolerance_days=reach,
+                            candidates=free,
+                        )
+                        if duplicate is not None:
+                            break
             if duplicate:
                 matched_existing_ids.add(duplicate.id)
                 skipped += 1

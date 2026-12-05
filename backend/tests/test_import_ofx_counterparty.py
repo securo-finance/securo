@@ -29,9 +29,7 @@ def _ofx(*memos: str, payee: str | None = None, days: tuple[int, ...] = ()) -> b
         "<TRNTYPE>CREDIT\n"
         f"<DTPOSTED>202603{days[index] if days else 4:02d}000000[-3:BRT]\n"
         "<TRNAMT>125.40\n"
-        f"<FITID>fit-{index}\n"
-        + (f"<NAME>{payee}\n" if payee else "")
-        + f"<MEMO>{memo}\n"
+        f"<FITID>fit-{index}\n" + (f"<NAME>{payee}\n" if payee else "") + f"<MEMO>{memo}\n"
         "</STMTTRN>\n"
         for index, memo in enumerate(memos)
     )
@@ -69,10 +67,22 @@ def _ofx(*memos: str, payee: str | None = None, days: tuple[int, ...] = ()) -> b
         ),
         ("Transferência enviada - JOAO EXEMPLO - ***.444.777-** - BANCO EXEMPLO", "JOAO EXEMPLO"),
         # An unmasked CPF, an x mask, and stray spaces around the parts.
-        ("Transferência recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35 - BANCO", "FULANO EXEMPLO"),
-        ("Transferência recebida pelo Pix - FULANO EXEMPLO - xxx.444.777-xx - BANCO", "FULANO EXEMPLO"),
-        ("Transferência  recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35 - BANCO", "FULANO EXEMPLO"),
-        ("Transferência recebida pelo Pix -  FULANO EXEMPLO  - 111.444.777-35 - BANCO", "FULANO EXEMPLO"),
+        (
+            "Transferência recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35 - BANCO",
+            "FULANO EXEMPLO",
+        ),
+        (
+            "Transferência recebida pelo Pix - FULANO EXEMPLO - xxx.444.777-xx - BANCO",
+            "FULANO EXEMPLO",
+        ),
+        (
+            "Transferência  recebida pelo Pix - FULANO EXEMPLO - 111.444.777-35 - BANCO",
+            "FULANO EXEMPLO",
+        ),
+        (
+            "Transferência recebida pelo Pix -  FULANO EXEMPLO  - 111.444.777-35 - BANCO",
+            "FULANO EXEMPLO",
+        ),
     ],
 )
 def test_counterparty_of_a_transfer_memo_becomes_the_payee(memo, expected):
@@ -223,12 +233,16 @@ async def test_same_counterparty_and_amount_on_nearby_days_match_their_own_day(
 
     assert (imported, skipped) == (len(expected_imported), len(file_days) - len(expected_imported))
     landed = (
-        await session.execute(
-            select(Transaction.date).where(
-                Transaction.account_id == test_account.id, Transaction.source != "sync"
+        (
+            await session.execute(
+                select(Transaction.date).where(
+                    Transaction.account_id == test_account.id, Transaction.source != "sync"
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert sorted(d.day for d in landed) == expected_imported
 
 
@@ -268,8 +282,14 @@ async def test_a_row_already_imported_does_not_take_the_synced_copy_of_another(
 
     assert (imported, skipped) == (0, 2)
     count = (
-        await session.execute(select(Transaction.id).where(Transaction.account_id == test_account.id))
-    ).scalars().all()
+        (
+            await session.execute(
+                select(Transaction.id).where(Transaction.account_id == test_account.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     assert len(count) == 2
 
 
@@ -374,8 +394,14 @@ async def test_a_fitid_the_file_repeats_lands_once_with_or_without_a_synced_copy
 
     assert (imported, skipped) == ((0, 2) if synced else (1, 1))
     ids = (
-        await session.execute(select(Transaction.id).where(Transaction.account_id == test_account.id))
-    ).scalars().all()
+        (
+            await session.execute(
+                select(Transaction.id).where(Transaction.account_id == test_account.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     assert len(ids) == 1
 
 
@@ -398,19 +424,27 @@ async def test_a_fitid_repeat_takes_no_synced_copy_from_a_later_row(
             payee_raw=payee,
         )
 
-    rows = [row("fit-f", 4, "OUTRO EXEMPLO"), row("fit-f", 4, "COLEGA EXEMPLO"), row("fit-g", 7, "COLEGA EXEMPLO")]
+    rows = [
+        row("fit-f", 4, "OUTRO EXEMPLO"),
+        row("fit-f", 4, "COLEGA EXEMPLO"),
+        row("fit-g", 7, "COLEGA EXEMPLO"),
+    ]
     imported, skipped, _, _ = await import_transactions(
         session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
     )
 
     assert (imported, skipped) == (1, 2)
     landed = (
-        await session.execute(
-            select(Transaction.date).where(
-                Transaction.account_id == test_account.id, Transaction.source != "sync"
+        (
+            await session.execute(
+                select(Transaction.date).where(
+                    Transaction.account_id == test_account.id, Transaction.source != "sync"
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert [d.day for d in landed] == [4]
 
 
@@ -450,3 +484,223 @@ async def test_reimporting_a_statement_a_sync_adopted_skips_its_rows(
     )
 
     assert (imported, skipped) == (0, 1)
+
+
+@pytest.mark.asyncio
+async def test_an_exact_fitid_wins_over_an_adopted_row_matched_by_its_fields(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Two equal Pix on one day; a sync adopted only the first. Imported again
+    with the second listed first, the second must find its own FITID and leave
+    the adopted row to the first."""
+    memo = (
+        "Transferência recebida pelo Pix - COLEGA EXEMPLO - •••.444.777-•• - "
+        "BANCO EXEMPLO S.A. (0001) Agência: 1 Conta: 12345-6"
+    )
+    await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        parse_ofx(_ofx(memo, memo)),
+        "ofx",
+    )
+    first = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == test_account.id, Transaction.external_id == "fit-0"
+            )
+        )
+    ).scalar_one()
+    _merge_sync_metadata(
+        first,
+        TransactionData(
+            external_id="provider-1",
+            description="Pix recebido COLEGA EXEMPLO",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            raw_data={"id": "provider-1"},
+        ),
+    )
+    await session.commit()
+
+    rows = list(reversed(parse_ofx(_ofx(memo, memo))))
+    assert [r.external_id for r in rows] == ["fit-1", "fit-0"]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (0, 2)
+
+
+@pytest.mark.asyncio
+async def test_a_reserved_copy_left_unused_goes_to_the_row_that_repeats_it(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The second file row has no FITID and reserves the synced row by its
+    counterparty, but it lands as a repeat of the first file row. The synced
+    row is then free for the third row, which repeats it."""
+    session.add(
+        Transaction(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=test_account.id,
+            external_id="provider-s",
+            description="Bank transfer",
+            payee="COLEGA EXEMPLO",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            source="sync",
+            status="posted",
+        )
+    )
+    await session.commit()
+
+    def row(description: str, fitid: str | None, payee: str | None) -> TransactionImport:
+        return TransactionImport(
+            description=description,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            external_id=fitid,
+            payee_raw=payee,
+        )
+
+    rows = [
+        row("Invoice 123", "fit-a", None),
+        row("Invoice 123", None, "COLEGA EXEMPLO"),
+        row("Bank transfer", "fit-c", "COLEGA EXEMPLO"),
+        # Another entry like the third: the released copy is taken only once.
+        row("Bank transfer", "fit-d", "COLEGA EXEMPLO"),
+    ]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (2, 2)
+    stored = (
+        await session.execute(
+            select(Transaction.description, Transaction.source, Transaction.external_id).where(
+                Transaction.account_id == test_account.id
+            )
+        )
+    ).all()
+    assert sorted(tuple(r) for r in stored) == [
+        ("Bank transfer", "ofx", "fit-d"),
+        ("Bank transfer", "sync", "provider-s"),
+        ("Invoice 123", "ofx", "fit-a"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "near_id,far_id",
+    [
+        (
+            uuid.UUID("ffffffff-0000-0000-0000-000000000001"),
+            uuid.UUID("00000000-0000-0000-0000-000000000002"),
+        ),
+        (
+            uuid.UUID("00000000-0000-0000-0000-000000000001"),
+            uuid.UUID("ffffffff-0000-0000-0000-000000000002"),
+        ),
+    ],
+)
+async def test_a_released_copy_goes_to_the_nearest_row(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account, near_id, far_id
+):
+    """Two copies are released; each goes to the row of its own day, whatever
+    their ids, so the row three days off still finds its copy."""
+    for txn_id, day in ((near_id, 4), (far_id, 7)):
+        session.add(
+            Transaction(
+                id=txn_id,
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=test_account.id,
+                external_id=f"provider-{day}",
+                description="Bank transfer",
+                payee="COLEGA EXEMPLO",
+                amount=Decimal("125.40"),
+                date=date(2026, 3, day),
+                type="credit",
+                source="sync",
+                status="posted",
+            )
+        )
+    await session.commit()
+
+    def row(description: str, day: int, fitid: str | None, payee: str | None) -> TransactionImport:
+        return TransactionImport(
+            description=description,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, day),
+            type="credit",
+            external_id=fitid,
+            payee_raw=payee,
+        )
+
+    rows = [
+        row("Invoice 1", 4, "fit-a1", None),
+        row("Invoice 1", 4, None, "COLEGA EXEMPLO"),
+        row("Invoice 2", 7, "fit-a2", None),
+        row("Invoice 2", 7, None, "COLEGA EXEMPLO"),
+        row("Pix j", 5, "fit-j", "COLEGA EXEMPLO"),
+        row("Pix k", 9, "fit-k", "COLEGA EXEMPLO"),
+    ]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (2, 4)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "description,day",
+    [("Pix B", 5), ("Pix B", 4), ("Pix A", 5)],
+)
+async def test_an_adopted_row_does_not_take_a_fitid_row_of_another_day_or_description(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account, description, day
+):
+    def row(text: str, on: int, fitid: str) -> TransactionImport:
+        return TransactionImport(
+            description=text,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, on),
+            type="credit",
+            external_id=fitid,
+        )
+
+    await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, [row("Pix A", 4, "fit-0")], "ofx"
+    )
+    adopted = (
+        await session.execute(select(Transaction).where(Transaction.account_id == test_account.id))
+    ).scalar_one()
+    _merge_sync_metadata(
+        adopted,
+        TransactionData(
+            external_id="provider-1",
+            description="Pix recebido",
+            amount=Decimal("125.40"),
+            date=date(2026, 3, 4),
+            type="credit",
+            raw_data={"id": "provider-1"},
+        ),
+    )
+    await session.commit()
+
+    imported, skipped, _, _ = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [row(description, day, "fit-9")],
+        "ofx",
+    )
+
+    assert (imported, skipped) == (1, 0)
