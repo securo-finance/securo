@@ -1655,3 +1655,91 @@ def test_build_account_data_keeps_checking_zero_balance_published():
 
     assert out.balance == Decimal("0")
     assert out.balance_published is True
+
+
+# ---------------------------------------------------------------------------
+# Pluggy's generic "Transfers" category: own account or someone else's
+# ---------------------------------------------------------------------------
+
+
+def _transfer_txn(
+    category: str,
+    payer_doc: object,
+    receiver_doc: object,
+    *,
+    type_: str = "CREDIT",
+) -> dict:
+    def party(value: object) -> dict:
+        return {"documentNumber": {"type": "CPF", "value": value}} if value else {}
+
+    return {
+        "id": "t1",
+        "description": "Transferência Recebida|ALGUEM",
+        "amount": 50 if type_ == "CREDIT" else -50,
+        "date": "2026-12-04",
+        "type": type_,
+        "category": category,
+        "paymentData": {"payer": party(payer_doc), "receiver": party(receiver_doc)},
+    }
+
+
+@pytest.mark.parametrize(
+    "category,payer,receiver,type_,expected",
+    [
+        # Salary or a Pix from another person: not a transfer between own accounts.
+        ("Transfers", "11.222.333/0001-81", "111.444.777-35", "CREDIT", "Third party transfers"),
+        ("Transfers", "111.444.777-35", "529.982.247-25", "DEBIT", "Third party transfers"),
+        ("Transfer - PIX", "390.533.447-05", "111.444.777-35", "CREDIT", "Third party transfers"),
+        # Same document on both sides: money moving between the person's own accounts.
+        ("Transfers", "111.444.777-35", "11144477735", "CREDIT", "Same person transfer"),
+        # Masked or missing document: nothing to compare, the bank's word stands.
+        ("Transfers", "***.444.777-**", "111.444.777-35", "CREDIT", "Transfers"),
+        ("Transfers", None, "111.444.777-35", "CREDIT", "Transfers"),
+        # Not a CPF or CNPJ: placeholders must not read as "the same person".
+        ("Transfers", "n/a", "-", "CREDIT", "Transfers"),
+        ("Transfers", "111.444", "111.444.777-35", "CREDIT", "Transfers"),
+        ("Transfers", "111.444.777-355", "111.444.777-35", "CREDIT", "Transfers"),
+        ("Transfers", "111.444.841-2*", "111.444.777-35", "CREDIT", "Transfers"),
+        # A TED Pluggy files as "Wire transfers" follows the same documents.
+        ("Wire transfers", "11.222.333/0001-81", "111.444.777-35", "CREDIT", "Third party transfers"),
+        # Other categories are left alone even when the documents differ.
+        ("Telecommunications", "111.444.777-35", "45.997.418/0001-53", "DEBIT", "Telecommunications"),
+        ("Same person transfer", "111.444.777-35", "111.444.777-35", "CREDIT", "Same person transfer"),
+    ],
+)
+def test_generic_transfer_category_follows_the_documents(
+    category, payer, receiver, type_, expected
+):
+    txn = _transfer_txn(category, payer, receiver, type_=type_)
+    parsed = PluggyProvider._parse_transaction(txn, "auto")
+    assert parsed.pluggy_category == expected
+    # The raw payload keeps what the bank sent.
+    assert parsed.raw_data is not None
+    assert parsed.raw_data["category"] == category
+
+
+@pytest.mark.parametrize(
+    "payment_data",
+    [
+        None,
+        "not an object",
+        {"payer": "111.444.777-35", "receiver": {"documentNumber": {"value": "529.982.247-25"}}},
+        {"payer": {"documentNumber": "11144477735"}, "receiver": None},
+        {"payer": {"documentNumber": {"value": 4181084124}}, "receiver": {}},
+    ],
+)
+def test_generic_transfer_with_malformed_payment_data_keeps_the_bank_category(
+    payment_data,
+):
+    """A payload Pluggy got wrong never breaks the parse; the bank's word stands."""
+    txn = _transfer_txn("Transfers", None, None)
+    txn["paymentData"] = payment_data
+    assert PluggyProvider._parse_transaction(txn, "auto").pluggy_category == "Transfers"
+
+
+@pytest.mark.parametrize("category", [5, {"id": "05000000"}, ["Transfers"]])
+def test_non_string_category_is_dropped(category):
+    """A category that is not text never reaches the category lookup."""
+    txn = _transfer_txn("Transfers", "111.444.777-35", "529.982.247-25")
+    txn["category"] = category
+    assert PluggyProvider._parse_transaction(txn, "auto").pluggy_category is None
