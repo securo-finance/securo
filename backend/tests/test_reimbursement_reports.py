@@ -445,3 +445,56 @@ async def test_a_converted_refund_over_two_expenses_comes_off_once_in_cents(
     }
     assert Decimal(str(budget[food.id])) == Decimal("149.95")
     assert not budget.get(refunds.id)
+
+
+@pytest.mark.asyncio
+async def test_a_half_counted_anchor_gives_up_the_cents_its_refund_does(
+    session, test_user, test_workspace, test_account
+):
+    """An anchor of 10.01 BRL whose lines count half (5.005) refunded in full:
+    the refund side moves 5.01, and the anchor's counted part and its excess
+    must add up to the same 5.01, not round 5.005 up on both halves."""
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.services.reimbursement_netting import reimbursement_offset_parts
+
+    food = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Food", icon="x", color="#000000")
+    moved = Category(
+        user_id=test_user.id, workspace_id=test_workspace.id, name="Moved", icon="x", color="#000000",
+        is_ignored=True,
+    )
+    refunds = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Refunds", icon="x", color="#000000")
+    session.add_all([food, moved, refunds])
+    await session.flush()
+    anchor = await _row(
+        session, test_user, test_account, test_workspace, "2", "debit", food.id,
+        currency="USD", amount_primary=Decimal("10.01"), has_category_lines=True,
+    )
+    for position, cat in enumerate((food, moved)):
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=anchor.id,
+            category_id=cat.id, amount=Decimal("1"), position=position,
+        ))
+    await session.flush()
+    await session.refresh(anchor, ["category_lines"])
+    refund = await _row(
+        session, test_user, test_account, test_workspace, "10.01", "credit", refunds.id,
+        amount_primary=Decimal("10.01"),
+    )
+    await reimbursement_service.replace_allocations(
+        session, anchor, [ReimbursementAllocationInput(counterpart_id=refund.id, amount=Decimal("10.01"))]
+    )
+    await session.commit()
+
+    parts = await reimbursement_offset_parts(
+        session, test_user.id, MONTH.replace(day=1), MONTH + timedelta(days=31),
+        primary_currency="BRL", workspace_id=test_workspace.id,
+    )
+
+    def moved_by(tx_id):
+        return sum(
+            (p.amount if p.type == "debit" else -p.amount for p in parts if p.transaction_id == tx_id),
+            Decimal("0"),
+        )
+
+    assert moved_by(refund.id) == Decimal("-5.01")
+    assert moved_by(anchor.id) == Decimal("5.01")
