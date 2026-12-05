@@ -195,22 +195,32 @@ def _price_moved(
     return stretches - len(bands) <= 1
 
 
-def _one_off_after_a_plan(
+def _one_off_purchase(
     rows: list[tuple[Transaction, Decimal]], bands: list[list[tuple[Transaction, Decimal]]]
-) -> bool:
-    """The last charge is alone at its amount and came before the next bill
-    was due: a purchase from the plan's brand, not its new price.
+) -> Optional[tuple[Transaction, Decimal]]:
+    """The one charge alone at its amount that came before the next bill was
+    due: a purchase from the plan's brand, not its new price, so it is left
+    out of the bill's cadence and price.
 
     A plan at 14.90 on the 9th and one 49.90 buy on the 30th stays a plan at
-    14.90. A new price arrives on the billing day, so a single charge at a
-    new amount a month after the last bill still reads as a price change.
+    14.90, however many price steps came before. A new price arrives on the
+    billing day, so a single charge at a new amount a month after the last
+    bill still reads as a price change. Only one is set aside: a brand with
+    several such buys is shopping.
     """
-    if len(bands) != 2:
-        return False
-    rows = sorted(rows, key=lambda r: r[0].date)
-    (previous, _), (last, _) = rows[-2], rows[-1]
-    alone = any(len(band) == 1 and band[0] is rows[-1] for band in bands)
-    return alone and (last.date - previous.date).days < SUBSCRIPTION_GAP_DAYS[0]
+    ordered = sorted(rows, key=lambda r: r[0].date)
+    alone = {id(band[0]) for band in bands if len(band) == 1}
+    off_cycle = [
+        row
+        for previous, row in zip(ordered, ordered[1:])
+        if id(row) in alone and (row[0].date - previous[0].date).days < SUBSCRIPTION_GAP_DAYS[0]
+    ]
+    return off_cycle[0] if len(off_cycle) == 1 else None
+
+
+def _billing(rows: list[tuple[Transaction, Decimal]], today: date) -> bool:
+    """Charged recently enough to still be running."""
+    return (today - max(tx.date for tx, _ in rows)).days <= ACTIVE_WITHIN_DAYS
 
 
 def _is_subscription(rows: list[tuple[Transaction, Decimal]]) -> bool:
@@ -277,7 +287,7 @@ def _item(
         monthly_cost=monthly.quantize(Decimal("0.01")),
         annual_cost=annual.quantize(Decimal("0.01")),
         currency=currency,
-        is_active=(today - last_tx.date).days <= ACTIVE_WITHIN_DAYS,
+        is_active=_billing(rows, today),
     )
 
 
@@ -349,24 +359,26 @@ async def detect_card_recurring(
         habit_rows = rows
         if len(rows) / _months(rows) <= HABIT_ONLY_ABOVE_PER_MONTH:
             bands = amount_bands(rows, amount=lambda r: r[1])
+            one_off = _one_off_purchase(rows, bands)
+            bill_rows = [r for r in rows if r is not one_off]
+            bill_bands = [b for b in bands if b != [one_off]]
             # A brand billed every month whose amount left one band is one
             # subscription, not several stopped plans: at its current price
             # when the price moved, at its average when every bill differs.
             if (
-                len(bands) > 1
-                and _months(rows) >= HABIT_MIN_MONTHS
-                and _billed_monthly(rows)
-                and not _one_off_after_a_plan(rows, bands)
+                len(bill_bands) > 1
+                and _months(bill_rows) >= HABIT_MIN_MONTHS
+                and _billed_monthly(bill_rows)
             ):
                 items.append(
                     _item(
                         brand,
                         CardRecurringKindEnum.SUBSCRIPTION,
-                        rows,
+                        bill_rows,
                         currency,
                         today,
                         LOOKBACK_DAYS,
-                        variable=not _price_moved(rows, bands),
+                        variable=not _price_moved(bill_rows, bill_bands),
                         whole_brand=True,
                     )
                 )
@@ -386,6 +398,10 @@ async def detect_card_recurring(
             ):
                 habit_rows = rows
                 subscription_bands = []
+            # The plan still billing keeps the brand's key, with or without
+            # one-off purchases beside it and while a stopped plan of the same
+            # brand drops out of the window; two plans billing key by price.
+            billing = [b for b in subscription_bands if _billing(b, today)]
             for band in subscription_bands:
                 items.append(
                     _item(
@@ -395,9 +411,8 @@ async def detect_card_recurring(
                         currency,
                         today,
                         LOOKBACK_DAYS,
-                        # One plan keeps the brand's key with or without
-                        # one-off purchases beside it; two plans key by price.
-                        whole_brand=len(subscription_bands) == 1,
+                        whole_brand=len(subscription_bands) == 1
+                        or (len(billing) == 1 and billing[0] is band),
                     )
                 )
         if habit_rows and _months(habit_rows) >= HABIT_MIN_MONTHS:
