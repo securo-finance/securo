@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Nigdy"
   },
   "dashboard": {
+    "uncategorized": "Nieskategoryzowane",
     "title": "Pulpit",
     "greetingMorning": "Dzień dobry",
     "greetingAfternoon": "Dzień dobry",
@@ -1432,6 +1433,7 @@
     "syncDone": "Synchronizacja zakończona",
     "syncRateLimited": "Osiągnięto dzienny limit banku, nie pobrano nowych danych. Spróbuj ponownie później.",
     "syncPartial": "Część kont została zaktualizowana, ale dla pozostałych osiągnięto dzienny limit banku. Zostaną ponowione później.",
+    "syncTimedOut": "Przekroczono czas oczekiwania na odpowiedź synchronizacji. Może się jeszcze zakończyć w tle — odśwież za chwilę, aby sprawdzić.",
     "syncError": "Synchronizacja nie powiodła się",
     "syncFailure": {
       "failedAt": "Ostatnia synchronizacja nie powiodła się {{when}}.",
@@ -2364,7 +2366,8 @@
       "split_in_future": "podział nie może mieć daty z przyszłości",
       "nothing_held_before_split": "brak jednostek przed podziałem",
       "too_large": "pozycja byłaby zbyt duża, aby ją zapisać",
-      "holding_moved": "pozycja została zmieniona lub przeniesiona do innego portfela w trakcie importu"
+      "holding_moved": "pozycja została zmieniona, przeniesiona do innego portfela lub zarchiwizowana w trakcie importu",
+      "ambiguous_holding": "ten portfel ma więcej niż jedną ręcznie prowadzoną pozycję tego tickera; zapisz zlecenie we właściwej"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2511,6 +2514,7 @@
     "sourcePurchase": "Zakup",
     "valueAdded": "Dodano wartość",
     "valueDeleted": "Usunięto wartość",
+    "valueTooLarge": "{{field}}: wartość jest za duża. Maksimum to {{max}}.",
     "sold": "Sprzedane",
     "synced": "Zsynchronizowane",
     "syncedFrom": "Zsynchronizowane z {{source}}",
@@ -2632,7 +2636,34 @@
     "confirmRegenerate": "Zmieniono parametry wzrostu. Wszystkie automatycznie wygenerowane wartości zostaną usunięte i przeliczone ponownie. Wartości ręczne zostaną zachowane.",
     "regenerate": "Przelicz ponownie",
     "linkedLoans": "Powiązane kredyty",
-    "propertyEquity": "Wartość {{value}} · Dług {{debt}} · Kapitał własny {{equity}}"
+    "propertyEquity": "Wartość {{value}} · Dług {{debt}} · Kapitał własny {{equity}}",
+    "performanceCustomBenchmarkHint": "Własne indeksy porównawcze łączą od 2 do 6 składników z codziennym rebalansowaniem do wag docelowych, po przeliczeniu każdego składnika na walutę twojego portfela.",
+    "customBenchmarksTitle": "Własne indeksy porównawcze",
+    "customBenchmarkCreate": "Utwórz własny indeks",
+    "customBenchmarkCreateTitle": "Utwórz własny indeks porównawczy",
+    "customBenchmarkEditTitle": "Edytuj własny indeks porównawczy",
+    "customBenchmarkDialogDescription": "Połącz od 2 do 6 indeksów, ETF-ów, akcji lub kryptowalut we własny indeks porównawczy z wagami docelowymi.",
+    "customBenchmarkNameLabel": "Nazwa indeksu",
+    "customBenchmarkNamePlaceholder": "np. 80/20 Global",
+    "customBenchmarkSearchLabel": "Dodaj składnik",
+    "customBenchmarkSearchPlaceholder": "Wyszukaj indeks, ETF, akcję lub kryptowalutę…",
+    "customBenchmarkComponentsLabel": "Składniki ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Wyszukaj powyżej, aby dodać od 2 do 6 składników.",
+    "customBenchmarkNeedMoreComponents": "Dodaj co najmniej {{min}} składniki.",
+    "customBenchmarkWeightLabel": "Waga dla {{name}} (%)",
+    "customBenchmarkSplitEqually": "Podziel po równo",
+    "customBenchmarkTotalExact": "Suma: 100%",
+    "customBenchmarkTotalRemaining": "Suma: {{total}}% (pozostało {{remaining}}%)",
+    "customBenchmarkTotalOver": "Suma: {{total}}% (o {{over}}% za dużo)",
+    "customBenchmarkInvalidWeight": "Każda waga musi mieścić się między 0,01% a 99,99% z maksymalnie 2 miejscami po przecinku.",
+    "customBenchmarkRemoveComponent": "Usuń {{name}}",
+    "customBenchmarkEditLabel": "Edytuj {{name}}",
+    "customBenchmarkDeleteLabel": "Usuń {{name}}",
+    "customBenchmarkCreated": "Utworzono własny indeks „{{name}}”",
+    "customBenchmarkUpdated": "Zaktualizowano własny indeks „{{name}}”",
+    "customBenchmarkDeleted": "Usunięto własny indeks „{{name}}”",
+    "customBenchmarkSaveError": "Nie udało się zapisać własnego indeksu porównawczego.",
+    "customBenchmarkDeleteError": "Nie udało się usunąć własnego indeksu porównawczego."
   },
   "reports": {
     "section": "Analityka",
@@ -3462,6 +3493,7 @@
     "reading": "Czytam…",
     "understood": "Rozumiem: {{intents}}.",
     "notUnderstood": "Nie udało mi się tego dopasować. Wybierz najbliższą opcję powyżej.",
+    "noAssistant": "Asystent nie jest jeszcze skonfigurowany w tej przestrzeni, więc nie mogę czytać zdań. Wybierz najbliższą opcję powyżej.",
     "numbers": {
       "debt": "Sprawdźmy, ile naprawdę kosztuje cię karta. Skąd pochodzą twoje liczby?",
       "spending": "Dodaj swoje liczby, a pokażę ci, gdzie poszły pieniądze.",
@@ -5387,5 +5419,30 @@
     "gone": "To zaproszenie jest już nieważne. Poproś nadawcę o nowe.",
     "missing": "Ten link jest niekompletny. Otwórz ponownie link z zaproszenia.",
     "accountExists": "Konto z tym adresem już istnieje. Zaloguj się, aby zaakceptować zaproszenie."
+  },
+  "cardRecurring": {
+    "title": "Cykliczne na Twoich kartach",
+    "description": "Znalezione w płatnościach kartą z ostatnich 12 miesięcy. Raty i przelewy są pominięte.",
+    "subscriptions": "Subskrypcje",
+    "habits": "Nawyki",
+    "activeTotal": "Aktywne: {{amount}}/mies.",
+    "habitsTotal": "{{amount}} w 12 miesięcy",
+    "perMonth": "{{amount}}/mies.",
+    "perYear": "{{amount}} w 12 miesięcy",
+    "active": "Aktywna",
+    "stopped": "Zakończona",
+    "charges": "Obciążenia: {{count}}",
+    "hide": "Ukryj na tej liście",
+    "unhide": "Pokaż ponownie",
+    "showHidden": "Pokaż ukryte ({{count}})",
+    "hideHidden": "Schowaj ukryte",
+    "none": "Nic nie znaleziono.",
+    "unconverted": "Obciążenia w {{currencies}} są pominięte: brak kursu wymiany.",
+    "installmentsLeftOut": "Pominięte raty: {{count}}",
+    "subscriptionsHint": "Pobierane mniej więcej raz w miesiącu. Przy mocno zmiennej kwocie widać średnią.",
+    "perMonthAverage": "średnio {{amount}}/mies.",
+    "lastCharge": "Ostatnie obciążenie: {{amount}}",
+    "habitsHint": "Częste wydatki w tym samym miejscu, różne kwoty.",
+    "onlyActive": "Tylko aktywne"
   }
 }

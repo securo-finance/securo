@@ -73,7 +73,8 @@ async def _rollup(
 
     Mirrors the filters used by dashboard net worth so wallet headers
     agree with the top-level total: excludes archived assets AND sold
-    assets (sell_date is not null). Primary-currency totals use the
+    assets (sale date today or earlier; a sale dated later still counts,
+    as on the dashboard). Primary-currency totals use the
     same `fx_rate_service.convert` the dashboard does — no crude
     ratio tricks — so BRL/USD/EUR wallets all sum consistently.
 
@@ -81,12 +82,15 @@ async def _rollup(
     with many small-value holdings (e.g. crypto) or when Pluggy
     publishes AssetValue amounts at 6-decimal precision.
     """
+    # Local import: asset_service imports this module.
+    from app.services.asset_service import held_on
+
     assets = await session.execute(
         select(Asset).where(
             Asset.group_id == group.id,
             Asset.workspace_id == group.workspace_id,
             Asset.is_archived == False,
-            Asset.sell_date.is_(None),
+            held_on(),
         )
     )
     asset_list = list(assets.scalars().all())

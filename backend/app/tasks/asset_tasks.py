@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.core.app_clock import (
+    app_today,
     get_timezone,
     get_workspace_timezone,
     today_in,
@@ -20,7 +21,7 @@ from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.core.row_security import workspace_makers
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
-from app.services.asset_service import refresh_all_market_prices
+from app.services.asset_service import held_on, is_sold, refresh_all_market_prices
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,12 @@ async def _apply_growth_rules_in(session_maker) -> int:
                 Asset.growth_rate.isnot(None),
                 Asset.growth_frequency.isnot(None),
                 Asset.is_archived == False,
-                Asset.sell_date.is_(None),
+                # A sale dated in the future keeps the asset held, and growing,
+                # until that day in its workspace's calendar. Two days of slack
+                # cover a workspace up to two calendar days behind the
+                # application's clock (UTC+14 against UTC-11), as the price
+                # sweep allows; the exact check is per workspace below.
+                held_on(app_today() - timedelta(days=2)),
                 in_active_workspace(Asset.workspace_id),
             )
         )
@@ -102,6 +108,8 @@ async def _apply_growth_rules_in(session_maker) -> int:
                             await get_workspace_timezone(session, asset.workspace_id)
                         )
                     today = todays[asset.workspace_id]
+                    if is_sold(asset, today):
+                        continue
                     # Get latest value
                     val_result = await session.execute(
                         select(AssetValue)
@@ -129,6 +137,9 @@ async def _apply_growth_rules_in(session_maker) -> int:
                     while True:
                         next_due = _next_due_date(current_date, asset.growth_frequency)
                         if next_due > today:
+                            break
+                        # Nothing accrues on or after the sale day.
+                        if asset.sell_date is not None and next_due >= asset.sell_date:
                             break
 
                         if asset.growth_type == "percentage":

@@ -7,7 +7,7 @@ import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } f
 import { format, addDays, addMonths, parseISO } from 'date-fns'
 import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
-import { applyTransactionToBalance, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
+import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
@@ -492,8 +492,16 @@ export default function AccountDetailPage() {
       // on the previous close (which belongs to the NEXT cycle per
       // Brazilian convention) shows up. The backend's `bill_id IS NULL`
       // filter prevents already-billed txs from leaking in.
+      // A cycle that has closed but whose bill isn't published yet gets its
+      // own bar too, or the strip skips a month between the newest bill and
+      // the open cycle.
       if (account.statement_close_day) {
-        cycles.push(creditCardCycleBoundaries(account.statement_close_day, new Date()))
+        const closeDay = account.statement_close_day
+        cycles.push(...cyclesAfterNewestBill(
+          closeDateForBill(billsAsc[billsAsc.length - 1].due_date, closeDay),
+          new Date(),
+          ref => creditCardCycleBoundaries(closeDay, ref),
+        ))
       }
       return cycles.slice(isMobile ? -4 : -6)
     }

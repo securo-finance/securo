@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Never"
   },
   "dashboard": {
+    "uncategorized": "Uncategorized",
     "title": "Dashboard",
     "greetingMorning": "Good morning",
     "greetingAfternoon": "Good afternoon",
@@ -1380,6 +1381,7 @@
     "syncDone": "Sync completed",
     "syncRateLimited": "Bank daily limit reached, no new data was fetched. Try again later.",
     "syncPartial": "Some accounts were updated, but the bank's daily limit was reached for the others. They will be retried later.",
+    "syncTimedOut": "Sync timed out waiting for a response. It may still complete in the background — refresh in a moment to check.",
     "syncError": "Sync failed",
     "syncFailure": {
       "failedAt": "Last sync failed on {{when}}.",
@@ -2263,7 +2265,8 @@
       "split_in_future": "a split can't be dated in the future",
       "nothing_held_before_split": "no units held before the split",
       "too_large": "would leave the holding too large to store",
-      "holding_moved": "the holding was renamed or moved to another wallet while the import ran"
+      "holding_moved": "the holding was renamed, moved to another wallet or archived while the import ran",
+      "ambiguous_holding": "this wallet has more than one hand-kept holding of this ticker; record the order on the one you mean"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2404,6 +2407,7 @@
     "sourcePurchase": "Purchase",
     "valueAdded": "Value added",
     "valueDeleted": "Value deleted",
+    "valueTooLarge": "{{field}} is too large. The most it can be is {{max}}.",
     "sold": "Sold",
     "synced": "Synced",
     "syncedFrom": "Synced from {{source}}",
@@ -2525,7 +2529,34 @@
     "confirmRegenerate": "Growth parameters changed. All automatically generated values will be deleted and recalculated. Manual values will be kept.",
     "regenerate": "Regenerate",
     "linkedLoans": "Linked loans",
-    "propertyEquity": "Value {{value}} · Debt {{debt}} · Equity {{equity}}"
+    "propertyEquity": "Value {{value}} · Debt {{debt}} · Equity {{equity}}",
+    "performanceCustomBenchmarkHint": "Custom benchmarks blend 2 to 6 components with daily rebalancing to their target weights, after converting each component to your portfolio's currency.",
+    "customBenchmarksTitle": "Custom benchmarks",
+    "customBenchmarkCreate": "Create custom benchmark",
+    "customBenchmarkCreateTitle": "Create custom benchmark",
+    "customBenchmarkEditTitle": "Edit custom benchmark",
+    "customBenchmarkDialogDescription": "Blend 2 to 6 indices, ETFs, stocks or crypto into a custom benchmark with target weights.",
+    "customBenchmarkNameLabel": "Benchmark name",
+    "customBenchmarkNamePlaceholder": "e.g. 80/20 Global",
+    "customBenchmarkSearchLabel": "Add component",
+    "customBenchmarkSearchPlaceholder": "Search an index, ETF, stock or crypto…",
+    "customBenchmarkComponentsLabel": "Components ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Search above to add 2 to 6 components.",
+    "customBenchmarkNeedMoreComponents": "Add at least {{min}} components.",
+    "customBenchmarkWeightLabel": "Weight for {{name}} (%)",
+    "customBenchmarkSplitEqually": "Split equally",
+    "customBenchmarkTotalExact": "Total: 100%",
+    "customBenchmarkTotalRemaining": "Total: {{total}}% ({{remaining}}% remaining)",
+    "customBenchmarkTotalOver": "Total: {{total}}% ({{over}}% over)",
+    "customBenchmarkInvalidWeight": "Each weight must be between 0.01% and 99.99% with up to 2 decimal places.",
+    "customBenchmarkRemoveComponent": "Remove {{name}}",
+    "customBenchmarkEditLabel": "Edit {{name}}",
+    "customBenchmarkDeleteLabel": "Delete {{name}}",
+    "customBenchmarkCreated": "Created custom benchmark “{{name}}”",
+    "customBenchmarkUpdated": "Updated custom benchmark “{{name}}”",
+    "customBenchmarkDeleted": "Deleted custom benchmark “{{name}}”",
+    "customBenchmarkSaveError": "Could not save custom benchmark.",
+    "customBenchmarkDeleteError": "Could not delete custom benchmark."
   },
   "reports": {
     "section": "Analytics",
@@ -3328,6 +3359,7 @@
     "reading": "Reading…",
     "understood": "Got it: {{intents}}.",
     "notUnderstood": "I couldn't place that. Pick the closest option above.",
+    "noAssistant": "The assistant isn't set up in this workspace yet, so I can't read sentences. Pick the closest option above.",
     "numbers": {
       "debt": "Let's find out what the card is really costing you. Where do your numbers come from?",
       "spending": "Bring in your numbers and I'll show you where the money went.",
@@ -5211,5 +5243,30 @@
     "gone": "This invitation is no longer valid. Ask the person who sent it for a new one.",
     "missing": "This link is incomplete. Open the link from the invitation again.",
     "accountExists": "An account already uses this address. Sign in to accept the invitation."
+  },
+  "cardRecurring": {
+    "title": "Recurring on your cards",
+    "description": "Found in card charges over the last 12 months. Installments and Pix are left out.",
+    "subscriptions": "Subscriptions",
+    "habits": "Habits",
+    "activeTotal": "Active: {{amount}}/month",
+    "habitsTotal": "{{amount}} in 12 months",
+    "perMonth": "{{amount}}/month",
+    "perYear": "{{amount}} in 12 months",
+    "active": "Active",
+    "stopped": "Stopped",
+    "charges": "Charges: {{count}}",
+    "hide": "Hide from this list",
+    "unhide": "Show again",
+    "showHidden": "Show hidden ({{count}})",
+    "hideHidden": "Hide hidden",
+    "none": "Nothing found.",
+    "unconverted": "Charges in {{currencies}} are left out: there is no exchange rate for them.",
+    "installmentsLeftOut": "Installment rows left out: {{count}}",
+    "subscriptionsHint": "Billed about once a month. A bill that varies a lot shows its average.",
+    "perMonthAverage": "{{amount}}/month on average",
+    "lastCharge": "Last charge: {{amount}}",
+    "habitsHint": "Frequent spending at the same place, amounts vary.",
+    "onlyActive": "Active only"
   }
 }
