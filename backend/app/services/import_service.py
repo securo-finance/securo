@@ -1479,8 +1479,8 @@ async def import_transactions(
     # imported twice while its own entry was lost. A row the account already
     # holds (by FITID, or by its fields) is skipped for that below, so it
     # takes no synced copy here, and the rows it repeats are no one's copy.
-    # So is a row repeating an earlier file row's FITID, date, type and
-    # amount: it is that row again, whether that row lands or not.
+    # So is a row repeating an earlier file row's FITID, date, type, amount
+    # and text: it is that row again, whether that row lands or not.
     synced_copy_of: dict[int, Transaction] = {}
     released_copies: list[Transaction] = []
     in_file_repeat: set[int] = set()
@@ -1490,7 +1490,15 @@ async def import_transactions(
         fitid_keys: set[tuple] = set()
         for index, txn_data in enumerate(included):
             if txn_data.external_id:
-                key = (txn_data.external_id, txn_data.date, txn_data.type, _cents(txn_data.amount))
+                # The text too: some banks reuse one FITID for distinct
+                # entries of one day and amount, to different people.
+                key = (
+                    txn_data.external_id,
+                    txn_data.date,
+                    txn_data.type,
+                    _cents(txn_data.amount),
+                    txn_data.description,
+                )
                 if key in fitid_keys:
                     in_file_repeat.add(index)
                     continue
@@ -1543,22 +1551,32 @@ async def import_transactions(
                 # copy it reserved is free for a later row that repeats it.
                 released_copies.append(reserved)
             elif not duplicate:
-                if reserved is not None and reserved.id not in matched_existing_ids:
+                if reserved is not None and reserved.id in matched_existing_ids:
+                    reserved = None
+                # A released copy is taken, nearest day first, by a row with no
+                # reservation, or by one whose reserved copy is farther away;
+                # that copy is released in turn.
+                free = [c for c in released_copies if c.id not in matched_existing_ids]
+                nearer_than = (
+                    abs((reserved.date - txn_data.date).days)
+                    if reserved is not None
+                    else _MATCH_REACH_DAYS + 1
+                )
+                for reach in range(min(nearer_than, _MATCH_REACH_DAYS + 1)) if free else ():
+                    duplicate = await find_unique_transaction_match(
+                        session,
+                        account_id,
+                        txn_data,
+                        _SYNCED_SOURCES,
+                        date_tolerance_days=reach,
+                        candidates=free,
+                    )
+                    if duplicate is not None:
+                        break
+                if duplicate is not None and reserved is not None:
+                    released_copies.append(reserved)
+                elif duplicate is None:
                     duplicate = reserved
-                elif reserved is None and released_copies:
-                    # Nearest day first, as the copies were reserved.
-                    free = [c for c in released_copies if c.id not in matched_existing_ids]
-                    for reach in range(_MATCH_REACH_DAYS + 1):
-                        duplicate = await find_unique_transaction_match(
-                            session,
-                            account_id,
-                            txn_data,
-                            _SYNCED_SOURCES,
-                            date_tolerance_days=reach,
-                            candidates=free,
-                        )
-                        if duplicate is not None:
-                            break
             if duplicate:
                 matched_existing_ids.add(duplicate.id)
                 skipped += 1

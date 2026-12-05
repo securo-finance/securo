@@ -704,3 +704,82 @@ async def test_an_adopted_row_does_not_take_a_fitid_row_of_another_day_or_descri
     )
 
     assert (imported, skipped) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_reused_fitid_with_another_counterparty_is_not_a_repeat(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """A bank reuses one FITID for two credits of one day and amount, to two
+    people; only the first was synced. The second is its own entry."""
+    session.add(_synced_pix(test_user, test_workspace, test_account, 4))
+    await session.commit()
+
+    memo = (
+        "Transferência recebida pelo Pix - {} - •••.444.777-•• - "
+        "BANCO EXEMPLO S.A. (0001) Agência: 1 Conta: 12345-6"
+    )
+    rows = parse_ofx(_ofx(memo.format("COLEGA EXEMPLO"), memo.format("OUTRA PESSOA")))
+    rows[1].external_id = rows[0].external_id
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (1, 1)
+    landed = (
+        await session.execute(
+            select(Transaction.payee).where(
+                Transaction.account_id == test_account.id, Transaction.source != "sync"
+            )
+        )
+    ).scalar_one()
+    assert landed == "OUTRA PESSOA"
+
+
+@pytest.mark.asyncio
+async def test_a_released_copy_nearer_than_the_reserved_one_is_taken_instead(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The day-4 copy is released after the day-5 Pix reserved the day-7 one.
+    The day-5 Pix takes the nearer day-4 copy, and the day-7 copy is left for
+    the day-10 Pix, the only row it can reach."""
+    for day in (4, 7):
+        session.add(
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=test_account.id,
+                external_id=f"provider-{day}",
+                description="Bank transfer",
+                payee="COLEGA EXEMPLO",
+                amount=Decimal("125.40"),
+                date=date(2026, 3, day),
+                type="credit",
+                source="sync",
+                status="posted",
+            )
+        )
+    await session.commit()
+
+    def row(description: str, day: int, fitid: str | None, payee: str | None) -> TransactionImport:
+        return TransactionImport(
+            description=description,
+            amount=Decimal("125.40"),
+            date=date(2026, 3, day),
+            type="credit",
+            external_id=fitid,
+            payee_raw=payee,
+        )
+
+    rows = [
+        row("Invoice 1", 4, "fit-a", None),
+        row("Invoice 1", 4, None, "COLEGA EXEMPLO"),
+        row("Pix 5", 5, "fit-p5", "COLEGA EXEMPLO"),
+        row("Pix 10", 10, "fit-p10", "COLEGA EXEMPLO"),
+    ]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+
+    assert (imported, skipped) == (1, 3)
