@@ -17,8 +17,9 @@ export function isNavigateResult(name: string, data: unknown): data is NavigateR
     && typeof (data as { url?: unknown }).url === 'string' && isAppLink((data as { url: string }).url)
 }
 
-// Any origin works: only whether the link leaves it matters.
-const PROBE_ORIGIN = 'https://securo.invalid'
+// Only whether the link leaves the origin matters. Two of them, so a link
+// naming one of these hosts (`//a.securo.invalid`) still leaves the other.
+const PROBE_ORIGINS = ['https://a.securo.invalid', 'https://b.securo.invalid']
 
 /** A link inside Securo: a path that the browser also resolves to this
  *  site. Not another site, a protocol-relative URL, or a path the browser
@@ -26,7 +27,7 @@ const PROBE_ORIGIN = 'https://securo.invalid'
 export function isAppLink(href: string | undefined): href is string {
   if (!href || !href.startsWith('/')) return false
   try {
-    return new URL(href, PROBE_ORIGIN).origin === PROBE_ORIGIN
+    return PROBE_ORIGINS.every((origin) => new URL(href, origin).origin === origin)
   } catch {
     return false
   }

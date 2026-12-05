@@ -22,6 +22,9 @@ describe('isAppLink', () => {
     '/\t/evil.example',
     '/\n/evil.example',
     '/\r/evil.example',
+    '//a.securo.invalid/reports',
+    '//b.securo.invalid/reports',
+    '/\\a.securo.invalid/reports',
   ])('treats %j as another site', (href) => {
     expect(isAppLink(href)).toBe(false)
   })
