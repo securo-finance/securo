@@ -1505,6 +1505,7 @@ async def get_portfolio_trend(
     use_gross_values: bool = False,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    until: Optional[date] = None,
     count_sale_day: bool = False,
 ) -> dict:
     """Get portfolio trend data for stacked area chart.
@@ -1517,6 +1518,11 @@ async def get_portfolio_trend(
     `count_sale_day` keeps the holding on sell_date at its sell_price and
     drops it the day after. The performance and invested series need that:
     they book the proceeds as an outflow the day after the sale.
+
+    `until` leaves out values dated after it, so a valuation or trade dated
+    ahead does not draw a point past that day and the last row matches the
+    holdings' value on it. The chart passes today; the invested and
+    performance services leave it unset and still see entries dated ahead.
 
     `primary_currency` lets callers request a specific reporting currency.
     Otherwise `user_id` resolves the user's display currency, with the app
@@ -1578,6 +1584,9 @@ async def get_portfolio_trend(
     drop_on_by_aid: dict[str, date] = {}
     all_dates: set[date] = set()
     today = app_today()
+    # The last day the trend may reach: a sale after it has not happened
+    # yet as far as this trend is concerned.
+    cutoff = min(today, until) if until else today
 
     for asset in active_assets:
         aid = str(asset.id)
@@ -1590,11 +1599,14 @@ async def get_portfolio_trend(
         asset_currency[aid] = asset.currency
 
         vals = values_map[aid]
+        if until is not None:
+            vals = [(d, v) for d, v in vals if d <= until]
+            values_map[aid] = vals
         had_values = bool(vals)
 
-        # A sale dated after today has not happened yet: the holding keeps
-        # its current value until then.
-        sell_date = asset.sell_date if asset.sell_date is not None and asset.sell_date <= today else None
+        # A sale dated after the cutoff has not happened yet as far as this
+        # trend is concerned: the holding keeps its current value until then.
+        sell_date = asset.sell_date if asset.sell_date is not None and asset.sell_date <= cutoff else None
         if sell_date is not None:
             if count_sale_day:
                 # The sale price is the terminal value on sell_date, so the
@@ -1616,7 +1628,7 @@ async def get_portfolio_trend(
         # and so the total, still counts the sold asset. A holding whose only
         # valuation fell on its sale day still marks that day, so the rest of
         # the portfolio is converted at its rate.
-        if (vals or had_values) and aid in drop_on_by_aid and drop_on_by_aid[aid] <= today:
+        if (vals or had_values) and aid in drop_on_by_aid and drop_on_by_aid[aid] <= cutoff:
             all_dates.add(drop_on_by_aid[aid])
             if count_sale_day:
                 all_dates.add(cast(date, sell_date))
