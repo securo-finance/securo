@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "未使用"
   },
   "dashboard": {
+    "uncategorized": "未分類",
     "title": "ダッシュボード",
     "greetingMorning": "おはようございます",
     "greetingAfternoon": "こんにちは",
@@ -1704,7 +1705,11 @@
     "wallet": "ウォレット",
     "selectWallet": "ウォレットを選択",
     "walletHint": "選択したウォレット内の全資産の合計値でこの目標を追跡します。",
-    "saveFailed": "目標を保存できませんでした。もう一度お試しください。"
+    "saveFailed": "目標を保存できませんでした。もう一度お試しください。",
+    "notFound": "この目標はもう存在しません。",
+    "linkedAccountNotFound": "リンクされた口座が見つかりません。",
+    "linkedAssetNotFound": "リンクされた資産が見つかりません。",
+    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",
@@ -2400,6 +2405,7 @@
     "sourcePurchase": "取得",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
+    "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
     "sold": "売却済み",
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",
@@ -2461,6 +2467,7 @@
     "performanceRisk": "リスク",
     "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
     "performanceRiskHintLimited": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskComparable": "ポートフォリオとベンチマークは同じ観測日を使用します。",
     "performanceRiskSeries": "系列",
     "performanceRiskObservations": "リターン",
     "performanceRiskAnnualizedReturn": "年率リターン",
@@ -3239,9 +3246,209 @@
     "next": "次へ",
     "back": "戻る",
     "finish": "始める",
-    "firstAccessTitle": "はじめる前に",
-    "firstAccessDesc": "Securo の言語とテーマを選んでください。どちらも後でアカウントメニューから変更できます。",
-    "firstAccessContinue": "続ける"
+    "gettingStarted": "最初のステップ",
+    "gettingStartedDesc": "このリストにはいつでも戻れます。各ステップは進めると自動でチェックされます。"
+  },
+  "onboardingChat": {
+    "hello": "こんにちは！Securo です。いくつかタップするだけで、あなたの目的に合わせて準備します。",
+    "askName": "何とお呼びすればいいですか？",
+    "namePlaceholder": "名前",
+    "niceNamed": "はじめまして、{{name}}さん。",
+    "niceAnon": "大丈夫です。",
+    "askAudience": "誰のために使いますか？",
+    "audiences": {
+      "personal": "自分だけ",
+      "couple": "自分とパートナーや家族",
+      "business": "自分の事業"
+    },
+    "askBusinessName": "事業の名前は何ですか？個人のお金とは別に、専用のワークスペースを作ります。",
+    "businessNameLabel": "事業名",
+    "defaultBusinessName": "自分の事業",
+    "askIntents": "Securo にどんなことを手伝ってほしいですか？",
+    "askIntentsCouple": "お二人は Securo にどんなことを手伝ってほしいですか？",
+    "askIntentsBusiness": "Securo は事業をどう手伝えばよいですか？",
+    "pickUpTo": "{{count}} つまで選択",
+    "intents": {
+      "debt": "借金とカードの利息から抜け出す",
+      "spending": "お金の使い道を知る",
+      "reserve": "緊急資金を貯める",
+      "dream": "夢のために貯める",
+      "investments": "投資を管理して増やす",
+      "household": "家計を一緒に管理する",
+      "separate_money": "事業とプライベートのお金を分ける",
+      "cash_flow": "今後 30 日の資金を把握する",
+      "get_paid": "請求して期日どおりに受け取る",
+      "expenses": "事業の経費を管理する"
+    },
+    "questions": {
+      "weight": "いちばん負担になっているのは？",
+      "cap": "毎月いくら使いたいか、もう決まっていますか？",
+      "months": "何か月分の備えがほしいですか？",
+      "what": "何のために貯めていますか？",
+      "when": "いつまでに達成したいですか？",
+      "where": "今はどこで投資していますか？",
+      "split": "支出はどう分けていますか？",
+      "own_account": "事業専用の銀行口座はありますか？",
+      "receive": "ふだんはどうやって支払いを受けていますか？",
+      "issue": "請求書を発行していますか？",
+      "people": "事業のためにお金を使う人は何人ですか？"
+    },
+    "answers": {
+      "weight": {
+        "card": "クレジットカード",
+        "overdraft": "当座貸越",
+        "loan": "ローン"
+      },
+      "cap": {
+        "yes": "はい、金額があります",
+        "not_yet": "まだです"
+      },
+      "months": {
+        "3": "3 か月",
+        "6": "6 か月",
+        "12": "12 か月"
+      },
+      "what": {
+        "trip": "旅行",
+        "home": "住まい",
+        "car": "車",
+        "other": "その他"
+      },
+      "when": {
+        "6m": "6 か月後",
+        "1y": "1 年後",
+        "2y": "2 年以上先"
+      },
+      "where": {
+        "broker": "証券会社や銀行",
+        "treasury": "国債",
+        "bank": "銀行の預金",
+        "crypto": "暗号資産や海外",
+        "none": "まだ投資していません"
+      },
+      "split": {
+        "half": "半分ずつ",
+        "income": "収入に応じて",
+        "joint": "共通の財布ひとつ"
+      },
+      "own_account": {
+        "yes": "はい",
+        "not_yet": "まだ個人の口座を使っています"
+      },
+      "receive": {
+        "transfer": "銀行振込",
+        "slip": "払込票",
+        "card": "カード",
+        "invoice": "自分で発行する請求書"
+      },
+      "issue": {
+        "here": "はい、ここでやりたいです",
+        "elsewhere": "はい、別のツールで"
+      },
+      "people": {
+        "me": "自分だけ",
+        "few": "2〜5 人",
+        "many": "6 人以上"
+      }
+    },
+    "freeTextLabel": "自分の言葉で教えてください",
+    "freeTextPlaceholder": "または自分の言葉で教えてください…",
+    "send": "送信",
+    "reading": "読み取り中…",
+    "understood": "了解です：{{intents}}。",
+    "notUnderstood": "うまく判断できませんでした。上からいちばん近い選択肢を選んでください。",
+    "noAssistant": "このスペースではアシスタントがまだ設定されていないため、文章は読み取れません。上からいちばん近い選択肢を選んでください。",
+    "numbers": {
+      "debt": "カードに実際いくらかかっているか見てみましょう。数字はどこから取り込みますか？",
+      "spending": "数字を取り込めば、お金がどこへ行ったかお見せします。",
+      "reserve": "数字がそろえば、緊急資金の目安を計算します。",
+      "dream": "数字を取り込めば、毎月いくら貯めればいいかお伝えします。",
+      "investments": "連携かインポートで、ポートフォリオを一か所にまとめます。",
+      "household": "数字を取り込めば、おふたりの誰が何を払ったか見えるようにします。",
+      "separate_money": "口座を取り込めば、事業とプライベートを分けるお手伝いをします。",
+      "cash_flow": "口座を取り込めば、今後 30 日がすぐに見えます。",
+      "get_paid": "数字を取り込めば、入金予定と遅れている分をお見せします。",
+      "expenses": "事業の口座を取り込めば、経費を整理します。",
+      "default": "最後のステップ：数字はどこから取り込みますか？"
+    },
+    "numbersChoice": {
+      "accounts": "銀行を連携",
+      "import": "明細をインポート",
+      "dashboard": "あとで"
+    },
+    "settingUp": "Securo を準備しています…",
+    "skip": "スキップ",
+    "continue": "続ける",
+    "skipped": "スキップ",
+    "skipAll": "設定をスキップ",
+    "helloNamed": "こんにちは、{{name}}さん。Securo です。数回タップするだけで、あなたの目的に合わせて準備します。",
+    "pickUpToOrWrite": "{{count}} つまで選ぶか、下に自分の言葉で書いてください",
+    "followUpPlaceholder": "または自分の言葉で答えてください…",
+    "thinking": "考え中…",
+    "signOff": "必要なときはいつでも頼ってください。このチャットにいます。お金の目標に向けた道のりを、ずっとサポートします。",
+    "typing": "Securo が入力中",
+    "introWelcome": "ようこそ",
+    "introWelcomeNamed": "ようこそ、{{name}}さん",
+    "introTagline": "あなたのお金を、あなたのやり方で。",
+    "introSkip": "クリックするか任意のキーを押して続ける",
+    "loadFailed": "質問を読み込めませんでした。"
+  },
+  "gettingStarted": {
+    "doneTitle": "設定が完了しました",
+    "doneDesc": "必要なものはそろいました。データが増えるにつれてダッシュボードが充実します。",
+    "close": "閉じる",
+    "hide": "最初のステップを非表示",
+    "optional": "任意",
+    "progress": "{{done}} / {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "口座を追加",
+        "desc": "普通預金、貯蓄、カードなど。それぞれ残高から始めましょう。"
+      },
+      "transactions": {
+        "title": "取引を取り込む",
+        "desc": "銀行の明細をインポートするか、手入力で追加します。"
+      },
+      "bank": {
+        "title": "銀行と連携",
+        "desc": "口座を自動で同期します。"
+      },
+      "budget": {
+        "title": "予算を設定",
+        "desc": "毎月カテゴリごとに使う金額を決めます。"
+      },
+      "goal": {
+        "title": "目標を作成",
+        "desc": "旅行や予備資金などに向けて貯めましょう。"
+      },
+      "share": {
+        "title": "誰かを招待",
+        "desc": "このワークスペースをパートナーや家族と共有します。"
+      },
+      "sharePartner": {
+        "title": "パートナーを招待",
+        "desc": "二人とも同じ数字を、それぞれのログインで見られます。"
+      },
+      "shareTeam": {
+        "title": "チームを招待",
+        "desc": "事業のために支出する人を、それぞれのログインで招待します。"
+      }
+    },
+    "finding": {
+      "topCategory": "今月、{{category}} に {{amount}} かかりました。",
+      "topCategoryVs": "今月、{{category}} に {{amount}} かかりました。{{next}} の {{ratio}} 倍です。",
+      "reserve": "平均的な月の支出は {{average}} です。{{months}} か月分の備えは {{target}} で、残高はその {{covered}}% をカバーしています。",
+      "subscriptions": "定期的な支払いが {{count}} 件見つかりました。合計で月 {{amount}} です。",
+      "topCategoryPast": "{{month}}は{{category}}に{{amount}}かかりました。",
+      "topCategoryPastVs": "{{month}}は{{category}}に{{amount}}かかりました。{{next}}の{{ratio}}倍です。"
+    },
+    "welcomeNamed": "ようこそ、{{name}}さん。Securo の準備をしましょう",
+    "welcome": "ようこそ。Securo の準備をしましょう",
+    "startHere": "強調されたステップから始めてください。各ステップは進めると自動でチェックされ、終わるまでこのリストはここに表示されます。",
+    "nextStep": "次のステップ",
+    "start": "始める",
+    "askAssistant": "アシスタントに聞く",
+    "askAssistantHint": "どこから始めればいいか迷ったら、アシスタントがどのステップでも案内します。"
   },
   "agents": {
     "templates": {
@@ -3364,7 +3571,8 @@
       "tabs": {
         "chat": "チャット",
         "knowledge": "ナレッジ",
-        "tools": "ツール"
+        "tools": "ツール",
+        "routines": "ルーティン"
       },
       "conversations": "会話",
       "newConversation": "新規会話",
@@ -3396,7 +3604,8 @@
       "proposeBadge": "提案",
       "enabledCount": "{{total}} 件中 {{enabled}} 件が有効",
       "enableAll": "すべて有効にする",
-      "loading": "ツールを読み込み中…"
+      "loading": "ツールを読み込み中…",
+      "unreachable": "次のサーバーが応答しなかったため、そのツールは下に表示されていません: {{servers}}"
     },
     "chat": {
       "placeholder": "{{name}}に話しかける...",
@@ -3458,7 +3667,11 @@
         "update_budget": "予算を更新",
         "delete_budget": "予算を削除",
         "update_transaction_notes": "取引のメモを編集",
-        "create_category_group": "カテゴリグループを作成"
+        "create_category_group": "カテゴリグループを作成",
+        "create_routine": "新しいルーティン",
+        "update_routine": "ルーティンを変更",
+        "delete_routine": "ルーティンを削除",
+        "run_routine": "ルーティンを今すぐ実行"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3484,7 +3697,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "変更なし"
+        "manualAccountNoChanges": "変更なし",
+        "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}",
+        "updateRoutine": "ルーティン「{{name}}」: {{changes}}",
+        "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除",
+        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます"
+      },
+      "routineChange": {
+        "pause": "一時停止",
+        "resume": "再開",
+        "name": "名前を「{{name}}」に変更",
+        "instructions": "新しい指示: {{instructions}}"
       }
     },
     "conversation": {
@@ -3638,6 +3861,183 @@
     "unread": {
       "title": "新しい回答 ({{count}})",
       "count": "未読の回答: {{count}}"
+    },
+    "mcpServers": {
+      "title": "MCP サーバー",
+      "subtitle": "Securo 自身のツールに加えて、エージェントが使えるツールです。サーバーを手動で追加するか、サーバーを含むプラグインをインストールし、エージェントごとに呼び出せるツールを選びます。",
+      "browsePlugins": "プラグインを見る",
+      "add": "サーバーを追加",
+      "manage": "MCP サーバーを管理",
+      "builtinHint": "このワークスペースの口座、取引、予算などすべて。",
+      "check": "確認",
+      "setUp": "設定",
+      "edit": "編集",
+      "remove": "削除",
+      "enabled": "{{name}} のオン/オフ",
+      "removed": "サーバーを削除しました",
+      "removeTitle": "{{name}} を削除しますか?",
+      "removeHint": "エージェントはこのサーバーのツールを使わなくなります。あとで追加し直せます。",
+      "saveFailed": "サーバーを保存できませんでした",
+      "checkFailed": "サーバーを確認できませんでした",
+      "saved": "保存しました",
+      "noTools": "応答はありましたが、ツールはありません。",
+      "source": {
+        "builtin": "組み込み",
+        "instance": "このインスタンスで設定",
+        "manual": "手動で追加",
+        "plugin": "プラグインから"
+      },
+      "status": {
+        "off": "オフ",
+        "needsSetup": "設定が必要",
+        "tools": "ツール: {{count}}",
+        "unchecked": "未確認"
+      },
+      "editTitle": "MCP サーバーを編集",
+      "addTitle": "MCP サーバーを追加",
+      "addHint": "HTTP で到達できる MCP サーバーです。エージェントが送る内容と、ここで設定したヘッダーだけを受け取ります。",
+      "fields": {
+        "label": "名前",
+        "url": "アドレス",
+        "header": "ヘッダー",
+        "headerValue": "ヘッダーの値"
+      },
+      "keepUrl": "現在のアドレスのままにするには空欄にします。",
+      "kept": "入力済み、そのまま保持",
+      "headerHint": "サーバーが求めるキー用です (例: Authorization: Bearer <キー>)。暗号化して保存され、再表示されません。",
+      "save": "保存",
+      "setUpTitle": "{{name}} を設定",
+      "setUpHint": "入力した内容は暗号化して保存され、{{host}} にのみ送信されます。",
+      "optional": "任意"
+    },
+    "routines": {
+      "title": "ルーティン",
+      "subtitle": "このエージェントがスケジュールに沿って自動で行う作業です。伝える価値のあることが見つかると、レポートが通知で届きます。",
+      "add": "新しいルーティン",
+      "empty": "まだルーティンはありません。作成するか、チャットでエージェントに頼んでください。",
+      "off": "オフ",
+      "next": "次回 {{when}}",
+      "history": "履歴",
+      "runNow": "今すぐ実行",
+      "edit": "編集",
+      "remove": "削除",
+      "removeTitle": "{{name}} を削除しますか?",
+      "removeHint": "実行されなくなり、過去のレポートも削除されます。",
+      "saveFailed": "ルーティンを保存できませんでした",
+      "runFailed": "ルーティンを開始できませんでした",
+      "started": "開始しました: 終わるとここにレポートが表示されます",
+      "saved": "保存しました",
+      "neverRan": "まだ実行されていません",
+      "openReport": "レポートを開く",
+      "report": "レポート",
+      "reportMissing": "このレポートはもう読めません。",
+      "ask": "これについて質問する",
+      "editTitle": "ルーティンを編集",
+      "addTitle": "新しいルーティン",
+      "formHint": "エージェントに自動でしてほしいこと、頻度、知らせる価値があるときを書いてください。",
+      "timezoneHint": "時刻はワークスペースのタイムゾーンです ({{tz}})。",
+      "save": "保存",
+      "paused": {
+        "failing": "何度か失敗したため一時停止中",
+        "creator_left": "一時停止中: 作成者がワークスペースを離れました"
+      },
+      "status": {
+        "queued": "待機中",
+        "running": "実行中",
+        "reported": "報告あり",
+        "silent": "新しいことはなし",
+        "failed": "失敗"
+      },
+      "schedule": {
+        "hourly": "{{count}} 時間ごと",
+        "daily": "毎日 {{time}}",
+        "weekly": "毎週 ({{days}}) {{time}}",
+        "monthly": "毎月 {{day}} 日 {{time}}",
+        "once": "1 回のみ、{{when}}",
+        "weekdays": "平日毎日 {{time}}"
+      },
+      "frequency": {
+        "hourly": "数時間ごと",
+        "daily": "毎日",
+        "weekly": "毎週",
+        "monthly": "毎月",
+        "once": "1 回のみ"
+      },
+      "fields": {
+        "name": "名前",
+        "instructions": "指示",
+        "instructionsPlaceholder": "例: 今週の取引を確認し、大きなサブスクのより安い代替をウェブで探して。2,000 円以上節約できる場合だけ知らせて。",
+        "frequency": "頻度",
+        "weekdays": "曜日",
+        "every": "間隔 (時間)",
+        "at": "日時",
+        "day": "日",
+        "time": "時刻",
+        "notify": "レポート"
+      },
+      "notify": {
+        "new": "新しいことがあるときだけ",
+        "always": "毎回"
+      },
+      "loadFailed": "ルーティンを読み込めませんでした。",
+      "retry": "再試行",
+      "reason": {
+        "creator_left": "作成者がワークスペースを離れました",
+        "cannot_write": "作成者はこのワークスペースを変更できなくなりました",
+        "agent_gone": "エージェントが削除されました",
+        "timeout": "10分を超えました",
+        "stopped": "応答しなくなりました",
+        "agent_error": "エージェントが回答できませんでした"
+      }
+    },
+    "memory": {
+      "title": "メモリー",
+      "subtitle": "エージェントが会話で学んだこと。このエージェント専用にしない限り、全エージェントで共有されます。自動で保存され、いつでも編集・削除できます。",
+      "on": "オン",
+      "off": "オフ",
+      "toggle": "会話をまたいで覚える",
+      "offHint": "メモリーはオフです。エージェントは読み込みも保存もしません。",
+      "usage": "{{count}} / {{max}}",
+      "add": "追加",
+      "edit": "編集",
+      "editLabel": "項目を編集",
+      "forget": "忘れる",
+      "saveFailed": "保存できませんでした",
+      "undo": "元に戻す",
+      "undone": "元に戻しました",
+      "undoFailed": "元に戻せませんでした",
+      "person": {
+        "title": "あなたについて",
+        "hint": "あなただけが見られ、あなたの会話でのみ使われます。",
+        "empty": "まだありません。好みを伝えると、エージェントが覚えます。",
+        "placeholder": "例: 給料日は5日"
+      },
+      "receipt": {
+        "add": "覚えました:",
+        "update": "更新しました:",
+        "remove": "忘れました:",
+        "everyone": "全員向け",
+        "full": "メモリーがいっぱいのため保存されませんでした。ナレッジタブで項目をまとめるか削除してください。"
+      },
+      "general": {
+        "title": "知っていること",
+        "hint": "このワークスペースの全員の会話で使われます。",
+        "empty": "まだありません。このワークスペースの一般的な情報をここに。",
+        "placeholder": "例: 住居カテゴリーには家賃と光熱費が含まれる"
+      },
+      "allAgents": "全エージェント",
+      "thisAgent": "このエージェント",
+      "onlyThisAgent": "このエージェントのみ",
+      "moveToAll": "全エージェントと共有",
+      "moveToThis": "このエージェント専用にする",
+      "loadFailed": "メモリーを読み込めませんでした",
+      "retry": "再試行",
+      "changedSince": "元に戻せません: その項目はその後変更されています。",
+      "usageOthers": "{{count}} / {{max}} ・ 他のエージェントに {{others}}"
+    },
+    "navigate": {
+      "open": "開く",
+      "again": "もう一度開く"
     }
   },
   "reconciliation": {
@@ -4052,7 +4452,8 @@
       "type": {
         "data": "データ",
         "interface": "インターフェース",
-        "code": "コード"
+        "code": "コード",
+        "agents": "エージェント"
       },
       "status": {
         "installed": "インストール済み",
@@ -4110,7 +4511,8 @@
       "price_providers": "価格プロバイダー",
       "agent_tools": "エージェントツール",
       "integrations": "連携",
-      "themes": "テーマ"
+      "themes": "テーマ",
+      "mcp_servers": "MCP サーバー"
     },
     "detail": {
       "overview": "概要",
@@ -4186,7 +4588,19 @@
         "bills": "カードの請求",
         "holdings": "投資",
         "trades": "売買"
-      }
+      },
+      "mcpOnly": "このプラグインはコードを実行しません。エージェントが呼び出せる MCP サーバーを追加します。サーバーはエージェントが送る内容を、下記のホストでのみ受け取ります。",
+      "mcpServers": "エージェント用の MCP サーバー",
+      "mcpServersHint": "各エージェントは、Tools タブでオンにしたツールだけを使います。",
+      "introMcp": {
+        "install": "このプラグインはデータを追加せず、コードも実行しません。MCP サーバーの場所を確認してください:",
+        "update": "新しいバージョンの MCP サーバーの場所を確認してください:",
+        "remove": "この MCP サーバーは、このワークスペースのエージェントから外れます。"
+      },
+      "removeMcp": "サーバー上では何も実行されません。エージェントがそのサーバーを呼ばなくなるだけです。",
+      "mcpServersRemoved": "削除される MCP サーバー",
+      "mcpServersRemovedHint": "入力した値も一緒に削除されます。",
+      "introMcpGone": "新しいバージョンには、次の MCP サーバーが含まれなくなります:"
     },
     "connections": {
       "title": "接続",
@@ -4573,6 +4987,8 @@
     "sectionLinked": "精算に紐付け済み",
     "sectionNet": "レポートでは {{amount}} として計上",
     "sectionLeft": "未紐付け {{amount}}",
+    "disabledTransfer": "この取引は振替のため利用できません。精算を紐付けるには振替のリンクを解除してください。",
+    "disabledTransferLinked": "この取引は振替のため、精算の紐付けは反映されません。再び反映するには振替のリンクを解除してください。",
     "errors": {
       "transfer": "振替は精算として紐付けできません。",
       "excluded": "レポートから除外された取引は精算として紐付けできません。",
@@ -4585,7 +5001,8 @@
       "beyondAmount": "精算はその金額を超えて紐付けできません。",
       "shrink": "金額は、すでに紐付けられている額より小さくできません。",
       "unlinkFirstDirection": "方向を変更する前に精算の紐付けを解除してください。",
-      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。"
+      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。",
+      "unlinkFirstTransfer": "振替としてリンクする前に精算の紐付けを解除してください。"
     }
   },
   "notifications": {
@@ -4685,6 +5102,10 @@
       "account_closing": {
         "label": "アカウントの閉鎖",
         "hint": "アカウントが閉鎖される日が設定または変更されました。"
+      },
+      "agent_routine": {
+        "label": "ルーティン",
+        "hint": "エージェントのルーティンが報告しました。"
       }
     },
     "group": {
@@ -4693,6 +5114,9 @@
       "batch": "{{actor}}が共有支出を追加しました：{{number}}件",
       "share": "{{group}}でのあなたの負担：{{amount}}",
       "paid": "{{actor}}が支払いを記録しました"
+    },
+    "routine": {
+      "detail": "ルーティン: {{name}}"
     }
   },
   "accessLog": {
@@ -4817,5 +5241,30 @@
     "gone": "この招待は無効になっています。送信者に新しい招待を依頼してください。",
     "missing": "このリンクは不完全です。招待のリンクをもう一度開いてください。",
     "accountExists": "このアドレスのアカウントは既に存在します。サインインして招待を承諾してください。"
+  },
+  "cardRecurring": {
+    "title": "カードの定期的な支払い",
+    "description": "過去12か月のカード利用から検出しました。分割払いと振込は除外しています。",
+    "subscriptions": "サブスクリプション",
+    "habits": "習慣",
+    "activeTotal": "有効: {{amount}}/月",
+    "habitsTotal": "12か月で{{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12か月で{{amount}}",
+    "active": "有効",
+    "stopped": "停止",
+    "charges": "請求: {{count}}件",
+    "hide": "この一覧から非表示",
+    "unhide": "再表示",
+    "showHidden": "非表示を表示 ({{count}})",
+    "hideHidden": "非表示を隠す",
+    "none": "見つかりませんでした。",
+    "unconverted": "{{currencies}} の請求は為替レートがないため除外しています。",
+    "installmentsLeftOut": "除外した分割払いの行: {{count}}",
+    "subscriptionsHint": "ほぼ毎月請求。金額が大きく変わるものは平均を表示します。",
+    "perMonthAverage": "平均 {{amount}}/月",
+    "lastCharge": "最終請求: {{amount}}",
+    "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",
+    "onlyActive": "有効のみ"
   }
 }

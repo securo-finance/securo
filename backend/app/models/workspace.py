@@ -117,6 +117,12 @@ class Workspace(Base):
     # its creator's `user_module_limits` row (ADR 0054). Null means every
     # module, and with MANAGED_INSTANCE off it is never read.
     module_allowlist: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    # What the person told the first-run conversation they want from this
+    # workspace: who it is for, up to two intents and the answer to one
+    # follow-up question (`onboarding_service`). Null until they answer or
+    # skip it. Shapes the first steps on the dashboard and the assistant's
+    # context; never a permission.
+    onboarding: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

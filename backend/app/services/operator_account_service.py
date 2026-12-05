@@ -221,6 +221,7 @@ async def open_account(
     workspaces: Sequence[WorkspaceRequest],
     quotas: Optional[Mapping[str, Optional[int]]] = None,
     ip: Optional[str] = None,
+    name: Optional[str] = None,
 ) -> OpenedAccount:
     """Open the account, or answer the one this reference already opened.
 
@@ -247,6 +248,7 @@ async def open_account(
             "language": language,
             "date_format": date_format_for(language),
             "currency_display": currency,
+            **({"display_name": name.strip()} if name and name.strip() else {}),
         },
     )
     session.add(user)

@@ -859,6 +859,7 @@
     "passkeyNeverUsed": "Nikdy"
   },
   "dashboard": {
+    "uncategorized": "Bez kategorie",
     "title": "Přehled",
     "greetingMorning": "Dobré ráno",
     "greetingAfternoon": "Dobré odpoledne",
@@ -1798,7 +1799,11 @@
     "wallet": "Peněženka",
     "selectWallet": "Vybrat peněženku",
     "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence.",
-    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu."
+    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu.",
+    "notFound": "Tento cíl už neexistuje.",
+    "linkedAccountNotFound": "Propojený účet nebyl nalezen.",
+    "linkedAssetNotFound": "Propojené aktivum nebylo nalezeno.",
+    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -2552,6 +2557,7 @@
     "sourcePurchase": "Nákup",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",
+    "valueTooLarge": "{{field}}: hodnota je příliš vysoká. Maximum je {{max}}.",
     "sold": "Prodáno",
     "synced": "Synchronizováno",
     "syncedFrom": "Synchronizováno z {{source}}",
@@ -2609,6 +2615,7 @@
     "performanceRisk": "Riziko",
     "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
     "performanceRiskHintLimited": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskComparable": "Portfolio a benchmarky používají stejná data pozorování.",
     "performanceRiskSeries": "Řada",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Roční výnos",
@@ -3421,9 +3428,209 @@
     "next": "Další",
     "back": "Zpět",
     "finish": "Začít",
-    "firstAccessTitle": "Než začnete",
-    "firstAccessDesc": "Vyberte jazyk a motiv Securo. Obojí můžete později změnit v nabídce účtu.",
-    "firstAccessContinue": "Pokračovat"
+    "gettingStarted": "Vaše první kroky",
+    "gettingStartedDesc": "K tomuto seznamu se můžete kdykoli vrátit. Každý krok se odškrtne sám."
+  },
+  "onboardingChat": {
+    "hello": "Dobrý den! Jsem Securo. Pár rychlých klepnutí a vše nastavím podle toho, co chcete.",
+    "askName": "Jak vám mám říkat?",
+    "namePlaceholder": "Vaše křestní jméno",
+    "niceNamed": "Rád vás poznávám, {{name}}.",
+    "niceAnon": "Žádný problém.",
+    "askAudience": "Pro koho to je?",
+    "audiences": {
+      "personal": "Jen pro mě",
+      "couple": "Pro mě a partnera nebo rodinu",
+      "business": "Pro moji firmu"
+    },
+    "askBusinessName": "Jak se firma jmenuje? Otevřu pro ni samostatný pracovní prostor, oddělený od vašich osobních peněz.",
+    "businessNameLabel": "Název firmy",
+    "defaultBusinessName": "Moje firma",
+    "askIntents": "S čím by vám Securo mělo pomoci?",
+    "askIntentsCouple": "S čím by vám oběma mělo Securo pomoci?",
+    "askIntentsBusiness": "S čím má Securo pomoci firmě?",
+    "pickUpTo": "Vyberte až {{count}}",
+    "intents": {
+      "debt": "Zbavit se dluhů a úroků z karty",
+      "spending": "Vidět, kam mi jdou peníze",
+      "reserve": "Vytvořit finanční rezervu",
+      "dream": "Spořit na sen",
+      "investments": "Sledovat a zhodnocovat investice",
+      "household": "Spravovat peníze domácnosti společně",
+      "separate_money": "Oddělit firemní a osobní peníze",
+      "cash_flow": "Znát hotovost na příštích 30 dní",
+      "get_paid": "Fakturovat a dostávat zaplaceno včas",
+      "expenses": "Mít firemní výdaje pod kontrolou"
+    },
+    "questions": {
+      "weight": "Co vás tíží nejvíc?",
+      "cap": "Víte už, kolik chcete měsíčně utratit?",
+      "months": "Kolik měsíců jistoty chcete?",
+      "what": "Na co spoříte?",
+      "when": "Kdy byste tam chtěli být?",
+      "where": "Kam dnes investujete?",
+      "split": "Jak si dělíte výdaje?",
+      "own_account": "Má firma vlastní bankovní účet?",
+      "receive": "Jak obvykle dostáváte zaplaceno?",
+      "issue": "Vystavujete faktury?",
+      "people": "Kolik lidí utrácí jménem firmy?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditní karta",
+        "overdraft": "Kontokorent",
+        "loan": "Úvěr nebo půjčka"
+      },
+      "cap": {
+        "yes": "Ano, mám částku",
+        "not_yet": "Zatím ne"
+      },
+      "months": {
+        "3": "3 měsíce",
+        "6": "6 měsíců",
+        "12": "12 měsíců"
+      },
+      "what": {
+        "trip": "Cesta",
+        "home": "Bydlení",
+        "car": "Auto",
+        "other": "Něco jiného"
+      },
+      "when": {
+        "6m": "Za 6 měsíců",
+        "1y": "Za rok",
+        "2y": "Za 2 roky nebo později"
+      },
+      "where": {
+        "broker": "Broker nebo banka",
+        "treasury": "Státní dluhopisy",
+        "bank": "Spořicí účet nebo vklad v bance",
+        "crypto": "Krypto nebo v zahraničí",
+        "none": "Zatím neinvestuji"
+      },
+      "split": {
+        "half": "Napůl",
+        "income": "Podle příjmů",
+        "joint": "Jeden společný účet"
+      },
+      "own_account": {
+        "yes": "Ano",
+        "not_yet": "Zatím používám svůj"
+      },
+      "receive": {
+        "transfer": "Bankovní převod",
+        "slip": "Složenka",
+        "card": "Karta",
+        "invoice": "Faktury, které vystavuji"
+      },
+      "issue": {
+        "here": "Ano, rád bych to dělal tady",
+        "elsewhere": "Ano, v jiném nástroji"
+      },
+      "people": {
+        "me": "Jen já",
+        "few": "2 až 5",
+        "many": "Více než 5"
+      }
+    },
+    "freeTextLabel": "Řekněte mi to vlastními slovy",
+    "freeTextPlaceholder": "Nebo mi to řekněte vlastními slovy…",
+    "send": "Odeslat",
+    "reading": "Čtu…",
+    "understood": "Rozumím: {{intents}}.",
+    "notUnderstood": "Tohle jsem nedokázal zařadit. Vyberte nejbližší možnost výše.",
+    "noAssistant": "Asistent zatím v tomto prostoru není nastavený, takže věty číst nemůžu. Vyberte nejbližší možnost výše.",
+    "numbers": {
+      "debt": "Zjistěme, kolik vás karta doopravdy stojí. Odkud jsou vaše čísla?",
+      "spending": "Přidejte svá čísla a ukážu vám, kam peníze odešly.",
+      "reserve": "S vašimi čísly spočítám, jak velká by měla být vaše rezerva.",
+      "dream": "Přidejte svá čísla a řeknu vám, kolik si měsíčně odkládat.",
+      "investments": "Propojte nebo importujte a dám vaše portfolio dohromady na jedno místo.",
+      "household": "Přidejte svá čísla a pomůžu vám vidět, kdo co zaplatil.",
+      "separate_money": "Přidejte účty a pomůžu oddělit firemní a osobní.",
+      "cash_flow": "Přidejte účty a během pár sekund uvidíte příštích 30 dní.",
+      "get_paid": "Přidejte svá čísla a ukážu, co přijde a co je po splatnosti.",
+      "expenses": "Přidejte firemní účty a roztřídím výdaje.",
+      "default": "Poslední krok: odkud jsou vaše čísla?"
+    },
+    "numbersChoice": {
+      "accounts": "Propojit banku",
+      "import": "Importovat výpis",
+      "dashboard": "Později"
+    },
+    "settingUp": "Nastavuji vaše Securo…",
+    "skip": "Přeskočit",
+    "continue": "Pokračovat",
+    "skipped": "Přeskočit",
+    "skipAll": "Přeskočit nastavení",
+    "helloNamed": "Dobrý den, {{name}}! Jsem Securo. Pár rychlých klepnutí a vše připravím podle toho, co chcete.",
+    "pickUpToOrWrite": "Vyberte až {{count}}, nebo to napište po svém níže",
+    "followUpPlaceholder": "Nebo odpovězte vlastními slovy…",
+    "thinking": "Přemýšlím…",
+    "signOff": "Kdykoli budete potřebovat, můžete se na mě spolehnout. Najdete mě tady v chatu. Budu vás provázet celou cestou k vašim finančním cílům.",
+    "typing": "Securo píše",
+    "introWelcome": "Vítejte",
+    "introWelcomeNamed": "Vítejte, {{name}}",
+    "introTagline": "Vaše peníze, po vašem.",
+    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou",
+    "loadFailed": "Otázky se nepodařilo načíst."
+  },
+  "gettingStarted": {
+    "doneTitle": "Máte nastaveno",
+    "doneDesc": "To podstatné je připravené. Přehled se plní s přibývajícími daty.",
+    "close": "Zavřít",
+    "hide": "Skrýt první kroky",
+    "optional": "Volitelné",
+    "progress": "{{done}} z {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Přidejte své účty",
+        "desc": "Běžný, spořicí, karty: každý začněte jeho zůstatkem."
+      },
+      "transactions": {
+        "title": "Přeneste své transakce",
+        "desc": "Importujte výpis z banky nebo je zadejte ručně."
+      },
+      "bank": {
+        "title": "Připojte banku",
+        "desc": "Udržujte účty automaticky synchronizované."
+      },
+      "budget": {
+        "title": "Nastavte rozpočet",
+        "desc": "Zvolte, kolik měsíčně utratit za kategorii."
+      },
+      "goal": {
+        "title": "Vytvořte cíl",
+        "desc": "Šetřete na cestu, rezervu nebo cokoli jiného."
+      },
+      "share": {
+        "title": "Pozvěte někoho",
+        "desc": "Sdílejte tento prostor s partnerem nebo členem rodiny."
+      },
+      "sharePartner": {
+        "title": "Pozvěte partnera",
+        "desc": "Oba uvidíte stejná čísla, každý s vlastním přihlášením."
+      },
+      "shareTeam": {
+        "title": "Pozvěte tým",
+        "desc": "Lidé, kteří utrácejí za firmu, každý s vlastním přihlášením."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} si tento měsíc vzala {{amount}}.",
+      "topCategoryVs": "{{category}} si tento měsíc vzala {{amount}}, {{ratio}}x víc než {{next}}.",
+      "reserve": "V průměrném měsíci utratíte {{average}}. {{months}} měs. jistoty je {{target}}; váš zůstatek z toho pokrývá {{covered}} %.",
+      "subscriptions": "Nalezené opakované platby: {{count}}, celkem {{amount}} měsíčně.",
+      "topCategoryPast": "{{category}}: {{amount}} v měsíci {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} v měsíci {{month}}, {{ratio}}x víc než {{next}}."
+    },
+    "welcomeNamed": "Vítejte, {{name}}! Pojďme připravit vaše Securo",
+    "welcome": "Vítejte! Pojďme připravit vaše Securo",
+    "startHere": "Začněte zvýrazněným krokem. Každý se odškrtne sám a tento seznam tu zůstane, dokud neskončíte.",
+    "nextStep": "Další krok",
+    "start": "Začít",
+    "askAssistant": "Zeptat se asistenta",
+    "askAssistantHint": "Nevíte, kde začít? Asistent vás provede každým krokem."
   },
   "agents": {
     "templates": {
@@ -3546,7 +3753,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Znalosti",
-        "tools": "Nástroje"
+        "tools": "Nástroje",
+        "routines": "Rutiny"
       },
       "conversations": "Konverzace",
       "newConversation": "Nová konverzace",
@@ -3582,7 +3790,8 @@
       "proposeBadge": "navrhuje",
       "enabledCount": "Zapnuto {{enabled}} z {{total}}",
       "enableAll": "Zapnout vše",
-      "loading": "Načítání nástrojů…"
+      "loading": "Načítání nástrojů…",
+      "unreachable": "Tyto servery neodpověděly, proto jejich nástroje níže chybí: {{servers}}"
     },
     "chat": {
       "placeholder": "Napsat agentovi {{name}}...",
@@ -3644,7 +3853,11 @@
         "update_budget": "Upravit rozpočet",
         "delete_budget": "Smazat rozpočet",
         "update_transaction_notes": "Upravit poznámku transakce",
-        "create_category_group": "Vytvořit skupinu kategorií"
+        "create_category_group": "Vytvořit skupinu kategorií",
+        "create_routine": "Nová rutina",
+        "update_routine": "Změnit rutinu",
+        "delete_routine": "Odebrat rutinu",
+        "run_routine": "Spustit rutinu hned"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -3674,7 +3887,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Žádné změny"
+        "manualAccountNoChanges": "Žádné změny",
+        "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Rutina „{{name}}“: {{changes}}",
+        "deleteRoutine": "Odebrat rutinu „{{name}}“ i s jejími zprávami",
+        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení"
+      },
+      "routineChange": {
+        "pause": "pozastavit",
+        "resume": "znovu zapnout",
+        "name": "přejmenovat na „{{name}}“",
+        "instructions": "nové pokyny: {{instructions}}"
       }
     },
     "conversation": {
@@ -3828,6 +4051,183 @@
     "unread": {
       "title": "Nové odpovědi ({{count}})",
       "count": "Nepřečtené odpovědi: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Servery MCP",
+      "subtitle": "Nástroje, které vaši agenti mohou používat kromě nástrojů Securo. Přidejte server ručně nebo nainstalujte plugin, který ho přinese; pak u každého agenta vyberte, které nástroje smí volat.",
+      "browsePlugins": "Procházet pluginy",
+      "add": "Přidat server",
+      "manage": "Spravovat servery MCP",
+      "builtinHint": "Vaše účty, transakce, rozpočty a zbytek tohoto workspace.",
+      "check": "Zkontrolovat",
+      "setUp": "Nastavit",
+      "edit": "Upravit",
+      "remove": "Odebrat",
+      "enabled": "Zapnout nebo vypnout {{name}}",
+      "removed": "Server odebrán",
+      "removeTitle": "Odebrat {{name}}?",
+      "removeHint": "Agenti přestanou používat jeho nástroje. Později ho můžete přidat znovu.",
+      "saveFailed": "Server se nepodařilo uložit",
+      "checkFailed": "Server se nepodařilo zkontrolovat",
+      "saved": "Uloženo",
+      "noTools": "Odpověděl, bez nástrojů.",
+      "source": {
+        "builtin": "Vestavěný",
+        "instance": "Nastavený touto instancí",
+        "manual": "Přidaný ručně",
+        "plugin": "Z pluginu"
+      },
+      "status": {
+        "off": "Vypnuto",
+        "needsSetup": "Vyžaduje nastavení",
+        "tools": "Nástroje: {{count}}",
+        "unchecked": "Zatím nezkontrolováno"
+      },
+      "editTitle": "Upravit server MCP",
+      "addTitle": "Přidat server MCP",
+      "addHint": "Server MCP dostupný přes HTTP. Dostává to, co agenti posílají, a jen hlavičku nastavenou zde.",
+      "fields": {
+        "label": "Název",
+        "url": "Adresa",
+        "header": "Hlavička",
+        "headerValue": "Hodnota hlavičky"
+      },
+      "keepUrl": "Nechte prázdné, chcete-li zachovat současnou adresu.",
+      "kept": "Vyplněno, ponecháno",
+      "headerHint": "Pro klíč, který server vyžaduje, např. Authorization: Bearer <klíč>. Uložen šifrovaně, už nikdy nezobrazen.",
+      "save": "Uložit",
+      "setUpTitle": "Nastavit {{name}}",
+      "setUpHint": "Co vyplníte, je uloženo šifrovaně a posíláno jen na {{host}}.",
+      "optional": "volitelné"
+    },
+    "routines": {
+      "title": "Rutiny",
+      "subtitle": "Práce, kterou tento agent dělá sám podle plánu. Když najde něco, co stojí za řeč, dostanete jeho zprávu jako oznámení.",
+      "add": "Nová rutina",
+      "empty": "Zatím žádné rutiny. Vytvořte jednu nebo požádejte agenta v chatu.",
+      "off": "Vypnuto",
+      "next": "další {{when}}",
+      "history": "Historie",
+      "runNow": "Spustit nyní",
+      "edit": "Upravit",
+      "remove": "Odebrat",
+      "removeTitle": "Odebrat {{name}}?",
+      "removeHint": "Přestane běžet. Její zprávy odejdou s ní.",
+      "saveFailed": "Rutinu se nepodařilo uložit",
+      "runFailed": "Rutinu se nepodařilo spustit",
+      "started": "Spuštěno: zpráva se tu objeví, až skončí",
+      "saved": "Uloženo",
+      "neverRan": "Ještě neběžela",
+      "openReport": "Otevřít zprávu",
+      "report": "Zpráva",
+      "reportMissing": "Tuto zprávu už nelze přečíst.",
+      "ask": "Zeptat se na to",
+      "editTitle": "Upravit rutinu",
+      "addTitle": "Nová rutina",
+      "formHint": "Napište, co má agent dělat sám, jak často a kdy vám to stojí za oznámení.",
+      "timezoneHint": "Časy jsou v časovém pásmu workspace ({{tz}}).",
+      "save": "Uložit",
+      "paused": {
+        "failing": "Pozastaveno po několika selháních",
+        "creator_left": "Pozastaveno: kdo ji vytvořil, opustil workspace"
+      },
+      "status": {
+        "queued": "Čeká",
+        "running": "Běží",
+        "reported": "Podala zprávu",
+        "silent": "Nic nového",
+        "failed": "Selhala"
+      },
+      "schedule": {
+        "hourly": "Každých {{count}} h",
+        "daily": "Každý den v {{time}}",
+        "weekly": "Každý týden ({{days}}) v {{time}}",
+        "monthly": "Každý měsíc {{day}}. dne v {{time}}",
+        "once": "Jednou, {{when}}",
+        "weekdays": "Každý pracovní den v {{time}}"
+      },
+      "frequency": {
+        "hourly": "Každých pár hodin",
+        "daily": "Každý den",
+        "weekly": "Každý týden",
+        "monthly": "Každý měsíc",
+        "once": "Jednou"
+      },
+      "fields": {
+        "name": "Název",
+        "instructions": "Pokyny",
+        "instructionsPlaceholder": "Např.: Projdi transakce za tento týden a hledej na webu levnější alternativy k mým největším předplatným. Ozvi se jen, když najdeš úsporu aspoň 500 Kč.",
+        "frequency": "Jak často",
+        "weekdays": "Dny v týdnu",
+        "every": "Každých (hodin)",
+        "at": "Kdy",
+        "day": "Den",
+        "time": "Čas",
+        "notify": "Zpráva"
+      },
+      "notify": {
+        "new": "Jen když je něco nového",
+        "always": "Pokaždé"
+      },
+      "loadFailed": "Rutiny se nepodařilo načíst.",
+      "retry": "Zkusit znovu",
+      "reason": {
+        "creator_left": "Ten, kdo ji vytvořil, opustil workspace",
+        "cannot_write": "Ten, kdo ji vytvořil, už nemůže tento workspace měnit",
+        "agent_gone": "Její agent byl odebrán",
+        "timeout": "Trvalo déle než 10 minut",
+        "stopped": "Přestala odpovídat",
+        "agent_error": "Agent nemohl odpovědět"
+      }
+    },
+    "memory": {
+      "title": "Paměť",
+      "subtitle": "Co se vaši agenti naučí v konverzacích, sdílené všemi, pokud to není jen pro tohoto. Ukládá se samo; cokoli můžete upravit nebo smazat.",
+      "on": "Zapnuto",
+      "off": "Vypnuto",
+      "toggle": "Pamatovat si mezi konverzacemi",
+      "offHint": "Paměť je vypnutá: agent ji nečte a nic neukládá.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Přidat",
+      "edit": "Upravit",
+      "editLabel": "Upravit záznam",
+      "forget": "Zapomenout",
+      "saveFailed": "Nepodařilo se uložit",
+      "undo": "Zpět",
+      "undone": "Vráceno",
+      "undoFailed": "Nepodařilo se vrátit",
+      "person": {
+        "title": "O vás",
+        "hint": "Vidíte to jen vy a používá se jen ve vašich konverzacích.",
+        "empty": "Zatím nic. Řekněte agentovi, jak to máte rádi, a zapamatuje si to.",
+        "placeholder": "např. Výplatu dostávám 5."
+      },
+      "receipt": {
+        "add": "Zapamatováno:",
+        "update": "Aktualizováno:",
+        "remove": "Zapomenuto:",
+        "everyone": "pro všechny",
+        "full": "Paměť je plná, takže se to neuložilo. Otevřete kartu Znalosti a sloučte nebo smažte záznamy."
+      },
+      "general": {
+        "title": "Co ví",
+        "hint": "Používá se v konverzacích všech v tomto workspace.",
+        "empty": "Zatím nic. Sem patří obecná fakta o tomto workspace.",
+        "placeholder": "např. Kategorie Bydlení zahrnuje nájem a energie"
+      },
+      "allAgents": "Všichni agenti",
+      "thisAgent": "Tento agent",
+      "onlyThisAgent": "Jen tento agent",
+      "moveToAll": "Sdílet se všemi agenty",
+      "moveToThis": "Nechat jen pro tohoto agenta",
+      "loadFailed": "Paměť se nepodařilo načíst",
+      "retry": "Zkusit znovu",
+      "changedSince": "Nevráceno: záznam jste mezitím změnili.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u jiných agentů"
+    },
+    "navigate": {
+      "open": "Otevřít",
+      "again": "Otevřít znovu"
     }
   },
   "reconciliation": {
@@ -4254,7 +4654,8 @@
       "type": {
         "data": "Data",
         "interface": "Rozhraní",
-        "code": "Kód"
+        "code": "Kód",
+        "agents": "Agenti"
       },
       "status": {
         "installed": "Nainstalované",
@@ -4318,7 +4719,8 @@
       "price_providers": "Poskytovatelé cen",
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrace",
-      "themes": "Motivy"
+      "themes": "Motivy",
+      "mcp_servers": "Servery MCP"
     },
     "detail": {
       "overview": "Přehled",
@@ -4394,7 +4796,19 @@
         "bills": "vyúčtování karet",
         "holdings": "investice",
         "trades": "nákupy a prodeje"
-      }
+      },
+      "mcpOnly": "Tento plugin nespouští žádný kód. Přidává servery MCP, které mohou volat vaši agenti: dostávají, co agent pošle, a jen na hostitelích níže.",
+      "mcpServers": "Servery MCP pro agenty",
+      "mcpServersHint": "Každý agent jejich nástroje používá, až je zapnete na kartě Tools.",
+      "introMcp": {
+        "install": "Tento plugin nepřináší data ani nespouští kód. Zkontrolujte, kde jsou jeho servery MCP:",
+        "update": "Zkontrolujte, kde jsou servery MCP nové verze:",
+        "remove": "Jeho servery MCP zmizí z agentů tohoto workspace."
+      },
+      "removeMcp": "Nic z něj neběží na vašem serveru: agenti jen přestanou volat jeho servery.",
+      "mcpServersRemoved": "Servery MCP, které zmizí",
+      "mcpServersRemovedHint": "Vyplněné hodnoty se smažou s nimi.",
+      "introMcpGone": "Nová verze už tyto servery MCP nepřináší:"
     },
     "connections": {
       "title": "Připojení",
@@ -4785,6 +5199,8 @@
     "sectionLinked": "Propojeno s náhradami",
     "sectionNet": "V přehledech se počítá jako {{amount}}",
     "sectionLeft": "Zatím nepropojeno {{amount}}",
+    "disabledTransfer": "Není k dispozici, protože tato transakce je převod. Chcete-li propojit náhrady, zrušte propojení převodu.",
+    "disabledTransferLinked": "Tato transakce je převod, takže se její propojené náhrady nezapočítávají. Zrušením propojení převodu je znovu použijete.",
     "errors": {
       "transfer": "Převod nelze propojit jako náhradu.",
       "excluded": "Transakci vyřazenou z přehledů nelze propojit jako náhradu.",
@@ -4797,7 +5213,8 @@
       "beyondAmount": "Náhradu nelze propojit na víc, než je její částka.",
       "shrink": "Částka nemůže být nižší než to, co je z ní už propojeno.",
       "unlinkFirstDirection": "Před změnou směru zrušte propojení náhrad.",
-      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad."
+      "unlinkFirstGroupSplit": "Před rozdělením mezi osoby zrušte propojení náhrad.",
+      "unlinkFirstTransfer": "Před propojením jako převod zrušte propojení náhrad."
     }
   },
   "notifications": {
@@ -4897,6 +5314,10 @@
       "account_closing": {
         "label": "Uzavření účtu",
         "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
+      },
+      "agent_routine": {
+        "label": "Rutiny",
+        "hint": "Rutina agenta něco oznámila."
       }
     },
     "group": {
@@ -4905,6 +5326,9 @@
       "batch": "{{actor}}: přidány sdílené výdaje: {{number}}",
       "share": "Váš podíl ve skupině {{group}}: {{amount}}",
       "paid": "{{actor}}: zaznamenána platba"
+    },
+    "routine": {
+      "detail": "Rutina: {{name}}"
     }
   },
   "accessLog": {
@@ -5043,5 +5467,30 @@
     "gone": "Tato pozvánka už neplatí. Požádejte odesílatele o novou.",
     "missing": "Tento odkaz je neúplný. Otevřete odkaz z pozvánky znovu.",
     "accountExists": "Účet s touto adresou už existuje. Přihlaste se a pozvánku přijměte."
+  },
+  "cardRecurring": {
+    "title": "Opakované platby na vašich kartách",
+    "description": "Nalezeno v platbách kartou za posledních 12 měsíců. Splátky a převody jsou vynechány.",
+    "subscriptions": "Předplatné",
+    "habits": "Zvyky",
+    "activeTotal": "Aktivní: {{amount}}/měsíc",
+    "habitsTotal": "{{amount}} za 12 měsíců",
+    "perMonth": "{{amount}}/měsíc",
+    "perYear": "{{amount}} za 12 měsíců",
+    "active": "Aktivní",
+    "stopped": "Ukončeno",
+    "charges": "Platby: {{count}}",
+    "hide": "Skrýt z tohoto seznamu",
+    "unhide": "Znovu zobrazit",
+    "showHidden": "Zobrazit skryté ({{count}})",
+    "hideHidden": "Schovat skryté",
+    "none": "Nic nenalezeno.",
+    "unconverted": "Platby v {{currencies}} jsou vynechány: chybí směnný kurz.",
+    "installmentsLeftOut": "Vynechané splátky: {{count}}",
+    "subscriptionsHint": "Účtováno zhruba jednou měsíčně. U výrazně proměnlivé částky se zobrazuje průměr.",
+    "perMonthAverage": "průměrně {{amount}}/měsíc",
+    "lastCharge": "Poslední platba: {{amount}}",
+    "habitsHint": "Častá útrata na stejném místě, různé částky.",
+    "onlyActive": "Jen aktivní"
   }
 }

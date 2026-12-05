@@ -650,34 +650,42 @@ def _benchmark_index_returns(
 
 def _benchmark_risk_returns(
     prices: list[tuple[date, float]],
-    observed_dates: set[date],
+    observation_dates: set[date],
     start_date: date,
     end_date: date,
 ) -> list[tuple[date, float]]:
-    """Observed benchmark returns for risk, anchored at the shared window start.
+    """Benchmark returns on the portfolio's risk observation dates.
 
     The displayed series carries the last close across weekends, holidays and
     portfolio valuation dates so it can be drawn as a line. Those filled
-    points are not new market observations and must not manufacture enough
-    returns to enable annualized risk ratios.
+    points are not new market observations. Risk instead samples the benchmark
+    on exactly the dates the portfolio contributes: the last known close is
+    carried to each one, so both series describe the same intervals.
     """
 
     baseline = _last_on_or_before(prices, start_date)
     if baseline is None or baseline[1] <= 0:
         return []
-    points = {start_date: baseline[1]}
-    points.update(
-        (point_date, value)
-        for point_date, value in prices
-        if start_date < point_date <= end_date and point_date in observed_dates
+    dates = sorted(
+        {
+            start_date,
+            *(
+                point_date
+                for point_date in observation_dates
+                if start_date < point_date <= end_date
+            ),
+        }
     )
-    if len(points) < 2:
+    if len(dates) < 2:
         return []
     base = baseline[1]
-    return [
-        (point_date, (value / base - 1.0) * 100.0)
-        for point_date, value in sorted(points.items())
-    ]
+    points: list[tuple[date, float]] = []
+    for point_date in dates:
+        price = _last_on_or_before(prices, point_date)
+        if price is None:
+            continue
+        points.append((point_date, (price[1] / base - 1.0) * 100.0))
+    return points
 
 
 def _benchmark_prices(
@@ -1542,7 +1550,6 @@ async def get_portfolio_performance_multi(
     benchmark_returns: dict[str, list[tuple[date, float]]] = {}
     benchmark_starts: dict[str, date] = {}
     benchmark_pairs: dict[str, list[tuple[date, float]]] = {}
-    benchmark_close_dates: dict[str, set[date]] = {}
     shadows: dict[str, tuple[list[tuple[date, float]], dict[date, Legs]]] = {}
     # The chart shows every benchmark on every date any series has, so each
     # one is converted on all of them: a close only another benchmark adds
@@ -1574,8 +1581,6 @@ async def get_portfolio_performance_multi(
                 continue
             pairs = converted_histories[series_key]
             close_dates = {point.date for point in raw_histories[series_key]}
-            benchmark_pairs[key] = pairs
-            benchmark_close_dates[key] = close_dates
             # Compared from the portfolio's start when the benchmark has a close
             # on or before it (the look-back covers weekends and holidays), else
             # from its own first close.
@@ -1585,6 +1590,7 @@ async def get_portfolio_performance_multi(
             if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
                 source_errors[key] = "no_data"
                 continue
+            benchmark_pairs[key] = pairs
             if method == "mwr":
                 # The shadow buys what the portfolio held on the benchmark's own
                 # start, then follows the money moved after it.
@@ -1655,7 +1661,6 @@ async def get_portfolio_performance_multi(
                 (point_date, 100.0 * (1.0 + pct / 100.0)) for point_date, pct in blended_returns
             ]
             benchmark_pairs[key] = synthetic_pairs
-            benchmark_close_dates[key] = rebalance_dates
             if method == "mwr":
                 held_then = _last_on_or_before(portfolio_values, benchmark_start)
                 shadow_values, shadow_flows = _benchmark_shadow_portfolio(
@@ -1710,14 +1715,26 @@ async def get_portfolio_performance_multi(
         # follows, so both the portfolio and each benchmark use the same
         # observed window. MWR is one IRR path, not a series of periodic
         # portfolio returns, so classic risk statistics do not apply to it.
-        risk_series = [
-            point for point in portfolio_returns if point[0] >= observation_boundary
-        ]
-        risk_start = risk_series[0][0]
-        portfolio_risk = _risk_read(
-            risk_series,
-            risk_for_cumulative_series(risk_series),
-        )
+        risk_series: list[tuple[date, float]] = []
+        for point in portfolio_returns:
+            if point[0] < observation_boundary:
+                continue
+            # Keep the boundary as the baseline even when it falls on a
+            # weekend. Later weekend snapshots only count when their return
+            # changed: crypto and other 24/7 holdings must keep real moves,
+            # while a carried price must not add a fake zero-return day.
+            if (
+                not risk_series
+                or point[0].weekday() < 5
+                or point[1] != risk_series[-1][1]
+            ):
+                risk_series.append(point)
+        if risk_series:
+            risk_start = risk_series[0][0]
+            portfolio_risk = _risk_read(
+                risk_series,
+                risk_for_cumulative_series(risk_series, window_end=last_date),
+            )
     benchmark_metrics: list[BenchmarkPerformanceRead] = []
     for provider_name, symbol in benchmarks:
         key = f"{provider_name}:{symbol}"
@@ -1735,16 +1752,14 @@ async def get_portfolio_performance_multi(
                 excess_return = window_return - benchmark_return
         benchmark_risk = None
         pairs = benchmark_pairs.get(key)
-        close_dates = benchmark_close_dates.get(key)
         if (
             method == "twr"
             and risk_start is not None
             and pairs is not None
-            and close_dates is not None
         ):
             benchmark_risk_series = _benchmark_risk_returns(
                 pairs,
-                close_dates,
+                {point_date for point_date, _ in risk_series},
                 risk_start,
                 last_date,
             )

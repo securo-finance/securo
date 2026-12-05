@@ -16,10 +16,10 @@ from app.agents.mcp.client import MCPClient, _encode_header_value, _is_modern_re
 
 
 class _Resp:
-    def __init__(self, status_code: int = 200, body: Any = None, *, content_type: str = "application/json", text: str | None = None):
+    def __init__(self, status_code: int = 200, body: Any = None, *, content_type: str = "application/json", text: str | None = None, headers: dict | None = None):
         self.status_code = status_code
         self._body = body
-        self.headers = {"content-type": content_type}
+        self.headers = {"content-type": content_type, **(headers or {})}
         self.text = text if text is not None else (json.dumps(body) if body is not None else "")
 
     def raise_for_status(self) -> None:
@@ -196,3 +196,164 @@ def test_header_value_encoding():
 def test_sse_parser_ignores_unrelated_events():
     text = 'data: {"jsonrpc":"2.0","id":2,"result":{}}\n\ndata: not json\n\n'
     assert _parse_sse(text, 1) is None
+
+
+
+# --- servers that keep a session (Streamable HTTP, `initialize` first) ----------
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_wants_a_handshake_gets_one_and_its_session_after():
+    """Such a server refuses a request before `initialize` (400, no session);
+    the client shakes hands once, keeps `Mcp-Session-Id`, and sends it after."""
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),                                  # modern probe
+        _Resp(400, {"jsonrpc": "2.0", "error": {"code": -32000, "message": "No valid session ID"}}),
+        _Resp(200, _ok({"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}),
+              headers={"mcp-session-id": "sess-1"}),                             # initialize
+        _Resp(202, None),                                                        # notifications/initialized
+        _Resp(200, None, content_type="text/event-stream",
+              text='event: message\ndata: {"jsonrpc":"2.0","id":4,"result":{"tools":[{"name":"linkup-search"}]}}\n\n'),
+        _Resp(200, _ok({"tools": [{"name": "linkup-search"}]}, rid=5)),          # next call, same session
+    ]
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={"Authorization": "Bearer k"})
+
+    first = await client.list_tools(token="")
+    second = await client.list_tools(token="")
+
+    assert [t.name for t in first] == ["linkup-search"] and [t.name for t in second] == ["linkup-search"]
+    init, notified, retried, later = _FakeHttp.calls[2], _FakeHttp.calls[3], _FakeHttp.calls[4], _FakeHttp.calls[5]
+    assert init["json"]["method"] == "initialize" and "Mcp-Session-Id" not in init["headers"]
+    assert init["json"]["params"]["clientInfo"]["name"] == "securo-agent-runtime"
+    assert notified["json"] == {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}
+    for call in (notified, retried, later):
+        assert call["headers"]["Mcp-Session-Id"] == "sess-1"
+        assert call["headers"]["MCP-Protocol-Version"] == "2025-06-18"
+        assert call["headers"]["Authorization"] == "Bearer k"
+    assert len(_FakeHttp.calls) == 6, "one handshake, not one per request"
+
+
+@pytest.mark.asyncio
+async def test_an_expired_session_gets_a_new_handshake_once():
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={})
+    client._era, client._handshaken, client._session_id = "legacy", True, "old"
+    _FakeHttp.queue = [
+        _Resp(404, {"message": "Session not found"}),
+        _Resp(200, _ok({"protocolVersion": "2025-06-18"}), headers={"mcp-session-id": "new"}),
+        _Resp(202, None),
+        _Resp(200, _ok({"tools": [{"name": "a"}]})),
+    ]
+    tools = await client.list_tools(token="")
+    assert [t.name for t in tools] == ["a"]
+    assert _FakeHttp.calls[0]["headers"]["Mcp-Session-Id"] == "old"
+    assert _FakeHttp.calls[3]["headers"]["Mcp-Session-Id"] == "new"
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_refuses_the_handshake_too_keeps_its_first_refusal():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),     # modern probe
+        _Resp(400, {"message": "Bad Request"}),     # plain request
+        _Resp(400, {"message": "Bad Request"}),     # initialize refused too
+    ]
+    client = MCPClient(name="odd", url="https://odd.example/mcp", headers={})
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        await client.list_tools(token="")
+    assert len(_FakeHttp.calls) == 3, "no loop of handshakes"
+
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_refused_for_credentials_says_401_not_400():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, None, content_type="text/event-stream", headers={"mcp-session-id": "s"},
+              text='event: message\ndata: {"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"Version negotiation failed: the server requires authorization (HTTP 401)"}}\n\n'),
+    ]
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={"Authorization": "wrong"})
+    with pytest.raises(RuntimeError, match="HTTP 401"):
+        await client.list_tools(token="")
+
+
+
+@pytest.mark.asyncio
+async def test_a_tool_error_is_never_replayed_through_a_handshake():
+    """A tool that ran and then failed must not run again: only refusals
+    about the session lead to a handshake and a resend."""
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),                               # modern probe
+        _Resp(200, _ok({"tools": [{"name": "create_note"}]})),               # plain discovery works
+        _Resp(200, {"jsonrpc": "2.0", "id": 3, "error": {"code": -32000, "message": "quota exceeded"}}),
+    ]
+    client = MCPClient(name="notes", url="https://notes.example/mcp", headers={})
+    await client.list_tools(token="")
+    with pytest.raises(RuntimeError, match="error"):
+        await client.call_tool(name="create_note", arguments={"text": "hi"}, token="")
+    methods = [c["json"]["method"] for c in _FakeHttp.calls]
+    assert methods == ["tools/list", "tools/list", "tools/call"], "no initialize, no second call"
+
+
+@pytest.mark.asyncio
+async def test_a_first_tool_error_that_is_not_about_the_session_is_not_replayed():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, {"jsonrpc": "2.0", "id": 2, "error": {"code": -32602, "message": "Invalid params"}}),
+    ]
+    client = MCPClient(name="notes", url="https://notes.example/mcp", headers={})
+    with pytest.raises(RuntimeError):
+        await client.call_tool(name="create_note", arguments={}, token="")
+    assert [c["json"]["method"] for c in _FakeHttp.calls] == ["tools/call", "tools/call"]
+
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_cut_off_by_the_network_is_tried_again_next_time():
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={})
+    client._era, client._handshaken, client._session_id = "legacy", True, "old"
+
+    class Boom(Exception):
+        pass
+
+    def boom():
+        raise Boom("connection dropped")
+
+    _FakeHttp.queue = [_Resp(404, {"message": "Session not found"})]
+    original_post = _FakeHttp.post
+
+    async def post(self, url, *, json=None, headers=None):  # noqa: A002
+        if not _FakeHttp.queue:
+            boom()
+        return await original_post(self, url, json=json, headers=headers)
+
+    _FakeHttp.post = post
+    try:
+        with pytest.raises(Boom):
+            await client.list_tools(token="")
+    finally:
+        _FakeHttp.post = original_post
+    assert client._handshaken is False and client._session_id is None
+
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, _ok({"protocolVersion": "2025-06-18"}), headers={"mcp-session-id": "new"}),
+        _Resp(202, None),
+        _Resp(200, _ok({"tools": [{"name": "a"}]})),
+    ]
+    assert [t.name for t in await client.list_tools(token="")] == ["a"]
+    assert _FakeHttp.calls[-1]["headers"]["Mcp-Session-Id"] == "new"
+
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_whose_notification_is_refused_is_forgotten():
+    _FakeHttp.queue = [
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(400, {"message": "Bad Request"}),
+        _Resp(200, _ok({"protocolVersion": "2025-06-18"}), headers={"mcp-session-id": "s1"}),
+        _Resp(500, None),                                   # notifications/initialized refused
+    ]
+    client = MCPClient(name="linkup", url="https://mcp.example/mcp", headers={})
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        await client.list_tools(token="")
+    assert client._handshaken is False and client._session_id is None and client._legacy_version is None

@@ -118,6 +118,18 @@ STEPS: list[Step] = [
          files=lambda w: {"file": ("receipt.png", PNG_BYTES, "image/png")}),
     Step("agents_connection_id", "POST", "/api/agents/connections",
          lambda w: {"name": "Local LLM", "kind": "ollama", "base_url": "http://ollama:11434"}),
+    # An MCP server added by hand (ADR 0069), on an address that never resolves.
+    # A routine (ADR 0070) of the world's agent, daily.
+    Step("routine_id", "POST", "/api/agents/routines",
+         lambda w: {"agent_id": w["agent_id"], "name": "Contract routine", "instructions": "Check.",
+                    "schedule": {"frequency": "daily", "time": "08:00"}}),
+    # Run now hands the run to a broker the sweep can't reach: it stays queued.
+    Step("run_id", "POST", "/api/agents/routines/{routine_id}/run"),
+    # A memory entry (ADR 0071) about the world's owner.
+    Step("memory_id", "POST", "/api/agents/memory",
+         lambda w: {"agent_id": w["agent_id"], "scope": "person", "content": "Prefers short answers"}),
+    Step("server_id", "POST", "/api/agents/mcp-servers",
+         lambda w: {"label": "Contract tools", "url": "https://tools.invalid/mcp"}),
     # A loan with contract terms, so the loan schedule route has a happy path.
     Step("loan_account_id", "POST", "/api/accounts",
          lambda w: {"name": "Car loan", "type": "loan", "balance": 1200, "currency": "USD",

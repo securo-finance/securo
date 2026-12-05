@@ -11,6 +11,7 @@ import { agents, documentAi } from '@/lib/api'
 import type { LlmConnection } from '@/lib/api'
 import { ConnectionFormDialog } from '@/components/agents/connection-form-dialog'
 import { McpExternalPanel } from '@/components/agents/mcp-external-panel'
+import { McpServersSection } from '@/components/agents/mcp-servers-section'
 import { VoiceProviderDialog } from '@/components/agents/voice-provider-dialog'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
@@ -276,6 +277,8 @@ export default function AgentConnectionsPage() {
           </div>
         </div>
       )}
+
+      <McpServersSection />
 
       <McpExternalPanel />
 

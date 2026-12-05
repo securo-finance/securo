@@ -120,3 +120,14 @@ class ProjectedTransaction(BaseModel):
     # Split template: `category_*` are empty and the parts are listed here.
     has_category_lines: bool = False
     category_lines: list[ProjectedCategoryLine] = []
+
+
+class GettingStartedProgress(BaseModel):
+    """Which first steps the workspace has already taken."""
+
+    accounts: bool
+    transactions: bool
+    bank_connection: bool
+    budget: bool
+    goal: bool
+    shared: bool

@@ -22,7 +22,8 @@ import { auth as authApi } from '@/lib/api'
 import { resolveSupportedLang } from '@/lib/i18n'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { OnboardingTour } from '@/components/onboarding-tour'
-import { FirstAccessPreferences } from '@/components/first-access-preferences'
+import { markOnboardingDoneHere, onboardingDoneHere } from '@/lib/onboarding-done'
+import { OnboardingConversation, type OnboardingResult } from '@/components/onboarding-conversation'
 import { accounts as accountsApi, transactions as transactionsApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -213,15 +214,25 @@ export function AppLayout() {
   const showTour =
     user &&
     !user.preferences?.onboarding_completed &&
-    !localStorage.getItem('onboarding_completed')
-  // Before the tour, a first access confirms its language and theme. Kept on
-  // the screen too, so a failed save does not ask again.
+    !onboardingDoneHere(user.id)
+  // A first access opens on the conversation (ADR 0072). Kept on the screen
+  // too, so a failed save does not ask again.
   const [firstAccessDone, setFirstAccessDone] = useState(false)
-  const showFirstAccess =
-    showTour && !firstAccessDone && !user.preferences?.first_access_confirmed
+  // The conversation saves the confirmation before it hands over, so once it
+  // opens it stays until it calls back, whatever the account says meanwhile.
+  const [welcomeOpened, setWelcomeOpened] = useState(false)
+  const needsWelcome = !!showTour && !user.preferences?.first_access_confirmed
+  if (needsWelcome && !welcomeOpened && !firstAccessDone) setWelcomeOpened(true)
+  // Not gated on the tour: the conversation saves `onboarding_completed`
+  // before its last requests, and must stay until it calls back.
+  const showFirstAccess = !firstAccessDone && (needsWelcome || welcomeOpened)
+  // The conversation first mounts once the workspace list is known, then
+  // stays (see `conversation` below).
+  const [conversationMounted, setConversationMounted] = useState(false)
+  if (showFirstAccess && !workspaceLoading && !conversationMounted) setConversationMounted(true)
 
   const handleTourComplete = useCallback(async () => {
-    localStorage.setItem('onboarding_completed', 'true')
+    if (user) markOnboardingDoneHere(user.id)
     try {
       const prefs = {
         ...(user?.preferences || {}),
@@ -249,6 +260,28 @@ export function AppLayout() {
   // The agents pages send here, asking for the chat, on a managed instance
   // (ADR 0064): its one assistant lives in the chat, not in a builder.
   const navigateTo = useNavigate()
+  // The conversation saved everything it learned; take the person where
+  // their numbers come from, and let the assistant speak first if it did.
+  // While it hands over, the app is already there behind it.
+  const [onboardingLeaving, setOnboardingLeaving] = useState(false)
+  // The chat it became opens in place, once, with no slide of its own.
+  const [chatInstant, setChatInstant] = useState(false)
+  const handleOnboardingLeaving = useCallback(
+    (result: OnboardingResult) => {
+      setOnboardingLeaving(true)
+      navigateTo(result.destination === 'dashboard' ? '/' : `/${result.destination}`)
+    },
+    [navigateTo],
+  )
+  const handleOnboardingDone = useCallback((result: OnboardingResult) => {
+    setFirstAccessDone(true)
+    setOnboardingLeaving(false)
+    if (result.greeting) {
+      setChatInstant(true)
+      setChatFocus({ agentId: result.greeting.agentId, conversationId: result.greeting.conversationId, nonce: Date.now() })
+      setChatOpen(true)
+    }
+  }, [])
   const openAssistantRequested =
     Boolean((location.state as { openAssistant?: boolean } | null)?.openAssistant) && !workspaceLoading
   // Opened once per request (keyed by the history entry), while rendering.
@@ -261,6 +294,21 @@ export function AppLayout() {
   useEffect(() => {
     if (openAssistantRequested) navigateTo(location.pathname, { replace: true, state: null })
   }, [openAssistantRequested, navigateTo, location.pathname])
+
+  // The full agent page opened a page for the person (ADR 0073): its
+  // conversation is the one the agent button brings back. Taken once per
+  // history entry, then dropped from it (the filters in the address stay).
+  const handedFocus = (location.state as { assistantFocus?: { agentId: string; conversationId: string } } | null)
+    ?.assistantFocus
+  const [handOffSeen, setHandOffSeen] = useState<string | null>(null)
+  if (handedFocus && handOffSeen !== location.key) {
+    setHandOffSeen(location.key)
+    // Each history entry has its own key: a nonce that changes with it.
+    setChatFocus({ ...handedFocus, nonce: [...location.key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7) })
+  }
+  useEffect(() => {
+    if (handedFocus) navigateTo(location.pathname + location.search, { replace: true, state: null })
+  }, [handedFocus, navigateTo, location.pathname, location.search])
 
   const userInitial = user?.email?.charAt(0).toUpperCase() ?? '?'
   const { data: accountsList } = useQuery({
@@ -303,7 +351,22 @@ export function AppLayout() {
     )
   }
 
+  // The first sign-in starts on an empty page with the conversation alone;
+  // the app appears as it hands over. Both returns keep the conversation in
+  // the same place, so it is not remounted when the app joins it.
+  // First mounted once the workspace list is known (a business workspace
+  // starts on its own questions), then kept: a list reloaded later (a
+  // business opened by the answers) must not restart it with its answers lost.
+  const conversation = showFirstAccess && (conversationMounted || !workspaceLoading) ? (
+    <OnboardingConversation onLeaving={handleOnboardingLeaving} onDone={handleOnboardingDone} />
+  ) : null
+  if (showFirstAccess && !onboardingLeaving) {
+    return <>{conversation}</>
+  }
+
   return (
+    <>
+    {conversation}
     <AssistantContext.Provider value={assistant}>
     <LibraryProvider>
     <div className="min-h-dvh bg-background">
@@ -754,11 +817,7 @@ export function AppLayout() {
         </main>
       </div>
 
-      {showFirstAccess ? (
-        <FirstAccessPreferences onDone={() => setFirstAccessDone(true)} />
-      ) : (
-        showTour && <OnboardingTour onComplete={handleTourComplete} />
-      )}
+      {showTour && <OnboardingTour onComplete={handleTourComplete} />}
       {localAuthEnabled && (
         <ChangePasswordDialog
           open={changePasswordOpen}
@@ -792,8 +851,12 @@ export function AppLayout() {
           since the entry point now lives in the sidebar next to ⌘K. */}
       {chatAvailable && (
         <GlobalChatPanel
+          instant={chatInstant}
           open={chatOpen}
-          onOpenChange={setChatOpen}
+          onOpenChange={(next) => {
+            setChatOpen(next)
+            if (!next) setChatInstant(false)
+          }}
           initialMessage={chatMessage}
           onInitialMessageSent={() => setChatMessage(null)}
           focus={chatFocus}
@@ -806,6 +869,7 @@ export function AppLayout() {
     </div>
     </LibraryProvider>
     </AssistantContext.Provider>
+    </>
   )
 }
 

@@ -15,6 +15,10 @@ os.environ.setdefault("AGENTS_BUILTIN_MCP_URL", "http://test-mcp:8765/mcp")
 # Tests use synthetic credentials, never local deployment secrets. Explicit
 # Settings(_secrets_dir=...) tests still exercise secret-file loading.
 os.environ["SECRET_KEY"] = "synthetic-test-signing-key-not-for-production"
+# Pluggy's webhook is mounted only with a signing secret (ADR 0004): the test
+# process sets one so the route is covered by the write-gate and contract
+# sweeps. tests/test_pluggy_webhook.py checks the app without it.
+os.environ.setdefault("PLUGGY_WEBHOOK_SECRET", "whsec_" + "0" * 64)
 os.environ["CREDENTIALS_DIRECTORY"] = ""
 
 # pgvector's Vector type only compiles on PostgreSQL. Tests use SQLite, so

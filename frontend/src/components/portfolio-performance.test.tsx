@@ -243,7 +243,7 @@ describe('PortfolioPerformance', () => {
               ...benchmark,
               risk: {
                 start_date: '2026-01-07',
-                observations: 2,
+                observations: 60,
                 annualized_return: 0.0425,
                 annualized_volatility: 0.125,
                 max_drawdown: -0.064,
@@ -264,6 +264,9 @@ describe('PortfolioPerformance', () => {
         'Observed from Jan 7, 2026 to Sep 29, 2026 (60 returns). The period is limited by available valuations; Sharpe, Sortino and Calmar need at least 60 returns.',
       ),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText('Portfolio and benchmarks use the same observation dates.'),
+    ).toBeInTheDocument()
     expect(within(table).getAllByRole('row')).toHaveLength(3)
     expect(
       within(within(table).getByRole('row', { name: /Portfolio/ }))
@@ -283,7 +286,7 @@ describe('PortfolioPerformance', () => {
       within(within(table).getByRole('row', { name: /\^IXIC/ }))
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['^IXIC', '2', '+4.25%', '12.50%', '-6.40%', '—', '—', '—'])
+    ).toEqual(['^IXIC', '60', '+4.25%', '12.50%', '-6.40%', '—', '—', '—'])
   })
 
   it('keeps volatility and drawdown but omits ratios on a short risk window', async () => {

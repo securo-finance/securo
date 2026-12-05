@@ -1,7 +1,7 @@
 """custom benchmarks: workspace-owned blended performance benchmarks
 
-Revision ID: 152
-Revises: 151
+Revision ID: 157
+Revises: 156
 """
 
 from typing import Sequence, Union
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "152"
-down_revision: Union[str, None] = "151"
+revision: str = "157"
+down_revision: Union[str, None] = "156"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

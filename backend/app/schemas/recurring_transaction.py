@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.currency import clean_currency_input
 from app.core.money import bounded_money
 from app.schemas.transaction_category_line import (
     TransactionCategoryLineRead,
@@ -20,7 +21,7 @@ class RecurringTransactionCreate(BaseModel):
     description: str
     amount: Decimal
     currency: str = "USD"
-    type: str  # debit, credit
+    type: Literal["debit", "credit"]
     frequency: str  # weekly, biweekly, monthly, quarterly, semiannual, yearly
     weekend_adjustment: WeekendAdjustment = "none"
     day_of_month: Optional[DayOfMonth] = None
@@ -37,6 +38,14 @@ class RecurringTransactionCreate(BaseModel):
     # Split across categories; every occurrence starts with these parts.
     category_lines: Optional[TransactionCategoryLinesInput] = None
 
+    # Trimmed and upper-case, never empty or null. Whether the code is
+    # supported is checked against the account in the service, as for a
+    # transaction (#497).
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
+
     @field_validator("amount")
     @classmethod
     def check_amount_bounds(cls, value: Decimal) -> Decimal:
@@ -47,7 +56,7 @@ class RecurringTransactionUpdate(BaseModel):
     description: Optional[str] = None
     amount: Optional[Decimal] = None
     currency: Optional[str] = None
-    type: Optional[str] = None
+    type: Optional[Literal["debit", "credit"]] = None
     frequency: Optional[RecurringFrequency] = None
     weekend_adjustment: Optional[WeekendAdjustment] = None
     day_of_month: Optional[DayOfMonth] = None
@@ -58,6 +67,13 @@ class RecurringTransactionUpdate(BaseModel):
     is_active: Optional[bool] = None
     auto_generate: Optional[bool] = None
     category_lines: Optional[TransactionCategoryLinesInput] = None
+
+    # The column is NOT NULL: an explicit null or an empty code is a 422, not
+    # a 500 at commit. Leaving it out changes nothing.
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return clean_currency_input(value, allow_null=False)
 
     @field_validator("amount")
     @classmethod

@@ -1,4 +1,4 @@
-import { Code2, Database, LayoutPanelTop, type LucideIcon } from 'lucide-react'
+import { Bot, Code2, Database, LayoutPanelTop, type LucideIcon } from 'lucide-react'
 
 import type { PluginType } from '@/lib/plugin-catalog'
 
@@ -6,6 +6,7 @@ export const TYPE_ICON: Record<PluginType, LucideIcon> = {
   data: Database,
   interface: LayoutPanelTop,
   code: Code2,
+  agents: Bot,
 }
 
 /** "3 days ago" in the UI language. */

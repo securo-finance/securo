@@ -353,7 +353,7 @@ async def test_sync_takes_a_corrected_bank_charge_under_the_same_amount(
             amount_in_account_currency=Decimal(charged),
         )
 
-    # Like Pluggy: no parser for the stored payload, so the correction cannot
+    # A provider without a parser for the stored payload: the correction cannot
     # lean on what the previous payload said.
     provider = MagicMock(spec=BankProvider)
     provider.parse_raw_transaction.return_value = None

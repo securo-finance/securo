@@ -2135,6 +2135,8 @@ async def get_transfer_candidates(
         return []
     if anchor.transfer_pair_id is not None or anchor.has_category_lines:
         return []
+    if await reimbursement_service.is_linked(session, anchor.id):
+        return []
 
     opposing_type = "credit" if anchor.type == "debit" else "debit"
     from_date = anchor.date - timedelta(days=window_days)
@@ -2149,6 +2151,7 @@ async def get_transfer_candidates(
             Transaction.type == opposing_type,
             Transaction.transfer_pair_id.is_(None),
             Transaction.has_category_lines.is_(False),
+            ~reimbursement_service.linked_clause(),
             Transaction.source != "opening_balance",
             Transaction.date >= from_date,
             Transaction.date <= to_date,
@@ -2270,6 +2273,7 @@ async def link_existing_as_transfer(
             raise ValueError("Transaction is already part of a transfer")
         await _ensure_not_mortgage_linked(session, workspace_id, tx)
         _ensure_not_split_by_category(tx)
+        await reimbursement_service.ensure_can_be_transfer(session, tx.id)
 
     if txns[0].account_id == txns[1].account_id:
         raise ValueError("Transactions must be in different accounts")
@@ -2317,6 +2321,7 @@ async def create_transfer_counterpart(
         raise ValueError("Counterpart must be in a different account")
     await _ensure_not_mortgage_linked(session, workspace_id, anchor)
     _ensure_not_split_by_category(anchor)
+    await reimbursement_service.ensure_can_be_transfer(session, anchor.id)
 
     to_result = await session.execute(
         select(Account)
@@ -2431,11 +2436,19 @@ async def _resync_bill_link_from_override(
 
 
 def _is_installment(tx: Transaction) -> bool:
-    """Whether a row carries a manual/synced installment fingerprint."""
+    """Whether a row belongs to an installment series with a reliable identity.
+
+    Only rows carrying ``installment_series_id`` (manual series, including
+    parcels later absorbed by bank sync) have a unique series identity.
+    Provider-synced installment metadata without a series ID is only a
+    deduplication fingerprint, not a unique purchase identity, so it must not
+    drive scoped edits or deletes.
+    """
     return (
-        tx.installment_number is not None
+        tx.installment_series_id is not None
+        and tx.installment_number is not None
         and tx.total_installments is not None
-        and tx.installment_purchase_date is not None
+        and tx.total_installments > 1
     )
 
 
@@ -2449,25 +2462,22 @@ async def _get_series_transactions(
 ) -> list[Transaction]:
     """Return the sibling installments of ``tx``'s series, ordered by number.
 
-    Manual series identity is the stable ``installment_series_id`` assigned
-    when the series is created. Legacy/provider-synced rows without that ID
-    retain the historical fingerprint fallback used by sync deduplication.
+    Series identity requires a stable ``installment_series_id`` (assigned when
+    a manual series is created and preserved if bank sync later absorbs a
+    parcel). Rows without ``installment_series_id`` have no reliable purchase
+    identity, so they never expand to other rows and resolve only to ``[tx]``.
+
     For "future" only rows with installment_number >= the anchor's are
     returned.
     """
-    if tx.installment_series_id is not None:
-        conditions = [
-            Transaction.workspace_id == workspace_id,
-            Transaction.installment_series_id == tx.installment_series_id,
-        ]
-    else:
-        conditions = [
-            Transaction.workspace_id == workspace_id,
-            Transaction.account_id == tx.account_id,
-            Transaction.installment_purchase_date == tx.installment_purchase_date,
-            Transaction.total_installments == tx.total_installments,
-        ]
-    if apply_to == "future":
+    if tx.installment_series_id is None:
+        return [tx]
+
+    conditions = [
+        Transaction.workspace_id == workspace_id,
+        Transaction.installment_series_id == tx.installment_series_id,
+    ]
+    if apply_to == "future" and tx.installment_number is not None:
         conditions.append(Transaction.installment_number >= tx.installment_number)
     query = select(Transaction).where(*conditions).order_by(Transaction.installment_number)
     if for_update:
@@ -2483,9 +2493,9 @@ async def _resync_installment_series_total(
 
     Editing a parcel's amount (with any scope) changes what the series is
     worth, and the stored total is what the transaction list renders in its
-    installment tooltip. Only series carrying a series id are recomputed:
-    for provider-synced rows the total is the bank's own figure and must
-    stay as reported.
+    installment tooltip. Only manual rows in a series carrying a series id are
+    recomputed: for provider-synced rows the total is the bank's own figure
+    and must stay as reported.
 
     Call only after an actual parcel amount change; an unchanged-amount save
     must preserve the stored total even when a synced row retains a series id.
@@ -2503,7 +2513,8 @@ async def _resync_installment_series_total(
         return
     total = sum((row.amount for row in siblings), Decimal("0"))
     for row in siblings:
-        row.installment_total_amount = total
+        if row.source != "sync":
+            row.installment_total_amount = total
 
 
 def _preserve_original_description(tx: Transaction) -> None:
