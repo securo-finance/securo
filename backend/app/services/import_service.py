@@ -1329,6 +1329,10 @@ def _fitid_identity(
     if payee and payee in named:
         return True
     if not named and not payee:
+        # Nothing names either side: a record of this FITID under another
+        # memo is another entry, which the record already stands for.
+        if any(r.get("external_id") == txn_data.external_id for r in recorded):
+            return None
         return True
     if not named or not payee:
         return False
@@ -1627,8 +1631,9 @@ async def import_transactions(
 
         claimed: set[uuid.UUID] = set()
         entries: list[int] = []  # rows neither held nor repeats, in file order
-        repeatable: dict[tuple, list[int]] = {}  # unrepeated FITID entries, by fields
-        repeat_of: dict[int, int] = {}  # a row without a FITID -> the entry it repeats
+        repeatable: dict[tuple, int] = {}  # FITID entries not yet repeated, by fields
+        fitid_entries: dict[tuple, list[int]] = {}  # every FITID entry, by fields
+        pending_repeats: list[int] = []  # rows without a FITID that may repeat one
         seen_fitids: dict[str, list[TransactionImport]] = {}
         for index, txn_data in enumerate(included):
             if txn_data.external_id:
@@ -1654,12 +1659,14 @@ async def import_transactions(
                 claimed.add(held.id)
                 continue
             if not txn_data.external_id and repeatable.get(fields_of(txn_data)):
-                repeat_of[index] = repeatable[fields_of(txn_data)].pop(0)
+                repeatable[fields_of(txn_data)] -= 1
+                pending_repeats.append(index)
                 in_file_repeat.add(index)
                 continue
             entries.append(index)
             if txn_data.external_id:
-                repeatable.setdefault(fields_of(txn_data), []).append(index)
+                repeatable[fields_of(txn_data)] = repeatable.get(fields_of(txn_data), 0) + 1
+                fitid_entries.setdefault(fields_of(txn_data), []).append(index)
 
         synced_pool = [
             row
@@ -1727,15 +1734,39 @@ async def import_transactions(
                                 row = previous
                             break
 
-        pair(entries)
-        # A row without a FITID repeats an entry that lands. One that took a
-        # synced copy instead lands nothing to repeat: the row is an entry of
-        # its own after all, paired with the copies left, and lands without.
-        promoted = [index for index, entry in repeat_of.items() if entry in copy_of]
-        for index in promoted:
-            in_file_repeat.discard(index)
-            await find_candidates(index)
-        pair(promoted)
+        # A row without a FITID repeats an earlier FITID entry with its
+        # fields that lands, each such entry standing for one repeat. One that
+        # takes a synced copy lands nothing to repeat. A row left without an
+        # entry to repeat is an entry of its own, and the pairing is redone
+        # with it from scratch, so the nearer copy still wins across rows.
+        promoted: list[int] = []
+        while True:
+            copy_of.clear()
+            owner.clear()
+            pair(sorted(entries + promoted))
+            used: set[int] = set()
+            fresh: list[int] = []
+            for index in pending_repeats:
+                if index in promoted:
+                    continue
+                entry = next(
+                    (
+                        e
+                        for e in fitid_entries.get(fields_of(included[index]), ())
+                        if e < index and e not in copy_of and e not in used
+                    ),
+                    None,
+                )
+                if entry is None:
+                    fresh.append(index)
+                else:
+                    used.add(entry)
+            if not fresh:
+                break
+            for index in fresh:
+                in_file_repeat.discard(index)
+                await find_candidates(index)
+            promoted += fresh
         skip_against.update(copy_of)
         recorded_by = {i: c for i, c in copy_of.items() if included[i].external_id}
     # A placeholder a row is skipped against stands for that row: a row that

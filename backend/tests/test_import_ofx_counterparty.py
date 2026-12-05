@@ -1776,6 +1776,8 @@ async def test_an_upgraded_placeholder_is_found_by_its_fitid_after_a_memo_change
         [_pix("Pix recebido", 5, "fit-p", "ALICE EXEMPLO")],
         "ofx",
     )
+    await session.refresh(placeholder)
+    assert (placeholder.external_id, placeholder.payee) == ("fit-p", "Household")
     revised = [_pix("Pix recebido - revisado", 5, "fit-p", "ALICE EXEMPLO")]
     assert (
         await import_transactions(
@@ -1846,6 +1848,15 @@ async def test_an_exact_counterparty_keeps_its_row_across_the_utc_day(
         session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
     )
     assert (imported, skipped) == (1, 1)
+    rows_by_day = {
+        row.date: row.payee
+        for row in (
+            await session.execute(
+                select(Transaction).where(Transaction.account_id == test_account.id)
+            )
+        ).scalars()
+    }
+    assert rows_by_day == {date(2026, 3, 4): None, date(2026, 3, 5): "ALICE EXEMPLO"}
 
 
 @pytest.mark.asyncio
@@ -1880,3 +1891,86 @@ async def test_a_row_without_fitid_lands_when_the_row_it_repeats_takes_a_copy(
         .all()
     )
     assert landed == ["BOB EXEMPLO"]
+
+
+async def _landed_rows(session, test_account) -> list[tuple[date, str | None]]:
+    return sorted(
+        (row.date, row.payee)
+        for row in (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.account_id == test_account.id, Transaction.source != "sync"
+                )
+            )
+        ).scalars()
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_retained_fitid_does_not_merge_two_unnamed_entries(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """An unnamed import upgraded a placeholder under fit-p with memo A. A file
+    listing A and an unnamed B under the same FITID holds A and lands B."""
+    await _placeholder(session, test_user, test_workspace, test_account, "Pix recebido", 5)
+    await session.commit()
+    await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [_pix("Pix recebido", 5, "fit-p", None)],
+        "ofx",
+    )
+    rows = [_pix("Pix recebido", 5, "fit-p", None), _pix("Outro Pix", 5, "fit-p", None)]
+    imported, skipped, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert (imported, skipped) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_row_without_fitid_repeats_an_entry_that_lands(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Alice (fit-a), Bob (fit-b) and Bob without a FITID share day, memo and
+    amount; only Alice is synced. Alice takes her copy, fit-b lands, and the
+    row without a FITID repeats fit-b instead of landing beside it."""
+    alice = _synced(test_user, test_workspace, test_account, 5, "Transfer")
+    alice.payee = "ALICE EXEMPLO"
+    session.add(alice)
+    await session.commit()
+    rows = [
+        _pix("Pix recebido", 5, "fit-a", "ALICE EXEMPLO"),
+        _pix("Pix recebido", 5, "fit-b", "BOB EXEMPLO"),
+        _pix("Pix recebido", 5, None, "BOB EXEMPLO"),
+    ]
+    imported, _, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert imported == 1
+    assert await _landed_rows(session, test_account) == [(date(2026, 3, 5), "BOB EXEMPLO")]
+
+
+@pytest.mark.asyncio
+async def test_a_promoted_row_takes_its_same_day_copy(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """Copies of Alice and Bob on March 5. The file lists Alice (fit-a) and Bob
+    without a FITID on March 5, and Bob (fit-b) on March 7. Bob's March 5 row
+    takes the March 5 copy; the March 7 row is the one that lands."""
+    for payee in ("ALICE EXEMPLO", "BOB EXEMPLO"):
+        copy = _synced(test_user, test_workspace, test_account, 5, "Transfer")
+        copy.payee = payee
+        session.add(copy)
+    await session.commit()
+    rows = [
+        _pix("Pix recebido", 5, "fit-a", "ALICE EXEMPLO"),
+        _pix("Pix recebido", 5, None, "BOB EXEMPLO"),
+        _pix("Pix recebido", 7, "fit-b", "BOB EXEMPLO"),
+    ]
+    imported, _, _, _ = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows, "ofx"
+    )
+    assert imported == 1
+    assert await _landed_rows(session, test_account) == [(date(2026, 3, 7), "BOB EXEMPLO")]
