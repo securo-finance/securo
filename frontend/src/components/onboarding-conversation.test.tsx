@@ -193,6 +193,35 @@ describe('OnboardingConversation', () => {
     expect(screen.getByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
   })
 
+  it('offers no free-text box when the workspace has no assistant', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: false }))
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+
+    expect(await screen.findByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Tell me in your own words')).not.toBeInTheDocument()
+    expect(api.onboarding.interpret).not.toHaveBeenCalled()
+  })
+
+  it('says the assistant is not set up, and drops the box, when it turns out to be missing', async () => {
+    api.onboarding.get.mockResolvedValue(state({ assistant: true }))
+    api.onboarding.interpret.mockRejectedValueOnce({ response: { status: 404, data: { detail: { code: 'no_assistant' } } } })
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.type(screen.getByLabelText('Tell me in your own words'), 'quero juntar dinheiro{Enter}')
+
+    expect(
+      await screen.findByText("The assistant isn't set up in this workspace yet, so I can't read sentences. Pick the closest option above."),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("I couldn't place that. Pick the closest option above.")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Tell me in your own words')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Build an emergency fund' })).toBeInTheDocument()
+  })
+
   it('a greeting that fails still ends the conversation', async () => {
     api.onboarding.get.mockResolvedValue(state({ assistant: true }))
     api.onboarding.greeting.mockRejectedValue(new Error('502'))

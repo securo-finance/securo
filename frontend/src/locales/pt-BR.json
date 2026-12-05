@@ -3345,6 +3345,7 @@
     "reading": "Lendo…",
     "understood": "Entendi: {{intents}}.",
     "notUnderstood": "Não consegui encaixar isso. Escolha a opção mais próxima acima.",
+    "noAssistant": "O assistente ainda não está configurado neste workspace, então não consigo ler frases. Escolha a opção mais próxima acima.",
     "numbers": {
       "debt": "Vamos descobrir quanto o cartão está custando de verdade. De onde vêm seus números?",
       "spending": "Traga seus números e eu te mostro para onde o dinheiro foi.",

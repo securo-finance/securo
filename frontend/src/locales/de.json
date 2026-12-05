@@ -3331,6 +3331,7 @@
     "reading": "Lese…",
     "understood": "Verstanden: {{intents}}.",
     "notUnderstood": "Das konnte ich nicht zuordnen. Wähle die passendste Option oben.",
+    "noAssistant": "Der Assistent ist in diesem Arbeitsbereich noch nicht eingerichtet, daher kann ich keine Sätze lesen. Wähle die passendste Option oben.",
     "numbers": {
       "debt": "Finden wir heraus, was dich die Karte wirklich kostet. Woher kommen deine Zahlen?",
       "spending": "Bring deine Zahlen mit und ich zeige dir, wohin das Geld gegangen ist.",

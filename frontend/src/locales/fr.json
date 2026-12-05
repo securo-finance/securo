@@ -3345,6 +3345,7 @@
     "reading": "Lecture…",
     "understood": "Compris : {{intents}}.",
     "notUnderstood": "Je n'ai pas su classer ça. Choisissez l'option la plus proche ci-dessus.",
+    "noAssistant": "L'assistant n'est pas encore configuré dans cet espace, je ne peux donc pas lire de phrases. Choisissez l'option la plus proche ci-dessus.",
     "numbers": {
       "debt": "Voyons ce que la carte vous coûte vraiment. D'où viennent vos chiffres ?",
       "spending": "Apportez vos chiffres et je vous montre où est passé l'argent.",

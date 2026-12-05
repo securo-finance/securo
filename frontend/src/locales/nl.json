@@ -3332,6 +3332,7 @@
     "reading": "Lezen…",
     "understood": "Begrepen: {{intents}}.",
     "notUnderstood": "Dat kon ik niet plaatsen. Kies hierboven de optie die het dichtst in de buurt komt.",
+    "noAssistant": "De assistent is in deze ruimte nog niet ingesteld, dus ik kan geen zinnen lezen. Kies hierboven de optie die het dichtst in de buurt komt.",
     "numbers": {
       "debt": "Laten we uitzoeken wat de creditcard u echt kost. Waar komen uw cijfers vandaan?",
       "spending": "Breng uw cijfers mee en ik laat zien waar het geld naartoe ging.",

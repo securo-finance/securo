@@ -3330,6 +3330,7 @@
     "reading": "Olvasom…",
     "understood": "Értem: {{intents}}.",
     "notUnderstood": "Ezt nem tudtam besorolni. Válaszd a legközelebbi lehetőséget fent.",
+    "noAssistant": "Az asszisztens még nincs beállítva ebben a térben, ezért nem tudok mondatokat olvasni. Válaszd a legközelebbi lehetőséget fent.",
     "numbers": {
       "debt": "Nézzük meg, mennyibe kerül valójában a kártya. Honnan jönnek a számaid?",
       "spending": "Hozd a számaidat, és megmutatom, hová ment a pénz.",
