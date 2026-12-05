@@ -147,10 +147,11 @@ def compute_effective_date(
 
 def close_date_for_bill(due_date: date, statement_close_day: int) -> date:
     """The close date of the bill due on ``due_date``: the last occurrence of
-    the close day on or before it. Mirrors ``closeDateForBill`` in the
-    frontend's ``lib/credit-card-cycle.ts``."""
+    the close day strictly before it, as in ``compute_effective_date``, where
+    a bill falls due strictly after its close. A card whose close day equals
+    its due day therefore closes a month before the due date."""
     same_month = _clamp_day(due_date.year, due_date.month, statement_close_day)
-    if same_month <= due_date:
+    if same_month < due_date:
         return same_month
     if due_date.month == 1:
         return _clamp_day(due_date.year - 1, 12, statement_close_day)

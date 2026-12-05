@@ -8,6 +8,7 @@ from sqlalchemy import (
     case,
     delete,
     func,
+    not_,
     or_,
     select,
     update,
@@ -37,6 +38,7 @@ from app.services._query_filters import (
     counts_in_current_balance,
     counts_on_bill,
     in_bill_window,
+    is_card_repayment,
     is_confirmed,
     is_inside_provider_snapshot,
     is_not_future,
@@ -1348,22 +1350,18 @@ async def get_account_summary(
         before the window plus overrides on or before the previous bill's
         due date. Keeps older debt and this cycle's rows disjoint, so a
         charge moved onto the previous bill counts as older debt. With a
-        selected bill, an unlinked row without an override is older debt
-        only when it was made before this bill's cycle."""
+        selected bill, an unlinked purchase without an override is older
+        debt only when it was made before this bill's cycle; payments into
+        the card stay on the bill window, as in `in_bill_window`."""
         if purchase_window is not None:
+            by_bill_window = or_(
+                Transaction.bill_id.is_not(None),
+                Transaction.effective_bill_date.is_not(None),
+                is_card_repayment(),
+            )
             return or_(
-                and_(
-                    or_(
-                        Transaction.bill_id.is_not(None),
-                        Transaction.effective_bill_date.is_not(None),
-                    ),
-                    bucket_date < date_from,
-                ),
-                and_(
-                    Transaction.bill_id.is_(None),
-                    Transaction.effective_bill_date.is_(None),
-                    bucket_date < purchase_window[0],
-                ),
+                and_(by_bill_window, bucket_date < date_from),
+                and_(not_(by_bill_window), bucket_date < purchase_window[0]),
             )
         if cycle is None or cycle["degenerate"]:
             return bucket_date < date_from

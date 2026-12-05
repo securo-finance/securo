@@ -9,7 +9,9 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select, true
+from sqlalchemy import (
+    ARRAY, Uuid, and_, any_, case, exists, func, literal_column, not_, or_, select, true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -185,6 +187,16 @@ def account_totals_aggregate_first(
     return query
 
 
+def is_card_repayment():
+    """The credit leg of a transfer into a card: a payment toward its bills.
+    The bill totals net these against older debt first (issue #668)."""
+    return and_(
+        Transaction.type == "credit",
+        Transaction.transfer_pair_id.is_not(None),
+        Transaction.source != "opening_balance",
+    )
+
+
 def in_bill_window(
     date_col,
     date_from: Optional[date],
@@ -196,7 +208,9 @@ def in_bill_window(
     is ``[date_from, date_to]`` (previous due date + 1, due date).
 
     A row moved by hand onto a bill (``effective_bill_date``, #162) names it
-    by its due date, so it is placed by the bill window. Any other row is
+    by its due date, so it is placed by the bill window. So is a payment into
+    the card (``is_card_repayment``): one made between the close and the due
+    date pays this bill, not the cycle it was made in. Any other row is
     placed by the cycle it was made in, ``purchase_window`` from
     ``credit_card_service.bill_purchase_window``, so a purchase made after
     the close counts only on the next bill, or by its ``effective_date``
@@ -212,10 +226,13 @@ def in_bill_window(
     if purchase_window is None:
         return in_window
     first, last = purchase_window
+    by_bill_window = or_(
+        Transaction.effective_bill_date.is_not(None), is_card_repayment(),
+    )
     return or_(
-        and_(Transaction.effective_bill_date.is_not(None), in_window),
+        and_(by_bill_window, in_window),
         and_(
-            Transaction.effective_bill_date.is_(None),
+            not_(by_bill_window),
             or_(
                 and_(date_col >= first, date_col <= last),
                 Transaction.effective_date == bill_due_date,

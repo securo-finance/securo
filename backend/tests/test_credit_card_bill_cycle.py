@@ -227,6 +227,55 @@ async def test_card_closing_on_the_31st(
     assert outside.id not in rows
 
 
+@pytest.mark.asyncio
+async def test_close_day_equal_to_due_day(session, test_user, test_workspace):
+    """Close on the 5th and due on the 5th: the bill due 05/12 closed on
+    05/11, so a purchase on 06/11 is the January bill's, never both."""
+    account = await _card(session, test_user, test_workspace, 5, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "0")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "0")
+    early = await _purchase(session, test_user, test_workspace, account, date(2026, 11, 4), "20.00")
+    late = await _purchase(session, test_user, test_workspace, account, date(2026, 11, 6), "50.00")
+    await session.commit()
+
+    assert late.effective_date == jan.due_date
+    dec_rows = await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    jan_rows = await _bill_rows(session, test_user, test_workspace, account, jan, dec)
+    assert (early.id in dec_rows, late.id in dec_rows) == (True, False)
+    assert (early.id in jan_rows, late.id in jan_rows) == (False, True)
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("20.00")
+
+
+@pytest.mark.asyncio
+async def test_payment_after_close_pays_the_closed_bill(session, test_user, test_workspace):
+    """A payment into the card between the close (25/11) and the due date
+    (05/12) settles the December bill, as before this fix: it stays on the
+    bill window, not on the cycle it was made in, and reaches the January
+    bill only as older debt already paid down."""
+    account = await _card(session, test_user, test_workspace, 25, 5)
+    nov = await _bill(session, test_user, test_workspace, account, date(2026, 11, 5), "0")
+    dec = await _bill(session, test_user, test_workspace, account, date(2026, 12, 5), "100.00")
+    jan = await _bill(session, test_user, test_workspace, account, date(2027, 1, 5), "0")
+    await _purchase(session, test_user, test_workspace, account, date(2026, 11, 10), "100.00", bill=dec)
+    payment = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=account.id, description="payment 2026-11-28",
+        amount=Decimal("40.00"), currency="BRL", amount_primary=Decimal("40.00"),
+        date=date(2026, 11, 28),
+        effective_date=compute_effective_date(date(2026, 11, 28), 25, 5),
+        type="credit", source="manual", status="posted",
+        transfer_pair_id=uuid.uuid4(), created_at=datetime.now(timezone.utc),
+    )
+    session.add(payment)
+    await session.commit()
+
+    assert await _bill_total(session, test_workspace, account, dec, nov) == Decimal("60.00")
+    assert payment.id in await _bill_rows(session, test_user, test_workspace, account, dec, nov)
+    assert payment.id not in await _bill_rows(session, test_user, test_workspace, account, jan, dec)
+    assert await _bill_total(session, test_workspace, account, jan, dec) == Decimal("0.00")
+
+
 @pytest.mark.parametrize(
     "start, end, close_day, expected",
     [
@@ -245,7 +294,9 @@ def test_bill_purchase_window(start, end, close_day, expected):
 
 
 def test_close_date_for_bill_matches_the_cycle_math():
-    for due_day, close_day in ((5, 25), (18, 24), (10, 31), (25, 5)):
+    # (5, 5) and (28, 31) close on the due date itself, a clamp in February
+    # for the second: the bill then closed the month before.
+    for due_day, close_day in ((5, 25), (18, 24), (10, 31), (25, 5), (5, 5), (28, 31)):
         purchase = date(2026, 1, 1)
         while purchase < date(2027, 3, 1):
             due = compute_effective_date(purchase, close_day, due_day)
