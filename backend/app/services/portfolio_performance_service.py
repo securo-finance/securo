@@ -1341,6 +1341,7 @@ async def get_portfolio_performance_multi(
         use_gross_values=True,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        count_sale_day=True,
     )
     if len(trend["trend"]) < 2:
         return PortfolioPerformanceRead(

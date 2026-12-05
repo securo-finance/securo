@@ -1505,12 +1505,18 @@ async def get_portfolio_trend(
     use_gross_values: bool = False,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    count_sale_day: bool = False,
 ) -> dict:
     """Get portfolio trend data for stacked area chart.
     Returns asset metadata + pivoted trend with fill-forward values.
     Sold assets are included so their pre-sell history still contributes
-    to the historical total; their contribution drops to 0 the day after
-    sell_date.
+    to the historical total; their contribution drops to 0 on sell_date,
+    the day `held_on` stops counting them, so the chart's Total matches
+    the asset list and the dashboard.
+
+    `count_sale_day` keeps the holding on sell_date at its sell_price and
+    drops it the day after. The performance and invested series need that:
+    they book the proceeds as an outflow the day after the sale.
 
     `primary_currency` lets callers request a specific reporting currency.
     Otherwise `user_id` resolves the user's display currency, with the app
@@ -1569,7 +1575,7 @@ async def get_portfolio_trend(
 
     asset_meta: list[dict[str, Any]] = []
     asset_currency: dict[str, str] = {}
-    sell_date_by_aid: dict[str, date] = {}
+    drop_on_by_aid: dict[str, date] = {}
     all_dates: set[date] = set()
     today = app_today()
 
@@ -1585,25 +1591,32 @@ async def get_portfolio_trend(
 
         vals = values_map[aid]
 
-        # If the asset was sold and a sell_price is recorded, treat it as the
-        # asset's terminal value on sell_date so the chart reflects the
-        # realized value before dropping to 0. A sale dated after today has
-        # not happened yet: the holding keeps its current value until then.
-        if asset.sell_date is not None and asset.sell_date <= today:
-            sell_date_by_aid[aid] = asset.sell_date
-            if asset.sell_price is not None:
-                vals = [(d, v) for d, v in vals if d <= asset.sell_date]
-                if not vals or vals[-1][0] != asset.sell_date:
-                    vals.append((asset.sell_date, float(asset.sell_price)))
-                values_map[aid] = vals
+        # A sale dated after today has not happened yet: the holding keeps
+        # its current value until then.
+        sell_date = asset.sell_date if asset.sell_date is not None and asset.sell_date <= today else None
+        if sell_date is not None:
+            if count_sale_day:
+                # The sale price is the terminal value on sell_date, so the
+                # chart reflects the realized value before dropping to 0.
+                drop_on = sell_date + timedelta(days=1)
+                if asset.sell_price is not None:
+                    vals = [(d, v) for d, v in vals if d <= sell_date]
+                    if not vals or vals[-1][0] != sell_date:
+                        vals.append((sell_date, float(asset.sell_price)))
+            else:
+                drop_on = sell_date
+                vals = [(d, v) for d, v in vals if d < sell_date]
+            values_map[aid] = vals
+            drop_on_by_aid[aid] = drop_on
 
         for d, _ in vals:
             all_dates.add(d)
-        # The drop to 0 needs a point after the sale; without one the last
-        # row, and so the total, still counts the sold asset.
-        if vals and asset.sell_date is not None and asset.sell_date < today:
-            all_dates.add(asset.sell_date)
-            all_dates.add(asset.sell_date + timedelta(days=1))
+        # The drop to 0 needs a point of its own; without one the last row,
+        # and so the total, still counts the sold asset.
+        if vals and aid in drop_on_by_aid and drop_on_by_aid[aid] <= today:
+            all_dates.add(drop_on_by_aid[aid])
+            if count_sale_day:
+                all_dates.add(cast(date, sell_date))
 
     if not all_dates:
         return {"assets": asset_meta, "trend": [], "total": 0.0}
@@ -1640,9 +1653,9 @@ async def get_portfolio_trend(
                 native = last_known[aid]
             else:
                 native = 0.0
-            # After sell_date, the asset has been liquidated — drop to 0 so
-            # it stops contributing to the portfolio total going forward.
-            if aid in sell_date_by_aid and d > sell_date_by_aid[aid]:
+            # Once sold, the asset has been liquidated — drop to 0 so it
+            # stops contributing to the portfolio total going forward.
+            if aid in drop_on_by_aid and d >= drop_on_by_aid[aid]:
                 native = 0.0
                 last_known[aid] = 0.0
 

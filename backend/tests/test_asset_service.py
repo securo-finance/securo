@@ -1144,7 +1144,7 @@ async def test_portfolio_trend_keeps_scheduled_sale_out_until_its_date(
 ):
     """A sale dated after today has not happened: the chart ends today, the
     holding keeps its value and the total matches the dashboard. From the
-    sale day on, the point uses sell_price, then drops to 0."""
+    sale day on, it counts 0, as in the list and the dashboard."""
     today = date(2026, 6, 10)
     sell_on = today + timedelta(days=5)
     monkeypatch.setattr(asset_service, "app_today", lambda: today)
@@ -1177,16 +1177,63 @@ async def test_portfolio_trend_keeps_scheduled_sale_out_until_its_date(
 
     monkeypatch.setattr(asset_service, "app_today", lambda: sell_on)
     trend = await get_portfolio_trend(session, test_workspace.id, test_user.id, primary_currency="BRL")
-    sale_day = next(r for r in trend["trend"] if r["date"] == sell_on.isoformat())
-    assert sale_day[str(to_sell.id)] == pytest.approx(80.0)
-    assert trend["total"] == pytest.approx(180.0)
+    assert trend["trend"][-1]["date"] == sell_on.isoformat()
+    assert trend["trend"][-1][str(to_sell.id)] == 0.0
+    assert trend["total"] == pytest.approx(100.0)
 
     after = sell_on + timedelta(days=1)
     monkeypatch.setattr(asset_service, "app_today", lambda: after)
     trend = await get_portfolio_trend(session, test_workspace.id, test_user.id, primary_currency="BRL")
-    assert trend["trend"][-1]["date"] == after.isoformat()
     assert trend["trend"][-1][str(to_sell.id)] == 0.0
     assert trend["total"] == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
+async def test_portfolio_trend_total_leaves_out_asset_sold_today(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch,
+):
+    """On the sale day the holding is no longer held (`held_on`), so the
+    card's Total matches the list and the dashboard on every day, the sale
+    day included."""
+    today = date(2026, 12, 5)
+    monkeypatch.setattr(asset_service, "app_today", lambda: today)
+
+    sales = {
+        "1000": None,
+        "2000": today - timedelta(days=1),
+        "4000": today,
+        "8000": today + timedelta(days=1),
+        "16000": today + timedelta(days=15),
+    }
+    for position, (amount, sell_on) in enumerate(sales.items()):
+        asset = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name=f"Held {amount}", type="other", currency="BRL", valuation_method="manual",
+            position=position, sell_date=sell_on,
+            sell_price=Decimal(amount) if sell_on is not None else None,
+        )
+        session.add(asset)
+        await session.flush()
+        session.add(AssetValue(
+            id=uuid.uuid4(), asset_id=asset.id, amount=Decimal(amount),
+            date=today - timedelta(days=10), source="manual",
+        ))
+    await session.commit()
+
+    trend = await get_portfolio_trend(session, test_workspace.id, test_user.id, primary_currency="BRL")
+    _, listed = await asset_service.get_asset_values_at(
+        session, test_workspace.id, primary_currency="BRL", by_workspace=True,
+    )
+    assert listed == pytest.approx(25000.0)
+    assert trend["trend"][-1]["date"] == today.isoformat()
+    assert trend["total"] == pytest.approx(listed)
+
+    rows = {r["date"]: r["_total"] for r in trend["trend"]}
+    for d in (today - timedelta(days=1), today):
+        _, on_day = await asset_service.get_asset_values_at(
+            session, test_workspace.id, as_of_date=d, primary_currency="BRL", by_workspace=True,
+        )
+        assert rows[d.isoformat()] == pytest.approx(on_day)
 
 
 @pytest.mark.asyncio

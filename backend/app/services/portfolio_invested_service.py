@@ -44,6 +44,7 @@ async def get_invested_capital(
         user_id,
         asset_group_ids=asset_group_ids,
         primary_currency=primary,
+        count_sale_day=True,
     )
     if not trend["trend"]:
         return []
