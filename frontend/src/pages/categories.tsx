@@ -26,6 +26,7 @@ import { CategoryIcon } from '@/components/category-icon'
 import { CategorySelect } from '@/components/category-select'
 import { IconPicker } from '@/components/icon-picker'
 import { ColorField } from '@/components/color-field'
+import { parseColor } from '@/lib/color'
 import { useWorkspace } from '@/contexts/workspace-context'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
@@ -48,6 +49,7 @@ function SectionHeader({ title, titleExtra, action }: { title: string; titleExtr
 }
 
 const DEFAULT_CATEGORY_COLOR = '#6366f1'
+const DEFAULT_GROUP_COLOR = '#6b7280'
 
 export default function CategoriesPage() {
   const { t } = useTranslation()
@@ -66,7 +68,7 @@ export default function CategoriesPage() {
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
   const [editingGroup, setEditingGroup] = useState<CategoryGroup | null>(null)
   const [groupFormIcon, setGroupFormIcon] = useState('folder')
-  const [groupFormColor, setGroupFormColor] = useState('#6B7280')
+  const [groupFormColor, setGroupFormColor] = useState(DEFAULT_GROUP_COLOR)
   const [groupFormColorValid, setGroupFormColorValid] = useState(true)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const [deletingCategory, setDeletingCategory] = useState<Category | null>(null)
@@ -244,7 +246,9 @@ export default function CategoriesPage() {
   const openCatDialog = (cat: Category | null) => {
     setEditingCat(cat)
     setFormIcon(cat?.icon ?? 'circle-help')
-    setFormColor(cat?.color ?? DEFAULT_CATEGORY_COLOR)
+    // A color saved before the API checked it may not be a color at all; it
+    // opens as the default rather than as an error that holds Save.
+    setFormColor(parseColor(cat?.color ?? '') ?? DEFAULT_CATEGORY_COLOR)
     setFormColorValid(true)
     setFormColorPicked(false)
     setFormTreatAsTransfer(cat?.treat_as_transfer ?? false)
@@ -255,7 +259,7 @@ export default function CategoriesPage() {
   const openGroupDialog = (group: CategoryGroup | null) => {
     setEditingGroup(group)
     setGroupFormIcon(group?.icon ?? 'folder')
-    setGroupFormColor(group?.color ?? '#6B7280')
+    setGroupFormColor(parseColor(group?.color ?? '') ?? DEFAULT_GROUP_COLOR)
     setGroupFormColorValid(true)
     setGroupDialogOpen(true)
   }
