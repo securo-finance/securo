@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
-from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -5390,14 +5390,23 @@ async def _derive_unpublished_credit_card_balance(
     ]
 
     if latest_close_date is not None:
-        window_clause = (
-            or_(
-                Transaction.date >= latest_close_date,
-                Transaction.bill_id.in_(open_bill_ids),
-            )
-            if open_bill_ids
-            else (Transaction.date >= latest_close_date)
-        )
+        # A pending row on no closed bill is open-cycle debt whatever its date:
+        # the installment mapper can date one before the last close.
+        window_parts = [
+            Transaction.date >= latest_close_date,
+            and_(
+                Transaction.status == "pending",
+                or_(
+                    Transaction.bill_id.is_(None),
+                    Transaction.bill_id.notin_(closed_bill_ids),
+                )
+                if closed_bill_ids
+                else Transaction.bill_id.is_(None),
+            ),
+        ]
+        if open_bill_ids:
+            window_parts.append(Transaction.bill_id.in_(open_bill_ids))
+        window_clause = or_(*window_parts)
         rows = (
             await session.execute(
                 select(Transaction, Category)

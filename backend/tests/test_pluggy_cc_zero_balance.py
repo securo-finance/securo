@@ -1929,6 +1929,116 @@ async def test_cycle_rollover_returns_balance_to_zero_when_new_cycle_has_no_spen
     assert account.balance == Decimal("0.00")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("close_ago", "due_offset"),
+    [(5, 3), (17, -10)],
+    ids=["before-due", "ten-days-overdue"],
+)
+async def test_unpaid_closed_bill_counts_with_open_cycle_on_every_sync(
+    session: AsyncSession, test_user, test_workspace, close_ago, due_offset
+):
+    """A 1600 closed bill still unpaid (before its due date, or 10 days past
+    it) plus a 300 pending purchase owes 1900, the same as a card that
+    publishes its balance, and stays so on the syncs that follow."""
+    today = app_today()
+    close_date = today - timedelta(days=close_ago)
+    due_date = today + timedelta(days=due_offset)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(closing_date=close_date, due_date=due_date)
+    txns = [
+        _tx(
+            "bill-charge",
+            "1600.00",
+            close_date - timedelta(days=6),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx("open-1", "300.00", today - timedelta(days=1), status="pending"),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    for _ in range(3):
+        with (
+            patch("app.services.connection_service.get_provider", return_value=provider),
+            patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+            patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+        ):
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+        account = (
+            await session.execute(select(Account).where(Account.connection_id == conn.id))
+        ).scalar_one()
+        assert account.balance == Decimal("1900.00")
+        assert await _opening_txs(session, account.id) == []
+        payload = await get_account_with_balances(session, account.id, test_workspace.id)
+        assert payload is not None
+        assert payload["current_balance"] == pytest.approx(-1900.0)
+
+
+@pytest.mark.asyncio
+async def test_pending_installment_dated_before_the_close_counts_in_the_open_cycle(
+    session: AsyncSession, test_user, test_workspace
+):
+    """An installment the mapper dates a few days before the last close, still
+    pending and on no closed bill, is open-cycle debt: 100 + 250 = 350."""
+    today = app_today()
+    close_date = today - timedelta(days=5)
+    due_date = today + timedelta(days=3)
+
+    conn = await _make_pluggy_connection(session, test_user.id, test_workspace.id)
+    card = _santander_card()
+    bill = _closed_bill(closing_date=close_date, due_date=due_date)
+    txns = [
+        _tx(
+            "bill-charge",
+            "1600.00",
+            close_date - timedelta(days=10),
+            status="posted",
+            bill_external_id="bill-oct",
+        ),
+        _tx(
+            "bill-payment",
+            "1600.00",
+            today - timedelta(days=1),
+            tx_type="credit",
+            status="posted",
+            description="PAGAMENTO DE FATURA",
+        ),
+        _tx("open-1", "100.00", today - timedelta(days=2), status="pending"),
+        _tx(
+            "installment-4-10",
+            "250.00",
+            close_date - timedelta(days=3),
+            status="pending",
+            description="LOJA PARC 04/10",
+        ),
+    ]
+    provider = _mock_provider(
+        [card],
+        bills_by_account={card.external_id: [bill]},
+        txns_by_account={card.external_id: txns},
+    )
+
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    account = (
+        await session.execute(select(Account).where(Account.connection_id == conn.id))
+    ).scalar_one()
+    assert account.balance == Decimal("350.00")
+
+
 # ---------------------------------------------------------------------------
 # Normal credit cards, checking accounts, and non-Pluggy providers unaffected
 # ---------------------------------------------------------------------------
