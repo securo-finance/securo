@@ -166,4 +166,61 @@ describe('RulesPage category and category group condition summaries (#926)', () 
     ])
     expect(within(dialog).queryByRole('option', { name: 'Unused Hidden Group' })).not.toBeInTheDocument()
   })
+
+  it('finds rules by category and category group condition names when searching', async () => {
+    const groupOnlyRule: Rule = {
+      id: 'rule-fixed-costs',
+      user_id: 'user-1',
+      name: 'Fixed costs',
+      conditions_op: 'and',
+      conditions: [
+        { field: 'category_group_id', op: 'equals', value: 'group-housing' },
+      ],
+      actions: [{ op: 'append_notes', value: '#fixed' }],
+      priority: 0,
+      is_active: true,
+    }
+    const categoryOnlyRule: Rule = {
+      id: 'rule-monthly',
+      user_id: 'user-1',
+      name: 'Monthly bill',
+      conditions_op: 'and',
+      conditions: [
+        { field: 'category_id', op: 'equals', value: 'cat-rent' },
+      ],
+      actions: [{ op: 'append_notes', value: '#monthly' }],
+      priority: 1,
+      is_active: true,
+    }
+    const unrelatedRule: Rule = {
+      id: 'rule-unrelated',
+      user_id: 'user-1',
+      name: 'Coffee',
+      conditions_op: 'and',
+      conditions: [
+        { field: 'description', op: 'contains', value: 'STARBUCKS' },
+      ],
+      actions: [{ op: 'append_notes', value: '#coffee' }],
+      priority: 2,
+      is_active: true,
+    }
+    api.rules.list.mockResolvedValue([groupOnlyRule, categoryOnlyRule, unrelatedRule])
+
+    const { user } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Fixed costs')
+
+    const searchInput = screen.getByPlaceholderText(t('rules.searchPlaceholder'))
+    await user.type(searchInput, 'Housing')
+
+    expect(screen.getByText('Fixed costs')).toBeInTheDocument()
+    expect(screen.queryByText('Monthly bill')).not.toBeInTheDocument()
+    expect(screen.queryByText('Coffee')).not.toBeInTheDocument()
+
+    await user.clear(searchInput)
+    await user.type(searchInput, 'Rent')
+
+    expect(screen.getByText('Monthly bill')).toBeInTheDocument()
+    expect(screen.queryByText('Fixed costs')).not.toBeInTheDocument()
+    expect(screen.queryByText('Coffee')).not.toBeInTheDocument()
+  })
 })

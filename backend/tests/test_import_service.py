@@ -3463,6 +3463,91 @@ async def test_import_suggestions_evaluate_status_as_posted(
 
 
 @pytest.mark.asyncio
+async def test_import_suggestions_seed_csv_category_for_category_conditions(
+    session: AsyncSession, test_user, test_workspace,
+):
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.rule import Rule
+    from app.schemas.transaction import TransactionImport
+    from app.services.import_service import enrich_with_category_suggestions
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    override_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Special Housing", icon="star", color="#009966",
+    )
+    session.add_all([rent, misc, override_cat])
+    await session.flush()
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent to Misc",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Override housing landlord",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)},
+                {"field": "description", "op": "contains", "value": "LANDLORD"},
+            ],
+            actions=[{"op": "set_category", "value": str(override_cat.id)}],
+            priority=1,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    transactions = [
+        TransactionImport(
+            description="APARTMENT FEE", amount=Decimal("1500.00"),
+            date=date(2025, 4, 15), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="LANDLORD PAYMENT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 16), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="CORNER STORE", amount=Decimal("25.00"),
+            date=date(2025, 4, 17), type="debit", category_name=None,
+        ),
+    ]
+
+    preview = await enrich_with_category_suggestions(session, test_workspace.id, transactions)
+
+    # Row labeled Rent skips the `category_id not_equals Rent` rule and keeps Rent.
+    assert preview[0].suggested_category_id == rent.id
+    assert preview[0].suggested_category_name == "Rent"
+    # Row labeled Rent matches `category_group_id equals Housing` and a set_category rule still wins.
+    assert preview[1].suggested_category_id == override_cat.id
+    assert preview[1].suggested_category_name == "Special Housing"
+    # Uncategorized row still matches `category_id not_equals Rent` and gets Misc.
+    assert preview[2].suggested_category_id == misc.id
+    assert preview[2].suggested_category_name == "Misc"
+
+
+@pytest.mark.asyncio
 async def test_import_posted_status_rule_applies_to_matched_recurring_placeholder(
     session: AsyncSession, test_user, test_workspace, test_account, test_categories,
 ):

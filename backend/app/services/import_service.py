@@ -1166,6 +1166,15 @@ async def enrich_with_category_suggestions(
         if txn.category_lines:
             # A split from an export keeps its own categories.
             continue
+        csv_cat_id = (
+            category_name_to_id.get(txn.category_name.strip().lower())
+            if txn.category_name
+            else None
+        )
+        # Seed the proxy with the file's own category so category and
+        # category-group conditions see it (e.g. "category is not Rent"
+        # skips a row the CSV already labels Rent), while keeping
+        # `category_set=False` so a matching `set_category` rule still wins.
         proxy: Transaction = Transaction(
             description=txn.description,
             amount=txn.amount,
@@ -1175,7 +1184,7 @@ async def enrich_with_category_suggestions(
             account_id=None,
             payee_id=None,
             notes=None,
-            category_id=None,
+            category_id=csv_cat_id,
         )
         category_set = False
 
@@ -1195,12 +1204,6 @@ async def enrich_with_category_suggestions(
                     assignable_category_ids=assignable_categories,
                 )
 
-        # If rules did not set a category, apply the CSV category if found
-        if not category_set and txn.category_name:
-            csv_cat_id = category_name_to_id.get(txn.category_name.strip().lower())
-            if csv_cat_id:
-                proxy.category_id = csv_cat_id
-                category_set = True
         if proxy.category_id:
             txn.suggested_category_id = proxy.category_id
             txn.suggested_category_name = category_name_map.get(str(proxy.category_id))
