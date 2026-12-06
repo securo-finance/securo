@@ -107,7 +107,9 @@ Now we deploy the core engine of the application, connecting it to our cloud Dat
 > `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32,74.220.48.0/24`
 >
 > Re-check these ranges if Cloudflare publishes changes or if unrelated users suddenly start sharing `429` responses (a sign the walk is stopping at an untrusted edge address).
+>
 > **Private Service reached directly by the frontend nginx:** use `TRUSTED_PROXY_HOPS=4` (or a higher limit). The four nginx-emitted entries still include public Cloudflare and Render edge addresses, so include the same Cloudflare and observed Render edge ranges in `TRUSTED_PROXY_NETWORKS` (plus the private/loopback defaults). Confirm the Render edge range for your own deployment (as described above).
+>
 > This was measured on the public topology: with `TRUSTED_PROXY_HOPS=7` and the networks above, five failed logins from one public IP returned `400` and the sixth returned `429`; a single login from a different public IP immediately returned `400`, so buckets are separated by the real client. A forged `X-Forwarded-For` header did not create a new bucket (a request with a forged header still returned `429` on the exhausted IP), and direct calls to the public backend URL with a forged `X-Forwarded-For` were rate-limited by the real connection IP.
 >
 > - **If set too low / missing trusted ranges:** the walk lands on a shared proxy address, or stops at a public edge address not listed in `TRUSTED_PROXY_NETWORKS`, so visitors can share one login bucket (spurious `429`). If the selected address rotates, each request can get a fresh bucket and the brute-force limit never fires.
@@ -115,6 +117,7 @@ Now we deploy the core engine of the application, connecting it to our cloud Dat
 >
 > **Security Notice – Backend Network Isolation:**
 > For maximum security, deploy the backend as a **Private Service** behind the Nginx frontend reverse proxy so it remains isolated from the public internet. If deployed as a public Web Service (e.g., using Render's free plan), direct access to the backend API bypasses the frontend Nginx layer. In that public topology, keep `TRUSTED_PROXY_NETWORKS` restricted to the real proxy ranges (do not use `0.0.0.0/0`) so forged `X-Forwarded-For` headers are not trusted.
+>
 > **Security Notice – Registration:**
 > Set `REGISTRATION_ENABLED=false` before the first deploy to close public sign-ups. The environment variable decides the initial state; once an administrator saves a value in **Admin -> Settings**, that saved value wins.
 >
