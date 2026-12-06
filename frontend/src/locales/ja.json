@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "未使用"
   },
   "dashboard": {
+    "uncategorized": "未分類",
     "title": "ダッシュボード",
     "greetingMorning": "おはようございます",
     "greetingAfternoon": "こんにちは",
@@ -1380,6 +1381,7 @@
     "syncDone": "同期が完了しました",
     "syncRateLimited": "銀行の1日の利用上限に達したため、新しいデータは取得されませんでした。しばらくしてから再度お試しください。",
     "syncPartial": "一部の口座は更新されましたが、残りの口座は銀行の1日の利用上限に達しました。後ほど再試行されます。",
+    "syncTimedOut": "同期の応答待ちがタイムアウトしました。バックグラウンドで完了する可能性があるため、しばらくしてから再読み込みして確認してください。",
     "syncError": "同期に失敗しました",
     "syncFailure": {
       "failedAt": "前回の同期は {{when}} に失敗しました。",
@@ -1424,7 +1426,6 @@
     "confirmClose": "この口座を閉鎖しますか?合計から除外されます。",
     "confirmCloseBank": "この口座の同期も停止されます。",
     "mergedCount": "{{count}}件の取引を同期データと統合しました",
-    "selectConnector": "コネクタを選択",
     "selectConnectorDesc": "銀行接続プロバイダーを選択してください",
     "connectorNotConfigured": "このコネクタには設定が必要です。必要な認証情報を設定して有効化してください。",
     "connectorAskAdmin": "このコネクタは未設定です。管理者に設定を依頼してください。",
@@ -1441,8 +1442,7 @@
       "simplefin": {
         "name": "米国・カナダの銀行",
         "description": "アメリカ合衆国とカナダの銀行。"
-      },
-      "unavailable": "現在ご利用いただけません。しばらくしてからもう一度お試しください。"
+      }
     },
     "selectCountry": "国を選択",
     "selectCountryDesc": "銀行のある国を選択してください",
@@ -1559,9 +1559,6 @@
     "importPending": "保留中の取引をインポート",
     "syncAssets": "投資資産をインポート",
     "syncAssetsHint": "無効にすると、この接続は口座と取引を同期しますが、プロバイダーの投資保有はそのままにします。",
-    "initialSyncSettings": "同期オプション",
-    "initialSyncSettingsDesc": "コネクタを開く前にSecuroがインポートする内容を選択してください。",
-    "continueToConnector": "コネクタへ進む",
     "providerFailed": "銀行プロバイダーがリクエストを完了できませんでした。しばらくしてからもう一度お試しください。",
     "syncFailed": "同期に失敗しました。しばらくしてからもう一度お試しください。"
   },
@@ -1924,7 +1921,9 @@
       "rules": "ルール",
       "queue": "要対応",
       "history": "履歴"
-    }
+    },
+    "activeHint": "ルールは有効です。クリックで無効にします",
+    "inactiveHint": "ルールは無効です。クリックで有効にします"
   },
   "categories": {
     "title": "カテゴリ",
@@ -2087,6 +2086,9 @@
     "name": "名前",
     "icon": "アイコン",
     "color": "色",
+    "colorPicker": "カラーピッカー",
+    "colorText": "16進数またはRGBの色",
+    "colorInvalid": "#E1B99D や rgb(225, 185, 157) のように色を入力してください。",
     "position": "並び順",
     "created": "グループを作成しました",
     "updated": "グループを更新しました",
@@ -2263,7 +2265,8 @@
       "split_in_future": "分割の日付を未来にすることはできません",
       "nothing_held_before_split": "分割前に保有数量がありません",
       "too_large": "保有が大きすぎて保存できません",
-      "holding_moved": "インポート中に保有資産の名前が変更されたか、別のウォレットに移動されました"
+      "holding_moved": "インポート中に保有資産の名前が変更されたか、別のウォレットに移動されたか、アーカイブされました",
+      "ambiguous_holding": "このウォレットにはこのティッカーの手動管理の保有資産が複数あります。該当する保有資産に注文を記録してください"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2404,6 +2407,7 @@
     "sourcePurchase": "取得",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
+    "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
     "sold": "売却済み",
     "synced": "同期済み",
     "syncedFrom": "{{source}}から同期",
@@ -2465,6 +2469,7 @@
     "performanceRisk": "リスク",
     "performanceRiskHint": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
     "performanceRiskHintLimited": "{{start}} から {{end}} まで {{observations}} 件のリターンを観測。期間は利用可能な評価に限定され、Sharpe、Sortino、Calmar には最低 60 件のリターンが必要です。",
+    "performanceRiskComparable": "ポートフォリオとベンチマークは同じ観測日を使用します。",
     "performanceRiskSeries": "系列",
     "performanceRiskObservations": "リターン",
     "performanceRiskAnnualizedReturn": "年率リターン",
@@ -2524,7 +2529,34 @@
     "performanceTradeImportNoHistory": "銀行に履歴がありません",
     "performanceTradeImportRetry": "再試行",
     "linkedLoans": "紐付けたローン",
-    "propertyEquity": "評価額 {{value}} · 負債 {{debt}} · 純資産 {{equity}}"
+    "propertyEquity": "評価額 {{value}} · 負債 {{debt}} · 純資産 {{equity}}",
+    "performanceCustomBenchmarkHint": "カスタムベンチマークは、各構成要素をポートフォリオの通貨に換算したうえで、2〜6個の構成要素を目標比率へ毎日リバランスしながら合成します。",
+    "customBenchmarksTitle": "カスタムベンチマーク",
+    "customBenchmarkCreate": "カスタムベンチマークを作成",
+    "customBenchmarkCreateTitle": "カスタムベンチマークを作成",
+    "customBenchmarkEditTitle": "カスタムベンチマークを編集",
+    "customBenchmarkDialogDescription": "2〜6個の指数・ETF・株式・暗号資産を目標比率で組み合わせてカスタムベンチマークを作成します。",
+    "customBenchmarkNameLabel": "ベンチマーク名",
+    "customBenchmarkNamePlaceholder": "例: 80/20 Global",
+    "customBenchmarkSearchLabel": "構成要素を追加",
+    "customBenchmarkSearchPlaceholder": "指数・ETF・株式・暗号資産を検索…",
+    "customBenchmarkComponentsLabel": "構成要素 ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "上から検索して2〜6個の構成要素を追加してください。",
+    "customBenchmarkNeedMoreComponents": "少なくとも{{min}}個の構成要素を追加してください。",
+    "customBenchmarkWeightLabel": "{{name}}の比率 (%)",
+    "customBenchmarkSplitEqually": "均等に配分",
+    "customBenchmarkTotalExact": "合計: 100%",
+    "customBenchmarkTotalRemaining": "合計: {{total}}% (残り {{remaining}}%)",
+    "customBenchmarkTotalOver": "合計: {{total}}% ({{over}}% 超過)",
+    "customBenchmarkInvalidWeight": "各比率は0.01%から99.99%の間で、小数点以下2桁までにしてください。",
+    "customBenchmarkRemoveComponent": "{{name}}を削除",
+    "customBenchmarkEditLabel": "{{name}}を編集",
+    "customBenchmarkDeleteLabel": "{{name}}を削除",
+    "customBenchmarkCreated": "カスタムベンチマーク「{{name}}」を作成しました",
+    "customBenchmarkUpdated": "カスタムベンチマーク「{{name}}」を更新しました",
+    "customBenchmarkDeleted": "カスタムベンチマーク「{{name}}」を削除しました",
+    "customBenchmarkSaveError": "カスタムベンチマークを保存できませんでした。",
+    "customBenchmarkDeleteError": "カスタムベンチマークを削除できませんでした。"
   },
   "reports": {
     "section": "分析",
@@ -2661,7 +2693,20 @@
       "page": "{{page}} / {{pages}} ページ",
       "previousPage": "前のページ",
       "nextPage": "次のページ"
-    }
+    },
+    "rangeHint30d": "過去30日間",
+    "rangeHintLast3m": "過去3か月",
+    "rangeHintLast6m": "過去6か月",
+    "rangeHintLast12m": "過去12か月",
+    "rangeHintLast24m": "過去24か月",
+    "rangeHintYtd": "年初から今日まで",
+    "rangeHintNext3m": "今後3か月",
+    "rangeHintNext6m": "今後6か月",
+    "rangeHintNext12m": "今後12か月",
+    "intervalHintDaily": "日別",
+    "intervalHintWeekly": "週別",
+    "intervalHintMonthly": "月別",
+    "intervalHintYearly": "年別"
   },
   "payees": {
     "noPayeeFound": "取引相手が見つかりません。",
@@ -3327,6 +3372,7 @@
     "reading": "読み取り中…",
     "understood": "了解です：{{intents}}。",
     "notUnderstood": "うまく判断できませんでした。上からいちばん近い選択肢を選んでください。",
+    "noAssistant": "このスペースではアシスタントがまだ設定されていないため、文章は読み取れません。上からいちばん近い選択肢を選んでください。",
     "numbers": {
       "debt": "カードに実際いくらかかっているか見てみましょう。数字はどこから取り込みますか？",
       "spending": "数字を取り込めば、お金がどこへ行ったかお見せします。",
@@ -4956,6 +5002,8 @@
     "sectionLinked": "精算に紐付け済み",
     "sectionNet": "レポートでは {{amount}} として計上",
     "sectionLeft": "未紐付け {{amount}}",
+    "disabledTransfer": "この取引は振替のため利用できません。精算を紐付けるには振替のリンクを解除してください。",
+    "disabledTransferLinked": "この取引は振替のため、精算の紐付けは反映されません。再び反映するには振替のリンクを解除してください。",
     "errors": {
       "transfer": "振替は精算として紐付けできません。",
       "excluded": "レポートから除外された取引は精算として紐付けできません。",
@@ -4968,7 +5016,8 @@
       "beyondAmount": "精算はその金額を超えて紐付けできません。",
       "shrink": "金額は、すでに紐付けられている額より小さくできません。",
       "unlinkFirstDirection": "方向を変更する前に精算の紐付けを解除してください。",
-      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。"
+      "unlinkFirstGroupSplit": "複数人で分ける前に精算の紐付けを解除してください。",
+      "unlinkFirstTransfer": "振替としてリンクする前に精算の紐付けを解除してください。"
     }
   },
   "notifications": {
@@ -5207,5 +5256,30 @@
     "gone": "この招待は無効になっています。送信者に新しい招待を依頼してください。",
     "missing": "このリンクは不完全です。招待のリンクをもう一度開いてください。",
     "accountExists": "このアドレスのアカウントは既に存在します。サインインして招待を承諾してください。"
+  },
+  "cardRecurring": {
+    "title": "カードの定期的な支払い",
+    "description": "過去12か月のカード利用から検出しました。分割払いと振込は除外しています。",
+    "subscriptions": "サブスクリプション",
+    "habits": "習慣",
+    "activeTotal": "有効: {{amount}}/月",
+    "habitsTotal": "12か月で{{amount}}",
+    "perMonth": "{{amount}}/月",
+    "perYear": "12か月で{{amount}}",
+    "active": "有効",
+    "stopped": "停止",
+    "charges": "請求: {{count}}件",
+    "hide": "この一覧から非表示",
+    "unhide": "再表示",
+    "showHidden": "非表示を表示 ({{count}})",
+    "hideHidden": "非表示を隠す",
+    "none": "見つかりませんでした。",
+    "unconverted": "{{currencies}} の請求は為替レートがないため除外しています。",
+    "installmentsLeftOut": "除外した分割払いの行: {{count}}",
+    "subscriptionsHint": "ほぼ毎月請求。金額が大きく変わるものは平均を表示します。",
+    "perMonthAverage": "平均 {{amount}}/月",
+    "lastCharge": "最終請求: {{amount}}",
+    "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",
+    "onlyActive": "有効のみ"
   }
 }

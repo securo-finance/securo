@@ -1114,7 +1114,7 @@ export default function DashboardPage() {
                 </TooltipTrigger>
                 <TooltipContent className="w-56">
                   <p>{t('dashboard.netWorthTooltip')}</p>
-                  <div className="mt-1.5 pt-1.5 border-t border-background/20 space-y-0.5">
+                  <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
                     <div className="flex justify-between gap-3">
                       <span>{t('dashboard.cashBalance')}</span>
                       <span>{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>
@@ -1232,12 +1232,14 @@ export default function DashboardPage() {
               {t('dashboard.categorizeNow')} <span aria-hidden="true" className="rtl-mirror">&rarr;</span>
             </span>
           </button>
-        ) : (
+        ) : (summary?.accounts_count ?? 0) > 0 ? (
+          // With no account yet there is nothing to be caught up on: the
+          // banner would congratulate an empty workspace.
           <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-lg px-4 py-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             <span className="text-sm text-emerald-900 dark:text-emerald-200">{t('dashboard.allCategorized')}</span>
           </div>
-        )
+        ) : null
       )
     ),
     'spending-by-category': (
@@ -2127,6 +2129,7 @@ export default function DashboardPage() {
           onCategorize: (tx, categoryId) =>
             quickCategorizeMutation.mutateAsync({ tx, categoryId }),
         } : undefined}
+        accounts={accountsList}
       />
 
       <TransactionDialog

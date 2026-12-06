@@ -45,6 +45,7 @@ import { Pencil, Trash2, Plus, RefreshCw, Info, History, TrendingUp, TrendingDow
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { RecurringMonthSummary } from '@/components/recurring-month-summary'
+import { CardRecurringSection } from '@/components/card-recurring-section'
 import { CategorySelect } from '@/components/category-select'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -144,6 +145,7 @@ export default function RecurringPage() {
     <div>
       <PageHeader section={t('recurring.title')} title={t('recurring.title')} />
       <RecurringTab />
+      <CardRecurringSection />
     </div>
   )
 }

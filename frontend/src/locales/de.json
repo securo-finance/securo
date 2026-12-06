@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Nie"
   },
   "dashboard": {
+    "uncategorized": "Nicht kategorisiert",
     "title": "Dashboard",
     "greetingMorning": "Guten Morgen",
     "greetingAfternoon": "Guten Tag",
@@ -1381,6 +1382,7 @@
     "syncDone": "Synchronisierung abgeschlossen",
     "syncRateLimited": "Tägliches Banklimit erreicht, es wurden keine neuen Daten geladen. Bitte später erneut versuchen.",
     "syncPartial": "Einige Konten wurden aktualisiert, für die übrigen wurde jedoch das tägliche Banklimit erreicht. Sie werden später erneut versucht.",
+    "syncTimedOut": "Zeitüberschreitung beim Warten auf die Antwort. Die Synchronisierung wird möglicherweise im Hintergrund abgeschlossen – aktualisieren Sie die Seite gleich noch einmal.",
     "syncError": "Synchronisierung fehlgeschlagen",
     "syncFailure": {
       "failedAt": "Letzte Synchronisierung am {{when}} fehlgeschlagen.",
@@ -1425,7 +1427,6 @@
     "confirmClose": "Möchtest du dieses Konto schließen? Es wird in den Summen nicht mehr berücksichtigt.",
     "confirmCloseBank": "Dadurch wird auch die Synchronisierung dieses Kontos gestoppt.",
     "mergedCount": "{{count}} Transaktionen mit synchronisierten Daten zusammengeführt",
-    "selectConnector": "Schnittstelle auswählen",
     "selectConnectorDesc": "Wähle einen Anbieter für die Bankverbindung",
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
@@ -1442,8 +1443,7 @@
       "simplefin": {
         "name": "Banken in den USA und Kanada",
         "description": "Banken in den Vereinigten Staaten und Kanada."
-      },
-      "unavailable": "Derzeit nicht verfügbar. Bitte später erneut versuchen."
+      }
     },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
@@ -1560,9 +1560,6 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
-    "initialSyncSettings": "Synchronisierungsoptionen",
-    "initialSyncSettingsDesc": "Wähle aus, was Securo importieren soll, bevor der Connector geöffnet wird.",
-    "continueToConnector": "Weiter zum Connector",
     "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
     "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
@@ -1925,7 +1922,9 @@
       "rules": "Regeln",
       "queue": "Wartet auf Sie",
       "history": "Verlauf"
-    }
+    },
+    "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
   },
   "categories": {
     "title": "Kategorien",
@@ -2088,6 +2087,9 @@
     "name": "Name",
     "icon": "Symbol",
     "color": "Farbe",
+    "colorPicker": "Farbauswahl",
+    "colorText": "Farbe als Hex oder RGB",
+    "colorInvalid": "Gib eine Farbe wie #E1B99D oder rgb(225, 185, 157) ein.",
     "position": "Position",
     "created": "Gruppe erstellt",
     "updated": "Gruppe aktualisiert",
@@ -2264,7 +2266,8 @@
       "split_in_future": "ein Split kann nicht in der Zukunft liegen",
       "nothing_held_before_split": "vor dem Split werden keine Stücke gehalten",
       "too_large": "die Position würde zu groß zum Speichern",
-      "holding_moved": "die Position wurde während des Imports umbenannt oder in eine andere Wallet verschoben"
+      "holding_moved": "die Position wurde während des Imports umbenannt, in eine andere Wallet verschoben oder archiviert",
+      "ambiguous_holding": "diese Wallet hat mehr als eine manuell geführte Position dieses Tickers; erfasse die Order bei der richtigen"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2405,6 +2408,7 @@
     "sourcePurchase": "Kauf",
     "valueAdded": "Wert hinzugefügt",
     "valueDeleted": "Wert gelöscht",
+    "valueTooLarge": "{{field}} ist zu groß. Höchstens erlaubt ist {{max}}.",
     "sold": "Verkauft",
     "synced": "Synchronisiert",
     "syncedFrom": "Synchronisiert aus {{source}}",
@@ -2462,6 +2466,7 @@
     "performanceRisk": "Risiko",
     "performanceRiskHint": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
     "performanceRiskHintLimited": "Beobachtet vom {{start}} bis {{end}} ({{observations}} Renditen). Der Zeitraum ist durch verfügbare Bewertungen begrenzt; Sharpe, Sortino und Calmar benötigen mindestens 60 Renditen.",
+    "performanceRiskComparable": "Portfolio und Benchmarks verwenden dieselben Beobachtungstage.",
     "performanceRiskSeries": "Reihe",
     "performanceRiskObservations": "Renditen",
     "performanceRiskAnnualizedReturn": "Annualisierte Rendite",
@@ -2525,7 +2530,34 @@
     "confirmRegenerate": "Wachstumsparameter wurden geändert. Alle automatisch generierten Werte werden gelöscht und neu berechnet. Manuell eingegebene Werte bleiben erhalten.",
     "regenerate": "Neu generieren",
     "linkedLoans": "Verknüpfte Kredite",
-    "propertyEquity": "Wert {{value}} · Schuld {{debt}} · Eigenkapital {{equity}}"
+    "propertyEquity": "Wert {{value}} · Schuld {{debt}} · Eigenkapital {{equity}}",
+    "performanceCustomBenchmarkHint": "Eigene Vergleichsindizes kombinieren 2 bis 6 Bestandteile mit täglichem Rebalancing auf ihre Zielgewichte, nachdem jeder Bestandteil in die Währung deines Portfolios umgerechnet wurde.",
+    "customBenchmarksTitle": "Eigene Vergleichsindizes",
+    "customBenchmarkCreate": "Eigenen Vergleichsindex erstellen",
+    "customBenchmarkCreateTitle": "Eigenen Vergleichsindex erstellen",
+    "customBenchmarkEditTitle": "Eigenen Vergleichsindex bearbeiten",
+    "customBenchmarkDialogDescription": "Kombiniere 2 bis 6 Indizes, ETFs, Aktien oder Kryptowährungen zu einem eigenen Vergleichsindex mit Zielgewichten.",
+    "customBenchmarkNameLabel": "Name des Vergleichsindex",
+    "customBenchmarkNamePlaceholder": "z. B. 80/20 Global",
+    "customBenchmarkSearchLabel": "Bestandteil hinzufügen",
+    "customBenchmarkSearchPlaceholder": "Index, ETF, Aktie oder Krypto suchen…",
+    "customBenchmarkComponentsLabel": "Bestandteile ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Oben suchen, um 2 bis 6 Bestandteile hinzuzufügen.",
+    "customBenchmarkNeedMoreComponents": "Füge mindestens {{min}} Bestandteile hinzu.",
+    "customBenchmarkWeightLabel": "Gewicht für {{name}} (%)",
+    "customBenchmarkSplitEqually": "Gleichmäßig aufteilen",
+    "customBenchmarkTotalExact": "Gesamt: 100 %",
+    "customBenchmarkTotalRemaining": "Gesamt: {{total}} % ({{remaining}} % verbleibend)",
+    "customBenchmarkTotalOver": "Gesamt: {{total}} % ({{over}} % drüber)",
+    "customBenchmarkInvalidWeight": "Jedes Gewicht muss zwischen 0,01 % und 99,99 % liegen und darf höchstens 2 Nachkommastellen haben.",
+    "customBenchmarkRemoveComponent": "{{name}} entfernen",
+    "customBenchmarkEditLabel": "{{name}} bearbeiten",
+    "customBenchmarkDeleteLabel": "{{name}} löschen",
+    "customBenchmarkCreated": "Eigenen Vergleichsindex „{{name}}“ erstellt",
+    "customBenchmarkUpdated": "Eigenen Vergleichsindex „{{name}}“ aktualisiert",
+    "customBenchmarkDeleted": "Eigenen Vergleichsindex „{{name}}“ gelöscht",
+    "customBenchmarkSaveError": "Eigener Vergleichsindex konnte nicht gespeichert werden.",
+    "customBenchmarkDeleteError": "Eigener Vergleichsindex konnte nicht gelöscht werden."
   },
   "reports": {
     "section": "Analysen",
@@ -2662,7 +2694,20 @@
       "page": "Seite {{page}} von {{pages}}",
       "previousPage": "Vorherige Seite",
       "nextPage": "Nächste Seite"
-    }
+    },
+    "rangeHint30d": "Letzte 30 Tage",
+    "rangeHintLast3m": "Letzte 3 Monate",
+    "rangeHintLast6m": "Letzte 6 Monate",
+    "rangeHintLast12m": "Letzte 12 Monate",
+    "rangeHintLast24m": "Letzte 24 Monate",
+    "rangeHintYtd": "Seit Jahresbeginn",
+    "rangeHintNext3m": "Nächste 3 Monate",
+    "rangeHintNext6m": "Nächste 6 Monate",
+    "rangeHintNext12m": "Nächste 12 Monate",
+    "intervalHintDaily": "Täglich",
+    "intervalHintWeekly": "Wöchentlich",
+    "intervalHintMonthly": "Monatlich",
+    "intervalHintYearly": "Jährlich"
   },
   "payees": {
     "noPayeeFound": "Kein Zahlungsempfänger gefunden.",
@@ -3328,6 +3373,7 @@
     "reading": "Lese…",
     "understood": "Verstanden: {{intents}}.",
     "notUnderstood": "Das konnte ich nicht zuordnen. Wähle die passendste Option oben.",
+    "noAssistant": "Der Assistent ist in diesem Arbeitsbereich noch nicht eingerichtet, daher kann ich keine Sätze lesen. Wähle die passendste Option oben.",
     "numbers": {
       "debt": "Finden wir heraus, was dich die Karte wirklich kostet. Woher kommen deine Zahlen?",
       "spending": "Bring deine Zahlen mit und ich zeige dir, wohin das Geld gegangen ist.",
@@ -4957,6 +5003,8 @@
     "sectionLinked": "Mit Erstattungen verknüpft",
     "sectionNet": "Zählt in Berichten als {{amount}}",
     "sectionLeft": "{{amount}} noch nicht verknüpft",
+    "disabledTransfer": "Nicht verfügbar, weil diese Transaktion eine Überweisung ist. Hebe die Überweisungsverknüpfung auf, um Erstattungen zu verknüpfen.",
+    "disabledTransferLinked": "Diese Transaktion ist eine Überweisung, daher zählen ihre Erstattungsverknüpfungen nicht. Hebe die Überweisungsverknüpfung auf, um sie wieder zu nutzen.",
     "errors": {
       "transfer": "Eine Umbuchung kann nicht als Erstattung verknüpft werden.",
       "excluded": "Eine aus Berichten ausgeschlossene Buchung kann nicht als Erstattung verknüpft werden.",
@@ -4969,7 +5017,8 @@
       "beyondAmount": "Eine Erstattung kann nicht über ihren Betrag hinaus verknüpft werden.",
       "shrink": "Der Betrag darf nicht kleiner sein als das, was bereits davon verknüpft ist.",
       "unlinkFirstDirection": "Löse die Erstattungen, bevor du die Richtung änderst.",
-      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst."
+      "unlinkFirstGroupSplit": "Löse die Erstattungen, bevor du unter Personen aufteilst.",
+      "unlinkFirstTransfer": "Löse die Erstattungen, bevor du sie als Überweisung verknüpfst."
     }
   },
   "notifications": {
@@ -5208,5 +5257,30 @@
     "gone": "Diese Einladung ist nicht mehr gültig. Bitte die Person, die sie gesendet hat, um eine neue.",
     "missing": "Dieser Link ist unvollständig. Öffne den Link aus der Einladung erneut.",
     "accountExists": "Für diese Adresse gibt es bereits ein Konto. Melde dich an, um die Einladung anzunehmen."
+  },
+  "cardRecurring": {
+    "title": "Wiederkehrend auf Ihren Karten",
+    "description": "Gefunden in Kartenzahlungen der letzten 12 Monate. Ratenzahlungen und Überweisungen sind ausgenommen.",
+    "subscriptions": "Abos",
+    "habits": "Gewohnheiten",
+    "activeTotal": "Aktiv: {{amount}}/Monat",
+    "habitsTotal": "{{amount}} in 12 Monaten",
+    "perMonth": "{{amount}}/Monat",
+    "perYear": "{{amount}} in 12 Monaten",
+    "active": "Aktiv",
+    "stopped": "Beendet",
+    "charges": "Belastungen: {{count}}",
+    "hide": "Aus dieser Liste ausblenden",
+    "unhide": "Wieder anzeigen",
+    "showHidden": "Ausgeblendete anzeigen ({{count}})",
+    "hideHidden": "Ausgeblendete verbergen",
+    "none": "Nichts gefunden.",
+    "unconverted": "Belastungen in {{currencies}} sind ausgenommen: kein Wechselkurs vorhanden.",
+    "installmentsLeftOut": "Ausgenommene Ratenzeilen: {{count}}",
+    "subscriptionsHint": "Etwa einmal im Monat abgerechnet. Stark schwankende Beträge zeigen den Durchschnitt.",
+    "perMonthAverage": "Ø {{amount}}/Monat",
+    "lastCharge": "Letzte Abbuchung: {{amount}}",
+    "habitsHint": "Häufige Ausgaben am selben Ort, wechselnde Beträge.",
+    "onlyActive": "Nur aktive"
   }
 }

@@ -178,6 +178,15 @@ export default function GoalsPage() {
     staleTime: Infinity,
   })
 
+  // A goal stored before currencies were validated can hold a code the list
+  // does not offer ("XYZ", "brl"). The select keeps it as its own option so
+  // the form does not fall back to the first one, and saving leaves it out
+  // unless the person picks another currency.
+  const legacyCurrency =
+    editing && supportedCurrencies && !supportedCurrencies.some((c: { code: string }) => c.code === editing.currency)
+      ? editing.currency
+      : null
+
   const createMutation = useMutation({
     mutationFn: (data: Partial<Goal>) => goalsApi.create(data),
     onSuccess: () => {
@@ -439,6 +448,10 @@ export default function GoalsPage() {
                 color: selectedColor || null,
               }
 
+              if (legacyCurrency !== null && payload.currency === legacyCurrency) {
+                delete payload.currency
+              }
+
               const tt = formData.get('tracking_type') as string
               if (tt === 'manual') {
                 payload.current_amount = parseFloat((formData.get('current_amount') as string) || '0')
@@ -486,6 +499,7 @@ export default function GoalsPage() {
                   defaultValue={editing?.currency ?? userCurrency}
                   className={SELECT_CLASS}
                 >
+                  {legacyCurrency !== null && <option value={legacyCurrency}>{legacyCurrency}</option>}
                   {supportedCurrencies?.map((c: { code: string; name: string; flag: string }) => (
                     <option key={c.code} value={c.code}>
                       {c.flag} {c.name} ({c.code})
