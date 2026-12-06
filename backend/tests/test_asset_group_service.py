@@ -126,8 +126,8 @@ async def test_rollup_keeps_sub_cent_market_prices_in_primary_currency(
 
     assert read is not None
     assert read.asset_count == 30
-    assert read.current_value == pytest.approx(0.06)
-    assert read.current_value_primary == pytest.approx(0.06)
+    assert read.current_value == Decimal("0.06")
+    assert read.current_value_primary == Decimal("0.06")
 @pytest.mark.asyncio
 async def test_rollup_excludes_assets_without_fx_rate(
     session: AsyncSession, test_user, test_workspace
@@ -211,4 +211,4 @@ async def test_rollup_excludes_assets_without_fx_rate(
     # GBP is left out of the primary total instead of being added as 500.0.
     assert read is not None
     assert read.asset_count == 2
-    assert read.current_value_primary == pytest.approx(1086.96, abs=0.005)
+    assert read.current_value_primary == Decimal("1086.96")

@@ -113,5 +113,5 @@ async def get_invested_capital(
         if amount == previous:
             continue
         previous = amount
-        points.append({"date": day, "amount": float(amount) or 0.0})  # never -0.0
+        points.append({"date": day, "amount": amount + 0})  # + 0 turns -0.00 into 0.00
     return points

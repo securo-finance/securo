@@ -119,25 +119,27 @@ class AssetRead(BaseModel):
     name: str
     type: str
     currency: str
-    units: Optional[float] = None
+    # Money and quantities are Decimal (ADR 0008), so they reach the client as
+    # JSON strings with every stored digit instead of a rounded float (#688).
+    units: Optional[Decimal] = None
     valuation_method: str
     purchase_date: Optional[_date] = None
-    purchase_price: Optional[float] = None
+    purchase_price: Optional[Decimal] = None
     sell_date: Optional[_date] = None
-    sell_price: Optional[float] = None
+    sell_price: Optional[Decimal] = None
     # True once sell_date has come (workspace's today). A sale dated in the
     # future leaves the holding held, and in the totals, until that day.
     is_sold: bool = False
     growth_type: Optional[str] = None
-    growth_rate: Optional[float] = None
+    growth_rate: Optional[Decimal] = None
     growth_frequency: Optional[str] = None
     growth_start_date: Optional[_date] = None
     is_archived: bool
     position: int
-    current_value: Optional[float] = None
-    current_value_primary: Optional[float] = None
-    gain_loss: Optional[float] = None
-    gain_loss_primary: Optional[float] = None
+    current_value: Optional[Decimal] = None
+    current_value_primary: Optional[Decimal] = None
+    gain_loss: Optional[Decimal] = None
+    gain_loss_primary: Optional[Decimal] = None
     value_count: int = 0
     source: str = "manual"
     external_id: Optional[str] = None
@@ -147,7 +149,7 @@ class AssetRead(BaseModel):
     group_id: Optional[uuid.UUID] = None
     ticker: Optional[str] = None
     ticker_exchange: Optional[str] = None
-    last_price: Optional[float] = None
+    last_price: Optional[Decimal] = None
     last_price_at: Optional[datetime] = None
     logo_url: Optional[str] = None
     # Date the sync provider says current_value refers to. Lets the UI flag a
@@ -157,19 +159,19 @@ class AssetRead(BaseModel):
     # per unit (preço médio); total_invested = cost basis of the held units;
     # realized_gain = cumulative gain/loss from sells; transaction_count lets
     # the UI know whether a holding is ledger-backed.
-    average_price: Optional[float] = None
-    total_invested: Optional[float] = None
-    realized_gain: Optional[float] = None
+    average_price: Optional[Decimal] = None
+    total_invested: Optional[Decimal] = None
+    realized_gain: Optional[Decimal] = None
     transaction_count: int = 0
     # Closed holdings only (is_sold), on list and single reads: what the
     # sold units cost (`sold_cost`) and brought in after sell fees
     # (`sale_proceeds`), and the average buy and sell price per unit, in the
     # units held after any split. From the ledger, or from the purchase and
     # sell prices of a holding sold by hand. Null otherwise.
-    average_buy_price: Optional[float] = None
-    average_sell_price: Optional[float] = None
-    sold_cost: Optional[float] = None
-    sale_proceeds: Optional[float] = None
+    average_buy_price: Optional[Decimal] = None
+    average_sell_price: Optional[Decimal] = None
+    sold_cost: Optional[Decimal] = None
+    sale_proceeds: Optional[Decimal] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -214,9 +216,9 @@ class AssetTransactionRead(BaseModel):
     id: uuid.UUID
     asset_id: uuid.UUID
     kind: str
-    quantity: float
-    price: float
-    fee: float
+    quantity: Decimal
+    price: Decimal
+    fee: Decimal
     date: _date
     source: str
     notes: Optional[str] = None
@@ -402,7 +404,7 @@ class AssetValueCreate(BaseModel):
 class AssetValueRead(BaseModel):
     id: uuid.UUID
     asset_id: uuid.UUID
-    amount: float
+    amount: Decimal
     date: _date
     source: str
 
@@ -413,7 +415,7 @@ class PortfolioInvestedPoint(BaseModel):
     """Net money put into the charted assets, as of ``date``."""
 
     date: _date
-    amount: float
+    amount: Decimal
 
 
 class CustomBenchmarkComponentInput(BaseModel):

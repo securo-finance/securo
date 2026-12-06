@@ -59,19 +59,19 @@ async def test_assets_screen_leaves_out_a_future_valuation(
     listed = await client.get("/api/assets", headers=auth_headers)
     assert listed.status_code == 200, listed.text
     row = next(a for a in listed.json() if a["id"] == str(asset.id))
-    assert row["current_value"] == 1000.0
-    assert row["gain_loss"] == 200.0
+    assert float(row["current_value"]) == 1000.0
+    assert float(row["gain_loss"]) == 200.0
     assert row["value_count"] == 2
 
     detail = await client.get(f"/api/assets/{asset.id}", headers=auth_headers)
     assert detail.status_code == 200, detail.text
-    assert detail.json()["current_value"] == 1000.0
+    assert float(detail.json()["current_value"]) == 1000.0
 
     edited = await client.patch(
         f"/api/assets/{asset.id}", json={"name": "Flat downtown"}, headers=auth_headers
     )
     assert edited.status_code == 200, edited.text
-    assert edited.json()["current_value"] == 1000.0
+    assert float(edited.json()["current_value"]) == 1000.0
 
     # Same number as the dashboard and an asset goal.
     summary = await client.get("/api/dashboard/summary", headers=auth_headers)
@@ -113,8 +113,8 @@ async def test_only_future_valuations_fall_back_to_the_purchase_price(
 
     detail = await client.get(f"/api/assets/{asset.id}", headers=auth_headers)
     assert detail.status_code == 200, detail.text
-    assert detail.json()["current_value"] == 800.0
-    assert detail.json()["gain_loss"] == 0.0
+    assert float(detail.json()["current_value"]) == 800.0
+    assert float(detail.json()["gain_loss"]) == 0.0
 
 
 @pytest.mark.asyncio

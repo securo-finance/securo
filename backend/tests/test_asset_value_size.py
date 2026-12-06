@@ -41,7 +41,9 @@ async def test_a_valuation_of_a_billion_or_more_is_recorded(
 
     assert response.status_code == 201, response.text
     values = (await client.get(f"/api/assets/{flat['id']}/values", headers=auth_headers)).json()
-    assert [v["amount"] for v in values] == [float(amount)]
+    # SQLite keeps NUMERIC as a float; the exact digits are checked on
+    # PostgreSQL in test_asset_value_size_postgres.py.
+    assert [float(v["amount"]) for v in values] == [float(amount)]
 
 
 @pytest.mark.asyncio
@@ -51,7 +53,7 @@ async def test_an_asset_created_with_a_current_value_of_a_billion_is_kept(
 ):
     flat = await _flat(client, auth_headers, currency="JPY", current_value=amount)
 
-    assert flat["current_value"] == float(amount)
+    assert float(flat["current_value"]) == float(amount)
     assert flat["value_count"] == 1
 
 

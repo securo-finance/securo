@@ -50,8 +50,8 @@ async def test_add_transaction_via_api(client: AsyncClient, auth_headers: dict, 
     )
     assert resp.status_code == 201
     body = resp.json()
-    assert body["units"] == 10
-    assert round(body["average_price"], 2) == 20.00
+    assert float(body["units"]) == 10
+    assert round(float(body["average_price"]), 2) == 20.00
     assert body["transaction_count"] == 1
 
 
@@ -101,11 +101,11 @@ async def test_update_and_delete_transaction_via_api(
 
     r = await client.patch(f"/api/assets/transactions/{tx_id}", headers=auth_headers, json={"quantity": 25})
     assert r.status_code == 200
-    assert r.json()["units"] == 25
+    assert float(r.json()["units"]) == 25
 
     r = await client.delete(f"/api/assets/transactions/{tx_id}", headers=auth_headers)
     assert r.status_code == 200
-    assert r.json()["units"] == 0
+    assert float(r.json()["units"]) == 0
     assert r.json()["average_price"] is None
 
 
@@ -144,7 +144,7 @@ async def test_deleting_a_buy_a_later_sell_needs_returns_422(
     for body in entries:
         assert (await client.post(url, headers=auth_headers, json=body)).status_code == 201
     ledger = (await client.get(url, headers=auth_headers)).json()
-    buy_id = next(tx["id"] for tx in ledger if tx["kind"] == "buy" and tx["quantity"] == buys[-1])
+    buy_id = next(tx["id"] for tx in ledger if tx["kind"] == "buy" and float(tx["quantity"]) == buys[-1])
 
     r = await client.delete(f"/api/assets/transactions/{buy_id}", headers=auth_headers)
 
@@ -152,14 +152,14 @@ async def test_deleting_a_buy_a_later_sell_needs_returns_422(
     assert "later sell" in r.json()["detail"]
     assert (await client.get(url, headers=auth_headers)).json() == ledger
     asset = (await client.get(f"/api/assets/{market_asset_api.id}", headers=auth_headers)).json()
-    assert asset["realized_gain"] == 100
+    assert float(asset["realized_gain"]) == 100
 
     # With the sell gone, nothing depends on the buy any more.
     sell_id = next(tx["id"] for tx in ledger if tx["kind"] == "sell")
     for tx_id in (sell_id, buy_id):
         r = await client.delete(f"/api/assets/transactions/{tx_id}", headers=auth_headers)
         assert r.status_code == 200
-    assert r.json()["units"] == sum(buys[:-1])
+    assert float(r.json()["units"]) == sum(buys[:-1])
 
 
 @pytest.mark.asyncio
@@ -175,13 +175,13 @@ async def test_deleting_a_buy_no_sell_needs_still_works(
     ):
         assert (await client.post(url, headers=auth_headers, json=body)).status_code == 201
     ledger = (await client.get(url, headers=auth_headers)).json()
-    extra_id = next(tx["id"] for tx in ledger if tx["quantity"] == 4)
+    extra_id = next(tx["id"] for tx in ledger if float(tx["quantity"]) == 4)
 
     r = await client.delete(f"/api/assets/transactions/{extra_id}", headers=auth_headers)
 
     assert r.status_code == 200
-    assert r.json()["units"] == 0
-    assert r.json()["realized_gain"] == 100
+    assert float(r.json()["units"]) == 0
+    assert float(r.json()["realized_gain"]) == 100
 
 
 @pytest.mark.asyncio
@@ -224,15 +224,15 @@ async def test_update_transaction_all_fields_via_api(
     )
     assert r.status_code == 200
     body = r.json()
-    assert body["units"] == 119
-    assert round(body["average_price"], 2) == 43.47
+    assert float(body["units"]) == 119
+    assert round(float(body["average_price"]), 2) == 43.47
 
     r = await client.get(f"/api/assets/{market_asset_api.id}/transactions", headers=auth_headers)
     tx = r.json()[0]
     assert tx["kind"] == "buy"
-    assert tx["quantity"] == 119
-    assert round(tx["price"], 2) == 43.47
-    assert tx["fee"] == 0
+    assert float(tx["quantity"]) == 119
+    assert round(float(tx["price"]), 2) == 43.47
+    assert float(tx["fee"]) == 0
     assert tx["date"] == "2025-04-15"
 
 
@@ -255,8 +255,8 @@ async def test_buy_consolidates_existing_ticker_via_api(
     assert r.status_code == 201
     body = r.json()
     assert body["id"] == str(market_asset_api.id)  # consolidated, not a new asset
-    assert body["units"] == 20
-    assert round(body["average_price"], 2) == 25.00
+    assert float(body["units"]) == 20
+    assert round(float(body["average_price"]), 2) == 25.00
 
 
 @pytest.mark.asyncio
@@ -340,17 +340,17 @@ async def test_editing_ledger_backed_holding_keeps_cost_basis(
     assert resp.status_code == 200
     body = resp.json()
     assert body["name"] == "Petrobras PN"
-    assert body["units"] == 10
-    assert body["purchase_price"] == 200
-    assert body["total_invested"] == 200
-    assert round(body["average_price"], 2) == 20.00
+    assert float(body["units"]) == 10
+    assert float(body["purchase_price"]) == 200
+    assert float(body["total_invested"]) == 200
+    assert round(float(body["average_price"]), 2) == 20.00
     assert body["purchase_date"] == "2026-01-01"
     assert body["transaction_count"] == 1
 
     listed = await client.get("/api/assets", headers=auth_headers)
     holding = next(a for a in listed.json() if a["id"] == str(market_asset_api.id))
-    assert holding["total_invested"] == 200
-    assert holding["units"] == 10
+    assert float(holding["total_invested"]) == 200
+    assert float(holding["units"]) == 10
 
 
 @pytest.mark.asyncio
@@ -365,7 +365,7 @@ async def test_editing_legacy_market_asset_without_ledger_updates_units(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["units"] == 5
+    assert float(body["units"]) == 5
     assert body["average_price"] is None
     assert body["transaction_count"] == 0
 
@@ -401,17 +401,17 @@ async def test_add_edit_and_list_a_split_via_api(
     r = await _post_split(client, auth_headers, market_asset_api, old_units=1, new_units=100)
     assert r.status_code == 201
     body = r.json()
-    assert body["units"] == 1000
+    assert float(body["units"]) == 1000
     assert body["transaction_count"] == 2
-    assert round(body["average_price"], 2) == 4.80
-    assert body["total_invested"] == 4800  # the split moves no money
+    assert round(float(body["average_price"]), 2) == 4.80
+    assert float(body["total_invested"]) == 4800  # the split moves no money
 
     listed = (
         await client.get(f"/api/assets/{market_asset_api.id}/transactions", headers=auth_headers)
     ).json()
     split = next(tx for tx in listed if tx["kind"] == "split")
     assert (split["old_units"], split["new_units"]) == (1, 100)
-    assert (split["quantity"], split["price"], split["fee"]) == (0, 0, 0)
+    assert (float(split["quantity"]), float(split["price"]), float(split["fee"])) == (0, 0, 0)
     assert split["date"] == "2026-10-27"
     buy = next(tx for tx in listed if tx["kind"] == "buy")
     assert (buy["old_units"], buy["new_units"]) == (None, None)
@@ -422,7 +422,7 @@ async def test_add_edit_and_list_a_split_via_api(
         json={"old_units": 1, "new_units": 10},
     )
     assert r.status_code == 200
-    assert r.json()["units"] == 100
+    assert float(r.json()["units"]) == 100
 
 
 @pytest.mark.asyncio
@@ -583,10 +583,10 @@ async def test_sold_ledger_holding_carries_its_closed_position(
     single = (await client.get(f"/api/assets/{market_asset_api.id}", headers=auth_headers)).json()
     row = next(a for a in listed if a["id"] == str(market_asset_api.id))
     for body in (row, single):
-        assert body["sold_cost"] == 1005.0
-        assert body["sale_proceeds"] == 1197.0
-        assert body["average_buy_price"] == 100.5
-        assert body["average_sell_price"] == 120.0
+        assert float(body["sold_cost"]) == 1005.0
+        assert float(body["sale_proceeds"]) == 1197.0
+        assert float(body["average_buy_price"]) == 100.5
+        assert float(body["average_sell_price"]) == 120.0
 
 
 @pytest.mark.asyncio
@@ -605,7 +605,7 @@ async def test_closed_position_adds_up_with_prices_past_six_decimals(
         assert r.status_code == 201
 
     body = (await client.get(f"/api/assets/{market_asset_api.id}", headers=auth_headers)).json()
-    assert round(body["sold_cost"] + body["realized_gain"], 2) == body["sale_proceeds"]
+    assert round(float(body["sold_cost"]) + float(body["realized_gain"]), 2) == float(body["sale_proceeds"])
 
 
 @pytest.mark.asyncio
@@ -642,11 +642,11 @@ async def test_manual_sold_holding_reads_its_closed_position_from_prices(
     assert no_units.status_code == 201, no_units.text
 
     a = (await client.get(f"/api/assets/{with_units.json()['id']}", headers=auth_headers)).json()
-    assert (a["sold_cost"], a["sale_proceeds"]) == (1000.0, 1500.0)
-    assert (a["average_buy_price"], a["average_sell_price"]) == (250.0, 375.0)
+    assert (float(a["sold_cost"]), float(a["sale_proceeds"])) == (1000.0, 1500.0)
+    assert (float(a["average_buy_price"]), float(a["average_sell_price"])) == (250.0, 375.0)
 
     b = (await client.get(f"/api/assets/{no_units.json()['id']}", headers=auth_headers)).json()
-    assert (b["sold_cost"], b["sale_proceeds"]) == (1000.0, 1500.0)
+    assert (float(b["sold_cost"]), float(b["sale_proceeds"])) == (1000.0, 1500.0)
     assert b["average_buy_price"] is None and b["average_sell_price"] is None
 
 
@@ -683,7 +683,7 @@ async def test_buy_by_ticker_skips_the_synced_twin(
 
     assert r.status_code == 201
     assert r.json()["id"] == str(manual.id)
-    assert r.json()["units"] == 5
+    assert float(r.json()["units"]) == 5
     await session.refresh(synced)
     assert synced.units == Decimal("100")
     synced_txs = await client.get(f"/api/assets/{synced.id}/transactions", headers=auth_headers)
@@ -776,7 +776,7 @@ async def test_buy_by_ticker_opens_a_new_holding_when_the_only_match_is_archived
 
     assert r.status_code == 201
     assert r.json()["id"] != str(archived.id)
-    assert r.json()["units"] == 5
+    assert float(r.json()["units"]) == 5
     await session.refresh(archived)
     assert archived.units == Decimal("7")
     archived_txs = await client.get(f"/api/assets/{archived.id}/transactions", headers=auth_headers)

@@ -16,6 +16,35 @@ from tests.test_asset_value_size import (  # noqa: F401 -- rerun on PostgreSQL
 )
 
 
+@pytest.mark.asyncio
+async def test_a_valuation_at_the_ceiling_comes_back_with_all_six_decimals(
+    client: AsyncClient, auth_headers: dict
+):
+    """The column holds six decimals; a float answer rounded the ceiling up to
+    10000000000000.0, a value the same route then refuses (issue #688)."""
+    ceiling = "9999999999999.999999"
+    created_asset = await client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={"name": "Flat", "type": "real_estate", "currency": "IDR"},
+    )
+    assert created_asset.status_code == 201, created_asset.text
+    asset_id = created_asset.json()["id"]
+
+    created = await client.post(
+        f"/api/assets/{asset_id}/values",
+        headers=auth_headers,
+        json={"amount": ceiling, "date": "2026-01-15"},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["amount"] == ceiling
+    values = (await client.get(f"/api/assets/{asset_id}/values", headers=auth_headers)).json()
+    assert [v["amount"] for v in values] == [ceiling]
+    asset = (await client.get(f"/api/assets/{asset_id}", headers=auth_headers)).json()
+    assert asset["current_value"] == ceiling
+
+
 @pytest_asyncio.fixture
 async def session(postgres_sessions):
     async with postgres_sessions() as session:

@@ -78,7 +78,7 @@ async def test_only_the_note_of_an_existing_trade_can_be_edited(
     assert (refused.status_code, refused.json()["detail"]) == (422, REFUSAL)
     noted = await client.patch(url, headers=auth_headers, json={"notes": "old entry"})
     assert noted.status_code == 200, noted.text
-    assert noted.json()["units"] == 100
+    assert float(noted.json()["units"]) == 100
 
 
 async def test_deleting_an_existing_trade_keeps_the_units(client, auth_headers, session, synced):

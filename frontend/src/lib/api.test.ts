@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InternalAxiosRequestConfig } from 'axios'
-import { api, assets, notifications, rules } from '@/lib/api'
+import { api, assetGroups, assets, notifications, rules } from '@/lib/api'
 import { DATA_CHANGED_KEY } from '@/lib/data-changed'
 
 // The interceptor under test only looks at method + success, so a fake
@@ -107,5 +107,41 @@ describe('a notification preference that waited in line', () => {
     const change = { kind: 'backup_failed', channel: 'in_app', enabled: false } as const
     await notifications.setPreference({ ...change, workspaceId: 'ws-1' })
     expect(sent).toEqual(['ws-2', 'ws-1'])
+  })
+})
+
+describe('asset money arrives as decimal strings and reaches the pages as numbers (#688)', () => {
+  const answer = (data: unknown) => {
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
+      Promise.resolve({ data, status: 200, statusText: 'OK', headers: {}, config })
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('turns the amounts of a holding into numbers and keeps nulls', async () => {
+    answer([{ id: 'a', current_value: '1000.000000', units: '2.50000000', sell_price: null, value_count: 1 }])
+    const [asset] = await assets.list()
+    expect(asset.current_value).toBe(1000)
+    expect(asset.units).toBe(2.5)
+    expect(asset.sell_price).toBeNull()
+    expect(asset.value_count).toBe(1)
+  })
+
+  it('turns valuations, trades, wallets and the invested line into numbers', async () => {
+    answer([{ id: 'v', amount: '400000.000000', date: '2026-01-01' }])
+    expect((await assets.values('a'))[0].amount).toBe(400000)
+
+    answer([{ id: 't', quantity: '10.00000000', price: '20.123456', fee: '0.00' }])
+    const [tx] = await assets.transactions('a')
+    expect([tx.quantity, tx.price, tx.fee]).toEqual([10, 20.123456, 0])
+
+    answer([{ id: 'g', current_value: '177.00', current_value_primary: '88.50' }])
+    const [group] = await assetGroups.list()
+    expect([group.current_value, group.current_value_primary]).toEqual([177, 88.5])
+
+    answer([{ date: '2026-01-01', amount: '1300.00' }])
+    expect((await assets.portfolioInvested())[0].amount).toBe(1300)
   })
 })

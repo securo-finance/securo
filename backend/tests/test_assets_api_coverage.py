@@ -358,7 +358,7 @@ async def test_portfolio_trend_ends_today_with_entries_dated_ahead(
     listed = await client.get("/api/assets", headers=auth_headers)
     assert listed.status_code == 200
     [listed_house] = [a for a in listed.json() if a["id"] == house_id]
-    assert body["total"] == pytest.approx(listed_house["current_value"])
+    assert body["total"] == pytest.approx(float(listed_house["current_value"]))
 
     summary = await client.get("/api/dashboard/summary", headers=auth_headers)
     assert summary.status_code == 200

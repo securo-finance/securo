@@ -99,7 +99,7 @@ def manual_value(asset: Asset, when: date, amount: str):
 
 
 def as_pairs(points: list[dict]) -> list[tuple[date, float]]:
-    return [(point["date"], point["amount"]) for point in points]
+    return [(point["date"], float(point["amount"])) for point in points]
 
 
 @pytest.mark.asyncio
@@ -567,7 +567,9 @@ async def test_route_returns_points_for_owner_and_viewer(
     for headers, amount in ((auth_headers, 1300.0), (viewer_auth_headers, 2600.0)):
         response = await client.get("/api/assets/portfolio-invested", headers=headers)
         assert response.status_code == 200
-        assert response.json() == [{"date": day(0).isoformat(), "amount": pytest.approx(amount)}]
+        [point] = response.json()
+        assert point["date"] == day(0).isoformat()
+        assert float(point["amount"]) == pytest.approx(amount)
 
     filtered = await client.get(
         "/api/assets/portfolio-invested",
@@ -575,4 +577,4 @@ async def test_route_returns_points_for_owner_and_viewer(
         headers=auth_headers,
     )
     assert filtered.status_code == 200
-    assert filtered.json() == [{"date": day(0).isoformat(), "amount": 1000.0}]
+    assert filtered.json() == [{"date": day(0).isoformat(), "amount": "1000.00"}]

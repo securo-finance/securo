@@ -61,8 +61,8 @@ async def test_get_asset(client: AsyncClient, auth_headers: dict, test_asset_api
     assert response.status_code == 200
     data = response.json()
     assert data["name"] == "API Test House"
-    assert data["current_value"] == 350000.0
-    assert data["gain_loss"] == 50000.0
+    assert float(data["current_value"]) == 350000.0
+    assert float(data["gain_loss"]) == 50000.0
 
 
 @pytest.mark.asyncio
@@ -83,7 +83,7 @@ async def test_create_asset(client: AsyncClient, auth_headers: dict):
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "New Car"
-    assert data["current_value"] == 80000.0
+    assert float(data["current_value"]) == 80000.0
     assert data["value_count"] == 1
 
 
@@ -319,7 +319,7 @@ async def test_add_asset_value(client: AsyncClient, auth_headers: dict, test_ass
     )
     assert response.status_code == 201
     data = response.json()
-    assert data["amount"] == 400000.0
+    assert float(data["amount"]) == 400000.0
     assert data["source"] == "manual"
 
 
@@ -422,10 +422,10 @@ class TestAssetValuePrecision:
         entry = next(a for a in response.json() if a["id"] == str(asset.id))
         # 0.002087 USD * 0.92 = 0.001920 EUR at price precision. The
         # two-decimal quantization the issue reports returned 0.0 here.
-        assert entry["current_value"] == pytest.approx(0.002087)
-        assert entry["current_value_primary"] == pytest.approx(0.00192)
-        assert entry["gain_loss"] == pytest.approx(0.002087)
-        assert entry["gain_loss_primary"] == pytest.approx(0.00192)
+        assert float(entry["current_value"]) == pytest.approx(0.002087)
+        assert float(entry["current_value_primary"]) == pytest.approx(0.00192)
+        assert float(entry["gain_loss"]) == pytest.approx(0.002087)
+        assert float(entry["gain_loss_primary"]) == pytest.approx(0.00192)
 
     @pytest.mark.asyncio
     async def test_values_at_total_keeps_sub_cent_assets(
@@ -539,11 +539,11 @@ class TestAssetListMissingFxRate:
         # With a rate (USD -> EUR 0.92, so EUR -> USD 1/0.92): converted at
         # price precision, 1000 / 0.92 = 1086.956522.
         eur = entries[str(eur_asset.id)]
-        assert eur["current_value_primary"] == pytest.approx(1086.956522, rel=1e-6)
+        assert float(eur["current_value_primary"]) == pytest.approx(1086.956522, rel=1e-6)
         # Without a rate for GBP: left NULL instead of the raw 500.0 the old
         # code stamped at a fake 1:1 rate.
         gbp = entries[str(gbp_asset.id)]
-        assert gbp["current_value"] == pytest.approx(500.0)
+        assert float(gbp["current_value"]) == pytest.approx(500.0)
         assert gbp["current_value_primary"] is None
         assert gbp["gain_loss_primary"] is None
 

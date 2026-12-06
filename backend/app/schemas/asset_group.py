@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,7 +43,7 @@ class AssetGroupRead(AssetGroupBase):
     # asset currencies without conversion; the frontend already handles
     # multi-currency totals.
     asset_count: int = 0
-    current_value: float = 0.0
-    current_value_primary: float = 0.0
+    current_value: Decimal = Decimal("0.00")
+    current_value_primary: Decimal = Decimal("0.00")
 
     model_config = ConfigDict(from_attributes=True)

@@ -64,7 +64,7 @@ async def _screen_total(client: AsyncClient, headers: dict) -> float:
     listed = await client.get("/api/assets", headers=headers)
     assert listed.status_code == 200, listed.text
     return sum(
-        a["current_value"] for a in listed.json()
+        float(a["current_value"]) for a in listed.json()
         if not a["is_sold"] and not a["is_archived"]
     )
 
@@ -83,7 +83,7 @@ async def test_future_sale_is_held_on_the_list_wallet_and_dashboard(
     assert listed.status_code == 200, listed.text
     row = next(a for a in listed.json() if a["id"] == str(selling.id))
     assert row["is_sold"] is False
-    assert row["current_value"] == 77.0
+    assert float(row["current_value"]) == 77.0
     # Closed-position fields belong to holdings already sold.
     assert row["sale_proceeds"] is None
 
@@ -99,7 +99,7 @@ async def test_future_sale_is_held_on_the_list_wallet_and_dashboard(
     assert wallets.status_code == 200, wallets.text
     wallet = next(w for w in wallets.json() if w["id"] == str(group.id))
     assert wallet["asset_count"] == 2
-    assert wallet["current_value"] == 177.0
+    assert float(wallet["current_value"]) == 177.0
 
 
 @pytest.mark.asyncio
@@ -117,7 +117,7 @@ async def test_from_the_sale_day_on_the_asset_is_sold(
     listed = await client.get("/api/assets", headers=auth_headers)
     row = next(a for a in listed.json() if a["id"] == str(selling.id))
     assert row["is_sold"] is True
-    assert row["sale_proceeds"] == 80.0
+    assert float(row["sale_proceeds"]) == 80.0
 
     summary = await client.get("/api/dashboard/summary", headers=auth_headers)
     assert summary.json()["assets_value"] == {"BRL": 100.0}
@@ -126,7 +126,7 @@ async def test_from_the_sale_day_on_the_asset_is_sold(
     wallets = await client.get("/api/asset-groups", headers=auth_headers)
     wallet = next(w for w in wallets.json() if w["id"] == str(group.id))
     assert wallet["asset_count"] == 1
-    assert wallet["current_value"] == 100.0
+    assert float(wallet["current_value"]) == 100.0
 
 
 # UTC+14 and UTC-11: 25 hours apart, so their dates always differ.

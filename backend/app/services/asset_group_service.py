@@ -58,11 +58,9 @@ def _group_to_read(
         connection_id=group.connection_id,
         institution_name=institution_name,
         asset_count=asset_count,
-        # Decimal → round to 2dp → float at the API boundary. Precision is
-        # preserved inside the sum; the float conversion is only for the
-        # JSON response shape and is bounded to 2 decimals.
-        current_value=float(current_value.quantize(Decimal("0.01"))),
-        current_value_primary=float(current_value_primary.quantize(Decimal("0.01"))),
+        # Summed in Decimal and rounded to the cent once, here.
+        current_value=current_value.quantize(Decimal("0.01")),
+        current_value_primary=current_value_primary.quantize(Decimal("0.01")),
     )
 
 

@@ -74,10 +74,10 @@ async def test_create_tesouro_market_price_asset_reuses_market_ledger(
     assert created.source == "tesouro_direto"
     assert created.currency == "BRL"
     assert created.ticker == symbol
-    assert created.last_price == pytest.approx(15130.10)
-    assert created.current_value == pytest.approx(37825.25)
+    assert float(created.last_price) == pytest.approx(15130.10)
+    assert float(created.current_value) == pytest.approx(37825.25)
     assert created.value_count == 1
-    assert created.average_price == pytest.approx(15130.10)
+    assert float(created.average_price) == pytest.approx(15130.10)
     assert created.transaction_count == 1
 
     db_asset = await session.get(Asset, created.id)

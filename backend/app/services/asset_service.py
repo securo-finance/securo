@@ -85,7 +85,7 @@ def _next_due_date(last_date: date, frequency: str) -> date:
     return last_date + timedelta(days=1)
 
 
-def _compute_current_value(asset: Asset, latest_value: Optional[AssetValue]) -> Optional[float]:
+def _compute_current_value(asset: Asset, latest_value: Optional[AssetValue]) -> Optional[Decimal]:
     """Compute the current value of an asset from its latest AssetValue.
     Falls back to purchase_price if no value entries exist yet."""
     # Market-priced assets are authoritative on (units × last_price). The
@@ -93,15 +93,18 @@ def _compute_current_value(asset: Asset, latest_value: Optional[AssetValue]) -> 
     # see should reflect the most recent quote even between scheduled syncs.
     if asset.valuation_method == "market_price":
         if asset.last_price is not None and asset.units is not None:
-            return float(Decimal(str(asset.last_price)) * Decimal(str(asset.units)))
+            # Rounded to the six decimals a valuation keeps.
+            return (Decimal(str(asset.last_price)) * Decimal(str(asset.units))).quantize(
+                Decimal(1).scaleb(-ASSET_PRICE_DECIMALS), rounding=ROUND_HALF_UP
+            )
         if latest_value is not None:
-            return float(latest_value.amount)
+            return Decimal(str(latest_value.amount))
         return None
     if latest_value is None:
         if asset.purchase_price is not None:
-            return float(asset.purchase_price)
+            return Decimal(str(asset.purchase_price))
         return None
-    return float(latest_value.amount)
+    return Decimal(str(latest_value.amount))
 
 
 def _generate_growth_values(
@@ -196,17 +199,13 @@ def _asset_to_read(
     current_value = _compute_current_value(asset, latest_value)
     gain_loss = None
     if current_value is not None and asset.purchase_price is not None:
-        gain_loss = current_value - float(asset.purchase_price)
+        gain_loss = current_value - asset.purchase_price
 
     # For ledger-backed holdings `purchase_price` caches the cost basis of the
     # held units, so it doubles as `total_invested`. `average_price != None`
     # is the signal that the holding is driven by the transactions ledger.
     is_ledger = asset.average_price is not None
-    total_invested = (
-        float(asset.purchase_price)
-        if is_ledger and asset.purchase_price is not None
-        else None
-    )
+    total_invested = asset.purchase_price if is_ledger else None
 
     return AssetRead(
         id=asset.id,
@@ -214,15 +213,15 @@ def _asset_to_read(
         name=asset.name,
         type=asset.type,
         currency=asset.currency,
-        units=float(asset.units) if asset.units is not None else None,
+        units=asset.units,
         valuation_method=asset.valuation_method,
         purchase_date=asset.purchase_date,
-        purchase_price=float(asset.purchase_price) if asset.purchase_price is not None else None,
+        purchase_price=asset.purchase_price,
         sell_date=asset.sell_date,
-        sell_price=float(asset.sell_price) if asset.sell_price is not None else None,
+        sell_price=asset.sell_price,
         is_sold=is_sold(asset),
         growth_type=asset.growth_type,
-        growth_rate=float(asset.growth_rate) if asset.growth_rate is not None else None,
+        growth_rate=asset.growth_rate,
         growth_frequency=asset.growth_frequency,
         growth_start_date=asset.growth_start_date,
         is_archived=asset.is_archived,
@@ -238,13 +237,13 @@ def _asset_to_read(
         group_id=asset.group_id,
         ticker=asset.ticker,
         ticker_exchange=asset.ticker_exchange,
-        last_price=float(asset.last_price) if asset.last_price is not None else None,
+        last_price=asset.last_price,
         last_price_at=asset.last_price_at,
         logo_url=asset.logo_url,
         provider_value_date=_provider_value_date(asset, latest_value),
-        average_price=float(asset.average_price) if asset.average_price is not None else None,
+        average_price=asset.average_price,
         total_invested=total_invested,
-        realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
+        realized_gain=asset.realized_gain,
         transaction_count=transaction_count,
     )
 
@@ -888,22 +887,22 @@ async def _fill_closed_positions(
             )
             if position is None:
                 continue
-            read.average_buy_price = float(position["average_buy_price"])
-            read.average_sell_price = float(position["average_sell_price"])
-            read.sold_cost = float(position["sold_cost"])
-            read.sale_proceeds = float(position["sale_proceeds"])
+            read.average_buy_price = position["average_buy_price"]
+            read.average_sell_price = position["average_sell_price"]
+            read.sold_cost = position["sold_cost"]
+            read.sale_proceeds = position["sale_proceeds"]
             continue
         cost, proceeds = asset.purchase_price, asset.sell_price
-        read.sold_cost = float(cost) if cost is not None else None
-        read.sale_proceeds = float(proceeds) if proceeds is not None else None
+        read.sold_cost = cost
+        read.sale_proceeds = proceeds
         if asset.units is not None and asset.units > 0:
             if cost is not None:
-                read.average_buy_price = float(
-                    (cost / asset.units).quantize(price_quantum, rounding=ROUND_HALF_UP)
+                read.average_buy_price = (cost / asset.units).quantize(
+                    price_quantum, rounding=ROUND_HALF_UP
                 )
             if proceeds is not None:
-                read.average_sell_price = float(
-                    (proceeds / asset.units).quantize(price_quantum, rounding=ROUND_HALF_UP)
+                read.average_sell_price = (proceeds / asset.units).quantize(
+                    price_quantum, rounding=ROUND_HALF_UP
                 )
 
 
@@ -945,13 +944,9 @@ async def stamp_primary_values(
     if rate is None:
         return
     quantum = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
-    asset.current_value_primary = float(
-        (Decimal(str(asset.current_value)) * rate).quantize(quantum)
-    )
+    asset.current_value_primary = (asset.current_value * rate).quantize(quantum)
     if asset.gain_loss is not None:
-        asset.gain_loss_primary = float(
-            (Decimal(str(asset.gain_loss)) * rate).quantize(quantum)
-        )
+        asset.gain_loss_primary = (asset.gain_loss * rate).quantize(quantum)
 
 
 async def get_asset(
@@ -1776,7 +1771,8 @@ async def get_asset_values_at(
             amount: Optional[float] = _fill_forward_at(asset, values_map[str(asset.id)], as_of_date)
         else:
             latest = await _get_latest_value(session, asset.id)
-            amount = _compute_current_value(asset, latest)
+            current = _compute_current_value(asset, latest)
+            amount = float(current) if current is not None else None
 
         if not amount:
             continue

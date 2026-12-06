@@ -712,7 +712,7 @@ async def test_growth_rule_percentage_backfill_math(session: AsyncSession, test_
 
     # 1000 * 1.1 * 1.1 * 1.1 = 1331.0
     assert result.current_value is not None
-    assert abs(result.current_value - 1331.0) < 0.01
+    assert abs(result.current_value - Decimal("1331")) < Decimal("0.01")
 
     # Should have seed + 3 rule values = 4 total
     assert result.value_count == 4
@@ -738,7 +738,7 @@ async def test_growth_rule_absolute_backfill(session: AsyncSession, test_user: U
 
     # 5000 + 500 + 500 + 500 = 6500
     assert result.current_value is not None
-    assert abs(result.current_value - 6500.0) < 0.01
+    assert abs(result.current_value - Decimal("6500")) < Decimal("0.01")
     assert result.value_count == 4
 
 
@@ -783,7 +783,7 @@ async def test_growth_rule_daily_backfill(session: AsyncSession, test_user: User
     assert result.value_count == 6
     # 1000 * 1.01^5 ≈ 1051.01
     assert result.current_value is not None
-    assert abs(result.current_value - 1051.01) < 0.1
+    assert abs(result.current_value - Decimal("1051.01")) < Decimal("0.1")
 
 
 @pytest.mark.asyncio
@@ -806,7 +806,7 @@ async def test_growth_rule_weekly_backfill(session: AsyncSession, test_user: Use
     assert result.value_count == 4
     # 2000 + 300 = 2300
     assert result.current_value is not None
-    assert abs(result.current_value - 2300.0) < 0.01
+    assert abs(result.current_value - Decimal("2300")) < Decimal("0.01")
 
 
 # ---------------------------------------------------------------------------

@@ -1813,6 +1813,33 @@ function normalizeCustomBenchmark(benchmark: CustomBenchmark): CustomBenchmark {
   }
 }
 
+// The API sends asset money as exact decimal strings (ADR 0008); the pages
+// read numbers, so they become numbers here, once.
+const ASSET_DECIMAL_FIELDS = [
+  'units', 'purchase_price', 'sell_price', 'growth_rate', 'current_value',
+  'current_value_primary', 'gain_loss', 'gain_loss_primary', 'last_price',
+  'average_price', 'total_invested', 'realized_gain', 'average_buy_price',
+  'average_sell_price', 'sold_cost', 'sale_proceeds',
+] as const
+
+function toNumberFields<T extends object>(row: T, fields: readonly string[]): T {
+  const out = { ...row } as unknown as Record<string, unknown>
+  for (const field of fields) {
+    const value = out[field]
+    if (typeof value === 'string') out[field] = Number(value)
+  }
+  return out as unknown as T
+}
+
+const normalizeAsset = (asset: Asset): Asset => toNumberFields(asset, ASSET_DECIMAL_FIELDS)
+const normalizeAssetTransaction = (tx: AssetTransaction): AssetTransaction =>
+  toNumberFields(tx, ['quantity', 'price', 'fee'])
+const normalizeAssetValue = (value: AssetValue): AssetValue => toNumberFields(value, ['amount'])
+const normalizeAssetGroup = (group: AssetGroup): AssetGroup =>
+  toNumberFields(group, ['current_value', 'current_value_primary'])
+const normalizeInvestedPoint = (point: PortfolioInvestedPoint): PortfolioInvestedPoint =>
+  toNumberFields(point, ['amount'])
+
 // Assets
 export const assets = {
   // workspaceId pins the read to one workspace, for a caller whose cache
@@ -1825,7 +1852,7 @@ export const assets = {
       params: { include_archived: includeArchived },
       ...workspaceHeader(workspaceId),
     })
-    return data
+    return (data as Asset[]).map(normalizeAsset)
   },
   archivedCount: async (): Promise<ArchivedAssetCounts> => {
     const { data } = await api.get('/assets/archived-count')
@@ -1833,24 +1860,24 @@ export const assets = {
   },
   get: async (id: string): Promise<Asset> => {
     const { data } = await api.get(`/assets/${id}`)
-    return data
+    return normalizeAsset(data)
   },
   create: async (asset: Partial<Asset> & { name: string; type: string; current_value?: number }): Promise<Asset> => {
     const { data } = await api.post('/assets', asset)
-    return data
+    return normalizeAsset(data)
   },
   update: async (id: string, asset: Partial<Asset>, opts?: { regenerateGrowth?: boolean }): Promise<Asset> => {
     const { data } = await api.patch(`/assets/${id}`, asset, {
       params: opts?.regenerateGrowth ? { regenerate_growth: true } : undefined,
     })
-    return data
+    return normalizeAsset(data)
   },
   delete: async (id: string): Promise<void> => {
     await api.delete(`/assets/${id}`)
   },
   values: async (id: string): Promise<AssetValue[]> => {
     const { data } = await api.get(`/assets/${id}/values`)
-    return data
+    return (data as AssetValue[]).map(normalizeAssetValue)
   },
   valueTrend: async (id: string, months = 12): Promise<{ date: string; amount: number }[]> => {
     const { data } = await api.get(`/assets/${id}/value-trend`, { params: { months } })
@@ -1858,7 +1885,7 @@ export const assets = {
   },
   addValue: async (id: string, value: { amount: number; date: string }): Promise<AssetValue> => {
     const { data } = await api.post(`/assets/${id}/values`, value)
-    return data
+    return normalizeAssetValue(data)
   },
   deleteValue: async (valueId: string): Promise<void> => {
     await api.delete(`/assets/values/${valueId}`)
@@ -1873,7 +1900,7 @@ export const assets = {
       params: hasGroups ? { asset_group_ids: assetGroupIds } : {},
       paramsSerializer: { indexes: null as null },
     })
-    return data
+    return (data as PortfolioInvestedPoint[]).map(normalizeInvestedPoint)
   },
   benchmarkSearch: async (q: string, limit = 15): Promise<BenchmarkMatch[]> => {
     const { data } = await api.get('/assets/benchmarks/search', { params: { q, limit } })
@@ -1967,7 +1994,7 @@ export const assets = {
   },
   refreshPrice: async (id: string): Promise<Asset> => {
     const { data } = await api.post(`/assets/${id}/refresh-price`)
-    return data
+    return normalizeAsset(data)
   },
   refreshPrices: async (workspaceId?: string | null): Promise<AssetPriceRefreshResult> => {
     try {
@@ -1988,11 +2015,11 @@ export const assets = {
   // Transaction ledger (issue #235)
   transactions: async (id: string): Promise<AssetTransaction[]> => {
     const { data } = await api.get(`/assets/${id}/transactions`)
-    return data
+    return (data as AssetTransaction[]).map(normalizeAssetTransaction)
   },
   allTransactions: async (params?: { ticker?: string; kind?: 'buy' | 'sell' }): Promise<AssetTransaction[]> => {
     const { data } = await api.get('/assets/transactions', { params })
-    return data
+    return (data as AssetTransaction[]).map(normalizeAssetTransaction)
   },
   addTransaction: async (
     id: string,
@@ -2001,24 +2028,24 @@ export const assets = {
       | { kind: 'split'; old_units: number; new_units: number; date: string; notes?: string },
   ): Promise<Asset> => {
     const { data } = await api.post(`/assets/${id}/transactions`, tx)
-    return data
+    return normalizeAsset(data)
   },
   updateTransaction: async (
     txId: string,
     tx: Partial<{ kind: 'buy' | 'sell' | 'split'; quantity: number; price: number; fee: number; old_units: number; new_units: number; date: string; notes: string }>,
   ): Promise<Asset> => {
     const { data } = await api.patch(`/assets/transactions/${txId}`, tx)
-    return data
+    return normalizeAsset(data)
   },
   deleteTransaction: async (txId: string): Promise<Asset> => {
     const { data } = await api.delete(`/assets/transactions/${txId}`)
-    return data
+    return normalizeAsset(data)
   },
   buy: async (
     tx: { ticker: string; quantity: number; price: number; fee?: number; date: string; name?: string; group_id?: string | null; notes?: string },
   ): Promise<Asset> => {
     const { data } = await api.post('/assets/buy', tx)
-    return data
+    return normalizeAsset(data)
   },
   previewImport: async (
     file: File,
@@ -2059,15 +2086,15 @@ export const assets = {
 export const assetGroups = {
   list: async (workspaceId?: string | null): Promise<AssetGroup[]> => {
     const { data } = await api.get('/asset-groups', workspaceHeader(workspaceId))
-    return data
+    return (data as AssetGroup[]).map(normalizeAssetGroup)
   },
   create: async (group: Partial<AssetGroup> & { name: string }): Promise<AssetGroup> => {
     const { data } = await api.post('/asset-groups', group)
-    return data
+    return normalizeAssetGroup(data)
   },
   update: async (id: string, group: Partial<AssetGroup>): Promise<AssetGroup> => {
     const { data } = await api.patch(`/asset-groups/${id}`, group)
-    return data
+    return normalizeAssetGroup(data)
   },
   reorder: async (groupIds: string[]): Promise<void> => {
     await api.put('/asset-groups/order', { group_ids: groupIds })
