@@ -4,14 +4,14 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.category import ICON_MAX_LENGTH
-from app.schemas.ordering import OrderedIds
+from app.schemas.ordering import ListPosition, OrderedIds
 
 
 class AssetGroupBase(BaseModel):
     name: str
     icon: str = Field("wallet", max_length=ICON_MAX_LENGTH)
     color: str = "#0EA5E9"
-    position: int = 0
+    position: ListPosition = 0
 
 
 class AssetGroupCreate(AssetGroupBase):
@@ -22,7 +22,7 @@ class AssetGroupUpdate(BaseModel):
     name: Optional[str] = None
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
     color: Optional[str] = None
-    position: Optional[int] = None
+    position: Optional[ListPosition] = None
 
 
 class AssetGroupReorder(BaseModel):
@@ -32,6 +32,8 @@ class AssetGroupReorder(BaseModel):
 class AssetGroupRead(AssetGroupBase):
     id: uuid.UUID
     user_id: uuid.UUID
+    # Read back as stored: a row saved out of range before the bound still lists.
+    position: int = 0
     source: str = "manual"
     connection_id: Optional[uuid.UUID] = None
     # The originating institution — preserved as context even if the user
