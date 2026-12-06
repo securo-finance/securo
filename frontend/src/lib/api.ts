@@ -6,6 +6,7 @@ import { markDataChanged } from '@/lib/data-changed'
 import type { NumberFormat, DateFormat } from '@/lib/format'
 import type {
   AppNotificationKind,
+  CardRecurringResponse,
   AppNotificationList,
   NotificationPreference,
   User,
@@ -112,6 +113,8 @@ import type {
   MarketSymbolMatch,
   MarketSymbolQuote,
   BenchmarkMatch,
+  CustomBenchmark,
+  CustomBenchmarkInput,
   HoldingTradeImport,
   PerformanceMethod,
   PortfolioPerformance,
@@ -120,6 +123,10 @@ import type {
   Goal,
   GoalSummary,
   DashboardSummary,
+  GettingStartedProgress,
+  OnboardingAnswers,
+  OnboardingDiscovery,
+  OnboardingState,
   SpendingByCategory,
   MonthlyTrend,
   BalanceHistory,
@@ -1597,6 +1604,11 @@ export const recurring = {
     const { data } = await api.post('/recurring-transactions/generate')
     return data
   },
+  /** Subscriptions and habits found on card charges over the last 12 months. */
+  cardDetected: async (): Promise<CardRecurringResponse> => {
+    const { data } = await api.get('/forecast/card-recurring')
+    return data
+  },
   // Read-only price-change projections. Explicit methods keep the
   // wire paths visible; both are plain GETs with no optimistic mutation.
   recentPriceChanges: async (limit = 20): Promise<RecurringPriceChange[]> => {
@@ -1705,7 +1717,37 @@ const acctIdsParam = (accountIds?: string[]) =>
     ? { params: { account_ids: accountIds }, paramsSerializer: { indexes: null as null } }
     : {}
 
+export const onboarding = {
+  get: async (): Promise<OnboardingState> => (await api.get('/onboarding')).data,
+  save: async (
+    body: OnboardingAnswers & {
+      business_name?: string
+      source?: 'chips' | 'assistant'
+      notes?: { question: string; answer: string; value?: string }[]
+    },
+  ): Promise<{ workspace_id: string; switched: boolean }> => (await api.post('/onboarding', body)).data,
+  skip: async (): Promise<void> => {
+    await api.post('/onboarding/skip')
+  },
+  discovery: async (): Promise<OnboardingDiscovery> => (await api.get('/onboarding/discovery')).data,
+  /** The assistant reads a sentence into the tree's ids (agents on only). */
+  interpret: async (text: string, audience?: string): Promise<Partial<OnboardingAnswers>> =>
+    (await api.post('/agents/onboarding/interpret', { text, audience })).data,
+  /** At most one question of the assistant's own, with answers to tap (agents on only). */
+  followUp: async (
+    body: OnboardingAnswers,
+  ): Promise<{ question: string | null; suggestions: { label: string; value: string | null }[] }> =>
+    (await api.post('/agents/onboarding/follow-up', body)).data,
+  /** The assistant's opening message, saved as a new chat (agents on only). */
+  greeting: async (signOff?: string): Promise<{ agent_id: string; conversation_id: string }> =>
+    (await api.post('/agents/onboarding/greeting', signOff ? { sign_off: signOff } : {})).data,
+}
+
 export const dashboard = {
+  gettingStarted: async (): Promise<GettingStartedProgress> => {
+    const { data } = await api.get('/dashboard/getting-started')
+    return data
+  },
   summary: async (month?: string, balanceDate?: string, accountIds?: string[], assetGroupIds?: string[]): Promise<DashboardSummary> => {
     const hasFilter = (accountIds && accountIds.length > 0) || (assetGroupIds && assetGroupIds.length > 0)
     const { data } = await api.get('/dashboard/summary', {
@@ -1759,6 +1801,16 @@ export const dashboard = {
     })
     return data
   },
+}
+
+function normalizeCustomBenchmark(benchmark: CustomBenchmark): CustomBenchmark {
+  return {
+    ...benchmark,
+    components: benchmark.components.map((component) => ({
+      ...component,
+      weight: Number(component.weight),
+    })),
+  }
 }
 
 // Assets
@@ -1826,6 +1878,39 @@ export const assets = {
   benchmarkSearch: async (q: string, limit = 15): Promise<BenchmarkMatch[]> => {
     const { data } = await api.get('/assets/benchmarks/search', { params: { q, limit } })
     return data
+  },
+  listCustomBenchmarks: async (workspaceId?: string | null): Promise<CustomBenchmark[]> => {
+    const { data } = await api.get<CustomBenchmark[]>(
+      '/assets/benchmarks/custom',
+      workspaceHeader(workspaceId),
+    )
+    return data.map(normalizeCustomBenchmark)
+  },
+  createCustomBenchmark: async (
+    payload: CustomBenchmarkInput,
+    workspaceId?: string | null,
+  ): Promise<CustomBenchmark> => {
+    const { data } = await api.post<CustomBenchmark>(
+      '/assets/benchmarks/custom',
+      payload,
+      workspaceHeader(workspaceId),
+    )
+    return normalizeCustomBenchmark(data)
+  },
+  updateCustomBenchmark: async (
+    id: string,
+    payload: CustomBenchmarkInput,
+    workspaceId?: string | null,
+  ): Promise<CustomBenchmark> => {
+    const { data } = await api.patch<CustomBenchmark>(
+      `/assets/benchmarks/custom/${id}`,
+      payload,
+      workspaceHeader(workspaceId),
+    )
+    return normalizeCustomBenchmark(data)
+  },
+  deleteCustomBenchmark: async (id: string, workspaceId?: string | null): Promise<void> => {
+    await api.delete(`/assets/benchmarks/custom/${id}`, workspaceHeader(workspaceId))
   },
   performance: async (
     benchmarks: BenchmarkMatch[],
@@ -2706,6 +2791,8 @@ export interface Agent {
   similarity_threshold: number
   extra: Record<string, unknown>
   auto_context: boolean
+  // The agent remembers lasting facts across conversations (ADR 0071).
+  memory_enabled?: boolean
   is_archived: boolean
   is_default: boolean
   // The workspace's assistant on a managed instance (ADR 0064).
@@ -2897,6 +2984,42 @@ export interface KnowledgeDoc {
   updated_at: string
 }
 
+/** "person": about whoever is talking, theirs alone; "general": read in everyone's conversations. */
+export type MemoryScope = 'person' | 'general'
+
+export interface AgentMemoryEntry {
+  id: string
+  scope: MemoryScope
+  /** Read by this agent only; otherwise by every agent of the workspace. */
+  agent_only: boolean
+  content: string
+  source: 'agent' | 'person'
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface AgentMemoryList {
+  enabled: boolean
+  general: AgentMemoryEntry[]
+  mine: AgentMemoryEntry[]
+  can_edit_general: boolean
+  /** Entries stored of each kind, other agents' own included: what the limit counts. */
+  mine_used: number
+  general_used: number
+  max_entries: number
+  max_chars: number
+}
+
+/** What learning changed, as the chat shows it (with Undo). */
+export interface MemoryChange {
+  op: 'add' | 'update' | 'remove'
+  scope: MemoryScope
+  agent_only?: boolean
+  id: string
+  content?: string
+  previous?: string
+}
+
 export const agents = {
   info: async () => {
     const { data } = await api.get('/agents/info')
@@ -2956,6 +3079,26 @@ export const agents = {
     create: async (): Promise<{ token: string; expires_in_seconds: number; expires_in_days: number }> => {
       const { data } = await api.post('/agents/mcp-tokens')
       return data
+    },
+  },
+  memory: {
+    list: async (agentId: string): Promise<AgentMemoryList> => {
+      const { data } = await api.get('/agents/memory', { params: { agent_id: agentId } })
+      return data
+    },
+    add: async (agentId: string, scope: MemoryScope, content: string, agentOnly = false): Promise<AgentMemoryEntry> => {
+      const { data } = await api.post('/agents/memory', { agent_id: agentId, scope, content, agent_only: agentOnly })
+      return data
+    },
+    /** Rewrite an entry, and/or keep it for every agent or for `agent_id` alone. */
+    edit: async (
+      id: string, changes: { content?: string; agent_only?: boolean; agent_id?: string; expected?: string },
+    ): Promise<AgentMemoryEntry> => {
+      const { data } = await api.patch(`/agents/memory/${id}`, changes)
+      return data
+    },
+    remove: async (id: string): Promise<void> => {
+      await api.delete(`/agents/memory/${id}`)
     },
   },
   routines: {

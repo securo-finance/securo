@@ -90,6 +90,13 @@ STEPS: list[Step] = [
     Step("asset_group_id", "POST", "/api/asset-groups", lambda w: {"name": "Brokerage"}),
     Step("asset_id", "POST", "/api/assets",
          lambda w: {"name": "House", "type": "real_estate", "currency": "USD"}),
+    Step("benchmark_id", "POST", "/api/assets/benchmarks/custom", lambda w: {
+        "name": "World Blend",
+        "components": [
+            {"provider": "yahoo", "symbol": "SPY", "name": "SPDR S&P 500", "weight": "80.00"},
+            {"provider": "yahoo", "symbol": "AGG", "name": "iShares Core Agg", "weight": "20.00"},
+        ],
+    }),
     Step("value_id", "POST", "/api/assets/{asset_id}/values", lambda w: {"amount": 250000, "date": DAY}),
     Step("collection_id", "POST", "/api/collections", lambda w: {"name": "Trip"}),
     Step("product_id", "POST", "/api/products", lambda w: {"name": "Consulting hour"}),
@@ -118,6 +125,9 @@ STEPS: list[Step] = [
                     "schedule": {"frequency": "daily", "time": "08:00"}}),
     # Run now hands the run to a broker the sweep can't reach: it stays queued.
     Step("run_id", "POST", "/api/agents/routines/{routine_id}/run"),
+    # A memory entry (ADR 0071) about the world's owner.
+    Step("memory_id", "POST", "/api/agents/memory",
+         lambda w: {"agent_id": w["agent_id"], "scope": "person", "content": "Prefers short answers"}),
     Step("server_id", "POST", "/api/agents/mcp-servers",
          lambda w: {"label": "Contract tools", "url": "https://tools.invalid/mcp"}),
     # A loan with contract terms, so the loan schedule route has a happy path.

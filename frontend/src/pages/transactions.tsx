@@ -55,7 +55,6 @@ import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
 import { flagFilterToParam, parseFlagFilter, type FlagFilter } from '@/lib/transaction-flag'
 import { PageHeader } from '@/components/page-header'
 import { calculateRangeSelection } from '@/lib/selection-utils'
-import { isManualInstallmentSeriesRow } from '@/lib/installment-series'
 import { TransactionCategoryIcon, TransactionCategoryLabel } from '@/components/category-lines-display'
 import { CategorySelect } from '@/components/category-select'
 import { CategoryPicker } from '@/components/category-picker'
@@ -200,9 +199,6 @@ export default function TransactionsPage() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [pendingTransferCategoryUpdate, setPendingTransferCategoryUpdate] =
     useState<PendingTransferCategoryUpdate | null>(null)
-  // Manual installment-series scoped delete. Scoped edits are handled by the
-  // shared TransactionDialog so account detail and dashboard behave the same.
-  const [pendingSeriesDeleteId, setPendingSeriesDeleteId] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>(() => (
     searchParams.get('view') === 'calendar' ? 'calendar' : 'list'
   ))
@@ -1136,12 +1132,6 @@ export default function TransactionsPage() {
     }
 
     updateMutation.mutate({ id: editingTx.id, ...data })
-  }
-
-  const submitPendingSeriesDelete = (scope: TransactionApplyScope) => {
-    if (!pendingSeriesDeleteId) return
-    deleteMutation.mutate({ id: pendingSeriesDeleteId, applyTo: scope })
-    setPendingSeriesDeleteId(null)
   }
 
   // Open the Add Transaction dialog seeded from an existing row's
@@ -2630,15 +2620,7 @@ export default function TransactionsPage() {
             : undefined
         }
         onSave={handleTransactionSave}
-        onDelete={editingTx ? () => {
-          if (isManualInstallmentSeriesRow(editingTx)) {
-            // Deleting one row of a manual series — ask the user
-            // whether to drop this, this+future, or all installments.
-            setPendingSeriesDeleteId(editingTx.id)
-          } else {
-            deleteMutation.mutate({ id: editingTx.id })
-          }
-        } : undefined}
+        onDelete={editingTx ? (applyTo) => deleteMutation.mutate({ id: editingTx.id, applyTo }) : undefined}
         onUnlinkTransfer={(pairId) => unlinkTransferMutation.mutate(pairId)}
         onIgnoreChanged={invalidateAfterTxMutation}
         onCreateRule={(tx) => {
@@ -2688,52 +2670,6 @@ export default function TransactionsPage() {
               {updateMutation.isPending
                 ? t('common.loading')
                 : t('transactions.confirmTransferCategoryBoth')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Installment-series delete scope. Edit scope is handled by the shared
-          TransactionDialog so every edit surface behaves consistently. */}
-      <Dialog
-        open={!!pendingSeriesDeleteId}
-        onOpenChange={(open) => {
-          if (!open) setPendingSeriesDeleteId(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {t('transactions.installmentScopeDeleteDesc')}
-          </p>
-          <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
-            <Button
-              autoFocus
-              onClick={() => submitPendingSeriesDelete('this')}
-              disabled={updateMutation.isPending || deleteMutation.isPending}
-              className="justify-center"
-            >
-              {updateMutation.isPending || deleteMutation.isPending
-                ? t('common.loading')
-                : t('transactions.installmentScopeThis')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitPendingSeriesDelete('future')}
-              disabled={updateMutation.isPending || deleteMutation.isPending}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeFuture')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitPendingSeriesDelete('all')}
-              disabled={updateMutation.isPending || deleteMutation.isPending}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeAll')}
             </Button>
           </DialogFooter>
         </DialogContent>

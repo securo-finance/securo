@@ -212,7 +212,43 @@ async def test_manual_asset_with_cost_and_sale(
 
     points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(10))
 
-    assert as_pairs(points) == [(day(0), 5000.0), (day(6), -1500.0)]
+    assert as_pairs(points) == [(day(0), 5000.0), (day(5), -1500.0)]
+
+
+@pytest.mark.asyncio
+async def test_sale_leaves_the_invested_line_on_the_chart_s_last_point(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch
+):
+    """A holding valued at 100 and sold yesterday for 100: the chart drops it
+    on the sale day, and the invested line has to drop the same day, or the
+    gain reads -100 until another valuation adds a later point."""
+    from app.services import asset_service
+
+    today = day(6)
+    sold_on = today - timedelta(days=1)
+    monkeypatch.setattr(asset_service, "app_today", lambda: today)
+    await use_currency(session, test_user)
+    asset = await holding(
+        session,
+        test_user,
+        test_workspace,
+        "Art",
+        valuation_method="manual",
+        sell_date=sold_on,
+        sell_price=Decimal("100"),
+    )
+    session.add(manual_value(asset, day(0), "100"))
+    await session.commit()
+
+    trend = await asset_service.get_portfolio_trend(
+        session, test_workspace.id, test_user.id, primary_currency="EUR"
+    )
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=today)
+
+    last = trend["trend"][-1]
+    assert last["date"] == sold_on.isoformat()
+    assert last["_total"] == 0.0
+    assert as_pairs(points) == [(day(0), 100.0), (sold_on, 0.0)]
 
 
 @pytest.mark.asyncio
@@ -454,7 +490,53 @@ async def test_manual_asset_sold_without_a_price_returns_its_last_value(
 
     points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(10))
 
-    assert as_pairs(points) == [(day(0), 2000.0), (day(6), -500.0)]
+    assert as_pairs(points) == [(day(0), 2000.0), (day(5), -500.0)]
+
+
+@pytest.mark.asyncio
+async def test_sale_today_without_a_price_leaves_at_today_s_rate(
+    session: AsyncSession, test_user: User, test_workspace, monkeypatch
+):
+    """USD 100 valued at a rate of 5 and sold today, with no price, at a rate
+    of 6: the proceeds leave today at 600, not at yesterday's 500."""
+    from app.services import asset_service
+
+    today = day(4)
+    monkeypatch.setattr(asset_service, "app_today", lambda: today)
+    await use_currency(session, test_user)
+    asset = await holding(
+        session,
+        test_user,
+        test_workspace,
+        "Fund",
+        currency="USD",
+        valuation_method="manual",
+        sell_date=today,
+    )
+    session.add_all(
+        [
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                date=day(0),
+                rate=Decimal("5"),
+                source="test",
+            ),
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                date=today,
+                rate=Decimal("6"),
+                source="test",
+            ),
+            manual_value(asset, day(0), "100"),
+        ]
+    )
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=today)
+
+    assert as_pairs(points) == [(day(0), 500.0), (today, -100.0)]
 
 
 @pytest.mark.asyncio

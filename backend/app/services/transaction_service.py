@@ -5,8 +5,11 @@ from decimal import Decimal
 from typing import Literal, Optional, cast
 
 from sqlalchemy import (
+    ARRAY,
     CursorResult,
+    Uuid,
     and_,
+    any_,
     case,
     delete,
     exists,
@@ -71,7 +74,11 @@ from app.services import (
 )
 from app.services.account_service import get_account, get_running_balances
 from app.services.primary_restamp_service import typed_primary_amount
-from app.services.credit_card_service import apply_effective_date, cc_cycle_bill_due_dates
+from app.services.credit_card_service import (
+    apply_effective_date,
+    bill_purchase_window,
+    cc_cycle_bill_due_dates,
+)
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -89,6 +96,7 @@ from app.services._query_filters import (
     category_counts_as_pnl,
     counts_as_pnl,
     counts_as_user_pnl_row,
+    in_bill_window,
     is_not_ignored,
     is_transfer,
     is_transfer_row,
@@ -368,29 +376,41 @@ async def _shared_lines_share(
     moves from income or expense to excluded) or transfer-like (`transfer`
     True: what the transfer filter counts of it, all excluded).
     """
-    shared = shared_classification()
-    c = shared.c
+    c = shared_classification().c
     if transfer:
         amount = c.transfer_amount
-        which = (c.transfer.is_(False), Transaction.transfer_pair_id.is_(None))
+        own = c.transfer.is_(False)
+        which = (Transaction.transfer_pair_id.is_(None),)
     else:
         amount = c.outside_amount
+        own = c.lines_counting.is_(True)
         # Only what the summary counted: not a row out for another reason.
-        which = (c.lines_counting.is_(True), counts_as_pnl(Transaction.category_id))
+        which = (counts_as_pnl(Transaction.category_id),)
+    # The few rows the function answers, read once. They drive the statement
+    # through the primary key (`id = ANY(...)`, as in `shared_row_where`):
+    # joined as a table instead, the planner guesses the function's size and
+    # scans the whole transactions table to keep a handful of rows (#753).
+    lines = (
+        select(c.transaction_id, amount.label("amount"))
+        .where(amount.is_not(None), own)
+        .cte("shared_lines")
+        .prefix_with("MATERIALIZED")
+    )
+    ids = func.array(select(lines.c.transaction_id).scalar_subquery(), type_=ARRAY(Uuid))
     rows = await session.execute(
         select(
             Transaction.type,
             func.sum(
-                func.abs(primary * amount * literal_column("1.0"))
+                func.abs(primary * lines.c.amount * literal_column("1.0"))
                 / func.nullif(func.abs(Transaction.amount), 0)
                 * share_fraction
             ),
         )
-        .join(shared, c.transaction_id == Transaction.id)
+        .join(lines, lines.c.transaction_id == Transaction.id)
         .where(
+            Transaction.id == any_(ids),
             Transaction.id.in_(scope_ids),
             Transaction.type.in_(("credit", "debit")),
-            amount.is_not(None),
             *which,
         )
         .group_by(Transaction.type)
@@ -837,10 +857,18 @@ async def get_transactions(
                     Transaction.effective_date != active_due_subq,
                 )),
             ]
-            if from_date:
-                unlinked_clauses.append(filter_date_col >= from_date)
-            if to_date:
-                unlinked_clauses.append(filter_date_col <= to_date)
+            # Same placement as the bill's totals: an unlinked purchase
+            # counts on the bill its cycle closes into, so one made after
+            # the close stays off it (internal QA task 801).
+            close_day = (await session.execute(
+                select(Account.statement_close_day)
+                .join(CreditCardBill, CreditCardBill.account_id == Account.id)
+                .where(CreditCardBill.id == bill_id)
+            )).scalar_one_or_none()
+            unlinked_clauses.append(in_bill_window(
+                filter_date_col, from_date, to_date,
+                bill_purchase_window(from_date, to_date, close_day), active_due_subq,
+            ))
             bill_predicates.append(_and(*unlinked_clauses))
         base_query = base_query.where(or_(*bill_predicates))
     else:
@@ -1135,10 +1163,13 @@ async def get_transactions(
                 expense += row_total
         if row_security.enabled() and not filter_category_ids:
             # The same rows as the parts above: with the default scope read
-            # as two arms, `base_query` alone has no workspace filter.
+            # as two arms, `base_query` alone has no workspace filter. Only
+            # rows of another workspace are answered, so of the two arms only
+            # the shared one can hold them; the other would read this whole
+            # workspace for nothing (#753).
             lines = await _shared_lines_share(
                 session,
-                scope_ids,
+                scope_ids if arms is None else arms[1].with_only_columns(Transaction.id),
                 func.coalesce(viewer.amount(), Transaction.amount),
                 viewer_share_fraction,
                 transfer=txn_type == "transfer",
@@ -2135,6 +2166,8 @@ async def get_transfer_candidates(
         return []
     if anchor.transfer_pair_id is not None or anchor.has_category_lines:
         return []
+    if await reimbursement_service.is_linked(session, anchor.id):
+        return []
 
     opposing_type = "credit" if anchor.type == "debit" else "debit"
     from_date = anchor.date - timedelta(days=window_days)
@@ -2149,6 +2182,7 @@ async def get_transfer_candidates(
             Transaction.type == opposing_type,
             Transaction.transfer_pair_id.is_(None),
             Transaction.has_category_lines.is_(False),
+            ~reimbursement_service.linked_clause(),
             Transaction.source != "opening_balance",
             Transaction.date >= from_date,
             Transaction.date <= to_date,
@@ -2270,6 +2304,7 @@ async def link_existing_as_transfer(
             raise ValueError("Transaction is already part of a transfer")
         await _ensure_not_mortgage_linked(session, workspace_id, tx)
         _ensure_not_split_by_category(tx)
+        await reimbursement_service.ensure_can_be_transfer(session, tx.id)
 
     if txns[0].account_id == txns[1].account_id:
         raise ValueError("Transactions must be in different accounts")
@@ -2317,6 +2352,7 @@ async def create_transfer_counterpart(
         raise ValueError("Counterpart must be in a different account")
     await _ensure_not_mortgage_linked(session, workspace_id, anchor)
     _ensure_not_split_by_category(anchor)
+    await reimbursement_service.ensure_can_be_transfer(session, anchor.id)
 
     to_result = await session.execute(
         select(Account)
@@ -2431,11 +2467,19 @@ async def _resync_bill_link_from_override(
 
 
 def _is_installment(tx: Transaction) -> bool:
-    """Whether a row carries a manual/synced installment fingerprint."""
+    """Whether a row belongs to an installment series with a reliable identity.
+
+    Only rows carrying ``installment_series_id`` (manual series, including
+    parcels later absorbed by bank sync) have a unique series identity.
+    Provider-synced installment metadata without a series ID is only a
+    deduplication fingerprint, not a unique purchase identity, so it must not
+    drive scoped edits or deletes.
+    """
     return (
-        tx.installment_number is not None
+        tx.installment_series_id is not None
+        and tx.installment_number is not None
         and tx.total_installments is not None
-        and tx.installment_purchase_date is not None
+        and tx.total_installments > 1
     )
 
 
@@ -2449,25 +2493,22 @@ async def _get_series_transactions(
 ) -> list[Transaction]:
     """Return the sibling installments of ``tx``'s series, ordered by number.
 
-    Manual series identity is the stable ``installment_series_id`` assigned
-    when the series is created. Legacy/provider-synced rows without that ID
-    retain the historical fingerprint fallback used by sync deduplication.
+    Series identity requires a stable ``installment_series_id`` (assigned when
+    a manual series is created and preserved if bank sync later absorbs a
+    parcel). Rows without ``installment_series_id`` have no reliable purchase
+    identity, so they never expand to other rows and resolve only to ``[tx]``.
+
     For "future" only rows with installment_number >= the anchor's are
     returned.
     """
-    if tx.installment_series_id is not None:
-        conditions = [
-            Transaction.workspace_id == workspace_id,
-            Transaction.installment_series_id == tx.installment_series_id,
-        ]
-    else:
-        conditions = [
-            Transaction.workspace_id == workspace_id,
-            Transaction.account_id == tx.account_id,
-            Transaction.installment_purchase_date == tx.installment_purchase_date,
-            Transaction.total_installments == tx.total_installments,
-        ]
-    if apply_to == "future":
+    if tx.installment_series_id is None:
+        return [tx]
+
+    conditions = [
+        Transaction.workspace_id == workspace_id,
+        Transaction.installment_series_id == tx.installment_series_id,
+    ]
+    if apply_to == "future" and tx.installment_number is not None:
         conditions.append(Transaction.installment_number >= tx.installment_number)
     query = select(Transaction).where(*conditions).order_by(Transaction.installment_number)
     if for_update:
@@ -2483,9 +2524,9 @@ async def _resync_installment_series_total(
 
     Editing a parcel's amount (with any scope) changes what the series is
     worth, and the stored total is what the transaction list renders in its
-    installment tooltip. Only series carrying a series id are recomputed:
-    for provider-synced rows the total is the bank's own figure and must
-    stay as reported.
+    installment tooltip. Only manual rows in a series carrying a series id are
+    recomputed: for provider-synced rows the total is the bank's own figure
+    and must stay as reported.
 
     Call only after an actual parcel amount change; an unchanged-amount save
     must preserve the stored total even when a synced row retains a series id.
@@ -2503,7 +2544,8 @@ async def _resync_installment_series_total(
         return
     total = sum((row.amount for row in siblings), Decimal("0"))
     for row in siblings:
-        row.installment_total_amount = total
+        if row.source != "sync":
+            row.installment_total_amount = total
 
 
 def _preserve_original_description(tx: Transaction) -> None:

@@ -599,6 +599,67 @@ for (const [file, what] of EXISTING_BLOCKED) {
   });
 }
 
+// The assistant and the MCP server are held as a whole: #2068 changed tool
+// permissions in two files whose names no other rule reads, and merged.
+for (const file of [
+  'backend/app/agents/api/agents.py',
+  'backend/app/agents/services/agent_service.py',
+  'backend/app/agents/runtime/executor.py',
+  'backend/mcp_server/registry.py',
+  'backend/mcp_server/tools/transactions.py',
+]) {
+  scenario(`${file} refuses as AI agents or MCP server`, async () => {
+    const { merged, log } = await evaluate({ threads: [], files: [{ filename: file }] });
+    assert.ok(!merged, `expected a refusal, got a merge: ${log}`);
+    assert.ok(log.includes('(AI agents or MCP server)'), `expected the reason: ${log}`);
+  });
+}
+
+// Their tests and their documentation are not held by it.
+scenario('agent tests and agent docs still merge', async () => {
+  const { merged, log } = await evaluate({
+    threads: [],
+    files: [
+      { filename: 'backend/tests/test_agents_api.py' },
+      { filename: 'backend/tests/test_mcp_server.py' },
+      { filename: 'backend/app/agents/README.md' },
+    ],
+  });
+  assert.ok(merged, `expected a merge, got: ${log}`);
+});
+
+// A docs/ folder does not exempt code: the exception once took any path with
+// docs/ in it, so a Python file under a docs/ folder of a held directory
+// merged with no person looking.
+for (const [file, what] of [
+  ['backend/app/agents/docs/tools.py', 'AI agents or MCP server'],
+  ['backend/mcp_server/docs/x.py', 'AI agents or MCP server'],
+  ['backend/alembic/docs/migrate.py', 'schema migration'],
+  ['docs/install.sh', 'deployment'],
+  ['charts/docs/values.yaml', 'deployment'],
+]) {
+  scenario(`${file} under a docs/ folder still refuses as ${what}`, async () => {
+    const { merged, log } = await evaluate({ threads: [], files: [{ filename: file }] });
+    assert.ok(!merged, `expected a refusal, got a merge: ${log}`);
+    assert.ok(log.includes(`(${what})`), `expected the reason "${what}": ${log}`);
+  });
+}
+
+// Text and images under docs/ stay documentation, inside a held directory too.
+scenario('text and images under a docs/ folder still merge', async () => {
+  const { merged, log } = await evaluate({
+    threads: [],
+    files: [
+      { filename: 'backend/app/agents/docs/tools.md' },
+      { filename: 'backend/mcp_server/docs/diagram.png' },
+      { filename: 'charts/docs/topology.svg' },
+      { filename: 'charts/docs/notes.txt' },
+      { filename: 'docs/screens/settings.JPG' },
+    ],
+  });
+  assert.ok(merged, `expected a merge, got: ${log}`);
+});
+
 // The rule the new one sits beside still catches what it always did, and says
 // it in its own words: a service named for a sync is refused as `sync or
 // plugin`, not as the new group.

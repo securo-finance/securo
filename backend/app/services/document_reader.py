@@ -14,6 +14,7 @@ import io
 import json
 import re
 import threading
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -42,6 +43,10 @@ class ReaderError(Exception):
         super().__init__(message or code)
         self.code = code
         self.message = message or code
+
+
+class ReaderAborted(Exception):
+    """Reading was stopped before finishing (for example, the workspace was suspended)."""
 
 
 # --- Files -----------------------------------------------------------------
@@ -505,8 +510,16 @@ def _chunks(pages: list[str]) -> list[tuple[int, int, str]]:
 
 
 async def _ask(
-    provider: LLMProvider, model: str, system: str, user: str, images: list[ImagePart], usage: Usage,
+    provider: LLMProvider,
+    model: str,
+    system: str,
+    user: str,
+    images: list[ImagePart],
+    usage: Usage,
+    should_stop: Optional[Callable[[], Awaitable[bool]]] = None,
 ) -> dict:
+    if should_stop is not None and await should_stop():
+        raise ReaderAborted()
     messages = [
         ChatMessage(role="system", content=system),
         ChatMessage(role="user", content=user, images=images),
@@ -534,6 +547,7 @@ async def read_document(
     vision: Vision,
     max_pages: int,
     categories: Optional[list[str]] = None,
+    should_stop: Optional[Callable[[], Awaitable[bool]]] = None,
 ) -> ReadOutcome:
     file_type = sniff(content)
     if file_type is None:
@@ -573,12 +587,14 @@ async def read_document(
                     answers.append(await _ask(
                         provider, model, system,
                         f"Pages {start + 1} to {end + 1} of {page_count}. Read them:\n\n{chunk}",
-                        [], usage,
+                        [], usage, should_stop=should_stop,
                     ))
             elif vision == "no":
                 # Scans the model cannot take stay listed, so the review says so.
                 unread_pages.extend(i + 1 for i in indexes)
             else:
+                if should_stop is not None and await should_stop():
+                    raise ReaderAborted()
                 # Off the event loop: the PDFium lock may be held by another
                 # render, and waiting for it must not stall other requests.
                 images = await asyncio.to_thread(render_pdf_pages, content, indexes)
@@ -588,7 +604,7 @@ async def read_document(
                     answers.append(await _ask(
                         provider, model, system,
                         f"Pages {', '.join(str(n + 1) for n in numbers)} of {page_count}, as images. Read them.",
-                        batch, usage,
+                        batch, usage, should_stop=should_stop,
                     ))
                 method = "vision"
     else:
@@ -596,7 +612,10 @@ async def read_document(
             raise ReaderError("vision_required", "The model does not read images.")
         unread_pages = []
         page_count = 1
-        answers.append(await _ask(provider, model, system, "Read this document.", [normalize_image(content)], usage))
+        answers.append(await _ask(
+            provider, model, system, "Read this document.", [normalize_image(content)], usage,
+            should_stop=should_stop,
+        ))
         method = "vision"
 
     if kind == "statement":

@@ -43,6 +43,7 @@ import {
 import { Check, CheckCircle2, CalendarIcon, ChevronDown, Clock, Paperclip, Plus, RotateCcw, ArrowUpDown, HelpCircle, EyeClosed, AlertCircle, LayoutDashboard } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
+import { GettingStartedCard } from '@/components/getting-started-card'
 import { PageRefreshButton } from '@/components/page-refresh-button'
 import { BudgetSpendingProgress } from '@/components/budget-spending-progress'
 import { CategoryIcon } from '@/components/category-icon'
@@ -61,7 +62,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import type { Rule, Transaction } from '@/types'
+import type { Rule, Transaction, TransactionApplyScope } from '@/types'
 import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
@@ -554,7 +555,8 @@ export default function DashboardPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => transactions.delete(id),
+    mutationFn: (payload: { id: string; applyTo?: TransactionApplyScope }) =>
+      transactions.delete(payload.id, payload.applyTo ?? 'this'),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
       closeEditDialog()
@@ -1112,7 +1114,7 @@ export default function DashboardPage() {
                 </TooltipTrigger>
                 <TooltipContent className="w-56">
                   <p>{t('dashboard.netWorthTooltip')}</p>
-                  <div className="mt-1.5 pt-1.5 border-t border-background/20 space-y-0.5">
+                  <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
                     <div className="flex justify-between gap-3">
                       <span>{t('dashboard.cashBalance')}</span>
                       <span>{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>
@@ -1230,12 +1232,14 @@ export default function DashboardPage() {
               {t('dashboard.categorizeNow')} <span aria-hidden="true" className="rtl-mirror">&rarr;</span>
             </span>
           </button>
-        ) : (
+        ) : (summary?.accounts_count ?? 0) > 0 ? (
+          // With no account yet there is nothing to be caught up on: the
+          // banner would congratulate an empty workspace.
           <div className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-lg px-4 py-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             <span className="text-sm text-emerald-900 dark:text-emerald-200">{t('dashboard.allCategorized')}</span>
           </div>
-        )
+        ) : null
       )
     ),
     'spending-by-category': (
@@ -2058,6 +2062,8 @@ export default function DashboardPage() {
         }
       />
 
+      {!editing && <GettingStartedCard />}
+
       {editing && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
           <p className="text-sm text-muted-foreground">{t('library.editingDashboard')}</p>
@@ -2123,6 +2129,7 @@ export default function DashboardPage() {
           onCategorize: (tx, categoryId) =>
             quickCategorizeMutation.mutateAsync({ tx, categoryId }),
         } : undefined}
+        accounts={accountsList}
       />
 
       <TransactionDialog
@@ -2136,9 +2143,7 @@ export default function DashboardPage() {
         onSave={(data, _recurring, _installment, _files, action) => {
           if (editingTx) updateMutation.mutate({ id: editingTx.id, ...data, action })
         }}
-        onDelete={() => {
-          if (editingTx) deleteMutation.mutate(editingTx.id)
-        }}
+        onDelete={editingTx ? (applyTo) => deleteMutation.mutate({ id: editingTx.id, applyTo }) : undefined}
         onUnlinkTransfer={(pairId) => unlinkTransferMutation.mutate(pairId)}
         onCreateRule={(tx) => {
           closeEditDialog()

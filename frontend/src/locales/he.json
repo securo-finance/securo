@@ -847,6 +847,7 @@
     "passkeyNeverUsed": "אף פעם"
   },
   "dashboard": {
+    "uncategorized": "ללא קטגוריה",
     "title": "לוח בקרה",
     "greetingMorning": "בוקר טוב",
     "greetingAfternoon": "צהריים טובים",
@@ -1395,6 +1396,7 @@
     "syncDone": "הסנכרון הושלם",
     "syncRateLimited": "הגעתם למגבלה היומית של הבנק, לא נמשכו נתונים חדשים. נסו שוב מאוחר יותר.",
     "syncPartial": "חלק מהחשבונות עודכנו, אך עבור האחרים הגעתם למגבלה היומית של הבנק. ניסיון נוסף יתבצע מאוחר יותר.",
+    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע — רעננו בעוד רגע כדי לבדוק.",
     "syncError": "הסנכרון נכשל",
     "syncFailure": {
       "failedAt": "הסנכרון האחרון נכשל ב־{{when}}.",
@@ -1439,7 +1441,6 @@
     "confirmClose": "לסגור את החשבון? הוא יוסתר מהסיכומים.",
     "confirmCloseBank": "פעולה זו תעצור גם את סנכרון החשבון.",
     "mergedCount": "{{count}} תנועות מוזגו עם נתונים מסונכרנים",
-    "selectConnector": "בחירת מחבר",
     "selectConnectorDesc": "בחרו ספק חיבור בנקאי",
     "connectorNotConfigured": "מחבר זה דורש הגדרה. הגדירו את פרטי הגישה הנדרשים כדי להפעיל אותו.",
     "connectorAskAdmin": "מחבר זה אינו מוגדר. בקשו ממנהל מערכת להגדיר אותו.",
@@ -1456,8 +1457,7 @@
       "simplefin": {
         "name": "בנקים בארה״ב ובקנדה",
         "description": "בנקים בארצות הברית ובקנדה."
-      },
-      "unavailable": "לא זמין כרגע. נסו שוב מאוחר יותר."
+      }
     },
     "selectCountry": "בחירת מדינה",
     "selectCountryDesc": "בחרו את המדינה שבה נמצא הבנק",
@@ -1574,9 +1574,6 @@
     "importPending": "ייבוא תנועות ממתינות",
     "syncAssets": "ייבוא נכסי השקעה",
     "syncAssetsHint": "כשמושבת, החיבור מסנכרן חשבונות ותנועות אך לא נוגע באחזקות ההשקעה של הספק.",
-    "initialSyncSettings": "אפשרויות סנכרון",
-    "initialSyncSettingsDesc": "בחרו מה Securo ייבא לפני פתיחת המחבר.",
-    "continueToConnector": "המשך למחבר",
     "providerFailed": "ספק הבנקאות לא הצליח להשלים את הבקשה. נסו שוב בעוד רגע.",
     "syncFailed": "הסנכרון נכשל. נסו שוב בעוד רגע."
   },
@@ -1719,7 +1716,11 @@
     "wallet": "ארנק",
     "selectWallet": "בחירת ארנק",
     "walletHint": "מעקב אחר היעד לפי השווי המשולב של כל הנכסים בארנק שנבחר.",
-    "saveFailed": "לא ניתן היה לשמור את היעד. נסו שוב."
+    "saveFailed": "לא ניתן היה לשמור את היעד. נסו שוב.",
+    "notFound": "היעד הזה כבר לא קיים.",
+    "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
+    "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
+    "linkedWalletNotFound": "הארנק המקושר לא נמצא."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",
@@ -2103,6 +2104,9 @@
     "name": "שם",
     "icon": "סמל",
     "color": "צבע",
+    "colorPicker": "בורר צבעים",
+    "colorText": "צבע ב-hex או RGB",
+    "colorInvalid": "הזינו צבע כמו #E1B99D או rgb(225, 185, 157).",
     "position": "מיקום",
     "created": "הקבוצה נוצרה",
     "updated": "הקבוצה עודכנה",
@@ -2279,7 +2283,8 @@
       "split_in_future": "פיצול לא יכול להיות בתאריך עתידי",
       "nothing_held_before_split": "אין יחידות לפני הפיצול",
       "too_large": "הנכס יהיה גדול מכדי לשמור אותו",
-      "holding_moved": "הפוזיציה שונתה או הועברה לארנק אחר במהלך הייבוא"
+      "holding_moved": "הפוזיציה שונתה, הועברה לארנק אחר או הועברה לארכיון במהלך הייבוא",
+      "ambiguous_holding": "בארנק זה יש יותר מפוזיציה ידנית אחת של הנייר הזה; רשמו את הפקודה בפוזיציה הנכונה"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2423,6 +2428,7 @@
     "sourcePurchase": "רכישה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",
+    "valueTooLarge": "{{field}}: הערך גדול מדי. המקסימום הוא {{max}}.",
     "sold": "נמכר",
     "synced": "מסונכרן",
     "syncedFrom": "סונכרן מ-{{source}}",
@@ -2480,6 +2486,7 @@
     "performanceRisk": "סיכון",
     "performanceRiskHint": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
     "performanceRiskHintLimited": "נצפו {{observations}} תשואות בין {{start}} ל־{{end}}. התקופה מוגבלת להערכות הזמינות; Sharpe, Sortino ו־Calmar דורשים לפחות 60 תשואות.",
+    "performanceRiskComparable": "התיק ומדדי הייחוס משתמשים באותם תאריכי תצפית.",
     "performanceRiskSeries": "סדרה",
     "performanceRiskObservations": "תשואות",
     "performanceRiskAnnualizedReturn": "תשואה שנתית",
@@ -2543,7 +2550,34 @@
     "confirmRegenerate": "פרמטרי הצמיחה השתנו. כל הערכים שנוצרו אוטומטית יימחקו ויחושבו מחדש. ערכים ידניים יישמרו.",
     "regenerate": "יצירה מחדש",
     "linkedLoans": "הלוואות מקושרות",
-    "propertyEquity": "שווי {{value}} · חוב {{debt}} · הון עצמי {{equity}}"
+    "propertyEquity": "שווי {{value}} · חוב {{debt}} · הון עצמי {{equity}}",
+    "performanceCustomBenchmarkHint": "מדדי ייחוס מותאמים אישית משלבים 2 עד 6 רכיבים עם איזון מחדש יומי למשקלי היעד שלהם, לאחר המרת כל רכיב למטבע התיק שלך.",
+    "customBenchmarksTitle": "מדדי ייחוס מותאמים אישית",
+    "customBenchmarkCreate": "צור מדד ייחוס מותאם אישית",
+    "customBenchmarkCreateTitle": "צור מדד ייחוס מותאם אישית",
+    "customBenchmarkEditTitle": "ערוך מדד ייחוס מותאם אישית",
+    "customBenchmarkDialogDescription": "שלב 2 עד 6 מדדים, תעודות סל, מניות או מטבעות קריפטו למדד ייחוס מותאם אישית עם משקלי יעד.",
+    "customBenchmarkNameLabel": "שם מדד הייחוס",
+    "customBenchmarkNamePlaceholder": "לדוגמה, 80/20 Global",
+    "customBenchmarkSearchLabel": "הוסף רכיב",
+    "customBenchmarkSearchPlaceholder": "חפש מדד, תעודת סל, מניה או קריפטו…",
+    "customBenchmarkComponentsLabel": "רכיבים ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "חפש למעלה כדי להוסיף 2 עד 6 רכיבים.",
+    "customBenchmarkNeedMoreComponents": "הוסף לפחות {{min}} רכיבים.",
+    "customBenchmarkWeightLabel": "משקל עבור {{name}} (%)",
+    "customBenchmarkSplitEqually": "חלק שווה בשווה",
+    "customBenchmarkTotalExact": "סה״כ: 100%",
+    "customBenchmarkTotalRemaining": "סה״כ: {{total}}% (נותרו {{remaining}}%)",
+    "customBenchmarkTotalOver": "סה״כ: {{total}}% (חריגה של {{over}}%)",
+    "customBenchmarkInvalidWeight": "כל משקל חייב להיות בין 0.01% ל-99.99% עם עד 2 ספרות אחרי הנקודה.",
+    "customBenchmarkRemoveComponent": "הסר את {{name}}",
+    "customBenchmarkEditLabel": "ערוך את {{name}}",
+    "customBenchmarkDeleteLabel": "מחק את {{name}}",
+    "customBenchmarkCreated": "מדד הייחוס המותאם אישית «{{name}}» נוצר",
+    "customBenchmarkUpdated": "מדד הייחוס המותאם אישית «{{name}}» עודכן",
+    "customBenchmarkDeleted": "מדד הייחוס המותאם אישית «{{name}}» נמחק",
+    "customBenchmarkSaveError": "לא ניתן היה לשמור את מדד הייחוס המותאם אישית.",
+    "customBenchmarkDeleteError": "לא ניתן היה למחוק את מדד הייחוס המותאם אישית."
   },
   "reports": {
     "section": "ניתוח",
@@ -2680,7 +2714,20 @@
       "page": "עמוד {{page}} מתוך {{pages}}",
       "previousPage": "העמוד הקודם",
       "nextPage": "העמוד הבא"
-    }
+    },
+    "rangeHint30d": "30 הימים האחרונים",
+    "rangeHintLast3m": "3 החודשים האחרונים",
+    "rangeHintLast6m": "6 החודשים האחרונים",
+    "rangeHintLast12m": "12 החודשים האחרונים",
+    "rangeHintLast24m": "24 החודשים האחרונים",
+    "rangeHintYtd": "מתחילת השנה",
+    "rangeHintNext3m": "3 החודשים הבאים",
+    "rangeHintNext6m": "6 החודשים הבאים",
+    "rangeHintNext12m": "12 החודשים הבאים",
+    "intervalHintDaily": "יומי",
+    "intervalHintWeekly": "שבועי",
+    "intervalHintMonthly": "חודשי",
+    "intervalHintYearly": "שנתי"
   },
   "payees": {
     "noPayeeFound": "לא נמצא מוטב.",
@@ -3241,9 +3288,209 @@
     "next": "הבא",
     "back": "חזרה",
     "finish": "בואו נתחיל",
-    "firstAccessTitle": "לפני שמתחילים",
-    "firstAccessDesc": "בחרו את השפה ואת ערכת הנושא של Securo. אפשר לשנות את שתיהן אחר כך מתפריט החשבון.",
-    "firstAccessContinue": "המשך"
+    "gettingStarted": "הצעדים הראשונים שלכם",
+    "gettingStartedDesc": "חזרו לרשימה הזו מתי שתרצו. כל צעד מסומן מעצמו."
+  },
+  "onboardingChat": {
+    "hello": "היי! אני Securo. כמה הקשות מהירות ואגדיר הכול סביב מה שאתם רוצים.",
+    "askName": "איך לקרוא לכם?",
+    "namePlaceholder": "השם הפרטי שלכם",
+    "niceNamed": "נעים להכיר, {{name}}.",
+    "niceAnon": "אין בעיה.",
+    "askAudience": "בשביל מי זה?",
+    "audiences": {
+      "personal": "רק בשבילי",
+      "couple": "בשבילי ובשביל בן או בת הזוג או המשפחה",
+      "business": "בשביל העסק שלי"
+    },
+    "askBusinessName": "איך קוראים לעסק? אפתח לו סביבת עבודה נפרדת, בנפרד מהכסף הפרטי שלכם.",
+    "businessNameLabel": "שם העסק",
+    "defaultBusinessName": "העסק שלי",
+    "askIntents": "איך אתם מקווים ש-Securo יעזור לכם?",
+    "askIntentsCouple": "איך אתם מקווים ש-Securo יעזור לשניכם?",
+    "askIntentsBusiness": "איך Securo יכול לעזור לעסק?",
+    "pickUpTo": "בחרו עד {{count}}",
+    "intents": {
+      "debt": "לצאת מחובות ומריבית של כרטיס האשראי",
+      "spending": "לראות לאן הכסף שלי הולך",
+      "reserve": "לבנות קרן חירום",
+      "dream": "לחסוך לחלום",
+      "investments": "לעקוב אחרי ההשקעות שלי ולהגדיל אותן",
+      "household": "לנהל יחד את הכסף של הבית",
+      "separate_money": "להפריד בין הכסף של העסק לכסף הפרטי",
+      "cash_flow": "לדעת כמה כסף יהיה לי ב-30 הימים הקרובים",
+      "get_paid": "להוציא חשבוניות ולקבל תשלום בזמן",
+      "expenses": "לשמור על הוצאות העסק בשליטה"
+    },
+    "questions": {
+      "weight": "מה הכי מכביד?",
+      "cap": "אתם כבר יודעים כמה תרצו להוציא בחודש?",
+      "months": "כמה חודשי ביטחון תרצו?",
+      "what": "בשביל מה אתם חוסכים?",
+      "when": "מתי תרצו להגיע לשם?",
+      "where": "איפה אתם משקיעים היום?",
+      "split": "איך אתם מחלקים את ההוצאות?",
+      "own_account": "האם לעסק יש חשבון בנק משלו?",
+      "receive": "איך אתם מקבלים תשלום בדרך כלל?",
+      "issue": "אתם מוציאים חשבוניות?",
+      "people": "כמה אנשים מוציאים כסף בשם העסק?"
+    },
+    "answers": {
+      "weight": {
+        "card": "כרטיס אשראי",
+        "overdraft": "מינוס בחשבון",
+        "loan": "הלוואה או מימון"
+      },
+      "cap": {
+        "yes": "כן, יש לי סכום",
+        "not_yet": "עוד לא"
+      },
+      "months": {
+        "3": "3 חודשים",
+        "6": "6 חודשים",
+        "12": "12 חודשים"
+      },
+      "what": {
+        "trip": "טיול",
+        "home": "בית",
+        "car": "רכב",
+        "other": "משהו אחר"
+      },
+      "when": {
+        "6m": "בעוד 6 חודשים",
+        "1y": "בעוד שנה",
+        "2y": "בעוד שנתיים או יותר"
+      },
+      "where": {
+        "broker": "בית השקעות או בנק",
+        "treasury": "אגרות חוב ממשלתיות",
+        "bank": "חיסכון או פיקדון בבנק שלי",
+        "crypto": "קריפטו או בחו״ל",
+        "none": "אני עוד לא משקיע"
+      },
+      "split": {
+        "half": "חצי-חצי",
+        "income": "לפי ההכנסה",
+        "joint": "קופה משותפת אחת"
+      },
+      "own_account": {
+        "yes": "כן",
+        "not_yet": "אני עדיין משתמש בשלי"
+      },
+      "receive": {
+        "transfer": "העברה בנקאית או ביט",
+        "slip": "שובר תשלום",
+        "card": "כרטיס",
+        "invoice": "חשבוניות שאני מוציא"
+      },
+      "issue": {
+        "here": "כן, אשמח לעשות את זה כאן",
+        "elsewhere": "כן, בכלי אחר"
+      },
+      "people": {
+        "me": "רק אני",
+        "few": "2 עד 5",
+        "many": "יותר מ-5"
+      }
+    },
+    "freeTextLabel": "ספרו לי במילים שלכם",
+    "freeTextPlaceholder": "או ספרו לי במילים שלכם…",
+    "send": "שליחה",
+    "reading": "קורא…",
+    "understood": "הבנתי: {{intents}}.",
+    "notUnderstood": "לא הצלחתי לשייך את זה. בחרו את האפשרות הקרובה ביותר למעלה.",
+    "noAssistant": "העוזר עדיין לא הוגדר במרחב הזה, ולכן אני לא יכול לקרוא משפטים. בחרו את האפשרות הקרובה ביותר למעלה.",
+    "numbers": {
+      "debt": "בואו נגלה כמה כרטיס האשראי באמת עולה לכם. מאיפה מגיעים המספרים שלכם?",
+      "spending": "הביאו את המספרים שלכם ואראה לכם לאן הלך הכסף.",
+      "reserve": "עם המספרים שלכם, אחשב כמה גדולה צריכה להיות קרן החירום שלכם.",
+      "dream": "הביאו את המספרים שלכם ואגיד לכם כמה להפריש בכל חודש.",
+      "investments": "חברו או ייבאו, ואאסוף את תיק ההשקעות שלכם למקום אחד.",
+      "household": "הביאו את המספרים שלכם ואעזור לשניכם לראות מי שילם על מה.",
+      "separate_money": "הביאו את החשבונות ואעזור להפריד בין העסק לפרטי.",
+      "cash_flow": "הביאו את החשבונות שלכם ותראו את 30 הימים הקרובים תוך שניות.",
+      "get_paid": "הביאו את המספרים שלכם ואראה מה נכנס ומה מתעכב.",
+      "expenses": "הביאו את חשבונות העסק ואסדר את ההוצאות.",
+      "default": "צעד אחרון: מאיפה מגיעים המספרים שלכם?"
+    },
+    "numbersChoice": {
+      "accounts": "חיבור הבנק שלי",
+      "import": "ייבוא דף חשבון",
+      "dashboard": "אחר כך"
+    },
+    "settingUp": "מגדיר את ה-Securo שלכם…",
+    "skip": "דילוג",
+    "continue": "המשך",
+    "skipped": "דילוג",
+    "skipAll": "דילוג על ההגדרה",
+    "helloNamed": "שלום, {{name}}! אני Securo. כמה נגיעות מהירות ואכין הכול סביב מה שאתם רוצים.",
+    "pickUpToOrWrite": "בחרו עד {{count}}, או כתבו בדרך שלכם למטה",
+    "followUpPlaceholder": "או ענו במילים שלכם…",
+    "thinking": "חושב…",
+    "signOff": "בכל פעם שתצטרכו, אפשר לסמוך עליי. תמצאו אותי כאן בצ'אט. אלווה אתכם לאורך כל הדרך אל היעדים הפיננסיים שלכם.",
+    "typing": "Securo מקליד",
+    "introWelcome": "ברוכים הבאים",
+    "introWelcomeNamed": "ברוכים הבאים, {{name}}",
+    "introTagline": "הכסף שלכם, בדרך שלכם.",
+    "introSkip": "לחצו או הקישו על מקש כלשהו כדי להמשיך",
+    "loadFailed": "לא הצלחתי לטעון את השאלות."
+  },
+  "gettingStarted": {
+    "doneTitle": "הכול מוגדר",
+    "doneDesc": "העיקר במקום. לוח הבקרה מתמלא ככל שהנתונים שלכם גדלים.",
+    "close": "סגירה",
+    "hide": "הסתרת הצעדים הראשונים",
+    "optional": "אופציונלי",
+    "progress": "{{done}} מתוך {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "הוסיפו את החשבונות שלכם",
+        "desc": "עו\"ש, חיסכון, כרטיסים: התחילו כל אחד עם היתרה שלו."
+      },
+      "transactions": {
+        "title": "הביאו את התנועות שלכם",
+        "desc": "ייבאו דף חשבון מהבנק או הוסיפו אותן ידנית."
+      },
+      "bank": {
+        "title": "חברו את הבנק",
+        "desc": "שמרו על החשבונות מסונכרנים אוטומטית."
+      },
+      "budget": {
+        "title": "הגדירו תקציב",
+        "desc": "בחרו כמה להוציא בכל קטגוריה בכל חודש."
+      },
+      "goal": {
+        "title": "צרו יעד",
+        "desc": "חסכו לטיול, לכרית ביטחון או לכל דבר אחר."
+      },
+      "share": {
+        "title": "הזמינו מישהו",
+        "desc": "שתפו את סביבת העבודה עם בן או בת הזוג או בן משפחה."
+      },
+      "sharePartner": {
+        "title": "הזמינו את בן או בת הזוג",
+        "desc": "שניכם תראו את אותם המספרים, כל אחד עם כניסה משלו."
+      },
+      "shareTeam": {
+        "title": "הזמינו את הצוות",
+        "desc": "כל מי שמוציא בשם העסק, כל אחד עם כניסה משלו."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} לקחה {{amount}} החודש.",
+      "topCategoryVs": "{{category}} לקחה {{amount}} החודש, פי {{ratio}} ממה שהלך ל{{next}}.",
+      "reserve": "אתם מוציאים {{average}} בחודש ממוצע. {{months}} חודשי ביטחון הם {{target}}; היתרה שלכם מכסה {{covered}}% מזה.",
+      "subscriptions": "נמצאו חיובים חוזרים: {{count}}, בסך {{amount}} בחודש.",
+      "topCategoryPast": "{{category}}: {{amount}} ב{{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} ב{{month}}, פי {{ratio}} ממה שהלך ל{{next}}."
+    },
+    "welcomeNamed": "ברוכים הבאים, {{name}}! בואו נכין את ה-Securo שלכם",
+    "welcome": "ברוכים הבאים! בואו נכין את ה-Securo שלכם",
+    "startHere": "התחילו מהצעד המודגש. כל צעד מסומן מעצמו, והרשימה הזו נשארת כאן עד שתסיימו.",
+    "nextStep": "הצעד הבא",
+    "start": "התחלה",
+    "askAssistant": "שאלו את העוזר",
+    "askAssistantHint": "לא בטוחים מאיפה להתחיל? העוזר ידריך אתכם בכל צעד."
   },
   "agents": {
     "templates": {
@@ -3784,6 +4031,55 @@
         "stopped": "הפסיקה להגיב",
         "agent_error": "הסוכן לא הצליח לענות"
       }
+    },
+    "memory": {
+      "title": "זיכרון",
+      "subtitle": "מה שהסוכנים שלך לומדים בשיחות, משותף לכולם אלא אם נשמר רק לסוכן הזה. נשמר מעצמו; אפשר לערוך או למחוק הכול.",
+      "on": "פועל",
+      "off": "כבוי",
+      "toggle": "לזכור בין שיחות",
+      "offHint": "הזיכרון כבוי: הסוכן לא קורא אותו ולא שומר דבר.",
+      "usage": "{{count}} מתוך {{max}}",
+      "add": "הוספה",
+      "edit": "עריכה",
+      "editLabel": "עריכת פריט",
+      "forget": "לשכוח",
+      "saveFailed": "לא ניתן לשמור",
+      "undo": "ביטול",
+      "undone": "בוטל",
+      "undoFailed": "לא ניתן לבטל",
+      "person": {
+        "title": "עליך",
+        "hint": "רק את/ה רואה את זה, וזה משמש רק בשיחות שלך.",
+        "empty": "עדיין כלום. ספר/י לסוכן איך את/ה אוהב/ת את הדברים והוא יזכור.",
+        "placeholder": "למשל: המשכורת נכנסת ב-5 לחודש"
+      },
+      "receipt": {
+        "add": "זכרתי:",
+        "update": "עדכנתי:",
+        "remove": "שכחתי:",
+        "everyone": "לכולם",
+        "full": "הזיכרון מלא, ולכן זה לא נשמר. פתח/י את לשונית הידע כדי למזג או למחוק פריטים."
+      },
+      "general": {
+        "title": "מה הוא יודע",
+        "hint": "משמש בשיחות של כולם ב-workspace הזה.",
+        "empty": "עדיין כלום. עובדות כלליות על ה-workspace נכנסות לכאן.",
+        "placeholder": "למשל: הקטגוריה בית כוללת שכירות וחשבונות"
+      },
+      "allAgents": "כל הסוכנים",
+      "thisAgent": "הסוכן הזה",
+      "onlyThisAgent": "רק הסוכן הזה",
+      "moveToAll": "שיתוף עם כל הסוכנים",
+      "moveToThis": "לשמור רק לסוכן הזה",
+      "loadFailed": "לא ניתן לטעון את הזיכרון",
+      "retry": "לנסות שוב",
+      "changedSince": "לא בוטל: שינית את הפריט מאז.",
+      "usageOthers": "{{count}} מתוך {{max}} · {{others}} אצל סוכנים אחרים"
+    },
+    "navigate": {
+      "open": "פתיחה",
+      "again": "לפתוח שוב"
     }
   },
   "reconciliation": {
@@ -4744,6 +5040,8 @@
     "sectionLinked": "מקושר להחזרים",
     "sectionNet": "נספר בדוחות כ-{{amount}}",
     "sectionLeft": "{{amount}} עדיין לא מקושר",
+    "disabledTransfer": "לא זמין כי תנועה זו היא העברה. בטלו את קישור ההעברה כדי לקשר החזרים.",
+    "disabledTransferLinked": "תנועה זו היא העברה, ולכן קישורי ההחזר שלה אינם נספרים. בטלו את קישור ההעברה כדי להשתמש בהם שוב.",
     "errors": {
       "transfer": "לא ניתן לקשר העברה כהחזר.",
       "excluded": "לא ניתן לקשר כהחזר עסקה שאינה נכללת בדוחות.",
@@ -4756,7 +5054,8 @@
       "beyondAmount": "לא ניתן לקשר החזר ביותר מהסכום שלו.",
       "shrink": "הסכום לא יכול להיות קטן ממה שכבר קושר ממנו.",
       "unlinkFirstDirection": "יש לבטל את קישור ההחזרים לפני שינוי הכיוון.",
-      "unlinkFirstGroupSplit": "יש לבטל את קישור ההחזרים לפני חלוקה בין אנשים."
+      "unlinkFirstGroupSplit": "יש לבטל את קישור ההחזרים לפני חלוקה בין אנשים.",
+      "unlinkFirstTransfer": "יש לבטל את קישור ההחזרים לפני קישור כהעברה."
     }
   },
   "notifications": {
@@ -5002,5 +5301,30 @@
     "gone": "ההזמנה הזו כבר לא בתוקף. בקשו הזמנה חדשה ממי ששלח אותה.",
     "missing": "הקישור חסר. פתחו שוב את הקישור מההזמנה.",
     "accountExists": "כבר קיים חשבון עם הכתובת הזו. התחברו כדי לאשר את ההזמנה."
+  },
+  "cardRecurring": {
+    "title": "חיובים חוזרים בכרטיסים שלך",
+    "description": "נמצאו בחיובי הכרטיס ב-12 החודשים האחרונים. תשלומים והעברות אינם נכללים.",
+    "subscriptions": "מינויים",
+    "habits": "הרגלים",
+    "activeTotal": "פעילים: {{amount}} לחודש",
+    "habitsTotal": "{{amount}} ב-12 חודשים",
+    "perMonth": "{{amount}} לחודש",
+    "perYear": "{{amount}} ב-12 חודשים",
+    "active": "פעיל",
+    "stopped": "הופסק",
+    "charges": "חיובים: {{count}}",
+    "hide": "הסתר מרשימה זו",
+    "unhide": "הצג שוב",
+    "showHidden": "הצג מוסתרים ({{count}})",
+    "hideHidden": "הסתר מוסתרים",
+    "none": "לא נמצא דבר.",
+    "unconverted": "חיובים ב-{{currencies}} אינם נכללים: אין שער חליפין.",
+    "installmentsLeftOut": "שורות תשלומים שלא נכללו: {{count}}",
+    "subscriptionsHint": "מחויב בערך פעם בחודש. סכום שמשתנה הרבה מוצג כממוצע.",
+    "perMonthAverage": "ממוצע {{amount}} לחודש",
+    "lastCharge": "חיוב אחרון: {{amount}}",
+    "habitsHint": "הוצאות תכופות באותו מקום, בסכומים משתנים.",
+    "onlyActive": "פעילים בלבד"
   }
 }

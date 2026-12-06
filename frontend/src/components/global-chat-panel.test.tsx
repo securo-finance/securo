@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 
@@ -30,6 +32,8 @@ vi.mock('@/hooks/use-feature-flags', () => ({
   useFeatureFlags: () => ({ isLoading: false, agentsEnabled: true, managedInstance: flags.managedInstance }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
+// Proposal cards format their dates in the viewer's locale, which needs a session.
+vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-GB', useDisplayLocale: () => 'en-GB' }))
 
 vi.mock('@/lib/api', () => ({
   agents: {
@@ -233,6 +237,32 @@ describe('GlobalChatPanel on a hosted instance', () => {
 
     expect(await screen.findByText(t('agents.globalChat.managedUnavailable'))).toBeInTheDocument()
     expect(screen.queryByText(t('agents.globalChat.openAgents'))).not.toBeInTheDocument()
+  })
+
+  it('names the assistant in the interface language and keeps the technical details out of sight', async () => {
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Goals?' },
+      { id: 'm2', role: 'assistant', content: 'Here is one.', tool_calls: [
+        { id: 'tc1', name: 'securo__list_goals', arguments: {} },
+        { id: 'tc2', name: 'securo__propose_create_goal', arguments: {} },
+      ] },
+      { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] } },
+      { id: 'm4', role: 'tool', content: '{}', tool_result: { tool_call_id: 'tc2', ok: true, data: {
+        kind: 'create_goal', proposed: { name: 'Trip', target_amount: 5000, currency: 'BRL', deadline: null, initial_amount: 0 },
+      } } },
+    ])
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'managed-1', conversationByAgent: { 'managed-1': 'conv-1' } }))
+    api.getDefault.mockResolvedValue({ ...assistant, name: 'Operator helper v2' })
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await screen.findByText('Here is one.')
+    // Its stored name is the operator's; the person reads the app's word for it.
+    expect(screen.getAllByText(t('nav.assistant')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Operator helper v2')).not.toBeInTheDocument()
+    // The proposal stays, without its raw payload; the tool lines go.
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeInTheDocument()
+    expect(screen.queryByText(t('agents.proposal.showRaw'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('agents.chat.toolCalls', { n: 1 }) })).not.toBeInTheDocument()
   })
 })
 
@@ -616,6 +646,67 @@ describe('GlobalChatPanel agent activity', () => {
     expect(screen.getByText(/"kind": "checking"/)).toBeInTheDocument()
   })
 
+  it('shows when messages were sent, once per stretch of conversation', async () => {
+    const today = new Date()
+    const at = (h: number, m: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Weekend spending?', created_at: at(9, 0) },
+      { id: 'm2', role: 'assistant', content: 'Mostly food.', created_at: at(9, 1) },
+      // Over an hour later: the time again.
+      { id: 'm3', role: 'user', content: 'And now?', created_at: at(10, 30) },
+      { id: 'm4', role: 'assistant', content: 'Still food.', created_at: at(10, 31) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    await screen.findByText('Still food.')
+    const times = Array.from(document.querySelectorAll('time')).map((el) => el.textContent)
+    expect(times).toHaveLength(2)
+    const first = screen.getByText('Weekend spending?')
+    const firstTime = document.querySelectorAll('time')[0]
+    // Above the message it dates.
+    expect(firstTime.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows the time again inside a reply that runs past midnight', async () => {
+    const day = new Date()
+    const at = (offsetDays: number, h: number, m: number) =>
+      new Date(day.getFullYear(), day.getMonth(), day.getDate() + offsetDays, h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Long question', created_at: at(-1, 23, 58) },
+      { id: 'm2', role: 'assistant', content: 'Looking.', tool_calls: [{ id: 'tc1', name: 'securo__aggregate', arguments: {} }], created_at: at(-1, 23, 59) },
+      { id: 'm3', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] }, created_at: at(0, 0, 0) },
+      { id: 'm4', role: 'assistant', content: 'Here it is.', created_at: at(0, 0, 1) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    const answer = await screen.findByText('Here it is.')
+    const times = document.querySelectorAll('time')
+    // Yesterday's above the question, today's above the part after midnight.
+    expect(times).toHaveLength(2)
+    expect(times[1].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('Looking.').compareDocumentPosition(times[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('compares across a tool-only round folded into the message before it', async () => {
+    const day = new Date()
+    const at = (offsetDays: number, h: number, m: number) =>
+      new Date(day.getFullYear(), day.getMonth(), day.getDate() + offsetDays, h, m).toISOString()
+    api.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Long question', created_at: at(-1, 23, 58) },
+      { id: 'm2', role: 'assistant', content: 'Looking.', created_at: at(-1, 23, 59) },
+      // Tools only, after midnight: folded into "Looking.", never shown alone.
+      { id: 'm3', role: 'assistant', content: null, tool_calls: [{ id: 'tc1', name: 'securo__aggregate', arguments: {} }], created_at: at(0, 0, 1) },
+      { id: 'm4', role: 'tool', content: '[]', tool_result: { tool_call_id: 'tc1', ok: true, data: [] }, created_at: at(0, 0, 1) },
+      { id: 'm5', role: 'assistant', content: 'Here it is.', created_at: at(0, 0, 2) },
+    ])
+    renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
+
+    const answer = await screen.findByText('Here it is.')
+    const times = document.querySelectorAll('time')
+    expect(times).toHaveLength(2)
+    expect(times[1].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('shows each round of a reply as its own message, in order, with the tools it called', async () => {
     // The backend saves one assistant message per model round.
     api.messages.mockResolvedValue([
@@ -996,5 +1087,88 @@ describe('GlobalChatPanel runs that outlive the panel (ADR 0068)', () => {
     unmount()
     expect(signal?.aborted).toBe(true)
     expect(api.cancelRun).not.toHaveBeenCalled()
+  })
+})
+
+describe('GlobalChatPanel pages the assistant opens (ADR 0073)', () => {
+  const page = {
+    kind: 'navigate', page: 'transactions', title: 'Transactions', url: '/transactions?uncategorized=1',
+    filters: { uncategorized: '1' }, label: 'Uncategorized', open: true,
+  }
+
+  function Where() {
+    const location = useLocation()
+    return <p data-testid="where">{location.pathname + location.search}</p>
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ agentId: 'agent-1', conversationByAgent: { 'agent-1': 'conv-1' } }))
+    api.list.mockResolvedValue([agent])
+    api.getDefault.mockResolvedValue(agent)
+    api.conversations.mockResolvedValue([])
+    api.messages.mockResolvedValue([])
+    api.activeRun.mockResolvedValue({ run_id: null, status: null })
+    api.followRun.mockResolvedValue(undefined)
+    api.markRead.mockResolvedValue(undefined)
+    api.unread.mockResolvedValue({ count: 0, items: [] })
+  })
+
+  function Host() {
+    const [open, setOpen] = useState(true)
+    return <><GlobalChatPanel open={open} onOpenChange={setOpen} /><Where /></>
+  }
+
+  it('opens the page asked for as the reply arrives, and the side panel steps aside', async () => {
+    let emit: (ev: unknown) => void = () => {}
+    api.streamChat.mockImplementation((opts: { onEvent: (ev: unknown) => void }) => {
+      emit = opts.onEvent
+      return new Promise<void>(() => {})
+    })
+    const { user } = renderWithProviders(<Host />, { route: '/' })
+    await user.type(await screen.findByRole('textbox'), 'Take me to my uncategorized transactions{Enter}')
+    act(() => emit({ kind: 'tool_call', tool_name: 'show_page', tool_args: {} }))
+    act(() => emit({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByTestId('where')).toHaveTextContent('/transactions?uncategorized=1')
+  })
+
+  it('shows, but does not open again, a page the reply opened before the chat was reopened', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-1', status: 'running' })
+    // Saved by then: the reply already opened it.
+    api.messages.mockResolvedValue([
+      { id: 'u1', role: 'user', content: 'Take me to my uncategorized transactions' },
+      { id: 'a1', role: 'assistant', content: null, tool_calls: [{ id: 'c1', name: 'show_page', arguments: {} }] },
+      { id: 't1', role: 'tool', content: '{}', tool_result: { tool_call_id: 'c1', name: 'show_page', data: page, ok: true } },
+    ])
+    let replayed = false
+    api.followRun.mockImplementation(({ onEvent }) => {
+      onEvent({ kind: 'tool_call', tool_name: 'show_page', tool_args: {} })
+      onEvent({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } })
+      replayed = true
+      return new Promise<void>(() => {})
+    })
+    renderWithProviders(<><GlobalChatPanel open onOpenChange={() => {}} /><Where /></>, { route: '/budgets' })
+    // The replay ran (not only the saved history's card), and moved no one.
+    await waitFor(() => expect(replayed).toBe(true))
+    await act(async () => {})
+    expect((await screen.findAllByTestId('navigate-card'))[0]).toHaveTextContent('Uncategorized')
+    expect(screen.getByTestId('where')).toHaveTextContent('/budgets')
+  })
+
+  it('still opens a page a reply asks for after the chat was reopened', async () => {
+    api.activeRun.mockResolvedValue({ run_id: 'run-1', status: 'running' })
+    api.messages.mockResolvedValue([{ id: 'u1', role: 'user', content: 'Take me to my uncategorized transactions' }])
+    let emit: (ev: unknown) => void = () => {}
+    api.followRun.mockImplementation(({ onEvent }) => {
+      emit = onEvent
+      return new Promise<void>(() => {})
+    })
+    renderWithProviders(<><GlobalChatPanel open onOpenChange={() => {}} /><Where /></>, { route: '/budgets' })
+    await waitFor(() => expect(api.followRun).toHaveBeenCalled())
+    act(() => emit({ kind: 'tool_call', tool_name: 'show_page', tool_args: {} }))
+    act(() => emit({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/transactions?uncategorized=1'))
   })
 })

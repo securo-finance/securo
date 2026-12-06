@@ -843,6 +843,7 @@
     "passkeyNeverUsed": "Nikdy"
   },
   "dashboard": {
+    "uncategorized": "Bez kategórie",
     "title": "Prehľad",
     "greetingMorning": "Dobré ráno",
     "greetingAfternoon": "Dobrý deň",
@@ -1446,6 +1447,7 @@
     "syncDone": "Synchronizácia dokončená",
     "syncRateLimited": "Dosiahnutý denný limit banky, žiadne nové údaje neboli stiahnuté. Skúste to prosím neskôr.",
     "syncPartial": "Niektoré účty boli aktualizované, ale pri ostatných bol dosiahnutý denný limit banky. Skúsime ich znova neskôr.",
+    "syncTimedOut": "Synchronizácia vypršala pri čakaní na odpoveď. Môže sa ešte dokončiť na pozadí — skúste stránku o chvíľu obnoviť.",
     "syncError": "Synchronizácia zlyhala",
     "syncFailure": {
       "failedAt": "Posledná synchronizácia zlyhala {{when}}.",
@@ -1494,7 +1496,6 @@
     "mergedCount_few": "{{count}} transakcie zlúčené so synchronizovanými dátami",
     "mergedCount_many": "{{count}} transakcie zlúčené so synchronizovanými dátami",
     "mergedCount_other": "{{count}} transakcií zlúčených so synchronizovanými dátami",
-    "selectConnector": "Vybrať konektor",
     "selectConnectorDesc": "Vyber poskytovateľa prepojenia banky",
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguráciu. Na jeho zapnutie nastav požadované prihlasovacie údaje.",
     "connectorAskAdmin": "Tento konektor nie je nastavený. Požiadaj správcu, aby ho nakonfiguroval.",
@@ -1511,8 +1512,7 @@
       "simplefin": {
         "name": "Banky v USA a Kanade",
         "description": "Banky v Spojených štátoch a Kanade."
-      },
-      "unavailable": "Momentálne nedostupné. Skúste to neskôr."
+      }
     },
     "selectCountry": "Vybrať krajinu",
     "selectCountryDesc": "Vyber krajinu, v ktorej je tvoja banka",
@@ -1629,9 +1629,6 @@
     "importPending": "Importovať čakajúce transakcie",
     "syncAssets": "Importovať investičné aktíva",
     "syncAssetsHint": "Ak je vypnuté, prepojenie synchronizuje účty a transakcie, ale investičné pozície od poskytovateľa nechá nedotknuté.",
-    "initialSyncSettings": "Možnosti synchronizácie",
-    "initialSyncSettingsDesc": "Vyber, čo má Securo importovať, skôr než otvoríš konektor.",
-    "continueToConnector": "Pokračovať ku konektoru",
     "providerFailed": "Bankový poskytovateľ nemohol požiadavku dokončiť. Skúste to o chvíľu znova.",
     "syncFailed": "Synchronizácia zlyhala. Skúste to o chvíľu znova."
   },
@@ -1782,7 +1779,11 @@
     "wallet": "Peňaženka",
     "selectWallet": "Vybrať peňaženku",
     "walletHint": "Sleduj tento cieľ podľa celkovej hodnoty všetkých aktív vo vybranej peňaženke.",
-    "saveFailed": "Cieľ sa nepodarilo uložiť. Skúste to znova."
+    "saveFailed": "Cieľ sa nepodarilo uložiť. Skúste to znova.",
+    "notFound": "Tento cieľ už neexistuje.",
+    "linkedAccountNotFound": "Prepojený účet sa nenašiel.",
+    "linkedAssetNotFound": "Prepojené aktívum sa nenašlo.",
+    "linkedWalletNotFound": "Prepojená peňaženka sa nenašla."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakcia z tejto transakcie",
@@ -2187,6 +2188,9 @@
     "name": "Názov",
     "icon": "Ikona",
     "color": "Farba",
+    "colorPicker": "Výber farby",
+    "colorText": "Farba v hex alebo RGB",
+    "colorInvalid": "Zadajte farbu, napríklad #E1B99D alebo rgb(225, 185, 157).",
     "position": "Pozícia",
     "created": "Skupina vytvorená",
     "updated": "Skupina aktualizovaná",
@@ -2387,7 +2391,8 @@
       "split_in_future": "split nemôže mať budúci dátum",
       "nothing_held_before_split": "pred splitom nie sú držané žiadne kusy",
       "too_large": "pozícia by bola príliš veľká na uloženie",
-      "holding_moved": "pozícia bola počas importu premenovaná alebo presunutá do inej peňaženky"
+      "holding_moved": "pozícia bola počas importu premenovaná, presunutá do inej peňaženky alebo archivovaná",
+      "ambiguous_holding": "táto peňaženka má viac ručne vedených pozícií tohto tickera; zapíšte pokyn do tej správnej"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2534,6 +2539,7 @@
     "sourcePurchase": "Nákup",
     "valueAdded": "Hodnota pridaná",
     "valueDeleted": "Hodnota vymazaná",
+    "valueTooLarge": "{{field}}: hodnota je príliš vysoká. Maximum je {{max}}.",
     "sold": "Predané",
     "synced": "Synchronizované",
     "syncedFrom": "Synchronizované z {{source}}",
@@ -2595,6 +2601,7 @@
     "performanceRisk": "Riziko",
     "performanceRiskHint": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
     "performanceRiskHintLimited": "Sledované od {{start}} do {{end}} ({{observations}} výnosov). Obdobie obmedzujú dostupné ocenenia; Sharpe, Sortino a Calmar vyžadujú aspoň 60 výnosov.",
+    "performanceRiskComparable": "Portfólio a benchmarky používajú rovnaké dátumy pozorovaní.",
     "performanceRiskSeries": "Séria",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Ročný výnos",
@@ -2654,7 +2661,34 @@
     "performanceTradeImportNoHistory": "Banka neposkytla históriu",
     "performanceTradeImportRetry": "Skúsiť znova",
     "linkedLoans": "Prepojené úvery",
-    "propertyEquity": "Hodnota {{value}} · Dlh {{debt}} · Vlastný kapitál {{equity}}"
+    "propertyEquity": "Hodnota {{value}} · Dlh {{debt}} · Vlastný kapitál {{equity}}",
+    "performanceCustomBenchmarkHint": "Vlastné benchmarky kombinujú 2 až 6 zložiek s denným rebalansovaním na cieľové váhy po prepočítaní každej zložky do meny tvojho portfólia.",
+    "customBenchmarksTitle": "Vlastné benchmarky",
+    "customBenchmarkCreate": "Vytvoriť vlastný benchmark",
+    "customBenchmarkCreateTitle": "Vytvoriť vlastný benchmark",
+    "customBenchmarkEditTitle": "Upraviť vlastný benchmark",
+    "customBenchmarkDialogDescription": "Skombinuj 2 až 6 indexov, ETF, akcií alebo kryptomien do vlastného benchmarku s cieľovými váhami.",
+    "customBenchmarkNameLabel": "Názov benchmarku",
+    "customBenchmarkNamePlaceholder": "napr. 80/20 Global",
+    "customBenchmarkSearchLabel": "Pridať zložku",
+    "customBenchmarkSearchPlaceholder": "Vyhľadať index, ETF, akciu alebo kryptomenu…",
+    "customBenchmarkComponentsLabel": "Zložky ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Vyhľadaj vyššie a pridaj 2 až 6 zložiek.",
+    "customBenchmarkNeedMoreComponents": "Pridaj aspoň {{min}} zložky.",
+    "customBenchmarkWeightLabel": "Váha pre {{name}} (%)",
+    "customBenchmarkSplitEqually": "Rozdeliť rovnomerne",
+    "customBenchmarkTotalExact": "Spolu: 100 %",
+    "customBenchmarkTotalRemaining": "Spolu: {{total}} % (zostáva {{remaining}} %)",
+    "customBenchmarkTotalOver": "Spolu: {{total}} % (navyše {{over}} %)",
+    "customBenchmarkInvalidWeight": "Každá váha musí byť medzi 0,01 % a 99,99 % s najviac 2 desatinnými miestami.",
+    "customBenchmarkRemoveComponent": "Odstrániť {{name}}",
+    "customBenchmarkEditLabel": "Upraviť {{name}}",
+    "customBenchmarkDeleteLabel": "Odstrániť {{name}}",
+    "customBenchmarkCreated": "Vlastný benchmark „{{name}}“ bol vytvorený",
+    "customBenchmarkUpdated": "Vlastný benchmark „{{name}}“ bol aktualizovaný",
+    "customBenchmarkDeleted": "Vlastný benchmark „{{name}}“ bol odstránený",
+    "customBenchmarkSaveError": "Nepodarilo sa uložiť vlastný benchmark.",
+    "customBenchmarkDeleteError": "Nepodarilo sa odstrániť vlastný benchmark."
   },
   "reports": {
     "section": "Analytika",
@@ -2791,7 +2825,20 @@
       "page": "Strana {{page}} z {{pages}}",
       "previousPage": "Predchádzajúca strana",
       "nextPage": "Ďalšia strana"
-    }
+    },
+    "rangeHint30d": "Posledných 30 dní",
+    "rangeHintLast3m": "Posledné 3 mesiace",
+    "rangeHintLast6m": "Posledných 6 mesiacov",
+    "rangeHintLast12m": "Posledných 12 mesiacov",
+    "rangeHintLast24m": "Posledných 24 mesiacov",
+    "rangeHintYtd": "Od začiatku roka",
+    "rangeHintNext3m": "Nasledujúce 3 mesiace",
+    "rangeHintNext6m": "Nasledujúcich 6 mesiacov",
+    "rangeHintNext12m": "Nasledujúcich 12 mesiacov",
+    "intervalHintDaily": "Denne",
+    "intervalHintWeekly": "Týždenne",
+    "intervalHintMonthly": "Mesačne",
+    "intervalHintYearly": "Ročne"
   },
   "payees": {
     "noPayeeFound": "Príjemca sa nenašiel.",
@@ -3378,9 +3425,209 @@
     "next": "Ďalej",
     "back": "Späť",
     "finish": "Začať",
-    "firstAccessTitle": "Skôr než začnete",
-    "firstAccessDesc": "Vyberte jazyk a motív Securo. Oboje môžete neskôr zmeniť v ponuke účtu.",
-    "firstAccessContinue": "Pokračovať"
+    "gettingStarted": "Vaše prvé kroky",
+    "gettingStartedDesc": "K tomuto zoznamu sa môžete kedykoľvek vrátiť. Každý krok sa odškrtne sám."
+  },
+  "onboardingChat": {
+    "hello": "Ahoj! Som Securo. Pár rýchlych ťuknutí a všetko nastavím podľa toho, čo chceš.",
+    "askName": "Ako ťa mám volať?",
+    "namePlaceholder": "Tvoje krstné meno",
+    "niceNamed": "Rád ťa spoznávam, {{name}}.",
+    "niceAnon": "Žiadny problém.",
+    "askAudience": "Pre koho to je?",
+    "audiences": {
+      "personal": "Len pre mňa",
+      "couple": "Pre mňa a partnera alebo rodinu",
+      "business": "Pre moju firmu"
+    },
+    "askBusinessName": "Ako sa firma volá? Otvorím pre ňu samostatný pracovný priestor, oddelený od tvojich osobných peňazí.",
+    "businessNameLabel": "Názov firmy",
+    "defaultBusinessName": "Moja firma",
+    "askIntents": "S čím by ti malo Securo pomôcť?",
+    "askIntentsCouple": "S čím by vám malo Securo pomôcť?",
+    "askIntentsBusiness": "S čím má Securo pomôcť firme?",
+    "pickUpTo": "Vyber až {{count}}",
+    "intents": {
+      "debt": "Zbaviť sa dlhov a úrokov z karty",
+      "spending": "Vidieť, kam mi idú peniaze",
+      "reserve": "Vytvoriť finančnú rezervu",
+      "dream": "Sporiť na sen",
+      "investments": "Sledovať a zhodnocovať investície",
+      "household": "Spravovať peniaze domácnosti spolu",
+      "separate_money": "Oddeliť firemné a osobné peniaze",
+      "cash_flow": "Poznať hotovosť na najbližších 30 dní",
+      "get_paid": "Fakturovať a dostávať zaplatené načas",
+      "expenses": "Mať firemné výdavky pod kontrolou"
+    },
+    "questions": {
+      "weight": "Čo ťa ťaží najviac?",
+      "cap": "Vieš už, koľko chceš mesačne minúť?",
+      "months": "Koľko mesiacov istoty chceš?",
+      "what": "Na čo sporíš?",
+      "when": "Kedy by si tam chcel byť?",
+      "where": "Kam dnes investuješ?",
+      "split": "Ako si delíte výdavky?",
+      "own_account": "Má firma vlastný bankový účet?",
+      "receive": "Ako zvyčajne dostávaš zaplatené?",
+      "issue": "Vystavuješ faktúry?",
+      "people": "Koľko ľudí míňa v mene firmy?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditná karta",
+        "overdraft": "Povolené prečerpanie",
+        "loan": "Úver alebo pôžička"
+      },
+      "cap": {
+        "yes": "Áno, mám sumu",
+        "not_yet": "Zatiaľ nie"
+      },
+      "months": {
+        "3": "3 mesiace",
+        "6": "6 mesiacov",
+        "12": "12 mesiacov"
+      },
+      "what": {
+        "trip": "Cesta",
+        "home": "Bývanie",
+        "car": "Auto",
+        "other": "Niečo iné"
+      },
+      "when": {
+        "6m": "O 6 mesiacov",
+        "1y": "O rok",
+        "2y": "O 2 roky alebo neskôr"
+      },
+      "where": {
+        "broker": "Broker alebo banka",
+        "treasury": "Štátne dlhopisy",
+        "bank": "Sporiaci účet alebo vklad v banke",
+        "crypto": "Krypto alebo v zahraničí",
+        "none": "Zatiaľ neinvestujem"
+      },
+      "split": {
+        "half": "Napoly",
+        "income": "Podľa príjmov",
+        "joint": "Jeden spoločný účet"
+      },
+      "own_account": {
+        "yes": "Áno",
+        "not_yet": "Zatiaľ používam svoj"
+      },
+      "receive": {
+        "transfer": "Bankový prevod",
+        "slip": "Poštový poukaz",
+        "card": "Karta",
+        "invoice": "Faktúry, ktoré vystavujem"
+      },
+      "issue": {
+        "here": "Áno, chcem to robiť tu",
+        "elsewhere": "Áno, v inom nástroji"
+      },
+      "people": {
+        "me": "Len ja",
+        "few": "2 až 5",
+        "many": "Viac ako 5"
+      }
+    },
+    "freeTextLabel": "Povedz mi to vlastnými slovami",
+    "freeTextPlaceholder": "Alebo mi to povedz vlastnými slovami…",
+    "send": "Odoslať",
+    "reading": "Čítam…",
+    "understood": "Rozumiem: {{intents}}.",
+    "notUnderstood": "Toto som nevedel zaradiť. Vyber najbližšiu možnosť vyššie.",
+    "noAssistant": "Asistent v tomto priestore ešte nie je nastavený, takže vety čítať nemôžem. Vyber najbližšiu možnosť vyššie.",
+    "numbers": {
+      "debt": "Zistime, koľko ťa karta naozaj stojí. Odkiaľ sú tvoje čísla?",
+      "spending": "Pridaj svoje čísla a ukážem ti, kam peniaze odišli.",
+      "reserve": "S tvojimi číslami vypočítam, aká veľká má byť tvoja rezerva.",
+      "dream": "Pridaj svoje čísla a poviem ti, koľko si mesačne odkladať.",
+      "investments": "Prepoj alebo importuj a dám tvoje portfólio dokopy na jedno miesto.",
+      "household": "Pridajte svoje čísla a pomôžem vám vidieť, kto čo zaplatil.",
+      "separate_money": "Pridaj účty a pomôžem oddeliť firemné a osobné.",
+      "cash_flow": "Pridaj svoje účty a za pár sekúnd uvidíš najbližších 30 dní.",
+      "get_paid": "Pridaj svoje čísla a ukážem, čo príde a čo je po splatnosti.",
+      "expenses": "Pridaj firemné účty a roztriedim výdavky.",
+      "default": "Posledný krok: odkiaľ sú tvoje čísla?"
+    },
+    "numbersChoice": {
+      "accounts": "Prepojiť banku",
+      "import": "Importovať výpis",
+      "dashboard": "Neskôr"
+    },
+    "settingUp": "Nastavujem tvoje Securo…",
+    "skip": "Preskočiť",
+    "continue": "Pokračovať",
+    "skipped": "Preskočiť",
+    "skipAll": "Preskočiť nastavenie",
+    "helloNamed": "Ahoj, {{name}}! Som Securo. Pár rýchlych ťuknutí a všetko pripravím podľa toho, čo chceš.",
+    "pickUpToOrWrite": "Vyber až {{count}}, alebo to napíš po svojom nižšie",
+    "followUpPlaceholder": "Alebo odpovedz vlastnými slovami…",
+    "thinking": "Premýšľam…",
+    "signOff": "Kedykoľvek budeš potrebovať, môžeš sa na mňa spoľahnúť. Nájdeš ma tu v chate. Budem ťa sprevádzať celou cestou k tvojim finančným cieľom.",
+    "typing": "Securo píše",
+    "introWelcome": "Vitaj",
+    "introWelcomeNamed": "Vitaj, {{name}}",
+    "introTagline": "Tvoje peniaze, po tvojom.",
+    "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom",
+    "loadFailed": "Otázky sa nepodarilo načítať."
+  },
+  "gettingStarted": {
+    "doneTitle": "Máte nastavené",
+    "doneDesc": "To podstatné je pripravené. Prehľad sa plní s pribúdajúcimi údajmi.",
+    "close": "Zavrieť",
+    "hide": "Skryť prvé kroky",
+    "optional": "Voliteľné",
+    "progress": "{{done}} z {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Pridajte svoje účty",
+        "desc": "Bežný, sporiaci, karty: každý začnite jeho zostatkom."
+      },
+      "transactions": {
+        "title": "Preneste svoje transakcie",
+        "desc": "Importujte výpis z banky alebo ich zadajte ručne."
+      },
+      "bank": {
+        "title": "Pripojte banku",
+        "desc": "Udržujte účty automaticky synchronizované."
+      },
+      "budget": {
+        "title": "Nastavte rozpočet",
+        "desc": "Zvoľte, koľko mesačne minúť na kategóriu."
+      },
+      "goal": {
+        "title": "Vytvorte cieľ",
+        "desc": "Šetrite na cestu, rezervu alebo čokoľvek iné."
+      },
+      "share": {
+        "title": "Pozvite niekoho",
+        "desc": "Zdieľajte tento priestor s partnerom alebo členom rodiny."
+      },
+      "sharePartner": {
+        "title": "Pozvi partnera",
+        "desc": "Obaja uvidíte rovnaké čísla, každý s vlastným prihlásením."
+      },
+      "shareTeam": {
+        "title": "Pozvi tím",
+        "desc": "Ľudia, ktorí míňajú za firmu, každý s vlastným prihlásením."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} si tento mesiac vzala {{amount}}.",
+      "topCategoryVs": "{{category}} si tento mesiac vzala {{amount}}, {{ratio}}x viac než {{next}}.",
+      "reserve": "V priemernom mesiaci minieš {{average}}. {{months}} mes. istoty je {{target}}; tvoj zostatok z toho pokrýva {{covered}} %.",
+      "subscriptions": "Nájdené opakované platby: {{count}}, spolu {{amount}} mesačne.",
+      "topCategoryPast": "{{category}}: {{amount}} v mesiaci {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} v mesiaci {{month}}, {{ratio}}x viac ako {{next}}."
+    },
+    "welcomeNamed": "Vitaj, {{name}}! Poďme pripraviť tvoje Securo",
+    "welcome": "Vitaj! Poďme pripraviť tvoje Securo",
+    "startHere": "Začni zvýrazneným krokom. Každý sa odškrtne sám a tento zoznam tu zostane, kým neskončíš.",
+    "nextStep": "Ďalší krok",
+    "start": "Začať",
+    "askAssistant": "Opýtať sa asistenta",
+    "askAssistantHint": "Nevieš, kde začať? Asistent ťa prevedie každým krokom."
   },
   "agents": {
     "templates": {
@@ -3929,6 +4176,55 @@
         "stopped": "Prestala odpovedať",
         "agent_error": "Agent nemohol odpovedať"
       }
+    },
+    "memory": {
+      "title": "Pamäť",
+      "subtitle": "Čo sa vaši agenti naučia v konverzáciách, zdieľané všetkými, ak to nie je len pre tohto. Ukladá sa samo; čokoľvek môžete upraviť alebo zmazať.",
+      "on": "Zapnuté",
+      "off": "Vypnuté",
+      "toggle": "Pamätať si medzi konverzáciami",
+      "offHint": "Pamäť je vypnutá: agent ju nečíta a nič neukladá.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Pridať",
+      "edit": "Upraviť",
+      "editLabel": "Upraviť záznam",
+      "forget": "Zabudnúť",
+      "saveFailed": "Nepodarilo sa uložiť",
+      "undo": "Späť",
+      "undone": "Vrátené",
+      "undoFailed": "Nepodarilo sa vrátiť",
+      "person": {
+        "title": "O vás",
+        "hint": "Vidíte to len vy a používa sa len vo vašich konverzáciách.",
+        "empty": "Zatiaľ nič. Povedzte agentovi, ako to máte radi, a zapamätá si to.",
+        "placeholder": "napr. Výplatu dostávam 5."
+      },
+      "receipt": {
+        "add": "Zapamätané:",
+        "update": "Aktualizované:",
+        "remove": "Zabudnuté:",
+        "everyone": "pre všetkých",
+        "full": "Pamäť je plná, takže sa to neuložilo. Otvorte kartu Znalosti a zlúčte alebo zmažte záznamy."
+      },
+      "general": {
+        "title": "Čo vie",
+        "hint": "Používa sa v konverzáciách všetkých v tomto workspace.",
+        "empty": "Zatiaľ nič. Sem patria všeobecné fakty o tomto workspace.",
+        "placeholder": "napr. Kategória Bývanie zahŕňa nájom a energie"
+      },
+      "allAgents": "Všetci agenti",
+      "thisAgent": "Tento agent",
+      "onlyThisAgent": "Len tento agent",
+      "moveToAll": "Zdieľať so všetkými agentmi",
+      "moveToThis": "Nechať len pre tohto agenta",
+      "loadFailed": "Pamäť sa nepodarilo načítať",
+      "retry": "Skúsiť znova",
+      "changedSince": "Nevrátené: záznam ste medzitým zmenili.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u iných agentov"
+    },
+    "navigate": {
+      "open": "Otvoriť",
+      "again": "Otvoriť znova"
     }
   },
   "reconciliation": {
@@ -4900,6 +5196,8 @@
     "sectionLinked": "Prepojené s náhradami",
     "sectionNet": "V prehľadoch sa počíta ako {{amount}}",
     "sectionLeft": "Zatiaľ neprepojené {{amount}}",
+    "disabledTransfer": "Nedostupné, pretože táto transakcia je prevod. Ak chcete prepojiť náhrady, zrušte prepojenie prevodu.",
+    "disabledTransferLinked": "Táto transakcia je prevod, takže jej prepojené náhrady sa nezapočítavajú. Zrušením prepojenia prevodu ich znova použijete.",
     "errors": {
       "transfer": "Prevod nemožno prepojiť ako náhradu.",
       "excluded": "Transakciu vyradenú z prehľadov nemožno prepojiť ako náhradu.",
@@ -4912,7 +5210,8 @@
       "beyondAmount": "Náhradu nemožno prepojiť na viac, než je jej suma.",
       "shrink": "Suma nemôže byť nižšia, než čo je z nej už prepojené.",
       "unlinkFirstDirection": "Pred zmenou smeru zrušte prepojenie náhrad.",
-      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad."
+      "unlinkFirstGroupSplit": "Pred rozdelením medzi osoby zrušte prepojenie náhrad.",
+      "unlinkFirstTransfer": "Pred prepojením ako prevod zrušte prepojenie náhrad."
     }
   },
   "notifications": {
@@ -5165,5 +5464,30 @@
     "gone": "Táto pozvánka už neplatí. Požiadajte odosielateľa o novú.",
     "missing": "Tento odkaz je neúplný. Otvorte odkaz z pozvánky znova.",
     "accountExists": "Účet s touto adresou už existuje. Prihláste sa a pozvánku prijmite."
+  },
+  "cardRecurring": {
+    "title": "Opakované platby na vašich kartách",
+    "description": "Nájdené v platbách kartou za posledných 12 mesiacov. Splátky a prevody sú vynechané.",
+    "subscriptions": "Predplatné",
+    "habits": "Zvyky",
+    "activeTotal": "Aktívne: {{amount}}/mesiac",
+    "habitsTotal": "{{amount}} za 12 mesiacov",
+    "perMonth": "{{amount}}/mesiac",
+    "perYear": "{{amount}} za 12 mesiacov",
+    "active": "Aktívne",
+    "stopped": "Ukončené",
+    "charges": "Platby: {{count}}",
+    "hide": "Skryť z tohto zoznamu",
+    "unhide": "Znova zobraziť",
+    "showHidden": "Zobraziť skryté ({{count}})",
+    "hideHidden": "Schovať skryté",
+    "none": "Nič sa nenašlo.",
+    "unconverted": "Platby v {{currencies}} sú vynechané: chýba výmenný kurz.",
+    "installmentsLeftOut": "Vynechané splátky: {{count}}",
+    "subscriptionsHint": "Účtované približne raz mesačne. Pri výrazne meniacej sa sume sa zobrazuje priemer.",
+    "perMonthAverage": "priemerne {{amount}}/mesiac",
+    "lastCharge": "Posledná platba: {{amount}}",
+    "habitsHint": "Časté výdavky na rovnakom mieste, rôzne sumy.",
+    "onlyActive": "Len aktívne"
   }
 }

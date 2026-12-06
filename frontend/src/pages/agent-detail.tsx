@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -11,6 +11,7 @@ import { agents } from '@/lib/api'
 import { AgentFormDialog } from '@/components/agents/agent-form-dialog'
 import { ChatPanel } from '@/components/agents/chat-panel'
 import { KnowledgeSection } from '@/components/agents/knowledge-section'
+import { MemorySection } from '@/components/agents/memory-section'
 import { ToolsSection } from '@/components/agents/tools-section'
 import { RoutinesSection } from '@/components/agents/routines-section'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -23,6 +24,13 @@ export default function AgentDetailPage() {
   const { canWrite } = useWorkspace()
   const [editOpen, setEditOpen] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
+  // The conversation a page opens from, read when it opens: a reply that
+  // started a new conversation opens its page after the id came in, and a
+  // handler made before that would still hold none.
+  const openingConversation = useRef<string | null>(null)
+  useEffect(() => {
+    openingConversation.current = conversationId
+  }, [conversationId])
   // The tab lives in the URL, so a link (a routine's report notification
   // opens ?tab=routines&run=...) selects it even with the page already open.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -171,15 +179,25 @@ export default function AgentDetailPage() {
               conversationId={conversationId}
               focusSignal={focusSignal}
               onConversationCreated={(cid) => {
+                openingConversation.current = cid
                 setConversationId(cid)
                 qc.invalidateQueries({ queryKey: ['agent-conversations', id] })
+              }}
+              // Leaving this page for one the assistant opens (ADR 0073): the
+              // conversation goes on in the side panel, behind the agent button.
+              onOpenPage={(url) => {
+                const handed = openingConversation.current
+                navigate(url, { state: handed ? { assistantFocus: { agentId: id, conversationId: handed } } : undefined })
               }}
             />
           </div>
         </TabsContent>
 
         <TabsContent value="knowledge" className="flex-1 overflow-y-auto px-4 py-3">
-          <KnowledgeSection agentId={id} />
+          <div className="space-y-8">
+            <MemorySection agentId={id} canEditAgent={canWrite} />
+            <KnowledgeSection agentId={id} />
+          </div>
         </TabsContent>
 
         <TabsContent value="tools" className="flex-1 overflow-y-auto px-4 py-3">

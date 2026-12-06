@@ -81,7 +81,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import { PortfolioPerformance } from '@/components/portfolio-performance'
 import { ExchangeRateSetupAction, ExchangeRateSetupIcon } from '@/components/exchange-rate-setup-notice'
@@ -106,7 +106,8 @@ import {
 import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-performance-utils'
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { MAX_SPLIT_UNITS, canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
-import { formatCurrency, formatUnits, unitsInputValue } from '@/lib/format'
+import { compactTickStep, formatCompactNumber, formatCurrency, formatUnits, unitsInputValue } from '@/lib/format'
+import { assetErrorMessage } from '@/lib/asset-error-message'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
 
@@ -296,13 +297,6 @@ function SyncedTransactionBadge() {
   )
 }
 
-function assetErrorMessage(e: unknown, fallback: string): string {
-  const resp = (e as { response?: { data?: { detail?: unknown }; status?: number } })?.response
-  const detail = resp?.data?.detail
-  if (typeof detail === 'string' && detail.trim()) return detail
-  return resp?.status ? `${fallback} (${resp.status})` : fallback
-}
-
 /** What a rate-limited portfolio refresh already wrote before it stopped. */
 interface RateLimitedRefresh {
   refreshed: number
@@ -395,6 +389,20 @@ export default function AssetsPage() {
       // Storage unavailable: the tab just isn't remembered.
     }
   }
+  // A link to another tab while the page is open (the assistant can send
+  // one, ADR 0073) switches to it; the first render already read it.
+  // Keyed on the navigation, not the address: the same link opened again
+  // brings its tab back after a tab was picked by hand.
+  const location = useLocation()
+  const firstNavigation = useRef(location.key)
+  useEffect(() => {
+    if (location.key === firstNavigation.current) return
+    firstNavigation.current = location.key
+    const linked = new URLSearchParams(location.search).get('tab')
+    if (ASSETS_TABS.includes(linked as AssetsTab)) setActiveTab(linked as AssetsTab)
+    // setActiveTab changes each render; what matters is the navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
   // Holding id for the lightweight "add transaction to this holding" dialog,
   // opened from the holdings table ("+ add buys") and the inline ledger.
   const [addTxAssetId, setAddTxAssetId] = useState<string | null>(null)
@@ -843,8 +851,9 @@ export default function AssetsPage() {
     return Math.round(current * 100) / 100
   }, [formMethod, formPurchasePrice, formGrowthRate, formGrowthType, formGrowthFrequency, formGrowthStartDate, formPurchaseDate])
 
-  const activeAssets = useMemo(() => assetsList?.filter(a => !a.sell_date && !a.is_archived) ?? [], [assetsList])
-  const soldAssets = assetsList?.filter(a => a.sell_date && !a.is_archived) ?? []
+  // A sale dated in the future leaves the holding active, and in the total, until that day.
+  const activeAssets = useMemo(() => assetsList?.filter(a => !a.is_sold && !a.is_archived) ?? [], [assetsList])
+  const soldAssets = assetsList?.filter(a => a.is_sold && !a.is_archived) ?? []
   // Realized result per currency, never converted; primary currency first.
   const soldTotals = (() => {
     const sums = new Map<string, number>()
@@ -1144,7 +1153,7 @@ export default function AssetsPage() {
     ]
     if (isMarketPriced) {
       actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
-      if (asset.ticker && !asset.sell_date) {
+      if (asset.ticker && !asset.is_sold) {
         actions.push({
           key: 'refresh-price',
           label: t('assets.refreshPrice'),
@@ -1206,14 +1215,14 @@ export default function AssetsPage() {
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
-      !asset.sell_date &&
+      !asset.is_sold &&
       asset.current_value != null &&
       asset.currency !== userCurrency &&
       asset.current_value_primary == null
     // Archived holdings sit outside the portfolio total, so a share of it
     // would be meaningless (issue #1046).
-    const pctOfPortfolio = asset.sell_date || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
-    const needsBuys = isMarketPriced && !hasCost && !asset.sell_date
+    const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
+    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
     // screen, so the row just asks how old it is.
@@ -1283,7 +1292,7 @@ export default function AssetsPage() {
                     })}
                   </Badge>
                 )}
-                {asset.sell_date && variant !== 'sold' && (
+                {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
                 {isSynced && !isMarketPriced && (
@@ -1856,6 +1865,7 @@ export default function AssetsPage() {
           locale={locale}
           dateLocale={dateLocale}
           mask={mask}
+          canWrite={canWrite}
           canManage={canManage}
         />
       ) : (
@@ -2611,12 +2621,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
   )
   const hasInvested = (invested?.length ?? 0) > 0
 
-  const formatCompact = (v: number) => {
-    const abs = Math.abs(v)
-    if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`
-    if (abs >= 1_000) return `${(v / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`
-    return v.toLocaleString(loc, { maximumFractionDigits: 0 })
-  }
+  const formatCompact = (v: number) => formatCompactNumber(v, loc)
 
   // Compute the series list and rewrite trend rows based on the selected
   // mode. Wallet mode rolls all assets sharing a group_id into a single
@@ -3086,6 +3091,12 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
     }
     return pts
   }, [trendWithPurchase, assetTrades])
+  // The axis spans only the data's own range, so its ticks can sit close
+  // together; the step keeps their labels apart.
+  const valueTickStep = useMemo(
+    () => compactTickStep(chartData.map(p => Number(p.amount))),
+    [chartData],
+  )
 
   // Build value history with purchase as the initial entry
   const valuesWithPurchase = useMemo(() => {
@@ -3173,14 +3184,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                   tickLine={false}
                   width={56}
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v: number) => {
-                    const abs = Math.abs(v)
-                    let formatted: string
-                    if (abs >= 1_000_000) formatted = `${(v / 1_000_000).toFixed(1)}M`
-                    else if (abs >= 1_000) formatted = `${(v / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`
-                    else formatted = v.toLocaleString(loc, { maximumFractionDigits: 0 })
-                    return mask(formatted)
-                  }}
+                  tickFormatter={(v: number) => mask(formatCompactNumber(v, loc, valueTickStep))}
                 />
                 <RechartsTooltip
                   content={({ active, payload, label }) => {
@@ -3343,7 +3347,7 @@ function AssetTransactionsTab({
   })
 
   const marketHoldings = useMemo(
-    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.sell_date),
+    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold),
     [holdings],
   )
   // Market holdings that exist but have no recorded buys → flagged in amber so

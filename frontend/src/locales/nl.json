@@ -835,6 +835,7 @@
     "noAuthMethodConfigured": "Er is geen authenticatiemethode geconfigureerd. Neem contact op met de beheerder en controleer de OIDC-instellingen."
   },
   "dashboard": {
+    "uncategorized": "Niet gecategoriseerd",
     "title": "Dashboard",
     "greetingMorning": "Goedemorgen",
     "greetingAfternoon": "Goedemiddag",
@@ -1381,6 +1382,7 @@
     "syncDone": "Synchronisatie voltooid",
     "syncRateLimited": "Dagelijks banklimiet bereikt, er is geen nieuwe data opgehaald. Probeer het later opnieuw.",
     "syncPartial": "Sommige rekeningen zijn bijgewerkt, maar voor de andere is het dagelijkse banklimiet bereikt. Die worden later opnieuw geprobeerd.",
+    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond — ververs over een moment om te controleren.",
     "syncError": "Synchronisatie mislukt",
     "syncFailure": {
       "failedAt": "Laatste synchronisatie mislukt op {{when}}.",
@@ -1425,7 +1427,6 @@
     "confirmClose": "Dit account sluiten? Het wordt verborgen voor de totalen.",
     "confirmCloseBank": "Hierdoor stopt ook de synchronisatie van dit account.",
     "mergedCount": "{{count}} transacties samengevoegd met gesynchroniseerde gegevens",
-    "selectConnector": "Selecteer Connector",
     "selectConnectorDesc": "Kies een aanbieder van een bankverbinding",
     "connectorNotConfigured": "Deze connector vereist configuratie. Stel de vereiste inloggegevens in om dit in te schakelen.",
     "connectorAskAdmin": "Deze connector is niet ingesteld. Vraag een beheerder om deze te configureren.",
@@ -1442,8 +1443,7 @@
       "simplefin": {
         "name": "Banken in de VS en Canada",
         "description": "Banken in de Verenigde Staten en Canada."
-      },
-      "unavailable": "Momenteel niet beschikbaar. Probeer het later opnieuw."
+      }
     },
     "selectCountry": "Selecteer land",
     "selectCountryDesc": "Kies het land waar uw bank gevestigd is",
@@ -1561,9 +1561,6 @@
     "importPending": "Importeer openstaande transacties",
     "syncAssets": "Investeringsactiva importeren",
     "syncAssetsHint": "Indien uitgeschakeld, synchroniseert deze verbinding accounts en transacties, maar laat de investeringen van de provider onaangeroerd.",
-    "initialSyncSettings": "Synchronisatie-opties",
-    "initialSyncSettingsDesc": "Kies wat Securo moet importeren voordat u de connector opent.",
-    "continueToConnector": "Ga verder naar de connector",
     "providerFailed": "De bankprovider kon het verzoek niet afronden. Probeer het zo opnieuw.",
     "syncFailed": "De synchronisatie is mislukt. Probeer het zo opnieuw."
   },
@@ -1706,7 +1703,11 @@
     "wallet": "Portemonnee",
     "selectWallet": "Portemonnee selecteren",
     "walletHint": "Volg dit doel met de gecombineerde waarde van alle activa in de geselecteerde portemonnee.",
-    "saveFailed": "Het doel kon niet worden opgeslagen. Probeer het opnieuw."
+    "saveFailed": "Het doel kon niet worden opgeslagen. Probeer het opnieuw.",
+    "notFound": "Dit doel bestaat niet meer.",
+    "linkedAccountNotFound": "De gekoppelde rekening is niet gevonden.",
+    "linkedAssetNotFound": "Het gekoppelde bezit is niet gevonden.",
+    "linkedWalletNotFound": "De gekoppelde portefeuille is niet gevonden."
   },
   "recurring": {
     "makeFromTransaction": "Nieuwe terugkerende transactie van deze transactie",
@@ -2085,6 +2086,9 @@
     "name": "Naam",
     "icon": "Icoon",
     "color": "Kleur",
+    "colorPicker": "Kleurkiezer",
+    "colorText": "Kleur in hex of RGB",
+    "colorInvalid": "Voer een kleur in zoals #E1B99D of rgb(225, 185, 157).",
     "position": "Positie",
     "created": "Groep gemaakt",
     "updated": "Groep bijgewerkt",
@@ -2261,7 +2265,8 @@
       "split_in_future": "een split kan niet in de toekomst liggen",
       "nothing_held_before_split": "geen eenheden in bezit vóór de split",
       "too_large": "zou de positie te groot maken om op te slaan",
-      "holding_moved": "de positie is tijdens de import hernoemd of naar een andere portefeuille verplaatst"
+      "holding_moved": "de positie is tijdens de import hernoemd, naar een andere portefeuille verplaatst of gearchiveerd",
+      "ambiguous_holding": "deze portefeuille heeft meer dan één handmatige positie van deze ticker; boek de order op de juiste"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2402,6 +2407,7 @@
     "sourcePurchase": "Aankoop",
     "valueAdded": "Toegevoegde waarde",
     "valueDeleted": "Waarde verwijderd",
+    "valueTooLarge": "{{field}} is te groot. Het maximum is {{max}}.",
     "sold": "Verkocht",
     "synced": "Gesynchroniseerd",
     "syncedFrom": "Gesynchroniseerd vanaf {{source}}",
@@ -2463,6 +2469,7 @@
     "performanceRisk": "Risico",
     "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
     "performanceRiskHintLimited": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskComparable": "Portefeuille en benchmarks gebruiken dezelfde observatiedatums.",
     "performanceRiskSeries": "Reeks",
     "performanceRiskObservations": "Rendementen",
     "performanceRiskAnnualizedReturn": "Geannualiseerd rendement",
@@ -2522,7 +2529,34 @@
     "performanceTradeImportNoHistory": "Geen geschiedenis van de bank",
     "performanceTradeImportRetry": "Opnieuw proberen",
     "linkedLoans": "Gekoppelde leningen",
-    "propertyEquity": "Waarde {{value}} · Schuld {{debt}} · Eigen vermogen {{equity}}"
+    "propertyEquity": "Waarde {{value}} · Schuld {{debt}} · Eigen vermogen {{equity}}",
+    "performanceCustomBenchmarkHint": "Aangepaste benchmarks combineren 2 tot 6 onderdelen met dagelijkse herbalancering naar hun doelgewichten, nadat elk onderdeel is omgerekend naar de valuta van uw portefeuille.",
+    "customBenchmarksTitle": "Aangepaste benchmarks",
+    "customBenchmarkCreate": "Aangepaste benchmark aanmaken",
+    "customBenchmarkCreateTitle": "Aangepaste benchmark aanmaken",
+    "customBenchmarkEditTitle": "Aangepaste benchmark bewerken",
+    "customBenchmarkDialogDescription": "Combineer 2 tot 6 indices, ETF's, aandelen of crypto in een aangepaste benchmark met doelgewichten.",
+    "customBenchmarkNameLabel": "Naam van benchmark",
+    "customBenchmarkNamePlaceholder": "bijv. 80/20 Global",
+    "customBenchmarkSearchLabel": "Onderdeel toevoegen",
+    "customBenchmarkSearchPlaceholder": "Zoek een index, ETF, aandeel of crypto…",
+    "customBenchmarkComponentsLabel": "Onderdelen ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Zoek hierboven om 2 tot 6 onderdelen toe te voegen.",
+    "customBenchmarkNeedMoreComponents": "Voeg minstens {{min}} onderdelen toe.",
+    "customBenchmarkWeightLabel": "Gewicht voor {{name}} (%)",
+    "customBenchmarkSplitEqually": "Gelijk verdelen",
+    "customBenchmarkTotalExact": "Totaal: 100%",
+    "customBenchmarkTotalRemaining": "Totaal: {{total}}% (nog {{remaining}}% over)",
+    "customBenchmarkTotalOver": "Totaal: {{total}}% ({{over}}% te veel)",
+    "customBenchmarkInvalidWeight": "Elk gewicht moet tussen 0,01% en 99,99% liggen met maximaal 2 decimalen.",
+    "customBenchmarkRemoveComponent": "{{name}} verwijderen",
+    "customBenchmarkEditLabel": "{{name}} bewerken",
+    "customBenchmarkDeleteLabel": "{{name}} verwijderen",
+    "customBenchmarkCreated": "Aangepaste benchmark “{{name}}” aangemaakt",
+    "customBenchmarkUpdated": "Aangepaste benchmark “{{name}}” bijgewerkt",
+    "customBenchmarkDeleted": "Aangepaste benchmark “{{name}}” verwijderd",
+    "customBenchmarkSaveError": "Kon aangepaste benchmark niet opslaan.",
+    "customBenchmarkDeleteError": "Kon aangepaste benchmark niet verwijderen."
   },
   "reports": {
     "section": "Analyses",
@@ -2659,7 +2693,20 @@
       "page": "Pagina {{page}} van {{pages}}",
       "previousPage": "Vorige pagina",
       "nextPage": "Volgende pagina"
-    }
+    },
+    "rangeHint30d": "Afgelopen 30 dagen",
+    "rangeHintLast3m": "Afgelopen 3 maanden",
+    "rangeHintLast6m": "Afgelopen 6 maanden",
+    "rangeHintLast12m": "Afgelopen 12 maanden",
+    "rangeHintLast24m": "Afgelopen 24 maanden",
+    "rangeHintYtd": "Sinds begin van het jaar",
+    "rangeHintNext3m": "Komende 3 maanden",
+    "rangeHintNext6m": "Komende 6 maanden",
+    "rangeHintNext12m": "Komende 12 maanden",
+    "intervalHintDaily": "Dagelijks",
+    "intervalHintWeekly": "Wekelijks",
+    "intervalHintMonthly": "Maandelijks",
+    "intervalHintYearly": "Jaarlijks"
   },
   "payees": {
     "noPayeeFound": "Geen begunstigde gevonden.",
@@ -3214,9 +3261,209 @@
     "next": "Volgende",
     "back": "Terug",
     "finish": "Aan de slag",
-    "firstAccessTitle": "Voordat je begint",
-    "firstAccessDesc": "Kies de taal en het thema van Securo. Je kunt beide later wijzigen via het accountmenu.",
-    "firstAccessContinue": "Doorgaan"
+    "gettingStarted": "Je eerste stappen",
+    "gettingStartedDesc": "Kom altijd terug naar deze lijst. Elke stap vinkt zichzelf af terwijl je verdergaat."
+  },
+  "onboardingChat": {
+    "hello": "Hoi! Ik ben Securo. Een paar snelle tikken en ik richt alles in rond wat u wilt.",
+    "askName": "Hoe mag ik u noemen?",
+    "namePlaceholder": "Uw voornaam",
+    "niceNamed": "Leuk u te ontmoeten, {{name}}.",
+    "niceAnon": "Geen probleem.",
+    "askAudience": "Voor wie is dit?",
+    "audiences": {
+      "personal": "Alleen voor mij",
+      "couple": "Voor mij en mijn partner of gezin",
+      "business": "Voor mijn bedrijf"
+    },
+    "askBusinessName": "Hoe heet het bedrijf? Ik open er een eigen werkruimte voor, los van uw privégeld.",
+    "businessNameLabel": "Bedrijfsnaam",
+    "defaultBusinessName": "Mijn bedrijf",
+    "askIntents": "Hoe hoopt u dat Securo u helpt?",
+    "askIntentsCouple": "Hoe hopen jullie dat Securo helpt?",
+    "askIntentsBusiness": "Hoe kan Securo het bedrijf helpen?",
+    "pickUpTo": "Kies er maximaal {{count}}",
+    "intents": {
+      "debt": "Van schulden en creditcardrente af",
+      "spending": "Zien waar mijn geld naartoe gaat",
+      "reserve": "Een noodbuffer opbouwen",
+      "dream": "Sparen voor een droom",
+      "investments": "Mijn beleggingen volgen en laten groeien",
+      "household": "Samen het huishoudgeld regelen",
+      "separate_money": "Zakelijk en privégeld gescheiden houden",
+      "cash_flow": "Mijn kaspositie voor de komende 30 dagen kennen",
+      "get_paid": "Factureren en op tijd betaald worden",
+      "expenses": "Bedrijfsuitgaven in de hand houden"
+    },
+    "questions": {
+      "weight": "Wat weegt het zwaarst?",
+      "cap": "Weet u al hoeveel u per maand wilt uitgeven?",
+      "months": "Hoeveel maanden zekerheid wilt u?",
+      "what": "Waarvoor spaart u?",
+      "when": "Wanneer wilt u zover zijn?",
+      "where": "Waar belegt u nu?",
+      "split": "Hoe verdelen jullie de kosten?",
+      "own_account": "Heeft het bedrijf een eigen bankrekening?",
+      "receive": "Hoe wordt u meestal betaald?",
+      "issue": "Verstuurt u facturen?",
+      "people": "Hoeveel mensen geven geld uit namens het bedrijf?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Creditcard",
+        "overdraft": "Rood staan",
+        "loan": "Een lening of financiering"
+      },
+      "cap": {
+        "yes": "Ja, ik heb een bedrag",
+        "not_yet": "Nog niet"
+      },
+      "months": {
+        "3": "3 maanden",
+        "6": "6 maanden",
+        "12": "12 maanden"
+      },
+      "what": {
+        "trip": "Een reis",
+        "home": "Een huis",
+        "car": "Een auto",
+        "other": "Iets anders"
+      },
+      "when": {
+        "6m": "Over 6 maanden",
+        "1y": "Over een jaar",
+        "2y": "Over 2 jaar of meer"
+      },
+      "where": {
+        "broker": "Een broker of bank",
+        "treasury": "Staatsobligaties",
+        "bank": "Sparen of deposito bij mijn bank",
+        "crypto": "Crypto of in het buitenland",
+        "none": "Ik beleg nog niet"
+      },
+      "split": {
+        "half": "Fifty-fifty",
+        "income": "Naar verhouding van inkomen",
+        "joint": "Eén gezamenlijke pot"
+      },
+      "own_account": {
+        "yes": "Ja",
+        "not_yet": "Ik gebruik nog mijn eigen rekening"
+      },
+      "receive": {
+        "transfer": "Overboeking",
+        "slip": "Betaalverzoek",
+        "card": "Kaart",
+        "invoice": "Facturen die ik verstuur"
+      },
+      "issue": {
+        "here": "Ja, ik doe het graag hier",
+        "elsewhere": "Ja, in een andere tool"
+      },
+      "people": {
+        "me": "Alleen ik",
+        "few": "2 tot 5",
+        "many": "Meer dan 5"
+      }
+    },
+    "freeTextLabel": "Vertel het in uw eigen woorden",
+    "freeTextPlaceholder": "Of vertel het in uw eigen woorden…",
+    "send": "Versturen",
+    "reading": "Lezen…",
+    "understood": "Begrepen: {{intents}}.",
+    "notUnderstood": "Dat kon ik niet plaatsen. Kies hierboven de optie die het dichtst in de buurt komt.",
+    "noAssistant": "De assistent is in deze ruimte nog niet ingesteld, dus ik kan geen zinnen lezen. Kies hierboven de optie die het dichtst in de buurt komt.",
+    "numbers": {
+      "debt": "Laten we uitzoeken wat de creditcard u echt kost. Waar komen uw cijfers vandaan?",
+      "spending": "Breng uw cijfers mee en ik laat zien waar het geld naartoe ging.",
+      "reserve": "Met uw cijfers erbij bereken ik hoe groot uw buffer moet zijn.",
+      "dream": "Breng uw cijfers mee en ik vertel hoeveel u elke maand opzij moet zetten.",
+      "investments": "Koppel of importeer en ik breng uw portefeuille op één plek samen.",
+      "household": "Breng jullie cijfers mee en ik help jullie zien wie wat betaald heeft.",
+      "separate_money": "Breng de rekeningen mee en ik help zakelijk en privé gescheiden te houden.",
+      "cash_flow": "Breng uw rekeningen mee en u ziet de komende 30 dagen in seconden.",
+      "get_paid": "Breng uw cijfers mee en ik laat zien wat er binnenkomt en wat te laat is.",
+      "expenses": "Breng de bedrijfsrekeningen mee en ik sorteer de uitgaven.",
+      "default": "Laatste stap: waar komen uw cijfers vandaan?"
+    },
+    "numbersChoice": {
+      "accounts": "Mijn bank koppelen",
+      "import": "Een afschrift importeren",
+      "dashboard": "Later"
+    },
+    "settingUp": "Uw Securo wordt ingericht…",
+    "skip": "Overslaan",
+    "continue": "Doorgaan",
+    "skipped": "Overslaan",
+    "skipAll": "Instellen overslaan",
+    "helloNamed": "Hallo, {{name}}! Ik ben Securo. Een paar tikken en ik richt alles in rond wat u wilt.",
+    "pickUpToOrWrite": "Kies er maximaal {{count}}, of schrijf het hieronder in uw eigen woorden",
+    "followUpPlaceholder": "Of antwoord in uw eigen woorden…",
+    "thinking": "Even nadenken…",
+    "signOff": "Wanneer u me nodig hebt, kunt u op me rekenen. U vindt me hier in de chat. Ik help u onderweg naar uw financiële doelen.",
+    "typing": "Securo typt",
+    "introWelcome": "Welkom",
+    "introWelcomeNamed": "Welkom, {{name}}",
+    "introTagline": "Uw geld, op uw manier.",
+    "introSkip": "Klik of druk op een toets om verder te gaan",
+    "loadFailed": "De vragen konden niet worden geladen."
+  },
+  "gettingStarted": {
+    "doneTitle": "Je bent klaar",
+    "doneDesc": "Het belangrijkste staat. Je dashboard vult zich naarmate je gegevens groeien.",
+    "close": "Sluiten",
+    "hide": "Eerste stappen verbergen",
+    "optional": "Optioneel",
+    "progress": "{{done}} van {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Voeg je rekeningen toe",
+        "desc": "Betaal-, spaarrekening, kaarten: begin elk met het saldo."
+      },
+      "transactions": {
+        "title": "Haal je transacties binnen",
+        "desc": "Importeer een afschrift van je bank of voer ze handmatig in."
+      },
+      "bank": {
+        "title": "Koppel je bank",
+        "desc": "Houd je rekeningen automatisch bij."
+      },
+      "budget": {
+        "title": "Stel een budget in",
+        "desc": "Kies hoeveel je per categorie per maand uitgeeft."
+      },
+      "goal": {
+        "title": "Maak een doel",
+        "desc": "Spaar voor een reis, een buffer of iets anders."
+      },
+      "share": {
+        "title": "Nodig iemand uit",
+        "desc": "Deel deze werkruimte met je partner of een familielid."
+      },
+      "sharePartner": {
+        "title": "Nodig uw partner uit",
+        "desc": "U ziet allebei dezelfde cijfers, elk met een eigen login."
+      },
+      "shareTeam": {
+        "title": "Nodig uw team uit",
+        "desc": "Iedereen die voor het bedrijf uitgeeft, elk met een eigen login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} kostte deze maand {{amount}}.",
+      "topCategoryVs": "{{category}} kostte deze maand {{amount}}, {{ratio}}x zoveel als {{next}}.",
+      "reserve": "U geeft in een gemiddelde maand {{average}} uit. {{months}} maanden zekerheid is {{target}}; uw saldo dekt daarvan {{covered}}%.",
+      "subscriptions": "Terugkerende afschrijvingen gevonden: {{count}}, samen {{amount}} per maand.",
+      "topCategoryPast": "{{category}} kostte {{amount}} in {{month}}.",
+      "topCategoryPastVs": "{{category}} kostte {{amount}} in {{month}}, {{ratio}}x wat naar {{next}} ging."
+    },
+    "welcomeNamed": "Welkom, {{name}}! Laten we uw Securo inrichten",
+    "welcome": "Welkom! Laten we uw Securo inrichten",
+    "startHere": "Begin met de gemarkeerde stap. Elke stap vinkt zichzelf af, en deze lijst blijft hier staan tot u klaar bent.",
+    "nextStep": "Volgende stap",
+    "start": "Beginnen",
+    "askAssistant": "Vraag het de assistent",
+    "askAssistantHint": "Weet u niet waar te beginnen? De assistent helpt u bij elke stap."
   },
   "agents": {
     "templates": {
@@ -3757,6 +4004,55 @@
         "stopped": "Reageerde niet meer",
         "agent_error": "De agent kon niet antwoorden"
       }
+    },
+    "memory": {
+      "title": "Geheugen",
+      "subtitle": "Wat je agents in gesprekken leren, gedeeld door allemaal tenzij het alleen voor deze is. Wordt zelf opgeslagen; je kunt alles bewerken of verwijderen.",
+      "on": "Aan",
+      "off": "Uit",
+      "toggle": "Onthouden tussen gesprekken",
+      "offHint": "Het geheugen staat uit: de agent leest het niet en slaat niets op.",
+      "usage": "{{count}} van {{max}}",
+      "add": "Toevoegen",
+      "edit": "Bewerken",
+      "editLabel": "Item bewerken",
+      "forget": "Vergeten",
+      "saveFailed": "Kon niet opslaan",
+      "undo": "Ongedaan maken",
+      "undone": "Ongedaan gemaakt",
+      "undoFailed": "Kon niet ongedaan maken",
+      "person": {
+        "title": "Over jou",
+        "hint": "Alleen jij ziet dit, en het wordt alleen in jouw gesprekken gebruikt.",
+        "empty": "Nog niets. Vertel de agent hoe je dingen graag hebt en hij onthoudt het.",
+        "placeholder": "bv. Ik krijg mijn salaris op de 5e"
+      },
+      "receipt": {
+        "add": "Onthouden:",
+        "update": "Bijgewerkt:",
+        "remove": "Vergeten:",
+        "everyone": "voor iedereen",
+        "full": "Het geheugen is vol, dus dit is niet opgeslagen. Open het tabblad Kennis om items samen te voegen of te verwijderen."
+      },
+      "general": {
+        "title": "Wat hij weet",
+        "hint": "Gebruikt in ieders gesprekken in deze workspace.",
+        "empty": "Nog niets. Algemene feiten over deze workspace komen hier.",
+        "placeholder": "bv. De categorie Wonen omvat huur en energie"
+      },
+      "allAgents": "Alle agents",
+      "thisAgent": "Deze agent",
+      "onlyThisAgent": "Alleen deze agent",
+      "moveToAll": "Delen met alle agents",
+      "moveToThis": "Alleen voor deze agent",
+      "loadFailed": "Kon het geheugen niet laden",
+      "retry": "Opnieuw proberen",
+      "changedSince": "Niet ongedaan gemaakt: je hebt dat item intussen gewijzigd.",
+      "usageOthers": "{{count}} van {{max}} · {{others}} bij andere agents"
+    },
+    "navigate": {
+      "open": "Openen",
+      "again": "Opnieuw openen"
     }
   },
   "reconciliation": {
@@ -4706,6 +5002,8 @@
     "sectionLinked": "Gekoppeld aan terugbetalingen",
     "sectionNet": "Telt als {{amount}} in rapporten",
     "sectionLeft": "{{amount}} nog niet gekoppeld",
+    "disabledTransfer": "Niet beschikbaar omdat deze transactie een overboeking is. Ontkoppel de overboeking om terugbetalingen te koppelen.",
+    "disabledTransferLinked": "Deze transactie is een overboeking, dus de gekoppelde terugbetalingen tellen niet mee. Ontkoppel de overboeking om ze weer te gebruiken.",
     "errors": {
       "transfer": "Een overboeking kan niet als terugbetaling worden gekoppeld.",
       "excluded": "Een transactie die buiten rapporten valt, kan niet als terugbetaling worden gekoppeld.",
@@ -4718,7 +5016,8 @@
       "beyondAmount": "Een terugbetaling kan niet voor meer dan haar bedrag worden gekoppeld.",
       "shrink": "Het bedrag kan niet lager zijn dan wat er al van is gekoppeld.",
       "unlinkFirstDirection": "Ontkoppel de terugbetalingen voordat je de richting wijzigt.",
-      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt."
+      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt.",
+      "unlinkFirstTransfer": "Ontkoppel de terugbetalingen voordat je haar als overboeking koppelt."
     }
   },
   "notifications": {
@@ -4957,5 +5256,30 @@
     "gone": "Deze uitnodiging is niet meer geldig. Vraag de afzender om een nieuwe.",
     "missing": "Deze link is onvolledig. Open de link uit de uitnodiging opnieuw.",
     "accountExists": "Er bestaat al een account met dit adres. Log in om de uitnodiging te accepteren."
+  },
+  "cardRecurring": {
+    "title": "Terugkerend op je kaarten",
+    "description": "Gevonden in kaartbetalingen van de afgelopen 12 maanden. Termijnbetalingen en overboekingen tellen niet mee.",
+    "subscriptions": "Abonnementen",
+    "habits": "Gewoonten",
+    "activeTotal": "Actief: {{amount}}/maand",
+    "habitsTotal": "{{amount}} in 12 maanden",
+    "perMonth": "{{amount}}/maand",
+    "perYear": "{{amount}} in 12 maanden",
+    "active": "Actief",
+    "stopped": "Gestopt",
+    "charges": "Afschrijvingen: {{count}}",
+    "hide": "Verbergen in deze lijst",
+    "unhide": "Weer tonen",
+    "showHidden": "Verborgen tonen ({{count}})",
+    "hideHidden": "Verborgen verbergen",
+    "none": "Niets gevonden.",
+    "unconverted": "Afschrijvingen in {{currencies}} tellen niet mee: er is geen wisselkoers.",
+    "installmentsLeftOut": "Termijnregels niet meegeteld: {{count}}",
+    "subscriptionsHint": "Ongeveer eens per maand afgeschreven. Een sterk wisselend bedrag toont het gemiddelde.",
+    "perMonthAverage": "gem. {{amount}}/maand",
+    "lastCharge": "Laatste afschrijving: {{amount}}",
+    "habitsHint": "Vaak uitgaven op dezelfde plek, wisselende bedragen.",
+    "onlyActive": "Alleen actieve"
   }
 }

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
+from app.core.currency import check_transaction_currency
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -49,8 +50,8 @@ SOURCE_ALREADY_LINKED_MESSAGE = "This transaction already belongs to a recurring
 
 async def _verify_account_in_workspace(
     session: AsyncSession, workspace_id: uuid.UUID, account_id: uuid.UUID
-) -> None:
-    """Raise ValueError if the account isn't reachable from this workspace."""
+) -> Account:
+    """The account, or ValueError if it isn't reachable from this workspace."""
     result = await session.execute(
         select(Account)
         .outerjoin(BankConnection)
@@ -62,8 +63,10 @@ async def _verify_account_in_workspace(
             ),
         )
     )
-    if result.scalar_one_or_none() is None:
+    account = result.scalar_one_or_none()
+    if account is None:
         raise ValueError("Account not found")
+    return account
 
 
 async def _verify_category_in_workspace(
@@ -153,12 +156,14 @@ async def create_recurring_transaction(
     user_id: uuid.UUID,
     data: RecurringTransactionCreate,
 ) -> RecurringTransaction:
-    await _verify_account_in_workspace(session, workspace_id, data.account_id)
+    account = await _verify_account_in_workspace(session, workspace_id, data.account_id)
+    # The same rule as a transaction: a supported code, or the account's own.
+    currency = check_transaction_currency(data.currency, account.currency)
     await _verify_category_in_workspace(session, workspace_id, data.category_id)
     if data.category_id and data.category_lines and data.category_lines.lines:
         raise ValueError("Choose either a category or a split across categories")
     await _fetch_rate_and_check_bounds(
-        session, user_id, data.amount, data.currency, data.start_date
+        session, user_id, data.amount, currency, data.start_date
     )
     source_transaction = None
     if data.source_transaction_id is not None:
@@ -202,7 +207,7 @@ async def create_recurring_transaction(
         category_id=data.category_id,
         description=data.description,
         amount=data.amount,
-        currency=data.currency,
+        currency=currency,
         type=data.type,
         frequency=data.frequency,
         weekend_adjustment=data.weekend_adjustment,
@@ -245,6 +250,12 @@ async def update_recurring_transaction(
         return None
 
     update_data = data.model_dump(exclude_unset=True)
+    if "currency" in update_data:
+        # A new code must be supported; the bill's own one is kept as it is,
+        # so a bill stored before this check still saves other edits.
+        update_data["currency"] = check_transaction_currency(
+            update_data["currency"], recurring.currency
+        )
     new_amount = update_data.get("amount", recurring.amount)
     new_currency = update_data.get("currency") or recurring.currency
     if (new_amount, new_currency) != (recurring.amount, recurring.currency):
@@ -259,6 +270,12 @@ async def update_recurring_transaction(
     )
     if not recurring:
         return None
+    if "currency" in update_data:
+        # Checked again against the locked row: an edit that committed while
+        # this one waited may have moved the bill off the code sent back.
+        update_data["currency"] = check_transaction_currency(
+            update_data["currency"], recurring.currency
+        )
     # Same payload rules as a transaction: absent keeps the parts, a list
     # replaces them, an empty list undoes the split.
     lines_payload = data.category_lines if "category_lines" in update_data else None

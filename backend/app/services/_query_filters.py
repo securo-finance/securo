@@ -9,12 +9,15 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select
+from sqlalchemy import (
+    ARRAY, Uuid, and_, any_, case, exists, func, literal_column, not_, or_, select, true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.app_clock import app_today
 from app.core import row_security
+from app.core.money import as_stored_amount
 from app.core.shared_scope import (
     bound_workspace_id,
     in_bound_workspace,
@@ -22,6 +25,7 @@ from app.core.shared_scope import (
 )
 from app.models.account import Account
 from app.models.category import Category
+from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.category_defaults import (
@@ -184,6 +188,115 @@ def account_totals_aggregate_first(
     return query
 
 
+def is_card_repayment():
+    """A payment into a card: the credit leg of a transfer, which the bill
+    totals net against older debt first (issue #668), or an unpaired credit
+    filed in a transfer-like category, which `counts_on_bill` keeps off the
+    bill and leaves to the older debt."""
+    transfer_category = and_(
+        Transaction.category_id.is_not(None),
+        Transaction.category_id.in_(_transfer_category_ids()),
+    )
+    return and_(
+        Transaction.type == "credit",
+        Transaction.source != "opening_balance",
+        or_(Transaction.transfer_pair_id.is_not(None), transfer_category),
+    )
+
+
+def _effective_date_is_a_placement():
+    """Whether a row's ``effective_date`` places it on a bill.
+    ``compute_effective_date`` always lands after the purchase date, so an
+    ``effective_date`` equal to the purchase date is only the fallback of a
+    card without both cycle days, except on a sync-pending row, which the
+    pending guard keeps off every bill whose due date it does not name."""
+    return or_(
+        Transaction.effective_date > Transaction.date,
+        and_(Transaction.source == "sync", Transaction.status == "pending"),
+    )
+
+
+def preclassified_to_bill(bill_due_date):
+    """A row no bill is linked to that the cycle math already filed on the
+    bill due on ``bill_due_date`` (sync-pending charges of the open bill,
+    issue #92). NULL-safe, so it can be negated."""
+    return func.coalesce(
+        and_(
+            Transaction.effective_date == bill_due_date,
+            _effective_date_is_a_placement(),
+        ),
+        False,
+    )
+
+
+def filed_on_a_bill(other_than=None):
+    """A row whose ``effective_date`` places it on one of its card's
+    bills, other than the one due on ``other_than`` when given. Such a row
+    counts on that bill only, so the purchase window of another bill does
+    not take it too, and it is older debt exactly for the bills after it.
+    The bill table is aliased so a ``other_than`` subquery on it is not
+    correlated to this one."""
+    bill = aliased(CreditCardBill)
+    bill_match = [
+        bill.account_id == Transaction.account_id,
+        bill.due_date == Transaction.effective_date,
+    ]
+    if other_than is not None:
+        bill_match.append(bill.due_date != other_than)
+    return and_(
+        _effective_date_is_a_placement(),
+        exists(select(bill.id).where(*bill_match)),
+    )
+
+
+def in_bill_window(
+    date_col,
+    date_from: Optional[date],
+    date_to: Optional[date],
+    purchase_window: Optional[tuple[date, date]],
+    bill_due_date,
+):
+    """Whether a row no bill is linked to belongs to the bill whose window
+    is ``[date_from, date_to]`` (previous due date + 1, due date).
+
+    A row moved by hand onto a bill (``effective_bill_date``, #162) names it
+    by its due date, so it is placed by the bill window. So is a payment into
+    the card (``is_card_repayment``): one made between the close and the due
+    date pays this bill, not the cycle it was made in. Any other row is
+    placed by the cycle it was made in, ``purchase_window`` from
+    ``credit_card_service.bill_purchase_window``, so a purchase made after
+    the close counts only on the next bill, or by ``preclassified_to_bill``
+    when the cycle math already filed it on this bill's due date
+    ``bill_due_date``. A row filed on another existing bill
+    (``filed_on_a_bill``) stays there, so a row counts on one bill at most.
+    Without a purchase window every row is placed by the bill window."""
+    bounds = []
+    if date_from is not None:
+        bounds.append(date_col >= date_from)
+    if date_to is not None:
+        bounds.append(date_col <= date_to)
+    in_window = and_(true(), *bounds)
+    if purchase_window is None:
+        return in_window
+    first, last = purchase_window
+    by_bill_window = or_(
+        Transaction.effective_bill_date.is_not(None), is_card_repayment(),
+    )
+    return or_(
+        and_(by_bill_window, in_window),
+        and_(
+            not_(by_bill_window),
+            or_(
+                and_(
+                    date_col >= first, date_col <= last,
+                    not_(filed_on_a_bill(other_than=bill_due_date)),
+                ),
+                preclassified_to_bill(bill_due_date),
+            ),
+        ),
+    )
+
+
 def reporting_date_col(accounting_mode: str):
     """Return the SQL date expression used for period attribution.
 
@@ -281,21 +394,52 @@ def line_amount():
     )
 
 
+def _lines_before():
+    """What the joined part's earlier lines (by position) add up to."""
+    earlier = aliased(TransactionCategoryLine, name="earlier_line")
+    return (
+        select(func.coalesce(func.sum(earlier.amount), 0))
+        .where(
+            earlier.transaction_id == CATEGORY_LINE.transaction_id,
+            earlier.position < CATEGORY_LINE.position,
+        )
+        .correlate(CATEGORY_LINE)
+        .scalar_subquery()
+    )
+
+
+def _line_share_in_cents(total):
+    """The joined part's share of `total`, a row-level figure in cents.
+
+    Each part is the rounded running total through it minus the rounded
+    running total before it, so the parts are whole cents and add up to
+    `total` exactly (10.00 in three equal lines is 3.33, 3.34 and 3.33).
+    Unrounded shares (3.333...) left every view to round on its own: the
+    Statement per category, the dashboard per month, the budget not at all.
+    Multiplying before dividing keeps an exact share exact (150 * 100 / 150
+    is 100); the `* 1.0` keeps SQLite from dividing two integers.
+    """
+    whole = func.nullif(func.abs(Transaction.amount), 0)
+    before = _lines_before()
+
+    def running(amount):
+        return func.round((total * amount * literal_column("1.0")) / whole, 2)
+
+    return case(
+        (CATEGORY_LINE.id.is_(None), total),
+        else_=running(before + CATEGORY_LINE.amount) - running(before),
+    )
+
+
 def line_amount_primary(viewer: Optional["ViewerCurrency"] = None):
     """The joined part's `amount_primary` (NULL when the row has none).
 
-    Multiplying before dividing keeps the result exact whenever the part's
-    share is (150 * 100 / 150 is 100, where 150 * (100 / 150) carries a
-    rounded ratio into every total). The `* 1.0` keeps SQLite from dividing
-    two integers. With a `viewer`, the stamp is read in their currency, so
-    another member's row is converted instead of taken as theirs.
+    In whole cents that add up to the row's own, see `_line_share_in_cents`.
+    With a `viewer`, the stamp is read in their currency, so another
+    member's row is converted instead of taken as theirs.
     """
     primary = viewer.amount() if viewer is not None else Transaction.amount_primary
-    return case(
-        (CATEGORY_LINE.id.is_(None), primary),
-        else_=(primary * CATEGORY_LINE.amount * literal_column("1.0"))
-        / func.nullif(func.abs(Transaction.amount), 0),
-    )
+    return _line_share_in_cents(primary)
 
 
 def line_primary_or_amount(viewer: Optional["ViewerCurrency"] = None):
@@ -308,11 +452,7 @@ def line_amount_account():
 
     Same arithmetic as `line_amount_primary`, for the account's currency.
     """
-    return case(
-        (CATEGORY_LINE.id.is_(None), Transaction.amount_account),
-        else_=(Transaction.amount_account * CATEGORY_LINE.amount * literal_column("1.0"))
-        / func.nullif(func.abs(Transaction.amount), 0),
-    )
+    return _line_share_in_cents(Transaction.amount_account)
 
 
 def line_account_or_amount():
@@ -777,6 +917,8 @@ async def _others_share_in_primary(
     row,
     primary_currency: Optional[str],
     rates: dict[tuple[str, date], Optional[Decimal]],
+    *,
+    in_cents: bool = True,
 ) -> Optional[Decimal]:
     """The non-owner shares of one row, in the primary currency.
 
@@ -788,6 +930,12 @@ async def _others_share_in_primary(
     number in the primary currency. ``rates`` keeps each currency and date
     the aggregation resolved, found or not, so a day with no rate is looked
     up once rather than once per row.
+
+    The share comes back in cents, so every report subtracts the same ones.
+    A caller that adds several parts of one row and rounds the sum itself
+    (reimbursement netting splits one refund's cents over its allocations)
+    asks for ``in_cents=False``: rounding each part first lets the sum drift
+    a cent from the row's own.
     """
     _id, _cat, _type, currency, amount, amount_primary, tx_date, others = row
     others = Decimal(str(others or 0))
@@ -797,7 +945,9 @@ async def _others_share_in_primary(
         return others
     full = abs(Decimal(str(amount or 0)))
     if amount_primary is not None and full:
-        return others * abs(Decimal(str(amount_primary))) / full
+        if not in_cents:
+            return others * abs(Decimal(str(amount_primary))) / full
+        return others_in_stamp(others, amount, amount_primary)
     if (currency or "").upper() == primary_currency.upper():
         return others
 
@@ -811,7 +961,25 @@ async def _others_share_in_primary(
     rate = rates[key]
     if rate is None:
         return None
-    return (others * rate).quantize(Decimal("0.01"))
+    return as_stored_amount(others * rate) if in_cents else others * rate
+
+
+def others_in_stamp(others, amount, stamp) -> Decimal:
+    """``others``, a part of a row in the row's own currency, at the rate
+    the row's ``stamp`` holds, rounded to cents (ADR 0008).
+
+    A converted part is usually a fraction of a cent. Every report takes it
+    off its totals through here, one row at a time, so each one subtracts
+    the same cents: summing exact parts let the statement, which rounds per
+    category, land a cent away from the dashboard, which rounds the total,
+    and left budgets with values like 208.36417.
+    """
+    full = abs(Decimal(str(amount or 0)))
+    if not full:
+        return Decimal("0")
+    return as_stored_amount(
+        Decimal(str(others or 0)) * abs(Decimal(str(stamp or 0))) / full
+    )
 
 
 async def owner_split_offset_pnl(

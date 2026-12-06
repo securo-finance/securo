@@ -837,6 +837,7 @@
     "passkeyNeverUsed": "Nunca"
   },
   "dashboard": {
+    "uncategorized": "Sem categoria",
     "title": "Painel",
     "greetingMorning": "Bom dia",
     "greetingAfternoon": "Boa tarde",
@@ -1386,6 +1387,7 @@
     "syncDone": "Sincronização concluída",
     "syncRateLimited": "Limite diário do banco atingido, nenhum dado novo foi buscado. Tente novamente mais tarde.",
     "syncPartial": "Algumas contas foram atualizadas, mas o limite diário do banco foi atingido para as outras. Elas serão tentadas de novo mais tarde.",
+    "syncTimedOut": "A sincronização atingiu o tempo limite aguardando uma resposta. Ela ainda pode terminar em segundo plano — atualize em instantes para conferir.",
     "syncError": "Erro ao sincronizar",
     "syncFailure": {
       "failedAt": "A última sincronização falhou em {{when}}.",
@@ -1430,7 +1432,6 @@
     "confirmClose": "Encerrar esta conta? Ela será ocultada dos totais.",
     "confirmCloseBank": "Isso também interromperá a sincronização desta conta.",
     "mergedCount": "{{count}} transações mescladas com dados sincronizados",
-    "selectConnector": "Selecionar Conector",
     "selectConnectorDesc": "Escolha um provedor de conexão bancária",
     "connectorNotConfigured": "Este conector requer configuração. Configure as credenciais necessárias para habilitá-lo.",
     "connectorAskAdmin": "Este conector não está configurado. Peça a um administrador para configurá-lo.",
@@ -1447,8 +1448,7 @@
       "simplefin": {
         "name": "Bancos dos EUA e do Canadá",
         "description": "Bancos dos Estados Unidos e do Canadá."
-      },
-      "unavailable": "Indisponível no momento. Tente mais tarde."
+      }
     },
     "selectCountry": "Selecione o país",
     "selectCountryDesc": "Escolha o país do seu banco",
@@ -1565,9 +1565,6 @@
     "importPending": "Importar transações pendentes",
     "syncAssets": "Importar ativos de investimento",
     "syncAssetsHint": "Quando desativado, esta conexão sincroniza contas e transações, mas não altera os investimentos do provedor.",
-    "initialSyncSettings": "Opções de sincronização",
-    "initialSyncSettingsDesc": "Escolha o que o Securo deve importar antes de abrir o conector.",
-    "continueToConnector": "Continuar para o conector",
     "providerFailed": "O provedor bancário não conseguiu concluir o pedido. Tente de novo em instantes.",
     "syncFailed": "A sincronização falhou. Tente de novo em instantes."
   },
@@ -1710,7 +1707,11 @@
     "wallet": "Carteira",
     "selectWallet": "Selecionar carteira",
     "walletHint": "Acompanhe este objetivo pelo valor combinado de todos os ativos na carteira selecionada.",
-    "saveFailed": "Não foi possível salvar a meta. Tente de novo."
+    "saveFailed": "Não foi possível salvar a meta. Tente de novo.",
+    "notFound": "Esta meta não existe mais.",
+    "linkedAccountNotFound": "A conta vinculada não foi encontrada.",
+    "linkedAssetNotFound": "O ativo vinculado não foi encontrado.",
+    "linkedWalletNotFound": "A carteira vinculada não foi encontrada."
   },
   "recurring": {
     "makeFromTransaction": "Nova recorrente a partir desta transação",
@@ -2089,6 +2090,9 @@
     "name": "Nome",
     "icon": "Ícone",
     "color": "Cor",
+    "colorPicker": "Seletor de cor",
+    "colorText": "Cor em hex ou RGB",
+    "colorInvalid": "Digite uma cor como #E1B99D ou rgb(225, 185, 157).",
     "position": "Posição",
     "created": "Grupo criado",
     "updated": "Grupo atualizado",
@@ -2265,7 +2269,8 @@
       "split_in_future": "o desdobramento não pode ter data futura",
       "nothing_held_before_split": "nenhuma unidade na carteira antes do desdobramento",
       "too_large": "deixaria o ativo grande demais para guardar",
-      "holding_moved": "a posição foi renomeada ou mudou de carteira enquanto a importação corria"
+      "holding_moved": "a posição foi renomeada, mudou de carteira ou foi arquivada enquanto a importação corria",
+      "ambiguous_holding": "esta carteira tem mais de uma posição manual deste ativo; registre a ordem na posição certa"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2409,6 +2414,7 @@
     "sourcePurchase": "Compra",
     "valueAdded": "Valor adicionado",
     "valueDeleted": "Valor excluído",
+    "valueTooLarge": "{{field}} é grande demais. O máximo permitido é {{max}}.",
     "sold": "Vendido",
     "synced": "Sincronizado",
     "syncedFrom": "Sincronizado via {{source}}",
@@ -2466,6 +2472,7 @@
     "performanceRisk": "Risco",
     "performanceRiskHint": "Observado de {{start}} a {{end}} ({{observations}} retornos). Sharpe, Sortino e Calmar exigem ao menos 60 retornos.",
     "performanceRiskHintLimited": "Observado de {{start}} a {{end}} ({{observations}} retornos). O período é limitado pelas avaliações disponíveis; Sharpe, Sortino e Calmar exigem ao menos 60 retornos.",
+    "performanceRiskComparable": "A carteira e os benchmarks usam as mesmas datas de observação.",
     "performanceRiskSeries": "Série",
     "performanceRiskObservations": "Retornos",
     "performanceRiskAnnualizedReturn": "Retorno anualizado",
@@ -2529,7 +2536,34 @@
     "confirmRegenerate": "Os parâmetros de crescimento foram alterados. Todos os valores gerados automaticamente serão excluídos e recalculados. Valores manuais serão mantidos.",
     "regenerate": "Regenerar",
     "linkedLoans": "Empréstimos vinculados",
-    "propertyEquity": "Valor {{value}} · Dívida {{debt}} · Patrimônio {{equity}}"
+    "propertyEquity": "Valor {{value}} · Dívida {{debt}} · Patrimônio {{equity}}",
+    "performanceCustomBenchmarkHint": "Benchmarks personalizados combinam de 2 a 6 componentes com rebalanceamento diário para os pesos-alvo, após converter cada componente para a moeda da sua carteira.",
+    "customBenchmarksTitle": "Benchmarks personalizados",
+    "customBenchmarkCreate": "Criar benchmark personalizado",
+    "customBenchmarkCreateTitle": "Criar benchmark personalizado",
+    "customBenchmarkEditTitle": "Editar benchmark personalizado",
+    "customBenchmarkDialogDescription": "Combine de 2 a 6 índices, ETFs, ações ou criptos em um benchmark personalizado com pesos-alvo.",
+    "customBenchmarkNameLabel": "Nome do benchmark",
+    "customBenchmarkNamePlaceholder": "ex.: 80/20 Global",
+    "customBenchmarkSearchLabel": "Adicionar componente",
+    "customBenchmarkSearchPlaceholder": "Busque um índice, ETF, ação ou cripto…",
+    "customBenchmarkComponentsLabel": "Componentes ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Pesquise acima para adicionar de 2 a 6 componentes.",
+    "customBenchmarkNeedMoreComponents": "Adicione pelo menos {{min}} componentes.",
+    "customBenchmarkWeightLabel": "Peso para {{name}} (%)",
+    "customBenchmarkSplitEqually": "Dividir igualmente",
+    "customBenchmarkTotalExact": "Total: 100%",
+    "customBenchmarkTotalRemaining": "Total: {{total}}% (restam {{remaining}}%)",
+    "customBenchmarkTotalOver": "Total: {{total}}% ({{over}}% acima)",
+    "customBenchmarkInvalidWeight": "Cada peso deve estar entre 0,01% e 99,99% com até 2 casas decimais.",
+    "customBenchmarkRemoveComponent": "Remover {{name}}",
+    "customBenchmarkEditLabel": "Editar {{name}}",
+    "customBenchmarkDeleteLabel": "Excluir {{name}}",
+    "customBenchmarkCreated": "Benchmark personalizado “{{name}}” criado",
+    "customBenchmarkUpdated": "Benchmark personalizado “{{name}}” atualizado",
+    "customBenchmarkDeleted": "Benchmark personalizado “{{name}}” excluído",
+    "customBenchmarkSaveError": "Não foi possível salvar o benchmark personalizado.",
+    "customBenchmarkDeleteError": "Não foi possível excluir o benchmark personalizado."
   },
   "reports": {
     "section": "Análises",
@@ -2666,7 +2700,20 @@
       "page": "Página {{page}} de {{pages}}",
       "previousPage": "Página anterior",
       "nextPage": "Próxima página"
-    }
+    },
+    "rangeHint30d": "Últimos 30 dias",
+    "rangeHintLast3m": "Últimos 3 meses",
+    "rangeHintLast6m": "Últimos 6 meses",
+    "rangeHintLast12m": "Últimos 12 meses",
+    "rangeHintLast24m": "Últimos 24 meses",
+    "rangeHintYtd": "Do início do ano até hoje",
+    "rangeHintNext3m": "Próximos 3 meses",
+    "rangeHintNext6m": "Próximos 6 meses",
+    "rangeHintNext12m": "Próximos 12 meses",
+    "intervalHintDaily": "Diário",
+    "intervalHintWeekly": "Semanal",
+    "intervalHintMonthly": "Mensal",
+    "intervalHintYearly": "Anual"
   },
   "payees": {
     "noPayeeFound": "Nenhuma pessoa encontrada.",
@@ -3227,9 +3274,209 @@
     "next": "Próximo",
     "back": "Voltar",
     "finish": "Começar",
-    "firstAccessTitle": "Antes de começar",
-    "firstAccessDesc": "Escolha o idioma e o tema do Securo. Você pode trocar os dois depois no menu da conta.",
-    "firstAccessContinue": "Continuar"
+    "gettingStarted": "Seus primeiros passos",
+    "gettingStartedDesc": "Volte a esta lista quando quiser. Cada passo se marca sozinho conforme você avança."
+  },
+  "onboardingChat": {
+    "hello": "Oi! Eu sou o Securo. Alguns toques rápidos e eu deixo tudo configurado em volta do que você quer.",
+    "askName": "Como posso te chamar?",
+    "namePlaceholder": "Seu primeiro nome",
+    "niceNamed": "Prazer, {{name}}.",
+    "niceAnon": "Sem problema.",
+    "askAudience": "Para quem é?",
+    "audiences": {
+      "personal": "Só para mim",
+      "couple": "Eu e meu par ou família",
+      "business": "Meu negócio"
+    },
+    "askBusinessName": "Qual o nome do negócio? Vou abrir um workspace para ele, separado do seu dinheiro pessoal.",
+    "businessNameLabel": "Nome do negócio",
+    "defaultBusinessName": "Meu negócio",
+    "askIntents": "Como você espera que o Securo te ajude?",
+    "askIntentsCouple": "Como vocês esperam que o Securo ajude?",
+    "askIntentsBusiness": "Como o Securo pode ajudar o negócio?",
+    "pickUpTo": "Escolha até {{count}}",
+    "intents": {
+      "debt": "Sair das dívidas e do cartão",
+      "spending": "Entender para onde vai o dinheiro",
+      "reserve": "Montar uma reserva de emergência",
+      "dream": "Juntar para um sonho",
+      "investments": "Acompanhar e fazer crescer meus investimentos",
+      "household": "Organizar as contas da casa a dois",
+      "separate_money": "Separar o dinheiro da empresa do meu",
+      "cash_flow": "Saber quanto vou ter em caixa nos próximos 30 dias",
+      "get_paid": "Cobrar e receber em dia",
+      "expenses": "Controlar as despesas da empresa"
+    },
+    "questions": {
+      "weight": "O que pesa mais?",
+      "cap": "Você já sabe quanto quer gastar por mês?",
+      "months": "Quantos meses de segurança você quer?",
+      "what": "Para o que você está juntando?",
+      "when": "Quando você quer chegar lá?",
+      "where": "Onde você investe hoje?",
+      "split": "Como vocês dividem as despesas?",
+      "own_account": "A empresa tem conta própria?",
+      "receive": "Como você costuma receber?",
+      "issue": "Você emite cobranças ou faturas?",
+      "people": "Quantas pessoas gastam pela empresa?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Cartão rotativo",
+        "overdraft": "Cheque especial",
+        "loan": "Empréstimo ou financiamento"
+      },
+      "cap": {
+        "yes": "Sim, tenho um valor",
+        "not_yet": "Ainda não"
+      },
+      "months": {
+        "3": "3 meses",
+        "6": "6 meses",
+        "12": "12 meses"
+      },
+      "what": {
+        "trip": "Uma viagem",
+        "home": "Uma casa",
+        "car": "Um carro",
+        "other": "Outra coisa"
+      },
+      "when": {
+        "6m": "Em 6 meses",
+        "1y": "Em 1 ano",
+        "2y": "Em 2 anos ou mais"
+      },
+      "where": {
+        "broker": "Corretora ou banco",
+        "treasury": "Tesouro Direto",
+        "bank": "Poupança ou CDB do banco",
+        "crypto": "Cripto ou exterior",
+        "none": "Ainda não invisto"
+      },
+      "split": {
+        "half": "Meio a meio",
+        "income": "Proporcional à renda",
+        "joint": "Uma conta só"
+      },
+      "own_account": {
+        "yes": "Sim",
+        "not_yet": "Ainda uso a minha"
+      },
+      "receive": {
+        "transfer": "Pix",
+        "slip": "Boleto",
+        "card": "Cartão",
+        "invoice": "Fatura emitida"
+      },
+      "issue": {
+        "here": "Sim, quero fazer aqui",
+        "elsewhere": "Sim, em outro sistema"
+      },
+      "people": {
+        "me": "Só eu",
+        "few": "De 2 a 5",
+        "many": "Mais de 5"
+      }
+    },
+    "freeTextLabel": "Me conta com suas palavras",
+    "freeTextPlaceholder": "Ou me conta com suas palavras…",
+    "send": "Enviar",
+    "reading": "Lendo…",
+    "understood": "Entendi: {{intents}}.",
+    "notUnderstood": "Não consegui encaixar isso. Escolha a opção mais próxima acima.",
+    "noAssistant": "O assistente ainda não está configurado neste workspace, então não consigo ler frases. Escolha a opção mais próxima acima.",
+    "numbers": {
+      "debt": "Vamos descobrir quanto o cartão está custando de verdade. De onde vêm seus números?",
+      "spending": "Traga seus números e eu te mostro para onde o dinheiro foi.",
+      "reserve": "Com seus números aqui, eu calculo o tamanho da sua reserva.",
+      "dream": "Traga seus números e eu te digo quanto guardar por mês.",
+      "investments": "Conecte ou importe e eu junto sua carteira num lugar só.",
+      "household": "Traga seus números e eu ajudo vocês a ver quem pagou o quê.",
+      "separate_money": "Traga as contas e eu ajudo a separar empresa e pessoal.",
+      "cash_flow": "Traga suas contas e em segundos você vê os próximos 30 dias.",
+      "get_paid": "Traga seus números e eu mostro o que vai entrar e o que está atrasado.",
+      "expenses": "Traga as contas da empresa e eu organizo as despesas.",
+      "default": "Último passo: de onde vêm seus números?"
+    },
+    "numbersChoice": {
+      "accounts": "Conectar meu banco",
+      "import": "Importar um extrato",
+      "dashboard": "Depois"
+    },
+    "settingUp": "Montando seu Securo…",
+    "skip": "Pular",
+    "continue": "Continuar",
+    "skipped": "Pular",
+    "skipAll": "Pular configuração",
+    "helloNamed": "Oi, {{name}}! Eu sou o Securo. Alguns toques rápidos e eu deixo tudo configurado em volta do que você quer.",
+    "pickUpToOrWrite": "Escolha até {{count}}, ou escreva do seu jeito abaixo",
+    "followUpPlaceholder": "Ou responda com suas palavras…",
+    "thinking": "Pensando…",
+    "signOff": "Sempre que precisar, pode contar comigo. Você me encontra aqui no chat. Vou estar sempre te ajudando na sua jornada para atingir suas metas financeiras.",
+    "typing": "Securo está digitando",
+    "introWelcome": "Boas-vindas",
+    "introWelcomeNamed": "Boas-vindas, {{name}}",
+    "introTagline": "Seu dinheiro, do seu jeito.",
+    "introSkip": "Clique ou aperte qualquer tecla para continuar",
+    "loadFailed": "Não consegui carregar as perguntas."
+  },
+  "gettingStarted": {
+    "doneTitle": "Tudo configurado",
+    "doneDesc": "O essencial está no lugar. Seu dashboard ganha vida conforme seus dados crescem.",
+    "close": "Fechar",
+    "hide": "Ocultar primeiros passos",
+    "optional": "Opcional",
+    "progress": "{{done}} de {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Adicione suas contas",
+        "desc": "Conta corrente, poupança, cartões: comece cada uma com o saldo."
+      },
+      "transactions": {
+        "title": "Traga suas transações",
+        "desc": "Importe um extrato do seu banco ou lance à mão."
+      },
+      "bank": {
+        "title": "Conecte seu banco",
+        "desc": "Mantenha suas contas sincronizadas automaticamente."
+      },
+      "budget": {
+        "title": "Defina um orçamento",
+        "desc": "Escolha quanto gastar por categoria a cada mês."
+      },
+      "goal": {
+        "title": "Crie uma meta",
+        "desc": "Junte para uma viagem, uma reserva ou o que quiser."
+      },
+      "share": {
+        "title": "Convide alguém",
+        "desc": "Compartilhe este workspace com quem divide a vida financeira com você."
+      },
+      "sharePartner": {
+        "title": "Convide seu par",
+        "desc": "Vocês dois veem os mesmos números, cada um com o próprio login."
+      },
+      "shareTeam": {
+        "title": "Convide sua equipe",
+        "desc": "Quem gasta pela empresa, cada pessoa com o próprio login."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} levou {{amount}} este mês.",
+      "topCategoryVs": "{{category}} levou {{amount}} este mês, {{ratio}}x o que foi para {{next}}.",
+      "reserve": "Você gasta {{average}} num mês médio. {{months}} meses de segurança são {{target}}; seu saldo cobre {{covered}}% disso.",
+      "subscriptions": "Cobranças recorrentes encontradas: {{count}}, somando {{amount}} por mês.",
+      "topCategoryPast": "{{category}} levou {{amount}} em {{month}}.",
+      "topCategoryPastVs": "{{category}} levou {{amount}} em {{month}}, {{ratio}}x o que foi para {{next}}."
+    },
+    "welcomeNamed": "Boas-vindas, {{name}}! Vamos deixar seu Securo pronto",
+    "welcome": "Boas-vindas! Vamos deixar seu Securo pronto",
+    "startHere": "Comece pelo passo em destaque. Cada um se marca sozinho conforme você avança, e esta lista fica aqui até você terminar.",
+    "nextStep": "Próximo passo",
+    "start": "Começar",
+    "askAssistant": "Perguntar ao assistente",
+    "askAssistantHint": "Não sabe por onde começar? O assistente te guia em qualquer passo."
   },
   "agents": {
     "templates": {
@@ -3770,6 +4017,55 @@
         "stopped": "Parou de responder",
         "agent_error": "O agente não conseguiu responder"
       }
+    },
+    "memory": {
+      "title": "Memória",
+      "subtitle": "O que seus agentes aprendem nas conversas, compartilhado entre todos, a não ser que fique só com este. Salvo sozinho; você pode editar ou apagar qualquer coisa.",
+      "on": "Ligada",
+      "off": "Desligada",
+      "toggle": "Lembrar entre conversas",
+      "offHint": "A memória está desligada: o agente não a lê nem salva nada.",
+      "usage": "{{count}} de {{max}}",
+      "add": "Adicionar",
+      "edit": "Editar",
+      "editLabel": "Editar item",
+      "forget": "Esquecer",
+      "saveFailed": "Não foi possível salvar",
+      "undo": "Desfazer",
+      "undone": "Desfeito",
+      "undoFailed": "Não foi possível desfazer",
+      "person": {
+        "title": "Sobre você",
+        "hint": "Só você vê isto, e só é usado nas suas conversas.",
+        "empty": "Nada ainda. Diga ao agente como você gosta das coisas e ele vai lembrar.",
+        "placeholder": "ex.: Recebo salário no dia 5"
+      },
+      "receipt": {
+        "add": "Lembrei:",
+        "update": "Atualizei:",
+        "remove": "Esqueci:",
+        "everyone": "para todos",
+        "full": "A memória está cheia, então isto não foi salvo. Abra a aba Conhecimento para juntar ou apagar itens."
+      },
+      "general": {
+        "title": "O que ele sabe",
+        "hint": "Usado nas conversas de todos neste workspace.",
+        "empty": "Nada ainda. Fatos gerais sobre este workspace ficam aqui.",
+        "placeholder": "ex.: A categoria Casa cobre aluguel e contas"
+      },
+      "allAgents": "Todos os agentes",
+      "thisAgent": "Este agente",
+      "onlyThisAgent": "Só este agente",
+      "moveToAll": "Compartilhar com todos os agentes",
+      "moveToThis": "Deixar só com este agente",
+      "loadFailed": "Não foi possível carregar a memória",
+      "retry": "Tentar de novo",
+      "changedSince": "Não desfeito: você alterou esse item depois.",
+      "usageOthers": "{{count}} de {{max}} · {{others}} com outros agentes"
+    },
+    "navigate": {
+      "open": "Abrir",
+      "again": "Abrir de novo"
     }
   },
   "reconciliation": {
@@ -4719,6 +5015,8 @@
     "sectionLinked": "Vinculado a reembolsos",
     "sectionNet": "Conta como {{amount}} nos relatórios",
     "sectionLeft": "{{amount}} ainda sem vínculo",
+    "disabledTransfer": "Indisponível porque esta transação é uma transferência. Desvincule a transferência para vincular reembolsos.",
+    "disabledTransferLinked": "Esta transação é uma transferência, então os reembolsos vinculados não contam. Desvincule a transferência para usá-los novamente.",
     "errors": {
       "transfer": "Uma transferência não pode ser vinculada como reembolso.",
       "excluded": "Uma transação fora dos relatórios não pode ser vinculada como reembolso.",
@@ -4731,7 +5029,8 @@
       "beyondAmount": "Um reembolso não pode ser vinculado por mais do que o seu valor.",
       "shrink": "O valor não pode ser menor do que o já vinculado a partir dele.",
       "unlinkFirstDirection": "Desvincule os reembolsos antes de mudar a direção.",
-      "unlinkFirstGroupSplit": "Desvincule os reembolsos antes de dividir entre pessoas."
+      "unlinkFirstGroupSplit": "Desvincule os reembolsos antes de dividir entre pessoas.",
+      "unlinkFirstTransfer": "Desvincule os reembolsos antes de vincular como transferência."
     }
   },
   "notifications": {
@@ -4977,5 +5276,30 @@
     "gone": "Este convite não é mais válido. Peça um novo a quem enviou.",
     "missing": "Este link está incompleto. Abra de novo o link do convite.",
     "accountExists": "Já existe uma conta com este endereço. Entre para aceitar o convite."
+  },
+  "cardRecurring": {
+    "title": "Recorrentes nos seus cartões",
+    "description": "Encontradas nas compras de cartão dos últimos 12 meses. Parcelas e Pix ficam de fora.",
+    "subscriptions": "Assinaturas",
+    "habits": "Hábitos",
+    "activeTotal": "Ativas: {{amount}}/mês",
+    "habitsTotal": "{{amount}} em 12 meses",
+    "perMonth": "{{amount}}/mês",
+    "perYear": "{{amount}} em 12 meses",
+    "active": "Ativa",
+    "stopped": "Parou",
+    "charges": "Cobranças: {{count}}",
+    "hide": "Ocultar desta lista",
+    "unhide": "Mostrar de novo",
+    "showHidden": "Mostrar ocultos ({{count}})",
+    "hideHidden": "Esconder ocultos",
+    "none": "Nada encontrado.",
+    "unconverted": "Cobranças em {{currencies}} ficaram de fora: não há cotação para elas.",
+    "installmentsLeftOut": "Parcelas deixadas de fora: {{count}}",
+    "subscriptionsHint": "Cobrado cerca de uma vez por mês. Conta que varia muito aparece pela média.",
+    "perMonthAverage": "média de {{amount}}/mês",
+    "lastCharge": "Última cobrança: {{amount}}",
+    "habitsHint": "Gastos frequentes no mesmo lugar, com valores variados.",
+    "onlyActive": "Só ativas"
   }
 }

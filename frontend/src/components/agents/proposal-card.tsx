@@ -27,6 +27,9 @@ import { describeSchedule } from '@/lib/routine-schedule'
 interface Props {
   toolCallId: string
   data: ProposalData
+  /** The raw payload behind a disclosure, for who builds agents; hidden
+   *  where the chat is for people only (a managed instance). */
+  showRaw?: boolean
 }
 
 const APPLIED_KEY = 'securo:agent-proposal-applied'
@@ -45,7 +48,7 @@ function persistApplied(toolCallId: string, ref?: string) {
   localStorage.setItem(APPLIED_KEY, JSON.stringify(all))
 }
 
-export function ProposalCard({ toolCallId, data }: Props) {
+export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
   const qc = useQueryClient()
@@ -146,15 +149,17 @@ export function ProposalCard({ toolCallId, data }: Props) {
           )}
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => setShowJson((v) => !v)}
-        className="w-full text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground border-t px-3 py-1.5 flex items-center gap-1.5"
-      >
-        {showJson ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        {t('agents.proposal.showRaw')}
-      </button>
-      {showJson && (
+      {showRaw && (
+        <button
+          type="button"
+          onClick={() => setShowJson((v) => !v)}
+          className="w-full text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground border-t px-3 py-1.5 flex items-center gap-1.5"
+        >
+          {showJson ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          {t('agents.proposal.showRaw')}
+        </button>
+      )}
+      {showRaw && showJson && (
         <pre className="border-t px-3 py-2 text-[11px] leading-snug font-mono bg-background/60 overflow-x-auto">
           {safeStringify(data)}
         </pre>
@@ -505,6 +510,8 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         category_id: String(p.category_id),
         amount: Number(p.amount),
         month: String(p.month),
+        // A budget proposed for every month is created for every month.
+        is_recurring: p.is_recurring === true,
       })
       return b.id
     }

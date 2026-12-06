@@ -72,6 +72,9 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
 }))
 
+// Covered on its own in getting-started-card.test.tsx.
+vi.mock('@/components/getting-started-card', () => ({ GettingStartedCard: () => null }))
+
 const preferences = vi.hoisted(() => ({ currency_display: 'USD' }))
 
 vi.mock('@/contexts/auth-context', () => ({
@@ -1028,6 +1031,37 @@ describe('Dashboard net worth without an FX rate', () => {
 
     await screen.findByText('Checking')
     expect(screen.queryByText(t('transactions.fxFallbackBanner'))).not.toBeInTheDocument()
+  })
+})
+
+describe('Dashboard all caught up banner', () => {
+  const renderDashboard = () => renderWithProviders(
+    <TooltipProvider delayDuration={0}>
+      <DashboardPage />
+    </TooltipProvider>,
+  )
+
+  it('shows when the workspace has accounts and nothing waits for a category', async () => {
+    renderDashboard()
+
+    expect(await screen.findByText(t('dashboard.allCategorized'))).toBeInTheDocument()
+  })
+
+  it('stays hidden in a workspace with no data yet', async () => {
+    api.accounts.list.mockResolvedValue([])
+    api.dashboard.summary.mockResolvedValue({
+      ...summary,
+      total_balance: {},
+      total_balance_primary: 0,
+      projected_balance: {},
+      projected_balance_primary: 0,
+      accounts_count: 0,
+    })
+    renderDashboard()
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    await screen.findAllByText(formatCurrency(0, 'USD', 'en-US'))
+    expect(screen.queryByText(t('dashboard.allCategorized'))).not.toBeInTheDocument()
   })
 })
 
