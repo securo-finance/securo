@@ -108,7 +108,7 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith({
-      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips',
+      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips', numbers: 'dashboard',
     })
     expect(api.auth.updateMe).toHaveBeenCalledWith({
       preferences: expect.objectContaining({

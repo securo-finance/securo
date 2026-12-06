@@ -42,6 +42,25 @@ describe('gettingStartedSteps', () => {
     expect(steps.filter((s) => s.done).map((s) => s.key)).toEqual(['transactions', 'goal'])
   })
 
+  it('puts the bank first and required for who chose their bank, without the manual accounts step', () => {
+    const steps = gettingStartedSteps({
+      progress: NONE, hasModule: all, canManage: true, bankProviders: true, intents: ['spending'], numbers: 'accounts',
+    })
+    expect(steps.map((s) => s.key)).toEqual(['bank', 'transactions', 'budget', 'goal', 'share'])
+    expect(steps[0].optional).toBeFalsy()
+    // It opens the connection, not just the page.
+    expect(steps[0].state).toEqual({ connectBank: true })
+  })
+
+  it('keeps the manual accounts first when the bank was not the choice, or cannot be connected', () => {
+    const keys = (numbers: string | undefined, bankProviders: boolean) =>
+      gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders, numbers }).map((s) => s.key)
+    expect(keys('import', true)).toEqual(['accounts', 'transactions', 'bank', 'budget', 'goal', 'share'])
+    expect(keys('dashboard', true)[0]).toBe('accounts')
+    // No provider configured anymore: the accounts are added by hand after all.
+    expect(keys('accounts', false)).toEqual(['accounts', 'transactions', 'budget', 'goal', 'share'])
+  })
+
   it('brings forward what the person asked for, after the data steps', () => {
     const keys = (intents: string[]) =>
       gettingStartedSteps({ progress: NONE, hasModule: all, canManage: true, bankProviders: true, intents }).map((s) => s.key)

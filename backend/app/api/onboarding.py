@@ -47,6 +47,8 @@ class OnboardingAnswers(BaseModel):
     #: For "business" from a personal workspace: the new workspace's name.
     business_name: Optional[str] = Field(default=None, max_length=100)
     source: Literal["chips", "assistant"] = "chips"
+    #: Where their numbers come from: a bank, a statement, or later.
+    numbers: Optional[Literal["accounts", "import", "dashboard"]] = None
 
 
 class OnboardingSaved(BaseModel):
@@ -94,6 +96,7 @@ async def save_onboarding(
         body.intents,
         body.branch,
         [(n.question, n.answer, n.value) for n in body.notes],
+        numbers=body.numbers,
     )
     target = await onboarding_service.save(
         session, ctx.workspace, user, answers, source=body.source, business_name=body.business_name

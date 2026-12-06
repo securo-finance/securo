@@ -64,6 +64,7 @@ export function GettingStartedCard() {
     intents: answered?.answers?.intents ?? [],
     audience: answered?.answers?.audience,
     team: answered?.answers?.audience === 'business' && ['few', 'many'].includes(answered?.answers?.branch?.people ?? ''),
+    numbers: answered?.answers?.numbers,
   })
   if (steps.length === 0) return null
   const doneCount = steps.filter((s) => s.done).length
@@ -158,6 +159,7 @@ export function GettingStartedCard() {
             <li key={step.key} className={cn(isNext && 'sm:col-span-2 xl:col-span-3')}>
               <Link
                 to={step.to}
+                state={step.state}
                 aria-current={isNext ? 'step' : undefined}
                 className={cn(
                   'group flex h-full items-start gap-3 rounded-lg border p-3 transition-colors',

@@ -76,6 +76,19 @@ describe('GettingStartedCard', () => {
     expect(screen.getAllByText('Optional')).toHaveLength(2)
   })
 
+  it('starts on the bank, required, for who chose to connect it in the welcome', async () => {
+    api.connections.getProviders.mockResolvedValue([{ name: 'p', display_name: 'P', description: '', flow_type: 'oauth', configured: true }])
+    api.onboarding.get.mockResolvedValue({ answers: { audience: 'personal', intents: [], numbers: 'accounts' } })
+    renderWithProviders(<GettingStartedCard />)
+
+    const next = await screen.findByRole('link', { current: 'step' })
+    expect(next).toHaveTextContent('Connect your bank')
+    expect(next).toHaveAttribute('href', '/accounts')
+    expect(screen.queryByText('Add your accounts')).not.toBeInTheDocument()
+    // Only inviting someone stays optional.
+    expect(screen.getAllByText('Optional')).toHaveLength(1)
+  })
+
   it('shows nothing for an account that did not go through the welcome', async () => {
     auth.user = { ...ACCOUNT, preferences: { language: 'en' } }
     const { container } = renderWithProviders(<GettingStartedCard />)

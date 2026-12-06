@@ -215,6 +215,8 @@ export interface OnboardingAnswers {
   audience: OnboardingAudience
   intents: string[]
   branch: Record<string, string>
+  /** Where the person's numbers come from: a bank, a statement, or later. */
+  numbers?: 'accounts' | 'import' | 'dashboard'
 }
 
 export interface OnboardingState {

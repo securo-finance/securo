@@ -54,6 +54,10 @@ BRANCHES: dict[str, dict[str, tuple[str, ...]]] = {
     "expenses": {"people": ("me", "few", "many")},
 }
 
+#: Where the person said their numbers come from, the conversation's last
+#: question: a bank connection, a statement, or later from the dashboard.
+NUMBERS = ("accounts", "import", "dashboard")
+
 MAX_INTENTS = 2
 #: Free answers to the assistant's follow-up questions, kept as said.
 MAX_NOTES = 2
@@ -73,6 +77,8 @@ class Answers:
     #: The assistant's follow-up questions, what the person answered and,
     #: for an amount picked from its suggestions, that amount.
     notes: tuple[tuple[str, str, Optional[Decimal]], ...] = ()
+    #: One of NUMBERS; orders the first steps (a bank connection comes first).
+    numbers: Optional[str] = None
 
 
 def validate(
@@ -80,6 +86,7 @@ def validate(
     intents: list[str],
     branch: dict[str, str],
     notes: Optional[list[tuple[str, str, Optional[Decimal]]]] = None,
+    numbers: Optional[str] = None,
 ) -> Answers:
     """The answers, if every id is one the tree offers; refused otherwise.
 
@@ -99,12 +106,14 @@ def validate(
     for key, value in branch.items():
         if key not in questions or value not in questions[key]:
             raise OnboardingError("unknown_answer", f"{key}={value} is not an answer here.")
+    if numbers is not None and numbers not in NUMBERS:
+        raise OnboardingError("unknown_numbers", f"{numbers} is not where numbers come from.")
     kept = tuple(
         (q.strip()[:MAX_NOTE_LENGTH], a.strip()[:MAX_NOTE_LENGTH], v if v is not None and v > 0 else None)
         for q, a, v in (notes or [])[:MAX_NOTES]
         if q.strip() and a.strip()
     )
-    return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept)
+    return Answers(audience=audience, intents=unique, branch=dict(branch), notes=kept, numbers=numbers)
 
 
 def catalog() -> dict:
@@ -146,6 +155,8 @@ def _record(answers: Optional[Answers], *, source: str, skipped: bool = False) -
             intents=list(answers.intents),
             branch=answers.branch,
         )
+        if answers.numbers is not None:
+            record["numbers"] = answers.numbers
         if answers.notes:
             record["notes"] = [
                 {"question": q, "answer": a, **({"value": str(v)} if v is not None else {})}

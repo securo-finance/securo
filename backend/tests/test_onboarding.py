@@ -93,6 +93,36 @@ async def test_keeps_the_answers_on_the_workspace(client, session, test_workspac
     assert record["branch"] == {"months": "6"}
     assert record["source"] == "chips"
     assert record["skipped"] is False
+    # Not asked here: nothing is made up for it.
+    assert "numbers" not in record
+
+
+@pytest.mark.asyncio
+async def test_keeps_where_the_numbers_come_from(client, session, test_workspace, auth_headers):
+    r = await client.post(
+        URL,
+        headers=auth_headers,
+        json={"audience": "personal", "intents": ["spending"], "numbers": "accounts"},
+    )
+
+    assert r.status_code == 200, r.text
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding["numbers"] == "accounts"
+    # Read back by the first steps on the dashboard.
+    read = await client.get(URL, headers=auth_headers)
+    assert read.json()["answers"]["numbers"] == "accounts"
+
+
+@pytest.mark.asyncio
+async def test_refuses_numbers_from_nowhere(client, auth_headers):
+    r = await client.post(URL, headers=auth_headers, json={"audience": "personal", "intents": [], "numbers": "spreadsheet"})
+    assert r.status_code == 422
+
+
+def test_the_service_refuses_numbers_from_nowhere():
+    with pytest.raises(onboarding_service.OnboardingError) as refused:
+        onboarding_service.validate("personal", [], {}, numbers="spreadsheet")
+    assert refused.value.detail == {"code": "unknown_numbers", "message": "spreadsheet is not where numbers come from."}
 
 
 @pytest.mark.parametrize(

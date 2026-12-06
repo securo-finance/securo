@@ -9,6 +9,8 @@ export interface GettingStartedStep {
   key: string
   icon: LucideIcon
   to: string
+  /** History state for the page it opens (the bank step opens the connection). */
+  state?: Record<string, unknown>
   done: boolean
   /** Not counted to finish: a bank connection or a second person is a choice. */
   optional?: boolean
@@ -22,6 +24,8 @@ export interface GettingStartedContext {
   audience?: string
   /** More than one person spends for this business: the team gets invited. */
   team?: boolean
+  /** Where the person said their numbers come from (`accounts`: a bank). */
+  numbers?: string
   hasModule: (id: ModuleId) => boolean
   canManage: boolean
   bankProviders: boolean
@@ -36,9 +40,16 @@ export function gettingStartedSteps({
   intents = [],
   audience,
   team = false,
+  numbers,
 }: GettingStartedContext): GettingStartedStep[] {
   const steps: GettingStartedStep[] = []
-  if (hasModule('accounts')) {
+  // Who chose their bank gets it first and required. Its accounts come with
+  // the connection, so adding them by hand (next to the wallet every
+  // workspace starts with) is not asked of them.
+  const viaBank = numbers === 'accounts' && hasModule('accounts') && bankProviders
+  if (viaBank) {
+    steps.push({ key: 'bank', icon: Landmark, to: '/accounts', state: { connectBank: true }, done: progress.bank_connection })
+  } else if (hasModule('accounts')) {
     steps.push({ key: 'accounts', icon: Wallet, to: '/accounts', done: progress.accounts })
   }
   if (hasModule('import') || hasModule('transactions')) {
@@ -49,8 +60,8 @@ export function gettingStartedSteps({
       done: progress.transactions,
     })
   }
-  if (hasModule('accounts') && bankProviders) {
-    steps.push({ key: 'bank', icon: Landmark, to: '/accounts', done: progress.bank_connection, optional: true })
+  if (!viaBank && hasModule('accounts') && bankProviders) {
+    steps.push({ key: 'bank', icon: Landmark, to: '/accounts', state: { connectBank: true }, done: progress.bank_connection, optional: true })
   }
   if (hasModule('budgets')) {
     steps.push({ key: 'budget', icon: PiggyBank, to: '/budgets', done: progress.budget })
@@ -74,7 +85,7 @@ export function gettingStartedSteps({
   // The data steps stay first: nothing else shows a number of theirs. After
   // them, what the person asked for comes before the rest.
   const wanted = new Set([...intents.flatMap((i) => INTENT_STEPS[i] ?? []), ...(audience === 'couple' || team ? ['share'] : [])])
-  const lead = steps.filter((s) => s.key === 'accounts' || s.key === 'transactions')
+  const lead = steps.filter((s) => s.key === 'accounts' || s.key === 'transactions' || (viaBank && s.key === 'bank'))
   const rest = steps.filter((s) => !lead.includes(s))
   return [...lead, ...rest.filter((s) => wanted.has(s.key)), ...rest.filter((s) => !wanted.has(s.key))]
 }
