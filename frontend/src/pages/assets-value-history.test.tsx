@@ -222,6 +222,41 @@ describe('Value history of a holding with trades', () => {
     expect(row).toHaveTextContent(t('assets.sourceSale'))
   })
 
+  it('shows no history until the trades arrive', async () => {
+    let deliver: (value: AssetTransaction[]) => void = () => {}
+    api.assets.list.mockResolvedValue([synced])
+    api.assets.transactions.mockReturnValue(new Promise<AssetTransaction[]>((resolve) => { deliver = resolve }))
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+    await user.click(await screen.findByText(synced.name))
+    await screen.findByText(t('assets.valueHistory'))
+    await vi.waitFor(() => expect(api.assets.values).toHaveBeenCalled())
+
+    // Without the trades, the buy would read as a gain on 20 Mar.
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    expect(within(history).queryByText('$34.50')).not.toBeInTheDocument()
+
+    deliver(trades)
+    expect(await within(history).findByText('$34.50')).toBeInTheDocument()
+    expect(historyRow('$34.50')).toHaveTextContent('+$1.50 (+6.82%)')
+  })
+
+  it("says the trades could not load instead of showing the history without them", async () => {
+    api.assets.list.mockResolvedValue([synced])
+    api.assets.transactions.mockRejectedValueOnce(new Error('network'))
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+    await user.click(await screen.findByText(synced.name))
+    await screen.findByText(t('assets.valueHistory'))
+
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    expect(await within(history).findByText(t('assets.valueHistoryTradesFailed'))).toBeInTheDocument()
+    expect(within(history).queryByText('$34.50')).not.toBeInTheDocument()
+
+    api.assets.transactions.mockResolvedValue(trades)
+    await user.click(within(history).getByRole('button', { name: t('common.retry') }))
+    expect(await within(history).findByText('$34.50')).toBeInTheDocument()
+    expect(historyRow('$34.50')).toHaveTextContent('+$1.50 (+6.82%)')
+  })
+
   it('keeps the Purchase row of a holding without trades', async () => {
     await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
 

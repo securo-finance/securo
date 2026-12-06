@@ -2405,6 +2405,7 @@
     "sourcePurchase": "Αγορά",
     "valueHistoryBought": "Αγορά {{amount}}",
     "valueHistorySold": "Πώληση {{amount}}",
+    "valueHistoryTradesFailed": "Δεν ήταν δυνατή η φόρτωση των συναλλαγών αυτού του στοιχείου, επομένως το ιστορικό αξίας του δεν μπορεί να εμφανιστεί.",
     "sourceSale": "Πώληση",
     "valueAdded": "Η αξία προστέθηκε",
     "valueDeleted": "Η αξία διαγράφηκε",

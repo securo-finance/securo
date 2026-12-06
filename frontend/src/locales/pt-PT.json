@@ -2413,6 +2413,7 @@
     "sourcePurchase": "Compra",
     "valueHistoryBought": "{{amount}} comprados",
     "valueHistorySold": "{{amount}} vendidos",
+    "valueHistoryTradesFailed": "Não foi possível carregar as transações deste ativo, por isso o histórico de valores não pode ser apresentado.",
     "sourceSale": "Venda",
     "valueAdded": "Valor adicionado",
     "valueDeleted": "Valor eliminado",

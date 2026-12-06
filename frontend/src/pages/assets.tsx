@@ -3028,7 +3028,8 @@ function renderAssetTradeDot(props: {
 }
 
 // Money the trades after `after` and up to `upTo` put into a holding (bought,
-// fees included) and took out of it (sold, net of fees).
+// fees included) and took out of it (sold, net of fees). A value counts the
+// trades made on its own date, as sync and the trade ledger write it.
 function tradeCash(trades: AssetTransaction[] | undefined, after: string, upTo: string) {
   let bought = 0
   let sold = 0
@@ -3085,11 +3086,16 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
   // Buy/sell markers on the value chart (shares the ledger's query cache).
   // Without these, a jump in the line could be either a price move or a
   // quantity change — the markers label "you bought/sold here".
-  const { data: assetTrades } = useQuery({
+  const tradesQuery = useQuery({
     queryKey: ['asset-transactions', assetId],
     queryFn: () => assets.transactions(assetId),
     enabled: valuationMethod === 'market_price' || hasTrades,
   })
+  const assetTrades = tradesQuery.data
+  // A holding with trades has no history to show without them: its opening
+  // row and every change on a trade day come from them.
+  const tradesPending = hasTrades && tradesQuery.isPending
+  const tradesFailed = hasTrades && tradesQuery.isError
 
   // Build full trend: purchase point + stored values
   const trendWithPurchase = useMemo(() => {
@@ -3188,7 +3194,8 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
     : true
   const chartColor = trendIsPositive ? '#10B981' : '#F43F5E'
 
-  const hasChart = trendWithPurchase.length > 1
+  // The chart starts from the trades too: wait for them like the history.
+  const hasChart = !tradesPending && !tradesFailed && trendWithPurchase.length > 1
   // In chart-only mode (market-priced holdings, paired with the ledger) there's
   // nothing to show until the value series has at least two points.
   if (chartOnly && !hasChart) return null
@@ -3301,7 +3308,18 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       {/* Value History */}
       {!chartOnly && <div>
         <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">{t('assets.valueHistory')}</p>
-        {valuesLoading ? (
+        {tradesFailed ? (
+          <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+            <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+            <span className="flex-1">{t('assets.valueHistoryTradesFailed')}</span>
+            <button
+              onClick={() => void tradesQuery.refetch()}
+              className="rounded-md border border-current px-2.5 py-1 font-medium"
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        ) : valuesLoading || tradesPending ? (
           <Skeleton className="h-20 w-full rounded-lg" />
         ) : valuesWithPurchase.length > 0 ? (
           <div className="rounded-lg border border-border overflow-hidden divide-y divide-border">

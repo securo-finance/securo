@@ -2444,6 +2444,7 @@
     "sourcePurchase": "Купівля",
     "valueHistoryBought": "Куплено на {{amount}}",
     "valueHistorySold": "Продано на {{amount}}",
+    "valueHistoryTradesFailed": "Не вдалося завантажити угоди цього активу, тому історію його вартості не можна показати.",
     "sourceSale": "Продаж",
     "valueAdded": "Вартість додано",
     "valueDeleted": "Вартість видалено",

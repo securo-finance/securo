@@ -2407,6 +2407,7 @@
     "sourcePurchase": "Vásárlás",
     "valueHistoryBought": "{{amount}} vétel",
     "valueHistorySold": "{{amount}} eladás",
+    "valueHistoryTradesFailed": "Nem sikerült betölteni az eszköz ügyleteit, ezért az értéktörténete nem jeleníthető meg.",
     "sourceSale": "Eladás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",

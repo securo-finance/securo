@@ -2406,6 +2406,7 @@
     "sourcePurchase": "Kauf",
     "valueHistoryBought": "{{amount}} gekauft",
     "valueHistorySold": "{{amount}} verkauft",
+    "valueHistoryTradesFailed": "Die Trades dieser Position konnten nicht geladen werden, daher kann ihr Wertverlauf nicht angezeigt werden.",
     "sourceSale": "Verkauf",
     "valueAdded": "Wert hinzugefügt",
     "valueDeleted": "Wert gelöscht",

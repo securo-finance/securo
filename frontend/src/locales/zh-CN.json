@@ -2405,6 +2405,7 @@
     "sourcePurchase": "买入",
     "valueHistoryBought": "买入 {{amount}}",
     "valueHistorySold": "卖出 {{amount}}",
+    "valueHistoryTradesFailed": "无法加载该资产的交易，因此无法显示其价值历史。",
     "sourceSale": "卖出",
     "valueAdded": "估值已添加",
     "valueDeleted": "估值已删除",

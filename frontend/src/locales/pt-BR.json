@@ -2414,6 +2414,7 @@
     "sourcePurchase": "Compra",
     "valueHistoryBought": "{{amount}} comprados",
     "valueHistorySold": "{{amount}} vendidos",
+    "valueHistoryTradesFailed": "Não foi possível carregar as negociações deste ativo, então o histórico de valores não pode ser exibido.",
     "sourceSale": "Venda",
     "valueAdded": "Valor adicionado",
     "valueDeleted": "Valor excluído",

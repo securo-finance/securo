@@ -2557,6 +2557,7 @@
     "sourcePurchase": "Nákup",
     "valueHistoryBought": "Nakoupeno za {{amount}}",
     "valueHistorySold": "Prodáno za {{amount}}",
+    "valueHistoryTradesFailed": "Obchody tohoto aktiva se nepodařilo načíst, proto nelze zobrazit historii jeho hodnoty.",
     "sourceSale": "Prodej",
     "valueAdded": "Hodnota přidána",
     "valueDeleted": "Hodnota smazána",

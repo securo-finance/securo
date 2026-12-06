@@ -2428,6 +2428,7 @@
     "sourcePurchase": "רכישה",
     "valueHistoryBought": "נקנו ב-{{amount}}",
     "valueHistorySold": "נמכרו ב-{{amount}}",
+    "valueHistoryTradesFailed": "לא ניתן היה לטעון את העסקאות של נכס זה, ולכן לא ניתן להציג את היסטוריית הערך שלו.",
     "sourceSale": "מכירה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",

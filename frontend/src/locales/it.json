@@ -2414,6 +2414,7 @@
     "sourcePurchase": "Acquisto",
     "valueHistoryBought": "{{amount}} acquistati",
     "valueHistorySold": "{{amount}} venduti",
+    "valueHistoryTradesFailed": "Impossibile caricare le operazioni di questo titolo, quindi la cronologia dei valori non può essere mostrata.",
     "sourceSale": "Vendita",
     "valueAdded": "Valore aggiunto",
     "valueDeleted": "Valore eliminato",

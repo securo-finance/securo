@@ -2512,6 +2512,7 @@
     "sourcePurchase": "Zakup",
     "valueHistoryBought": "Kupiono za {{amount}}",
     "valueHistorySold": "Sprzedano za {{amount}}",
+    "valueHistoryTradesFailed": "Nie udało się wczytać transakcji tego składnika, więc nie można pokazać historii jego wartości.",
     "sourceSale": "Sprzedaż",
     "valueAdded": "Dodano wartość",
     "valueDeleted": "Usunięto wartość",
