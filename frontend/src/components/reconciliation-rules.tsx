@@ -1165,12 +1165,14 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
   const names = { accounts: accountList, payees: payeeList }
 
   // The switch moves at once and holds while the save runs; only the rule
-  // being saved ignores clicks, the others stay usable.
+  // being saved ignores clicks, the others stay usable. A custom rule's id
+  // comes from its name, so two sets can share one: the key carries the set.
+  const pendingKey = (node: string, id: string) => `${node}/${id}`
   const [toggling, setToggling] = useState<Record<string, boolean>>({})
   const toggle = useMutation({
     mutationFn: ({ node, rule }: { node: string; rule: ReconciliationRule }) =>
       reconciliationApi.updateRule(node, rule.id, { enabled: !rule.enabled }),
-    onMutate: ({ rule }) => setToggling((prev) => ({ ...prev, [rule.id]: !rule.enabled })),
+    onMutate: ({ node, rule }) => setToggling((prev) => ({ ...prev, [pendingKey(node, rule.id)]: !rule.enabled })),
     onSuccess: async (updated, { node, rule }) => {
       // Keep the saved state even if the refetch below fails.
       queryClient.setQueryData<ReconciliationNode[]>(['reconciliation-rules'], (old) =>
@@ -1183,8 +1185,8 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
       await queryClient.invalidateQueries({ queryKey: ['reconciliation-rules'] })
     },
     onError: (error) => toast.error(extractApiError(error, t('common.error'))),
-    onSettled: (_result, _error, { rule }) =>
-      setToggling((prev) => { const next = { ...prev }; delete next[rule.id]; return next }),
+    onSettled: (_result, _error, { node, rule }) =>
+      setToggling((prev) => { const next = { ...prev }; delete next[pendingKey(node, rule.id)]; return next }),
   })
 
   // Moving one rule sends the whole order, because that is what the API
@@ -1353,7 +1355,7 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 className={cn(
                   'px-4 sm:px-5 py-3 hover:bg-muted transition-colors',
                   canWrite && 'cursor-pointer',
-                  !(toggling[rule.id] ?? rule.enabled) && 'opacity-55',
+                  !(toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) && 'opacity-55',
                 )}
                 onClick={() => { if (canWrite) setEditing({ node: group.node, rule }) }}
               >
@@ -1416,7 +1418,7 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           )}
                         </span>
                       )}
-                      {!(toggling[rule.id] ?? rule.enabled) && (
+                      {!(toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) && (
                         <span className="text-[10px] font-semibold bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
                           {t('rules.inactive')}
                         </span>
@@ -1438,14 +1440,14 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           categorization rule and a matching rule are the
                           same promise made twice and reading as two
                           unrelated features was the whole complaint. */}
-                      <Hint label={t((toggling[rule.id] ?? rule.enabled) ? 'rules.activeHint' : 'rules.inactiveHint')}>
+                      <Hint label={t((toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) ? 'rules.activeHint' : 'rules.inactiveHint')}>
                         <span className="inline-flex px-1">
                           <Switch
                             size="sm"
                             tone="success"
-                            checked={toggling[rule.id] ?? rule.enabled}
-                            onCheckedChange={() => { if (!(rule.id in toggling)) toggle.mutate({ node: group.node, rule }) }}
-                            aria-label={t((toggling[rule.id] ?? rule.enabled) ? 'rules.turnOff' : 'rules.turnOn')}
+                            checked={toggling[pendingKey(group.node, rule.id)] ?? rule.enabled}
+                            onCheckedChange={() => { if (!(pendingKey(group.node, rule.id) in toggling)) toggle.mutate({ node: group.node, rule }) }}
+                            aria-label={t((toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) ? 'rules.turnOff' : 'rules.turnOn')}
                           />
                         </span>
                       </Hint>

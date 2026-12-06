@@ -135,12 +135,16 @@ describe('RulesPage turns a rule on and off with a switch', () => {
   })
 
   it('puts the switch back when the save fails', async () => {
-    api.rules.update.mockRejectedValue(new Error('boom'))
+    let fail: (e: unknown) => void = () => {}
+    api.rules.update.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject }))
     const { user } = renderWithProviders(<RulesPage />)
     await screen.findByText('Streaming')
 
     await user.click(screen.getByRole('switch', { name: t('rules.turnOff') }))
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+    expect(api.rules.update).toHaveBeenCalledWith('rule-1', { is_active: false, apply_to_existing: false })
 
+    fail(new Error('boom'))
     await waitFor(() => expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true'))
   })
 
@@ -159,13 +163,14 @@ describe('RulesPage turns a rule on and off with a switch', () => {
 
   it('keeps the saved state when the list fails to reload', async () => {
     api.rules.update.mockResolvedValue({ ...existingRule, is_active: false, applied_count: 0 })
-    const { user } = renderWithProviders(<RulesPage />)
+    const { user, queryClient } = renderWithProviders(<RulesPage />)
     await screen.findByText('Streaming')
     api.rules.list.mockRejectedValue(new Error('offline'))
 
     await user.click(screen.getByRole('switch', { name: t('rules.turnOff') }))
 
     await waitFor(() => expect(api.rules.list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
   })
 

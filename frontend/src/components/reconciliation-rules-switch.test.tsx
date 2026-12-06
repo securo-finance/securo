@@ -56,4 +56,25 @@ describe('ReconciliationRules switch', () => {
     fail(new Error('boom'))
     await waitFor(() => expect(a).toHaveAttribute('aria-checked', 'true'))
   })
+
+  it('keeps a rule with the same id in another set usable while one saves', async () => {
+    api.reconciliation.rules.mockResolvedValue([
+      { node: 'transfers', active: true, rules: [rule('custom_x', 'Rule in transfers')], discarded: [] },
+      { node: 'duplicates', active: true, rules: [{ ...rule('custom_x', 'Rule in duplicates'), node: 'duplicates' }], discarded: [] },
+    ])
+    api.reconciliation.updateRule.mockReturnValue(new Promise(() => {}))
+    const { user } = renderWithProviders(<ReconciliationRules canWrite />)
+    await screen.findByText('Rule in duplicates')
+    const [first, second] = screen.getAllByRole('switch')
+
+    await user.click(first)
+
+    expect(first).toHaveAttribute('aria-checked', 'false')
+    expect(second).toHaveAttribute('aria-checked', 'true')
+    expect(first).toHaveAccessibleName(t('rules.turnOn'))
+    expect(second).toHaveAccessibleName(t('rules.turnOff'))
+    expect(screen.getAllByText(t('rules.inactive'))).toHaveLength(1)
+    await user.click(second)
+    expect(api.reconciliation.updateRule).toHaveBeenCalledTimes(2)
+  })
 })
