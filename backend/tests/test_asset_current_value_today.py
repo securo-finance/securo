@@ -23,13 +23,15 @@ from app.services.asset_service import get_asset_values_at
 
 
 async def _asset_with_future_valuation(
-    session: AsyncSession, user: User, workspace: Workspace
+    session: AsyncSession, user: User, workspace: Workspace,
+    group_id: uuid.UUID | None = None,
 ) -> Asset:
     today = app_today()
     asset = Asset(
         id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
         name="Flat", type="real_estate", currency="BRL", valuation_method="manual",
         purchase_price=Decimal("800.00"), purchase_date=today - timedelta(days=30),
+        group_id=group_id,
     )
     session.add(asset)
     session.add_all([
@@ -115,6 +117,36 @@ async def test_only_future_valuations_fall_back_to_the_purchase_price(
     assert detail.status_code == 200, detail.text
     assert detail.json()["current_value"] == 800.0
     assert detail.json()["gain_loss"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_wallet_rollup_leaves_out_a_future_valuation(
+    client: AsyncClient,
+    session: AsyncSession,
+    auth_headers: dict,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """The wallet's total is the sum of what its assets are worth today: the
+    group and the asset list give one number, not 5.000 against 1.000."""
+    created = await client.post(
+        "/api/asset-groups", json={"name": "Real estate"}, headers=auth_headers
+    )
+    assert created.status_code == 201, created.text
+    group_id = created.json()["id"]
+    asset = await _asset_with_future_valuation(
+        session, test_user, test_workspace, group_id=uuid.UUID(group_id)
+    )
+
+    groups = await client.get("/api/asset-groups", headers=auth_headers)
+    assert groups.status_code == 200, groups.text
+    wallet = next(g for g in groups.json() if g["id"] == group_id)
+    assert wallet["current_value"] == 1000.0
+
+    listed = (await client.get("/api/assets", headers=auth_headers)).json()
+    assert next(a for a in listed if a["id"] == str(asset.id))["current_value"] == (
+        wallet["current_value"]
+    )
 
 
 @pytest.mark.asyncio
