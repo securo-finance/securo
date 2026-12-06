@@ -63,6 +63,7 @@ from app.services.dashboard_service import (
     _get_forecast_transactions,
     _held_by_provider_balance,
     _held_by_provider_balance_expr,
+    _unbilled_installments_by_currency,
     _get_open_accounts,
     _open_on,
 )
@@ -1784,6 +1785,12 @@ async def get_cash_flow_report(
             *acct_filter,
         )
     )
+    # A card's provider balance already holds its future installments. Cash
+    # flow shows when money leaves, so each one the walk applies on its date
+    # is taken out of the starting balance at the amount the walk applies
+    # (``held_applied``), and the ones dated past the chart are taken out
+    # below; the debt is not counted from today and again on each date.
+    held_applied = 0.0
     for report_date, balance_date, tx_type, amt, amt_primary, ccy, held in posted_result.all():
         if amt_primary is not None:
             amount_primary = float(amt_primary)
@@ -1794,10 +1801,10 @@ async def get_cash_flow_report(
         amount_primary = abs(amount_primary)
         if chart_start <= report_date <= end:
             _add_flow(report_date, amount_primary, tx_type == "credit")
-        # A future installment the provider balance already holds is in the
-        # starting balance: it stays in the month's outflow, not in the walk.
-        if chart_start < balance_date <= end and not held:
+        if chart_start < balance_date <= end:
             _add_balance_flow(balance_date, amount_primary, tx_type == "credit")
+            if held and balance_date > today:
+                held_applied += amount_primary if tx_type == "credit" else -amount_primary
 
     # 2. Pending rows are forecast rows. They never enter the past/actual
     # section, including pending credit-card purchases in accrual mode.
@@ -1842,8 +1849,10 @@ async def get_cash_flow_report(
                 pending_current_delta += (
                     amount_primary if tx.type == "credit" else -amount_primary
                 )
-        elif balance_date <= end and not _held_by_provider_balance(tx):
+        elif balance_date <= end:
             _add_balance_flow(balance_date, amount_primary, tx.type == "credit")
+            if _held_by_provider_balance(tx):
+                held_applied += amount_primary if tx.type == "credit" else -amount_primary
 
     # In accrual mode, a posted card purchase made today is already part of a
     # manual card's liability, while its cash impact belongs on the future bill
@@ -1867,6 +1876,12 @@ async def get_cash_flow_report(
                 current_balance += amount_primary
             else:
                 current_balance -= amount_primary
+
+    current_balance -= held_applied
+    for ccy, unbilled in (await _unbilled_installments_by_currency(
+        session, await _get_open_accounts(session, workspace_id, account_ids), after=end,
+    )).items():
+        current_balance -= await _to_primary(Decimal(str(unbilled)), ccy)
 
     # 3. Forward projection. Default: deterministic recurring rules.
     #    Baseline mode: replace them with a historical-mean estimate so the

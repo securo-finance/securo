@@ -2,9 +2,11 @@
 installments.
 
 Today's balance of such a card already counts every installment dated after
-today (#473, #1554). A balance walk that starts from it must not take those
-installments off again on their dates; projections of income and expense
-still list each one in its own month.
+today (#473, #1554). A forecast must not take those installments off again on
+their dates. The cash views (cash flow, the dashboard's projected balance)
+move them out of the starting balance and let each one leave on its date; the
+balance curve and the calendar start from the real balance and skip them.
+Projections of income and expense still list each one in its own month.
 """
 
 import uuid
@@ -13,10 +15,12 @@ from decimal import Decimal
 from typing import Optional
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
+from app.models.category import Category
+from app.models.fx_rate import FxRate
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 from app.services.dashboard_service import get_balance_history, get_summary
@@ -79,17 +83,63 @@ def _next_month() -> date:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["pending", "posted"])
-async def test_projected_balance_does_not_take_held_installments_off_again(
-    session, test_user, test_workspace, status
+@pytest.mark.parametrize(("offset", "expected"), [(0, 0.0), (1, -200.0), (2, -400.0), (3, -400.0)])
+async def test_projected_balance_takes_only_the_installments_billed_by_then(
+    session, test_user, test_workspace, status, offset, expected
 ):
+    """The projection starts without the installments the card's balance
+    holds (-400 + 400) and takes off those billed by the month's end."""
     card = await _card(session, test_user, test_workspace, credit_limit="5000")
     await _installments(session, card, status=status)
+    month = add_months(date.today().replace(day=1), offset)
 
-    summary = await get_summary(session, test_workspace.id, test_user.id, month=_next_month())
+    summary = await get_summary(session, test_workspace.id, test_user.id, month=month)
 
-    assert summary.projected_balance[card.currency] == pytest.approx(-400.0)
-    # Still an expense of the month it is billed in.
-    assert summary.projected_expenses == pytest.approx(200.0)
+    assert summary.total_balance[card.currency] == pytest.approx(-400.0)
+    assert summary.projected_balance[card.currency] == pytest.approx(expected)
+    if offset == 1:
+        # Still an expense of the month it is billed in.
+        assert summary.projected_expenses == pytest.approx(200.0)
+
+
+@pytest.mark.asyncio
+async def test_projected_balance_leaves_a_closed_cards_installments_in(
+    session, test_user, test_workspace
+):
+    """A card closed after the balance date still counts on that date, but
+    the projection applies none of its rows: its installments stay in."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card)
+    card.is_closed = True
+    card.closed_at = datetime.now(timezone.utc) - timedelta(days=1)
+    await session.commit()
+
+    summary = await get_summary(
+        session, test_workspace.id, test_user.id, month=_next_month(),
+        balance_date=date.today() - timedelta(days=3),
+    )
+
+    assert summary.projected_balance[card.currency] == pytest.approx(
+        summary.total_balance[card.currency]
+    )
+
+
+@pytest.mark.asyncio
+async def test_projected_balance_from_a_past_balance_date_takes_installments_off_once(
+    session, test_user, test_workspace
+):
+    """Bought after the balance date, the installments are not in that day's
+    balance; the projection takes off only the one the month bills."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card)  # bought five days ago
+
+    summary = await get_summary(
+        session, test_workspace.id, test_user.id, month=_next_month(),
+        balance_date=date.today() - timedelta(days=10),
+    )
+
+    assert summary.total_balance[card.currency] == pytest.approx(0.0)
+    assert summary.projected_balance[card.currency] == pytest.approx(-200.0)
 
 
 @pytest.mark.asyncio
@@ -117,11 +167,76 @@ async def test_projected_balance_still_applies_installments_no_balance_holds(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["pending", "posted"])
-async def test_cash_flow_keeps_held_installments_in_outflow_but_not_in_the_balance(
+async def test_cash_flow_takes_each_held_installment_off_in_its_own_month(
     session, test_user, test_workspace, status
 ):
+    """The walk starts without the installments the card's balance holds
+    (-400 + 400) and each one leaves in the month it is billed in."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    dates = await _installments(session, card, status=status)
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 6, "monthly", card.currency
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == pytest.approx(0.0)
+    assert totals["projectedExpenses"] == pytest.approx(400.0)
+    assert totals["endingBalance"] == pytest.approx(-400.0)
+    trend = {p.date: p.value for p in report.trend}
+    assert trend[f"{dates[0]:%Y-%m}"] == pytest.approx(-200.0)
+    assert trend[f"{dates[1]:%Y-%m}"] == pytest.approx(-400.0)
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_takes_a_foreign_cards_installments_out_at_the_walks_rate(
+    session, test_user, test_workspace
+):
+    """The start loses what the walk puts back (the rows' stamped primary
+    amounts, not today's rate), so the forecast ends on the debt."""
+    session.add(FxRate(
+        base_currency="USD", quote_currency=test_user.primary_currency or "BRL",
+        date=date.today(), rate=Decimal("5"), source="test",
+    ))
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    card.currency = "USD"
+    await session.commit()
+    await _installments(session, card, status="posted")
+    await session.execute(
+        update(Transaction).where(Transaction.account_id == card.id)
+        .values(amount_primary=Decimal("800"))
+    )
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 6, "monthly",
+        test_user.primary_currency or "BRL",
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == pytest.approx(-2000.0 + 1600.0)
+    assert totals["endingBalance"] == pytest.approx(-2000.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "posted"])
+async def test_cash_flow_keeps_installments_the_walk_skips_in_the_start(
+    session, test_user, test_workspace, status
+):
+    """Installments in a category treated as a transfer never enter the walk,
+    so they stay in the starting balance."""
+    category = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Transfer", icon="x", color="#000000", treat_as_transfer=True,
+    )
+    session.add(category)
     card = await _card(session, test_user, test_workspace, credit_limit="5000")
     await _installments(session, card, status=status)
+    await session.execute(
+        update(Transaction).where(Transaction.account_id == card.id)
+        .values(category_id=category.id)
+    )
+    await session.commit()
 
     report = await get_cash_flow_report(
         session, test_workspace.id, test_user.id, 6, "monthly", card.currency
@@ -129,11 +244,29 @@ async def test_cash_flow_keeps_held_installments_in_outflow_but_not_in_the_balan
 
     totals = {b.key: b.value for b in report.summary.breakdowns}
     assert totals["startingBalance"] == pytest.approx(-400.0)
-    assert totals["projectedExpenses"] == pytest.approx(400.0)
     assert totals["endingBalance"] == pytest.approx(-400.0)
-    assert [p.value for p in report.trend if p.date >= f"{date.today():%Y-%m}"] == pytest.approx(
-        [-400.0] * len([p for p in report.trend if p.date >= f"{date.today():%Y-%m}"])
+
+
+@pytest.mark.asyncio
+async def test_a_collection_leaves_other_cards_installments_out(
+    session, test_user, test_workspace
+):
+    other = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, other)
+    card = await _card(session, test_user, test_workspace, credit_limit="5000", balance="1000")
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 6, "monthly", card.currency,
+        account_ids=[card.id],
     )
+    summary = await get_summary(
+        session, test_workspace.id, test_user.id, month=_next_month(), account_ids=[card.id]
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == pytest.approx(-1000.0)
+    assert totals["endingBalance"] == pytest.approx(-1000.0)
+    assert summary.projected_balance == pytest.approx({card.currency: -1000.0})
 
 
 @pytest.mark.asyncio

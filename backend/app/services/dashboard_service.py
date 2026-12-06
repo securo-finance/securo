@@ -404,6 +404,9 @@ async def get_summary(
     # same cutoff, so they are summed in one pass (issue #697). Cash vs
     # investment *accounts* (issue #959) are typed so the UI never labels
     # brokerage cash as "available"; net worth still includes both + assets.
+    open_accounts = await _get_open_accounts(
+        session, workspace_id, account_ids, closed_after=cutoff
+    )
     balances = await _balances_by_currency_for_types(
         session, workspace_id, cutoff, account_ids,
         {
@@ -412,6 +415,7 @@ async def get_summary(
             "investment": _INVESTMENT_ACCOUNT_TYPES,
         },
         open_on_cutoff=True,
+        accounts=open_accounts,
     )
     total_balance = balances["total"]
     projected_balance = dict(total_balance)
@@ -423,6 +427,16 @@ async def get_summary(
     # pending backlog land on a month that is already history.
     if month_end > cutoff and month_end > today:
         projection_start = cutoff + timedelta(days=1)
+        # A card's provider balance already holds its future installments.
+        # The projection moves them out of the start and applies each one on
+        # its own date below, so none is counted twice and the month shows
+        # only the installments it bills.
+        for currency, unbilled in (await _unbilled_installments_by_currency(
+            session,
+            [a for a in open_accounts if _open_on(a, cutoff) and not a.is_closed],
+            cutoff,
+        )).items():
+            projected_balance[currency] = projected_balance.get(currency, 0.0) - unbilled
         balance_projections = await _get_recurring_projections(
             session,
             workspace_id,
@@ -458,9 +472,6 @@ async def get_summary(
                 and tx.date <= today
                 and tx.source != "recurring"
             ):
-                continue
-            # Nor a future installment the provider balance already holds.
-            if _held_by_provider_balance(tx):
                 continue
             account_currency = tx.account.currency if tx.account else tx.currency
             projected_balance[account_currency] = (
@@ -1603,7 +1614,7 @@ def _series_purchase_date(
 
 
 async def _future_installments(
-    session: AsyncSession, accounts: list[Account]
+    session: AsyncSession, accounts: list[Account], *, after: Optional[date] = None,
 ) -> dict[uuid.UUID, list[tuple[date, float]]]:
     """Per account, the installments dated after today that its provider balance
     holds, each as (purchase date, signed amount in the account's currency).
@@ -1613,12 +1624,13 @@ async def _future_installments(
     purchase date stays in every snapshot, as before (#1554). Status does not
     matter, since the provider balance holds them pending or posted. Ignored
     rows and rows in an ignored category stay out, as everywhere else in a
-    balance.
+    balance. ``after`` keeps only the rows dated after it (and after today).
     """
     ids = [a.id for a in accounts if _holds_future_installments(a)]
     if not ids:
         return {}
     today = app_today()
+    dated_after = max(today, after) if after is not None else today
     rows = await session.execute(
         select(
             Transaction.account_id,
@@ -1631,7 +1643,7 @@ async def _future_installments(
         .outerjoin(Category, Transaction.category_id == Category.id)
         .where(
             Transaction.account_id.in_(ids),
-            Transaction.date > today,
+            Transaction.date > dated_after,
             Transaction.installment_purchase_date.is_not(None),
             Transaction.source != "opening_balance",
             Transaction.is_ignored == False,
@@ -1646,6 +1658,32 @@ async def _future_installments(
         purchased = min(_series_purchase_date(row_date, purchase_date, number), today)
         held.setdefault(account_id, []).append((purchased, float(signed or 0)))
     return held
+
+
+async def _unbilled_installments_by_currency(
+    session: AsyncSession, accounts: list[Account], cutoff: Optional[date] = None,
+    *, after: Optional[date] = None,
+) -> dict[str, float]:
+    """Per currency, the signed sum of the future installments that the
+    accounts' provider balances hold (``_future_installments``). With a past
+    ``cutoff``, only those already bought by then: the balance at that date
+    leaves the later purchases out (``_bought_after``).
+
+    A cash projection takes them out of its starting balance and applies each
+    one on its own date instead, so the line shows the month the money leaves
+    rather than carrying the whole debt from today.
+    """
+    currency_of = {account.id: account.currency for account in accounts}
+    totals: dict[str, float] = {}
+    for account_id, installments in (
+        await _future_installments(session, accounts, after=after)
+    ).items():
+        currency = currency_of[account_id]
+        held = sum(amount for _, amount in installments)
+        if cutoff is not None:
+            held -= _bought_after(installments, cutoff)
+        totals[currency] = totals.get(currency, 0.0) + held
+    return totals
 
 
 def _bought_after(installments: list[tuple[date, float]], cutoff: date) -> float:
@@ -1965,6 +2003,7 @@ async def _balances_by_currency_for_types(
     *,
     include_pending: bool = False,
     open_on_cutoff: bool = False,
+    accounts: Optional[list[Account]] = None,
 ) -> dict[str, dict[str, float]]:
     """``_total_balance_by_currency`` for several account-type filters at once.
 
@@ -1972,15 +2011,18 @@ async def _balances_by_currency_for_types(
     account), the same numbers a separate call per filter returns. The
     accounts are loaded and summed once for all of them: the dashboard summary
     asks for net worth, cash and investment accounts on every load, and three
-    separate passes were most of its statements (issue #697).
+    separate passes were most of its statements (issue #697). A caller that
+    already loaded them (``_get_open_accounts`` with ``closed_after=cutoff``)
+    passes ``accounts``.
     """
     if open_on_cutoff:
-        all_accounts = [
-            a for a in await _get_open_accounts(
+        if accounts is None:
+            accounts = await _get_open_accounts(
                 session, workspace_id, account_ids, closed_after=cutoff
             )
-            if _open_on(a, cutoff)
-        ]
+        all_accounts = [a for a in accounts if _open_on(a, cutoff)]
+    elif accounts is not None:
+        all_accounts = accounts
     else:
         all_accounts = await _get_open_accounts(session, workspace_id, account_ids)
     selections = {
