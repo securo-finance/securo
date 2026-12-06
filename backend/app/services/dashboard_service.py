@@ -1554,12 +1554,17 @@ def _series_purchase_date(
 
     Providers do not always repeat the purchase date on every installment:
     some send each later installment's own date in its place. The row's date
-    moved back by the installments before it says when the series began, so
-    the earlier of the two is the purchase. A one-off date shift in either
-    reading stays within days of the real purchase.
+    moved back by the installments before it says when the series began, and
+    is taken only when it falls in an earlier month than the stored date.
+    Within the same month the stored date wins: a series bought on the 29th
+    to 31st has installments clamped to a shorter month's last day, which
+    would otherwise move the purchase back a day or more and spread one
+    purchase over several days.
     """
     if installment_number and installment_number > 1:
-        return min(purchase_date, add_months(row_date, -(installment_number - 1)))
+        inferred = add_months(row_date, -(installment_number - 1))
+        if (inferred.year, inferred.month) < (purchase_date.year, purchase_date.month):
+            return inferred
     return purchase_date
 
 

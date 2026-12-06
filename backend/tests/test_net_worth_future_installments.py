@@ -440,8 +440,12 @@ async def test_purchase_effects_convert_a_day_once_per_currency(
     card = await _card(session, test_user, test_workspace, balance="399.96", credit_limit="5000")
     card.currency = foreign
     await session.commit()
-    purchased = today - timedelta(days=3)
-    for number in range(2, 14):
+    # A day no later than the 28th, so no installment is clamped to a
+    # shorter month whatever day the test runs.
+    purchased = today.replace(day=1) - timedelta(days=4)
+    # Twelve installments, all dated after today.
+    first = 2 if add_months(purchased, 1) > today else 3
+    for number in range(first, first + 12):
         await _charge(
             session, card, "33.33", add_months(purchased, number - 1),
             purchased=purchased, number=number,
@@ -456,3 +460,33 @@ async def test_purchase_effects_convert_a_day_once_per_currency(
     # Converted row by row the day would read 12 x -4.76 = -57.12.
     assert effects == {purchased: pytest.approx(float(whole))}
     assert float(whole) == pytest.approx(-57.14)
+
+
+@pytest.mark.asyncio
+async def test_a_month_end_purchase_stays_on_its_day(session, test_user, test_workspace):
+    """A series bought on the 31st has installments on shorter months' last
+    day. Their dates moved back fall in the purchase's own month, a day or
+    more early, so the stored purchase date wins and the whole series lands
+    on one day."""
+    from app.services.loan_schedule import add_months
+
+    today = date.today()
+    # The last 31st before today, at least a month back.
+    month = _previous_month(today)
+    while True:
+        try:
+            purchased = month.replace(day=31)
+            break
+        except ValueError:
+            month = _previous_month(month)
+    card = await _card(session, test_user, test_workspace, balance="1000", credit_limit="5000")
+    for number in range(2, 12):
+        on = add_months(purchased, number - 1)
+        if on > today:
+            await _charge(session, card, 100, on, purchased=purchased, number=number)
+
+    effects = await _installment_purchase_effects_by_date(
+        session, test_workspace.id, purchased.replace(day=1), purchased + timedelta(days=1),
+    )
+
+    assert list(effects) == [purchased]
