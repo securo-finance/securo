@@ -125,6 +125,9 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'connections.providerFailed',
   'The sync failed. Try again in a moment.': 'connections.syncFailed',
   'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
+  // Debt payoff / goal target validation (issue #1759).
+  'Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals':
+    'goals.invalidTargetAmount',
 }
 
 /**

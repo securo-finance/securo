@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Navigate, Route, Routes } from 'react-router-dom'
 
 import AccountsPage, { AccountDialog } from '@/pages/accounts'
 import { renderWithProviders, t } from '@/test/utils'
@@ -238,6 +239,34 @@ describe('AccountsPage connection limit (#1972)', () => {
 
     expect(await screen.findByTestId('connector-select')).toBeInTheDocument()
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('opens the bank picker when sent here to connect a bank', async () => {
+    quota.mine.mockResolvedValue(NO_LIMITS)
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<Navigate to="/accounts" state={{ connectBank: true }} />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+      </Routes>,
+    )
+
+    expect(await screen.findByTestId('connector-select')).toBeInTheDocument()
+  })
+
+  it('says the limit is reached instead of opening the bank picker when sent here to connect a bank', async () => {
+    quota.mine.mockResolvedValue(FULL)
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<Navigate to="/accounts" state={{ connectBank: true }} />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+      </Routes>,
+    )
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(t('quota.reached.max_bank_connections', { maximum: 2, count: 2 }), undefined),
+    )
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('connector-select')).not.toBeInTheDocument()
   })
 
   it("leaves the check to the server in a workspace someone else created", async () => {

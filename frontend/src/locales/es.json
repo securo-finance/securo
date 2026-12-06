@@ -1711,7 +1711,18 @@
     "notFound": "Esta meta ya no existe.",
     "linkedAccountNotFound": "No se encontró la cuenta vinculada.",
     "linkedAssetNotFound": "No se encontró el activo vinculado.",
-    "linkedWalletNotFound": "No se encontró la cartera vinculada."
+    "linkedWalletNotFound": "No se encontró la cartera vinculada.",
+    "debtPayoff": "Pago de deuda",
+    "remainingDebt": "{{amount}} de deuda restante",
+    "remainingToTarget": "{{amount}} hasta el objetivo",
+    "debtPaidOff": "Saldada",
+    "debtTargetReached": "Objetivo alcanzado",
+    "paidOffProgress": "{{paid}} / {{total}} pagado",
+    "targetAmountHint": "Usa 0 para seguir la liquidación de una deuda con saldo negativo.",
+    "initialAmount": "Saldo inicial",
+    "initialAmountHint": "Saldo negativo original (p. ej., -10000). Déjalo vacío para usar el saldo actual.",
+    "initialAmountEditHint": "Saldo negativo original (p. ej., -10000). Déjalo vacío para mantener el saldo inicial existente.",
+    "invalidTargetAmount": "El importe objetivo debe ser mayor que cero, o mayor que un saldo inicial negativo para objetivos de pago de deuda."
   },
   "recurring": {
     "makeFromTransaction": "Nueva recurrente a partir de esta transacción",
@@ -1927,7 +1938,9 @@
       "rules": "Reglas",
       "queue": "Esperándote",
       "history": "Historial"
-    }
+    },
+    "activeHint": "Regla activa. Haz clic para desactivarla",
+    "inactiveHint": "Regla inactiva. Haz clic para activarla"
   },
   "categories": {
     "title": "Categorías",
@@ -2412,6 +2425,10 @@
     "sourceRule": "Regla",
     "sourceSync": "Sincronización",
     "sourcePurchase": "Compra",
+    "valueHistoryBought": "{{amount}} comprados",
+    "valueHistorySold": "{{amount}} vendidos",
+    "valueHistoryTradesFailed": "No se pudieron cargar las operaciones de este activo, así que no se puede mostrar su historial de valores.",
+    "sourceSale": "Venta",
     "valueAdded": "Valor agregado",
     "valueDeleted": "Valor eliminado",
     "valueTooLarge": "{{field}} es demasiado grande. El máximo permitido es {{max}}.",
@@ -3673,7 +3690,11 @@
         "create_routine": "Nueva rutina",
         "update_routine": "Cambiar rutina",
         "delete_routine": "Quitar rutina",
-        "run_routine": "Ejecutar rutina ahora"
+        "run_routine": "Ejecutar rutina ahora",
+        "create_asset": "Agregar activo",
+        "update_asset": "Actualizar activo",
+        "archive_assets": "Archivar activos",
+        "asset_purchase_backfill": "Completar historial de compra del activo"
       },
       "summary": {
         "categorize": "{{count}} transacción(es) → {{category}}",
@@ -3703,14 +3724,25 @@
         "createRoutine": "Rutina \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Rutina \"{{name}}\": {{changes}}",
         "deleteRoutine": "Quitar la rutina \"{{name}}\" y sus informes",
-        "runRoutine": "Ejecutar \"{{name}}\" ahora; el informe llega como notificación"
+        "runRoutine": "Ejecutar \"{{name}}\" ahora; el informe llega como notificación",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivar {{count}} activo(s): {{names}}",
+        "unarchiveAssets": "Restaurar {{count}} activo(s): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "compra de {{amount}} el {{date}}",
+        "assetBackfillValues": "{{count}} registro(s) de valor",
+        "regenerateGrowth": "regenerar historial de crecimiento"
       },
       "routineChange": {
         "pause": "pausarla",
         "resume": "volver a activarla",
         "name": "renombrar a \"{{name}}\"",
         "instructions": "nuevas instrucciones: {{instructions}}"
-      }
+      },
+      "stale": "desactualizada",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta"
     },
     "conversation": {
       "rename": "Renombrar",

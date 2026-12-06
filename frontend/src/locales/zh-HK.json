@@ -1705,7 +1705,18 @@
     "notFound": "此目標已不存在。",
     "linkedAccountNotFound": "未找到關聯的帳戶。",
     "linkedAssetNotFound": "未找到關聯的資產。",
-    "linkedWalletNotFound": "未找到關聯的錢包。"
+    "linkedWalletNotFound": "未找到關聯的錢包。",
+    "debtPayoff": "還債目標",
+    "remainingDebt": "剩餘債務 {{amount}}",
+    "remainingToTarget": "距離目標 {{amount}}",
+    "debtPaidOff": "已還清",
+    "debtTargetReached": "目標已達成",
+    "paidOffProgress": "已還 {{paid}} / {{total}}",
+    "targetAmountHint": "輸入 0 可追蹤負結餘債務的還清進度。",
+    "initialAmount": "初始結餘",
+    "initialAmountHint": "原始負結餘（如 -10000）。留空則使用目前結餘。",
+    "initialAmountEditHint": "原始負結餘（如 -10000）。留空則保留現有初始結餘。",
+    "invalidTargetAmount": "目標金額必須大於 0，或對於還債目標大於負的初始結餘。"
   },
   "recurring": {
     "makeFromTransaction": "基於此交易新增週期性交易",
@@ -1921,7 +1932,9 @@
       "rules": "規則",
       "queue": "待您確認",
       "history": "歷史記錄"
-    }
+    },
+    "activeHint": "規則已啟用。點擊停用",
+    "inactiveHint": "規則已停用。點擊啟用"
   },
   "categories": {
     "title": "分類",
@@ -2403,6 +2416,10 @@
     "sourceRule": "規則",
     "sourceSync": "同步",
     "sourcePurchase": "買入",
+    "valueHistoryBought": "買入 {{amount}}",
+    "valueHistorySold": "賣出 {{amount}}",
+    "valueHistoryTradesFailed": "無法載入該資產的交易，因此無法顯示其價值歷史。",
+    "sourceSale": "賣出",
     "valueAdded": "估值已新增",
     "valueDeleted": "估值已刪除",
     "valueTooLarge": "{{field}}過大，最大值為 {{max}}。",
@@ -3684,7 +3701,11 @@
         "create_routine": "新增例行任務",
         "update_routine": "更改例行任務",
         "delete_routine": "移除例行任務",
-        "run_routine": "立即運行例行任務"
+        "run_routine": "立即運行例行任務",
+        "create_asset": "新增資產",
+        "update_asset": "更新資產",
+        "archive_assets": "歸檔資產",
+        "asset_purchase_backfill": "補錄資產買入歷史"
       },
       "summary": {
         "categorize": "{{count}} 筆交易 → {{category}}",
@@ -3714,14 +3735,25 @@
         "createRoutine": "例行任務“{{name}}”：{{when}}。{{instructions}}",
         "updateRoutine": "例行任務“{{name}}”：{{changes}}",
         "deleteRoutine": "移除例行任務“{{name}}”及其報告",
-        "runRoutine": "立即運行“{{name}}”；報告將以通知形式送達"
+        "runRoutine": "立即運行“{{name}}”；報告將以通知形式送達",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "歸檔 {{count}} 項資產：{{names}}",
+        "unarchiveAssets": "還原 {{count}} 項資產：{{names}}",
+        "assetPurchaseBackfill": "{{name}}：{{details}}",
+        "assetBackfillPurchase": "於 {{date}} 買入 {{amount}}",
+        "assetBackfillValues": "{{count}} 條估值快照",
+        "regenerateGrowth": "重新生成增長歷史"
       },
       "routineChange": {
         "pause": "暫停",
         "resume": "重新開啟",
         "name": "重命名為“{{name}}”",
         "instructions": "新的說明：{{instructions}}"
-      }
+      },
+      "stale": "已過期",
+      "staleTargets": "{{count}} 項目標資產已不存在 — 請請求新的提議",
+      "staleTargetsPartial": "已更新 {{updated}} 項資產，但 {{missing}} 項目標資產已不存在 — 請請求新的提議"
     },
     "conversation": {
       "rename": "重命名",

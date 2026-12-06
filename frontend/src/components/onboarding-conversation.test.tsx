@@ -108,7 +108,7 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'dashboard', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith({
-      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips',
+      audience: 'personal', intents: ['reserve', 'dream'], branch: { months: '6' }, notes: [], source: 'chips', numbers: 'dashboard',
     })
     expect(api.auth.updateMe).toHaveBeenCalledWith({
       preferences: expect.objectContaining({
@@ -145,7 +145,7 @@ describe('OnboardingConversation', () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ destination: 'import', greeting: undefined }))
     expect(api.onboarding.save).toHaveBeenCalledWith(expect.objectContaining({
-      audience: 'business', intents: ['get_paid'], business_name: 'Atelier Lima',
+      audience: 'business', intents: ['get_paid'], business_name: 'Atelier Lima', numbers: 'import',
     }))
     // In the background, so the shell does not unmount the conversation meanwhile.
     expect(ws.refresh).toHaveBeenCalledWith({ background: true })

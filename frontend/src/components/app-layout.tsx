@@ -264,14 +264,24 @@ export function AppLayout() {
   // their numbers come from, and let the assistant speak first if it did.
   // While it hands over, the app is already there behind it.
   const [onboardingLeaving, setOnboardingLeaving] = useState(false)
+  // The history entry it left from, until the navigation away commits: that
+  // happens in a transition, and the page still under the old address (the
+  // dashboard) would mount meanwhile and replace the new entry with its own.
+  const [onboardingFrom, setOnboardingFrom] = useState<string | null>(null)
+  if (onboardingFrom !== null && location.key !== onboardingFrom) setOnboardingFrom(null)
   // The chat it became opens in place, once, with no slide of its own.
   const [chatInstant, setChatInstant] = useState(false)
   const handleOnboardingLeaving = useCallback(
     (result: OnboardingResult) => {
       setOnboardingLeaving(true)
-      navigateTo(result.destination === 'dashboard' ? '/' : `/${result.destination}`)
+      setOnboardingFrom(location.key)
+      // "Connect my bank" lands with the bank picker open.
+      navigateTo(
+        result.destination === 'dashboard' ? '/' : `/${result.destination}`,
+        result.destination === 'accounts' ? { state: { connectBank: true } } : undefined,
+      )
     },
-    [navigateTo],
+    [navigateTo, location.key],
   )
   const handleOnboardingDone = useCallback((result: OnboardingResult) => {
     setFirstAccessDone(true)
@@ -360,7 +370,7 @@ export function AppLayout() {
   const conversation = showFirstAccess && (conversationMounted || !workspaceLoading) ? (
     <OnboardingConversation onLeaving={handleOnboardingLeaving} onDone={handleOnboardingDone} />
   ) : null
-  if (showFirstAccess && !onboardingLeaving) {
+  if ((showFirstAccess && !onboardingLeaving) || onboardingFrom !== null) {
     return <>{conversation}</>
   }
 

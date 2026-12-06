@@ -1706,7 +1706,18 @@
     "notFound": "Dieses Ziel existiert nicht mehr.",
     "linkedAccountNotFound": "Das verknüpfte Konto wurde nicht gefunden.",
     "linkedAssetNotFound": "Der verknüpfte Vermögenswert wurde nicht gefunden.",
-    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden."
+    "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden.",
+    "debtPayoff": "Schuldenabbau",
+    "remainingDebt": "{{amount}} Restschuld",
+    "remainingToTarget": "Noch {{amount}} bis zum Ziel",
+    "debtPaidOff": "Abbezahlt",
+    "debtTargetReached": "Ziel erreicht",
+    "paidOffProgress": "{{paid}} / {{total}} getilgt",
+    "targetAmountHint": "Gib 0 ein, um das Abbezahlen eines negativen Saldos zu verfolgen.",
+    "initialAmount": "Anfangssaldo",
+    "initialAmountHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den aktuellen Saldo zu verwenden.",
+    "initialAmountEditHint": "Ursprünglicher negativer Saldo (z. B. -10000). Leer lassen, um den bestehenden Anfangssaldo beizubehalten.",
+    "invalidTargetAmount": "Der Zielbetrag muss größer als null sein – oder bei Schuldenabbau-Zielen größer als ein negativer Anfangssaldo."
   },
   "recurring": {
     "makeFromTransaction": "Neue wiederkehrende Buchung aus dieser Buchung",
@@ -1922,7 +1933,9 @@
       "rules": "Regeln",
       "queue": "Wartet auf Sie",
       "history": "Verlauf"
-    }
+    },
+    "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
   },
   "categories": {
     "title": "Kategorien",
@@ -2404,6 +2417,10 @@
     "sourceRule": "Regel",
     "sourceSync": "Synchr.",
     "sourcePurchase": "Kauf",
+    "valueHistoryBought": "{{amount}} gekauft",
+    "valueHistorySold": "{{amount}} verkauft",
+    "valueHistoryTradesFailed": "Die Trades dieser Position konnten nicht geladen werden, daher kann ihr Wertverlauf nicht angezeigt werden.",
+    "sourceSale": "Verkauf",
     "valueAdded": "Wert hinzugefügt",
     "valueDeleted": "Wert gelöscht",
     "valueTooLarge": "{{field}} ist zu groß. Höchstens erlaubt ist {{max}}.",
@@ -3685,7 +3702,11 @@
         "create_routine": "Neue Routine",
         "update_routine": "Routine ändern",
         "delete_routine": "Routine entfernen",
-        "run_routine": "Routine jetzt ausführen"
+        "run_routine": "Routine jetzt ausführen",
+        "create_asset": "Vermögenswert hinzufügen",
+        "update_asset": "Vermögenswert aktualisieren",
+        "archive_assets": "Vermögenswerte archivieren",
+        "asset_purchase_backfill": "Kaufhistorie des Vermögenswerts nachtragen"
       },
       "summary": {
         "categorize": "{{count}} Transaktion(en) → {{category}}",
@@ -3715,14 +3736,25 @@
         "createRoutine": "Routine „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Routine „{{name}}“: {{changes}}",
         "deleteRoutine": "Die Routine „{{name}}“ und ihre Berichte entfernen",
-        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung"
+        "runRoutine": "„{{name}}“ jetzt ausführen; der Bericht kommt als Benachrichtigung",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} Vermögenswert(e) archivieren: {{names}}",
+        "unarchiveAssets": "{{count}} Vermögenswert(e) wiederherstellen: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "Kauf {{amount}} am {{date}}",
+        "assetBackfillValues": "{{count}} Wertstand/Wertstände",
+        "regenerateGrowth": "Wachstumsverlauf neu generieren"
       },
       "routineChange": {
         "pause": "pausieren",
         "resume": "wieder einschalten",
         "name": "umbenennen in „{{name}}“",
         "instructions": "neue Anweisungen: {{instructions}}"
-      }
+      },
+      "stale": "veraltet",
+      "staleTargets": "{{count}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern",
+      "staleTargetsPartial": "{{updated}} Asset(s) aktualisiert, aber {{missing}} Ziel-Asset(s) existieren nicht mehr — bitte einen neuen Vorschlag anfordern"
     },
     "conversation": {
       "rename": "Umbenennen",
