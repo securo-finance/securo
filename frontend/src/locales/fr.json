@@ -1565,8 +1565,6 @@
     "importPending": "Importer les transactions en attente",
     "syncAssets": "Importer les actifs d'investissement",
     "syncAssetsHint": "Lorsqu'il est désactivé, cette connexion synchronise les comptes et transactions mais ne touche pas aux positions d'investissement du fournisseur.",
-    "reservesAsAssets": "Compter les réserves comme des actifs",
-    "reservesAsAssetsHint": "Chaque réserve des comptes de cette connexion, comme un cofrinho Mercado Pago, devient un actif avec son propre historique de valeur. Activez-le seulement si le solde de la banque n'inclut pas les réserves, sinon l'argent compte deux fois.",
     "providerFailed": "Le fournisseur bancaire n'a pas pu traiter la demande. Réessayez dans un instant.",
     "syncFailed": "La synchronisation a échoué. Réessayez dans un instant."
   },

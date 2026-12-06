@@ -875,12 +875,6 @@ export default function AccountsPage() {
             ? providersByName.get(settingsConnection.provider)?.supports_asset_sync ?? false
             : false
         }
-        hasReservedBalances={
-          !!settingsConnection &&
-          (accountsList ?? []).some(
-            (a) => a.connection_id === settingsConnection.id && (a.reserved_balances?.length ?? 0) > 0,
-          )
-        }
       />
 
       {/* Account Dialog */}

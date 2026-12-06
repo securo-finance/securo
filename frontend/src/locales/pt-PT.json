@@ -1564,8 +1564,6 @@
     "importPending": "Importar transações pendentes",
     "syncAssets": "Importar ativos de investimento",
     "syncAssetsHint": "Quando desativado, esta ligação sincroniza contas e transações, mas não altera os investimentos do fornecedor.",
-    "reservesAsAssets": "Contar reservas como ativos",
-    "reservesAsAssetsHint": "Cada reserva das contas desta ligação, como um cofrinho do Mercado Pago, passa a ser um ativo com o seu próprio histórico de valor. Ative apenas se o saldo do banco não incluir as reservas, caso contrário o dinheiro conta duas vezes.",
     "providerFailed": "O fornecedor bancário não conseguiu concluir o pedido. Tente novamente dentro de momentos.",
     "syncFailed": "A sincronização falhou. Tente novamente dentro de momentos."
   },

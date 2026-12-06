@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { connections } from '@/lib/api'
-import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -23,8 +22,6 @@ interface ConnectionSettingsDialogProps {
   onClose: () => void
   connection: BankConnection | null
   supportsAssetSync?: boolean
-  // Whether any of the connection's accounts reports reserved balances.
-  hasReservedBalances?: boolean
 }
 
 export function ConnectionSettingsDialog({
@@ -32,7 +29,6 @@ export function ConnectionSettingsDialog({
   onClose,
   connection,
   supportsAssetSync = false,
-  hasReservedBalances = false,
 }: ConnectionSettingsDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -41,7 +37,6 @@ export function ConnectionSettingsDialog({
   const [payeeSource, setPayeeSource] = useState<PayeeSource>('auto')
   const [importPending, setImportPending] = useState(true)
   const [syncAssets, setSyncAssets] = useState(true)
-  const [reservesAsAssets, setReservesAsAssets] = useState(false)
 
   const [formSource, setFormSource] = useState<{ connection: typeof connection } | null>(null)
   if (!formSource || formSource.connection !== connection) {
@@ -51,12 +46,8 @@ export function ConnectionSettingsDialog({
       setPayeeSource(connection.settings?.payee_source ?? 'auto')
       setImportPending(connection.settings?.import_pending ?? true)
       setSyncAssets(connection.settings?.sync_assets ?? true)
-      setReservesAsAssets(connection.settings?.reserves_as_assets ?? false)
     }
   }
-
-  // Kept visible once on, so it can be turned off after the reserves are gone.
-  const showReserves = hasReservedBalances || connection?.settings?.reserves_as_assets === true
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -66,13 +57,8 @@ export function ConnectionSettingsDialog({
         import_pending: importPending,
         // Only persist asset-sync for connectors that actually import holdings.
         ...(supportsAssetSync ? { sync_assets: syncAssets } : {}),
-        ...(showReserves ? { reserves_as_assets: reservesAsAssets } : {}),
       }),
     onSuccess: () => {
-      // The reserves switch adds or archives assets as it saves.
-      if (reservesAsAssets !== (connection?.settings?.reserves_as_assets ?? false)) {
-        invalidateSyncedRecords(queryClient)
-      }
       queryClient.invalidateQueries({ queryKey: ['connections'] })
       toast.success(t('accounts.updated'))
       onClose()
@@ -133,21 +119,6 @@ export function ConnectionSettingsDialog({
                 type="checkbox"
                 checked={syncAssets}
                 onChange={(e) => setSyncAssets(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary"
-              />
-            </div>
-          )}
-          {showReserves && (
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <Label htmlFor="reserves-as-assets">{t('connections.reservesAsAssets')}</Label>
-                <p className="text-[11px] text-muted-foreground">{t('connections.reservesAsAssetsHint')}</p>
-              </div>
-              <input
-                id="reserves-as-assets"
-                type="checkbox"
-                checked={reservesAsAssets}
-                onChange={(e) => setReservesAsAssets(e.target.checked)}
                 className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary"
               />
             </div>
