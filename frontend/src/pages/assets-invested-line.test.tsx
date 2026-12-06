@@ -156,6 +156,41 @@ describe('Invested line on the portfolio chart', () => {
     expect(api.assets.portfolioInvested).not.toHaveBeenCalled()
   })
 
+  it('draws the value as steps, holding it flat until the next change', async () => {
+    // The trend only has a row where a value changed, and the value holds until
+    // the next row. A smooth curve on the time axis would ramp across the gap.
+    api.assets.portfolioTrend.mockResolvedValue({
+      assets: [{ id: 'asset-1', name: 'Acme Corp', type: 'stock', group_id: null }],
+      trend: [
+        { date: '2025-01-01', 'asset-1': 1000, _total: 1000 },
+        { date: '2025-01-02', 'asset-1': 1000, _total: 1000 },
+        { date: '2026-11-01', 'asset-1': 2000, _total: 2000 },
+        { date: '2026-11-02', 'asset-1': 2000, _total: 2000 },
+      ],
+      total: 2000,
+    })
+    const { user, container } = renderWithProviders(<AssetsPage />)
+    const valuePath = () =>
+      container.querySelector('.recharts-area-curve[stroke]:not([stroke="none"])')?.getAttribute('d') ?? ''
+
+    // Every vertex of the drawn value sits at one of the two real values: a
+    // smoothed path bends through heights in between (and uses cubic curves).
+    const heights = () => {
+      const d = valuePath()
+      expect(d).not.toMatch(/C/)
+      const ys = Array.from(d.matchAll(/[ML]\s*[-\d.]+[,\s]\s*([-\d.]+)/g), (m) => Number(m[1]))
+      return new Set(ys)
+    }
+
+    await waitFor(() => expect(valuePath()).not.toBe(''))
+    expect(heights().size).toBe(2)
+
+    await user.click(screen.getByRole('button', { name: t('assets.chartByAsset') }))
+    await user.click(screen.getByRole('button', { name: t('assets.chartLines') }))
+    await waitFor(() => expect(valuePath()).not.toBe(''))
+    expect(heights().size).toBe(2)
+  })
+
   it('shows no figure in the header with privacy mode on', async () => {
     ui.privacy = true
     renderWithProviders(<AssetsPage />)
