@@ -99,8 +99,7 @@ async def _rate(
     restamp of a long history does not call the provider once per day. It
     resolves the rate as `_resolve_rate(..., allow_fetch=False)` does, from
     each currency's quotes read once, instead of two to four queries per
-    distinct date: on a history of a few thousand rows those queries were
-    most of a display currency switch (4.7-6.4 s for 2,740 rows).
+    distinct date, which grew with the length of the history (#438).
     """
     key = (currency, on)
     if key not in stats._rates:
