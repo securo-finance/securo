@@ -489,6 +489,78 @@ async def test_sync_holdings_archives_disappeared(session: AsyncSession, test_us
     assert existing.is_archived is True
 
 
+@pytest.mark.asyncio
+async def test_sync_holdings_keeps_positions_when_the_answer_is_short(
+    session: AsyncSession, test_user
+):
+    """A short holdings page is a refresh in flight, not three closed positions.
+
+    A provider whose consent is being re-established answers with one position
+    out of three while all of them still exist. Archiving on that answer hides
+    live holdings for good, so the sync keeps them.
+    """
+    conn = await _make_connection(session, test_user.id, "ShortBroker")
+    assets = []
+    for n in range(3):
+        asset = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, connection_id=conn.id,
+            source="test", external_id=f"hold-{n}", name=f"Position {n}",
+            type="investment", currency="BRL", is_archived=False,
+            valuation_method="manual",
+        )
+        session.add(asset)
+        assets.append(asset)
+    await session.commit()
+
+    mock_provider = AsyncMock()
+    mock_provider.get_holdings = AsyncMock(return_value=[
+        HoldingData(
+            external_id="hold-0", name="Position 0", currency="BRL",
+            current_value=Decimal("100"), quantity=Decimal("1"),
+        ),
+    ])
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider):
+        await _sync_holdings(session, test_user.id, conn, {"token": "t"})
+    await session.commit()
+
+    for asset in assets:
+        await session.refresh(asset)
+        assert asset.is_archived is False
+
+
+@pytest.mark.asyncio
+async def test_sync_holdings_archives_a_minority_that_disappeared(
+    session: AsyncSession, test_user
+):
+    """One position gone while the rest answer is a close, so it still archives."""
+    conn = await _make_connection(session, test_user.id, "MinorityBroker")
+    assets = {}
+    for ext in ("hold-0", "hold-1", "hold-2"):
+        assets[ext] = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, connection_id=conn.id,
+            source="test", external_id=ext, name=ext, type="investment",
+            currency="BRL", is_archived=False, valuation_method="manual",
+        )
+        session.add(assets[ext])
+    await session.commit()
+
+    mock_provider = AsyncMock()
+    mock_provider.get_holdings = AsyncMock(return_value=[
+        HoldingData(
+            external_id=ext, name=ext, currency="BRL",
+            current_value=Decimal("100"), quantity=Decimal("1"),
+        )
+        for ext in ("hold-0", "hold-1")
+    ])
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider):
+        await _sync_holdings(session, test_user.id, conn, {"token": "t"})
+    await session.commit()
+
+    for ext, asset in assets.items():
+        await session.refresh(asset)
+        assert asset.is_archived is (ext == "hold-2")
+
+
 # ---------------------------------------------------------------------------
 # sync_connection: trigger_refresh outcomes
 # ---------------------------------------------------------------------------

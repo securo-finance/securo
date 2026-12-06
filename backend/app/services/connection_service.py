@@ -813,6 +813,18 @@ async def _resolve_auto_invested_deductions(
     return _auto_invested_deductions(accounts_data, counted)
 
 
+def _answer_lost_most_positions(gone: int, known: int) -> bool:
+    """Whether one answer would archive most of a connection's positions.
+
+    A provider that is mid-refresh, or whose consent is being re-established,
+    answers with a short holdings page while the positions still exist. A sync
+    that archives on that answer hides live holdings for good. Genuine closes
+    come back as TOTAL_WITHDRAWAL and leave through the sell_date path, so a
+    sync may only archive while it still sees most of what it already knows.
+    """
+    return known >= 2 and gone * 2 > known
+
+
 async def _sync_holdings(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -1128,7 +1140,6 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
-
     for holding in holdings:
         seen.add(holding.external_id)
         existing = existing_by_external.get(holding.external_id)
@@ -1242,8 +1253,28 @@ async def _sync_holdings(
         if asset.sell_date is None and not holding.is_withdrawn:
             await _store_todays_snapshot(session, asset, holding, today)
 
-    for ext_id, asset in archive_candidates.items():
-        if ext_id not in seen and not asset.is_archived:
+    gone = [
+        asset
+        for ext_id, asset in archive_candidates.items()
+        if ext_id not in seen and not asset.is_archived
+    ]
+    known = sum(1 for asset in archive_candidates.values() if not asset.is_archived)
+    if gone and _answer_lost_most_positions(len(gone), known):
+        # A provider caught mid-refresh, or with a consent being re-established,
+        # answers with a short page while the positions still exist. Archiving
+        # on that answer hides live holdings for good: nothing in the sync ever
+        # unarchives. Closed positions arrive as TOTAL_WITHDRAWAL instead and
+        # leave through the sell_date path above.
+        logger.warning(
+            "Holdings for connection %s answered %d of %d positions; keeping the "
+            "%d missing ones instead of archiving on a short answer",
+            connection.id,
+            len(seen),
+            known,
+            len(gone),
+        )
+    else:
+        for asset in gone:
             asset.is_archived = True
 
     await _sync_holding_trades(session, source, holdings, synced_assets)
