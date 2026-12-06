@@ -1134,8 +1134,10 @@ export default function ReportsPage() {
                 </p>
                 {/* A value of a billion or more fills a phone: the change
                     moves to the next line instead of past the card's edge,
-                    and the value never breaks after its minus sign. */}
-                <div className="flex flex-wrap items-baseline gap-x-3" data-testid="reports-headline">
+                    and the value never breaks after its minus sign. From sm
+                    up the row stays on one line, so the column keeps the
+                    width of the value and the change together. */}
+                <div className="flex flex-wrap sm:flex-nowrap items-baseline gap-x-3" data-testid="reports-headline">
                   <p className="text-2xl sm:text-3xl font-bold tabular-nums text-foreground whitespace-nowrap">
                     {mask(formatCurrency(summary?.primary_value ?? 0, userCurrency, locale))}
                   </p>
