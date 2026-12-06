@@ -1259,21 +1259,43 @@ async def _cash_flows(
         for point_date, native_flow in snapshot_position_flows(points):
             await add_flow(asset, point_date, Decimal(str(native_flow)))
 
+    # A sold holding whose own trades still hold shares on sell_date (a
+    # provider reporting it withdrawn with no sale trade) left with the rest,
+    # like a holding without a ledger, rather than vanishing as a total loss.
+    held_at_sale: dict[uuid.UUID, Decimal] = {}
+    for tx in tx_rows:
+        asset = asset_by_id.get(tx.asset_id)
+        if asset is None or asset.sell_date is None or tx.date > asset.sell_date:
+            continue
+        held = held_at_sale.get(asset.id, Decimal("0"))
+        if tx.kind == "split":
+            if tx.old_units and tx.new_units:
+                held = asset_service.split_units(
+                    held, tx.old_units, tx.new_units,
+                    legacy_precision=bool(tx.legacy_quantity_precision),
+                )
+        else:
+            quantity = Decimal(str(tx.quantity))
+            held += quantity if tx.kind == "buy" else -quantity
+        held_at_sale[asset.id] = held
+
     # Assets without a ledger still need their first appearance treated as an
     # external contribution; otherwise adding a house looks like investment
     # performance. Trend component values are already in primary currency.
     for asset in assets:
-        if asset.id in tx_asset_ids:
-            continue
         aid = str(asset.id)
-        for row in trend_rows:
-            point_date = date.fromisoformat(str(row["date"]))
-            value = float(row.get(aid, 0.0) or 0.0)
-            if value <= 0:
+        if asset.id in tx_asset_ids:
+            if held_at_sale.get(asset.id, Decimal("0")) <= 0:
                 continue
-            if start_date < point_date <= end_date:
-                record(point_date, value)
-            break
+        else:
+            for row in trend_rows:
+                point_date = date.fromisoformat(str(row["date"]))
+                value = float(row.get(aid, 0.0) or 0.0)
+                if value <= 0:
+                    continue
+                if start_date < point_date <= end_date:
+                    record(point_date, value)
+                break
 
         if asset.sell_date is None:
             continue
@@ -1285,7 +1307,7 @@ async def _cash_flows(
         sell_price = asset.sell_price
         if sell_price is None:
             # Sold without a price (left blank, or a provider redemption with
-            # no trades): the holding left at its last valuation, rather than
+            # no sale trade): the holding left at its last valuation, rather than
             # vanishing as a total loss.
             proceeds = 0.0
             for row in trend_rows:
