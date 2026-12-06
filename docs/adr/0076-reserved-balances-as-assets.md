@@ -1,4 +1,4 @@
-# 0075. A connection can count its reserved balances as assets
+# 0076. A connection can count its reserved balances as assets
 
 - Status: Proposed
 - Date: 2026-12-06

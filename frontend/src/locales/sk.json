@@ -2027,7 +2027,9 @@
       "rules": "Pravidlá",
       "queue": "Čaká na vás",
       "history": "História"
-    }
+    },
+    "activeHint": "Pravidlo je aktívne. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktívne. Kliknutím ho zapnete"
   },
   "categories": {
     "title": "Kategórie",
@@ -2539,6 +2541,10 @@
     "sourceRule": "Pravidlo",
     "sourceSync": "Synchronizácia",
     "sourcePurchase": "Nákup",
+    "valueHistoryBought": "Nakúpené za {{amount}}",
+    "valueHistorySold": "Predané za {{amount}}",
+    "valueHistoryTradesFailed": "Obchody tohto aktíva sa nepodarilo načítať, preto nie je možné zobraziť históriu jeho hodnoty.",
+    "sourceSale": "Predaj",
     "valueAdded": "Hodnota pridaná",
     "valueDeleted": "Hodnota vymazaná",
     "valueTooLarge": "{{field}}: hodnota je príliš vysoká. Maximum je {{max}}.",
@@ -3856,7 +3862,11 @@
         "create_routine": "Nová rutina",
         "update_routine": "Zmeniť rutinu",
         "delete_routine": "Odobrať rutinu",
-        "run_routine": "Spustiť rutinu hneď"
+        "run_routine": "Spustiť rutinu hneď",
+        "create_asset": "Pridať aktívum",
+        "update_asset": "Aktualizovať aktívum",
+        "archive_assets": "Archivovať aktíva",
+        "asset_purchase_backfill": "Doplniť históriu nákupu aktíva"
       },
       "summary": {
         "categorize": "{{count}} transakcií → {{category}}",
@@ -3890,14 +3900,25 @@
         "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Rutina „{{name}}“: {{changes}}",
         "deleteRoutine": "Odobrať rutinu „{{name}}“ aj s jej správami",
-        "runRoutine": "Spustiť „{{name}}“ hneď; správa príde ako upozornenie"
+        "runRoutine": "Spustiť „{{name}}“ hneď; správa príde ako upozornenie",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivovať {{count}} aktívum/aktív: {{names}}",
+        "unarchiveAssets": "Obnoviť {{count}} aktívum/aktív: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "nákup {{amount}} dňa {{date}}",
+        "assetBackfillValues": "{{count}} záznam(ov) hodnoty",
+        "regenerateGrowth": "znova vygenerovať históriu rastu"
       },
       "routineChange": {
         "pause": "pozastaviť",
         "resume": "znova zapnúť",
         "name": "premenovať na „{{name}}“",
         "instructions": "nové pokyny: {{instructions}}"
-      }
+      },
+      "stale": "zastarané",
+      "staleTargets": "{{count}} cieľových aktív už neexistuje — požiadajte o nový návrh",
+      "staleTargetsPartial": "Aktualizovaných aktív: {{updated}}, ale {{missing}} cieľových aktív už neexistuje — požiadajte o nový návrh"
     },
     "conversation": {
       "rename": "Premenovať",

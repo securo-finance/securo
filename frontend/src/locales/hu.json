@@ -1923,7 +1923,9 @@
       "rules": "Szabályok",
       "queue": "Rád vár",
       "history": "Előzmények"
-    }
+    },
+    "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
+    "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz"
   },
   "categories": {
     "title": "Kategóriák",
@@ -2407,6 +2409,10 @@
     "sourceRule": "Szabály",
     "sourceSync": "Szinkronizálás",
     "sourcePurchase": "Vásárlás",
+    "valueHistoryBought": "{{amount}} vétel",
+    "valueHistorySold": "{{amount}} eladás",
+    "valueHistoryTradesFailed": "Nem sikerült betölteni az eszköz ügyleteit, ezért az értéktörténete nem jeleníthető meg.",
+    "sourceSale": "Eladás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",
     "valueTooLarge": "{{field}}: az érték túl nagy. A legnagyobb megengedett érték {{max}}.",
@@ -3686,7 +3692,11 @@
         "create_routine": "Új rutin",
         "update_routine": "Rutin módosítása",
         "delete_routine": "Rutin eltávolítása",
-        "run_routine": "Rutin futtatása most"
+        "run_routine": "Rutin futtatása most",
+        "create_asset": "Eszköz hozzáadása",
+        "update_asset": "Eszköz frissítése",
+        "archive_assets": "Eszközök archiválása",
+        "asset_purchase_backfill": "Eszköz vásárlási előzményeinek pótlása"
       },
       "summary": {
         "categorize": "{{count}} tranzakció → {{category}}",
@@ -3716,14 +3726,25 @@
         "createRoutine": "„{{name}}” rutin: {{when}}. {{instructions}}",
         "updateRoutine": "„{{name}}” rutin: {{changes}}",
         "deleteRoutine": "A(z) „{{name}}” rutin és jelentései eltávolítása",
-        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik"
+        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} eszköz archiválása: {{names}}",
+        "unarchiveAssets": "{{count}} eszköz visszaállítása: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "vásárlás {{amount}} ekkor: {{date}}",
+        "assetBackfillValues": "{{count}} értékrögzítés",
+        "regenerateGrowth": "növekedési előzmények újragenerálása"
       },
       "routineChange": {
         "pause": "szüneteltetés",
         "resume": "újra bekapcsolás",
         "name": "átnevezés erre: „{{name}}”",
         "instructions": "új utasítások: {{instructions}}"
-      }
+      },
+      "stale": "elavult",
+      "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
+      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot"
     },
     "conversation": {
       "rename": "Átnevezés",

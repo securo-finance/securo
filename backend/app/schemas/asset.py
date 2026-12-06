@@ -416,6 +416,27 @@ class PortfolioInvestedPoint(BaseModel):
     amount: float
 
 
+class AssetArchiveBatchRequest(BaseModel):
+    asset_ids: list[uuid.UUID] = Field(..., min_length=1)
+    is_archived: bool = True
+
+
+class AssetArchiveBatchResponse(BaseModel):
+    updated_count: int
+    missing_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class AssetPurchaseBackfillRequest(BaseModel):
+    purchase_date: Optional[_date] = None
+    purchase_price: Optional[Decimal] = None
+    values: list[AssetValueCreate] = Field(default_factory=list)
+
+
+class AssetPurchaseBackfillResponse(BaseModel):
+    asset: AssetRead
+    values_created: int
+
+
 class CustomBenchmarkComponentInput(BaseModel):
     """One weighted market index inside a custom blended benchmark payload."""
 

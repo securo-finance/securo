@@ -1956,7 +1956,9 @@
       "rules": "Правила",
       "queue": "Ждёт вас",
       "history": "История"
-    }
+    },
+    "activeHint": "Правило включено. Нажмите, чтобы выключить",
+    "inactiveHint": "Правило выключено. Нажмите, чтобы включить"
   },
   "categories": {
     "title": "Категории",
@@ -2444,6 +2446,10 @@
     "sourceRule": "Правило",
     "sourceSync": "Синхронизация",
     "sourcePurchase": "Покупка",
+    "valueHistoryBought": "Куплено на {{amount}}",
+    "valueHistorySold": "Продано на {{amount}}",
+    "valueHistoryTradesFailed": "Не удалось загрузить сделки по этому активу, поэтому история его стоимости не может быть показана.",
+    "sourceSale": "Продажа",
     "valueAdded": "Стоимость добавлена",
     "valueDeleted": "Стоимость удалена",
     "valueTooLarge": "{{field}}: слишком большое значение. Максимум {{max}}.",
@@ -3737,7 +3743,11 @@
         "create_routine": "Новая рутина",
         "update_routine": "Изменить рутину",
         "delete_routine": "Удалить рутину",
-        "run_routine": "Запустить рутину сейчас"
+        "run_routine": "Запустить рутину сейчас",
+        "create_asset": "Добавить актив",
+        "update_asset": "Обновить актив",
+        "archive_assets": "Архивировать активы",
+        "asset_purchase_backfill": "Заполнить историю покупки актива"
       },
       "summary": {
         "categorize": "{{count}} транзакций → {{category}}",
@@ -3767,14 +3777,25 @@
         "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}",
         "updateRoutine": "Рутина «{{name}}»: {{changes}}",
         "deleteRoutine": "Удалить рутину «{{name}}» и её отчёты",
-        "runRoutine": "Запустить «{{name}}» сейчас; отчёт придёт уведомлением"
+        "runRoutine": "Запустить «{{name}}» сейчас; отчёт придёт уведомлением",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Архивировать {{count}} актив(ов): {{names}}",
+        "unarchiveAssets": "Восстановить {{count}} актив(ов): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "покупка {{amount}} от {{date}}",
+        "assetBackfillValues": "{{count}} снимок(ов) стоимости",
+        "regenerateGrowth": "пересчитать историю роста"
       },
       "routineChange": {
         "pause": "приостановить",
         "resume": "снова включить",
         "name": "переименовать в «{{name}}»",
         "instructions": "новые инструкции: {{instructions}}"
-      }
+      },
+      "stale": "устарело",
+      "staleTargets": "{{count}} целевых активов больше не существуют — запросите новое предложение",
+      "staleTargetsPartial": "Обновлено активов: {{updated}}, но {{missing}} целевых активов больше не существуют — запросите новое предложение"
     },
     "conversation": {
       "rename": "Переименовать",

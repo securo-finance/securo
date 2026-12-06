@@ -1923,7 +1923,9 @@
       "rules": "Κανόνες",
       "queue": "Σε αναμονή",
       "history": "Ιστορικό"
-    }
+    },
+    "activeHint": "Ο κανόνας είναι ενεργός. Κάντε κλικ για απενεργοποίηση",
+    "inactiveHint": "Ο κανόνας είναι ανενεργός. Κάντε κλικ για ενεργοποίηση"
   },
   "categories": {
     "title": "Κατηγορίες",
@@ -2405,6 +2407,10 @@
     "sourceRule": "Κανόνας",
     "sourceSync": "Συγχρονισμός",
     "sourcePurchase": "Αγορά",
+    "valueHistoryBought": "Αγορά {{amount}}",
+    "valueHistorySold": "Πώληση {{amount}}",
+    "valueHistoryTradesFailed": "Δεν ήταν δυνατή η φόρτωση των συναλλαγών αυτού του στοιχείου, επομένως το ιστορικό αξίας του δεν μπορεί να εμφανιστεί.",
+    "sourceSale": "Πώληση",
     "valueAdded": "Η αξία προστέθηκε",
     "valueDeleted": "Η αξία διαγράφηκε",
     "valueTooLarge": "{{field}}: η τιμή είναι πολύ μεγάλη. Το μέγιστο είναι {{max}}.",
@@ -3686,7 +3692,11 @@
         "create_routine": "Νέα ρουτίνα",
         "update_routine": "Αλλαγή ρουτίνας",
         "delete_routine": "Αφαίρεση ρουτίνας",
-        "run_routine": "Εκτέλεση ρουτίνας τώρα"
+        "run_routine": "Εκτέλεση ρουτίνας τώρα",
+        "create_asset": "Προσθήκη περιουσιακού στοιχείου",
+        "update_asset": "Ενημέρωση περιουσιακού στοιχείου",
+        "archive_assets": "Αρχειοθέτηση περιουσιακών στοιχείων",
+        "asset_purchase_backfill": "Συμπλήρωση ιστορικού αγοράς στοιχείου"
       },
       "summary": {
         "categorize": "{{count}} συναλλαγή(ές) → {{category}}",
@@ -3716,14 +3726,25 @@
         "createRoutine": "Ρουτίνα «{{name}}»: {{when}}. {{instructions}}",
         "updateRoutine": "Ρουτίνα «{{name}}»: {{changes}}",
         "deleteRoutine": "Αφαίρεση της ρουτίνας «{{name}}» και των αναφορών της",
-        "runRoutine": "Εκτέλεση «{{name}}» τώρα· η αναφορά έρχεται ως ειδοποίηση"
+        "runRoutine": "Εκτέλεση «{{name}}» τώρα· η αναφορά έρχεται ως ειδοποίηση",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Αρχειοθέτηση {{count}} στοιχείου/ων: {{names}}",
+        "unarchiveAssets": "Επαναφορά {{count}} στοιχείου/ων: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "αγορά {{amount}} στις {{date}}",
+        "assetBackfillValues": "{{count}} καταγραφή/ές αξίας",
+        "regenerateGrowth": "επαναδημιουργία ιστορικού ανάπτυξης"
       },
       "routineChange": {
         "pause": "παύση",
         "resume": "ενεργοποίηση ξανά",
         "name": "μετονομασία σε «{{name}}»",
         "instructions": "νέες οδηγίες: {{instructions}}"
-      }
+      },
+      "stale": "παρωχημένη",
+      "staleTargets": "{{count}} περιουσιακό(ά) στοιχείο(α)-στόχος δεν υπάρχουν πλέον — ζητήστε νέα πρόταση",
+      "staleTargetsPartial": "Ενημερώθηκαν {{updated}} περιουσιακό(ά) στοιχείο(α), αλλά {{missing}} περιουσιακό(ά) στοιχείο(α)-στόχος δεν υπάρχουν πλέον — ζητήστε νέα πρόταση"
     },
     "conversation": {
       "rename": "Μετονομασία",
