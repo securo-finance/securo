@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -1519,9 +1519,15 @@ def _open_on(account: Account, cutoff: date) -> bool:
     """
     if not account.is_closed:
         return True
+    closed_at = account.closed_at
+    if closed_at is None:
+        return False
+    # SQLite hands the UTC stamp back naive, and astimezone() would read a
+    # naive value in the process zone rather than UTC.
+    if closed_at.tzinfo is None:
+        closed_at = closed_at.replace(tzinfo=timezone.utc)
     return (
-        account.closed_at is not None
-        and account.closed_at.astimezone(app_timezone()).date() > cutoff
+        closed_at.astimezone(app_timezone()).date() > cutoff
         and not (account.type == "credit_card" and account.shared_balance_group)
     )
 
