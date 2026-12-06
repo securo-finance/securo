@@ -6,6 +6,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 # The icon columns of categories, category groups and goals are String(50).
 ICON_MAX_LENGTH = 50
+# The name columns of categories, category groups, wallets, collections and
+# groups are String(100).
+NAME_MAX_LENGTH = 100
 
 _HEX_COLOR = re.compile(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
 
@@ -26,7 +29,7 @@ HexColor = Annotated[str, AfterValidator(_hex_color)]
 
 
 class CategoryBase(BaseModel):
-    name: str
+    name: str = Field(max_length=NAME_MAX_LENGTH)
     icon: str = Field("circle-help", max_length=ICON_MAX_LENGTH)
     color: str = "#6B7280"
 
@@ -39,7 +42,7 @@ class CategoryCreate(CategoryBase):
 
 
 class CategoryUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=NAME_MAX_LENGTH)
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
     color: Optional[HexColor] = None
     group_id: Optional[uuid.UUID] = None

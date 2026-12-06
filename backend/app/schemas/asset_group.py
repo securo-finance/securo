@@ -3,25 +3,25 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.category import ICON_MAX_LENGTH
+from app.schemas.category import ICON_MAX_LENGTH, NAME_MAX_LENGTH, HexColor
 from app.schemas.ordering import OrderedIds
 
 
 class AssetGroupBase(BaseModel):
-    name: str
+    name: str = Field(max_length=NAME_MAX_LENGTH)
     icon: str = Field("wallet", max_length=ICON_MAX_LENGTH)
     color: str = "#0EA5E9"
     position: int = 0
 
 
 class AssetGroupCreate(AssetGroupBase):
-    pass
+    color: HexColor = "#0EA5E9"
 
 
 class AssetGroupUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=NAME_MAX_LENGTH)
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
-    color: Optional[str] = None
+    color: Optional[HexColor] = None
     position: Optional[int] = None
 
 

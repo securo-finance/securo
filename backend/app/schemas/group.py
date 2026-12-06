@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.schemas.category import ICON_MAX_LENGTH
+from app.schemas.category import ICON_MAX_LENGTH, HexColor
 
 GroupKind = Literal["social", "cost_center", "project", "client", "other"]
 
@@ -20,7 +20,7 @@ class GroupBase(BaseModel):
 
 
 class GroupCreate(GroupBase):
-    pass
+    color: HexColor = "#6B7280"
 
 
 class GroupUpdate(BaseModel):
@@ -28,7 +28,7 @@ class GroupUpdate(BaseModel):
     kind: Optional[GroupKind] = None
     default_currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
-    color: Optional[str] = None
+    color: Optional[HexColor] = None
     notes: Optional[str] = None
     is_archived: Optional[bool] = None
 
