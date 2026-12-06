@@ -1200,11 +1200,15 @@ async def get_income_expenses_report(
         )
     )
     one_sided = _without_mirrored_legs(list(inv_result.all()))
-    # Categories that pay a debt: the workspace books them on a card or loan,
-    # at any date. A pension or brokerage category never sits there.
+    # Categories that pay a debt: on a card or loan, at any date, the
+    # workspace books them mostly as credits, the bill payments' card legs.
+    # A purchase put in an investment category is a debit there, so it
+    # never turns that category's contributions off, and neither does a
+    # purchase refunded in full.
     debit_cat_ids = {row[0] for row in one_sided if row[3] != "credit"}
     debt_cat_ids: set = set()
     if debit_cat_ids:
+        is_credit = case((Transaction.type == "credit", 1), else_=0)
         debt_cat_ids = set(
             (
                 await session.execute(
@@ -1215,7 +1219,8 @@ async def get_income_expenses_report(
                         Account.type.in_(_DEBT_ACCOUNT_TYPES),
                         line_category_id().in_(debit_cat_ids),
                     )
-                    .distinct()
+                    .group_by(line_category_id())
+                    .having(func.sum(is_credit) * 2 > func.count())
                 )
             ).scalars()
         )

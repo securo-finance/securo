@@ -690,6 +690,39 @@ async def test_an_unpaired_bill_debit_on_checking_is_not_a_contribution(scene):
     assert after["expenses"] == before["expenses"]
 
 
+async def test_card_purchases_in_an_investment_category_keep_its_contributions(scene):
+    """Internal QA task 355, Gal's retest: Ana put three card purchases in
+    Investments. They are debits on the card, not bill payments, so her
+    contributions from checking still count. A bill category whose card legs
+    are credits stays out."""
+    bill = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Pagamento de fatura",
+        icon="credit-card", color="#64748B", treat_as_transfer=True,
+    )
+    scene["session"].add(bill)
+    await scene["session"].commit()
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    for _ in range(3):
+        await scene["create"](
+            272.06, "debit", scene["invest"], account_id=card["id"], date=last_month,
+        )
+    # A purchase refunded in full does not make it a bill category either.
+    await scene["create"](
+        272.06, "credit", scene["invest"], account_id=card["id"], date=last_month,
+    )
+    await scene["create"](900, "credit", bill, account_id=card["id"], date=last_month)
+
+    await scene["create"](800, "debit", scene["invest"], description="CORRETORA")
+    await scene["create"](1234.56, "debit", bill, description="PAGTO FATURA ITAU AZUL")
+    snap = await _snapshot(scene)
+
+    # The 800 from checking plus the three card purchases, drawn as main
+    # draws them; the bill payment is not there.
+    contributions = {k: v for k, v in snap["composition"].items() if k[0] == "investments"}
+    assert contributions == {("investments", "Investments"): 1616.18}
+
+
 async def _transfers_category(scene) -> Category:
     transfers = Category(
         id=uuid.uuid4(), user_id=scene["user"].id, name="Transfers",
