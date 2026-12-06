@@ -1404,7 +1404,7 @@ export default function AssetsPage() {
         {isExpanded && (
           // The row is 720px wide and scrolls sideways on a phone; the
           // detail stays pinned to the visible part of the card instead.
-          <div data-testid="asset-detail-panel" className="sticky left-0 w-[100cqw]">
+          <div data-testid="asset-detail-panel" className="sticky start-0 w-[100cqw]">
           {LOAN_COLLATERAL_TYPES.includes(asset.type) && (
             <PropertyEquitySummary
               asset={asset}
@@ -3291,8 +3291,9 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       )}
 
       {/* Add Value Form — only for manual assets */}
-      {!chartOnly && valuationMethod === 'manual' && canWrite && <div className="flex items-end gap-2">
-        <div className="flex-1">
+      {/* Stacked on a phone, each field the card's width; one line from sm up. */}
+      {!chartOnly && valuationMethod === 'manual' && canWrite && <div data-testid="asset-add-value-form" className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="sm:flex-1">
           <Label className="text-[11px] text-muted-foreground">{t('assets.amount')}</Label>
           <Input
             type="number"
@@ -3303,7 +3304,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
             className="h-8 text-sm"
           />
         </div>
-        <div className="w-36">
+        <div className="sm:w-36">
           <Label className="text-[11px] text-muted-foreground">{t('assets.date')}</Label>
           <DatePickerInput value={valueDate} onChange={setValueDate} />
         </div>
@@ -3344,9 +3345,11 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
               const changePct = prev && prev.amount !== 0 ? (change! / prev.amount) * 100 : null
 
               return (
-                <div key={v.id} className={`flex items-center justify-between py-2 px-3 transition-colors ${isPurchase ? 'bg-primary/5' : 'hover:bg-muted/30'}`}>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-sm tabular-nums font-semibold text-foreground">
+                // Two lines on a phone (amounts, then badges and date); one
+                // line from sm up.
+                <div key={v.id} data-testid="asset-value-row" className={`flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between py-2 px-3 transition-colors ${isPurchase ? 'bg-primary/5' : 'hover:bg-muted/30'}`}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 sm:flex-nowrap min-w-0">
+                    <span className="text-sm tabular-nums font-semibold text-foreground break-all sm:break-normal">
                       {mask(formatCurrency(v.amount, currency, loc))}
                     </span>
                     {change != null && (
@@ -3366,7 +3369,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap shrink-0">
                     {!isPurchase && bought > 0 && (
                       <Badge variant="default" className="text-[10px] px-1.5 py-0 bg-primary/15 text-primary border-primary/30">
                         {t('assets.sourcePurchase')}

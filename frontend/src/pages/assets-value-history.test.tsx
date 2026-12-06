@@ -157,7 +157,7 @@ async function openHistory(holding: Asset, trades: AssetTransaction[]) {
 
 function historyRow(amount: string): HTMLElement {
   const history = screen.getByText(t('assets.valueHistory')).parentElement!
-  return within(history).getByText(amount).closest('div.flex.items-center.justify-between') as HTMLElement
+  return within(history).getByText(amount).closest('[data-testid="asset-value-row"]') as HTMLElement
 }
 
 describe('Value history of a holding with trades', () => {
@@ -182,9 +182,32 @@ describe('Value history of a holding with trades', () => {
     // The columns need 720px and scroll sideways on a phone; the detail is
     // pinned to the card's visible width (100cqw of the scrolling card).
     const panel = screen.getByTestId('asset-detail-panel')
-    expect(panel).toHaveClass('sticky', 'left-0', 'w-[100cqw]')
+    // start-0, so a right-to-left card keeps it on its own visible side.
+    expect(panel).toHaveClass('sticky', 'start-0', 'w-[100cqw]')
+    expect(panel).not.toHaveClass('left-0')
     expect(panel).toContainElement(screen.getByText(t('assets.valueHistory')))
     expect(panel.closest('.overflow-x-auto')).toHaveClass('@container')
+  })
+
+  it('stacks the history rows and the add value form on a phone, one line from sm up', async () => {
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findByText('$34.50')
+
+    const row = historyRow('$34.50')
+    expect(row).toHaveClass('flex-col', 'sm:flex-row', 'sm:items-center', 'sm:justify-between')
+    // Amounts and change wrap instead of running under the badges.
+    expect(row.firstElementChild).toHaveClass('flex-wrap', 'sm:flex-nowrap')
+
+    const form = screen.getByTestId('asset-add-value-form')
+    expect(form).toHaveClass('flex-col', 'sm:flex-row', 'sm:items-end')
+    // Each field takes the card's width on a phone; the amount field grows
+    // and the date keeps its width only from sm up.
+    const amountField = within(form).getByPlaceholderText('0.00').parentElement!
+    expect(amountField).toHaveClass('sm:flex-1')
+    expect(amountField).not.toHaveClass('flex-1')
+    expect(within(form).getByText(t('assets.date')).parentElement).toHaveClass('sm:w-36')
+    expect(within(form).getByText(t('assets.date')).parentElement).not.toHaveClass('w-36')
   })
 
   it("opens with the first day's buys, not the cost of every buy", async () => {
