@@ -8182,6 +8182,87 @@ async def test_sync_falls_back_to_cycle_math_when_bill_missing(
 
 
 @pytest.mark.asyncio
+async def test_sync_refiles_unlinked_rows_when_the_close_day_changes(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When the provider reports a new close day, the rows no bill is linked
+    to move to the bill the new cycle puts them on, as when the user edits
+    the close day. A stale effective_date would keep a purchase on its old
+    bill while the bill view also counts it on the new cycle's bill
+    (internal QA task 801). A row linked to a bank bill keeps its bill."""
+    from app.models.credit_card_bill import CreditCardBill
+    from app.services.credit_card_service import apply_effective_date
+
+    conn = await _make_connection(session, test_user.id, "Close Day Bank")
+
+    def provider(close_day):
+        mock = AsyncMock()
+        mock.refresh_credentials = AsyncMock(return_value={"token": "t"})
+        mock.get_accounts = AsyncMock(return_value=[AccountData(
+            external_id="cc-close-day", name="CC", type="credit_card",
+            balance=Decimal("0"), currency="BRL",
+            statement_close_day=close_day, payment_due_day=28,
+        )])
+        mock.get_transactions = AsyncMock(return_value=[])
+        mock.get_bills = AsyncMock(return_value=[])
+        return mock
+
+    async def sync(close_day):
+        p1, p2, p3 = _patch_sync_helpers()
+        with patch(
+            "app.services.connection_service.get_provider",
+            return_value=provider(close_day),
+        ), p1, p2, p3:
+            await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await sync(20)
+    account = (await session.execute(
+        select(Account).where(Account.external_id == "cc-close-day")
+    )).scalar_one()
+    bill = CreditCardBill(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        external_id="bill-close-day", due_date=date(2026, 5, 10),
+        total_amount=Decimal("10"), currency="BRL",
+    )
+    session.add(bill)
+    await session.flush()
+    manual = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="MANUAL", amount=Decimal("15"), currency="BRL",
+        date=date(2026, 4, 22), type="debit", source="manual", status="posted",
+    )
+    linked = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="LINKED", amount=Decimal("10"), currency="BRL",
+        date=date(2026, 4, 22), type="debit", source="manual", status="posted",
+        bill_id=bill.id,
+    )
+    # A synced row still on the legacy 1970 date: the sync repairs its date
+    # and effective_date together only while both are on the sentinel.
+    legacy = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        description="LEGACY", amount=Decimal("5"), currency="BRL",
+        date=date(1970, 12, 31), effective_date=date(1970, 12, 31),
+        type="debit", source="sync", status="posted",
+    )
+    apply_effective_date(manual, account)
+    apply_effective_date(linked, account, bill_due_date=bill.due_date)
+    session.add_all([manual, linked, legacy])
+    await session.commit()
+    # Close 20: the cycle of 22/04 closes on 20/05, due 28/05.
+    assert manual.effective_date == date(2026, 5, 28)
+
+    await sync(25)
+
+    for tx in (manual, linked, legacy):
+        await session.refresh(tx)
+    # Close 25: the cycle of 22/04 closes on 25/04, due 28/04.
+    assert manual.effective_date == date(2026, 4, 28)
+    assert linked.effective_date == date(2026, 5, 10)
+    assert legacy.effective_date == date(1970, 12, 31)
+
+
+@pytest.mark.asyncio
 async def test_sync_swallows_get_bills_error(
     session: AsyncSession, test_user, test_workspace,
 ):
