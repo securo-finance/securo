@@ -245,7 +245,7 @@ class _RecordingExecutor:
 @pytest.fixture
 def recorded():
     _RecordingExecutor.calls = []
-    with patch("app.agents.api.chat.AgentExecutor", _RecordingExecutor):
+    with patch("app.agents.runtime.runs.AgentExecutor", _RecordingExecutor):
         yield _RecordingExecutor.calls
 
 

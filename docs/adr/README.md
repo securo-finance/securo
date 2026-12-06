@@ -79,3 +79,12 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0063](0063-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
 | [0064](0064-managed-instance-one-assistant-per-workspace.md) | A managed instance gives each workspace one assistant, with no agent builder |
 | [0065](0065-portfolio-risk-metrics.md) | Portfolio risk metrics come from the same flow-adjusted returns as the Performance chart |
+| [0066](0066-voice-input-in-the-chat.md) | Voice input in the chat is transcribed by a connection the workspace owner picks, and the text is reviewed before sending |
+| [0067](0067-files-in-the-agent-chat.md) | Files attached in the agent chat are read for one request and never kept |
+| [0068](0068-agent-runs-outlive-the-connection.md) | An agent's answer runs on its own, and any browser follows it |
+| [0069](0069-mcp-servers-for-the-agents.md) | A workspace adds MCP servers for its agents, by hand or through a plugin |
+| [0070](0070-agent-routines.md) | Routines: an agent works on its own, on a schedule, and reports |
+| [0071](0071-agent-memory.md) | Agent memory: what an agent learns, about each person and in general |
+| [0072](0072-first-run-conversation.md) | The first sign-in is a short conversation; the assistant is a layer over a fixed tree |
+| [0073](0073-agents-open-pages.md) | The assistant opens Securo's pages for the person |
+| [0074](0074-plugin-readme-images-from-the-pinned-commit.md) | Plugin README images load only from the plugin's repository at the pinned commit |

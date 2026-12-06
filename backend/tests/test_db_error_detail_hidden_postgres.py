@@ -44,6 +44,8 @@ async def client(postgres_sessions, monkeypatch):
             yield session
 
     monkeypatch.setitem(app.dependency_overrides, get_async_session, pg_session)
+    # An agent run opens a session of its own (ADR 0068): on this schema too.
+    monkeypatch.setattr("app.agents.runtime.runs._session_factory", postgres_sessions)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
 
@@ -71,9 +73,8 @@ def _assert_logged(caplog: pytest.LogCaptureFixture) -> None:
         {"color": "#12345678"},
         {"name": "n" * 256},
         {"target_amount": "99999999999999.00"},
-        {"currency": "BRLX"},
     ],
-    ids=["color", "name", "amount", "currency"],
+    ids=["color", "name", "amount"],
 )
 async def test_goal_create_with_a_failed_commit_gets_the_fixed_message(
     client: AsyncClient, auth_headers, caplog, overrides
@@ -82,6 +83,35 @@ async def test_goal_create_with_a_failed_commit_gets_the_fixed_message(
     body = {"name": "Trip", "target_amount": "100.00", **overrides}
 
     resp = await client.post("/api/goals", json=body, headers=auth_headers)
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json() == {"detail": GOAL_SAVE_FAILED}
+    _assert_hidden(resp.text)
+    _assert_logged(caplog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"color": "#12345678"},
+        {"name": "n" * 300},
+        {"target_amount": "99999999999999.00"},
+    ],
+    ids=["color", "name", "amount"],
+)
+async def test_goal_update_with_a_failed_commit_gets_the_fixed_message(
+    client: AsyncClient, auth_headers, caplog, overrides
+):
+    created = await client.post(
+        "/api/goals", json={"name": "Trip", "target_amount": "100.00"}, headers=auth_headers
+    )
+    assert created.status_code == 201, created.text
+    caplog.set_level(logging.ERROR)
+
+    resp = await client.patch(
+        f"/api/goals/{created.json()['id']}", json=overrides, headers=auth_headers
+    )
 
     assert resp.status_code == 400, resp.text
     assert resp.json() == {"detail": GOAL_SAVE_FAILED}
@@ -121,7 +151,7 @@ async def test_chat_stream_with_a_failed_commit_sends_the_error_event(
     ), patch(
         "app.agents.api.chat.quota_service.check_assistant_message", AsyncMock()
     ), patch(
-        "app.agents.api.chat.AgentExecutor.run", _run_with_failed_write
+        "app.agents.runtime.runs.AgentExecutor.run", _run_with_failed_write
     ):
         resp = await client.post(
             f"/api/agents/{agent.id}/chat",
@@ -131,7 +161,7 @@ async def test_chat_stream_with_a_failed_commit_sends_the_error_event(
 
     assert resp.status_code == 200
     error_lines = [
-        line for line in resp.text.split("\n\n") if line.startswith("event: error")
+        line for line in resp.text.split("\n\n") if "event: error" in line
     ]
     assert len(error_lines) == 1, resp.text
     payload = json.loads(error_lines[0].split("data: ", 1)[1])

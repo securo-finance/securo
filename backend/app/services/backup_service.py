@@ -36,6 +36,7 @@ from app.models.category import Category
 from app.models.category_group import CategoryGroup
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.goal import Goal
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
@@ -182,6 +183,8 @@ RESTORE_ORDER: list[str] = [
     "invoice_attachments",
     "reconciliation_suggestions",
     "reconciliation_events",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 
@@ -241,6 +244,10 @@ MODEL_SPECS: dict[str, EntitySpec] = {
         "reconciliation_suggestions", ReconciliationSuggestion
     ),
     "reconciliation_events": EntitySpec("reconciliation_events", ReconciliationEvent),
+    "custom_benchmarks": EntitySpec("custom_benchmarks", CustomBenchmark),
+    "custom_benchmark_components": EntitySpec(
+        "custom_benchmark_components", CustomBenchmarkComponent
+    ),
     "goals": EntitySpec("goals", Goal),
 }
 
@@ -295,6 +302,8 @@ CONFIG_NAMES = [
     "invoice_settings",
     "invoice_schedules",
     "invoice_schedule_terms",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 DATA_NAMES = [
@@ -341,6 +350,8 @@ DATA_NAMES = [
     "invoice_attachments",
     "reconciliation_suggestions",
     "reconciliation_events",
+    "custom_benchmarks",
+    "custom_benchmark_components",
     "goals",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
@@ -356,7 +367,12 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "bank_connections": "provider secrets and bank sessions",
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
+    "workspace_voice_input_settings": "which agents LLM connection transcribes voice input; connections are not backed up either",
     "plugin_connections": "plugin secrets",
+    "agent_routines": "routines of the optional agents module, tied to its agents",
+    "agent_routine_runs": "what routines of the optional agents module ran and reported",
+    "agent_memories": "what agents of the optional agents module remember, tied to its agents",
+    "agent_mcp_servers": "MCP servers of the optional agents module, with their keys; plugins bring theirs back",
     "workspace_members": "membership is managed per instance",
     "workspace_invitations": "membership is managed per instance; links expire within days",
     "workspace_plugins": "install state tied to the plugin runtime",
@@ -1681,6 +1697,8 @@ async def _clear_workspace_entities(
         "import_logs",
         "asset_transactions",
         "asset_values",
+        "custom_benchmark_components",
+        "custom_benchmarks",
         "goals",
         "assets",
         "collections",

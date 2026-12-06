@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Hint } from '@/components/ui/tooltip'
+import { iconDanger } from '@/lib/icon-action'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
@@ -688,14 +690,16 @@ export function RuleDialog({
                       <span className="text-xs font-medium text-muted-foreground">{t('rules.group')}</span>
                       <div className="flex items-center gap-1">
                         <OpToggle value={node.op} onChange={(op) => setGroupOp(i, op)} />
-                        <button
-                          type="button"
-                          className="shrink-0 p-1 text-muted-foreground transition-colors hover:text-rose-500"
-                          title={t('rules.removeGroup')}
-                          onClick={() => removeCondition(i)}
-                        >
-                          <X size={13} />
-                        </button>
+                        <Hint label={t('rules.removeGroup')}>
+                          <button
+                            aria-label={t('rules.removeGroup')}
+                            type="button"
+                            className={cn('shrink-0 p-1', iconDanger)}
+                            onClick={() => removeCondition(i)}
+                          >
+                            <X size={13} />
+                          </button>
+                        </Hint>
                       </div>
                     </div>
                     {node.conditions.map((cond, j) => (
@@ -774,14 +778,15 @@ export function RuleDialog({
                 >
                   <Plus size={12} /> {t('rules.addCondition')}
                 </button>
-                <button
-                  type="button"
-                  className="text-xs text-primary hover:text-primary/80 font-medium flex items-center gap-1"
-                  title={t('rules.addGroupHint')}
-                  onClick={addGroup}
-                >
-                  <Plus size={12} /> {t('rules.addGroup')}
-                </button>
+                <Hint label={t('rules.addGroupHint')}>
+                  <button
+                    type="button"
+                    className="text-xs text-primary hover:text-primary/80 font-medium flex items-center gap-1"
+                    onClick={addGroup}
+                  >
+                    <Plus size={12} /> {t('rules.addGroup')}
+                  </button>
+                </Hint>
               </div>
               {hasAmountCondition && (
                 <p className="text-xs text-muted-foreground">{t('rules.amountSignHint')}</p>

@@ -16,12 +16,13 @@ The administrator of an instance with several workspaces had no way to stop one 
 - The workspace routes that check ownership inside the handler refuse a rename, a new member and a role change. Leaving, removing a member and archiving stay open.
 - A write that starts in another workspace and lands here, a linked member's settlement, is refused as well.
 - Reading and every export keep working, for the same people as before.
-- Scheduled jobs that write (bank sync, plugin sync and routines, recurring transactions, invoice schedules, asset prices and growth) leave suspended workspaces out with `in_active_workspace()`, or check `is_suspended()` when they act on one row. A job already queued checks again when it runs: once per row it processes, and a bank sync also after it holds the connection lock, so a workspace suspended mid-run takes none of the writes still ahead.
+- Scheduled and background jobs that write (bank sync, plugin sync and routines, recurring transactions, invoice schedules, asset prices and growth, notification evaluation, pruning and delivery, document extraction, and agent knowledge ingest) leave suspended workspaces out with `in_active_workspace()`, or check `is_suspended()` when they act on one row and hold it active with `hold_active()` before writing. A job already queued checks again when it runs: once per row or step it processes, before each outbound provider call during a multi-chunk document read, and a bank sync also after it holds the connection lock, so a workspace suspended mid-run takes none of the writes still ahead.
 
 ## Consequences
 
 - A new scheduled job that writes workspace data adds one of the two. Nothing forces it: the write gate covers routes, not jobs.
 - Reactivating resumes the schedules where they stopped, so recurring transactions and invoice schedules catch up on the periods they missed.
+- External notification delivery ([0041](0041-in-app-notifications.md)) stays intentionally at-least-once across a mid-send suspension: `notification_channels._send` does not hold `FOR UPDATE` (or `hold_active()`'s shared row lock) across the outbound `channel.send()` network call, which would stall or block suspension on slow or hanging third-party endpoints, and this ADR's zero-writes-while-suspended invariant forbids writing `sent` once the workspace is suspended. If suspension lands after `channel.send()` succeeds and before the outcome commits, the delivery row stays `pending` and may be sent again after reactivation (the same at-least-once semantics as a worker crash before commit, unless the notification was read, resolved, or superseded meanwhile).
 - FX restamps and scheduled backups keep running: the first keeps what is read right, the second is an export.
 - The status belongs to the workspace. Its owner can still use, or create, another one.
 

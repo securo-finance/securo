@@ -10,12 +10,15 @@ from decimal import Decimal
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.user import User
+from app.schemas.asset import MarketSymbolQuote
+from app.services import asset_transaction_service
 
 
 @pytest_asyncio.fixture
@@ -645,3 +648,181 @@ async def test_manual_sold_holding_reads_its_closed_position_from_prices(
     b = (await client.get(f"/api/assets/{no_units.json()['id']}", headers=auth_headers)).json()
     assert (b["sold_cost"], b["sale_proceeds"]) == (1000.0, 1500.0)
     assert b["average_buy_price"] is None and b["average_sell_price"] is None
+
+
+def _ticker_holding(user: User, workspace, units: str, connection_id=None) -> Asset:
+    return Asset(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, name="Vale",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="VALE3.SA",
+        last_price=Decimal("60.00"), units=Decimal(units), position=0,
+        connection_id=connection_id, source="manual" if connection_id is None else "pluggy",
+    )
+
+
+async def _buy_vale(client: AsyncClient, auth_headers: dict):
+    return await client.post(
+        "/api/assets/buy",
+        headers=auth_headers,
+        json={"ticker": "VALE3.SA", "quantity": 5, "price": 60, "date": "2026-01-01"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_skips_the_synced_twin(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection,
+):
+    """A hand-kept and a synced holding of the same ticker in one wallet:
+    the buy goes to the hand-kept one and the synced one keeps its units."""
+    manual = _ticker_holding(test_user, test_workspace, "0")
+    synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    session.add_all([manual, synced])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] == str(manual.id)
+    assert r.json()["units"] == 5
+    await session.refresh(synced)
+    assert synced.units == Decimal("100")
+    synced_txs = await client.get(f"/api/assets/{synced.id}/transactions", headers=auth_headers)
+    assert synced_txs.json() == []
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_with_two_hand_kept_holdings_asks_which(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user: User, test_workspace,
+):
+    first = _ticker_holding(test_user, test_workspace, "1")
+    second = _ticker_holding(test_user, test_workspace, "2")
+    session.add_all([first, second])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "This wallet has 2 holdings of VALE3.SA. Record the buy on the holding itself."
+    )
+    for asset, units in ((first, "1"), (second, "2")):
+        await session.refresh(asset)
+        assert asset.units == Decimal(units)
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_never_writes_to_a_synced_holding(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection,
+):
+    synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    session.add(synced)
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("This holding is synced from a bank connection")
+    await session.refresh(synced)
+    assert synced.units == Decimal("100")
+
+
+class _QuoteAnyTicker:
+    """Quotes every ticker, for a buy that opens a new holding."""
+
+    async def get_quote(self, symbol: str) -> MarketSymbolQuote:
+        return MarketSymbolQuote(
+            symbol=symbol, name="Vale", price=60.0, currency="BRL", quote_type="EQUITY",
+        )
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_skips_an_archived_hand_kept_holding_next_to_a_synced_twin(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection,
+):
+    """An archived hand-kept holding is not where a buy goes: with only the
+    synced twin left, the buy is refused as for a synced holding alone."""
+    archived = _ticker_holding(test_user, test_workspace, "7")
+    archived.is_archived = True
+    synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    session.add_all([archived, synced])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("This holding is synced from a bank connection")
+    for asset, units in ((archived, "7"), (synced, "100")):
+        await session.refresh(asset)
+        assert asset.units == Decimal(units)
+    assert (await session.execute(select(AssetTransaction))).first() is None
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_opens_a_new_holding_when_the_only_match_is_archived(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, monkeypatch,
+):
+    archived = _ticker_holding(test_user, test_workspace, "7")
+    archived.is_archived = True
+    session.add(archived)
+    await session.commit()
+    monkeypatch.setattr(
+        asset_transaction_service, "get_market_price_provider", lambda: _QuoteAnyTicker()
+    )
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] != str(archived.id)
+    assert r.json()["units"] == 5
+    await session.refresh(archived)
+    assert archived.units == Decimal("7")
+    archived_txs = await client.get(f"/api/assets/{archived.id}/transactions", headers=auth_headers)
+    assert archived_txs.json() == []
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_goes_to_the_active_hand_kept_holding_not_the_archived_one(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user: User, test_workspace,
+):
+    """An archived twin does not count as a second hand-kept holding."""
+    archived = _ticker_holding(test_user, test_workspace, "7")
+    archived.is_archived = True
+    active = _ticker_holding(test_user, test_workspace, "1")
+    session.add_all([archived, active])
+    await session.commit()
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] == str(active.id)
+    await session.refresh(archived)
+    assert archived.units == Decimal("7")
+
+
+@pytest.mark.asyncio
+async def test_buy_by_ticker_opens_a_hand_kept_holding_when_the_only_match_is_an_archived_synced_one(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession,
+    test_user: User, test_workspace, test_connection, monkeypatch,
+):
+    """Before #2255 an archived synced holding still answered for the ticker
+    and the buy was refused (422). Put away, it no longer does: the buy opens
+    a new hand-kept holding and the synced one keeps its units."""
+    archived_synced = _ticker_holding(test_user, test_workspace, "100", test_connection.id)
+    archived_synced.is_archived = True
+    session.add(archived_synced)
+    await session.commit()
+    monkeypatch.setattr(
+        asset_transaction_service, "get_market_price_provider", lambda: _QuoteAnyTicker()
+    )
+
+    r = await _buy_vale(client, auth_headers)
+
+    assert r.status_code == 201
+    assert r.json()["id"] != str(archived_synced.id)
+    created = await session.get(Asset, uuid.UUID(r.json()["id"]))
+    assert created is not None and created.connection_id is None and not created.is_archived
+    await session.refresh(archived_synced)
+    assert archived_synced.units == Decimal("100")

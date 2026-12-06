@@ -450,3 +450,21 @@ async def test_the_opening_is_recorded_with_the_operator_as_actor(managed, opera
     assert entry.changes["quotas"]["to"]["max_bank_connections"] == 3
     viewers = set(await session.scalars(select(AdminAccessLogViewer.viewer_id).where(AdminAccessLogViewer.entry_id == entry.id)))
     assert viewers == {user_id}
+
+
+@pytest.mark.asyncio
+async def test_the_name_given_is_how_the_app_calls_the_person(managed, operator, client: AsyncClient, session: AsyncSession):
+    resp = await client.post(URL, json=_body(name="  Ana Souza "), headers=operator)
+    assert resp.status_code == 201, resp.text
+
+    [user] = await _accounts(session, "ana@example.com")
+    assert (user.preferences or {}).get("display_name") == "Ana Souza"
+
+
+@pytest.mark.asyncio
+async def test_without_a_name_none_is_stored(managed, operator, client: AsyncClient, session: AsyncSession):
+    resp = await client.post(URL, json=_body(), headers=operator)
+    assert resp.status_code == 201, resp.text
+
+    [user] = await _accounts(session, "ana@example.com")
+    assert "display_name" not in (user.preferences or {})
