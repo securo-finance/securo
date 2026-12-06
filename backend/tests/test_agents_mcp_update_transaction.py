@@ -540,7 +540,28 @@ async def test_a_closest_date_rate_is_previewed_as_an_estimate(
 
     assert result["derived"]["amount_primary"] == pytest.approx(350.0)
     assert result["derived"]["fx_rate_used"] == pytest.approx(5.0)
-    assert "estimated" in result["derived"]["note"]
+    assert "estimated" in result["derived"]["note"].lower()
+
+
+async def test_two_preview_notes_read_as_separate_sentences(
+    session: AsyncSession, ext_ctx: CallContext, usd_row_with_a_closest_rate: Transaction
+):
+    """The estimate note and the replaced-rate note used to be glued with a
+    bare space: "...which may differ the stored fx_rate_used..." (#352)."""
+    tx = usd_row_with_a_closest_rate
+
+    result = await _call(
+        session=session, ctx=ext_ctx, transaction_id=str(tx.id), amount=70
+    )
+
+    note = result["derived"]["note"]
+    assert "may differ the stored" not in note
+    sentences = [s.strip() for s in note.split(". ")]
+    assert len(sentences) == 2, note
+    assert all(s[0].isupper() for s in sentences), note
+    assert note.endswith("."), note
+    assert sentences[0].lower().startswith("estimated")
+    assert "fx_rate_used" in sentences[1]
 
 
 async def test_no_stored_rate_previews_the_automatic_resolution(

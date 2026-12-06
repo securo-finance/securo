@@ -2963,21 +2963,23 @@ async def propose_update_transaction(
                             ),
                         }
                     else:
+                        # Each note is a whole sentence, so two of them read
+                        # apart when joined (issue #352).
                         notes: list[str] = []
                         if not stamp.rate_is_exact_date:
                             notes.append(
-                                "estimated from the closest stored market rate; "
+                                "Estimated from the closest stored market rate; "
                                 "the save uses the market rate for the row's date, "
-                                "which may differ"
+                                "which may differ."
                             )
                         if (
                             tx.fx_rate_used is not None
                             and tx.fx_rate_used != stamp.fx_rate_used
                         ):
                             notes.append(
-                                "the stored fx_rate_used is replaced by the market "
+                                "The stored fx_rate_used is replaced by the market "
                                 "rate for the row's date; pass amount_primary or "
-                                "fx_rate_used to keep a manual conversion"
+                                "fx_rate_used to keep a manual conversion."
                             )
                         derived: dict[str, Any] = {
                             "amount_primary": num(stamp.amount_primary),
