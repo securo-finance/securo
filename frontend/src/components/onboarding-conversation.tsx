@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ArrowUp, Check, Loader2, Sparkles } from 'lucide-react'
@@ -15,7 +15,9 @@ import { ShellLogo } from '@/components/shell-logo'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { connections, onboarding as onboardingApi } from '@/lib/api'
+import { isBrazilianWorkspace } from '@/lib/brazilian-workspace'
 import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
 import { markOnboardingDoneHere } from '@/lib/onboarding-done'
 import { cn } from '@/lib/utils'
@@ -82,6 +84,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const { user } = useAuth()
   const { current, workspaces, hasModule, refresh, switchWorkspace } = useWorkspace()
   const chooseLanguage = useChooseLanguage()
+  const { managedInstance, documentAiEnabled } = useFeatureFlags()
   const queryClient = useQueryClient()
   const language = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
 
@@ -235,11 +238,40 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     goToNumbers(intents)
   }
 
+  // A hosted instance reads no PDF statements (ADR 0064): said before the
+  // person picks "Import a statement" with only the bank's PDF in hand.
+  const pdfNotRead = managedInstance && !documentAiEnabled && hasModule('import')
+  // Only a Brazilian workspace is told the Import page has steps for its
+  // banks; the guide shows any other the general steps.
+  const pdfNotice = !pdfNotRead ? null : isBrazilianWorkspace(current) ? 'pdfNotYet' : 'pdfNotYetGeneric'
+  const pdfSaidRef = useRef(false)
+  // goToNumbers can run from a closure made before an awaited reply, so it
+  // reads the flags of the latest render through this ref, set in a layout
+  // effect so the committed value is there before any continuation runs.
+  const pdfNoticeRef = useRef(pdfNotice)
+  useLayoutEffect(() => {
+    pdfNoticeRef.current = pdfNotice
+  }, [pdfNotice])
+
   const goToNumbers = (chosen: string[]) => {
     const lead = chosen[0] ? `numbers.${chosen[0]}` : 'numbers.default'
+    // Before the lead: the debt and default leads end on where the numbers
+    // come from, and the notice belongs ahead of that question.
+    const notice = pdfNoticeRef.current
+    if (notice && !pdfSaidRef.current) {
+      pdfSaidRef.current = true
+      say({ from: 'securo', key: notice })
+    }
     say({ from: 'securo', key: lead })
     setStage('numbers')
   }
+
+  // The flags may arrive after the numbers step was reached: say it then.
+  useEffect(() => {
+    if (stage !== 'numbers' || !pdfNotice || pdfSaidRef.current) return
+    pdfSaidRef.current = true
+    setLines((prev) => [...prev, { from: 'securo', key: pdfNotice }])
+  }, [stage, pdfNotice])
 
   // --- Answers -------------------------------------------------------------
 

@@ -3586,7 +3586,9 @@
     "introWelcomeNamed": "Vítejte, {{name}}",
     "introTagline": "Vaše peníze, po vašem.",
     "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou",
-    "loadFailed": "Otázky se nepodařilo načíst."
+    "loadFailed": "Otázky se nepodařilo načíst.",
+    "pdfNotYet": "Nejdřív jedna věc: výpisy v PDF se zatím nenačítají. Připojte svou banku, nebo výpis exportujte do OFX či CSV; na stránce Import je návod pro hlavní brazilské banky.",
+    "pdfNotYetGeneric": "Nejdřív jedna věc: výpisy v PDF se zatím nečtou. Připojte svou banku, nebo z ní výpis exportujte jako OFX či CSV; stránka Import ukáže jak."
   },
   "gettingStarted": {
     "doneTitle": "Máte nastaveno",
@@ -5505,5 +5507,25 @@
     "lastCharge": "Poslední platba: {{amount}}",
     "habitsHint": "Častá útrata na stejném místě, různé částky.",
     "onlyActive": "Jen aktivní"
+  },
+  "bankExportGuide": {
+    "title": "Export výpisu z vaší banky",
+    "intro": "Většina bank ukládá výpis jako soubor OFX (někdy nazývaný „Money 2000“) nebo CSV. Zvolte období, uložte soubor a nahrajte ho sem.",
+    "lead": "Máte jen PDF z banky? Podívejte se, jak výpis exportovat do OFX nebo CSV.",
+    "pdfNotYet": "Výpisy v PDF se zatím nenačítají. Připojte svou banku, nebo výpis exportujte do OFX či CSV a nahrajte ho sem.",
+    "connectBank": "Připojit banku",
+    "open": "Jak exportovat z banky",
+    "fileRefused": "Soubory PDF a fotky sem nelze importovat. Exportujte výpis ve své bance do OFX nebo CSV a nahrajte tento soubor.",
+    "tip": "Názvy nabídek se mezi verzemi aplikace mění. Pokud je nenajdete, hledejte na obrazovce výpisu „Exportar“, „Salvar como“ nebo „OFX“.",
+    "banks": {
+      "nubank": "V aplikaci klepněte na zůstatek účtu, pak na „Exportar extrato“ a vyberte měsíc. Soubory OFX a CSV přijdou e-mailem.",
+      "itau": "V internetovém bankovnictví na počítači otevřete „Extrato“, zvolte období a uložte jako OFX („Money 2000“).",
+      "bradesco": "V internetovém bankovnictví přejděte do „Saldos e Extratos“ → „Extrato Mensal / Por Período“, vyhledejte období a pak „Salvar como arquivo“ → OFX („Money 2000“).",
+      "bb": "V internetovém bankovnictví přejděte do „Conta Corrente“ → „Extrato“, zvolte období a uložte jako OFX („Money 2000“).",
+      "caixa": "V internetovém bankovnictví otevřete „Extrato por período“, zvolte data a vyberte OFX.",
+      "inter": "V aplikaci otevřete „Extrato“, klepněte na ikonu exportu a zvolte OFX; soubor přijde e-mailem. V internetovém bankovnictví: „Conta Digital“ → „Extrato“ → „Exportar“ → OFX.",
+      "santander": "V internetovém bankovnictví přejděte do „Conta Corrente“ → „Extrato“, zvolte období a uložte ve formátu „Money“ (OFX)."
+    },
+    "generic": "Přihlaste se na web nebo do aplikace své banky, otevřete výpis nebo historii transakcí a hledejte Exportovat nebo Stáhnout. Zvolte OFX (také QFX nebo „Money“) nebo CSV. Pokud aplikace nabízí jen PDF, zkuste web na počítači, kde bývá možností exportu víc."
   }
 }

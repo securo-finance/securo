@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.agent import Agent
 from app.core.config import get_settings
+from app.services.document_ai_settings_service import document_ai_available
 
 logger = logging.getLogger(__name__)
 
@@ -172,8 +173,26 @@ def language_instruction(language: Optional[str]) -> str:
     )
 
 
+# Document reading is off on a managed instance (ADR 0064), so a PDF or a
+# photo of a statement cannot be imported. Appended like the language rule,
+# so an operator's prompt cannot leave people without the way that works.
+PDF_IMPORT_INSTRUCTION = (
+    "Statements in PDF or as photos cannot be imported here yet. When someone "
+    "has one, say so, and offer the two ways that work: connecting their bank "
+    "on the Accounts page, or saving the statement from their bank as OFX or "
+    "CSV and uploading it on the Import page. For the steps, open the Import "
+    "page with its guide (show_page with page 'import' and the 'guide' filter): "
+    "a Brazilian workspace sees them for Nubank, Itaú, Bradesco, Banco do "
+    "Brasil, Caixa, Inter and Santander, any other the general steps."
+)
+
+
 def managed_system_prompt(language: Optional[str]) -> str:
-    return f"{managed_prompt()}\n\n{language_instruction(language)}"
+    parts = [managed_prompt()]
+    if not document_ai_available():
+        parts.append(PDF_IMPORT_INSTRUCTION)
+    parts.append(language_instruction(language))
+    return "\n\n".join(parts)
 
 
 async def get_managed_assistant(

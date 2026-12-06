@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 
 import { OnboardingConversation } from '@/components/onboarding-conversation'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 import type { OnboardingState, User, Workspace } from '@/types'
 
 const CATALOG: OnboardingState['catalog'] = {
@@ -47,6 +47,7 @@ const auth = vi.hoisted(() => ({ user: null as User | null, updateUser: vi.fn() 
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => auth }))
 
 const personal = { id: 'ws-1', name: 'Personal', kind: 'personal', role: 'owner', is_archived: false } as Workspace
+const brazilian = { ...personal, tax_jurisdiction: 'BR', default_currency: 'BRL' } as Workspace
 const ws = vi.hoisted(() => ({
   current: null as Workspace | null,
   workspaces: [] as Workspace[],
@@ -55,6 +56,9 @@ const ws = vi.hoisted(() => ({
   switchWorkspace: vi.fn(async () => {}),
 }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ws }))
+
+const flags = vi.hoisted(() => ({ managedInstance: false, documentAiEnabled: false }))
+vi.mock('@/hooks/use-feature-flags', () => ({ useFeatureFlags: () => flags }))
 
 function state(overrides: Partial<OnboardingState> = {}): OnboardingState {
   return { catalog: CATALOG, answers: null, can_open_business: true, assistant: false, ...overrides }
@@ -69,6 +73,7 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('token', 'jwt')
   auth.user = ACCOUNT
+  flags.managedInstance = false
   ws.current = personal
   ws.workspaces = [personal]
   api.onboarding.get.mockResolvedValue(state())
@@ -102,6 +107,9 @@ describe('OnboardingConversation', () => {
     expect(await screen.findByText('How many months of safety do you want?')).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: '6 months' }))
     expect(await screen.findByText("With your numbers in, I'll work out how big your reserve should be.")).toBeInTheDocument()
+    // Self-hosted: nothing is said about PDFs.
+    expect(screen.queryByText(t('onboardingChat.pdfNotYet'))).not.toBeInTheDocument()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYetGeneric'))).not.toBeInTheDocument()
     // No bank provider configured: importing leads.
     expect(screen.queryByRole('button', { name: 'Connect my bank' })).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Later' }))
@@ -116,6 +124,58 @@ describe('OnboardingConversation', () => {
       }),
     })
     expect(api.onboarding.greeting).not.toHaveBeenCalled()
+  })
+
+  it('says on a hosted instance that PDF statements are not read yet', async () => {
+    flags.managedInstance = true
+    ws.current = brazilian
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+
+    const lead = await screen.findByText(t('onboardingChat.numbers.spending'))
+    const notice = screen.getByText(t('onboardingChat.pdfNotYet'))
+    // Ahead of the lead, which for some intents asks where the numbers come from.
+    expect(notice.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYetGeneric'))).not.toBeInTheDocument()
+  })
+
+  it('does not promise the Brazilian bank guide to a workspace outside Brazil', async () => {
+    flags.managedInstance = true
+    ws.current = { ...personal, tax_jurisdiction: null, default_currency: 'EUR' }
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+
+    const lead = await screen.findByText(t('onboardingChat.numbers.spending'))
+    const notice = screen.getByText(t('onboardingChat.pdfNotYetGeneric'))
+    expect(notice.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYet'))).not.toBeInTheDocument()
+  })
+
+  it('still says it when the instance flags arrive after the numbers step', async () => {
+    ws.current = brazilian
+    const onDone = vi.fn()
+    const { user, rerender } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText(t('onboardingChat.numbers.spending'))).toBeInTheDocument()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYet'))).not.toBeInTheDocument()
+
+    flags.managedInstance = true
+    rerender(<OnboardingConversation onDone={onDone} />)
+
+    expect(await screen.findByText(t('onboardingChat.pdfNotYet'))).toBeInTheDocument()
+    expect(screen.getAllByText(t('onboardingChat.pdfNotYet'))).toHaveLength(1)
   })
 
   it('does not offer a business past the account limit', async () => {

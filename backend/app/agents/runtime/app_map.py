@@ -87,7 +87,11 @@ PAGES: tuple[Page, ...] = (
           Param("range", "choice", "period shown; needs tab, and each report has its own periods",
                 ("this_month", "last_month", "30d", "3m", "6m", "12m", "ytd", "1y", "2y")))),
     Page("groups", "/groups", "Groups", "shared expenses with other people and who owes whom"),
-    Page("import", "/import", "Import", "import transactions from a bank file (OFX, CSV, QIF)"),
+    Page("import", "/import", "Import",
+         "import transactions from a bank file (OFX, CSV, QIF), with a guide to exporting one",
+         (Param("guide", "flag", "open the guide to saving a statement as OFX or CSV: steps in Nubank, "
+                "Itaú, Bradesco, Banco do Brasil, Caixa, Inter and Santander for a Brazilian workspace, "
+                "the general steps for any other"),)),
     Page("notifications", "/notifications", "Notifications", "every notification, routine reports included"),
     Page("settings", "/workspace/settings", "Workspace settings", "currency, timezone, members, modules"),
 )

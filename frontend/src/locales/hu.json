@@ -3404,7 +3404,9 @@
     "introWelcomeNamed": "Üdv, {{name}}",
     "introTagline": "A pénzed, a te szabályaid szerint.",
     "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz",
-    "loadFailed": "Nem sikerült betölteni a kérdéseket."
+    "loadFailed": "Nem sikerült betölteni a kérdéseket.",
+    "pdfNotYet": "Előbb egy dolog: a PDF-kivonatokat még nem olvassuk be. Kapcsolja össze a bankját, vagy exportálja a kivonatot OFX vagy CSV formátumba; az Importálás oldalon útmutató van a fő brazil bankokhoz.",
+    "pdfNotYetGeneric": "Előbb egy dolog: a PDF-kivonatokat még nem olvassuk be. Kapcsold össze a bankodat, vagy exportáld a kivonatot a bankodból OFX vagy CSV formátumban; az Importálás oldal megmutatja, hogyan."
   },
   "gettingStarted": {
     "doneTitle": "Minden be van állítva",
@@ -5279,5 +5281,25 @@
     "lastCharge": "Utolsó terhelés: {{amount}}",
     "habitsHint": "Gyakori költés ugyanott, változó összegekkel.",
     "onlyActive": "Csak aktívak"
+  },
+  "bankExportGuide": {
+    "title": "Számlakivonat exportálása a bankjából",
+    "intro": "A legtöbb bank OFX-fájlként (néha „Money 2000” néven) vagy CSV-ként menti a kivonatot. Válassza ki az időszakot, mentse a fájlt, és töltse fel ide.",
+    "lead": "Csak a bank PDF-je van meg? Nézze meg, hogyan exportálhatja a kivonatot OFX vagy CSV formátumba.",
+    "pdfNotYet": "A PDF-kivonatokat még nem olvassuk be. Kapcsolja össze a bankját, vagy exportálja a kivonatot OFX vagy CSV formátumba, és töltse fel ide.",
+    "connectBank": "Bank összekapcsolása",
+    "open": "Exportálás a bankjából",
+    "fileRefused": "PDF-fájlokat és fényképeket itt nem lehet importálni. Exportálja a kivonatot OFX vagy CSV formátumba a bankjában, és azt a fájlt töltse fel.",
+    "tip": "A menük neve alkalmazásverziónként változik. Ha nem találja őket, keresse a kivonat képernyőjén az „Exportar”, „Salvar como” vagy „OFX” feliratot.",
+    "banks": {
+      "nubank": "Az alkalmazásban koppintson a számla egyenlegére, majd az „Exportar extrato” lehetőségre, és válassza ki a hónapot. Az OFX- és CSV-fájlok e-mailben érkeznek.",
+      "itau": "A számítógépes netbankban nyissa meg az „Extrato” menüt, válassza ki az időszakot, és mentse OFX-ként („Money 2000”).",
+      "bradesco": "A netbankban lépjen a „Saldos e Extratos” → „Extrato Mensal / Por Período” menübe, keresse meg az időszakot, majd „Salvar como arquivo” → OFX („Money 2000”).",
+      "bb": "A netbankban lépjen a „Conta Corrente” → „Extrato” menübe, válassza ki az időszakot, és mentse OFX-ként („Money 2000”).",
+      "caixa": "A netbankban nyissa meg az „Extrato por período” menüt, válassza ki a dátumokat és az OFX-et.",
+      "inter": "Az alkalmazásban nyissa meg az „Extrato” menüt, koppintson az exportálás ikonra, és válassza az OFX-et; a fájl e-mailben érkezik. A netbankban: „Conta Digital” → „Extrato” → „Exportar” → OFX.",
+      "santander": "A netbankban lépjen a „Conta Corrente” → „Extrato” menübe, válassza ki az időszakot, és mentse „Money” (OFX) formátumban."
+    },
+    "generic": "Jelentkezz be a bankod weboldalára vagy alkalmazásába, nyisd meg a számlakivonatot vagy a tranzakciós előzményeket, és keresd az Exportálás vagy Letöltés lehetőséget. Válaszd az OFX (más néven QFX vagy „Money”) vagy a CSV formátumot. Ha az alkalmazás csak PDF-et kínál, próbáld a weboldalt számítógépen, ott általában több exportálási lehetőség van."
   }
 }

@@ -3419,7 +3419,9 @@
     "introWelcomeNamed": "Boas-vindas, {{name}}",
     "introTagline": "Seu dinheiro, do seu jeito.",
     "introSkip": "Clique ou aperte qualquer tecla para continuar",
-    "loadFailed": "Não consegui carregar as perguntas."
+    "loadFailed": "Não consegui carregar as perguntas.",
+    "pdfNotYet": "Antes de tudo: extratos em PDF ainda não são lidos. Conecte seu banco, ou exporte o extrato em OFX ou CSV; a página de Importar tem um guia para os principais bancos.",
+    "pdfNotYetGeneric": "Antes de tudo: extratos em PDF ainda não são lidos. Conecte seu banco ou exporte o extrato em OFX ou CSV pelo seu banco; a página Importar mostra como."
   },
   "gettingStarted": {
     "doneTitle": "Tudo configurado",
@@ -5301,5 +5303,25 @@
     "lastCharge": "Última cobrança: {{amount}}",
     "habitsHint": "Gastos frequentes no mesmo lugar, com valores variados.",
     "onlyActive": "Só ativas"
+  },
+  "bankExportGuide": {
+    "title": "Exporte o extrato do seu banco",
+    "intro": "A maioria dos bancos salva o extrato em arquivo OFX (às vezes chamado “Money 2000”) ou CSV. Escolha o período, salve o arquivo e envie aqui.",
+    "lead": "Só tem o PDF do banco? Veja como exportar o extrato em OFX ou CSV.",
+    "pdfNotYet": "Extratos em PDF ainda não são lidos. Conecte seu banco, ou exporte o extrato em OFX ou CSV e envie aqui.",
+    "connectBank": "Conectar meu banco",
+    "open": "Como exportar do seu banco",
+    "fileRefused": "Arquivos PDF e fotos não podem ser importados aqui. Exporte o extrato em OFX ou CSV no seu banco e envie esse arquivo.",
+    "tip": "Os nomes dos menus mudam entre versões do app. Se não encontrar, procure “Exportar”, “Salvar como” ou “OFX” na tela do extrato.",
+    "banks": {
+      "nubank": "No app, toque no saldo da conta, depois em “Exportar extrato” e escolha o mês. Os arquivos OFX e CSV chegam por e-mail.",
+      "itau": "No internet banking pelo computador, abra “Extrato”, escolha o período e salve em OFX (“Money 2000”).",
+      "bradesco": "No internet banking, vá em “Saldos e Extratos” → “Extrato Mensal / Por Período”, busque o período e depois “Salvar como arquivo” → OFX (“Money 2000”).",
+      "bb": "No internet banking, vá em “Conta Corrente” → “Extrato”, escolha o período e salve em OFX (“Money 2000”).",
+      "caixa": "No internet banking, abra “Extrato por período”, escolha as datas e selecione OFX.",
+      "inter": "No app, abra “Extrato”, toque no ícone de exportar e escolha OFX; o arquivo chega por e-mail. No internet banking: “Conta Digital” → “Extrato” → “Exportar” → OFX.",
+      "santander": "No internet banking, vá em “Conta Corrente” → “Extrato”, escolha o período e salve no formato “Money” (OFX)."
+    },
+    "generic": "Entre no site ou no app do seu banco, abra o extrato ou o histórico de transações e procure Exportar ou Baixar. Escolha OFX (também chamado QFX ou “Money”) ou CSV. Se o app só oferecer PDF, tente o site no computador, onde as opções de exportação costumam ser maiores."
   }
 }

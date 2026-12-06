@@ -26,6 +26,7 @@ from app.agents.services import connection_service, conversation_service
 from app.agents.services.managed_assistant import (
     DEFAULT_MANAGED_PROMPT,
     DEFAULT_MANAGED_TEMPERATURE,
+    PDF_IMPORT_INSTRUCTION,
     ensure_managed_assistant,
     language_instruction,
     managed_model,
@@ -275,6 +276,29 @@ def test_the_language_rule_is_always_appended(setting, override):
     assert prompt.startswith(override or DEFAULT_MANAGED_PROMPT)
     assert prompt.endswith(language_instruction("pt-BR"))
     assert "'pt-BR'" in prompt
+
+
+@pytest.mark.parametrize("override", ["", "Operator prompt that says nothing about imports."])
+def test_on_a_managed_instance_the_prompt_says_pdfs_are_not_read(setting, override):
+    """Document reading is off there (ADR 0064): the assistant points to the
+    bank connection or the OFX/CSV guide instead of promising to read a PDF."""
+    setting("managed_instance", True)
+    setting("managed_assistant_prompt", override)
+
+    prompt = managed_system_prompt("pt-BR")
+
+    assert PDF_IMPORT_INSTRUCTION in prompt
+    assert "'import'" in PDF_IMPORT_INSTRUCTION and "'guide'" in PDF_IMPORT_INSTRUCTION
+    # The bank steps are only shown to a Brazilian workspace (the guide follows it).
+    assert "Brazilian workspace" in PDF_IMPORT_INSTRUCTION and "general steps" in PDF_IMPORT_INSTRUCTION
+    assert prompt.endswith(language_instruction("pt-BR"))
+
+
+def test_where_documents_are_read_the_pdf_rule_is_left_out(monkeypatch):
+    monkeypatch.setattr(
+        "app.agents.services.managed_assistant.document_ai_available", lambda: True
+    )
+    assert PDF_IMPORT_INSTRUCTION not in managed_system_prompt("en")
 
 
 def test_without_an_account_language_it_follows_the_message():

@@ -3406,7 +3406,9 @@
     "introWelcomeNamed": "Welkom, {{name}}",
     "introTagline": "Uw geld, op uw manier.",
     "introSkip": "Klik of druk op een toets om verder te gaan",
-    "loadFailed": "De vragen konden niet worden geladen."
+    "loadFailed": "De vragen konden niet worden geladen.",
+    "pdfNotYet": "Eerst dit: pdf-afschriften worden nog niet gelezen. Koppel je bank, of exporteer het afschrift als OFX of CSV; de pagina Importeren heeft een handleiding voor de grootste Braziliaanse banken.",
+    "pdfNotYetGeneric": "Eerst dit: pdf-afschriften worden nog niet gelezen. Koppel je bank, of exporteer het afschrift bij je bank als OFX of CSV; de pagina Importeren laat zien hoe."
   },
   "gettingStarted": {
     "doneTitle": "Je bent klaar",
@@ -5281,5 +5283,25 @@
     "lastCharge": "Laatste afschrijving: {{amount}}",
     "habitsHint": "Vaak uitgaven op dezelfde plek, wisselende bedragen.",
     "onlyActive": "Alleen actieve"
+  },
+  "bankExportGuide": {
+    "title": "Een afschrift exporteren uit je bank",
+    "intro": "De meeste banken slaan het afschrift op als OFX-bestand (soms “Money 2000” genoemd) of als CSV. Kies de periode, sla het bestand op en upload het hier.",
+    "lead": "Heb je alleen de pdf van de bank? Zo exporteer je het afschrift als OFX of CSV.",
+    "pdfNotYet": "Pdf-afschriften worden nog niet gelezen. Koppel je bank, of exporteer het afschrift als OFX of CSV en upload het hier.",
+    "connectBank": "Mijn bank koppelen",
+    "open": "Zo exporteer je uit je bank",
+    "fileRefused": "Pdf-bestanden en foto's kunnen hier niet worden geïmporteerd. Exporteer het afschrift als OFX of CSV bij je bank en upload dat bestand.",
+    "tip": "Menunamen veranderen tussen app-versies. Vind je ze niet, zoek dan naar “Exportar”, “Salvar como” of “OFX” op het afschriftscherm.",
+    "banks": {
+      "nubank": "Tik in de app op het saldo van je rekening, dan op “Exportar extrato” en kies de maand. De OFX- en CSV-bestanden komen per e-mail.",
+      "itau": "Open in internetbankieren op de computer “Extrato”, kies de periode en sla op als OFX (“Money 2000”).",
+      "bradesco": "Ga in internetbankieren naar “Saldos e Extratos” → “Extrato Mensal / Por Período”, zoek de periode en kies dan “Salvar como arquivo” → OFX (“Money 2000”).",
+      "bb": "Ga in internetbankieren naar “Conta Corrente” → “Extrato”, kies de periode en sla op als OFX (“Money 2000”).",
+      "caixa": "Open in internetbankieren “Extrato por período”, kies de data en selecteer OFX.",
+      "inter": "Open in de app “Extrato”, tik op het exportpictogram en kies OFX; het bestand komt per e-mail. In internetbankieren: “Conta Digital” → “Extrato” → “Exportar” → OFX.",
+      "santander": "Ga in internetbankieren naar “Conta Corrente” → “Extrato”, kies de periode en sla op in het formaat “Money” (OFX)."
+    },
+    "generic": "Log in op de website of app van je bank, open het rekeningafschrift of de transactiegeschiedenis en zoek naar Exporteren of Downloaden. Kies OFX (ook QFX of “Money” genoemd) of CSV. Biedt de app alleen pdf, probeer dan de website op een computer, waar meestal meer exportopties zijn."
   }
 }

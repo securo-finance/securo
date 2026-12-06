@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -25,6 +25,9 @@ import { ImportHistory } from '@/components/import-history'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { DocumentStatementSummary } from '@/components/document-statement-summary'
+import { BankExportGuide } from '@/components/bank-export-guide'
+import { isBrazilianWorkspace } from '@/lib/brazilian-workspace'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import {
   DOCUMENT_EXTENSIONS,
   documentErrorMessage,
@@ -70,7 +73,9 @@ function toReviewTransactions(txns: ImportPreviewTransaction[]): ImportReviewTra
 function TransactionImportPanel() {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, hasModule, current: workspace } = useWorkspace()
+  const { managedInstance, isKnown: flagsKnown } = useFeatureFlags()
+  const [searchParams, setSearchParams] = useSearchParams()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -101,7 +106,7 @@ function TransactionImportPanel() {
 
   // Document reading (when an admin turned it on): a PDF or a photo is read by a
   // model in the background, then lands in the same review table.
-  const { enabled: documentAiEnabled, status: documentAiStatus } = useDocumentAiStatus()
+  const { available: documentAiAvailable, enabled: documentAiEnabled, status: documentAiStatus } = useDocumentAiStatus()
   const doc = useDocumentExtraction('statement')
   const [appliedExtractionId, setAppliedExtractionId] = useState<string | null>(null)
   const extraction = doc.extraction
@@ -126,6 +131,20 @@ function TransactionImportPanel() {
   }, [doc.uploadError, t])
 
   const documentFailed = extraction?.status === 'failed'
+  // A hosted instance reads no PDF statements (ADR 0064): the screen says so
+  // before anyone tries, and points to connecting the bank or to an OFX/CSV.
+  // Whether the instance reads documents at all, not whether this workspace
+  // picked a connection yet (that is `documentAiEnabled`).
+  const pdfNotRead = managedInstance && !documentAiAvailable
+
+  // The guide lives in the address (?guide=1), so the assistant can open it.
+  const guideOpen = searchParams.get('guide') === '1'
+  const setGuideOpen = (open: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (open) params.set('guide', '1')
+    else params.delete('guide')
+    setSearchParams(params, { replace: true })
+  }
 
   const { data: accountsList } = useQuery({
     queryKey: ['accounts'],
@@ -229,6 +248,15 @@ function TransactionImportPanel() {
   }
 
   function processFile(file: File) {
+    // Where the instance reads no documents, a PDF or a photo can't be parsed:
+    // say what to bring instead. Where it does but no connection is picked,
+    // the file still goes to the preview, whose error says how to set it up,
+    // and so does one dropped before the instance's flags are read.
+    if (flagsKnown && !documentAiAvailable && isDocumentFile(file.name)) {
+      toast.error(t('bankExportGuide.fileRefused'))
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
     setFileName(file.name)
     setCurrentFile(file)
     resetCsvOptions()
@@ -453,6 +481,25 @@ function TransactionImportPanel() {
           )}
         </div>
       </div>}
+
+      {canWrite && !previewData && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">
+            {pdfNotRead ? t('bankExportGuide.pdfNotYet') : t('bankExportGuide.lead')}
+          </p>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {pdfNotRead && hasModule('accounts') && (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/accounts">{t('bankExportGuide.connectBank')}</Link>
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => setGuideOpen(true)}>
+              {t('bankExportGuide.open')}
+            </Button>
+          </div>
+        </div>
+      )}
+      <BankExportGuide open={guideOpen} onOpenChange={setGuideOpen} brazilian={isBrazilianWorkspace(workspace)} />
 
       {/* Review section */}
       {previewData && (

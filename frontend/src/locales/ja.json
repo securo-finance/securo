@@ -3404,7 +3404,9 @@
     "introWelcomeNamed": "ようこそ、{{name}}さん",
     "introTagline": "あなたのお金を、あなたのやり方で。",
     "introSkip": "クリックするか任意のキーを押して続ける",
-    "loadFailed": "質問を読み込めませんでした。"
+    "loadFailed": "質問を読み込めませんでした。",
+    "pdfNotYet": "最初にひとつ:PDF の明細はまだ読み取れません。銀行を連携するか、明細を OFX または CSV でエクスポートしてください。インポート画面にブラジルの主要銀行向けのガイドがあります。",
+    "pdfNotYetGeneric": "最初にひとつ: PDF の明細はまだ読み取れません。銀行を連携するか、銀行から明細を OFX または CSV でエクスポートしてください。方法はインポートページで確認できます。"
   },
   "gettingStarted": {
     "doneTitle": "設定が完了しました",
@@ -5279,5 +5281,25 @@
     "lastCharge": "最終請求: {{amount}}",
     "habitsHint": "同じ店での頻繁な支出（金額は毎回異なる）。",
     "onlyActive": "有効のみ"
+  },
+  "bankExportGuide": {
+    "title": "銀行から明細をエクスポートする",
+    "intro": "ほとんどの銀行は明細を OFX ファイル(「Money 2000」と呼ばれることもあります)または CSV で保存できます。期間を選んでファイルを保存し、ここにアップロードしてください。",
+    "lead": "銀行の PDF しかありませんか?明細を OFX または CSV でエクスポートする方法をご覧ください。",
+    "pdfNotYet": "PDF の明細はまだ読み取れません。銀行を連携するか、明細を OFX または CSV でエクスポートしてここにアップロードしてください。",
+    "connectBank": "銀行を連携する",
+    "open": "銀行からのエクスポート方法",
+    "fileRefused": "PDF ファイルや写真はここではインポートできません。銀行で明細を OFX または CSV でエクスポートし、そのファイルをアップロードしてください。",
+    "tip": "メニュー名はアプリのバージョンによって変わります。見つからない場合は、明細画面で「Exportar」「Salvar como」「OFX」を探してください。",
+    "banks": {
+      "nubank": "アプリで口座残高をタップし、「Exportar extrato」を選んで月を指定します。OFX と CSV のファイルがメールで届きます。",
+      "itau": "パソコンのインターネットバンキングで「Extrato」を開き、期間を選んで OFX(「Money 2000」)で保存します。",
+      "bradesco": "インターネットバンキングで「Saldos e Extratos」→「Extrato Mensal / Por Período」に進み、期間を検索して「Salvar como arquivo」→ OFX(「Money 2000」)を選びます。",
+      "bb": "インターネットバンキングで「Conta Corrente」→「Extrato」に進み、期間を選んで OFX(「Money 2000」)で保存します。",
+      "caixa": "インターネットバンキングで「Extrato por período」を開き、日付を選んで OFX を選択します。",
+      "inter": "アプリで「Extrato」を開き、エクスポートのアイコンをタップして OFX を選びます。ファイルはメールで届きます。インターネットバンキングでは「Conta Digital」→「Extrato」→「Exportar」→ OFX。",
+      "santander": "インターネットバンキングで「Conta Corrente」→「Extrato」に進み、期間を選んで「Money」(OFX)形式で保存します。"
+    },
+    "generic": "銀行のウェブサイトまたはアプリにサインインし、取引明細または入出金履歴を開いて「エクスポート」または「ダウンロード」を探してください。OFX(QFX や「Money」とも呼ばれます)または CSV を選びます。アプリで PDF しか選べない場合は、パソコンでウェブサイトを試してください。通常、エクスポートの選択肢が多くあります。"
   }
 }
