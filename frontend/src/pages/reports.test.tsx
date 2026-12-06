@@ -196,6 +196,19 @@ it.each([
   expect(custom).toHaveTextContent(t('reports.customRange'))
 })
 
+it('wraps the money map header and legend instead of overflowing a narrow card', async () => {
+  // Long labels (German at 390px) pushed the one-line legend past the card
+  // edge; the header and legend now wrap like the trend chart's (#1911).
+  const { user } = renderWithProviders(<ReportsPage />)
+  await user.click(screen.getByRole('button', { name: t('reports.moneyMap') }))
+
+  const legend = (await screen.findByText(t('reports.deficit'))).closest('div')!.parentElement!
+  const header = legend.parentElement!
+  expect(within(header).getByText(t('reports.moneyMap'), { selector: 'p' })).toBeInTheDocument()
+  expect(header).toHaveClass('flex-wrap', 'gap-y-2')
+  expect(legend).toHaveClass('flex-wrap', 'min-w-0')
+})
+
 it('preserves saved custom dates across supported tabs and preset dismissal', async () => {
   const { user } = renderWithProviders(<ReportsPage />)
   const custom = screen.getByRole('button', { name: t('reports.customRange') })
