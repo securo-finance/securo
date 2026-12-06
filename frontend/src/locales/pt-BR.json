@@ -1748,9 +1748,7 @@
     "holidayCalendarNone": "Não considerar feriados",
     "holidayCalendarBRHelp": "No Brasil também contam os dias em que a FEBRABAN fecha a compensação (Carnaval, Corpus Christi), mesmo onde não são feriados oficiais.",
     "holidayCalendarsLoadError": "Não foi possível carregar os calendários de feriados.",
-
     "holidayRegion": "Estado ou região",
-
     "holidayRegionNational": "Apenas feriados nacionais",
     "matching": "Conciliação com o extrato",
     "matchingHelp": "Como uma transação real é reconhecida como esta recorrente, para não contar o valor em dobro.",

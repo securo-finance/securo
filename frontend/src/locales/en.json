@@ -1742,9 +1742,7 @@
     "holidayCalendarNone": "Do not consider holidays",
     "holidayCalendarBRHelp": "Brazil also counts the days FEBRABAN closes the clearing system (Carnival, Corpus Christi), even where they are not public holidays.",
     "holidayCalendarsLoadError": "The holiday calendars could not be loaded.",
-
     "holidayRegion": "State or region",
-
     "holidayRegionNational": "National holidays only",
     "matching": "Matching with bank transactions",
     "matchingHelp": "How a real transaction is recognized as this recurring one, so it is not counted twice.",

@@ -1743,9 +1743,7 @@
     "holidayCalendarNone": "Feiertage nicht berücksichtigen",
     "holidayCalendarBRHelp": "In Brasilien zählen auch die Tage, an denen die FEBRABAN den Zahlungsverkehr schließt (Karneval, Fronleichnam), auch wo sie keine gesetzlichen Feiertage sind.",
     "holidayCalendarsLoadError": "Die Feiertagskalender konnten nicht geladen werden.",
-
     "holidayRegion": "Bundesland oder Region",
-
     "holidayRegionNational": "Nur landesweite Feiertage",
     "matching": "Abgleich mit Kontoumsätzen",
     "matchingHelp": "Wie eine echte Buchung als diese wiederkehrende erkannt wird, damit sie nicht doppelt zählt.",

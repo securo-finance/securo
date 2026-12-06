@@ -1748,9 +1748,7 @@
     "holidayCalendarNone": "Non considerare le festività",
     "holidayCalendarBRHelp": "In Brasile contano anche i giorni in cui la FEBRABAN chiude la compensazione (Carnevale, Corpus Domini), anche dove non sono festività ufficiali.",
     "holidayCalendarsLoadError": "Non è stato possibile caricare i calendari delle festività.",
-
     "holidayRegion": "Stato o regione",
-
     "holidayRegionNational": "Solo festività nazionali",
     "matching": "Riconciliazione con l'estratto conto",
     "matchingHelp": "Come una transazione reale viene riconosciuta come questa ricorrenza, per non contarla due volte.",
