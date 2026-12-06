@@ -305,6 +305,7 @@ async def rescale_lines(session: AsyncSession, tx: Transaction, old_amount: Deci
 
 def csv_export_parts(
     tx: Transaction,
+    amount_primary: Optional[Decimal] = None,
 ) -> list[tuple[Decimal, Optional[Decimal], Optional[Category], str, str]]:
     """The rows a CSV export writes for `tx`:
     `(amount, amount_primary, category, split_group, split_index)`.
@@ -313,14 +314,17 @@ def csv_export_parts(
     a row per part, its amounts adding up to the transaction's and its
     primary amounts distributed the same way, so a column total in a
     spreadsheet still matches. Lines must be loaded (they are, eagerly).
+    `amount_primary` replaces the stored stamp, e.g. with it read in the
+    exporter's currency.
     """
+    stamp = tx.amount_primary if amount_primary is None else amount_primary
     if not tx.has_category_lines or not tx.category_lines:
-        return [(tx.amount, tx.amount_primary, tx.category, "", "")]
+        return [(tx.amount, stamp, tx.category, "", "")]
     lines = sorted(tx.category_lines, key=lambda line: line.position)
     sign = Decimal("-1") if Decimal(str(tx.amount)) < 0 else Decimal("1")
     primaries: list[Optional[Decimal]] = [None] * len(lines)
-    if tx.amount_primary is not None:
-        primary = Decimal(str(tx.amount_primary))
+    if stamp is not None:
+        primary = Decimal(str(stamp))
         # The reports' cents (`_line_share_in_cents`): each part is the
         # rounded running total through it minus the one before it, so the
         # column adds up to the primary amount and matches the budget and the

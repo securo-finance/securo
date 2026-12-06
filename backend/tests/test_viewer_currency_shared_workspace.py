@@ -8,6 +8,8 @@ each row's date, and the dashboard, the list footer and its rows agree.
 Ana's own numbers do not move.
 """
 
+import csv
+import io
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -1464,3 +1466,53 @@ async def test_plugin_reports_are_read_in_the_viewers_currency(
         assert sorted(r["amount_primary"] for r in data["rows"]) == parts
         assert sorted(r["my_share_amount_primary"] for r in data["rows"]) == parts
         assert sorted(r["amount"] for r in data["rows"]) == ["1000.00", "400.00"]
+
+
+async def _export_rows(client: AsyncClient, headers: dict, month: date) -> list[dict]:
+    params = _month_params(month)
+    resp = await client.get(
+        "/api/transactions/export", headers=headers,
+        params={"from": params["from_date"], "to": params["to_date"], "q": "R269"},
+    )
+    assert resp.status_code == 200, resp.text
+    return list(csv.DictReader(io.StringIO(resp.text.lstrip("﻿"))))
+
+
+@pytest.mark.asyncio
+async def test_the_csv_export_is_read_in_the_viewers_currency(client, couple):
+    """#374: Bruno's export wrote Ana's R$ 1.000 and R$ 400 stamps with her
+    rate as his `amount_primary`, while his list shows 200 € and 100 €."""
+    month = couple["month"]
+    listed = await _list(client, couple["bruno"], month)
+    shown = sorted(abs(item["amount_primary"]) for item in listed["items"])
+
+    rows = await _export_rows(client, couple["bruno"], month)
+    assert sorted(abs(float(r["amount_primary"])) for r in rows) == pytest.approx(shown)
+    assert sorted(abs(float(r["amount_primary"])) for r in rows) == pytest.approx([100.0, 200.0])
+    assert sorted(float(r["fx_rate_used"]) for r in rows) == pytest.approx([0.2, 0.25])
+    # The native columns are the row's own, whoever exports.
+    assert sorted(abs(float(r["amount"])) for r in rows) == pytest.approx([400.0, 1000.0])
+    assert {r["currency"] for r in rows} == {"BRL"}
+
+    # Ana still exports her own reais.
+    ana_rows = await _export_rows(client, couple["ana"], month)
+    assert sorted(abs(float(r["amount_primary"])) for r in ana_rows) == pytest.approx(
+        [400.0, 1000.0]
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_calendar_month_adds_up_to_the_dashboard_for_the_member(client, couple):
+    """#374: the calendar summed Ana's stamps as Bruno's euros (R$ 1.400 as
+    1.400 €); its days now add up to the dashboard's month."""
+    month, bruno = couple["month"], couple["bruno"]
+    resp = await client.get(
+        "/api/transactions/calendar", headers=bruno, params={"month": month.isoformat()}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["currency"] == "EUR"
+    expense = sum(day["actual_expense"] for day in body["days"])
+    summary = await _dashboard(client, bruno, month)
+    assert expense == pytest.approx(summary["monthly_expenses_primary"])
+    assert expense == pytest.approx(300.0)

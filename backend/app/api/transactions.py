@@ -44,6 +44,9 @@ router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 # today is beyond any planning horizon and keeps that walk short (#598).
 _MAX_CALENDAR_MONTH_YEARS = 50
 
+# `Transaction.fx_rate_used` is Numeric(20, 10).
+_FX_RATE_PLACES = Decimal("1e-10")
+
 # Text columns go through `_csv_safe` (app.services.csv_safety): a spreadsheet
 # evaluates any cell that starts with a formula leader, so a description like
 # "=HYPERLINK(...)" runs as live content when the export is opened (CSV
@@ -454,16 +457,37 @@ async def export_transactions(
             tags=tags,
         )
 
+    # `amount_primary` and `fx_rate_used` in the exporter's currency, as the
+    # list shows them: a row another member stamped in theirs is converted
+    # at its date (#374). The native columns stay the row's own.
+    viewer = await viewer_currency(session, ctx.user.primary_currency)
+    await viewer.load_stamps(session, (tx.user_id for tx in transactions))
+
     output = io.StringIO()
     output.write("﻿")  # UTF-8 BOM for Excel
     writer = csv.writer(output)
     writer.writerow(["date", "description", "amount", "type", "currency", "category", "account", "payee", "payee_name", "notes", "status", "source", "amount_primary", "fx_rate_used", "split_group", "split_index", "reporting_date", "reporting_date_override"])
     for tx in transactions:
+        stamp, fx_rate_used = tx.amount_primary, tx.fx_rate_used
+        if await viewer.stamp_currency(session, tx.user_id) != viewer.currency:
+            stamp = await viewer.convert(
+                session, tx.user_id, tx.amount_primary, tx.date,
+                currency=tx.currency, amount=tx.amount,
+            )
+            if stamp is not None and tx.amount:
+                fx_rate_used = abs(stamp / Decimal(str(tx.amount)))
+            elif fx_rate_used is not None:
+                fx_rate_used = Decimal(str(fx_rate_used)) * await viewer.ratio(
+                    session, tx.user_id, tx.date
+                )
+            if fx_rate_used is not None:
+                # The column's own scale, so 1/3 doesn't print 28 digits.
+                fx_rate_used = fx_rate_used.quantize(_FX_RATE_PLACES)
         # A transaction split across categories leaves one row per part, so
         # a spreadsheet summing `amount` by `category` gets the same figures
         # as the reports. `split_group` (the transaction id) and
         # `split_index` let an import put the parts back together.
-        for amount, amount_primary, category, split_group, split_index in csv_export_parts(tx):
+        for amount, amount_primary, category, split_group, split_index in csv_export_parts(tx, stamp):
             writer.writerow([
                 tx.date.isoformat(),
                 _csv_safe(tx.description),
@@ -478,7 +502,7 @@ async def export_transactions(
                 tx.status,
                 tx.source,
                 str(amount_primary) if amount_primary is not None else "",
-                str(tx.fx_rate_used) if tx.fx_rate_used is not None else "",
+                str(fx_rate_used) if fx_rate_used is not None else "",
                 split_group,
                 split_index,
                 reporting_date_value(tx, accounting_mode).isoformat(),
