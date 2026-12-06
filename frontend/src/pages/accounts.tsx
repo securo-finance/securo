@@ -7,7 +7,7 @@ import {
   syncFailureAction,
   syncFailureCodeFromResponse,
 } from '@/lib/sync-failure'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -107,6 +107,19 @@ export default function AccountsPage() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [connectorSelectOpen, setConnectorSelectOpen] = useState(false)
+  // The first-run conversation sends here to connect a bank: the picker opens
+  // once per request (keyed by the history entry), unless the limit is reached.
+  const location = useLocation()
+  const connectRequested = Boolean((location.state as { connectBank?: boolean } | null)?.connectBank)
+  const [connectRequestSeen, setConnectRequestSeen] = useState<string | null>(null)
+  if (connectRequested && connectRequestSeen !== location.key) {
+    setConnectRequestSeen(location.key)
+    if (canWrite && !connectionsFull) setConnectorSelectOpen(true)
+  }
+  // Then the request leaves the history entry, so a reload doesn't repeat it.
+  useEffect(() => {
+    if (connectRequested) navigate(location.pathname, { replace: true, state: null })
+  }, [connectRequested, navigate, location.pathname])
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null)
   const [settingsConnection, setSettingsConnection] = useState<BankConnection | null>(null)
   const [disconnectingConnection, setDisconnectingConnection] = useState<BankConnection | null>(null)
