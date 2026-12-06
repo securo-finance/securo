@@ -1402,7 +1402,9 @@ export default function AssetsPage() {
         </AssetRowContextMenu>
 
         {isExpanded && (
-          <>
+          // The row is 720px wide and scrolls sideways on a phone; the
+          // detail stays pinned to the visible part of the card instead.
+          <div data-testid="asset-detail-panel" className="sticky left-0 w-[100cqw]">
           {LOAN_COLLATERAL_TYPES.includes(asset.type) && (
             <PropertyEquitySummary
               asset={asset}
@@ -1429,7 +1431,7 @@ export default function AssetsPage() {
           ) : (
             <AssetDetail assetId={asset.id} currency={asset.currency} locale={locale} dateLocale={dateLocale} purchasePrice={asset.purchase_price} purchaseDate={asset.purchase_date} valuationMethod={asset.valuation_method} transactionCount={asset.transaction_count ?? 0} canWrite={canWrite} />
           )}
-          </>
+          </div>
         )}
       </>
     )
@@ -1501,7 +1503,9 @@ export default function AssetsPage() {
       rows.map((row) => <div key={row.id} className={rowClass}>{renderHoldingRow(row, variant)}</div>)
     )
     return (
-      <div className="rounded-xl border border-border bg-card shadow-sm overflow-x-auto">
+      // A container, so an opened holding's detail can take the card's
+      // visible width (100cqw) instead of the 720px the columns need.
+      <div className="@container rounded-xl border border-border bg-card shadow-sm overflow-x-auto">
         <div className="min-w-[720px]">
           {renderHoldingsHeader(variant)}
           {body}

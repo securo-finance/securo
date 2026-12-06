@@ -177,6 +177,16 @@ describe('Value history of a holding with trades', () => {
     makeTransaction({ id: 'b2', date: '2026-03-15', quantity: 1, price: 11, source: 'pluggy' }),
   ]
 
+  it('keeps the opened detail inside the visible part of a narrow card', async () => {
+    await openHistory(synced, trades)
+    // The columns need 720px and scroll sideways on a phone; the detail is
+    // pinned to the card's visible width (100cqw of the scrolling card).
+    const panel = screen.getByTestId('asset-detail-panel')
+    expect(panel).toHaveClass('sticky', 'left-0', 'w-[100cqw]')
+    expect(panel).toContainElement(screen.getByText(t('assets.valueHistory')))
+    expect(panel.closest('.overflow-x-auto')).toHaveClass('@container')
+  })
+
   it("opens with the first day's buys, not the cost of every buy", async () => {
     await openHistory(synced, trades)
     await screen.findByText('$22.00')
