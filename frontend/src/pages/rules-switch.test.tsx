@@ -112,7 +112,7 @@ describe('RulesPage turns a rule on and off with a switch', () => {
 
     await user.hover(screen.getByRole('switch', { name: t('rules.turnOff') }))
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('rules.turnOff'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('rules.activeHint'))
   })
 
   it('shows an inactive rule as a switch that is off, offering to turn it on', async () => {
@@ -120,6 +120,71 @@ describe('RulesPage turns a rule on and off with a switch', () => {
     renderWithProviders(<RulesPage />)
     await screen.findByText('Streaming')
 
-    expect(screen.getByRole('switch', { name: t('rules.turnOn') })).toHaveAttribute('aria-checked', 'false')
+    const toggle = screen.getByRole('switch', { name: t('rules.turnOn') })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('says an inactive rule is off, and how to turn it on, in its hint', async () => {
+    api.rules.list.mockResolvedValue([{ ...existingRule, is_active: false }])
+    const { user } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Streaming')
+
+    await user.hover(screen.getByRole('switch', { name: t('rules.turnOn') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('rules.inactiveHint'))
+  })
+
+  it('puts the switch back when the save fails', async () => {
+    api.rules.update.mockRejectedValue(new Error('boom'))
+    const { user } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Streaming')
+
+    await user.click(screen.getByRole('switch', { name: t('rules.turnOff') }))
+
+    await waitFor(() => expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true'))
+  })
+
+  it('shows the new state at once and ignores a second click while it saves', async () => {
+    api.rules.update.mockReturnValue(new Promise(() => {}))
+    const { user } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Streaming')
+
+    await user.click(screen.getByRole('switch', { name: t('rules.turnOff') }))
+    const toggle = screen.getByRole('switch', { name: t('rules.turnOn') })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await user.click(toggle)
+
+    expect(api.rules.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the saved state when the list fails to reload', async () => {
+    api.rules.update.mockResolvedValue({ ...existingRule, is_active: false, applied_count: 0 })
+    const { user } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Streaming')
+    api.rules.list.mockRejectedValue(new Error('offline'))
+
+    await user.click(screen.getByRole('switch', { name: t('rules.turnOff') }))
+
+    await waitFor(() => expect(api.rules.list).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('keeps the other rules usable while one saves', async () => {
+    const other: Rule = { ...existingRule, id: 'rule-2', name: 'Groceries', priority: 1 }
+    api.rules.list.mockResolvedValue([existingRule, other])
+    api.rules.update.mockImplementation((id: string) =>
+      id === 'rule-1' ? new Promise(() => {}) : Promise.resolve({ ...other, is_active: false, applied_count: 0 }),
+    )
+    const { user } = renderWithProviders(<RulesPage />)
+    await screen.findByText('Groceries')
+    const [first, second] = screen.getAllByRole('switch')
+
+    await user.click(first)
+    await user.click(second)
+
+    await waitFor(() =>
+      expect(api.rules.update).toHaveBeenCalledWith('rule-2', { is_active: false, apply_to_existing: false }),
+    )
+    expect(api.rules.update).toHaveBeenCalledTimes(2)
   })
 })

@@ -41,7 +41,7 @@ export function Switch({
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:cursor-not-allowed disabled:opacity-50',
         // Off, the track is muted-foreground: `--input` gave 1.2:1 against the
-        // card and the knob, under the 3:1 a control needs (ADR 0075). Hover
+        // card and the knob, under the 3:1 a control needs (WCAG 1.4.11). Hover
         // moves it a step, apart from the on state.
         checked
           ? tone === 'success'
@@ -49,7 +49,7 @@ export function Switch({
             : 'bg-primary enabled:hover:bg-primary/85'
           : tone === 'success'
             // Off reads as an empty outline, not an alarm: the border and knob hold 4.8:1.
-            ? 'bg-transparent ring-1 ring-inset ring-muted-foreground enabled:hover:bg-muted'
+            ? 'bg-transparent inset-ring inset-ring-muted-foreground enabled:hover:bg-muted'
             : 'bg-muted-foreground enabled:hover:bg-foreground/70 dark:enabled:hover:bg-foreground/45',
         className,
       )}

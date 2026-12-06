@@ -1,5 +1,5 @@
 /**
- * Hover states for icon-only buttons, one pair for the whole app (ADR 0075):
+ * Hover states for icon-only buttons, one pair for the whole app:
  * muted at rest; on hover an ordinary action takes the text colour on a light
  * grey, and a destructive one (delete, remove) the theme's destructive red on
  * a light red. Spread with `cn()` next to the button's own size and padding.

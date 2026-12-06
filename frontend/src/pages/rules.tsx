@@ -229,8 +229,12 @@ export default function RulesPage() {
     mutationFn: (rule: Rule) =>
       rulesApi.update(rule.id, { is_active: !rule.is_active, apply_to_existing: false }),
     onMutate: (rule) => setToggling((prev) => ({ ...prev, [rule.id]: !rule.is_active })),
-    onSuccess: async (_result, rule) => {
+    onSuccess: async (updated, rule) => {
       toast.success(t(rule.is_active ? 'rules.turnedOff' : 'rules.turnedOn'))
+      // Keep the saved state even if the refetch below fails.
+      queryClient.setQueryData<Rule[]>(['rules'], (old) =>
+        old?.map((r) => (r.id === rule.id ? { ...r, is_active: updated.is_active } : r)),
+      )
       await queryClient.invalidateQueries({ queryKey: ['rules'] })
     },
     onError: (err: unknown) => {
@@ -658,7 +662,7 @@ export default function RulesPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <p className="text-sm font-semibold text-foreground">{rule.name}</p>
-                      {!rule.is_active && (
+                      {!(toggling[rule.id] ?? rule.is_active) && (
                         <span className="text-[10px] font-semibold bg-muted text-muted-foreground px-1.5 py-0 rounded-full">
                           {t('rules.inactive')}
                         </span>
@@ -687,14 +691,14 @@ export default function RulesPage() {
                       {/* A switch reads as on or off at a glance; the
                           power icon only did through its colour. The span
                           keeps the click off the row, which opens the editor. */}
-                      <Hint label={t(rule.is_active ? 'rules.activeHint' : 'rules.inactiveHint')}>
+                      <Hint label={t((toggling[rule.id] ?? rule.is_active) ? 'rules.activeHint' : 'rules.inactiveHint')}>
                         <span className="inline-flex px-1" onClick={(e) => e.stopPropagation()}>
                           <Switch
                             size="sm"
                             tone="success"
                             checked={toggling[rule.id] ?? rule.is_active}
                             onCheckedChange={() => { if (!(rule.id in toggling)) toggleMutation.mutate(rule) }}
-                            aria-label={t(rule.is_active ? 'rules.turnOff' : 'rules.turnOn')}
+                            aria-label={t((toggling[rule.id] ?? rule.is_active) ? 'rules.turnOff' : 'rules.turnOn')}
                           />
                         </span>
                       </Hint>
