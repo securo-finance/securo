@@ -1114,7 +1114,7 @@ export default function DashboardPage() {
                 </TooltipTrigger>
                 <TooltipContent className="w-56">
                   <p>{t('dashboard.netWorthTooltip')}</p>
-                  <div className="mt-1.5 pt-1.5 border-t border-background/20 space-y-0.5">
+                  <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
                     <div className="flex justify-between gap-3">
                       <span>{t('dashboard.cashBalance')}</span>
                       <span>{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>

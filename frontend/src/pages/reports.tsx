@@ -880,13 +880,13 @@ export default function ReportsPage() {
                 </button>
                 {/* Only the "?" opens the explanation, and only it lights up. */}
                 <Hint label={t('reports.includeEstimateHelp')}>
-                  <span
-                    tabIndex={0}
+                  <button
+                    type="button"
                     aria-label={t('reports.includeEstimateHelp')}
                     className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
                   >
                     <HelpCircle className="h-3.5 w-3.5" />
-                  </span>
+                  </button>
                 </Hint>
               </div>
             )}
