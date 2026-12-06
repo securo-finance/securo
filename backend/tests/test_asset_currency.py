@@ -173,6 +173,71 @@ async def test_asset_stored_with_a_bad_code_still_saves_other_edits(
 
 
 @pytest.mark.asyncio
+async def test_stale_form_cannot_write_a_bad_code_back_over_a_fix(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, asset: Asset
+):
+    """The form read "QQQ" as the asset's own code, but someone fixed it to
+    BRL before this edit took the row lock: "QQQ" is a change again."""
+    from fastapi import HTTPException
+    from sqlalchemy import update
+
+    from app.schemas.asset import AssetUpdate
+    from app.services.asset_service import update_asset
+
+    asset.currency = "QQQ"
+    await session.commit()
+
+    real_execute = session.execute
+    fixed = False
+
+    async def execute_then_fix(statement, *args, **kwargs):
+        nonlocal fixed
+        result = await real_execute(statement, *args, **kwargs)
+        if not fixed:
+            # Right after the unlocked pre-read, another edit commits BRL.
+            fixed = True
+            await real_execute(
+                update(Asset).where(Asset.id == asset.id).values(currency="BRL")
+            )
+        return result
+
+    with patch.object(session, "execute", execute_then_fix):
+        with pytest.raises(HTTPException) as exc_info:
+            await update_asset(
+                session,
+                asset.id,
+                test_workspace.id,
+                test_user.id,
+                AssetUpdate(name="Old house", currency="QQQ"),
+            )
+    assert fixed
+    assert exc_info.value.status_code == 422
+    assert "unsupported currency code" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_update_proposal_accepts_the_assets_own_lowercase_code(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, asset: Asset
+):
+    """Codes were stored as typed: an asset kept as "qqq" can still be
+    renamed by the assistant, as PATCH /api/assets allows."""
+    asset.currency = "qqq"
+    await session.commit()
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id, external=True)
+
+    updated = await REGISTRY["propose_update_asset"].handler(
+        session=session, ctx=ctx, asset_id=str(asset.id), name="Renamed", currency="qqq"
+    )
+    assert updated.get("error") is None, updated
+    assert "currency" not in updated["changes"]
+
+    other = await REGISTRY["propose_update_asset"].handler(
+        session=session, ctx=ctx, asset_id=str(asset.id), currency="ZZZ"
+    )
+    assert "unsupported currency code" in other["error"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("currency", INVALID)
 async def test_proposals_refuse_an_unsupported_currency(
     session: AsyncSession, test_user: User, test_workspace: Workspace, asset: Asset, currency

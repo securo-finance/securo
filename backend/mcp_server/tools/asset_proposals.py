@@ -11,7 +11,12 @@ from sqlalchemy import Numeric, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.currency import parse_supported_currency
+from app.core.currency import (
+    UnsupportedCurrency,
+    check_transaction_currency,
+    parse_supported_currency,
+    same_currency,
+)
 from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
@@ -498,12 +503,14 @@ async def propose_update_asset(
             changes["type"] = norm_type
 
     if currency is not None:
-        norm_curr = currency.strip().upper()
-        if norm_curr != asset.currency:
-            try:
-                norm_curr = parse_supported_currency(norm_curr)
-            except ValueError as exc:
-                return {"error": str(exc)}
+        # The asset's own code is accepted as stored (even "qqq" from before
+        # codes were checked), as PATCH /api/assets does; a new one must be
+        # supported.
+        try:
+            norm_curr = check_transaction_currency(currency, asset.currency)
+        except UnsupportedCurrency as exc:
+            return {"error": str(exc)}
+        if not same_currency(norm_curr, asset.currency):
             update_kwargs["currency"] = norm_curr
             changes["currency"] = norm_curr
 

@@ -1269,6 +1269,23 @@ async def _warm_purchase_fx_rate(
     )
 
 
+def _check_asset_currency(update_data: dict, stored: Optional[str]) -> None:
+    """A new code must be one the instance offers ("QQQ" used to be stored as
+    typed). The asset's own code is accepted as it is, so a holding quoted in
+    another currency still saves when the form sends its currency back."""
+    if "currency" not in update_data:
+        return
+    try:
+        update_data["currency"] = check_transaction_currency(
+            update_data["currency"], stored
+        )
+    except UnsupportedCurrency as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+
 async def update_asset(
     session: AsyncSession,
     asset_id: uuid.UUID,
@@ -1304,20 +1321,9 @@ async def update_asset(
         ).one_or_none()
         if pre_row is not None:
             cur_currency, cur_price, cur_pdate, cur_sdate, cur_avg = pre_row
-            # A new code must be one the instance offers ("QQQ" used to be
-            # stored as typed). The asset's own code is accepted as it is, so
-            # a holding quoted in another currency still saves when the form
-            # sends its currency back unchanged.
-            if "currency" in update_data:
-                try:
-                    update_data["currency"] = check_transaction_currency(
-                        update_data["currency"], cur_currency
-                    )
-                except UnsupportedCurrency as exc:
-                    raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        detail=str(exc),
-                    ) from exc
+            # Checked here so the FX warm-up below never sees a bad code, and
+            # again on the locked row.
+            _check_asset_currency(update_data, cur_currency)
             pre_tx_count = (
                 await session.scalar(
                     select(func.count())
@@ -1375,6 +1381,9 @@ async def update_asset(
     asset = result.scalar_one_or_none()
     if not asset:
         return None
+    # The read above was not locked: an edit saved since then may have fixed
+    # the code this form still sends back as "its own".
+    _check_asset_currency(update_data, asset.currency)
 
     if "group_id" in update_data:
         await ensure_group_in_workspace(session, update_data["group_id"], workspace_id)
