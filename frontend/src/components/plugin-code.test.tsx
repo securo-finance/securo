@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
+import { AxiosError } from 'axios'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 import { PluginConnections } from '@/components/plugin-connections'
@@ -8,7 +9,7 @@ import { WorkspaceContext } from '@/contexts/workspace-context'
 import { renderWithProviders, t } from '@/test/utils'
 import type { InstalledPlugin, PluginConnection, PluginPlan } from '@/types'
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
 
 const api = vi.hoisted(() => ({
@@ -100,6 +101,7 @@ beforeEach(() => {
   Object.values(api.plugins).forEach((fn) => fn.mockReset())
   toast.success.mockReset()
   toast.error.mockReset()
+  toast.warning.mockReset()
 })
 
 describe('PluginPlanDialog with code', () => {
@@ -477,6 +479,26 @@ describe('PluginConnections', () => {
     expect(await screen.findByText('Main')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t('plugins.connections.add') })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t('plugins.connections.syncNow') })).not.toBeInTheDocument()
+  })
+
+  it('says a sync the proxy stopped waiting for may still finish, instead of calling it failed', async () => {
+    api.plugins.connections.mockResolvedValue([CONNECTION])
+    api.plugins.sync.mockRejectedValue(
+      new AxiosError('Gateway Timeout', 'ERR_BAD_RESPONSE', undefined, undefined, {
+        status: 504, statusText: 'Gateway Timeout', headers: {}, config: {} as never, data: '<html>504</html>',
+      }),
+    )
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginConnections plugin={PLUGIN} />
+      </WorkspaceContext.Provider>,
+    )
+    await user.click(await screen.findByRole('button', { name: t('plugins.connections.syncNow') }))
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.syncTimedOut')))
+    expect(toast.error).not.toHaveBeenCalled()
+    // The list is read again, so it shows how the sync ended.
+    await waitFor(() => expect(api.plugins.connections).toHaveBeenCalledTimes(2))
   })
 })
 

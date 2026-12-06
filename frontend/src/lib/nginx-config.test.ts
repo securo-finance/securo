@@ -76,7 +76,7 @@ function resolveNginxLocation(locations: Map<string, string[]>, uri: string): st
   return longestPrefix?.selector ?? null
 }
 
-const SYNC_SELECTOR = '~ ^/api/connections/[^/]+/sync$'
+const SYNC_SELECTOR = '~ ^/api/(plugins/)?connections/[^/]+/(sync|routines/[^/]+/run)/?$'
 const OAUTH_CALLBACK_SELECTOR = '= /api/connections/oauth/callback'
 
 describe('nginx proxy configuration for manual connection sync (#2016)', () => {
@@ -94,7 +94,7 @@ describe('nginx proxy configuration for manual connection sync (#2016)', () => {
       const locations = parseLocations(source)
 
       // Plain prefix `/api/` (no `^~`) lets nginx evaluate regex locations like
-      // `~ ^/api/connections/[^/]+/sync$` before falling back to `/api/`.
+      // the sync one before falling back to `/api/`.
       expect(locations.has('/api/')).toBe(true)
       expect(locations.has('^~ /api/')).toBe(false)
 
@@ -127,6 +127,29 @@ describe('nginx proxy configuration for manual connection sync (#2016)', () => {
       expect(resolveNginxLocation(locations, '/accounts')).toBe('/')
     },
   )
+
+  // A plugin connection's sync and routine wait for the plugin (up to the
+  // runner's PLUGINS_CALL_TIMEOUT) and then write what it brought in, so they
+  // outlast 60s like a bank sync does.
+  it.each(configs)('%s gives plugin connection sync and routine runs the long read timeout', (_name, source) => {
+    const locations = parseLocations(source)
+    const longWait = (uri: string) => {
+      const selector = resolveNginxLocation(locations, uri)
+      return selector !== null && (locations.get(selector) ?? []).includes('proxy_read_timeout 300s;')
+    }
+    const id = '123e4567-e89b-12d3-a456-426614174000'
+
+    expect(longWait(`/api/plugins/connections/${id}/sync`)).toBe(true)
+    expect(longWait(`/api/plugins/connections/${id}/sync/`)).toBe(true)
+    expect(longWait(`/api/connections/${id}/sync/`)).toBe(true)
+    expect(longWait(`/api/plugins/connections/${id}/routines/daily-report/run`)).toBe(true)
+
+    // Everything else under the plugin API keeps the default.
+    expect(resolveNginxLocation(locations, `/api/plugins/connections/${id}/values`)).toBe('/api/')
+    expect(resolveNginxLocation(locations, `/api/plugins/connections/${id}/routines/daily-report`)).toBe('/api/')
+    expect(resolveNginxLocation(locations, `/api/plugins/connections/${id}/sync/extra`)).toBe('/api/')
+    expect(resolveNginxLocation(locations, '/api/plugins/catalog')).toBe('/api/')
+  })
 
   it('keeps Docker and Helm nginx location blocks in sync', () => {
     const dockerLocations = parseLocations(dockerConfig)

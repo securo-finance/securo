@@ -23,6 +23,7 @@ import { useQuotaNotice } from '@/hooks/use-quota'
 import { plugins as pluginsApi } from '@/lib/api'
 import { localized } from '@/lib/localized-text'
 import { intervalLabel, relativeDate } from '@/lib/plugin-format'
+import { isSyncGatewayTimeout } from '@/lib/sync-failure'
 import { cn } from '@/lib/utils'
 import type { InstalledPlugin, PluginConnection, PluginField, PluginFileValue, PluginIntegration } from '@/types'
 
@@ -78,7 +79,16 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
       if (connection.status === 'active') toast.success(t('plugins.connections.synced', { name: connection.name }))
       else toast.error(connection.last_error || t('plugins.connections.syncFailed'))
     },
-    onError: (err) => toast.error(errorMessage(err, t('plugins.connections.syncFailed'))),
+    onError: (err) => {
+      // A proxy that stopped waiting (504) is not the plugin failing: the sync
+      // goes on in the backend, and the list shows how it ended.
+      if (isSyncGatewayTimeout(err)) {
+        void refresh()
+        toast.warning(t('accounts.syncTimedOut'))
+        return
+      }
+      toast.error(errorMessage(err, t('plugins.connections.syncFailed')))
+    },
   })
 
   const routineMutation = useMutation({
