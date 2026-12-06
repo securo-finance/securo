@@ -1614,6 +1614,8 @@
     "importPending": "Importuj transakcje oczekujące",
     "syncAssets": "Importuj aktywa inwestycyjne",
     "syncAssetsHint": "Gdy wyłączone, to połączenie synchronizuje konta i transakcje, ale nie zmienia inwestycji dostawcy.",
+    "reservesAsAssets": "Licz rezerwy jako aktywa",
+    "reservesAsAssetsHint": "Każda rezerwa na kontach tego połączenia, np. cofrinho w Mercado Pago, staje się aktywem z własną historią wartości. Włącz tylko wtedy, gdy saldo banku nie obejmuje rezerw, inaczej pieniądze zostaną policzone dwa razy.",
     "providerFailed": "Dostawca bankowy nie mógł zrealizować żądania. Spróbuj ponownie za chwilę.",
     "syncFailed": "Synchronizacja nie powiodła się. Spróbuj ponownie za chwilę."
   },

@@ -1560,6 +1560,8 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
+    "reservesAsAssets": "Rücklagen als Vermögenswerte zählen",
+    "reservesAsAssetsHint": "Jede Rücklage auf den Konten dieser Verbindung, etwa ein Mercado-Pago-Cofrinho, wird zu einem Vermögenswert mit eigenem Werteverlauf. Nur aktivieren, wenn der Kontostand der Bank die Rücklagen nicht enthält, sonst zählt das Geld doppelt.",
     "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
     "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },

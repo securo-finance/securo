@@ -571,14 +571,22 @@ async def _sync_reserved_balances(
     await session.flush()
 
 
+# Present and true in BankConnection.settings when the owner chose to count
+# the connection's reserved balances as assets (ADR 0075). Off by default:
+# whether a bank's balance already includes its reserves is not known.
+_RESERVES_AS_ASSETS = "reserves_as_assets"
 # Asset.external_id of a reserve synced as an asset:
 # "reserved:{account external id}:{reserve external id}:{currency}". The
 # holdings sync and the auto-invested deduction leave these assets alone.
 _RESERVE_ASSET_PREFIX = "reserved:"
-# Set on a reserve asset the sync archived because the reserve went away, so
-# the sync brings it back if the reserve returns. An asset the user archived
-# has no marker and stays archived.
+# Set on a reserve asset the sync archived (the reserve went away or the
+# switch was turned off), so the sync may bring it back. An asset the user
+# archived has no marker and stays archived.
 _RESERVE_ARCHIVED_BY_SYNC = "archived_by_sync"
+
+
+def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
+    return (settings or {}).get(_RESERVES_AS_ASSETS) is True
 
 
 def _reserve_asset_external_id(
@@ -610,13 +618,14 @@ async def _sync_reserve_assets(
     connection: BankConnection,
     accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]],
 ) -> None:
-    """Keep one asset per reserved balance the provider reports.
+    """Keep one asset per reserved balance when the connection asks for it.
 
     A provider reports reserves (Mercado Pago cofrinhos) beside the account
-    balance, which leaves them out. Each reserve is an asset in the
-    connection's wallet, valued at its amount on every sync, so it counts in
-    net worth and keeps a history (ADR 0075). A reserve that should not count
-    is archived by the user, and the sync leaves it archived.
+    balance, and for some banks the balance leaves them out. With the
+    connection's ``reserves_as_assets`` switch on, each reserve becomes an
+    asset in the connection's wallet, valued at its amount on every sync, so
+    it counts in net worth and keeps a history. Off, the assets it made are
+    archived and the reserves stay display-only (ADR 0022, ADR 0075).
 
     An account whose reserves came back ``None`` (unreported or incomplete)
     keeps its assets untouched, like its reserve rows; a complete list
@@ -638,6 +647,13 @@ async def _sync_reserve_assets(
 
     def owned(asset: Asset) -> bool:
         return asset.connection_id in (connection.id, None)
+
+    if not _reserves_as_assets_enabled(connection.settings):
+        for asset in stored:
+            if owned(asset) and not asset.is_archived:
+                _archive_reserve_asset(asset)
+        await session.flush()
+        return
 
     today = app_today()
     wallet: Optional[AssetGroup] = None
@@ -699,6 +715,47 @@ async def _sync_reserve_assets(
             ):
                 _archive_reserve_asset(asset)
     await session.flush()
+
+
+async def _apply_reserves_as_assets(
+    session: AsyncSession, connection: BankConnection
+) -> None:
+    """Turn the stored reserves into assets, or archive them, right away.
+
+    Run when the owner flips the switch, so the assets page changes without
+    waiting for the next sync. Reads the reserves the last sync stored.
+    """
+    accounts = (
+        await session.scalars(
+            select(Account).where(
+                Account.connection_id == connection.id,
+                Account.is_closed.is_(False),
+            )
+        )
+    ).all()
+    rows = (
+        await session.scalars(
+            select(AccountReservedBalance).where(
+                AccountReservedBalance.account_id.in_([a.id for a in accounts])
+            )
+        )
+    ).all()
+    by_account: dict[uuid.UUID, list[ReservedBalanceData]] = {}
+    for row in rows:
+        by_account.setdefault(row.account_id, []).append(
+            ReservedBalanceData(
+                external_id=row.external_id,
+                name=row.name,
+                currency=row.currency,
+                amount=row.amount,
+            )
+        )
+    await _sync_reserve_assets(
+        session,
+        connection.user_id,
+        connection,
+        [(account, by_account.get(account.id)) for account in accounts],
+    )
 
 
 async def _fetch_holdings(
@@ -2499,10 +2556,14 @@ async def update_connection_settings(
         connection.display_name = trimmed or None
 
     current = dict(connection.settings or {})
+    reserves_were_assets = _reserves_as_assets_enabled(current)
     for key, value in settings_update.items():
         if value is not None:
             current[key] = value
     connection.settings = current
+
+    if _reserves_as_assets_enabled(current) != reserves_were_assets:
+        await _apply_reserves_as_assets(session, connection)
 
     await session.commit()
     await session.refresh(connection)
@@ -3080,12 +3141,6 @@ async def _run_first_import(
         await _sync_holdings(
             session, user_id, connection, credentials, holdings
         )
-    await _sync_reserve_assets(
-        session,
-        user_id,
-        connection,
-        [(account, acc_data.reserved_balances) for account, acc_data in accounts],
-    )
 
 
 def _normalized_account_name(name: str | None) -> str:
