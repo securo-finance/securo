@@ -1,7 +1,7 @@
 """recurring schedule rules: business day, holidays, grace, keywords, tolerance
 
-Revision ID: 137
-Revises: 136
+Revision ID: 158
+Revises: 157
 
 Adds the rules a salary paid on the fifth business day and a rent that may be
 paid a day late need, and repairs a pointer that sits on ``start_date`` when
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "137"
-down_revision = "136"
+revision = "158"
+down_revision = "157"
 branch_labels = None
 depends_on = None
 
