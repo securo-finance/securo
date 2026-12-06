@@ -5,7 +5,7 @@
  */
 import { createContext } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import CategoriesPage from '@/pages/categories'
 import { renderWithProviders } from '@/test/utils'
@@ -174,6 +174,74 @@ describe('the color text box in the category dialog', () => {
       color: '#6366f1',
       group_id: 'housing',
     })
+  })
+})
+
+describe('a color stored before the API checked it', () => {
+  // The API now takes only #rgb or #rrggbb, but older rows may hold any text.
+  // Editing one must not open with an invalid color and Save held.
+  const group = {
+    id: 'housing',
+    user_id: 'user-1',
+    name: 'Housing',
+    icon: 'folder',
+    color: 'blue',
+    position: 0,
+    is_system: false,
+    is_hidden: false,
+    categories: [] as unknown[],
+  }
+  const category = {
+    id: 'rent',
+    user_id: 'user-1',
+    group_id: 'housing',
+    name: 'Rent',
+    icon: 'home',
+    color: 'red',
+    is_system: false,
+    is_hidden: false,
+    treat_as_transfer: false,
+    is_ignored: false,
+  }
+
+  beforeEach(() => {
+    api.categoryGroups.listIncludingHidden.mockResolvedValue([{ ...group, categories: [category] }])
+    api.categories.listIncludingHidden.mockResolvedValue([category])
+    api.categories.update.mockResolvedValue({})
+    api.categoryGroups.update.mockResolvedValue({})
+  })
+
+  async function edit(name: string) {
+    renderWithProviders(<CategoriesPage />)
+    const row = (await screen.findAllByText(name))[0].closest('div.flex')!.parentElement!
+    fireEvent.click(within(row).getAllByTitle('Edit')[0])
+    await screen.findByRole('dialog')
+  }
+
+  it('opens a category with the default color and saves it', async () => {
+    await edit('Rent')
+
+    expect(colorText().value).toBe('#6366f1')
+    expect(screen.queryByRole('alert')).toBeNull()
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeEnabled()
+
+    fireEvent.click(save)
+    await waitFor(() => expect(api.categories.update).toHaveBeenCalled())
+    expect(api.categories.update.mock.calls[0][1]).toMatchObject({ color: '#6366f1' })
+  })
+
+  it('opens a group with the default color and saves it', async () => {
+    await edit('Housing')
+
+    expect(colorText().value).toBe('#6b7280')
+    expect(screen.queryByRole('alert')).toBeNull()
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeEnabled()
+
+    fireEvent.click(save)
+    await waitFor(() => expect(api.categoryGroups.update).toHaveBeenCalled())
+    expect(api.categoryGroups.update.mock.calls[0][1]).toMatchObject({ color: '#6b7280' })
   })
 })
 
