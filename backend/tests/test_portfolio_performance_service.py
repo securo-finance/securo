@@ -1835,6 +1835,65 @@ async def test_a_synced_holding_the_provider_reports_gone_without_a_sale_leaves_
 
 
 @pytest.mark.asyncio
+async def test_a_sale_that_leaves_a_sliver_exits_only_the_sliver(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The trades sell almost everything on sell_date while that day's
+    snapshot still counts the old shares: only the shares the trades still
+    hold leave at the last price, not the whole snapshot again."""
+    end = date(2026, 3, 20)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ABCD3",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        sell_date=date(2026, 3, 10),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind=kind,
+            quantity=Decimal(quantity),
+            price=Decimal(price),
+            date=trade_date,
+            source="pluggy",
+        )
+        for kind, quantity, price, trade_date in [
+            ("buy", "10", "20.00", date(2026, 3, 2)),
+            ("sell", "9.99", "22.00", date(2026, 3, 10)),
+        ]
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            price=Decimal(price),
+            date=point_date,
+            source="sync",
+        )
+        for point_date, amount, price in [
+            (date(2026, 3, 3), "200.00", "20.00"),
+            (date(2026, 3, 10), "220.00", "22.00"),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+    )
+    assert result.portfolio_return == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
 async def test_placeholder_after_partial_redemption_is_not_a_valuation(
     session: AsyncSession, test_user: User, test_workspace
 ):
