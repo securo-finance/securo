@@ -105,7 +105,7 @@ function TransactionImportPanel() {
 
   // Document reading (when an admin turned it on): a PDF or a photo is read by a
   // model in the background, then lands in the same review table.
-  const { enabled: documentAiEnabled, status: documentAiStatus } = useDocumentAiStatus()
+  const { available: documentAiAvailable, enabled: documentAiEnabled, status: documentAiStatus } = useDocumentAiStatus()
   const doc = useDocumentExtraction('statement')
   const [appliedExtractionId, setAppliedExtractionId] = useState<string | null>(null)
   const extraction = doc.extraction
@@ -132,7 +132,9 @@ function TransactionImportPanel() {
   const documentFailed = extraction?.status === 'failed'
   // A hosted instance reads no PDF statements (ADR 0064): the screen says so
   // before anyone tries, and points to connecting the bank or to an OFX/CSV.
-  const pdfNotRead = managedInstance && !documentAiEnabled
+  // Whether the instance reads documents at all, not whether this workspace
+  // picked a connection yet (that is `documentAiEnabled`).
+  const pdfNotRead = managedInstance && !documentAiAvailable
 
   // The guide lives in the address (?guide=1), so the assistant can open it.
   const guideOpen = searchParams.get('guide') === '1'
@@ -245,9 +247,10 @@ function TransactionImportPanel() {
   }
 
   function processFile(file: File) {
-    // Without document reading a PDF or a photo can't be parsed: say what to
-    // bring instead of sending it to fail as an unknown format.
-    if (!documentAiEnabled && isDocumentFile(file.name)) {
+    // Where the instance reads no documents, a PDF or a photo can't be parsed:
+    // say what to bring instead. Where it does but no connection is picked,
+    // the file still goes to the preview, whose error says how to set it up.
+    if (!documentAiAvailable && isDocumentFile(file.name)) {
       toast.error(t('bankExportGuide.fileRefused'))
       if (fileInputRef.current) fileInputRef.current.value = ''
       return

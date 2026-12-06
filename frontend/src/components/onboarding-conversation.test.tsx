@@ -133,8 +133,28 @@ describe('OnboardingConversation', () => {
     await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
     await user.click(await screen.findByRole('button', { name: 'Continue' }))
 
+    const lead = await screen.findByText(t('onboardingChat.numbers.spending'))
+    const notice = screen.getByText(t('onboardingChat.pdfNotYet'))
+    // Ahead of the lead, which for some intents asks where the numbers come from.
+    expect(notice.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('still says it when the instance flags arrive after the numbers step', async () => {
+    const onDone = vi.fn()
+    const { user, rerender } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
     expect(await screen.findByText(t('onboardingChat.numbers.spending'))).toBeInTheDocument()
-    expect(screen.getByText(t('onboardingChat.pdfNotYet'))).toBeInTheDocument()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYet'))).not.toBeInTheDocument()
+
+    flags.managedInstance = true
+    rerender(<OnboardingConversation onDone={onDone} />)
+
+    expect(await screen.findByText(t('onboardingChat.pdfNotYet'))).toBeInTheDocument()
+    expect(screen.getAllByText(t('onboardingChat.pdfNotYet'))).toHaveLength(1)
   })
 
   it('does not offer a business past the account limit', async () => {

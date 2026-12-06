@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { Toaster } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ImportPage from '@/pages/import'
@@ -16,15 +17,19 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/api', () => api)
 
-const flags = vi.hoisted(() => ({ managed: true, documentAi: false }))
+// `available`: the instance reads documents. `connected`: this workspace
+// picked a connection to read them with.
+const flags = vi.hoisted(() => ({ managed: true, available: false, connected: false }))
 vi.mock('@/hooks/use-feature-flags', () => ({
-  useFeatureFlags: () => ({ managedInstance: flags.managed, documentAiEnabled: flags.documentAi }),
+  useFeatureFlags: () => ({ managedInstance: flags.managed, documentAiEnabled: flags.available }),
 }))
 
 const docStart = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/use-document-extraction', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-document-extraction')>()),
-  useDocumentAiStatus: () => ({ available: flags.documentAi, enabled: flags.documentAi, status: undefined }),
+  useDocumentAiStatus: () => ({
+    available: flags.available, enabled: flags.available && flags.connected, status: undefined,
+  }),
   useDocumentExtraction: () => ({
     extraction: undefined, uploadError: null, reading: false, retrying: false,
     reset: vi.fn(), start: docStart, retry: vi.fn(),
@@ -38,31 +43,37 @@ vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preference
 vi.mock('@/components/import-history', () => ({ ImportHistory: () => null }))
 vi.mock('@/components/asset-import-panel', () => ({ AssetImportPanel: () => null }))
 
-const toastError = vi.hoisted(() => vi.fn())
-vi.mock('sonner', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('sonner')>()
-  return { ...actual, toast: Object.assign(vi.fn(), actual.toast, { error: toastError }) }
-})
-
 beforeEach(() => {
   vi.clearAllMocks()
   flags.managed = true
-  flags.documentAi = false
+  flags.available = false
+  flags.connected = false
   api.accounts.list.mockResolvedValue([])
   api.categories.list.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
+  api.transactions.previewImport.mockRejectedValue(new Error('not set up'))
 })
+
+/** The page with the real toast host, so a test reads what the person sees. */
+function renderPage(route = '/import') {
+  return renderWithProviders(<><ImportPage /><Toaster /></>, { route })
+}
+
+function dropPdf(container: HTMLElement) {
+  const input = container.querySelector('input[type="file"]') as HTMLInputElement
+  fireEvent.change(input, { target: { files: [new File(['%PDF'], 'extrato.pdf', { type: 'application/pdf' })] } })
+}
 
 describe('import screen without PDF reading', () => {
   it('says PDFs are not read yet and points to the bank connection', () => {
-    renderWithProviders(<ImportPage />, { route: '/import' })
+    renderPage()
 
     expect(screen.getByText(t('bankExportGuide.pdfNotYet'))).toBeInTheDocument()
     expect(screen.getByRole('link', { name: t('bankExportGuide.connectBank') })).toHaveAttribute('href', '/accounts')
   })
 
   it('opens the export guide from the button', async () => {
-    const { user } = renderWithProviders(<ImportPage />, { route: '/import' })
+    const { user } = renderPage()
 
     await user.click(screen.getByRole('button', { name: t('bankExportGuide.open') }))
 
@@ -74,31 +85,41 @@ describe('import screen without PDF reading', () => {
   })
 
   it('opens the guide from the address the assistant links to', async () => {
-    renderWithProviders(<ImportPage />, { route: '/import?guide=1' })
+    renderPage('/import?guide=1')
 
     expect(await screen.findByRole('dialog', { name: t('bankExportGuide.title') })).toBeInTheDocument()
   })
 
   it('refuses a PDF with the way that works instead of sending it', async () => {
-    const { container } = renderWithProviders(<ImportPage />, { route: '/import' })
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    const { container } = renderPage()
 
-    fireEvent.change(input, { target: { files: [new File(['%PDF'], 'extrato.pdf', { type: 'application/pdf' })] } })
+    dropPdf(container)
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t('bankExportGuide.fileRefused')))
+    expect(await screen.findByText(t('bankExportGuide.fileRefused'))).toBeInTheDocument()
     expect(api.transactions.previewImport).not.toHaveBeenCalled()
     expect(docStart).not.toHaveBeenCalled()
   })
 })
 
-describe('import screen where PDFs are read', () => {
-  it('offers the guide without saying PDFs are not read', () => {
-    flags.managed = false
-    flags.documentAi = true
-    renderWithProviders(<ImportPage />, { route: '/import' })
+describe('import screen where the instance reads PDFs', () => {
+  it('offers the guide without saying PDFs are not read, even before a connection is picked', () => {
+    flags.managed = true
+    flags.available = true
+    renderPage()
 
     expect(screen.getByText(t('bankExportGuide.lead'))).toBeInTheDocument()
     expect(screen.queryByText(t('bankExportGuide.pdfNotYet'))).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: t('bankExportGuide.connectBank') })).not.toBeInTheDocument()
+  })
+
+  it('leaves a PDF to the preview, whose answer says how to set reading up', async () => {
+    flags.managed = false
+    flags.available = true
+    const { container } = renderPage()
+
+    dropPdf(container)
+
+    // Refused files never reach the preview; this one does.
+    await waitFor(() => expect(api.transactions.previewImport).toHaveBeenCalled())
   })
 })

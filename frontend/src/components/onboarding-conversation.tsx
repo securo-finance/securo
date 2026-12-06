@@ -237,16 +237,29 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
     goToNumbers(intents)
   }
 
+  // A hosted instance reads no PDF statements (ADR 0064): said before the
+  // person picks "Import a statement" with only the bank's PDF in hand.
+  const pdfNotRead = managedInstance && !documentAiEnabled && hasModule('import')
+  const pdfSaidRef = useRef(false)
+
   const goToNumbers = (chosen: string[]) => {
     const lead = chosen[0] ? `numbers.${chosen[0]}` : 'numbers.default'
-    say({ from: 'securo', key: lead })
-    // A hosted instance reads no PDF statements (ADR 0064): said before the
-    // person picks "Import a statement" with only the bank's PDF in hand.
-    if (managedInstance && !documentAiEnabled && hasModule('import')) {
+    // Before the lead: the debt and default leads end on where the numbers
+    // come from, and the notice belongs ahead of that question.
+    if (pdfNotRead && !pdfSaidRef.current) {
+      pdfSaidRef.current = true
       say({ from: 'securo', key: 'pdfNotYet' })
     }
+    say({ from: 'securo', key: lead })
     setStage('numbers')
   }
+
+  // The flags may arrive after the numbers step was reached: say it then.
+  useEffect(() => {
+    if (stage !== 'numbers' || !pdfNotRead || pdfSaidRef.current) return
+    pdfSaidRef.current = true
+    setLines((prev) => [...prev, { from: 'securo', key: 'pdfNotYet' }])
+  }, [stage, pdfNotRead])
 
   // --- Answers -------------------------------------------------------------
 
