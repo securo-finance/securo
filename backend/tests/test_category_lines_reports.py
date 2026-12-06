@@ -646,10 +646,48 @@ async def test_legs_are_matched_by_booking_date_not_reporting_override(scene):
     await scene["session"].commit()
     snap = await _snapshot(scene)
 
-    # Both legs are left over; the card's credit pays the bill, so only the
-    # debit is drawn (#251).
-    assert snap["composition"][("investments", "Pagamento de fatura")] == 2500
+    # Both legs are left over. The card's credit pays the bill (#251), and
+    # the debit pays a bill too: its category is the one booked on the card
+    # (internal QA task 355).
+    assert ("investments", "Pagamento de fatura") not in snap["composition"]
     assert ("withdrawals", "Pagamento de fatura") not in snap["composition"]
+
+
+async def test_an_unpaired_bill_debit_on_checking_is_not_a_contribution(scene):
+    """Internal QA task 355, Ana's case: a R$ 1.234,56 bill payment seen only
+    on checking, in the category her card's bill credits are booked in. It is
+    no money set aside, while a pension contribution still is, and no
+    income or expense figure moves."""
+    bill = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Pagamento de fatura",
+        icon="credit-card", color="#64748B", treat_as_transfer=True,
+    )
+    pension = Category(
+        id=uuid.uuid4(), user_id=scene["user"].id, name="Previdência",
+        icon="piggy-bank", color="#22C55E", treat_as_transfer=True,
+    )
+    scene["session"].add_all([bill, pension])
+    await scene["session"].commit()
+    card = await _account(scene, "Itaú Azul", "credit_card")
+    last_month = (scene["day"] - timedelta(days=20)).isoformat()
+    # Last month's bill, imported from both statements and paired.
+    await scene["create"](900, "debit", bill, date=last_month)
+    await scene["create"](900, "credit", bill, account_id=card["id"], date=last_month)
+    before = await _snapshot(scene)
+
+    await scene["create"](1234.56, "debit", bill, description="PAGTO FATURA ITAU AZUL")
+    await scene["create"](500, "debit", pension, description="PREVIDENCIA")
+    await scene["create"](800, "debit", scene["invest"], description="CORRETORA")
+    after = await _snapshot(scene)
+
+    contributions = {k: v for k, v in after["composition"].items() if k[0] == "investments"}
+    assert contributions == {
+        ("investments", "Previdência"): 500,
+        ("investments", "Investments"): 800,
+    }
+    assert after["report"] == before["report"]
+    assert after["income"] == before["income"]
+    assert after["expenses"] == before["expenses"]
 
 
 async def _transfers_category(scene) -> Category:
