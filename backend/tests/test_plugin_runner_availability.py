@@ -244,10 +244,10 @@ async def test_reachable_ttl_cache_reset_force_and_config_key(monkeypatch):
     monkeypatch.setattr(runner.time, "monotonic", lambda: now[0])
     state = _make_toggleable_runner(monkeypatch, down=True)
 
-    # First probe hits /health with the short 3.0s timeout and caches False.
+    # First probe hits /health with the short timeout and caches False.
     assert await runner.reachable() is False
     assert state["health_calls"] == 1
-    assert state["timeouts"] == [3.0]
+    assert state["timeouts"] == [runner._HEALTH_TIMEOUT]
 
     # Second call within the TTL reuses the cached result without another probe.
     now[0] += runner._REACHABILITY_TTL - 1.0

@@ -7,6 +7,7 @@ call needs travel in its body, never in a URL.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from dataclasses import dataclass
@@ -20,11 +21,15 @@ from app.core.config import get_settings
 #: The runner waits up to its own call timeout; this leaves room for it.
 _CALL_MARGIN = 15.0
 _INSTALL_TIMEOUT = 660.0
-_HEALTH_TIMEOUT = 3.0
+#: `/health` answers at once; a runner that holds it longer is as good as down,
+#: and the catalog waits on this probe.
+_HEALTH_TIMEOUT = 1.0
 _REACHABILITY_TTL = 15.0
 
 #: Last `/health` probe: ((url, token), client_cls, checked_at, reachable).
 _reachability_cache: tuple[tuple[str, str], object, float, bool] | None = None
+#: The probe in flight, shared by every request that needs it meanwhile.
+_probe_in_flight: tuple[tuple[str, str], object, asyncio.Task[bool]] | None = None
 
 
 class RunnerUnavailable(Exception):
@@ -62,8 +67,21 @@ def configured() -> bool:
 
 def reset_reachability_cache() -> None:
     """Forget the cached runner health check so the next probe contacts the runner."""
-    global _reachability_cache
+    global _reachability_cache, _probe_in_flight
     _reachability_cache = None
+    _probe_in_flight = None
+
+
+async def _probe(key: tuple[str, str], client_cls: Any) -> bool:
+    global _reachability_cache
+    try:
+        async with client_cls() as client:
+            await client.health(timeout=_HEALTH_TIMEOUT)
+        ok = True
+    except Exception:
+        ok = False
+    _reachability_cache = (key, client_cls, time.monotonic(), ok)
+    return ok
 
 
 async def reachable(*, force: bool = False) -> bool:
@@ -71,8 +89,10 @@ async def reachable(*, force: bool = False) -> bool:
 
     Cached for a short TTL keyed by runner URL and token so listing the catalog
     stays responsive while still noticing when the runner comes up or goes down.
+    Requests that need a probe while one is running wait on that one, and a
+    request that goes away doesn't stop it for the others.
     """
-    global _reachability_cache
+    global _probe_in_flight
     if not configured():
         return False
     settings = get_settings()
@@ -82,14 +102,14 @@ async def reachable(*, force: bool = False) -> bool:
         cached_key, cached_client, checked_at, cached_result = _reachability_cache
         if cached_key == key and cached_client is RunnerClient and (now - checked_at) < _REACHABILITY_TTL:
             return cached_result
-    try:
-        async with RunnerClient() as client:
-            await client.health(timeout=_HEALTH_TIMEOUT)
-        ok = True
-    except Exception:
-        ok = False
-    _reachability_cache = (key, RunnerClient, time.monotonic(), ok)
-    return ok
+    loop = asyncio.get_running_loop()
+    if _probe_in_flight is not None:
+        flight_key, flight_client, task = _probe_in_flight
+        if flight_key == key and flight_client is RunnerClient and not task.done() and task.get_loop() is loop:
+            return await asyncio.shield(task)
+    task = loop.create_task(_probe(key, RunnerClient))
+    _probe_in_flight = (key, RunnerClient, task)
+    return await asyncio.shield(task)
 
 
 def _path(plugin_id: str) -> str:
