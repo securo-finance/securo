@@ -25,6 +25,18 @@ def _hex_color(value: str) -> str:
 HexColor = Annotated[str, AfterValidator(_hex_color)]
 
 
+def _name(value: str) -> str:
+    name = value.strip()
+    if not name:
+        raise ValueError("name must not be blank")
+    return name
+
+
+# A category or group name written by a client: saved without the spaces at
+# its ends, and refused when nothing is left.
+Name = Annotated[str, AfterValidator(_name)]
+
+
 class CategoryBase(BaseModel):
     name: str
     icon: str = Field("circle-help", max_length=ICON_MAX_LENGTH)
@@ -32,6 +44,7 @@ class CategoryBase(BaseModel):
 
 
 class CategoryCreate(CategoryBase):
+    name: Name
     color: HexColor = "#6B7280"
     group_id: Optional[uuid.UUID] = None
     treat_as_transfer: bool = False
@@ -42,7 +55,7 @@ class CategoryUpdate(BaseModel):
     # Only `group_id` may be cleared. The other columns are NOT NULL, so their
     # types leave out None: an explicit null is a 422 here instead of a 500 at
     # commit. Updates use exclude_unset, so the defaults are never written.
-    name: str = ""
+    name: Name = ""
     icon: str = Field("circle-help", max_length=ICON_MAX_LENGTH)
     color: HexColor = "#6B7280"
     group_id: Optional[uuid.UUID] = None

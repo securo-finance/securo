@@ -2,7 +2,7 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.category import ICON_MAX_LENGTH, CategoryRead, HexColor
+from app.schemas.category import ICON_MAX_LENGTH, CategoryRead, HexColor, Name
 
 
 class CategoryGroupBase(BaseModel):
@@ -13,6 +13,7 @@ class CategoryGroupBase(BaseModel):
 
 
 class CategoryGroupCreate(CategoryGroupBase):
+    name: Name
     color: HexColor = "#6B7280"
 
 
@@ -20,7 +21,7 @@ class CategoryGroupUpdate(BaseModel):
     # Every column here is NOT NULL, so the types leave out None: an explicit
     # null is a 422 instead of a 500 at commit. Updates use exclude_unset, so
     # the defaults are never written.
-    name: str = ""
+    name: Name = ""
     icon: str = Field("folder", max_length=ICON_MAX_LENGTH)
     color: HexColor = "#6B7280"
     position: int = 0
