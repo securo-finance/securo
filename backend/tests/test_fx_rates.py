@@ -306,6 +306,27 @@ class TestResolveRate:
         assert warnings
         assert warnings[0].exc_info is not None
 
+    @pytest.mark.asyncio
+    async def test_a_database_error_is_not_cached_as_a_provider_failure(
+        self, session: AsyncSession, clean_db
+    ):
+        """A deadlock on the upsert says nothing about the provider: the next
+        conversion for that date asks again."""
+        from sqlalchemy.exc import OperationalError
+
+        from app.services import fx_rate_service
+        from app.services.fx_rate_service import _resolve_rate
+
+        fx_rate_service.reset_fx_failure_cache()
+        with patch(
+            "app.services.fx_rate_service.sync_rates",
+            side_effect=OperationalError("INSERT", {}, Exception("deadlock detected")),
+        ):
+            rate = await _resolve_rate(session, "EUR", "BRL")
+
+        assert rate is None
+        assert fx_rate_service._failed_dates == {}
+
 
 class TestOnDemandFetchDiscipline:
     """Issue #624: an on-demand fetch is not repeated and old dates sample monthly."""
@@ -715,15 +736,15 @@ class TestFxRatesAPI:
 
     @pytest.mark.asyncio
     async def test_refresh_calls_sync(
-        self, client: AsyncClient, auth_headers
+        self, client: AsyncClient, admin_auth_headers
     ):
         from app.core.config import get_settings
 
         mock_sync = AsyncMock(return_value=150)
         with patch.object(get_settings(), "openexchangerates_app_id", "test-app-id"), \
-             patch("app.api.fx_rates.sync_rates", mock_sync):
+             patch("app.services.fx_rate_service.sync_rates", mock_sync):
             response = await client.post(
-                "/api/fx-rates/refresh", headers=auth_headers
+                "/api/fx-rates/refresh", headers=admin_auth_headers
             )
         assert response.status_code == 200
         data = response.json()
@@ -1061,6 +1082,28 @@ class TestSyncRates:
 
         mock_provider.fetch_historical.assert_awaited_once_with(target)
         assert count == 1
+
+    @pytest.mark.asyncio
+    async def test_sync_rates_leaves_the_commit_to_a_holding_job(self):
+        """Inside a job's transaction the rates go in a savepoint, uncommitted."""
+        from app.services.fx_rate_service import rates_in_callers_transaction, sync_rates
+
+        mock_provider = MagicMock()
+        mock_provider.name = "test_provider"
+        mock_provider.fetch_historical = AsyncMock(return_value={"BRL": Decimal("4.8")})
+        mock_session = AsyncMock()
+        mock_session.begin_nested = MagicMock()
+
+        with patch("app.services.fx_rate_service.OpenExchangeRatesProvider", return_value=mock_provider):
+            with rates_in_callers_transaction():
+                count = await sync_rates(mock_session, date(2025, 6, 15))
+            assert count == 1
+            mock_session.begin_nested.assert_called_once()
+            mock_session.commit.assert_not_awaited()
+
+            # Outside it, a refresh still commits its own rates.
+            await sync_rates(mock_session, date(2025, 6, 15))
+        mock_session.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_sync_rates_defaults_to_today(self):
@@ -2129,3 +2172,47 @@ class TestFxFallbackFlag:
         assert len(fallback_items) == 1
         assert fallback_items[0]["amount_primary"] is None
         assert fallback_items[0]["fx_fallback"] is True
+
+
+@pytest.mark.asyncio
+async def test_fx_jobs_convert_only_rows_in_another_currency_than_their_owner(
+    session: AsyncSession, test_user: User, test_workspace, test_account: Account
+):
+    """The healer and the recurring restamp pick their rows in the query: a row in
+    its owner's currency (reais here) is left out, one in dollars is converted."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.tasks.fx_rate_tasks import (
+        _restamp_fallback_transactions_in,
+        _restamp_recurring_fx_in,
+    )
+
+    day = date(2026, 1, 5)
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=day, rate=Decimal("5"), source="test"))
+    rows = {}
+    for currency, primary in (("BRL", Decimal("100.00")), ("USD", None)):
+        rows[currency] = Transaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+            description=f"In {currency}", amount=Decimal("100.00"), currency=currency, date=day,
+            type="debit", source="manual", amount_primary=primary,
+            fx_rate_used=Decimal("1") if primary else None,
+        )
+        rows[f"recurring {currency}"] = RecurringTransaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=test_account.id,
+            description=f"Every month in {currency}", amount=Decimal("100.00"), currency=currency,
+            type="debit", frequency="monthly", start_date=day, next_occurrence=day,
+        )
+    session.add_all(rows.values())
+    await session.commit()
+    maker = async_sessionmaker(session.bind, expire_on_commit=False)
+
+    assert await _restamp_fallback_transactions_in(maker) == 1
+    assert await _restamp_recurring_fx_in(maker) == 1
+
+    for row in rows.values():
+        await session.refresh(row)
+    assert rows["USD"].amount_primary == Decimal("500.00")
+    assert rows["recurring USD"].amount_primary == Decimal("500.00")
+    assert rows["BRL"].amount_primary == Decimal("100.00")
+    assert rows["recurring BRL"].amount_primary is None

@@ -985,6 +985,59 @@ async def test_warns_harder_when_the_same_orders_are_already_in_another_wallet(
     ]
 
 
+@pytest.mark.asyncio
+async def test_an_archived_holding_in_another_wallet_raises_no_warning(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """An archived holding counts in no portfolio, so the shares cannot be
+    counted twice through it, even when it holds the very same orders."""
+    from app.models.asset_group import AssetGroup
+
+    wallet = AssetGroup(id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id, name="Corretora B")
+    session.add(wallet)
+    await session.flush()
+    await session.commit()
+
+    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,10,100.00")
+    await _import(session, test_workspace, test_user, content, provider, group_id=wallet.id)
+    await session.execute(update(Asset).values(is_archived=True))
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, content, provider, dry_run=True)
+
+    assert summary["warnings"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_cross_wallet_warning_names_the_active_holding_next_to_an_archived_one(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """With an archived and an active holding of the ticker in other wallets,
+    the warning is about the active one, whichever the database returns last."""
+    from app.models.asset_group import AssetGroup
+
+    put_away = AssetGroup(id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id, name="Old broker")
+    active = AssetGroup(id=uuid.uuid4(), workspace_id=test_workspace.id, user_id=test_user.id, name="Corretora B")
+    session.add_all([put_away, active])
+    await session.flush()
+    for wallet, archived in ((active, False), (put_away, True)):
+        session.add(Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Apple", type="stock", currency="USD", valuation_method="market_price",
+            ticker="AAPL", group_id=wallet.id, units=Decimal("5"), is_archived=archived,
+        ))
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price",
+        "AAPL,2026-01-15,10,100.00",
+    ), provider, dry_run=True)
+
+    assert [(w.ticker, w.reason, w.wallet) for w in summary["warnings"]] == [
+        ("AAPL", "exists_in_other_wallet", "Corretora B"),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # History and undo
 # ---------------------------------------------------------------------------
@@ -1596,6 +1649,28 @@ async def test_a_split_sent_without_a_usable_ratio_is_reported_not_raised(
 
 
 @pytest.mark.asyncio
+async def test_a_split_with_oversized_quantity_on_an_existing_holding_is_reported(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    await _apple_in_usd(session, test_user, test_workspace)
+    orders = [
+        AssetOrderImport(
+            row=1, ticker="AAPL", date=date(2026, 1, 15), kind="split",
+            quantity=Decimal("1E1000"), price=Decimal("0"), old_units=1, new_units=2,
+        ),
+        AssetOrderImport(
+            row=2, ticker="AAPL", date=date(2026, 1, 16), kind="buy",
+            quantity=Decimal("1"), price=Decimal("100"),
+        ),
+    ]
+    summary = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id, orders, market_provider=provider,
+    )
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(1, "invalid_split")]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["buy", "sell"])
 async def test_a_ratio_on_a_trade_row_from_the_body_is_reported_not_raised(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider, kind
@@ -1895,14 +1970,14 @@ class MovingTheHoldingWhileTheQuotesArrive(FakeProvider):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("field", ["group_id", "ticker"])
+@pytest.mark.parametrize("field", ["group_id", "ticker", "is_archived"])
 async def test_a_row_whose_holding_moved_while_the_quotes_arrived_is_left_out(
     session: AsyncSession, test_user: User, test_workspace: Workspace, field: str
 ):
     """The lock reads the holding again, and what it reads is what the row
-    has to match: a holding moved to another wallet (or renamed) is no longer
-    the position this file's rows were measured against, so they are reported
-    and left out instead of written onto somebody else's holding."""
+    has to match: a holding moved to another wallet, renamed or archived is no
+    longer the position this file's rows were measured against, so they are
+    reported and left out instead of written onto a holding put away."""
     asset = await _apple_in_usd(session, test_user, test_workspace)
     session.add(AssetTransaction(
         asset_id=asset.id, workspace_id=test_workspace.id, kind="buy",
@@ -1916,7 +1991,11 @@ async def test_a_row_whose_holding_moved_while_the_quotes_arrived_is_left_out(
     session.add(wallet)
     await session.commit()
 
-    change = {"group_id": wallet.id} if field == "group_id" else {"ticker": "AAPL2"}
+    change = {
+        "group_id": {"group_id": wallet.id},
+        "ticker": {"ticker": "AAPL2"},
+        "is_archived": {"is_archived": True},
+    }[field]
     provider = MovingTheHoldingWhileTheQuotesArrive(session, asset, **change)
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price",
@@ -1986,19 +2065,19 @@ async def test_the_size_check_reads_the_price_stored_under_the_lock(
 async def test_a_quantity_with_more_decimals_than_the_column_is_stored_rounded(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):
-    """`asset_transactions.quantity` keeps six decimals, so the ledger the
-    import checks is the one the database stores: a seventh is rounded here,
+    """`asset_transactions.quantity` keeps eight decimals, so the ledger the
+    import checks is the one the database stores: a ninth is rounded here,
     not by whichever database the code happens to run on."""
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price",
-        "AAPL,2026-01-15,0.1234567,100.00",
+        "AAPL,2026-01-15,0.123456785,100.00",
     ), provider)
 
     assert summary["imported"] == 1
     stored = await _only_asset(session, test_workspace)
-    assert stored.units == Decimal("0.123457")
+    assert stored.units == Decimal("0.12345679")
     row = (await session.execute(select(AssetTransaction))).scalar_one()
-    assert row.quantity == Decimal("0.123457")
+    assert row.quantity == Decimal("0.12345679")
 
 
 @pytest.mark.asyncio
@@ -2007,13 +2086,112 @@ async def test_reuploading_an_order_with_more_decimals_than_the_column_keeps_is_
 ):
     """Duplicate matching reads the quantity the ledger stores, so the same
     order looks the same on the second upload instead of being added twice."""
-    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,0.1234567,100.00")
+    content = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,0.123456785,100.00")
     await _import(session, test_workspace, test_user, content, provider)
     summary = await _import(session, test_workspace, test_user, content, provider)
 
     assert summary["imported"] == 0
     assert summary["skipped"] == 1
-    assert (await _only_asset(session, test_workspace)).units == Decimal("0.123457")
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.12345679")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quantity", ["0.24488414", "0.244884495"])
+async def test_reupload_reports_a_legacy_rounded_order_as_a_possible_duplicate(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, quantity
+):
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,100.00",
+    ), provider)
+    [row] = await _ledger(session)
+    row.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", f"AAPL,2026-01-15,{quantity},100.00",
+    ), provider)
+
+    assert summary["imported"] == 0
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.244884")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('currency', 'price'), [('USD', '100'), ('EUR', '100'), ('EUR', '80')])
+async def test_legacy_orders_without_source_metadata_match_currency_uploads(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, currency, price
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,100",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,currency", f"AAPL,2026-01-15,0.24488414,{price},{currency}",
+    ), provider)
+
+    assert summary["imported"] == 0
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert (await _only_asset(session, test_workspace)).units == Decimal("0.244884")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("new_price", ["80", "100"])
+async def test_legacy_quantity_match_is_rechecked_after_quote_fetch(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, new_price
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price", "AAPL,2026-01-15,0.244884,120",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    class CorrectingPriceProvider(FakeProvider):
+        async def get_quotes(self, symbols):
+            legacy.price = Decimal(new_price)
+            await session.flush()
+            return await super().get_quotes(symbols)
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price,currency",
+        "AAPL,2026-01-15,0.244884495,80,EUR",
+        "MSFT,2026-01-15,1,100,USD",
+    ), CorrectingPriceProvider(known=("AAPL", "MSFT")))
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+
+
+@pytest.mark.asyncio
+async def test_legacy_converted_duplicates_match_the_source_price(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    await _eur_rate(session, date(2026, 1, 15), "0.8")
+    header = "ticker,date,quantity,price,currency"
+    await _import(session, test_workspace, test_user, _csv(
+        header, "AAPL,2026-01-15,0.244884,80,EUR",
+    ), provider)
+    [legacy] = await _ledger(session)
+    legacy.legacy_quantity_precision = True
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        header,
+        "AAPL,2026-01-15,0.24488414,80,EUR",
+        "AAPL,2026-01-15,0.24488414,100,EUR",
+    ), provider)
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(2, "possible_duplicate")]
+    assert [(tx.price, tx.source_price) for tx in await _ledger(session)] == [
+        (Decimal("100"), Decimal("80")),
+        (Decimal("125"), Decimal("100")),
+    ]
 
 
 @pytest.mark.asyncio
@@ -2037,11 +2215,11 @@ async def test_a_quantity_too_large_for_the_column_is_reported_against_its_row(
 async def test_a_trade_that_rounds_to_no_units_is_reported_against_its_row(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):
-    """0.0000004 units round to none in the column: booking the row would take
+    """0.000000004 units round to none in the column: booking the row would take
     its fee and no units, so it is named like any other bad quantity."""
     summary = await _import(session, test_workspace, test_user, _csv(
         "ticker,date,quantity,price,fee",
-        "AAPL,2026-01-15,0.0000004,100.00,1",
+        "AAPL,2026-01-15,0.000000004,100.00,1",
         "AAPL,2026-02-15,5,100.00,",
     ), provider)
 
@@ -2093,3 +2271,126 @@ async def test_undo_is_refused_when_the_position_left_would_be_too_large(
     assert detail["code"] == "import_undo_too_large"
     # Nothing was taken back.
     assert (await session.execute(select(ImportLog))).scalars().first() is not None
+
+
+# ---------------------------------------------------------------------------
+# Which holding a ticker lands on: the buy's rules (#2252, #2255)
+# ---------------------------------------------------------------------------
+
+
+def _aapl(user: User, workspace: Workspace, units: str, *, connection_id=None, archived=False) -> Asset:
+    return Asset(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        name="Apple", type="stock", currency="USD", valuation_method="market_price",
+        ticker="AAPL", units=Decimal(units), connection_id=connection_id, is_archived=archived,
+    )
+
+
+_ONE_AAPL_BUY = _csv("ticker,date,quantity,price", "AAPL,2026-01-15,10,100.00")
+
+
+async def _ledger_of(session: AsyncSession, asset: Asset) -> list[AssetTransaction]:
+    result = await session.execute(select(AssetTransaction).where(AssetTransaction.asset_id == asset.id))
+    return list(result.scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_orders_skip_an_archived_holding_and_open_a_new_one(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    archived = _aapl(test_user, test_workspace, "7", archived=True)
+    session.add(archived)
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _ONE_AAPL_BUY, provider)
+
+    assert (summary["imported"], summary["holdings_created"], summary["holdings_matched"]) == (1, 1, 0)
+    await session.refresh(archived)
+    assert archived.units == Decimal("7")
+    assert await _ledger_of(session, archived) == []
+
+
+@pytest.mark.asyncio
+async def test_orders_go_to_the_hand_kept_holding_not_its_synced_twin(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, test_connection
+):
+    """Either holding could be picked before; the file is the person's, so the
+    hand-kept one takes it, as a buy by ticker does."""
+    # Added in both orders, so the dict the lookup builds can't win by luck.
+    for synced_first in (True, False):
+        manual = _aapl(test_user, test_workspace, "0")
+        synced = _aapl(test_user, test_workspace, "100", connection_id=test_connection.id)
+        session.add_all([synced, manual] if synced_first else [manual, synced])
+        await session.commit()
+
+        summary = await _import(session, test_workspace, test_user, _ONE_AAPL_BUY, provider)
+
+        assert (summary["imported"], summary["holdings_matched"]) == (1, 1)
+        await session.refresh(manual)
+        await session.refresh(synced)
+        assert (manual.units, synced.units) == (Decimal("10"), Decimal("100"))
+        assert await _ledger_of(session, synced) == []
+        for asset in (manual, synced):
+            await session.delete(asset)
+        await session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archived_first", [True, False])
+async def test_an_archived_hand_kept_holding_leaves_the_orders_to_its_synced_twin(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, test_connection,
+    archived_first: bool,
+):
+    """With the hand-kept one put away, the import goes on as for a synced
+    holding alone, which it already writes to (#1874)."""
+    archived = _aapl(test_user, test_workspace, "7", archived=True)
+    synced = _aapl(test_user, test_workspace, "100", connection_id=test_connection.id)
+    session.add_all([archived, synced] if archived_first else [synced, archived])
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _ONE_AAPL_BUY, provider)
+
+    assert (summary["imported"], summary["holdings_matched"], summary["holdings_created"]) == (1, 1, 0)
+    assert await _ledger_of(session, archived) == []
+    assert len(await _ledger_of(session, synced)) == 1
+
+
+@pytest.mark.asyncio
+async def test_orders_for_a_ticker_with_two_hand_kept_holdings_are_refused(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """No right answer, as for the buy's 409: each row is named, nothing is
+    written to either holding, and no third one is opened."""
+    first = _aapl(test_user, test_workspace, "1")
+    second = _aapl(test_user, test_workspace, "2")
+    session.add_all([first, second])
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price",
+        "AAPL,2026-01-15,10,100.00",
+        "PETR4.SA,2026-01-16,5,30.00",
+    ), provider)
+
+    assert summary["imported"] == 1
+    assert [(e.row, e.reason, e.ticker) for e in summary["errors"]] == [(2, "ambiguous_holding", "AAPL")]
+    count = await session.execute(select(Asset).where(Asset.ticker == "AAPL"))
+    assert len(count.scalars().all()) == 2
+    assert await _ledger_of(session, first) == [] and await _ledger_of(session, second) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archived_first", [True, False])
+async def test_an_archived_twin_is_not_a_second_hand_kept_holding(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider, archived_first: bool,
+):
+    archived = _aapl(test_user, test_workspace, "7", archived=True)
+    active = _aapl(test_user, test_workspace, "1")
+    session.add_all([archived, active] if archived_first else [active, archived])
+    await session.commit()
+
+    summary = await _import(session, test_workspace, test_user, _ONE_AAPL_BUY, provider)
+
+    assert (summary["imported"], summary["holdings_matched"], summary["errors"]) == (1, 1, [])
+    assert len(await _ledger_of(session, active)) == 1
+    assert await _ledger_of(session, archived) == []

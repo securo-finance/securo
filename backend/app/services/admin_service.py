@@ -2,7 +2,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from fastapi_users.exceptions import UserAlreadyExists
 from sqlalchemy import func, select
@@ -300,6 +300,93 @@ async def _record_admin_access(
     return entry
 
 
+async def _record_instance_access(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    action: str,
+    reason: str,
+    ip: Optional[str],
+    *,
+    changes: Optional[dict] = None,
+) -> AdminAccessLog:
+    """Add the record of an action on the instance, not on one account (#605).
+
+    ``target_email`` stays empty and nobody is named as a viewer: the change
+    reads the same for every account, so naming all of them would write one
+    row per person per change and tell each of them nothing of their own. It
+    is read in the administrator log (ADR 0042).
+    """
+    actor = await get_user(session, actor_id)
+    entry = AdminAccessLog(
+        id=uuid.uuid4(),
+        actor_id=actor_id,
+        actor_email=actor.email if actor else "unknown",
+        target_user_id=None,
+        target_email="",
+        action=action,
+        changes=changes,
+        reason=reason,
+        ip=ip,
+    )
+    session.add(entry)
+    return entry
+
+
+async def record_workspace_access(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    workspace,
+    action: str,
+    reason: str,
+    ip: Optional[str],
+    *,
+    changes: Optional[dict] = None,
+) -> AdminAccessLog:
+    """Add the audit row for an action on a workspace; the caller commits it.
+
+    The same table and the same rule as an action on an account (ADR 0042): the
+    reason is required, the record names the workspace with the name it had at
+    the time, and the owners read it (ADR 0052).
+    """
+    actor = await get_user(session, actor_id)
+    entry = AdminAccessLog(
+        id=uuid.uuid4(),
+        actor_id=actor_id,
+        actor_email=actor.email if actor else "unknown",
+        target_workspace_id=workspace.id,
+        target_workspace_name=workspace.name,
+        action=action,
+        changes=changes,
+        reason=reason,
+        ip=ip,
+    )
+    session.add(entry)
+    for viewer_id in await _workspace_audience(session, workspace):
+        session.add(AdminAccessLogViewer(entry_id=entry.id, viewer_id=viewer_id))
+    return entry
+
+
+async def _workspace_audience(session: AsyncSession, workspace) -> set[uuid.UUID]:
+    """Who may read a record about `workspace`: its owners and its manager.
+
+    A manager acts with owner rights without being on the roster (ADR 0003),
+    so they are named here too. Read now and written with the record, for the
+    same reason the account audience is.
+    """
+    from app.models.workspace import WorkspaceMember
+
+    owners = await session.execute(
+        select(WorkspaceMember.user_id).where(
+            WorkspaceMember.workspace_id == workspace.id,
+            WorkspaceMember.role == "owner",
+        )
+    )
+    audience = set(owners.scalars().all())
+    if workspace.managed_by_user_id:
+        audience.add(workspace.managed_by_user_id)
+    return audience
+
+
 async def _audience_for(session: AsyncSession, target: User) -> set[uuid.UUID]:
     """Who may read a record about `target`: the target, its owners and managers.
 
@@ -405,59 +492,159 @@ async def get_app_setting(session: AsyncSession, key: str) -> Optional[AppSettin
     return result.scalar_one_or_none()
 
 
-async def delete_app_setting(session: AsyncSession, key: str) -> bool:
-    """Remove a saved setting. Returns False when nothing was saved."""
+async def delete_app_setting(
+    session: AsyncSession, key: str, *, commit: bool = True
+) -> bool:
+    """Remove a saved setting. Returns False when nothing was saved.
+
+    ``commit=False`` leaves the change in the caller's transaction, for a
+    setting whose save and audit record have to land together (#605).
+    """
     setting = await get_app_setting(session, key)
     if setting is None:
         return False
     await session.delete(setting)
-    await session.commit()
+    if commit:
+        await session.commit()
     return True
 
 
-async def set_app_setting(session: AsyncSession, key: str, value: str) -> AppSetting:
+async def set_app_setting(
+    session: AsyncSession, key: str, value: str, *, commit: bool = True
+) -> AppSetting:
+    """Save a setting, or leave it in the caller's transaction.
+
+    With ``commit=False`` the row is only added to the session: the caller
+    decides when it lands, so a write that also records what it did commits
+    both or neither (#605).
+    """
     setting = await get_app_setting(session, key)
     if setting:
         setting.value = value
     else:
         setting = AppSetting(key=key, value=value)
     session.add(setting)
-    await session.commit()
-    await session.refresh(setting)
+    if commit:
+        await session.commit()
+        await session.refresh(setting)
     return setting
 
 
 EMAIL_TEMPLATES_KEY = "email_templates"
 
+#: The first-access message (#1967), stored apart from the recovery one so each
+#: is read and checked with its own placeholders.
+FIRST_ACCESS_TEMPLATES_KEY = "first_access_email_templates"
 
-async def get_email_templates(session: AsyncSession) -> dict[str, dict[str, str]]:
-    """The recovery templates an administrator saved, or nothing.
+#: The action an administrator's save of the email templates leaves in the
+#: access log (#605). The target is the instance, not an account.
+EMAIL_TEMPLATES_ACTION = "settings.email_templates"
+
+#: What the record says the action was for. This route carries no reason field
+#: like the account ones (#556): it changes how the instance sends its own
+#: messages, not anything about one person, and what the record has to answer
+#: is who changed the text and what it said before and after.
+EMAIL_TEMPLATES_REASON = "Email templates updated"
+
+
+async def _saved_templates(
+    session: AsyncSession,
+    key: str,
+    parse: Callable[[str], dict[str, dict[str, str]]],
+) -> dict[str, dict[str, str]]:
+    """The templates stored under `key`, or nothing.
 
     A value edited by hand in the database is dropped instead of raising: the
-    person asking for their account back must still get the built-in text.
+    person waiting for the message must still get the built-in text.
     """
-    setting = await get_app_setting(session, EMAIL_TEMPLATES_KEY)
+    setting = await get_app_setting(session, key)
     if setting is None:
         return {}
     try:
-        return email_service.parse_templates(setting.value)
+        return parse(setting.value)
     except email_service.TemplateError:
-        logger.warning("Stored email templates no longer validate; using the built-in text")
+        logger.warning("Stored %s no longer validates; using the built-in text", key)
         return {}
 
 
-async def save_email_templates(
-    session: AsyncSession, templates: dict[str, dict[str, str]]
-) -> None:
-    """Store the templates, or clear them back to the built-in text."""
+async def get_email_templates(session: AsyncSession) -> dict[str, dict[str, str]]:
+    """The recovery templates an administrator saved, or nothing."""
+    return await _saved_templates(session, EMAIL_TEMPLATES_KEY, email_service.parse_templates)
+
+
+async def get_first_access_templates(session: AsyncSession) -> dict[str, dict[str, str]]:
+    """The first-access templates an administrator saved, or nothing."""
+    return await _saved_templates(
+        session, FIRST_ACCESS_TEMPLATES_KEY, email_service.parse_first_access_templates
+    )
+
+
+async def _stage_templates(
+    session: AsyncSession,
+    key: str,
+    previous: dict[str, dict[str, str]],
+    templates: dict[str, dict[str, str]],
+) -> dict[str, dict]:
+    """Stage the templates, or their removal, and return what moved per language.
+
+    Nothing is committed here, so the record lands with the change. Only the
+    languages whose text moved are named, and `None` is the built-in text: the
+    record reads as what the message was and what it became.
+    """
     if templates:
         await set_app_setting(
-            session,
-            EMAIL_TEMPLATES_KEY,
-            json.dumps(templates, ensure_ascii=False, sort_keys=True),
+            session, key, json.dumps(templates, ensure_ascii=False, sort_keys=True), commit=False
         )
     else:
-        await delete_app_setting(session, EMAIL_TEMPLATES_KEY)
+        await delete_app_setting(session, key, commit=False)
+    return {
+        language: {"from": previous.get(language), "to": templates.get(language)}
+        for language in sorted(set(previous) | set(templates))
+        if previous.get(language) != templates.get(language)
+    }
+
+
+async def update_email_templates(
+    session: AsyncSession,
+    templates: dict[str, dict[str, str]],
+    first_access_templates: dict[str, dict[str, str]],
+    current_user_id: uuid.UUID,
+    *,
+    ip: Optional[str] = None,
+) -> None:
+    """Save the recovery and first-access templates and record who changed what (#605).
+
+    Both saves and their record are one commit, the way every account action
+    is (ADR 0042): either the new text is what goes out and the log says who
+    put it there, or neither happened. The record keeps only what the endpoint
+    itself validated, a subject and a body per language, so no other field of
+    the request can reach it; the provider's key lives in the environment and
+    is never read here.
+    """
+    changes: dict[str, dict] = {}
+    recovery = await _stage_templates(
+        session, EMAIL_TEMPLATES_KEY, await get_email_templates(session), templates
+    )
+    if recovery:
+        changes["templates"] = recovery
+    first_access = await _stage_templates(
+        session,
+        FIRST_ACCESS_TEMPLATES_KEY,
+        await get_first_access_templates(session),
+        first_access_templates,
+    )
+    if first_access:
+        changes["first_access_templates"] = first_access
+
+    await _record_instance_access(
+        session,
+        current_user_id,
+        EMAIL_TEMPLATES_ACTION,
+        EMAIL_TEMPLATES_REASON,
+        ip,
+        changes=changes or None,
+    )
+    await session.commit()
 
 
 async def is_registration_enabled(session: AsyncSession) -> bool:

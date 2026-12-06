@@ -7,7 +7,7 @@ import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
   assets: {
-    list: vi.fn(), portfolioTrend: vi.fn(), refreshPrice: vi.fn(), delete: vi.fn(), update: vi.fn(),
+    list: vi.fn(), archivedCount: vi.fn(), portfolioTrend: vi.fn(), refreshPrice: vi.fn(), delete: vi.fn(), update: vi.fn(),
     values: vi.fn(), valueTrend: vi.fn(), transactions: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
@@ -45,7 +45,7 @@ function asset(overrides: Partial<Asset> = {}): Asset {
   return {
     id: 'asset-1', user_id: 'user-1', name: 'Apple Inc.', type: 'stock', currency: 'USD',
     units: 2, valuation_method: 'market_price', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 400, current_value_primary: 400, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -69,6 +69,7 @@ const menuNames = () => screen.getAllByRole('menuitem').map((i) => i.textContent
 beforeEach(() => {
   vi.clearAllMocks()
   workspace.canWrite = true
+  api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
   api.assets.values.mockResolvedValue([])
   api.assets.valueTrend.mockResolvedValue([])
@@ -157,7 +158,7 @@ describe('Holding row actions menu', () => {
   })
 
   it('offers no price refresh for a sold holding', async () => {
-    api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210 })])
+    api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
     localStorage.setItem('securo:assets:showSold', '1')
     renderWithProviders(<AssetsPage />)

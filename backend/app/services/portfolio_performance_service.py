@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple, Optional, TypeVar
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.custom_benchmark import CustomBenchmark
 from app.models.fx_rate import FxRate
 from app.providers.benchmark import (
     BenchmarkHistoryPoint,
@@ -31,14 +33,45 @@ from app.providers.benchmark import (
 from app.schemas.asset import (
     BenchmarkPerformanceRead,
     BenchmarkSourceError,
+    MoneyWeightedSeriesRead,
+    PerformanceMethod,
     PortfolioPerformancePoint,
     PortfolioPerformanceRead,
+    PortfolioRiskRead,
 )
-from app.services import asset_service
+from app.services import asset_service, custom_benchmark_service
 from app.services.fx_rate_service import convert
+from app.services.money_weighted_return import Legs, solve_on_points
+from app.services.portfolio_risk import risk_for_cumulative_series
+from app.services.risk_metrics import RiskMetrics
 
 
 logger = logging.getLogger(__name__)
+
+
+def _risk_read(
+    series: list[tuple[date, float]],
+    metrics: Optional[RiskMetrics],
+) -> Optional[PortfolioRiskRead]:
+    """Serialize risk statistics, rounding like the returns next to them."""
+
+    if metrics is None:
+        return None
+
+    def rounded(value: Optional[float]) -> Optional[float]:
+        return round(value, 6) if value is not None else None
+
+    return PortfolioRiskRead(
+        start_date=series[0][0],
+        observations=metrics.observations,
+        annualized_return=rounded(metrics.annualized_return),
+        annualized_volatility=rounded(metrics.annualized_volatility),
+        max_drawdown=rounded(metrics.max_drawdown),
+        current_drawdown=rounded(metrics.current_drawdown),
+        sharpe=rounded(metrics.sharpe),
+        sortino=rounded(metrics.sortino),
+        calmar=rounded(metrics.calmar),
+    )
 
 
 _PERIOD_MONTHS = {"3m": 3, "6m": 6, "1y": 12, "3y": 36, "5y": 60}
@@ -53,6 +86,8 @@ _SYNCED_FIXED_INCOME_TYPES = {
 _SPLIT_PRICE_RATIO = 0.6
 # Amounts are money: anything this small left after a sale is float residue.
 _HELD_DUST = 1e-6
+# A portfolio worth less than half a cent holds nothing.
+_EMPTY_VALUE = 0.005
 # How long a snapshot without a share count may take to show a trade (a
 # weekend, a holiday, settlement) before the trade is dated the old way.
 _SHOWN_WITHIN = timedelta(days=7)
@@ -606,6 +641,60 @@ def _benchmark_index_returns(
     A time-weighted portfolio return is independent of cash flows, so it is
     compared with the index itself rather than a shadow portfolio.
     """
+    prices = _benchmark_prices(history, start_date, end_date, extra_dates)
+    if not prices:
+        return []
+    baseline = prices[0][1]
+    return [(point_date, (price / baseline - 1.0) * 100.0) for point_date, price in prices]
+
+
+def _benchmark_risk_returns(
+    prices: list[tuple[date, float]],
+    observation_dates: set[date],
+    start_date: date,
+    end_date: date,
+) -> list[tuple[date, float]]:
+    """Benchmark returns on the portfolio's risk observation dates.
+
+    The displayed series carries the last close across weekends, holidays and
+    portfolio valuation dates so it can be drawn as a line. Those filled
+    points are not new market observations. Risk instead samples the benchmark
+    on exactly the dates the portfolio contributes: the last known close is
+    carried to each one, so both series describe the same intervals.
+    """
+
+    baseline = _last_on_or_before(prices, start_date)
+    if baseline is None or baseline[1] <= 0:
+        return []
+    dates = sorted(
+        {
+            start_date,
+            *(
+                point_date
+                for point_date in observation_dates
+                if start_date < point_date <= end_date
+            ),
+        }
+    )
+    if len(dates) < 2:
+        return []
+    base = baseline[1]
+    points: list[tuple[date, float]] = []
+    for point_date in dates:
+        price = _last_on_or_before(prices, point_date)
+        if price is None:
+            continue
+        points.append((point_date, (price[1] / base - 1.0) * 100.0))
+    return points
+
+
+def _benchmark_prices(
+    history: list[tuple[date, float]],
+    start_date: date,
+    end_date: date,
+    extra_dates: set[date],
+) -> list[tuple[date, float]]:
+    """The benchmark's price as of each date of the period, from its start."""
     baseline = _last_on_or_before(history, start_date)
     if baseline is None:
         baseline = next((point for point in history if point[0] >= start_date), None)
@@ -625,8 +714,162 @@ def _benchmark_index_returns(
             if history[history_index][0] >= baseline[0]:
                 price = history[history_index][1]
             history_index += 1
-        output.append((point_date, (price / baseline[1] - 1.0) * 100.0))
+        output.append((point_date, price))
     return output
+
+
+_BENCHMARK_ERROR_PRIORITY: dict[BenchmarkSourceError, int] = {
+    "rate_limited": 0,
+    "unavailable": 1,
+    "no_fx_rate": 2,
+    "no_data": 3,
+}
+
+
+def _component_start(pairs: list[tuple[date, float]], portfolio_start: date) -> date:
+    baseline = _last_on_or_before(pairs, portfolio_start)
+    return max(portfolio_start, baseline[0] if baseline is not None else pairs[0][0])
+
+
+def _blended_benchmark_returns(
+    component_series: list[tuple[list[tuple[date, float]], float]],
+    start_date: date,
+    end_date: date,
+    rebalance_dates: set[date],
+    valuation_dates: Optional[set[date]] = None,
+) -> list[tuple[date, float]]:
+    """Daily-rebalanced constant-weight blended cumulative return series.
+
+    Each component is ``(pairs_in_primary_currency, weight_fraction)`` with
+    weights summing to 1.0. Rebalances only on ``{start_date, end_date}`` plus
+    ``rebalance_dates`` within the window (each component's own native close
+    dates), so other benchmarks or portfolio dates cannot inject intermediate
+    FX rebalancing. On any additional ``valuation_dates`` between rebalance
+    dates, the blend is marked to market against the last rebalance without
+    resetting weights, preserving exact rebalance-date returns.
+    If any component lacks a positive baseline on or before ``start_date``,
+    returns ``[]``.
+    """
+    if not component_series:
+        return []
+    baselines: list[tuple[date, float]] = []
+    for pairs, _ in component_series:
+        baseline = _last_on_or_before(pairs, start_date)
+        if baseline is None or baseline[1] <= 0:
+            return []
+        baselines.append(baseline)
+
+    rebalance_set = {start_date, end_date} | {
+        d for d in rebalance_dates if start_date <= d <= end_date
+    }
+    extra_valuation = {
+        d for d in (valuation_dates or set()) if start_date <= d <= end_date
+    }
+    dates = sorted(rebalance_set | extra_valuation)
+    first_date = dates[0]
+    indexes: list[int] = []
+    rebalance_prices: list[float] = []
+    current_prices: list[float] = []
+    for (pairs, _), baseline in zip(component_series, baselines, strict=True):
+        index = 0
+        price = baseline[1]
+        while index < len(pairs) and pairs[index][0] <= first_date:
+            price = pairs[index][1]
+            index += 1
+        indexes.append(index)
+        rebalance_prices.append(price)
+        current_prices.append(price)
+
+    growth = 1.0
+    output: list[tuple[date, float]] = [(first_date, 0.0)]
+    for point_date in dates[1:]:
+        blended_return = 0.0
+        for i, (pairs, weight) in enumerate(component_series):
+            index = indexes[i]
+            price = current_prices[i]
+            while index < len(pairs) and pairs[index][0] <= point_date:
+                price = pairs[index][1]
+                index += 1
+            indexes[i] = index
+            current_prices[i] = price
+            base_price = rebalance_prices[i]
+            if base_price > 0:
+                component_return = -1.0 if price <= 0 else (price / base_price) - 1.0
+            else:
+                component_return = 0.0
+            blended_return += weight * component_return
+        valued_growth = max(growth * (1.0 + blended_return), 0.0)
+        output.append((point_date, (valued_growth - 1.0) * 100.0))
+        if point_date in rebalance_set:
+            growth = valued_growth
+            rebalance_prices = list(current_prices)
+    return output
+
+
+def _benchmark_shadow_portfolio(
+    history: list[tuple[date, float]],
+    start_date: date,
+    end_date: date,
+    start_value: float,
+    flows: dict[date, Legs],
+    extra_dates: set[date],
+    *,
+    opening: Optional[dict[date, float]] = None,
+    exits: Iterable[date] = (),
+) -> tuple[list[tuple[date, float]], dict[date, Legs]]:
+    """The benchmark held with the portfolio's own money, for a money-weighted
+    comparison.
+
+    A money-weighted return depends on when money moved, so the index alone
+    is not comparable with it. Instead the benchmark is bought with what the
+    portfolio held at the start and with every later contribution, at that
+    day's price, and sold for every withdrawal; on a day with both, it buys
+    first. ``opening`` is the part of
+    a day's money the portfolio bought at its previous valuation's price
+    (a trade only a later snapshot reflects): the shadow buys it at the
+    benchmark's price as of that valuation too, so the move in between
+    counts for both. On ``exits``, the days the portfolio sold everything,
+    the shadow sells everything as well, so neither keeps compounding after
+    the other has stopped. Otherwise a withdrawal larger than the shadow
+    holds (the portfolio did better) only takes out what is there.
+    Returns its value per date and the money actually moved.
+    """
+    prices = _benchmark_prices(history, start_date, end_date, extra_dates | set(flows))
+    if not prices:
+        return [], {}
+    opening = opening or {}
+    exits = set(exits)
+    valuations = sorted(extra_dates)
+    units = max(start_value, 0.0) / prices[0][1]
+    values: list[tuple[date, float]] = []
+    moved: dict[date, Legs] = {}
+    for point_date, price in prices:
+        if point_date <= start_date:
+            values.append((point_date, units * price))
+            continue
+        put_in, taken_out = flows.get(point_date, (0.0, 0.0))
+        # The opening purchase is part of the money put in that day.
+        at_open = min(max(opening.get(point_date, 0.0), 0.0), put_in)
+        if at_open > 0:
+            previous = bisect_right(valuations, point_date - timedelta(days=1))
+            as_of = (
+                _last_on_or_before(prices, valuations[previous - 1]) if previous else None
+            )
+            open_price = as_of[1] if as_of is not None else prices[0][1]
+            units += at_open / open_price
+        if put_in > at_open:
+            units += (put_in - at_open) / price
+        sold = 0.0
+        if point_date in exits:
+            sold = units * price
+            units = 0.0
+        elif taken_out > 0:
+            sold = min(taken_out, units * price)
+            units = max(units - sold / price, 0.0)
+        if put_in or sold:
+            moved[point_date] = (put_in, sold)
+        values.append((point_date, units * price))
+    return values, moved
 
 
 T = TypeVar("T")
@@ -752,6 +995,26 @@ class CashFlows:
     trades: dict[date, list[MarketTrade]] = field(default_factory=dict)
     dates: set[date] = field(default_factory=set)
 
+    def legs(self) -> dict[date, Legs]:
+        """Money put in and money taken out per date, kept apart, for a
+        money-weighted return: a same-day buy and sale are two amounts, so
+        a day trade that lost 1% reads as that, not as all of its net cost
+        lost. Every flow counts on the date it is recorded at, the first
+        valuation that reflects it. A market trade's fee is paid on top of a
+        buy and comes off a sale's proceeds."""
+        legs: dict[date, Legs] = {}
+        for point_date in self.dates:
+            put_in = self.contributions.get(point_date, 0.0) + self.opening.get(point_date, 0.0)
+            taken_out = self.withdrawals.get(point_date, 0.0)
+            for trade in self.trades.get(point_date, ()):
+                cash = trade.amount + trade.fee
+                if cash >= 0:
+                    put_in += cash
+                else:
+                    taken_out -= cash
+            legs[point_date] = (put_in, taken_out)
+        return legs
+
 
 async def _cash_flows(
     session: AsyncSession,
@@ -762,8 +1025,15 @@ async def _cash_flows(
     end_date: date,
     *,
     use_gross_values: bool = False,
+    liquidate_on_sale_day: bool = False,
 ) -> CashFlows:
-    """Money moved into and out of the holdings, per date."""
+    """Money moved into and out of the holdings, per date.
+
+    A holding without a ledger leaves through its sale proceeds the day after
+    sell_date, when the performance series values it at 0. With
+    ``liquidate_on_sale_day`` the proceeds leave on sell_date itself, the day
+    the portfolio chart drops the holding (the "Invested" line needs that).
+    """
     asset_ids = [asset.id for asset in assets]
     tx_rows = list(
         (
@@ -860,7 +1130,8 @@ async def _cash_flows(
             # A split changes the units held, not the money in the holding.
             if tx.old_units and tx.new_units:
                 positions[asset.id] = asset_service.split_units(
-                    positions.get(asset.id, Decimal("0")), tx.old_units, tx.new_units
+                    positions.get(asset.id, Decimal("0")), tx.old_units, tx.new_units,
+                    legacy_precision=bool(tx.legacy_quantity_precision),
                 )
             continue
         quantity = Decimal(str(tx.quantity))
@@ -1004,9 +1275,13 @@ async def _cash_flows(
                 record(point_date, value)
             break
 
-        if asset.sell_date is None or not (start_date <= asset.sell_date < end_date):
+        if asset.sell_date is None:
             continue
-        liquidation_date = asset.sell_date + timedelta(days=1)
+        liquidation_date = (
+            asset.sell_date if liquidate_on_sale_day else asset.sell_date + timedelta(days=1)
+        )
+        if not start_date < liquidation_date <= end_date:
+            continue
         sell_price = asset.sell_price
         if sell_price is None:
             # Sold without a price (left blank, or a provider redemption with
@@ -1028,6 +1303,24 @@ async def _cash_flows(
     return flows
 
 
+async def _require_workspace_holdings(
+    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: list[uuid.UUID]
+) -> None:
+    """404 unless every id is a holding of this workspace.
+
+    Archived holdings count (a saved view may still name one; the series
+    leaves it out). Another workspace's holding answers like a missing one.
+    """
+    wanted = set(asset_ids)
+    found = await session.scalar(
+        select(func.count(Asset.id)).where(Asset.workspace_id == workspace_id, Asset.id.in_(wanted))
+    )
+    if found != len(wanted):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="One or more holdings not found"
+        )
+
+
 async def get_portfolio_performance_multi(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1041,7 +1334,10 @@ async def get_portfolio_performance_multi(
     asset_ids: Optional[list[uuid.UUID]] = None,
     end_date: Optional[date] = None,
     provider: Optional[BenchmarkHistoryRouter] = None,
+    method: PerformanceMethod = "twr",
 ) -> PortfolioPerformanceRead:
+    if asset_ids:
+        await _require_workspace_holdings(session, workspace_id, asset_ids)
     first_provider = benchmarks[0][0] if benchmarks else None
     first_symbol = benchmarks[0][1] if benchmarks else None
     # The workspace's date, which sync uses to date each snapshot.
@@ -1056,11 +1352,13 @@ async def get_portfolio_performance_multi(
         use_gross_values=True,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        count_sale_day=True,
     )
     if len(trend["trend"]) < 2:
         return PortfolioPerformanceRead(
             benchmark_symbol=first_symbol,
             benchmark_provider=first_provider,
+            method=method,
             period=period,
             start_date=requested_start,
             end_date=last_date,
@@ -1074,38 +1372,83 @@ async def get_portfolio_performance_multi(
             ],
         )
 
-    native_histories: dict[str, list[BenchmarkHistoryPoint]] = {}
     source_errors: dict[str, BenchmarkSourceError] = {}
-    if benchmarks:
+    custom_id_by_key: dict[str, uuid.UUID] = {}
+    for provider_name, symbol in benchmarks:
+        if provider_name != "custom":
+            continue
+        key = f"{provider_name}:{symbol}"
+        try:
+            custom_id_by_key[key] = uuid.UUID(symbol)
+        except ValueError:
+            source_errors[key] = "no_data"
+
+    loaded_custom: dict[str, CustomBenchmark] = {}
+    if custom_id_by_key:
+        custom_by_id = await custom_benchmark_service.get_custom_benchmarks_by_ids(
+            session, workspace_id, list(custom_id_by_key.values())
+        )
+        for key, cb_id in custom_id_by_key.items():
+            cb = custom_by_id.get(cb_id)
+            if cb is None or not cb.components:
+                source_errors[key] = "no_data"
+            else:
+                loaded_custom[key] = cb
+
+    required_series: list[tuple[str, str]] = []
+    seen_series: set[tuple[str, str]] = set()
+
+    def _add_series(comp_provider: str, comp_symbol: str) -> None:
+        series_key = (comp_provider, comp_symbol.upper())
+        if series_key not in seen_series:
+            seen_series.add(series_key)
+            required_series.append(series_key)
+
+    for provider_name, symbol in benchmarks:
+        if provider_name in {"yahoo", "b3"}:
+            _add_series(provider_name, symbol)
+        elif provider_name == "custom":
+            cb = loaded_custom.get(f"{provider_name}:{symbol}")
+            if cb is not None:
+                for comp in cb.components:
+                    _add_series(comp.provider, comp.symbol)
+
+    raw_histories: dict[tuple[str, str], list[BenchmarkHistoryPoint]] = {}
+    raw_errors: dict[tuple[str, str], BenchmarkSourceError] = {}
+    if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
-                    provider_name,
-                    symbol,
+                    comp_provider,
+                    comp_symbol,
                     requested_start - timedelta(days=7),
                     last_date,
                 )
-                for provider_name, symbol in benchmarks
+                for comp_provider, comp_symbol in required_series
             ),
             return_exceptions=True,
         )
-        for (provider_name, symbol), history in zip(benchmarks, histories, strict=True):
-            key = f"{provider_name}:{symbol}"
+        for series_key, history in zip(required_series, histories, strict=True):
             if isinstance(history, BenchmarkProviderError):
-                source_errors[key] = (
+                raw_errors[series_key] = (
                     "rate_limited"
                     if isinstance(history, BenchmarkRateLimitedError)
                     else "unavailable"
                 )
-                logger.warning("Benchmark source failed for %s: %s", key, history)
+                logger.warning(
+                    "Benchmark source failed for %s:%s: %s",
+                    series_key[0],
+                    series_key[1],
+                    history,
+                )
             elif isinstance(history, BaseException):
                 raise history
             elif len(history) < 2:
-                source_errors[key] = "no_data"
+                raw_errors[series_key] = "no_data"
             else:
-                native_histories[key] = history
+                raw_histories[series_key] = history
 
     raw_trend: list[dict] = trend["trend"]
     trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
@@ -1180,69 +1523,178 @@ async def get_portfolio_performance_multi(
     )
     sorted_dates = sorted(portfolio_dates)
     portfolio_values = [(d, snapshot(d)) for d in sorted_dates]
-    asset_by_key = {str(asset.id): asset for asset in assets}
-    intraday: dict[date, list[IntradayTrade]] = {}
-    for previous_date, point_date in zip(sorted_dates, sorted_dates[1:]):
-        # Each holding starts the day at its previous valuation and is then
-        # marked at each of its trades' prices, in ledger order.
-        marks: dict[str, float] = {}
-        for trade in flows.trades.get(point_date, ()):
-            last_mark = marks.get(trade.asset_key)
-            if last_mark is None:
-                last_mark = asset_value(asset_by_key[trade.asset_key], previous_date)
-            mark = last_mark * (1.0 - trade.written_off) if trade.mark is None else trade.mark
-            intraday.setdefault(point_date, []).append(
-                IntradayTrade(mark - last_mark, trade.amount, trade.fee)
-            )
-            marks[trade.asset_key] = mark + trade.amount
-    portfolio_returns = time_weighted_returns(
-        portfolio_values,
-        flows.contributions,
-        flows.withdrawals,
-        fees=flows.fees,
-        opening=flows.opening,
-        intraday=intraday,
-    )
+    money_flows = flows.legs()
+    # A total exit: money moved and nothing is left, whatever the sale
+    # brought in (a write-off sells for nothing) and whatever was held
+    # before (a same-day round trip from an empty portfolio).
+    exits = {
+        point_date
+        for point_date, value in portfolio_values[1:]
+        if abs(value) < _EMPTY_VALUE and point_date in flows.dates
+    }
+    if method == "mwr":
+        # Solved on the chart's own dates once they are known, below.
+        portfolio_returns = [(point_date, 0.0) for point_date, _ in portfolio_values]
+    else:
+        asset_by_key = {str(asset.id): asset for asset in assets}
+        intraday: dict[date, list[IntradayTrade]] = {}
+        for previous_date, point_date in zip(sorted_dates, sorted_dates[1:]):
+            # Each holding starts the day at its previous valuation and is then
+            # marked at each of its trades' prices, in ledger order.
+            marks: dict[str, float] = {}
+            for trade in flows.trades.get(point_date, ()):
+                last_mark = marks.get(trade.asset_key)
+                if last_mark is None:
+                    last_mark = asset_value(asset_by_key[trade.asset_key], previous_date)
+                mark = last_mark * (1.0 - trade.written_off) if trade.mark is None else trade.mark
+                intraday.setdefault(point_date, []).append(
+                    IntradayTrade(mark - last_mark, trade.amount, trade.fee)
+                )
+                marks[trade.asset_key] = mark + trade.amount
+        portfolio_returns = time_weighted_returns(
+            portfolio_values,
+            flows.contributions,
+            flows.withdrawals,
+            fees=flows.fees,
+            opening=flows.opening,
+            intraday=intraday,
+        )
     benchmark_returns: dict[str, list[tuple[date, float]]] = {}
     benchmark_starts: dict[str, date] = {}
+    benchmark_pairs: dict[str, list[tuple[date, float]]] = {}
+    shadows: dict[str, tuple[list[tuple[date, float]], dict[date, Legs]]] = {}
     # The chart shows every benchmark on every date any series has, so each
     # one is converted on all of them: a close only another benchmark adds
     # still needs that day's rate, not the last portfolio date's.
     comparison_dates = portfolio_dates | {
         point.date
-        for history in native_histories.values()
+        for history in raw_histories.values()
         for point in history
         if portfolio_start <= point.date <= last_date
     }
-    for key, history in native_histories.items():
+    converted_histories: dict[tuple[str, str], list[tuple[date, float]]] = {}
+    for series_key, history in raw_histories.items():
         pairs = await _in_portfolio_currency(
             session, history, primary_currency, on_dates=comparison_dates
         )
         if pairs is None:
-            source_errors[key] = "no_fx_rate"
+            raw_errors[series_key] = "no_fx_rate"
             continue
-        close_dates = [point.date for point in history]
-        # Compared from the portfolio's start when the benchmark has a close
-        # on or before it (the look-back covers weekends and holidays), else
-        # from its own first close.
-        baseline = _last_on_or_before(pairs, portfolio_start)
-        benchmark_start = max(portfolio_start, baseline[0] if baseline is not None else pairs[0][0])
-        # Closes from the look-back alone would carry the last one forward
-        # as a flat 0%: the benchmark needs a close inside its own window.
-        if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
-            source_errors[key] = "no_data"
+        converted_histories[series_key] = pairs
+
+    for provider_name, symbol in benchmarks:
+        key = f"{provider_name}:{symbol}"
+        if key in source_errors:
             continue
-        returns = _benchmark_index_returns(
-            pairs,
-            benchmark_start,
-            last_date,
-            portfolio_dates,
-        )
-        if returns:
-            benchmark_returns[key] = returns
-            benchmark_starts[key] = benchmark_start
-        else:
-            source_errors[key] = "no_data"
+        if provider_name in {"yahoo", "b3"}:
+            series_key = (provider_name, symbol.upper())
+            if series_key in raw_errors:
+                source_errors[key] = raw_errors[series_key]
+                continue
+            pairs = converted_histories[series_key]
+            close_dates = {point.date for point in raw_histories[series_key]}
+            # Compared from the portfolio's start when the benchmark has a close
+            # on or before it (the look-back covers weekends and holidays), else
+            # from its own first close.
+            benchmark_start = _component_start(pairs, portfolio_start)
+            # Closes from the look-back alone would carry the last one forward
+            # as a flat 0%: the benchmark needs a close inside its own window.
+            if not any(benchmark_start < point_date <= last_date for point_date in close_dates):
+                source_errors[key] = "no_data"
+                continue
+            benchmark_pairs[key] = pairs
+            if method == "mwr":
+                # The shadow buys what the portfolio held on the benchmark's own
+                # start, then follows the money moved after it.
+                held_then = _last_on_or_before(portfolio_values, benchmark_start)
+                shadow_values, shadow_flows = _benchmark_shadow_portfolio(
+                    pairs,
+                    benchmark_start,
+                    last_date,
+                    held_then[1] if held_then is not None else 0.0,
+                    money_flows,
+                    portfolio_dates,
+                    opening=flows.opening,
+                    exits=exits,
+                )
+                returns = [(point_date, 0.0) for point_date, _ in shadow_values]
+                if returns:
+                    shadows[key] = (shadow_values, shadow_flows)
+            else:
+                returns = _benchmark_index_returns(
+                    pairs,
+                    benchmark_start,
+                    last_date,
+                    portfolio_dates,
+                )
+            if returns:
+                benchmark_returns[key] = returns
+                benchmark_starts[key] = benchmark_start
+            else:
+                source_errors[key] = "no_data"
+        elif provider_name == "custom":
+            cb = loaded_custom[key]
+            comp_keys = [(comp.provider, comp.symbol.upper()) for comp in cb.components]
+            comp_errors = [raw_errors[ckey] for ckey in comp_keys if ckey in raw_errors]
+            if comp_errors:
+                source_errors[key] = min(
+                    comp_errors, key=lambda err: _BENCHMARK_ERROR_PRIORITY[err]
+                )
+                continue
+            benchmark_start = max(
+                _component_start(converted_histories[ckey], portfolio_start)
+                for ckey in comp_keys
+            )
+            if any(
+                not any(
+                    benchmark_start < point.date <= last_date for point in raw_histories[ckey]
+                )
+                for ckey in comp_keys
+            ):
+                source_errors[key] = "no_data"
+                continue
+            rebalance_dates = {
+                point.date for ckey in comp_keys for point in raw_histories[ckey]
+            }
+            blended_returns = _blended_benchmark_returns(
+                [
+                    (converted_histories[ckey], float(comp.weight) / 100.0)
+                    for comp, ckey in zip(cb.components, comp_keys, strict=True)
+                ],
+                benchmark_start,
+                last_date,
+                rebalance_dates,
+                valuation_dates=comparison_dates,
+            )
+            if not blended_returns:
+                source_errors[key] = "no_data"
+                continue
+            synthetic_pairs = [
+                (point_date, 100.0 * (1.0 + pct / 100.0)) for point_date, pct in blended_returns
+            ]
+            benchmark_pairs[key] = synthetic_pairs
+            if method == "mwr":
+                held_then = _last_on_or_before(portfolio_values, benchmark_start)
+                shadow_values, shadow_flows = _benchmark_shadow_portfolio(
+                    synthetic_pairs,
+                    benchmark_start,
+                    last_date,
+                    held_then[1] if held_then is not None else 0.0,
+                    money_flows,
+                    portfolio_dates,
+                    opening=flows.opening,
+                    exits=exits,
+                )
+                returns = [(point_date, 0.0) for point_date, _ in shadow_values]
+                if returns:
+                    shadows[key] = (shadow_values, shadow_flows)
+            else:
+                returns = blended_returns
+            if returns:
+                benchmark_returns[key] = returns
+                benchmark_starts[key] = benchmark_start
+            else:
+                source_errors[key] = "no_data"
 
     points = _fill_aligned_series_multi(
         portfolio_returns,
@@ -1250,12 +1702,51 @@ async def get_portfolio_performance_multi(
         portfolio_start,
         last_date,
     )
+    money_weighted: Optional[MoneyWeightedSeriesRead] = None
+    windows: dict[str, Optional[float]] = {}
+    if method == "mwr":
+        solved = await asyncio.to_thread(
+            solve_on_points, points, portfolio_values, money_flows, shadows, benchmark_starts
+        )
+        money_weighted = solved.series
+        portfolio_returns = solved.portfolio
+        benchmark_returns.update(solved.benchmarks)
+        windows = solved.windows
     primary_key = f"{first_provider}:{first_symbol}" if benchmarks else None
     for point in points:
         # The legacy scalar still refers to the first requested benchmark.
         # Never substitute a different successful benchmark for a failed one.
         point.benchmark = point.benchmarks.get(primary_key) if primary_key else None
     portfolio_return = portfolio_returns[-1][1] if portfolio_returns else None
+    portfolio_risk = None
+    risk_start = None
+    if method == "twr":
+        # Early performance points can be synthetic flats while the selected
+        # holdings do not all have an observed valuation yet. Measuring their
+        # zero returns as volatility understates the risk of the period that
+        # follows, so both the portfolio and each benchmark use the same
+        # observed window. MWR is one IRR path, not a series of periodic
+        # portfolio returns, so classic risk statistics do not apply to it.
+        risk_series: list[tuple[date, float]] = []
+        for point in portfolio_returns:
+            if point[0] < observation_boundary:
+                continue
+            # Keep the boundary as the baseline even when it falls on a
+            # weekend. Later weekend snapshots only count when their return
+            # changed: crypto and other 24/7 holdings must keep real moves,
+            # while a carried price must not add a fake zero-return day.
+            if (
+                not risk_series
+                or point[0].weekday() < 5
+                or point[1] != risk_series[-1][1]
+            ):
+                risk_series.append(point)
+        if risk_series:
+            risk_start = risk_series[0][0]
+            portfolio_risk = _risk_read(
+                risk_series,
+                risk_for_cumulative_series(risk_series, window_end=last_date),
+            )
     benchmark_metrics: list[BenchmarkPerformanceRead] = []
     for provider_name, symbol in benchmarks:
         key = f"{provider_name}:{symbol}"
@@ -1264,9 +1755,36 @@ async def get_portfolio_performance_multi(
         benchmark_start = benchmark_starts.get(key)
         excess_return = None
         if benchmark_return is not None and benchmark_start is not None:
-            window_return = _return_since(portfolio_returns, benchmark_start)
+            window_return = (
+                windows.get(key)
+                if method == "mwr"
+                else _return_since(portfolio_returns, benchmark_start)
+            )
             if window_return is not None:
                 excess_return = window_return - benchmark_return
+        benchmark_risk = None
+        pairs = benchmark_pairs.get(key)
+        if (
+            method == "twr"
+            and risk_start is not None
+            and pairs is not None
+        ):
+            benchmark_risk_series = _benchmark_risk_returns(
+                pairs,
+                {point_date for point_date, _ in risk_series},
+                risk_start,
+                last_date,
+            )
+            if benchmark_risk_series:
+                benchmark_risk = _risk_read(
+                    benchmark_risk_series,
+                    # The last close is usually before last_date (a weekend,
+                    # a holiday, today's session still open): the year is
+                    # the window's, not the one up to that close.
+                    risk_for_cumulative_series(
+                        benchmark_risk_series, window_end=last_date
+                    ),
+                )
         benchmark_metrics.append(
             BenchmarkPerformanceRead(
                 key=key,
@@ -1278,12 +1796,14 @@ async def get_portfolio_performance_multi(
                 ),
                 excess_return=(round(excess_return, 6) if excess_return is not None else None),
                 source_error=source_errors.get(key),
+                risk=benchmark_risk,
             )
         )
     first_metric = benchmark_metrics[0] if benchmark_metrics else None
     return PortfolioPerformanceRead(
         benchmark_symbol=first_symbol,
         benchmark_provider=first_provider,
+        method=method,
         period=period,
         start_date=portfolio_start,
         end_date=last_date,
@@ -1292,6 +1812,8 @@ async def get_portfolio_performance_multi(
         excess_return=first_metric.excess_return if first_metric else None,
         benchmarks=benchmark_metrics,
         points=points,
+        money_weighted=money_weighted,
+        risk=portfolio_risk,
     )
 
 
@@ -1309,6 +1831,7 @@ async def get_portfolio_performance(
     asset_ids: Optional[list[uuid.UUID]] = None,
     end_date: Optional[date] = None,
     provider: Optional[BenchmarkHistoryRouter] = None,
+    method: PerformanceMethod = "twr",
 ) -> PortfolioPerformanceRead:
     """Backward-compatible single-benchmark entry point."""
     return await get_portfolio_performance_multi(
@@ -1323,4 +1846,5 @@ async def get_portfolio_performance(
         asset_ids=asset_ids,
         end_date=end_date,
         provider=provider,
+        method=method,
     )

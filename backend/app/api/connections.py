@@ -1,8 +1,10 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_async_session
 from app.core.feature_flags import feature_flag
 from app.core.workspace_context import (
@@ -32,20 +34,41 @@ from app.schemas.bank_connection import (
     ReauthUrlResponse,
     ReconnectTokenResponse,
 )
-from app.services import connection_service
+from app.services import connection_service, quota_service
 from app.services.transfer_detection_service import detect_transfer_pairs, unlink_transfer_pair
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
+
+logger = logging.getLogger(__name__)
+
+# What the client sees when a call fails in a way no handler above it shaped.
+# The exception's own text can carry SQL and its parameters, or a provider's
+# raw answer, so it goes to the server log and never into the response
+# (task 645).
+PROVIDER_FAILED = "The bank provider could not complete the request. Try again in a moment."
+SYNC_FAILED = "The sync failed. Try again in a moment."
+
+
+def _unexpected(status_code: int, detail: str, action: str) -> HTTPException:
+    logger.exception("Connection call failed: %s", action)
+    return HTTPException(status_code=status_code, detail=detail)
 
 
 @router.get("/providers")
 async def get_available_providers(
     session: AsyncSession = Depends(get_async_session),
 ):
-    """List all known open finance providers with configuration status."""
+    """List all known open finance providers with configuration status.
+
+    `managed` tells the connect dialog it speaks to a customer of a hosted
+    instance, whose operator sets the providers up (ADR 0045).
+    """
     from app.services.provider_settings import resolve_settings
 
-    return {"providers": all_known_providers(await resolve_settings(session))}
+    return {
+        "providers": all_known_providers(await resolve_settings(session)),
+        "managed": get_settings().managed_instance,
+    }
 
 
 @router.post("/connect-token", response_model=ConnectTokenResponse)
@@ -62,10 +85,9 @@ async def create_connect_token(
         return ConnectTokenResponse(**token_data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create connect token: {str(e)}",
+    except Exception:
+        raise _unexpected(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "create connect token"
         )
 
 
@@ -118,11 +140,8 @@ async def list_provider_institutions(
         return await connection_service.list_provider_institutions(provider, country, session=session)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to load institutions: {str(e)}",
-        )
+    except Exception:
+        raise _unexpected(status.HTTP_502_BAD_GATEWAY, PROVIDER_FAILED, "load institutions")
 
 
 @router.post("/oauth/callback", response_model=BankConnectionRead)
@@ -147,6 +166,9 @@ async def oauth_callback(
                 reconnect_connection_id=data.reconnect_connection_id,
             )
         return connection
+    except HTTPException:
+        # A refusal already shaped for the client, such as the quota (ADR 0049).
+        raise
     except ProviderUserActionRequired as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -162,11 +184,8 @@ async def oauth_callback(
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to connect: {str(e)}",
-        )
+    except Exception:
+        raise _unexpected(status.HTTP_400_BAD_REQUEST, PROVIDER_FAILED, "oauth callback")
 
 
 @router.post(
@@ -186,10 +205,9 @@ async def get_reauth_url(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except NotImplementedError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to build reauth URL: {str(e)}",
+    except Exception:
+        raise _unexpected(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "build reauth URL"
         )
 
 
@@ -232,8 +250,12 @@ async def sync_connection(
         }
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except quota_service.SyncPausedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=e.detail())
     except connection_service.ConnectionDisconnectedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ProviderUserActionRequired as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -247,11 +269,8 @@ async def sync_connection(
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(e))
     except ProviderNotConfiguredError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Sync failed: {str(e)}",
-        )
+    except Exception:
+        raise _unexpected(status.HTTP_500_INTERNAL_SERVER_ERROR, SYNC_FAILED, "sync")
 
 
 @router.post("/{connection_id}/reconnect-token", response_model=ReconnectTokenResponse)
@@ -286,10 +305,9 @@ async def get_reconnect_token(
             connection.provider, ctx.user_id, item_id=item_id, session=session
         )
         return ReconnectTokenResponse(**token_data)
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create reconnect token: {str(e)}",
+    except Exception:
+        raise _unexpected(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, PROVIDER_FAILED, "create reconnect token"
         )
 
 
@@ -375,7 +393,12 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Plugins are turned off on this server."
         )
-    plugin_connection = await plugin_connections.sync(session, plugin_connection)
+    try:
+        plugin_connection = await plugin_connections.sync(session, plugin_connection)
+    except quota_service.SyncPausedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
+    except connection_service.WorkspaceSuspendedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if plugin_connection.status == "needs_auth":
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=plugin_connection.last_error or "Sign in again.")
     if plugin_connection.status == "error":

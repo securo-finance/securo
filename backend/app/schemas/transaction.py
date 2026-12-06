@@ -47,11 +47,16 @@ def _bound_money_field(
     )
 
 
+# What a row may be stored as. Any other value was a 201 that reports ignored
+# and refund netting crashed on.
+TransactionType = Literal["debit", "credit"]
+
+
 class TransactionBase(BaseModel):
     description: str
     amount: Decimal
     date: _Date
-    type: str  # debit, credit
+    type: TransactionType
     external_id: Optional[str] = None
     currency: Optional[str] = None
     fx_rate: Optional[Decimal] = None
@@ -178,7 +183,7 @@ class TransactionUpdate(BaseModel):
     description: Optional[str] = None
     amount: Optional[Decimal] = None
     date: Optional[_Date] = None
-    type: Optional[str] = None
+    type: Optional[TransactionType] = None
     currency: Optional[str] = None
     account_id: Optional[uuid.UUID] = None
     category_id: Optional[uuid.UUID] = None
@@ -239,6 +244,23 @@ class TransactionUpdate(BaseModel):
     @classmethod
     def normalize_currency(cls, value: object) -> object:
         return clean_currency_input(value, allow_null=False)
+
+    # These columns are NOT NULL too: an explicit null is a 422 here instead
+    # of a 500 at commit. Left out, they change nothing (exclude_unset).
+    @field_validator(
+        "type",
+        "description",
+        "date",
+        "account_id",
+        "is_ignored",
+        "exclude_from_pnl",
+        "status",
+    )
+    @classmethod
+    def refuse_null(cls, value: object, info: ValidationInfo) -> object:
+        if value is None:
+            raise ValueError(f"{info.field_name} cannot be null")
+        return value
 
     @field_validator("amount", "amount_primary", "fx_rate_used", "amount_primary_shown")
     @classmethod
@@ -318,6 +340,8 @@ class TransactionSettledBy(BaseModel):
 
 
 class TransactionRead(TransactionBase):
+    # A row stored before writes were checked keeps loading.
+    type: str  # ty: ignore[incompatible-attribute-override]
     id: uuid.UUID
     user_id: uuid.UUID
     account_id: Optional[uuid.UUID] = None
@@ -354,6 +378,13 @@ class TransactionRead(TransactionBase):
     # date and the amount, so the dialog leaves it to the server (#483).
     fx_typed: bool = False
     attachment_count: int = 0
+    # Reimbursement links (#1126), filled by the list and the single read.
+    # An anchor carries its amount less what its counterparts pay back
+    # (negative once paid back more than in full; null without a rate for a
+    # counterpart in another currency); a counterpart what is left of it.
+    reimbursement_role: Optional[Literal["anchor", "counterpart"]] = None
+    reimbursement_net: Optional[float] = None
+    reimbursement_unallocated: Optional[float] = None
     installment_number: Optional[int] = None
     total_installments: Optional[int] = None
     installment_total_amount: Optional[float] = None

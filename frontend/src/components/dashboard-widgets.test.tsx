@@ -103,6 +103,16 @@ describe('SpendingDistributionWidget', () => {
     expect(screen.queryByText('Nothing')).not.toBeInTheDocument()
   })
 
+  it('names the uncategorized bucket in the reader language, whatever the API calls it', async () => {
+    api.dashboard.spendingByCategory.mockResolvedValue([
+      { category_id: 'rent', category_name: 'Rent', category_icon: 'house', category_color: '#111111', total: 700, projected_total: 700, percentage: 0 },
+      { category_id: null, category_name: 'Sem categoria', category_icon: 'circle-help', category_color: '#6B7280', total: 300, projected_total: 300, percentage: 0 },
+    ])
+    renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+    expect(await screen.findByText(t('dashboard.uncategorized'))).toBeInTheDocument()
+    expect(screen.queryByText('Sem categoria')).not.toBeInTheDocument()
+  })
+
   it('loads nothing for a collection of wallets only, and says there is nothing', () => {
     renderWithProviders(<SpendingDistributionWidget scope={{ ...PAST, noAccounts: true }} />)
     expect(api.dashboard.spendingByCategory).not.toHaveBeenCalled()
@@ -184,7 +194,7 @@ describe('AssistantWidget', () => {
   function renderAssistant(available: boolean) {
     const ask = vi.fn()
     const result = renderWithProviders(
-      <AssistantContext.Provider value={{ available, ask }}>
+      <AssistantContext.Provider value={{ available, ask, open: vi.fn() }}>
         <AssistantWidget />
       </AssistantContext.Provider>,
     )

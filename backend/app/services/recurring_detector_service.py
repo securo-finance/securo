@@ -1,6 +1,7 @@
 import calendar
 import math
 import re
+import unicodedata
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -58,6 +59,8 @@ MIN_OCCURRENCES_BY_CADENCE = {
 
 
 DATE_AND_ID_CLEANUP_REGEX = re.compile(r"(\b\d{2}/\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|#\s*\w+|\b\d{4,}\b|\*+)", re.IGNORECASE)
+# Trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
+TRAILING_PLACE_REGEX = re.compile(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$")
 
 
 def normalize_merchant_name(raw_name: Optional[str]) -> str:
@@ -66,11 +69,34 @@ def normalize_merchant_name(raw_name: Optional[str]) -> str:
         return "Unknown"
 
     cleaned = NOISE_PREFIX_REGEX.sub("", raw_name.strip())
-    cleaned = DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)
-    # Remove trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
-    cleaned = re.sub(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$", "", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    # A space, not nothing: "EBN*SPOTIFY" must keep "spotify" as a word for the
+    # whole-word match against a manual rule named "Spotify".
+    spaced = DATE_AND_ID_CLEANUP_REGEX.sub(" ", cleaned).strip()
+    # Decide on the place suffix from the name without those spaces, so the
+    # grouping key stays the same for "ACME*US" and "ACMEUS" (no suffix) and
+    # for "ACME CA*" and "ACME CA" (suffix dropped).
+    if TRAILING_PLACE_REGEX.search(DATE_AND_ID_CLEANUP_REGEX.sub("", cleaned)):
+        spaced = TRAILING_PLACE_REGEX.sub("", spaced)
+    cleaned = re.sub(r"\s+", " ", spaced).strip()
     return cleaned if len(cleaned) >= 2 else raw_name.strip()
+
+
+def merchant_key(raw_name: Optional[str]) -> str:
+    """Key that groups one merchant's charges: the normalized name, lowercased,
+    without spacing and punctuation. Banks print the same merchant with
+    different spacing and punctuation ("EBN*SPOTIFY", "EBN   *SPOTIFY",
+    "Apple.Com/Bill", "Applecombill"), which would otherwise split it into
+    patterns too sparse to detect. Emoji and other symbols stay: "Café ☕" and
+    "Café 🍕" are two places someone told apart on purpose."""
+    name = normalize_merchant_name(raw_name).lower()
+    key = "".join(char for char in name if char.isalnum() or _is_merchant_symbol(char))
+    return key or name
+
+
+def _is_merchant_symbol(char: str) -> bool:
+    """Emoji and other symbols, with the skin-tone modifiers that make 👍🏽 and
+    👍🏿 two names (Unicode files those as Sk, with the accents a bank may print)."""
+    return unicodedata.category(char) == "So" or "\U0001f3fb" <= char <= "\U0001f3ff"
 
 
 
@@ -227,9 +253,8 @@ async def detect_recurring_patterns(
         raw_name = tx.payee or tx.description
         if not raw_name:
             continue
-        norm_name = normalize_merchant_name(raw_name)
         direction = FlowDirectionEnum.INFLOW if tx.type == "credit" else FlowDirectionEnum.OUTFLOW
-        key = (norm_name.lower(), direction)
+        key = (merchant_key(raw_name), direction)
         clusters.setdefault(key, []).append(tx)
 
     detected_items: list[DetectedRecurringItem] = []
@@ -237,12 +262,15 @@ async def detect_recurring_patterns(
     total_annual_sub_cost = Decimal("0.00")
     active_subs_count = 0
 
-    for (norm_key, direction), tx_list in clusters.items():
+    for (_cluster_key, direction), tx_list in clusters.items():
         if len(tx_list) < min_occurrences:
             continue
 
         # Sort dates
         sorted_txs = sorted(tx_list, key=lambda t: t.date)
+        # Spellings vary inside a cluster; name it after the latest charge, in the
+        # same form callers compare against (normalize_merchant_name, lowercased).
+        norm_key = normalize_merchant_name(sorted_txs[-1].payee or sorted_txs[-1].description).lower()
         dates = [t.date for t in sorted_txs]
 
         # Calculate interval deltas

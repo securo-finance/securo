@@ -7,9 +7,13 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
+from app.core.app_clock import app_today
 from app.core.auth import current_active_user
 from app.core.config import get_settings
 from app.core.database import get_async_session
+from app.core.money import MoneyOutOfRange
 from app.core.workspace_context import (
     WorkspaceContext,
     current_workspace,
@@ -31,10 +35,16 @@ from app.schemas.asset_import import (
     AssetImportResult,
 )
 from app.schemas.asset import (
+    ArchivedAssetCountsRead,
+    AssetArchiveBatchRequest,
+    AssetArchiveBatchResponse,
     AssetBuyCreate,
     AssetCreate,
     AssetPriceRefreshResult,
+    AssetPurchaseBackfillRequest,
+    AssetPurchaseBackfillResponse,
     AssetRead,
+    AssetReorder,
     AssetTransactionCreate,
     AssetTransactionRead,
     AssetTransactionUpdate,
@@ -42,10 +52,15 @@ from app.schemas.asset import (
     AssetValueCreate,
     AssetValueRead,
     BenchmarkMatch,
+    CustomBenchmarkCreate,
+    CustomBenchmarkRead,
+    CustomBenchmarkUpdate,
     HoldingTradeImportIssueRead,
     HoldingTradeImportRead,
     MarketSymbolMatch,
     MarketSymbolQuote,
+    PerformanceMethod,
+    PortfolioInvestedPoint,
     PortfolioPerformanceRead,
 )
 from app.services import (
@@ -53,12 +68,17 @@ from app.services import (
     asset_service,
     asset_transaction_service,
     connection_service,
+    custom_benchmark_service,
+    portfolio_invested_service,
     portfolio_performance_service,
 )
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/assets", tags=["assets"])
+router = APIRouter(
+    prefix="/api/assets", tags=["assets"],
+    dependencies=[Depends(require_module(ModuleId.ASSETS))],
+)
 
 
 # ----------------------------------------------------------------------------
@@ -134,6 +154,14 @@ async def market_quote(
 # ----------------------------------------------------------------------------
 
 
+def _require_benchmarks_enabled() -> None:
+    if not get_settings().performance_benchmarks_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Benchmark comparison is disabled on this server.",
+        )
+
+
 @router.get("/benchmarks/search", response_model=list[BenchmarkMatch])
 async def benchmark_search(
     q: str = Query(..., min_length=2, max_length=64),
@@ -141,11 +169,7 @@ async def benchmark_search(
     _: User = Depends(current_active_user),
 ) -> list[BenchmarkMatch]:
     """Search index catalogs only when the Performance tab asks for it."""
-    if not get_settings().performance_benchmarks_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Benchmark comparison is disabled on this server.",
-        )
+    _require_benchmarks_enabled()
     try:
         return await get_benchmark_provider().search(q, limit=limit)
     except BenchmarkRateLimitedError as exc:
@@ -158,6 +182,79 @@ async def benchmark_search(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Benchmark search is temporarily unavailable.",
         ) from exc
+
+
+@router.get("/benchmarks/custom", response_model=list[CustomBenchmarkRead])
+async def list_custom_benchmarks(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> list[CustomBenchmarkRead]:
+    """List workspace custom blended benchmarks."""
+    _require_benchmarks_enabled()
+    items = await custom_benchmark_service.list_custom_benchmarks(session, ctx.workspace.id)
+    return [CustomBenchmarkRead.model_validate(item) for item in items]
+
+
+@router.post(
+    "/benchmarks/custom",
+    response_model=CustomBenchmarkRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_custom_benchmark(
+    data: CustomBenchmarkCreate,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> CustomBenchmarkRead:
+    """Create a workspace custom blended benchmark."""
+    _require_benchmarks_enabled()
+    try:
+        created = await custom_benchmark_service.create_custom_benchmark(
+            session, ctx.workspace.id, data
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    return CustomBenchmarkRead.model_validate(created)
+
+
+@router.patch("/benchmarks/custom/{benchmark_id}", response_model=CustomBenchmarkRead)
+async def update_custom_benchmark(
+    benchmark_id: uuid.UUID,
+    data: CustomBenchmarkUpdate,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> CustomBenchmarkRead:
+    """Replace a workspace custom blended benchmark's name and components."""
+    _require_benchmarks_enabled()
+    updated = await custom_benchmark_service.update_custom_benchmark(
+        session, ctx.workspace.id, benchmark_id, data
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Custom benchmark not found",
+        )
+    return CustomBenchmarkRead.model_validate(updated)
+
+
+@router.delete("/benchmarks/custom/{benchmark_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_custom_benchmark(
+    benchmark_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    """Delete a workspace custom blended benchmark."""
+    _require_benchmarks_enabled()
+    deleted = await custom_benchmark_service.delete_custom_benchmark(
+        session, ctx.workspace.id, benchmark_id
+    )
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Custom benchmark not found",
+        )
 
 
 async def _trade_import_read(session: AsyncSession, workspace_id: uuid.UUID) -> HoldingTradeImportRead:
@@ -199,6 +296,7 @@ async def portfolio_performance(
     provider: list[str] | None = Query(None),
     benchmark: list[str] | None = Query(None),
     period: str = Query("1y", pattern="^(3m|6m|ytd|1y|3y|5y)$"),
+    method: PerformanceMethod = Query("twr"),
     asset_group_ids: list[uuid.UUID] | None = Query(None),
     selected_asset_group_ids: list[uuid.UUID] | None = Query(None),
     asset_ids: list[uuid.UUID] | None = Query(None),
@@ -212,7 +310,7 @@ async def portfolio_performance(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="provider and benchmark must contain the same number of values",
         )
-    if any(item not in {"yahoo", "b3"} for item in providers):
+    if any(item not in {"yahoo", "b3", "custom"} for item in providers):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Unknown benchmark provider",
@@ -227,7 +325,17 @@ async def portfolio_performance(
     # client keys each series by the provider and symbol it sent.
     unique: dict[tuple[str, str], tuple[str, str]] = {}
     for provider_name, symbol in zip(providers, symbols, strict=True):
-        unique.setdefault((provider_name, symbol.upper()), (provider_name, symbol))
+        if provider_name == "custom":
+            try:
+                dedup_symbol = str(uuid.UUID(symbol))
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invalid benchmark symbol",
+                ) from exc
+        else:
+            dedup_symbol = symbol.upper()
+        unique.setdefault((provider_name, dedup_symbol), (provider_name, symbol))
     comparisons = list(unique.values())
     if len(comparisons) > 5:
         raise HTTPException(
@@ -248,6 +356,7 @@ async def portfolio_performance(
         asset_group_ids,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        method=method,
     )
 
 
@@ -340,6 +449,23 @@ async def refresh_all_asset_prices(
     return AssetPriceRefreshResult(**summary)
 
 
+@router.put("/order", status_code=status.HTTP_204_NO_CONTENT)
+async def reorder_assets(
+    data: AssetReorder,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    try:
+        reordered = await asset_service.reorder_assets(session, ctx.workspace.id, data.asset_ids)
+    except asset_service.MixedWalletsError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Holdings must belong to one wallet",
+        )
+    if not reordered:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more holdings not found")
+
+
 @router.get("", response_model=list[AssetRead])
 async def list_assets(
     include_archived: bool = False,
@@ -361,12 +487,35 @@ async def list_assets(
     return assets
 
 
+@router.get("/archived-count", response_model=ArchivedAssetCountsRead)
+async def archived_asset_counts(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> ArchivedAssetCountsRead:
+    return await asset_service.get_archived_asset_counts(session, ctx.workspace.id)
+
+
 @router.get("/portfolio-trend")
 async def portfolio_trend(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await asset_service.get_portfolio_trend(session, ctx.workspace.id, ctx.user_id)
+    # The chart ends today, so its last point equals the holdings list and
+    # the dashboard; entries dated ahead stay stored and show from their day.
+    return await asset_service.get_portfolio_trend(
+        session, ctx.workspace.id, ctx.user_id, until=app_today()
+    )
+
+
+@router.get("/portfolio-invested", response_model=list[PortfolioInvestedPoint])
+async def portfolio_invested(
+    asset_group_ids: list[uuid.UUID] | None = Query(None),
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await portfolio_invested_service.get_invested_capital(
+        session, ctx.workspace.id, ctx.user_id, asset_group_ids
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -564,6 +713,30 @@ async def delete_asset_transaction(
     return asset
 
 
+@router.post("/archive", response_model=AssetArchiveBatchResponse)
+async def archive_assets_batch(
+    data: AssetArchiveBatchRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    try:
+        updated_count, missing_ids = await asset_service.set_assets_archived(
+            session,
+            ctx.workspace.id,
+            data.asset_ids,
+            is_archived=data.is_archived,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        )
+    return AssetArchiveBatchResponse(
+        updated_count=updated_count,
+        missing_ids=missing_ids,
+    )
+
+
 @router.get("/{asset_id}", response_model=AssetRead)
 async def get_asset(
     asset_id: uuid.UUID,
@@ -582,7 +755,10 @@ async def create_asset(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await asset_service.create_asset(session, ctx.workspace.id, ctx.user_id, data)
+    try:
+        return await asset_service.create_asset(session, ctx.workspace.id, ctx.user_id, data)
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.patch("/{asset_id}", response_model=AssetRead)
@@ -593,12 +769,58 @@ async def update_asset(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    asset = await asset_service.update_asset(
-        session, asset_id, ctx.workspace.id, ctx.user_id, data, regenerate_growth=regenerate_growth
-    )
+    try:
+        asset = await asset_service.update_asset(
+            session, asset_id, ctx.workspace.id, ctx.user_id, data, regenerate_growth=regenerate_growth
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        )
     if not asset:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
     return asset
+
+
+@router.post("/{asset_id}/backfill", response_model=AssetPurchaseBackfillResponse)
+async def backfill_asset_purchase_history(
+    asset_id: uuid.UUID,
+    data: AssetPurchaseBackfillRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    if (
+        data.purchase_date is None
+        and data.purchase_price is None
+        and not data.values
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="provide at least one of purchase_date, purchase_price, or values",
+        )
+    try:
+        res = await asset_service.backfill_asset_purchase_history(
+            session,
+            asset_id,
+            ctx.workspace.id,
+            ctx.user_id,
+            purchase_date=data.purchase_date,
+            purchase_price=data.purchase_price,
+            values=[(v.date, v.amount) for v in data.values],
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        )
+    if res is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+    updated_asset, values_created = res
+    return AssetPurchaseBackfillResponse(
+        asset=updated_asset,
+        values_created=values_created,
+    )
 
 
 @router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -644,7 +866,10 @@ async def add_asset_value(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    value = await asset_service.add_asset_value(session, asset_id, ctx.workspace.id, data)
+    try:
+        value = await asset_service.add_asset_value(session, asset_id, ctx.workspace.id, data)
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     if value is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
     return value

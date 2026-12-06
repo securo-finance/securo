@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/remembered-range'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -34,6 +35,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
+import { Hint } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
@@ -132,6 +134,31 @@ const INTERVAL_LABELS: Record<string, string> = {
   weekly: 'intervalWeekly',
   monthly: 'intervalMonthly',
   yearly: 'intervalYearly',
+}
+
+// The presets and intervals show short labels (3M, YTD, D, W...). Each one gets
+// its full name in a tooltip. Cash Flow looks forward, so its presets read as
+// the coming months, and the other tabs read as the months just past.
+const RANGE_HINTS: Record<string, string> = {
+  '30d': 'rangeHint30d',
+  '3m': 'rangeHintLast3m',
+  '6m': 'rangeHintLast6m',
+  '1y': 'rangeHintLast12m',
+  '2y': 'rangeHintLast24m',
+  ytd: 'rangeHintYtd',
+}
+
+const FORWARD_RANGE_HINTS: Record<string, string> = {
+  '3m': 'rangeHintNext3m',
+  '6m': 'rangeHintNext6m',
+  '12m': 'rangeHintNext12m',
+}
+
+const INTERVAL_HINTS: Record<string, string> = {
+  daily: 'intervalHintDaily',
+  weekly: 'intervalHintWeekly',
+  monthly: 'intervalHintMonthly',
+  yearly: 'intervalHintYearly',
 }
 
 const RANGE_LABELS: Record<string, string> = {
@@ -443,6 +470,38 @@ export default function ReportsPage() {
     // handleSelectTab and activeTab change each render; what matters is the list and whether the active tab is on it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportsLayout.ready, pluginReportsSettled, activeShown, firstShown])
+
+  // A link can name the report and its period (?tab=&range=), from the
+  // assistant among others (ADR 0073). Applied once the list of reports is
+  // known, and again whenever the address asks for another one.
+  const [searchParams] = useSearchParams()
+  const urlTab = searchParams.get('tab')
+  const urlRange = searchParams.get('range')
+  // Keyed on the navigation: the same link opened again restores its report
+  // after another was picked by hand.
+  const { key: navigationKey } = useLocation()
+  const appliedLink = useRef<string | null>(null)
+  useEffect(() => {
+    if (!reportsLayout.ready || !pluginReportsSettled || (!urlTab && !urlRange)) return
+    const asked = navigationKey
+    if (appliedLink.current === asked) return
+    const tab = urlTab ? shownTabs.find((t) => t.key === urlTab) : allTabs.find((t) => t.key === activeTab)
+    if (!tab) return
+    appliedLink.current = asked
+    openedOnLayout.current = true
+    // A named report is selected even if it looks current: the layout may
+    // have queued its own first tab in this same render, after `activeTab`
+    // was read.
+    if (urlTab) handleSelectTab(tab.key)
+    if (urlRange && tab.rangeOptions.some((r) => r.key === urlRange)) {
+      setRangeKey(urlRange)
+      setPeriodOffset(0)
+      // The period's summary, not a point picked on the chart before.
+      setSelectedDate(null)
+    }
+    // handleSelectTab and the tab lists change each render; what matters is what the address asks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportsLayout.ready, pluginReportsSettled, urlTab, urlRange, navigationKey])
 
   // Year picker (issue #765): one entry per year the workspace's data
   // covers, from this year back to the oldest transaction. Hidden until the
@@ -798,29 +857,37 @@ export default function ReportsPage() {
                 <button
                   type="button"
                   onClick={() => setCashFlowBaseline((v) => !v)}
-                  className="flex items-center gap-2 hover:text-foreground transition-colors"
+                  className="group flex items-center gap-2 hover:text-foreground transition-colors"
                   aria-pressed={cashFlowBaseline}
                 >
                   <span
                     className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors ${
-                      cashFlowBaseline ? 'bg-primary' : 'bg-muted'
+                      // Off, the track is muted-foreground so it holds 3:1 against the
+                      // card and the white knob in both themes (WCAG 1.4.11; bg-muted
+                      // gave 1.1:1). Hover moves it a step, still above 3:1.
+                      cashFlowBaseline
+                        ? 'bg-primary group-hover:bg-primary/85'
+                        : 'bg-muted-foreground group-hover:bg-foreground/70 dark:group-hover:bg-foreground/45'
                     }`}
                   >
                     <span
-                      className={`inline-block h-2.5 w-2.5 transform rounded-full bg-white transition-transform ${
+                      className={`inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow-sm transition-transform ${
                         cashFlowBaseline ? 'translate-x-3 rtl:-translate-x-3' : 'translate-x-0.5 rtl:-translate-x-0.5'
                       }`}
                     />
                   </span>
                   {t('reports.includeEstimate')}
                 </button>
-                <span
-                  title={t('reports.includeEstimateHelp')}
-                  aria-label={t('reports.includeEstimateHelp')}
-                  className="inline-flex cursor-help"
-                >
-                  <HelpCircle className="h-3.5 w-3.5 opacity-60" />
-                </span>
+                {/* Only the "?" opens the explanation, and only it lights up. */}
+                <Hint label={t('reports.includeEstimateHelp')}>
+                  <button
+                    type="button"
+                    aria-label={t('reports.includeEstimateHelp')}
+                    className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                  </button>
+                </Hint>
               </div>
             )}
             {/* On a phone the presets, the custom range and the year picker do
@@ -831,19 +898,25 @@ export default function ReportsPage() {
               className="flex min-w-0 max-w-full items-center overflow-x-auto rounded-lg border border-border bg-card"
               data-testid="reports-range-bar"
             >
-              {rangeOptions.map((opt) => (
-                <button
-                  key={opt.key}
-                  onClick={() => { setRangeKey(opt.key); setPeriodOffset(0); setSelectedDate(null) }}
-                  className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    rangeKey === opt.key
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                  }`}
-                >
-                  {t(`reports.${RANGE_LABELS[opt.key]}`)}
-                </button>
-              ))}
+              {rangeOptions.map((opt) => {
+                const hint = (isCashFlow ? FORWARD_RANGE_HINTS : RANGE_HINTS)[opt.key]
+                const button = (
+                  <button
+                    key={opt.key}
+                    onClick={() => { setRangeKey(opt.key); setPeriodOffset(0); setSelectedDate(null) }}
+                    className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      rangeKey === opt.key
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                    }`}
+                  >
+                    {t(`reports.${RANGE_LABELS[opt.key]}`)}
+                  </button>
+                )
+                return hint ? (
+                  <Hint key={opt.key} label={t(`reports.${hint}`)}>{button}</Hint>
+                ) : button
+              })}
               {supportsCustomRange && (
                 <DateRangePicker
                   variant="segment"
@@ -867,21 +940,22 @@ export default function ReportsPage() {
               )}
               {supportsCustomRange && yearOptions.length > 1 && (
                 <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={activeYear !== undefined ? `${t('reports.year')} ${activeYear}` : t('reports.year')}
-                      title={t('reports.yearPickerHelp')}
-                      className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        activeYear !== undefined
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                      }`}
-                    >
-                      <CalendarDays className="me-1 inline h-3.5 w-3.5" />
-                      {activeYear !== undefined ? activeYear : t('reports.year')}
-                    </button>
-                  </PopoverTrigger>
+                  <Hint label={t('reports.yearPickerHelp')}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={activeYear !== undefined ? `${t('reports.year')} ${activeYear}` : t('reports.year')}
+                        className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          activeYear !== undefined
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                        }`}
+                      >
+                        <CalendarDays className="me-1 inline h-3.5 w-3.5" />
+                        {activeYear !== undefined ? activeYear : t('reports.year')}
+                      </button>
+                    </PopoverTrigger>
+                  </Hint>
                   <PopoverContent align="start" className="w-auto p-1">
                     <div className="max-h-64 overflow-y-auto">
                       {yearOptions.map((year) => (
@@ -912,43 +986,46 @@ export default function ReportsPage() {
                 className="flex items-center rounded-lg border border-border bg-card overflow-hidden"
                 data-testid="reports-period-nav"
               >
-                <button
-                  type="button"
-                  aria-label={t('reports.periodPrev')}
-                  title={t('reports.periodPrev')}
-                  onClick={() => { setPeriodOffset((o) => o - 1); setSelectedDate(null) }}
-                  className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
+                <Hint label={t('reports.periodPrev')}>
+                  <button
+                    type="button"
+                    aria-label={t('reports.periodPrev')}
+                    onClick={() => { setPeriodOffset((o) => o - 1); setSelectedDate(null) }}
+                    className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                </Hint>
                 <span className="min-w-24 px-1 text-center text-xs font-semibold tabular-nums" data-testid="reports-period-label">
                   {periodLabel}
                 </span>
-                <button
-                  type="button"
-                  aria-label={t('reports.periodNext')}
-                  title={t('reports.periodNext')}
-                  disabled={periodOffset === 0}
-                  onClick={() => { setPeriodOffset((o) => o + 1); setSelectedDate(null) }}
-                  className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50 disabled:opacity-40 disabled:hover:bg-transparent"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
+                <Hint label={t('reports.periodNext')}>
+                  <button
+                    type="button"
+                    aria-label={t('reports.periodNext')}
+                    disabled={periodOffset === 0}
+                    onClick={() => { setPeriodOffset((o) => o + 1); setSelectedDate(null) }}
+                    className="px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/50 disabled:opacity-40 disabled:hover:bg-transparent"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </Hint>
               </div>
             )}
             <div className={`flex items-center rounded-lg border border-border bg-card overflow-hidden ${isMoneyMap || isPluginReport ? 'hidden' : ''}`}>
               {intervalOptions.map((opt) => (
-                <button
-                  key={opt.key}
-                  onClick={() => { setInterval(opt.value); setSelectedDate(null) }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                    interval === opt.value
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                  }`}
-                >
-                  {t(`reports.${INTERVAL_LABELS[opt.key]}`)}
-                </button>
+                <Hint key={opt.key} label={t(`reports.${INTERVAL_HINTS[opt.key]}`)}>
+                  <button
+                    onClick={() => { setInterval(opt.value); setSelectedDate(null) }}
+                    className={`px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      interval === opt.value
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                    }`}
+                  >
+                    {t(`reports.${INTERVAL_LABELS[opt.key]}`)}
+                  </button>
+                </Hint>
               ))}
             </div>
           </div>
@@ -984,17 +1061,18 @@ export default function ReportsPage() {
           </button>
         ))}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ms-auto mt-1 mb-1 h-8 shrink-0 gap-1.5 px-2 text-muted-foreground"
-          aria-label={t('library.manageReports')}
-          title={t('library.manageReports')}
-          onClick={() => openLibrary('reports')}
-        >
-          <LibraryBig size={15} />
-          <span className="hidden sm:inline">{t('library.manageReportsShort')}</span>
-        </Button>
+        <Hint label={t('library.manageReports')}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ms-auto mt-1 mb-1 h-8 shrink-0 gap-1.5 px-2 text-muted-foreground"
+            aria-label={t('library.manageReports')}
+            onClick={() => openLibrary('reports')}
+          >
+            <LibraryBig size={15} />
+            <span className="hidden sm:inline">{t('library.manageReportsShort')}</span>
+          </Button>
+        </Hint>
       </div>
 
       {isStatement && (noAccounts ? (
@@ -1054,18 +1132,25 @@ export default function ReportsPage() {
                 <p className="text-xs font-medium text-muted-foreground mb-0.5 uppercase tracking-wider">
                   {t(currentTab.labelKey)}
                 </p>
-                <div className="flex items-baseline gap-3">
-                  <p className="text-3xl font-bold tabular-nums text-foreground">
+                {/* A value of a billion or more fills a phone: the change
+                    moves to the next line instead of past the card's edge,
+                    and the value never breaks after its minus sign. From sm
+                    up the row stays on one line, so the column keeps the
+                    width of the value and the change together. */}
+                <div className="flex flex-wrap sm:flex-nowrap items-baseline gap-x-3" data-testid="reports-headline">
+                  <p className="text-2xl sm:text-3xl font-bold tabular-nums text-foreground whitespace-nowrap">
                     {mask(formatCurrency(summary?.primary_value ?? 0, userCurrency, locale))}
                   </p>
                   {summary?.change_percent !== null && summary?.change_percent !== undefined && (
-                    <span className={`text-sm font-semibold tabular-nums ${changeColor}`}>
+                    <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${changeColor}`}>
                       {changePrefix}{summary.change_percent.toFixed(1)}%
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {mask(`${changePrefix}${formatCurrency(summary?.change_amount ?? 0, userCurrency, locale)}`)}
+                  <span className="whitespace-nowrap">
+                    {mask(`${changePrefix}${formatCurrency(summary?.change_amount ?? 0, userCurrency, locale)}`)}
+                  </span>
                   {' '}{t(meta?.type === 'cash_flow' ? 'reports.vsToday' : 'reports.vsStart')}
                 </p>
               </div>
@@ -1081,7 +1166,7 @@ export default function ReportsPage() {
                         {t(`reports.${b.key}`, { defaultValue: b.label })}
                       </p>
                     </div>
-                    <p className="text-lg font-bold tabular-nums text-foreground">
+                    <p className="text-lg font-bold tabular-nums text-foreground whitespace-nowrap">
                       {mask(formatCurrency(b.value, userCurrency, locale))}
                     </p>
                   </div>
@@ -1127,11 +1212,11 @@ export default function ReportsPage() {
       {/* Flow (Sankey) */}
       {isMoneyMap && (
         <div className="bg-card rounded-xl border border-border shadow-sm mb-5">
-          <div className="px-5 pt-5 pb-2 flex items-center justify-between">
+          <div className="px-5 pt-5 pb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <p className="text-sm font-semibold text-foreground">
               {t('reports.moneyMap')}
             </p>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--chart-income)' }} />
                 <span className="text-[11px] text-muted-foreground">{t('reports.income')}</span>
@@ -1706,22 +1791,26 @@ export default function ReportsPage() {
                 <div className="flex items-center gap-2">
                   {hasPagination && (
                     <div className="flex items-center gap-0.5">
-                      <button
-                        onClick={() => setSparklinePage((p) => Math.max(0, p - 1))}
-                        disabled={sparklinePage === 0}
-                        aria-label={t('common.previous')}
-                        className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                      </button>
-                      <button
-                        onClick={() => setSparklinePage((p) => Math.min(totalPages - 1, p + 1))}
-                        disabled={sparklinePage >= totalPages - 1}
-                        aria-label={t('common.next')}
-                        className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-                      </button>
+                      <Hint label={t('common.previous')}>
+                        <button
+                          onClick={() => setSparklinePage((p) => Math.max(0, p - 1))}
+                          disabled={sparklinePage === 0}
+                          aria-label={t('common.previous')}
+                          className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+                        </button>
+                      </Hint>
+                      <Hint label={t('common.next')}>
+                        <button
+                          onClick={() => setSparklinePage((p) => Math.min(totalPages - 1, p + 1))}
+                          disabled={sparklinePage >= totalPages - 1}
+                          aria-label={t('common.next')}
+                          className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+                        </button>
+                      </Hint>
                     </div>
                   )}
                   <div className="flex items-center rounded-lg border border-border bg-muted/30 overflow-hidden">

@@ -8,6 +8,7 @@ error, both through the API and through the MCP tools (issue #270). Every
 caller validates with these helpers so the two paths keep one rule.
 """
 from decimal import ROUND_HALF_UP, Decimal
+from functools import cache
 
 # `Numeric(15, 2)`: 13 digits and two decimals on each side.
 CENTS = Decimal("0.01")
@@ -44,14 +45,73 @@ def bounded_conversion(value: Decimal, field: str = "amount_primary") -> Decimal
 
     The rate comes from the stored FX table, not from the client, so a large
     amount in a weak currency can convert past the column even though the
-    amount itself fits: 2e12 USD is about 1e13 BRL (issue #422). Refused with
+    amount itself fits: 2e12 USD is about 1e13 BRL (issue #1795). Refused with
     `MoneyOutOfRange` (a 422 on the routes) instead of failing at flush with a
     raw database error.
     Pass the value already rounded the way the caller stores it; it comes
     back unchanged. The sign is kept: callers stamp signed amounts too.
     """
+    if not value.is_finite():
+        raise MoneyOutOfRange(f"{field} must be a finite number")
     if abs(value) > MAX_MONEY_AMOUNT:
         raise MoneyOutOfRange(f"{field} must be at most {MAX_MONEY_AMOUNT}")
+    return value
+
+
+def quantize_bounded_conversion(
+    value: Decimal,
+    field: str = "amount_primary",
+    *,
+    rounding: str = ROUND_HALF_UP,
+) -> Decimal:
+    """Round a computed conversion to cents, then enforce `bounded_conversion`.
+
+    Checking finiteness and the column ceiling (+1 for half-cent rounding)
+    before calling ``quantize`` avoids ``decimal.InvalidOperation`` on huge
+    or non-finite intermediate values (issue #1795).
+    """
+    if not value.is_finite() or abs(value) > MAX_MONEY_AMOUNT + Decimal("1"):
+        return bounded_conversion(value, field)
+    return bounded_conversion(value.quantize(CENTS, rounding=rounding), field)
+
+
+@cache
+def max_asset_value() -> Decimal:
+    """The largest value `asset_values.amount` holds, read from its column.
+
+    The asset columns keep 6 decimals and have their own width — today
+    `Numeric(19, 6)`, 13 integer digits like the money columns, after
+    migration 144 widened it from `Numeric(15, 6)`. The bound is taken from
+    the model instead of written down here so a migration that changes the
+    column moves it along.
+    """
+    from sqlalchemy import Numeric
+
+    from app.models.asset_value import AssetValue
+
+    column = AssetValue.__table__.c.amount.type
+    if not isinstance(column, Numeric) or column.precision is None or column.scale is None:
+        raise TypeError("asset_values.amount must be Numeric with a fixed precision and scale")
+    integer_digits = column.precision - column.scale
+    return Decimal(10) ** integer_digits - Decimal(1).scaleb(-column.scale)
+
+
+def bounded_asset_value(value: Decimal, field: str = "amount") -> Decimal:
+    """A value worked out for `asset_values.amount`, or a readable refusal.
+
+    The value is usually not the client's: a growth rule compounded for years,
+    a provider balance in a weak currency, units × price. Any of them can go
+    past the column while every input fits, and then the write fails at flush
+    with a raw `NumericValueOutOfRangeError` — a 500 instead of an answer
+    (issue #642). The ceiling is the column's own (`max_asset_value`), and
+    `NaN` and `Infinity` are refused here too: the column can hold neither,
+    and `NaN` cannot even be compared.
+    """
+    if not value.is_finite():
+        raise MoneyOutOfRange(f"{field} must be a finite number")
+    ceiling = max_asset_value()
+    if abs(value) > ceiling:
+        raise MoneyOutOfRange(f"{field} must be at most {ceiling}")
     return value
 
 

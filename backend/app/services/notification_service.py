@@ -24,7 +24,9 @@ from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import row_security
 from app.core.app_clock import app_timezone, app_today
+from app.core.config import get_settings
 from app.core.feature_flags import feature_flag
 from app.models.bank_connection import BankConnection
 from app.models.budget import Budget
@@ -40,6 +42,7 @@ from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.notification import NotificationKind, NotificationStatus
 from app.services import notification_channels
 from app.services.module_service import ModuleId, resolve_modules
+from app.services.workspace_status_service import hold_active, in_active_workspace, is_suspended
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +55,12 @@ INVOICE_OVERDUE: NotificationKind = "invoice_overdue"
 BACKUP_FAILED: NotificationKind = "backup_failed"
 GROUP_EXPENSE: NotificationKind = "group_expense"
 GROUP_SETTLEMENT: NotificationKind = "group_settlement"
+QUOTA_EXCESS: NotificationKind = "quota_excess"
+ACCOUNT_CLOSING: NotificationKind = "account_closing"
+AGENT_ROUTINE: NotificationKind = "agent_routine"
 
 #: Kinds that only inform: told once, where it happens, and done once read.
-_EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT)
+_EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT, AGENT_ROUTINE)
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,10 @@ class _Kind:
     module: Optional[ModuleId] = None
     #: Whether only who can act on it hears of it, viewers left out.
     writers: bool = True
+    #: Only on a managed instance (MANAGED_INSTANCE); elsewhere it never exists.
+    managed: bool = False
+    #: Only with the agents module on (AGENTS_ENABLED).
+    agents: bool = False
 
 
 _KINDS: dict[NotificationKind, _Kind] = {
@@ -75,6 +85,11 @@ _KINDS: dict[NotificationKind, _Kind] = {
     GROUP_EXPENSE: _Kind(ModuleId.SPLIT_GROUPS, writers=False),
     GROUP_SETTLEMENT: _Kind(ModuleId.SPLIT_GROUPS, writers=False),
     BACKUP_FAILED: _Kind(),
+    QUOTA_EXCESS: _Kind(managed=True),
+    # The person can no longer write anywhere, so it is not for writers only.
+    ACCOUNT_CLOSING: _Kind(writers=False, managed=True),
+    # A routine's report goes to whoever set it up (ADR 0070).
+    AGENT_ROUTINE: _Kind(agents=True),
 }
 
 #: Failures only the person can end; the others may pass on their own, so they
@@ -200,11 +215,18 @@ async def mark_all_read(session: AsyncSession, workspace_id: uuid.UUID, user_id:
 
 def kinds_for(workspace: Workspace, *, can_write: bool) -> list[NotificationKind]:
     """The kinds someone with this access can get in this workspace."""
+    from app.agents.config import get_agent_settings
+
     modules = resolve_modules(workspace)
+    managed = get_settings().managed_instance
+    agents = get_agent_settings().enabled
     return [
         kind
         for kind, spec in _KINDS.items()
-        if (spec.module is None or spec.module.value in modules) and (can_write or not spec.writers)
+        if (spec.module is None or spec.module.value in modules)
+        and (can_write or not spec.writers)
+        and (managed or not spec.managed)
+        and (agents or not spec.agents)
     ]
 
 
@@ -221,6 +243,44 @@ async def _raise(session: AsyncSession, row: Notification, now: datetime) -> Non
     session.add(row)
     await session.flush()
     await notification_channels.queue(session, [row])
+
+
+# --- Routines (ADR 0070) ----------------------------------------------------
+
+
+async def routine_reported(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    routine_id: uuid.UUID,
+    run_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    routine_name: str,
+    title: str,
+) -> None:
+    """A routine wrote a report: tell whoever set it up.
+
+    Unlike the other kinds, `title` is a sentence: the agent wrote it, in
+    that person's language, and it is what the report is about."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or not _has(workspace, AGENT_ROUTINE):
+        return
+    row = Notification(
+        workspace_id=workspace_id,
+        user_id=user_id,
+        kind=AGENT_ROUTINE,
+        dedup_key=f"routine:{run_id}",
+        data={
+            "routine_id": str(routine_id),
+            "run_id": str(run_id),
+            "agent_id": str(agent_id),
+            "routine": routine_name[:120],
+            "title": title[:200],
+        },
+        created_at=_now(),
+    )
+    await _raise(session, row, _now())
 
 
 # --- Reconciling ------------------------------------------------------------
@@ -360,6 +420,8 @@ async def connection_changed(
     # What the caller wrote fails here, as its own error, not swallowed below.
     await session.flush()
     try:
+        if await is_suspended(session, connection.workspace_id):
+            return
         async with session.begin_nested():
             wanted: list[_Wanted] = []
             if not removed and _connection_wanted(connection, [connection.workspace_id]):
@@ -586,13 +648,15 @@ async def _inform(session: AsyncSession, kind: NotificationKind, told: list[_Tol
         if user is None or not user.is_active:
             continue
         workspace = await _workspace_for(session, item.user_id, item.group.workspace_id)
-        if workspace is None or not _has(workspace, kind):
+        if workspace is None or await is_suspended(session, workspace.id) or not _has(workspace, kind):
             continue
         rows = {
             row.workspace_id: row
             for row in await session.scalars(
                 select(Notification).where(
-                    Notification.user_id == item.user_id, Notification.dedup_key == item.key
+                    Notification.user_id == item.user_id,
+                    Notification.dedup_key == item.key,
+                    in_active_workspace(Notification.workspace_id),
                 )
             )
         }
@@ -814,6 +878,7 @@ async def settlement_recorded(
                         Notification.kind == GROUP_SETTLEMENT,
                         Notification.resolved_at.is_(None),
                         Notification.data["settlement_id"].as_string() == str(settlement.id),
+                        in_active_workspace(Notification.workspace_id),
                     )
                 )
                 for row in rows:
@@ -832,7 +897,7 @@ async def _check_group_events(session: AsyncSession, workspace: Workspace) -> No
         await session.execute(
             select(Notification).where(
                 Notification.workspace_id == workspace.id,
-                Notification.kind.in_(_EVENTS),
+                Notification.kind.in_((GROUP_EXPENSE, GROUP_SETTLEMENT)),
                 Notification.resolved_at.is_(None),
             )
         )
@@ -870,6 +935,144 @@ async def _check_backups(session: AsyncSession, workspace: Workspace) -> None:
     await _reconcile(session, workspace.id, BACKUP_FAILED, wanted)
 
 
+# --- Limits of a managed instance (ADR 0055) ---------------------------------
+
+
+async def _quota_wanted(session: AsyncSession, owner: Optional[uuid.UUID]) -> list[_Wanted]:
+    """The account that created the workspace is above a number and the operator set a date.
+
+    Told to that account alone, when the date is set and again when it comes
+    (`newest` moves from "0" to "1"); over once the account fits or the date is
+    cleared. The date is in the key, so a moved date is a notice of its own.
+    The numbers are the ones `check_fit` gives the operator, counted across the
+    account whatever workspace the session works for.
+    """
+    from app.services import quota_service
+
+    if not quota_service.enforced() or owner is None:
+        return []
+    standing = await quota_service.standing(session, owner)
+    if standing is None or standing.effective_at is None or standing.fit.allowed:
+        return []
+    user = await session.get(User, owner)
+    if user is None or not user.is_active:
+        return []
+    data = {
+        "effective_at": standing.effective_at.isoformat(),
+        "in_effect": standing.in_effect,
+        "sync_paused": standing.sync_paused,
+        "counters": [
+            {"counter": f.counter, "current": f.current, "maximum": f.target, "excess": f.excess}
+            for f in standing.fit.counters
+            if f.excess > 0
+        ],
+    }
+    key = f"{QUOTA_EXCESS}:{data['effective_at']}"
+    return [_Wanted(owner, key, data, newest="1" if standing.in_effect else "0")]
+
+
+async def _check_quota(session: AsyncSession, workspace: Workspace) -> None:
+    wanted = await _quota_wanted(session, workspace.created_by_user_id)
+    await _reconcile(session, workspace.id, QUOTA_EXCESS, wanted)
+
+
+async def quota_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Tell the account now, in every active workspace it created, after the operator writes. Does not commit.
+
+    The operator's session works for no workspace; each notice is written
+    under its own workspace, so row security lets it through (ADR 0043).
+    Suspended workspaces take zero writes and active workspaces are held
+    active through the caller's commit (ADR 0052).
+    """
+    wanted = await _quota_wanted(session, user_id)
+    rows = await session.execute(
+        select(Workspace.id).where(
+            Workspace.created_by_user_id == user_id,
+            Workspace.is_archived.is_(False),
+            in_active_workspace(Workspace.id),
+        )
+    )
+    active = await hold_active(session, rows.scalars().all())
+    for workspace_id in sorted(active, key=str):
+        async with row_security.bound(session, workspace_id):
+            await _reconcile(session, workspace_id, QUOTA_EXCESS, wanted)
+            # Changes to existing notices are still pending here; flush them
+            # while this workspace is bound, or row security matches no row.
+            await session.flush()
+
+
+# --- An account the operator is closing (ADR 0059) ---------------------------
+
+
+async def _closing_wanted(session: AsyncSession, workspace_id: uuid.UUID) -> list[_Wanted]:
+    """Members of this workspace whose account the operator scheduled to close.
+
+    Told in every workspace the person is in, since none of them takes their
+    writes any more; over once the operator undoes it. The day is in the key,
+    so a moved day is a notice of its own.
+    """
+    if not get_settings().managed_instance:
+        return []
+    member_ids = set(
+        (
+            await session.execute(select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id))
+        ).scalars().all()
+    )
+    # A manager acts with owner rights from outside the roster (ADR 0003).
+    manager_id = await session.scalar(select(Workspace.managed_by_user_id).where(Workspace.id == workspace_id))
+    if manager_id is not None:
+        member_ids.add(manager_id)
+    if not member_ids:
+        return []
+    # Not a join: users.id is stored in another form on SQLite (see list_members).
+    users = (
+        await session.execute(
+            select(User).where(User.id.in_(member_ids), User.closing_on.is_not(None), User.is_active.is_(True))
+        )
+    ).unique().scalars()
+    wanted = []
+    for user in users:
+        if user.closing_on is None:
+            continue
+        closing_on = user.closing_on.isoformat()
+        # `newest`: a day that comes back after another one was set is told again.
+        wanted.append(
+            _Wanted(user.id, f"{ACCOUNT_CLOSING}:{closing_on}", {"closing_on": closing_on}, newest=closing_on)
+        )
+    return sorted(wanted, key=lambda item: str(item.user_id))
+
+
+async def _check_closing(session: AsyncSession, workspace: Workspace) -> None:
+    await _reconcile(session, workspace.id, ACCOUNT_CLOSING, await _closing_wanted(session, workspace.id))
+
+
+async def closing_changed(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Tell the person now, in every active workspace they are in, after the operator writes. Does not commit.
+
+    Suspended workspaces take zero writes and active workspaces are held
+    active through the caller's commit (ADR 0052).
+    """
+    rows = await session.execute(
+        select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
+    )
+    managed = await session.execute(select(Workspace.id).where(Workspace.managed_by_user_id == user_id))
+    workspace_ids = set(rows.scalars().all()) | set(managed.scalars().all())
+    if not workspace_ids:
+        return
+    live = await session.execute(
+        select(Workspace.id).where(
+            Workspace.id.in_(workspace_ids),
+            Workspace.is_archived.is_(False),
+            in_active_workspace(Workspace.id),
+        )
+    )
+    active = await hold_active(session, live.scalars().all())
+    for workspace_id in sorted(active, key=str):
+        async with row_security.bound(session, workspace_id):
+            await _reconcile(session, workspace_id, ACCOUNT_CLOSING, await _closing_wanted(session, workspace_id))
+            await session.flush()
+
+
 # --- Scheduled --------------------------------------------------------------
 
 _CHECKS = (
@@ -881,6 +1084,8 @@ _CHECKS = (
     _check_invoices,
     _check_group_events,
     _check_backups,
+    _check_quota,
+    _check_closing,
 )
 
 
@@ -888,10 +1093,18 @@ async def evaluate_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> 
     """Every check, each on its own: one that fails leaves its notifications as they were."""
     for check in _CHECKS:
         try:
-            workspace = await session.get(Workspace, workspace_id)
-            if workspace is None or workspace.is_archived:
+            workspace = await session.get(Workspace, workspace_id, populate_existing=True)
+            if workspace is None or workspace.is_archived or await is_suspended(session, workspace_id):
+                return
+            # Hold the workspace active through the check and its commit so a
+            # suspension waits for this check and stops the rest (ADR 0052).
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
                 return
             await check(session, workspace)
+            if workspace_id not in await hold_active(session, [workspace_id]):
+                await session.rollback()
+                return
             await session.commit()
         except Exception:
             await session.rollback()
@@ -899,13 +1112,31 @@ async def evaluate_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> 
 
 
 async def prune(session: AsyncSession) -> None:
+    cutoff = _now() - _KEEP_RESOLVED
+    stale = or_(
+        Notification.resolved_at < cutoff,
+        Notification.kind.in_(_EVENTS) & (Notification.notified_at < cutoff),
+    )
+    # Suspended workspaces take zero writes, deletions included (ADR 0052).
+    workspace_ids = (
+        await session.scalars(
+            select(Notification.workspace_id)
+            .where(stale, in_active_workspace(Notification.workspace_id))
+            .distinct()
+        )
+    ).all()
+    if not workspace_ids:
+        return
+    active = await hold_active(session, workspace_ids)
+    if not active:
+        await session.rollback()
+        return
     await session.execute(
         delete(Notification)
         .where(
-            or_(
-                Notification.resolved_at < _now() - _KEEP_RESOLVED,
-                Notification.kind.in_(_EVENTS) & (Notification.notified_at < _now() - _KEEP_RESOLVED),
-            )
+            Notification.workspace_id.in_(active),
+            in_active_workspace(Notification.workspace_id),
+            stale,
         )
         .execution_options(synchronize_session=False)
     )

@@ -21,6 +21,7 @@ from app.core.app_clock import (
     timezone_names,
 )
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.schemas.admin import (
     AdminAccessLogList,
     AdminAccessLogRead,
@@ -28,6 +29,9 @@ from app.schemas.admin import (
     AdminUserList,
     AdminUserRead,
     AdminUserUpdate,
+    AdminWorkspaceList,
+    AdminWorkspaceRead,
+    AdminWorkspaceStatusUpdate,
     AppSettingRead,
     AppSettingUpdate,
     EmailStateRead,
@@ -39,6 +43,7 @@ from app.schemas.admin import (
 from app.services import admin_service
 from app.services import email_service
 from app.services import provider_settings
+from app.services import workspace_status_service
 from app.services.user_removal_service import SoleOwnerError
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -176,6 +181,47 @@ async def delete_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
 
+def _workspace_read(workspace: Workspace, people: workspace_status_service.People) -> AdminWorkspaceRead:
+    item = AdminWorkspaceRead.model_validate(workspace)
+    item.owners = people.owners
+    item.manager = people.manager
+    return item
+
+
+@router.get("/workspaces", response_model=AdminWorkspaceList)
+async def list_workspaces(
+    search: str = Query(None),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=100),
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    rows, total = await workspace_status_service.list_workspaces(session, search, page, limit)
+    return AdminWorkspaceList(items=[_workspace_read(w, p) for w, p in rows], total=total)
+
+
+@router.patch("/workspaces/{workspace_id}/status", response_model=AdminWorkspaceRead)
+async def update_workspace_status(
+    workspace_id: uuid.UUID,
+    data: AdminWorkspaceStatusUpdate,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(current_superuser),
+):
+    """Suspend or reactivate a workspace, recording who did it and why (ADR 0042)."""
+    updated = await workspace_status_service.set_status(
+        session,
+        workspace_id,
+        data.status,
+        actor_id=current_user.id,
+        reason=data.reason,
+        ip=client_ip(request),
+    )
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    return _workspace_read(*updated)
+
+
 @router.get("/access-log", response_model=AdminAccessLogList)
 async def access_log(
     user_id: uuid.UUID | None = Query(None, description="Only this account"),
@@ -302,11 +348,13 @@ async def _email_state(session: AsyncSession) -> EmailStateRead:
     """The state both endpoints answer with, read after any change."""
     settings = get_settings()
     saved = await admin_service.get_email_templates(session)
+    saved_first_access = await admin_service.get_first_access_templates(session)
     return EmailStateRead(
         enabled=settings.email_enabled,
         provider=settings.email_provider,
         sender=settings.email_from or settings.smtp_username,
         templates=email_service.effective_templates(saved),
+        first_access_templates=email_service.effective_first_access_templates(saved_first_access),
     )
 
 
@@ -324,13 +372,15 @@ async def email_state(
 async def update_email_state(
     request: Request,
     session: AsyncSession = Depends(get_async_session),
-    _user: User = Depends(current_superuser),
+    current_user: User = Depends(current_superuser),
 ):
-    """Replace the recovery templates, or clear them back to the built-in text.
+    """Replace the recovery and first-access templates, or clear them back to
+    the built-in text.
 
     The body is read here instead of through a model so a broken template
     answers 400 with what is wrong, rather than a schema error nobody can act
-    on. Nothing is saved unless every template sent validates.
+    on. Nothing is saved unless every template sent validates, and what is
+    saved is recorded with who saved it and what the text was before (#605).
     """
     # The message goes out from the operator's sender to every user of the
     # instance, so on a hosted instance its text is the operator's (ADR 0045).
@@ -344,19 +394,32 @@ async def update_email_state(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The body must be a JSON object",
         )
-    # The field is required, even when empty: {} is a body that forgot it, and
-    # clearing is explicit ({"templates": {}}), so an empty object must not
-    # wipe the templates in use by accident.
-    if not isinstance(body, dict) or "templates" not in body or set(body) - {"templates"}:
+    # Both fields are required, even when empty: a body that forgot one must
+    # not wipe the templates in use by accident, and clearing is explicit
+    # ({"templates": {}, "first_access_templates": {}}).
+    fields = {"templates", "first_access_templates"}
+    if not isinstance(body, dict) or set(body) != fields:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The body takes one field, templates, keyed by language",
+            detail="The body takes two fields, templates and first_access_templates, "
+            "each keyed by language",
         )
     try:
         templates = email_service.validate_templates(body["templates"])
     except email_service.TemplateError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    await admin_service.save_email_templates(session, templates)
+    try:
+        first_access_templates = email_service.validate_first_access_templates(
+            body["first_access_templates"]
+        )
+    except email_service.TemplateError as exc:
+        # Said apart, since both sets read "The en body ..." alike.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"First-access email: {exc}"
+        )
+    await admin_service.update_email_templates(
+        session, templates, first_access_templates, current_user.id, ip=client_ip(request)
+    )
     return await _email_state(session)
 
 

@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import ReportsPage from '@/pages/reports'
 import { saveReportsRange } from '@/lib/remembered-range'
@@ -195,6 +196,19 @@ it.each([
   expect(custom).toHaveTextContent(t('reports.customRange'))
 })
 
+it('wraps the money map header and legend instead of overflowing a narrow card', async () => {
+  // Long labels (German at 390px) pushed the one-line legend past the card
+  // edge; the header and legend now wrap like the trend chart's (#1911).
+  const { user } = renderWithProviders(<ReportsPage />)
+  await user.click(screen.getByRole('button', { name: t('reports.moneyMap') }))
+
+  const legend = (await screen.findByText(t('reports.deficit'))).closest('div')!.parentElement!
+  const header = legend.parentElement!
+  expect(within(header).getByText(t('reports.moneyMap'), { selector: 'p' })).toBeInTheDocument()
+  expect(header).toHaveClass('flex-wrap', 'gap-y-2')
+  expect(legend).toHaveClass('flex-wrap', 'min-w-0')
+})
+
 it('preserves saved custom dates across supported tabs and preset dismissal', async () => {
   const { user } = renderWithProviders(<ReportsPage />)
   const custom = screen.getByRole('button', { name: t('reports.customRange') })
@@ -228,6 +242,93 @@ it('preserves saved custom dates across supported tabs and preset dismissal', as
   await user.click(screen.getByRole('button', { name: t('transactions.filtersBar.apply') }))
   await waitFor(() => expect(api.reports.netWorth.mock.calls.at(-1)?.slice(-2))
     .toEqual(['2026-01-01', '2026-09-12']))
+})
+
+describe('Reports page: short preset and interval labels', () => {
+  it('names a past preset in full on hover', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+
+    await user.hover(screen.getByRole('button', { name: t('reports.range6m') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.rangeHintLast6m'))
+  })
+
+  it('names an interval in full on hover', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+
+    await user.hover(screen.getByRole('button', { name: t('reports.intervalWeekly') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.intervalHintWeekly'))
+  })
+
+  it('names both period arrows in a styled hint, not a native title', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    for (const key of ['reports.periodPrev', 'reports.periodNext']) {
+      expect(screen.getByRole('button', { name: t(key) })).not.toHaveAttribute('title')
+    }
+    // The next arrow is disabled at the current period, so step back first.
+    await user.click(screen.getByRole('button', { name: t('reports.periodPrev') }))
+    const next = screen.getByRole('button', { name: t('reports.periodNext') })
+    await waitFor(() => expect(next).toBeEnabled())
+
+    await user.hover(next)
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.periodNext'))
+  })
+
+  it.each([
+    ['reports.netWorth', 'reports.rangeYtd', 'reports.rangeHintYtd'],
+    ['reports.netWorth', 'reports.range2y', 'reports.rangeHintLast24m'],
+    ['reports.moneyMap', 'reports.range30d', 'reports.rangeHint30d'],
+    ['reports.cashFlow', 'reports.range12m', 'reports.rangeHintNext12m'],
+  ])('on %s, %s names itself in full', async (tab, label, hint) => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    if (tab !== 'reports.netWorth') await user.click(screen.getByRole('button', { name: t(tab) }))
+
+    await user.hover(await screen.findByRole('button', { name: t(label) }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t(hint))
+  })
+
+  it('names Manage reports in a styled hint', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    const manage = screen.getByRole('button', { name: t('library.manageReports') })
+    expect(manage).not.toHaveAttribute('title')
+
+    await user.hover(manage)
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('library.manageReports'))
+  })
+
+  it('opens the Include estimate explanation from its "?" button', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    const help = screen.getByRole('button', { name: t('reports.includeEstimateHelp') })
+    expect(help).not.toHaveAttribute('title')
+
+    await user.hover(help)
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.includeEstimateHelp'))
+  })
+
+  it('reads the Cash Flow presets as the coming months', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    await user.hover(screen.getByRole('button', { name: t('reports.range6m') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.rangeHintNext6m'))
+  })
 })
 
 describe('Reports page — query failure', () => {
@@ -900,6 +1001,27 @@ describe('Reports page period bar on a phone', () => {
       }
     }
   })
+
+  it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { primary_value: -90352165.2, change_amount: -4462000000, change_percent: -102.5, breakdowns: [] },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const value = await screen.findByText('-$90,352,165.20')
+    const row = screen.getByTestId('reports-headline')
+    // Without flex-wrap the "%" ran past the card's edge on a phone.
+    expect(row).toHaveClass('flex', 'flex-wrap')
+    // Wrapping only on a phone: from sm up a wrapping row lets the column
+    // shrink to the value alone and pushes even a short change to a new line.
+    expect(row).toHaveClass('sm:flex-nowrap')
+    expect(row).toContainElement(value)
+    // No line break after the minus sign, and a size that fits 320 px.
+    expect(value).toHaveClass('whitespace-nowrap', 'text-2xl', 'sm:text-3xl')
+    expect(within(row).getByText('-102.5%')).toHaveClass('whitespace-nowrap')
+    expect(screen.getByText('-$4,462,000,000.00')).toHaveClass('whitespace-nowrap')
+  })
 })
 
 
@@ -985,4 +1107,39 @@ describe('Reports page: a plugin\'s report', () => {
     expect(layouts.saves).toEqual([])
     expect(layouts.saved.reports?.map((item) => item.id)).toContain('plugin:maria/casa:pets')
   })
+})
+
+it('opens on the report and period a link names (ADR 0073)', async () => {
+  renderWithProviders(<ReportsPage />, { route: '/reports?tab=income_expenses&range=6m' })
+  await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+  // Six months, as the link asked, not the tab's own default.
+  await waitFor(() => expect(api.reports.incomeExpenses.mock.calls.at(-1)?.[0]).toBe(6))
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+})
+
+it('opening the same link again brings its report back after another was picked', async () => {
+  const { user } = renderWithProviders(
+    <><ReportsPage /><Link to="/reports?tab=income_expenses&range=6m">again</Link></>,
+    { route: '/reports?tab=income_expenses&range=6m' },
+  )
+  await waitFor(() => expect(api.reports.incomeExpenses).toHaveBeenCalled())
+  await user.click(screen.getByRole('button', { name: t('reports.netWorth') }))
+  await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+  await user.click(screen.getByRole('link', { name: 'again' }))
+  expect(await screen.findByRole('heading', { name: t('reports.incomeExpenses') })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+})
+
+
+it('a link to the default report wins over a saved layout that starts elsewhere', async () => {
+  layouts.saved = { reports: [{ id: 'cash_flow' }, { id: 'net_worth' }] }
+  renderWithProviders(<ReportsPage />, { route: '/reports?tab=net_worth&range=6m' })
+  // The first render shows Net Worth before the layout is known: wait for the
+  // page to settle on the saved layout, then check the link still won.
+  await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+  expect(screen.getByRole('heading', { name: t('reports.netWorth') })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: t('reports.cashFlow') })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+  layouts.saved = {}
 })

@@ -4,12 +4,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import or_, select, true
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
+from app.core.currency import check_transaction_currency
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -30,10 +31,12 @@ from app.services.business_days import (
 from app.services.credit_card_service import apply_effective_date
 from app.services.fx_rate_service import (
     convert_or_none,
+    rates_in_callers_transaction,
     resolve_primary_stamp,
     stamp_primary_amount,
 )
 from app.services.rule_service import apply_rules_to_transaction
+from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
 class RecurringConflictError(Exception):
@@ -52,8 +55,8 @@ SOURCE_ALREADY_LINKED_MESSAGE = "This transaction already belongs to a recurring
 
 async def _verify_account_in_workspace(
     session: AsyncSession, workspace_id: uuid.UUID, account_id: uuid.UUID
-) -> None:
-    """Raise ValueError if the account isn't reachable from this workspace."""
+) -> Account:
+    """The account, or ValueError if it isn't reachable from this workspace."""
     result = await session.execute(
         select(Account)
         .outerjoin(BankConnection)
@@ -65,8 +68,10 @@ async def _verify_account_in_workspace(
             ),
         )
     )
-    if result.scalar_one_or_none() is None:
+    account = result.scalar_one_or_none()
+    if account is None:
         raise ValueError("Account not found")
+    return account
 
 
 async def _verify_category_in_workspace(
@@ -156,13 +161,15 @@ async def create_recurring_transaction(
     user_id: uuid.UUID,
     data: RecurringTransactionCreate,
 ) -> RecurringTransaction:
-    await _verify_account_in_workspace(session, workspace_id, data.account_id)
+    account = await _verify_account_in_workspace(session, workspace_id, data.account_id)
+    # The same rule as a transaction: a supported code, or the account's own.
+    currency = check_transaction_currency(data.currency, account.currency)
     await _verify_category_in_workspace(session, workspace_id, data.category_id)
     _validate_rules(data.frequency, data.business_day)
     if data.category_id and data.category_lines and data.category_lines.lines:
         raise ValueError("Choose either a category or a split across categories")
     await _fetch_rate_and_check_bounds(
-        session, user_id, data.amount, data.currency, data.start_date
+        session, user_id, data.amount, currency, data.start_date
     )
     source_transaction = None
     if data.source_transaction_id is not None:
@@ -213,7 +220,7 @@ async def create_recurring_transaction(
         category_id=data.category_id,
         description=data.description,
         amount=data.amount,
-        currency=data.currency,
+        currency=currency,
         type=data.type,
         frequency=data.frequency,
         weekend_adjustment=data.weekend_adjustment,
@@ -262,6 +269,12 @@ async def update_recurring_transaction(
         return None
 
     update_data = data.model_dump(exclude_unset=True)
+    if "currency" in update_data:
+        # A new code must be supported; the bill's own one is kept as it is,
+        # so a bill stored before this check still saves other edits.
+        update_data["currency"] = check_transaction_currency(
+            update_data["currency"], recurring.currency
+        )
     new_amount = update_data.get("amount", recurring.amount)
     new_currency = update_data.get("currency") or recurring.currency
     if (new_amount, new_currency) != (recurring.amount, recurring.currency):
@@ -276,6 +289,12 @@ async def update_recurring_transaction(
     )
     if not recurring:
         return None
+    if "currency" in update_data:
+        # Checked again against the locked row: an edit that committed while
+        # this one waited may have moved the bill off the code sent back.
+        update_data["currency"] = check_transaction_currency(
+            update_data["currency"], recurring.currency
+        )
     # Same payload rules as a transaction: absent keeps the parts, a list
     # replaces them, an empty list undoes the split.
     lines_payload = data.category_lines if "category_lines" in update_data else None
@@ -937,14 +956,32 @@ async def generate_pending(
     another workspace the user merely belongs to; unattended runs leave it
     unset and cover all of them.
     Returns the count of transactions generated."""
+    # A rate fetched for a new row must not commit midway: the commit would
+    # release the workspaces held below while the loop still writes.
+    with rates_in_callers_transaction():
+        return await _generate_pending(
+            session, user_id, up_to, include_manual, workspace_id
+        )
+
+
+async def _generate_pending(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    up_to: Optional[date],
+    include_manual: bool,
+    workspace_id: Optional[uuid.UUID],
+) -> int:
     # Unattended runs only materialize schedules that opted in to
     # auto-generation. The others are still visited, to link a real charge
     # that already arrived for a due occurrence: without that, a charge the
     # sync could not place (a late salary, a bill whose pointer fell behind)
     # left the occurrence projected forever next to the charge that paid it.
-    generation_filter = true()
+    # Nothing is written into a suspended workspace (ADR 0052).
+    generation_filter = in_active_workspace(RecurringTransaction.workspace_id)
     if workspace_id is not None:
-        generation_filter = RecurringTransaction.workspace_id == workspace_id
+        generation_filter = and_(
+            generation_filter, RecurringTransaction.workspace_id == workspace_id
+        )
     # A person's recurring rows may live in several workspaces, and each
     # workspace keeps its own calendar, so "today" is resolved per workspace.
     # The query is bounded by the latest of those days and the loop below
@@ -1003,11 +1040,22 @@ async def generate_pending(
         own_categories = {(row.id, row.workspace_id) for row in rows}
 
     count = 0
+    # Whether each workspace was still active when its first bill came up.
+    # The selection above may be older than a suspension of a workspace whose
+    # bills come later in the loop, so each one is read again, and held until
+    # the commit, before anything is written into it (ADR 0052).
+    held: dict[uuid.UUID, bool] = {}
     for recurring in recurring_list:
         # Legacy rows may exist with a null account_id from before account_id
         # was required. Skip them rather than crashing on Transaction's NOT NULL
         # constraint — the user should edit the recurring to fix it.
         if recurring.account_id is None:
+            continue
+        if recurring.workspace_id not in held:
+            held[recurring.workspace_id] = recurring.workspace_id in await hold_active(
+                session, [recurring.workspace_id]
+            )
+        if not held[recurring.workspace_id]:
             continue
         account = await session.get(Account, recurring.account_id)
         # Sync can move the account to another workspace. Nothing this bill

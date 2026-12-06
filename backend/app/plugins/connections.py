@@ -43,7 +43,7 @@ from app.plugins import logos, runner, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
 from app.plugins.provider import PluginPayloadProvider, provider_name
-from app.services import access_token_service, notification_service, oauth_state
+from app.services import access_token_service, notification_service, oauth_state, quota_service
 
 logger = logging.getLogger(__name__)
 
@@ -129,12 +129,17 @@ async def create(
     """A new connection, and the sign-in link when the integration uses OAuth."""
     record, manifest = await _installed(session, workspace_id, plugin_id)
     integration = _integration(manifest, integration_key)
+    if integration.is_provider:
+        # It brings a bank connection, which counts toward the account's limit (ADR 0049).
+        await quota_service.check_new_bank_connection(session, workspace_id)
     config, secrets = _split(integration, values)
     name = name.strip() or localized(integration.name, lang)
 
     if manifest.api_scopes:
         # The token shows in the workspace's access tokens, named after the
-        # plugin, and is revoked with the connection.
+        # plugin, and is revoked with the connection. It stays in this
+        # transaction: the connection and its bank row commit with it, so the
+        # quota lock taken above covers the insert it guards (ADR 0049).
         token, raw = await access_token_service.create_token(
             session,
             workspace_id=workspace_id,
@@ -143,6 +148,7 @@ async def create(
             name=f"{localized(manifest.name, lang)}: {name}"[:100],
             scopes=[s.scope for s in manifest.api_scopes],
             expires_in_days=None,
+            commit=False,
         )
         secrets[_API_TOKEN] = raw
         token_id: uuid.UUID | None = token.id
@@ -535,8 +541,16 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     """Run the plugin's `sync` once and record how it went.
 
     One sync per connection at a time (the schedule, "sync now" and the first
-    sync can meet): a second one returns the connection as it is.
+    sync can meet): a second one returns the connection as it is. Raises
+    `WorkspaceSuspendedError` when the workspace was suspended while the
+    plugin ran: its new secrets are kept, its cursor and status are not.
+
+    Raises `quota_service.SyncPausedError` before the plugin runs while the
+    workspace's creator is above the connection number past the operator's
+    date (ADR 0055), and the same when that date comes while the plugin
+    runs; the connection is left as it is.
     """
+    await quota_service.check_sync(session, connection.workspace_id)
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
         return connection
@@ -566,6 +580,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             _failed(connection, str(exc), needs_auth=False)
         else:
             if provides is None:
+                await _recheck_quota(session, connection, result, secrets)
                 _keep(connection, result, secrets)
                 _succeeded(connection)
             else:
@@ -636,6 +651,18 @@ async def _write_payload(
                     complete_feed=_integration(manifest, connection.integration).complete_feed,
                 ),
             )
+        except connection_service.WorkspaceSuspendedError:
+            # Suspended while this run waited for the connection lock: nothing
+            # is written into the workspace, and the cursor is not kept, so the
+            # next run fetches the same payload again. The caller is told, so
+            # it never reports the run as a refresh.
+            raise
+        except quota_service.SyncPausedError:
+            # The operator's date came while the plugin ran (ADR 0055): a pause,
+            # not a failure. The kept secrets stay, the cursor does not move, and
+            # the connection is left as it is, as if the check at the start had refused.
+            await session.rollback()
+            raise
         except Exception as exc:  # noqa: BLE001 - recorded on the connection, retried on the next sync
             logger.exception("Writing the records of plugin connection %s failed", connection_id)
             refreshed = await session.get(PluginConnection, connection_id)
@@ -645,8 +672,26 @@ async def _write_payload(
             _failed(refreshed, f"Securo couldn't save what the plugin returned ({type(exc).__name__})", needs_auth=False)
             return
         await session.refresh(connection)
+    else:
+        # No records, so the pipeline's check never ran: check here before the cursor moves.
+        await _recheck_quota(session, connection, reply, secrets)
     _keep(connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
+
+
+async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:
+    """Raise `SyncPausedError` when the operator's date came while the plugin ran (ADR 0055).
+
+    The plugin's new secrets are kept, so a rotated token is never lost; the
+    cursor and the status are not, as if the check at the start had refused.
+    """
+    try:
+        await quota_service.check_sync(session, connection.workspace_id)
+    except quota_service.SyncPausedError:
+        reply = result if isinstance(result, dict) else {}
+        _keep(connection, {"secrets": reply.get("secrets")}, secrets)
+        await session.commit()
+        raise
 
 
 def _succeeded(connection: PluginConnection) -> None:

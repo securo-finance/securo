@@ -39,14 +39,18 @@ class CallContext:
     # database on every tool call. None only when a handler is invoked
     # directly (tests), never on a request that went through the server.
     role: Optional[str] = None
+    # The workspace is suspended (ADR 0052), set by `authorize_call` too.
+    suspended: bool = False
+    # The user's account is being closed (ADR 0059), set by `authorize_call` too.
+    closing: bool = False
 
     @property
     def can_write(self) -> bool:
-        """False only for a role known to be read-only.
+        """False only for a role known to be read-only, a suspended workspace or a closing account.
 
-        Mirrors `WorkspaceContext.can_write` on the HTTP side.
+        Mirrors `WorkspaceContext.require_write` on the HTTP side.
         """
-        return self.role is None or self.role in WRITE_ROLES
+        return not (self.suspended or self.closing) and (self.role is None or self.role in WRITE_ROLES)
 
 
 WRITE_ROLES = frozenset({"owner", "editor", "manager"})
@@ -76,6 +80,7 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
         get_membership,
         is_workspace_manager,
     )
+    from app.services.workspace_status_service import account_write_refusal, write_hold
 
     user = await session.get(User, ctx.user_id)
     if user is None or not user.is_active:
@@ -103,6 +108,9 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
 
     ctx.workspace_id = workspace_id
     ctx.role = role
+    # The same answers as `WorkspaceContext.require_write` (ADR 0052, ADR 0059, ADR 0060).
+    ctx.suspended = write_hold(workspace, user) is not None
+    ctx.closing = account_write_refusal(user) is not None
     return workspace_id
 
 

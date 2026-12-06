@@ -15,6 +15,7 @@ from app.models.bank_connection import BankConnection
 from app.models.user import User
 from app.schemas.asset_group import AssetGroupCreate, AssetGroupRead, AssetGroupUpdate
 from app.services.fx_rate_service import convert_or_none
+from app.services.ordering import place_in_order
 
 
 async def ensure_group_in_workspace(
@@ -72,7 +73,8 @@ async def _rollup(
 
     Mirrors the filters used by dashboard net worth so wallet headers
     agree with the top-level total: excludes archived assets AND sold
-    assets (sell_date is not null). Primary-currency totals use the
+    assets (sale date today or earlier; a sale dated later still counts,
+    as on the dashboard). Primary-currency totals use the
     same `fx_rate_service.convert` the dashboard does — no crude
     ratio tricks — so BRL/USD/EUR wallets all sum consistently.
 
@@ -80,12 +82,15 @@ async def _rollup(
     with many small-value holdings (e.g. crypto) or when Pluggy
     publishes AssetValue amounts at 6-decimal precision.
     """
+    # Local import: asset_service imports this module.
+    from app.services.asset_service import held_on
+
     assets = await session.execute(
         select(Asset).where(
             Asset.group_id == group.id,
             Asset.workspace_id == group.workspace_id,
             Asset.is_archived == False,
-            Asset.sell_date.is_(None),
+            held_on(),
         )
     )
     asset_list = list(assets.scalars().all())
@@ -286,13 +291,9 @@ async def reorder_groups(
         .execution_options(populate_existing=True)
     )
     groups = list(result.scalars().all())
-    groups_by_id = {group.id: group for group in groups}
-    if any(group_id not in groups_by_id for group_id in group_ids):
+    reordered = place_in_order(groups, group_ids)
+    if reordered is None:
         return False
-
-    selected_ids = set(group_ids)
-    selected = iter(groups_by_id[group_id] for group_id in group_ids)
-    reordered = [next(selected) if group.id in selected_ids else group for group in groups]
     for position, group in enumerate(reordered):
         group.position = position
 

@@ -2,8 +2,12 @@ server {
     listen 8080;
     root /usr/share/nginx/html;
     index index.html;
-    # Attachments go up to STORAGE_MAX_FILE_SIZE_MB (10 MB); nginx's default limit is 1 MB.
-    client_max_body_size 15m;
+    # Upload body limit (nginx's default is 1 MB). Defaults to 30m in the
+    # frontend image so agent knowledge uploads (AGENTS_KNOWLEDGE_MAX_FILE_SIZE_MB,
+    # 25 MB) and attachments (STORAGE_MAX_FILE_SIZE_MB, 10 MB) have headroom for
+    # multipart/form-data overhead. Override NGINX_CLIENT_MAX_BODY_SIZE to stay
+    # above any raised backend upload limit (#1259).
+    client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
 
     # API proxy to backend.
     # Resolve the backend hostname at request time via Docker's embedded DNS
@@ -40,6 +44,20 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    # A manual sync (especially the first one after reconnecting a bank, when
+    # last_sync_at is empty) fetches the full transaction history inline and can
+    # easily outlast nginx's default 60s read timeout (issue #2016).
+    location ~ ^/api/connections/[^/]+/sync$ {
+        resolver ${NGINX_RESOLVER} valid=5s;
+        set $upstream ${BACKEND_URL};
+        proxy_pass $upstream;
+        proxy_read_timeout 300s;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     # Never cache index.html so new deployments are always picked up immediately.
     # The SPA fallback below reaches this block through an internal redirect,
     # and add_header here replaces the fallback's, so every app route served as
@@ -54,6 +72,25 @@ server {
     # stale one after a deploy.
     location = /sw.js {
         add_header Cache-Control "no-store, no-cache, must-revalidate";
+        try_files $uri =404;
+    }
+
+    # Vite writes every JS/CSS chunk here with a content hash in its name
+    # (build.assetsDir in vite.config.ts), so a file at a given URL never
+    # changes and the browser can keep it without asking again. A missing file
+    # is a 404, never the SPA shell: a shell cached for a year under a chunk's
+    # URL would break the app until the cache is cleared. The server block adds
+    # no headers of its own, so the add_header below drops nothing; one added
+    # at server level later has to be repeated here.
+    #
+    # The PDF.js worker lands here as .mjs, which the image's mime.types does
+    # not list, so nginx sent it as application/octet-stream and Chrome refused
+    # to start it as a module worker. A types block replaces the inherited map
+    # instead of adding to it, so the stock map is included first.
+    location /static/ {
+        include /etc/nginx/mime.types;
+        types { text/javascript mjs; }
+        add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
 

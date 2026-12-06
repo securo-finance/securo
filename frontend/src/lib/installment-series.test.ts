@@ -141,7 +141,7 @@ describe('isManualInstallmentSeriesRow', () => {
     })).toBe(true)
   })
 
-  it('does not recognize single-parcel or incomplete installment metadata', () => {
+  it('does not recognize single-parcel, incomplete metadata, or null input', () => {
     expect(isManualInstallmentSeriesRow({
       installment_series_id: 'series-1',
       installment_number: 1,
@@ -152,6 +152,8 @@ describe('isManualInstallmentSeriesRow', () => {
       installment_number: null,
       total_installments: 3,
     })).toBe(false)
+    expect(isManualInstallmentSeriesRow(null)).toBe(false)
+    expect(isManualInstallmentSeriesRow(undefined)).toBe(false)
   })
 })
 

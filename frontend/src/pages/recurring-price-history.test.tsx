@@ -37,6 +37,8 @@ const privacy = vi.hoisted(() => ({ enabled: false }))
 const display = vi.hoisted(() => ({ locale: 'en-US' }))
 
 vi.mock('@/lib/api', () => api)
+// The card-detected section has its own tests; these cover price history.
+vi.mock('@/components/card-recurring-section', () => ({ CardRecurringSection: () => null }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,

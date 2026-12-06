@@ -6,7 +6,7 @@ import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
-  assets: { list: vi.fn(), portfolioTrend: vi.fn() },
+  assets: { list: vi.fn(), archivedCount: vi.fn(), portfolioTrend: vi.fn() },
   assetGroups: { list: vi.fn() },
   currencies: { list: vi.fn() },
   fxRates: { status: vi.fn() },
@@ -38,7 +38,7 @@ function sold(id: string, name: string, over: Partial<Asset> = {}): Asset {
   return {
     id, user_id: 'user-1', name, type: 'stock', currency: 'USD',
     units: null, valuation_method: 'market_price', purchase_date: '2024-01-10', purchase_price: null,
-    sell_date: '2025-03-20', sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: '2025-03-20', sell_price: null, is_sold: true, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: null, current_value_primary: null, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -60,6 +60,7 @@ beforeEach(() => {
   api.assets.list.mockImplementation((includeArchived: boolean) =>
     Promise.resolve([ACME, EURO].filter((a) => includeArchived || !a.is_archived)),
   )
+  api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
   api.assetGroups.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])

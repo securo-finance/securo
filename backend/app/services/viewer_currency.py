@@ -21,6 +21,7 @@ the owner's currency only.
 """
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -28,6 +29,7 @@ from typing import Optional
 
 from sqlalchemy import and_, case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.config import get_settings
 from app.core.currency import normalize_currency_code
@@ -42,10 +44,30 @@ def _code(currency: Optional[str]) -> str:
     return normalize_currency_code(currency) or get_settings().default_currency
 
 
-def _usd_rate_on(currency: str, on_date):
-    """SQL: the stored USD→currency rate closest to `on_date`, earlier first."""
-    if currency == "USD":
-        return literal(1)
+def _stamp_of(user):
+    """SQL: the display currency a user's rows are stamped in, as `_code`
+    reads it from their preferences (`user` is a `User` alias)."""
+    return func.coalesce(
+        func.nullif(func.upper(user.preferences["currency_display"].as_string()), ""),
+        get_settings().default_currency,
+    )
+
+
+def _usd_rate_on(currency, on_date):
+    """SQL: the stored USD→currency rate closest to `on_date`, earlier first.
+
+    `currency` is a code, or an SQL expression that yields one per row."""
+    if isinstance(currency, str):
+        if currency == "USD":
+            return literal(1)
+        return func.coalesce(*_usd_rate_lookups(currency, on_date))
+    return case(
+        (currency == "USD", literal(1)),
+        else_=func.coalesce(*_usd_rate_lookups(currency, on_date)),
+    )
+
+
+def _usd_rate_lookups(currency, on_date):
     pair = (FxRate.base_currency == "USD", FxRate.quote_currency == currency)
     before = (
         select(FxRate.rate)
@@ -61,37 +83,82 @@ def _usd_rate_on(currency: str, on_date):
         .limit(1)
         .scalar_subquery()
     )
-    return func.coalesce(before, after)
+    return before, after
 
 
 @dataclass
 class ViewerCurrency:
-    """The viewer's display currency and the owners who stamp in another one."""
+    """The viewer's display currency, and whether any owner stamps in another.
+
+    Owners are never listed: SQL finds a row owner's stamp currency through
+    `users`, and Python reads it for the owners of the rows it converts.
+    Listing every user who displays another currency put one id per hosted
+    account into each query (#699)."""
 
     currency: str
-    # Stamp currency -> the owners whose rows are stamped in it.
-    foreign_owners: dict[str, tuple[uuid.UUID, ...]] = field(default_factory=dict)
+    has_foreign_owners: bool = False
+    _stamps: dict[uuid.UUID, str] = field(default_factory=dict, repr=False)
     _ratios: dict[tuple[str, date], Decimal] = field(default_factory=dict, repr=False)
 
-    def stamp_currency(self, owner_id: Optional[uuid.UUID]) -> str:
-        for currency, owners in self.foreign_owners.items():
-            if owner_id in owners:
-                return currency
-        return self.currency
+    async def load_stamps(
+        self, session: AsyncSession, owner_ids: Iterable[Optional[uuid.UUID]]
+    ) -> None:
+        """Read the stamp currency of these owners, in one query."""
+        if not self.has_foreign_owners:
+            return
+        missing = {o for o in owner_ids if o is not None and o not in self._stamps}
+        if not missing:
+            return
+        rows = await session.execute(
+            select(User.id, User.preferences).where(User.id.in_(missing))
+        )
+        for user_id, prefs in rows.all():
+            self._stamps[user_id] = _code((prefs or {}).get("currency_display"))
+        for user_id in missing - self._stamps.keys():
+            # A row whose owner is gone reads as stored, like a NULL owner.
+            self._stamps[user_id] = self.currency
+
+    async def stamp_currency(
+        self, session: AsyncSession, owner_id: Optional[uuid.UUID]
+    ) -> str:
+        """The currency `owner_id`'s rows are stamped in."""
+        if owner_id is None or not self.has_foreign_owners:
+            return self.currency
+        await self.load_stamps(session, (owner_id,))
+        return self._stamps[owner_id]
 
     def amount(self, column=None, on_date=None):
         """SQL: `column` (a value stamped like `amount_primary`) in the
         viewer's currency. Rows of owners in the viewer's currency, and NULL
-        stamps, come through unchanged."""
+        stamps, come through unchanged.
+
+        The owners in another currency are one uncorrelated subquery on
+        `users`, which the database reads once per statement and probes per
+        row; only their rows look up the owner's currency for the rate."""
         same_currency_shortcut = column is None
         column = Transaction.amount_primary if column is None else column
-        if not self.foreign_owners:
+        if not self.has_foreign_owners:
             return column
         on_date = Transaction.date if on_date is None else on_date
+        foreign_user = aliased(User)
+        foreign = (
+            select(foreign_user.id)
+            .where(_stamp_of(foreign_user) != self.currency)
+            .correlate(None)
+        )
+        owner = aliased(User)
+        owner_stamp = (
+            select(_stamp_of(owner))
+            .where(owner.id == Transaction.user_id)
+            .correlate_except(owner)
+            .scalar_subquery()
+        )
         target = _usd_rate_on(self.currency, on_date)
+        source = _usd_rate_on(owner_stamp, on_date)
+        # A pair with no stored rate reads 1:1, like `fx_rate_service.convert`.
+        ratio = func.coalesce(target / func.nullif(source, 0), 1)
         whens = []
         if same_currency_shortcut:
-            foreign = tuple(o for owners in self.foreign_owners.values() for o in owners)
             whens.append(
                 (
                     and_(
@@ -103,20 +170,16 @@ class ViewerCurrency:
                     Transaction.amount,
                 )
             )
-        for currency, owners in self.foreign_owners.items():
-            source = _usd_rate_on(currency, on_date)
-            # A pair with no stored rate reads 1:1, like `fx_rate_service.convert`.
-            ratio = func.coalesce(target / func.nullif(source, 0), 1)
-            whens.append(
-                (Transaction.user_id.in_(owners), func.round(column * ratio, 2))
-            )
+        whens.append(
+            (Transaction.user_id.in_(foreign), func.round(column * ratio, 2))
+        )
         return case(*whens, else_=column)
 
     async def ratio(
         self, session: AsyncSession, owner_id: Optional[uuid.UUID], on_date: date
     ) -> Decimal:
         """Stamp currency → viewer currency for one owner's row on a date."""
-        source = self.stamp_currency(owner_id)
+        source = await self.stamp_currency(session, owner_id)
         if source == self.currency:
             return Decimal("1")
         key = (source, on_date)
@@ -134,7 +197,7 @@ class ViewerCurrency:
     ) -> bool:
         """Whether a stored rate links the owner's stamp currency to the
         viewer's on a date; without one, `ratio` falls back to 1."""
-        source = self.stamp_currency(owner_id)
+        source = await self.stamp_currency(session, owner_id)
         if source == self.currency:
             return True
         target_rate = await _usd_rate(session, self.currency, on_date)
@@ -159,7 +222,7 @@ class ViewerCurrency:
         if value is None:
             return None
         value = Decimal(str(value))
-        if self.stamp_currency(owner_id) == self.currency:
+        if await self.stamp_currency(session, owner_id) == self.currency:
             return value
         if (
             amount is not None
@@ -182,18 +245,15 @@ async def viewer_currency(
 ) -> ViewerCurrency:
     """Build the conversion for a viewer who displays `currency`.
 
-    Every user who displays another currency is listed: the rows a viewer
-    reaches (a shared workspace, a group share from someone else's
-    workspace, a former member's history) can belong to any of them, and a
-    self-hosted instance has few users.
+    The rows a viewer reaches (a shared workspace, a group share from
+    someone else's workspace, a former member's history) can belong to any
+    user, so the only question asked here is whether anyone displays
+    another currency: when nobody does, every stamp reads as stored and
+    `amount()` stays the plain column.
     """
     currency = _code(currency)
-    owners: dict[str, list[uuid.UUID]] = {}
-    for user_id, prefs in (await session.execute(select(User.id, User.preferences))).all():
-        stamp = _code((prefs or {}).get("currency_display"))
-        if stamp != currency:
-            owners.setdefault(stamp, []).append(user_id)
+    anyone = select(User.id).where(_stamp_of(User) != currency).exists()
     return ViewerCurrency(
         currency=currency,
-        foreign_owners={code: tuple(ids) for code, ids in owners.items()},
+        has_foreign_owners=bool(await session.scalar(select(anyone))),
     )

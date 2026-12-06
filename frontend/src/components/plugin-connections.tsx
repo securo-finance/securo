@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useQuotaNotice } from '@/hooks/use-quota'
 import { plugins as pluginsApi } from '@/lib/api'
 import { localized } from '@/lib/localized-text'
 import { intervalLabel, relativeDate } from '@/lib/plugin-format'
@@ -291,6 +292,7 @@ export function PluginConnectionDialog({
 }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
+  const quotaNotice = useQuotaNotice()
   const [key, setKey] = useState(connection?.integration ?? preselected ?? plugin.integrations[0]?.key ?? '')
   const [name, setName] = useState(connection?.name ?? '')
   const [values, setValues] = useState<Record<string, string | PluginFileValue>>({})
@@ -320,7 +322,10 @@ export function PluginConnectionDialog({
       toast.success(t(connection ? 'plugins.connections.updated' : 'plugins.connections.added', { name: saved.name }))
       onClose()
     },
-    onError: (err) => toast.error(errorMessage(err, t('common.error'))),
+    onError: (err) => {
+      if (quotaNotice.handle(err)) return
+      toast.error(errorMessage(err, t('common.error')))
+    },
   })
 
   const filled = (field: PluginField) => {
@@ -364,7 +369,10 @@ export function PluginConnectionDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !mutation.isPending) onClose() }}>
-      <DialogContent className="sm:max-w-md">
+      {/* The form grows with the plugin (several integrations to choose from, any number of fields),
+          so the dialog scrolls instead of running past the screen. It scrolls whole: on a phone held
+          sideways a pinned title and buttons would leave the fields no room. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {connection

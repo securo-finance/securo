@@ -13,10 +13,13 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Re
 from fastapi_users import exceptions
 from fastapi_users.router.common import ErrorCode
 from pydantic import EmailStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import UserManager, get_user_manager
 from app.core.config import get_settings
+from app.core.database import get_async_session
 from app.services import email_service
+from app.services.session_service import issue_session
 
 logger = logging.getLogger(__name__)
 
@@ -86,14 +89,23 @@ async def reset_password(
     token: str = Body(...),
     password: str = Body(...),
     user_manager: UserManager = Depends(get_user_manager),
+    session: AsyncSession = Depends(get_async_session),
 ):
+    """Set a new password from a recovery or first-access link.
+
+    A recovery link answers with no body: whoever asked signs in again with
+    the new password. A first-access link (#1967) signs the person in, since
+    choosing the first password is how they arrive: the answer is what the
+    sign-in route gives, a session or the 2FA step.
+    """
     if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
         raise _invalid_password(
             f"Password must be between {MIN_PASSWORD_LENGTH} and "
             f"{MAX_PASSWORD_LENGTH} characters"
         )
+    first_access = user_manager.is_first_access_token(token)
     try:
-        await user_manager.reset_password(token, password, request)
+        user = await user_manager.reset_password(token, password, request)
     except (
         exceptions.InvalidResetPasswordToken,
         exceptions.UserNotExists,
@@ -111,3 +123,6 @@ async def reset_password(
                 "reason": exc.reason,
             },
         ) from None
+    if first_access:
+        return await issue_session(user, session)
+    return None

@@ -6,7 +6,7 @@ const baseAsset = {
   gain_loss: null,
   purchase_price: null,
   realized_gain: null,
-  sell_date: null,
+  is_sold: false,
   sell_price: null,
   total_invested: null,
   value_count: 0,
@@ -47,7 +47,7 @@ describe('getAssetProfit', () => {
     expect(getAssetProfit({
       ...baseAsset,
       realized_gain: 249.48,
-      sell_date: '2025-11-07',
+      is_sold: true,
     })).toEqual({ amount: 249.48, percentage: null })
   })
 
@@ -55,7 +55,7 @@ describe('getAssetProfit', () => {
     expect(getAssetProfit({
       ...baseAsset,
       purchase_price: 1000,
-      sell_date: '2025-11-07',
+      is_sold: true,
       sell_price: 1250,
     })).toEqual({ amount: 250, percentage: 25 })
   })
@@ -64,7 +64,7 @@ describe('getAssetProfit', () => {
     expect(getAssetProfit({
       ...baseAsset,
       realized_gain: 250,
-      sell_date: '2025-11-07',
+      is_sold: true,
       sold_cost: 1000,
     })).toEqual({ amount: 250, percentage: 25 })
   })

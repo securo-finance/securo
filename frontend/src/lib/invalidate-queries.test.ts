@@ -45,6 +45,7 @@ describe('invalidateFinancialQueries', () => {
       ['recurring', 'recent-price-changes', 1],
       ['recurring', 'price-history', 'rt-1'],
       ['recurring', 'price-history', 'rt-2'],
+      ['card-recurring', 'ws-1'],
     ] as const
     // The recurring list is not derived from transaction evidence: an ordinary
     // financial mutation must not refetch it. Only the two history consumers
@@ -85,6 +86,8 @@ describe('invalidateSyncedRecords', () => {
       ['asset-performance', 'workspace-1'],
       ['holding-trade-import', 'workspace-1'],
       ['import-logs'],
+      // A new connection takes a place in the account's usage limits.
+      ['quotas', 'mine'],
     ] as const
 
     for (const queryKey of keys) queryClient.setQueryData(queryKey, [])

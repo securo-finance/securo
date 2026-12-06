@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Globe, KeyRound, Landmark, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { Globe, KeyRound, Landmark, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -39,7 +39,7 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
   const { canManage } = useWorkspace()
   const { user, updateUser } = useAuth()
 
-  const { data: plan, isFetching, isError, refetch } = useQuery({
+  const { data: plan, error: planError, isFetching, isError, refetch } = useQuery({
     queryKey: ['plugins', 'plan', target.id, target.action],
     queryFn: () => pluginsApi.plan(target.id, target.action),
     // Every opening starts from a fresh plan, never a cached one.
@@ -60,10 +60,14 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
       onClose()
     },
     onError: (error: unknown) => {
-      const err = error as { response?: { status?: number } }
-      if (err?.response?.status === 403) {
+      const status = (error as { response?: { status?: number } })?.response?.status
+      if (status === 403) {
         toast.error(t('plugins.code.ownerOnly'))
-      } else if (err?.response?.status === 409) {
+      } else if (status === 503) {
+        toast.error(t('plugins.runnerUnavailable'))
+        void queryClient.invalidateQueries({ queryKey: ['plugins', 'catalog'] })
+        void queryClient.invalidateQueries({ queryKey: ['plugins', 'detail', target.id] })
+      } else if (status === 409) {
         // The plugin or the workspace changed since this plan: show the current one.
         toast.error(t('plugins.planChanged'))
         void refetch()
@@ -77,6 +81,7 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
   // A failed refresh counts as failed even with an older plan on screen:
   // that plan is exactly what the server would refuse, so it isn't shown.
   const failed = isError && !isFetching
+  const planUnavailable = (planError as { response?: { status?: number } } | null)?.response?.status === 503
   const shown = !failed ? plan : undefined
   const addedThemes = (shown?.themes?.added ?? []).map((theme) => localized(theme.name, i18n.language))
   const removedThemes = shown?.themes?.removed ?? []
@@ -112,13 +117,19 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
           <DialogTitle>{t(`plugins.planTitle.${target.action}`, { name: target.name })}</DialogTitle>
           <DialogDescription>
             {failed
-              ? t('plugins.planFailed')
+              ? t(planUnavailable ? 'plugins.runnerUnavailable' : 'plugins.planFailed')
               : !shown
                 ? t('common.loading')
                 : changes
                   ? t('plugins.planIntro')
                   : shown.code
-                    ? t(`plugins.code.intro.${target.action}`)
+                    ? t(
+                        shown.code.runs_code !== false
+                          ? `plugins.code.intro.${target.action}`
+                          : (shown.code.mcp_servers?.length ?? 0) > 0 || target.action === 'remove'
+                            ? `plugins.code.introMcp.${target.action}`
+                            : 'plugins.code.introMcpGone',
+                      )
                     : t(`plugins.planRecordOnly.${target.action}`, { version: shown.version ?? '' })}
           </DialogDescription>
         </DialogHeader>
@@ -208,19 +219,48 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
   const lang = i18n.language
 
   // Removing, or updating to a version without code: say what is taken away.
-  if (action === 'remove' || code.drops_code) {
-    return (
-      <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-        <ShieldCheck size={14} className="mt-0.5 shrink-0" />
-        <span>
-          {code.connections > 0
-            ? t('plugins.code.removeConnections', { count: code.connections })
+  const takenAway = (
+    <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+      <ShieldCheck size={14} className="mt-0.5 shrink-0" />
+      <span>
+        {code.connections > 0
+          ? t('plugins.code.removeConnections', { count: code.connections })
+          : action === 'remove' && code.runs_code === false
+            ? t('plugins.code.removeMcp')
             : t('plugins.code.removeNothing')}
-          {(code.unlinks ?? 0) > 0 && <> {t('plugins.code.unlinks', { count: code.unlinks })}</>}
-        </span>
+        {(code.unlinks ?? 0) > 0 && <> {t('plugins.code.unlinks', { count: code.unlinks })}</>}
+      </span>
+    </div>
+  )
+  const removedServers = (code.removed_mcp_servers?.length ?? 0) > 0 && (
+    <section className="space-y-1.5" data-testid="plugin-removed-mcp-servers">
+      <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <Server size={12} />
+        {t('plugins.code.mcpServersRemoved')}
+      </h3>
+      <ul className="space-y-1.5">
+        {code.removed_mcp_servers?.map((server) => (
+          <li key={server.key}>
+            <p className="text-xs font-medium line-through decoration-muted-foreground/60">{localized(server.name, lang)}</p>
+            <p className="font-mono text-xs text-muted-foreground">{server.host}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{t('plugins.code.mcpServersRemovedHint')}</p>
+    </section>
+  )
+  // Removing, or an update that drops its code and brings no MCP servers:
+  // what goes, servers included.
+  if (action === 'remove' || (code.drops_code && !(code.mcp_servers?.length ?? 0))) {
+    return (
+      <div className="space-y-3 text-sm">
+        {takenAway}
+        {removedServers}
       </div>
     )
   }
+  // An update that only takes MCP servers away: nothing new to agree to.
+  if (code.runs_code === false && !(code.mcp_servers?.length ?? 0)) return <div className="space-y-3 text-sm">{removedServers}</div>
 
   const providers = code.integrations.filter((integration) => integration.provides?.length)
   const isNew = (value: string, list: string[]) =>
@@ -234,8 +274,30 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
     <div className="space-y-3 text-sm">
       <div className="flex items-start gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200">
         <ShieldAlert size={14} className="mt-0.5 shrink-0" />
-        <span>{t('plugins.code.runsCode')}</span>
+        <span>{code.runs_code === false ? t('plugins.code.mcpOnly') : t('plugins.code.runsCode')}</span>
       </div>
+
+      {code.drops_code && takenAway}
+
+      {removedServers}
+
+      {(code.mcp_servers?.length ?? 0) > 0 && (
+        <section className="space-y-1.5" data-testid="plugin-mcp-servers">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <Server size={12} />
+            {t('plugins.code.mcpServers')}
+          </h3>
+          <ul className="space-y-1.5">
+            {code.mcp_servers?.map((server) => (
+              <li key={server.key}>
+                <p className="text-xs font-medium">{localized(server.name, lang)}</p>
+                <p className="font-mono text-xs text-muted-foreground">{server.host}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">{t('plugins.code.mcpServersHint')}</p>
+        </section>
+      )}
 
       {(code.unlinks ?? 0) > 0 && (
         <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">

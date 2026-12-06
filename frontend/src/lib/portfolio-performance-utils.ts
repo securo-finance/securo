@@ -1,7 +1,16 @@
-import type { BenchmarkMatch, PortfolioPerformancePeriod, UserPreferences } from '../types'
+import type {
+  BenchmarkMatch,
+  CustomBenchmarkComponent,
+  MoneyFlow,
+  PerformanceMethod,
+  PortfolioPerformancePeriod,
+  UserPreferences,
+} from '../types'
 
 const STORAGE_PREFIX = 'securo.performanceBenchmark.'
 export const MAX_PERFORMANCE_BENCHMARKS = 5
+export const MIN_CUSTOM_BENCHMARK_COMPONENTS = 2
+export const MAX_CUSTOM_BENCHMARK_COMPONENTS = 6
 
 export function benchmarkStorageKey(workspaceId: string): string {
   return STORAGE_PREFIX + workspaceId
@@ -13,9 +22,47 @@ function isBenchmarkMatch(value: unknown): value is BenchmarkMatch {
   return (
     typeof benchmark.symbol === 'string' &&
     typeof benchmark.name === 'string' &&
-    (benchmark.provider === 'yahoo' || benchmark.provider === 'b3') &&
+    (benchmark.provider === 'yahoo' ||
+      benchmark.provider === 'b3' ||
+      benchmark.provider === 'custom') &&
     (benchmark.exchange === null || typeof benchmark.exchange === 'string')
   )
+}
+
+export function weightToBps(weight: number): number {
+  if (!Number.isFinite(weight) || weight <= 0) return 0
+  return Math.round(weight * 100)
+}
+
+export function sumWeightBps(weights: number[]): number {
+  return weights.reduce((sum, weight) => sum + weightToBps(weight), 0)
+}
+
+export function equalSplitWeights(count: number): number[] {
+  if (!Number.isInteger(count) || count <= 0) return []
+  const base = Math.floor(10_000 / count)
+  const remainder = 10_000 - base * count
+  return Array.from(
+    { length: count },
+    (_, index) => (base + (index < remainder ? 1 : 0)) / 100,
+  )
+}
+
+export function formatBenchmarkComposition(
+  components: Pick<CustomBenchmarkComponent, 'symbol' | 'weight'>[],
+  locale?: string,
+): string {
+  const formatter = new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+  })
+  return components
+    .map((component) => {
+      const numeric = Number(component.weight)
+      const label = formatter.format(Number.isFinite(numeric) ? numeric / 100 : 0)
+      return `${label} ${component.symbol}`
+    })
+    .join(' · ')
 }
 
 export function readBenchmarkSelections(workspaceId: string): BenchmarkMatch[] {
@@ -78,6 +125,8 @@ export interface PerformanceSelection {
   walletIds: string[]
   assetIds: string[]
   period: PortfolioPerformancePeriod
+  /** Time-weighted when absent. */
+  method?: PerformanceMethod
 }
 
 /** A named set of wallets and holdings, saved to the user's preferences. */
@@ -105,6 +154,7 @@ export function readLastSelection(workspaceId: string): PerformanceSelection | n
       period: PERIODS.includes(parsed.period as PortfolioPerformancePeriod)
         ? (parsed.period as PortfolioPerformancePeriod)
         : '1y',
+      method: parsed.method === 'mwr' ? 'mwr' : 'twr',
     }
   } catch {
     return null
@@ -196,7 +246,161 @@ export function periodReturn(startPercent: number, endPercent: number): number |
   return ((1 + endPercent / 100) / startGrowth - 1) * 100
 }
 
+const PERIOD_MONTHS: Record<Exclude<PortfolioPerformancePeriod, 'ytd'>, number> = {
+  '3m': 3,
+  '6m': 6,
+  '1y': 12,
+  '3y': 36,
+  '5y': 60,
+}
+
+/**
+ * First day of the period a performance request asked for, before it is cut
+ * short by the portfolio's own history. Mirrors the server's `period_start`:
+ * months back from the end date, clamped to the last day of a shorter month.
+ */
+export function requestedPeriodStart(period: PortfolioPerformancePeriod, endDate: string): string {
+  const [year, month, day] = endDate.split('-').map(Number)
+  if (period === 'ytd') return `${year}-01-01`
+  const monthIndex = year * 12 + month - 1 - PERIOD_MONTHS[period]
+  const startYear = Math.floor(monthIndex / 12)
+  const startMonth = (monthIndex % 12) + 1
+  const lastDay = new Date(Date.UTC(startYear, startMonth, 0)).getUTCDate()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${startYear}-${pad(startMonth)}-${pad(Math.min(day, lastDay))}`
+}
+
 const DAY_MS = 86_400_000
+const MAX_LOG_GROWTH = 45
+const CASH_EPSILON = 1e-9
+// The server's grid on ln(growth): every 0.05 from -5 to 5, then every 1
+// out to the bounds.
+const SEARCH_GRID = [
+  ...new Set([
+    ...Array.from({ length: 201 }, (_, index) => (index - 100) * 0.05),
+    ...Array.from({ length: 2 * MAX_LOG_GROWTH + 1 }, (_, index) => index - MAX_LOG_GROWTH),
+  ]),
+].sort((a, b) => a - b)
+
+/**
+ * Money-weighted return (IRR) between two points, as a cumulative percentage.
+ * Mirrors the server's `money_weighted_return` step for step: what was held
+ * at `start`, plus the money put in after it and less the money taken out
+ * (`flows`, kept apart per date), grows into what is held at `end` at a
+ * single rate, compounded over the time money was actually invested. Unlike
+ * a time-weighted series, the return of a range can't be derived from the
+ * cumulative values, so it is solved again from the values and flows.
+ */
+export function moneyWeightedReturn(
+  dates: string[],
+  values: number[],
+  flows: MoneyFlow[],
+  start: number,
+  end: number,
+): number | null {
+  const time = (index: number) => new Date(`${dates[index]}T00:00:00Z`).getTime() / DAY_MS
+  const cash: [number, number][] = [[time(start), -Math.max(values[start] ?? 0, 0)]]
+  for (let index = start + 1; index <= end; index += 1) {
+    const [putIn, takenOut] = flows[index] ?? [0, 0]
+    if (putIn) cash.push([time(index), -putIn])
+    if (takenOut) cash.push([time(index), takenOut])
+  }
+  cash.push([time(end), Math.max(values[end] ?? 0, 0)])
+  const moved = cash.filter(([, amount]) => Math.abs(amount) > CASH_EPSILON)
+  if (!moved.length) return 0
+  const paid = moved.reduce((sum, [, amount]) => (amount < 0 ? sum - amount : sum), 0)
+  const received = moved.reduce((sum, [, amount]) => (amount > 0 ? sum + amount : sum), 0)
+  if (paid <= 0) return null
+  if (received <= 0) return -100
+  const first = Math.min(...moved.map(([when]) => when))
+  const span = Math.max(...moved.map(([when]) => when)) - first
+  if (span === 0) return (received / paid - 1) * 100
+  const timed = moved.map(([when, amount]) => [(when - first) / span, amount] as const)
+  const npv = (x: number) => {
+    let total = 0
+    let slope = 0
+    for (const [elapsed, amount] of timed) {
+      const term = amount * Math.exp(-x * elapsed)
+      total += term
+      slope -= elapsed * term
+    }
+    return [total, slope] as const
+  }
+  const tolerance = 1e-12 * (paid + received)
+  // Newton's method from 0, then a bracketed search: the server's path from
+  // the same start, so when the cash balances at more than one rate (money
+  // taken out and put in again), both land on the same one.
+  let x = 0
+  for (let iteration = 0; iteration < 8; iteration += 1) {
+    const [value, slope] = npv(x)
+    if (Math.abs(value) <= tolerance) return (Math.exp(x) - 1) * 100
+    if (!slope) break
+    const step = value / slope
+    x -= step
+    if (!(x > -MAX_LOG_GROWTH && x < MAX_LOG_GROWTH)) break
+    if (Math.abs(step) < 1e-13) return (Math.exp(x) - 1) * 100
+  }
+  let low = -MAX_LOG_GROWTH
+  let high = MAX_LOG_GROWTH
+  let [lowValue] = npv(low)
+  const [highValue] = npv(high)
+  x = 0
+  if (lowValue > 0 === highValue > 0 && lowValue !== 0) {
+    // Both ends agree, yet the cash can still balance between them at two
+    // rates the ends do not separate: the server's grid, nearest to 0%.
+    const values = SEARCH_GRID.map((point) => [point, npv(point)[0]] as const)
+    let bracket: [number, number] | null = null
+    for (let index = 0; index + 1 < values.length; index += 1) {
+      const [a, aValue] = values[index]
+      const [b, bValue] = values[index + 1]
+      if (aValue > 0 !== bValue > 0 && (!bracket || Math.abs(a + b) < Math.abs(bracket[0] + bracket[1]))) {
+        bracket = [a, b]
+      }
+    }
+    if (!bracket) return null
+    ;[low, high] = bracket
+    ;[lowValue] = npv(low)
+    x = (low + high) / 2
+  }
+  if (lowValue === 0) return (Math.exp(low) - 1) * 100
+  const lowPositive = lowValue > 0
+  for (let iteration = 0; iteration < 200; iteration += 1) {
+    const [value, slope] = npv(x)
+    if (Math.abs(value) <= tolerance) break
+    if (value > 0 === lowPositive) low = x
+    else high = x
+    // Newton's step, falling back to bisection when it leaves the bracket.
+    const step = slope ? x - value / slope : Number.NaN
+    const next = step > low && step < high ? step : (low + high) / 2
+    if (Math.abs(next - x) < 1e-13) {
+      x = next
+      break
+    }
+    x = next
+  }
+  return (Math.exp(x) - 1) * 100
+}
+
+/**
+ * Fraction digits for the return chart's Y axis labels, in percent points.
+ * The axis starts at 0 and splits the span into about four steps, so the
+ * labels need about two digits more than the step's own magnitude to stay
+ * distinct (a step of 0.001% or 0.00025%). Trailing zeros are dropped by
+ * `maximumFractionDigits`, so wide charts keep reading 5%, 10%, 12.5%.
+ */
+export function percentAxisFractionDigits(values: readonly (number | null | undefined)[]): number {
+  let low = 0
+  let high = 0
+  for (const value of values) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue
+    low = Math.min(low, value)
+    high = Math.max(high, value)
+  }
+  const step = (high - low) / 4
+  if (!(step > 0)) return 2
+  return Math.min(8, Math.max(2, Math.ceil(-Math.log10(step)) + 2))
+}
+
 /** Above this span, month labels alone are distinct; below it the day shows too. */
 export const SHORT_SPAN_DAYS = 186
 
