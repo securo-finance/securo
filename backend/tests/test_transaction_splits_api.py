@@ -307,3 +307,73 @@ async def test_balances_reflect_splits(client, auth_headers, test_user):
     # 60 / 3 = 20 each non-self share
     assert by_member.get(a["id"]) == 20.0
     assert by_member.get(b["id"]) == 20.0
+
+
+async def _list_row(client, auth_headers, tx_id, query):
+    resp = await client.get("/api/transactions", headers=auth_headers, params={"q": query})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    row = next(i for i in body["items"] if i["id"] == tx_id)
+    return row, body["summary"]
+
+
+async def _split_ninety(client, auth_headers, share_type, description):
+    account = await _create_account(client, auth_headers)
+    _, members = await _create_group_with_members(client, auth_headers, "Me", "A")
+    if share_type == "percent":
+        parts = [{"group_member_id": m["id"], "share_pct": "50"} for m in members]
+    elif share_type == "exact":
+        parts = [{"group_member_id": m["id"], "share_amount": "45.00"} for m in members]
+    else:
+        parts = [{"group_member_id": m["id"]} for m in members]
+    create = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": account["id"],
+            "description": description,
+            "amount": 90,
+            "date": "2026-04-28",
+            "type": "debit",
+            "currency": "USD",
+            "splits": {"share_type": share_type, "splits": parts},
+        },
+    )
+    assert create.status_code == 201, create.text
+    return create.json()["id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("share_type", ["equal", "percent"])
+async def test_a_smaller_amount_splits_again_and_the_row_shows_the_footer_share(
+    client, auth_headers, test_user, share_type
+):
+    """Board #351: 90 split 45/45, edited to 30, kept saying "your share: 45"
+    while the footer counted the new amount."""
+    tx_id = await _split_ninety(client, auth_headers, share_type, "Shrink351")
+
+    update = await client.patch(
+        f"/api/transactions/{tx_id}", headers=auth_headers, json={"amount": 30}
+    )
+    assert update.status_code == 200, update.text
+    assert sorted(float(s["share_amount"]) for s in update.json()["splits"]) == [15.0, 15.0]
+
+    row, summary = await _list_row(client, auth_headers, tx_id, "Shrink351")
+    assert float(row["viewer_share"]) == 15.0
+    assert summary["expense"] == pytest.approx(15.0)
+
+
+@pytest.mark.asyncio
+async def test_a_new_amount_under_exact_shares_is_refused_and_kept(
+    client, auth_headers, test_user
+):
+    tx_id = await _split_ninety(client, auth_headers, "exact", "Exact351")
+
+    update = await client.patch(
+        f"/api/transactions/{tx_id}", headers=auth_headers, json={"amount": 30}
+    )
+    assert update.status_code in (400, 422), update.text
+
+    row, _ = await _list_row(client, auth_headers, tx_id, "Exact351")
+    assert float(row["amount"]) == 90.0
+    assert float(row["viewer_share"]) == 45.0

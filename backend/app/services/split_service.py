@@ -17,6 +17,7 @@ from app.models.group import Group, GroupMember
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
 from app.schemas.transaction_split import (
+    TransactionSplitInput,
     TransactionSplitsInput,
 )
 from app.services.group_service import _visible_predicate
@@ -79,6 +80,42 @@ def _materialize(
         return [(s.group_member_id, amounts[i], s.share_pct) for i, s in enumerate(payload.splits)]
 
     raise ValueError(f"Unknown share_type: {payload.share_type}")
+
+
+async def resplit_for_new_amount(
+    session: AsyncSession, transaction: Transaction, new_amount: Decimal
+) -> list[tuple[TransactionSplit, Decimal]]:
+    """The people's shares of a row once a user edit gives it `new_amount`.
+
+    An edit that sends a new amount and no splits used to leave the old
+    shares behind: 90 split 45/45 cut to 30 still said "your share: 45",
+    more than the whole row (board #351). Equal and percent splits are
+    worked out again the way they were made; exact shares that no longer
+    add up are refused, as they are when sent with the edit. Nothing is
+    written: the caller checks before changing the row and assigns after.
+    """
+    result = await session.execute(
+        select(TransactionSplit)
+        .where(TransactionSplit.transaction_id == transaction.id)
+        .order_by(TransactionSplit.created_at, TransactionSplit.id)
+    )
+    splits = list(result.scalars())
+    if not splits:
+        return []
+    if splits[0].share_type not in ("equal", "percent"):
+        total = _quantize(Decimal(str(new_amount)).copy_abs())
+        if sum((s.share_amount for s in splits), Decimal("0")) != total:
+            raise ValueError("Split amounts must sum to the transaction amount")
+        return []
+    payload = TransactionSplitsInput(
+        share_type="percent" if splits[0].share_type == "percent" else "equal",
+        splits=[
+            TransactionSplitInput(group_member_id=s.group_member_id, share_pct=s.share_pct)
+            for s in splits
+        ],
+    )
+    shares = _materialize(new_amount, payload)
+    return [(split, share) for split, (_, share, _) in zip(splits, shares, strict=True)]
 
 
 async def _validate_members(

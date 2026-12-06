@@ -2618,6 +2618,15 @@ async def _apply_update_to_row(
         for key in ("amount", "currency")
     )
     currency_changed = "currency" in update_data and update_data["currency"] != tx.currency
+    # The people's splits follow a new amount, so no share outgrows the row;
+    # worked out (and refused) before anything on the row changes.
+    resplit = (
+        await split_service.resplit_for_new_amount(session, tx, update_data["amount"])
+        if splits_payload is None
+        and "amount" in update_data
+        and update_data["amount"] != tx.amount
+        else []
+    )
     # A move of the date restamps the account amount too, but it does not
     # invalidate a typed conversion: that figure is about the amount, and the
     # dialog sends it back unchanged when only the date moved (#444).
@@ -2771,6 +2780,12 @@ async def _apply_update_to_row(
     if splits_payload is not None:
         before = await notification_service.shares_of(session, tx.id)
         await split_service.replace_splits(session, tx, splits_payload, user_id)
+        await session.flush()
+        await notification_service.expenses_shared(session, user_id, [tx], before=before)
+    elif resplit:
+        before = await notification_service.shares_of(session, tx.id)
+        for split, share in resplit:
+            split.share_amount = share
         await session.flush()
         await notification_service.expenses_shared(session, user_id, [tx], before=before)
 
