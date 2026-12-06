@@ -183,6 +183,8 @@ async def _connection_guarded(call):
         return await call
     except connections.ConnectionNotFound:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    except connections.ConnectionBusy as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except (connections.PluginConnectionError, AccessTokenError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
     except runner.PluginCallFailed as exc:
@@ -210,8 +212,8 @@ async def create_connection(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Set up a connection. Sign-in integrations come back with the link to open."""
-    connection, link = await _connection_guarded(
-        connections.create(
+    connection, link, state = await _connection_guarded(
+        connections.create_with_oauth(
             session,
             workspace_id=ctx.workspace.id,
             user_id=ctx.user_id,
@@ -225,7 +227,7 @@ async def create_connection(
     )
     if link is None:
         await _start(session, connection)
-    return PluginConnectionCreated(connection=await _read(session, connection), authorize_url=link)
+    return PluginConnectionCreated(connection=await _read(session, connection), authorize_url=link, oauth_state=state)
 
 
 @router.put("/connections/{connection_id}/values", response_model=PluginConnectionRead)
@@ -255,8 +257,8 @@ async def authorize_connection(
 ):
     """A fresh sign-in link, to finish or redo the sign-in."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
-    link = await _connection_guarded(connections.authorize_url(session, connection, user_id=ctx.user_id))
-    return PluginAuthorizeRead(authorize_url=link, redirect_uri=connections.redirect_uri())
+    link, state = await _connection_guarded(connections.start_oauth(session, connection, user_id=ctx.user_id))
+    return PluginAuthorizeRead(authorize_url=link, redirect_uri=connections.redirect_uri(), oauth_state=state)
 
 
 @router.post("/oauth/callback", response_model=PluginConnectionRead)
@@ -267,7 +269,14 @@ async def oauth_callback(
 ):
     """The service sent the browser back: the plugin trades the code for a token."""
     connection = await _connection_guarded(
-        connections.finish_oauth(session, workspace_id=ctx.workspace.id, user_id=ctx.user_id, code=body.code, state=body.state)
+        connections.finish_oauth(
+            session,
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user_id,
+            code=body.code,
+            state=body.state,
+            params=body.params,
+        )
     )
     await _start(session, connection)
     return await _read(session, connection)
@@ -319,7 +328,7 @@ async def delete_connection(
 ):
     """Remove the connection, its secrets and its access token."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
-    await connections.delete(session, connection)
+    await _connection_guarded(connections.delete(session, connection))
 
 
 def _queue_sync(connection_id: uuid.UUID) -> None:

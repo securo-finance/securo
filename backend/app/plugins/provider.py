@@ -23,6 +23,15 @@ from app.providers.base import (
 
 #: A bank connection whose provider starts with this is synced by a plugin.
 PLUGIN_PROVIDER_PREFIX = "plugin:"
+#: `BankConnection.settings` key mapping closed incremental account `external_id`
+#: -> `{"seq": int, "state": dict}` captured before deltas for that closed account
+#: were skipped, so reopening the account replays its missed deltas (ADR 0058).
+CLOSED_ACCOUNT_REPLAY_STATES_KEY = "_securo_closed_account_replay_states"
+#: Monotonic sequence counter for `CLOSED_ACCOUNT_REPLAY_STATES_KEY` entries.
+CLOSED_ACCOUNT_REPLAY_SEQ_KEY = "_securo_closed_account_replay_seq"
+#: `BankConnection.settings` key holding the earliest `{"seq": int, "state": dict}`
+#: queued by `account_service.reopen_account` for the next plugin sync to restore.
+PENDING_REPLAY_STATE_KEY = "_securo_pending_replay_state"
 
 
 def provider_name(plugin_id: str) -> str:
@@ -65,6 +74,22 @@ class PluginPayloadProvider(BankProvider):
         self.incomplete_account_ids: set[str] = {
             account.external_id for account in self._accounts if account.transactions is None
         }
+        # Cursor-based incremental feeds: valid deltas whose `last_sync_at`
+        # advances, but whose absence of older IDs is not evidence of removal.
+        self.incremental_account_ids: set[str] = {
+            account.external_id for account in self._accounts if account.incremental
+        }
+        # Populated by `connection_service.sync_connection` when an incremental
+        # payload carried deltas for a closed account that sync intentionally left
+        # untouched, so the plugin wrapper can retain a replay checkpoint.
+        self.skipped_closed_incremental_accounts: set[str] = set()
+
+    def has_incremental_changes(self, account_external_id: str) -> bool:
+        """Whether the payload carries incremental additions/modifications/removals for this account."""
+        account = self._by_id.get(account_external_id)
+        if account is None or not account.incremental:
+            return False
+        return bool(account.transactions) or bool(account.removed_transaction_ids)
 
     @property
     def name(self) -> str:
@@ -82,7 +107,7 @@ class PluginPayloadProvider(BankProvider):
             return None
         return TransactionData(
             external_id="", description="", amount=amount, date=date.min, type=str(sent.get("type") or ""),
-            payee=sent.get("payee"), notes=sent.get("notes"),
+            payee=None if payee_source == "none" else sent.get("payee"), notes=sent.get("notes"),
         )
 
     async def get_oauth_url(self, redirect_uri: str, state: str, flow_params: Optional[dict] = None) -> str:
@@ -117,11 +142,24 @@ class PluginPayloadProvider(BankProvider):
         if payee_source == "none":
             for transaction in transactions:
                 transaction.payee = None
+                if isinstance(transaction.raw_data, dict):
+                    sent = transaction.raw_data.get(SYNCED_TEXT)
+                    if isinstance(sent, dict):
+                        transaction.raw_data = {
+                            **transaction.raw_data,
+                            SYNCED_TEXT: {**sent, "payee": None},
+                        }
         return transactions
 
     async def get_bills(self, credentials: dict, account_external_id: str) -> list[BillData]:
         account = self._by_id.get(account_external_id)
         return [b.to_data() for b in account.bills or []] if account else []
+
+    async def get_removed_transaction_ids(
+        self, credentials: dict, account_external_id: str
+    ) -> list[str]:
+        account = self._by_id.get(account_external_id)
+        return list(account.removed_transaction_ids or []) if account else []
 
     async def get_holdings(self, credentials: dict) -> list[HoldingData]:
         holdings = [holding.to_data() for holding in self._holdings or []]
