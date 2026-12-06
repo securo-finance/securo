@@ -2106,6 +2106,7 @@ export interface Goal {
   name: string
   target_amount: number
   current_amount: number
+  initial_amount?: number
   currency: string
   target_amount_primary: number | null
   current_amount_primary: number | null
@@ -2122,6 +2123,8 @@ export interface Goal {
   created_at: string
   updated_at: string
   percentage: number
+  remaining_amount?: number
+  is_debt_payoff?: boolean
   monthly_contribution: number | null
   on_track: 'ahead' | 'on_track' | 'behind' | 'overdue' | 'achieved' | null
   account_name: string | null
@@ -2134,12 +2137,15 @@ export interface GoalSummary {
   name: string
   target_amount: number
   current_amount: number
+  initial_amount?: number
   currency: string
   target_date: string | null
   status: string
   icon: string | null
   color: string | null
   percentage: number
+  remaining_amount?: number
+  is_debt_payoff?: boolean
   monthly_contribution: number | null
   on_track: string | null
 }

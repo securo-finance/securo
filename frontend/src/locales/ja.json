@@ -1705,7 +1705,18 @@
     "notFound": "この目標はもう存在しません。",
     "linkedAccountNotFound": "リンクされた口座が見つかりません。",
     "linkedAssetNotFound": "リンクされた資産が見つかりません。",
-    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。"
+    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。",
+    "debtPayoff": "返済目標",
+    "remainingDebt": "残債 {{amount}}",
+    "remainingToTarget": "目標まで {{amount}}",
+    "debtPaidOff": "完済",
+    "debtTargetReached": "目標達成",
+    "paidOffProgress": "{{paid}} / {{total}} 返済済み",
+    "targetAmountHint": "マイナス残高の返済を追跡するには 0 を入力してください。",
+    "initialAmount": "開始残高",
+    "initialAmountHint": "元のマイナス残高（例: -10000）。空欄にすると現在の残高が使用されます。",
+    "initialAmountEditHint": "元のマイナス残高（例: -10000）。空欄にすると既存の開始残高が維持されます。",
+    "invalidTargetAmount": "目標金額は0より大きくするか、返済目標の場合はマイナスの開始残高より大きくする必要があります。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",
