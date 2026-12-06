@@ -415,18 +415,29 @@ def rekeyed_txn_id(
 ) -> Optional[str]:
     """The id the new account uid gives an entry stored under the old one.
 
-    Only an entry without a reference has a uid-scoped id. Returns None when
-    `external_id` is not the old uid's fingerprint of `raw`, so ids from an
-    entry reference, or set by anything else, are left alone.
+    Only an entry without a reference has a uid-scoped id. A repeat of an
+    identical entry carries `_repeat_external_id` of that fingerprint, and
+    moves to the same repeat of the new one. Returns None when `external_id`
+    is neither the old uid's fingerprint of `raw` nor a repeat of it, so ids
+    from an entry reference, or set by anything else, are left alone.
     """
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not external_id:
         return None
     entry_ref = (raw.get("entry_reference") or "").strip()
     if entry_ref and entry_ref != "0":
         return None
-    if external_id != _txn_fingerprint(old_uid, raw):
-        return None
-    return _txn_fingerprint(new_uid, raw)
+    old_id = _txn_fingerprint(old_uid, raw)
+    new_id = _txn_fingerprint(new_uid, raw)
+    if external_id == old_id:
+        return new_id
+    for occurrence in range(1, _MAX_REKEYED_REPEATS + 1):
+        if external_id == _repeat_external_id(old_id, occurrence):
+            return _repeat_external_id(new_id, occurrence)
+    return None
+
+
+# Identical entries on one day past this many are not re-keyed.
+_MAX_REKEYED_REPEATS = 64
 
 def _canonical_amount(amount_obj: Any) -> str:
     """Canonical string for an EB amount.
