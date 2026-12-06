@@ -24,8 +24,9 @@ class OnboardingState(BaseModel):
     answers: Optional[dict] = None
     #: Whether the account may open a business workspace from here.
     can_open_business: bool
-    #: Whether this deployment has the assistant at all; the workspace may
-    #: still have no agent, which the assistant routes say.
+    #: Whether the assistant can read a sentence here: the deployment has
+    #: agents and this workspace has one to answer (a managed instance makes
+    #: its own on first use).
     assistant: bool
 
 
@@ -64,8 +65,21 @@ async def read_onboarding(
         catalog=onboarding_service.catalog(),
         answers=ctx.workspace.onboarding,
         can_open_business=await onboarding_service.can_open_business(session, user),
-        assistant=feature_flag("AGENTS_ENABLED"),
+        assistant=await _has_assistant(session, ctx),
     )
+
+
+async def _has_assistant(session: AsyncSession, ctx: WorkspaceContext) -> bool:
+    """Whether the assistant routes would find an agent for this workspace,
+    so the conversation offers the free-text box only when one answers."""
+    if not feature_flag("AGENTS_ENABLED"):
+        return False
+    # Imported here: with agents off, nothing of theirs is loaded (ADR 0004).
+    from app.agents.services import agent_service, managed_assistant
+
+    if managed_assistant.managed_assistant_enabled():
+        return True
+    return await agent_service.get_default_agent(session, ctx.workspace.id) is not None
 
 
 @router.post("", response_model=OnboardingSaved)

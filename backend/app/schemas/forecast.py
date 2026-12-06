@@ -99,3 +99,44 @@ class CashflowForecastResponse(BaseModel):
     workspace_id: uuid.UUID
     summary: ForecastSummary
     daily_trajectory: list[DailyForecastPoint]
+
+
+class CardRecurringKindEnum(str, Enum):
+    SUBSCRIPTION = "subscription"
+    HABIT = "habit"
+
+
+class CardRecurringItem(BaseModel):
+    """A brand charged again and again on a credit card: a fixed monthly
+    subscription, or a habit (frequent charges of any amount)."""
+
+    # Stable across runs: "brand:monthly" for a brand that is one subscription,
+    # "brand:<price>" for each plan of a brand with several, "brand:habit".
+    key: str
+    brand: str
+    kind: CardRecurringKindEnum
+    merchant_names: list[str]
+    account_id: uuid.UUID
+    occurrence_count: int
+    months_with_charges: int
+    first_seen_date: date
+    last_seen_date: date
+    last_amount: Decimal
+    monthly_cost: Decimal
+    annual_cost: Decimal
+    # A subscription whose bill varies month to month: monthly_cost is its
+    # average, not its last amount.
+    amount_varies: bool = False
+    currency: str
+    is_active: bool
+
+
+class CardRecurringResponse(BaseModel):
+    workspace_id: uuid.UUID
+    currency: str
+    items: list[CardRecurringItem]
+    active_subscriptions_monthly: Decimal
+    active_subscriptions_annual: Decimal
+    habits_annual: Decimal
+    installment_rows_left_out: int
+    unconverted_currencies: list[str] = Field(default_factory=list)

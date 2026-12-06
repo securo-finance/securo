@@ -835,6 +835,7 @@
     "noAuthMethodConfigured": "Er is geen authenticatiemethode geconfigureerd. Neem contact op met de beheerder en controleer de OIDC-instellingen."
   },
   "dashboard": {
+    "uncategorized": "Niet gecategoriseerd",
     "title": "Dashboard",
     "greetingMorning": "Goedemorgen",
     "greetingAfternoon": "Goedemiddag",
@@ -1381,6 +1382,7 @@
     "syncDone": "Synchronisatie voltooid",
     "syncRateLimited": "Dagelijks banklimiet bereikt, er is geen nieuwe data opgehaald. Probeer het later opnieuw.",
     "syncPartial": "Sommige rekeningen zijn bijgewerkt, maar voor de andere is het dagelijkse banklimiet bereikt. Die worden later opnieuw geprobeerd.",
+    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond — ververs over een moment om te controleren.",
     "syncError": "Synchronisatie mislukt",
     "syncFailure": {
       "failedAt": "Laatste synchronisatie mislukt op {{when}}.",
@@ -1425,7 +1427,6 @@
     "confirmClose": "Dit account sluiten? Het wordt verborgen voor de totalen.",
     "confirmCloseBank": "Hierdoor stopt ook de synchronisatie van dit account.",
     "mergedCount": "{{count}} transacties samengevoegd met gesynchroniseerde gegevens",
-    "selectConnector": "Selecteer Connector",
     "selectConnectorDesc": "Kies een aanbieder van een bankverbinding",
     "connectorNotConfigured": "Deze connector vereist configuratie. Stel de vereiste inloggegevens in om dit in te schakelen.",
     "connectorAskAdmin": "Deze connector is niet ingesteld. Vraag een beheerder om deze te configureren.",
@@ -1442,8 +1443,7 @@
       "simplefin": {
         "name": "Banken in de VS en Canada",
         "description": "Banken in de Verenigde Staten en Canada."
-      },
-      "unavailable": "Momenteel niet beschikbaar. Probeer het later opnieuw."
+      }
     },
     "selectCountry": "Selecteer land",
     "selectCountryDesc": "Kies het land waar uw bank gevestigd is",
@@ -1561,9 +1561,6 @@
     "importPending": "Importeer openstaande transacties",
     "syncAssets": "Investeringsactiva importeren",
     "syncAssetsHint": "Indien uitgeschakeld, synchroniseert deze verbinding accounts en transacties, maar laat de investeringen van de provider onaangeroerd.",
-    "initialSyncSettings": "Synchronisatie-opties",
-    "initialSyncSettingsDesc": "Kies wat Securo moet importeren voordat u de connector opent.",
-    "continueToConnector": "Ga verder naar de connector",
     "providerFailed": "De bankprovider kon het verzoek niet afronden. Probeer het zo opnieuw.",
     "syncFailed": "De synchronisatie is mislukt. Probeer het zo opnieuw."
   },
@@ -1926,7 +1923,9 @@
       "rules": "Regels",
       "queue": "Wacht op jou",
       "history": "Geschiedenis"
-    }
+    },
+    "activeHint": "Regel actief. Klik om uit te zetten",
+    "inactiveHint": "Regel inactief. Klik om aan te zetten"
   },
   "categories": {
     "title": "Categorieën",
@@ -2089,6 +2088,9 @@
     "name": "Naam",
     "icon": "Icoon",
     "color": "Kleur",
+    "colorPicker": "Kleurkiezer",
+    "colorText": "Kleur in hex of RGB",
+    "colorInvalid": "Voer een kleur in zoals #E1B99D of rgb(225, 185, 157).",
     "position": "Positie",
     "created": "Groep gemaakt",
     "updated": "Groep bijgewerkt",
@@ -2265,7 +2267,8 @@
       "split_in_future": "een split kan niet in de toekomst liggen",
       "nothing_held_before_split": "geen eenheden in bezit vóór de split",
       "too_large": "zou de positie te groot maken om op te slaan",
-      "holding_moved": "de positie is tijdens de import hernoemd of naar een andere portefeuille verplaatst"
+      "holding_moved": "de positie is tijdens de import hernoemd, naar een andere portefeuille verplaatst of gearchiveerd",
+      "ambiguous_holding": "deze portefeuille heeft meer dan één handmatige positie van deze ticker; boek de order op de juiste"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2406,6 +2409,7 @@
     "sourcePurchase": "Aankoop",
     "valueAdded": "Toegevoegde waarde",
     "valueDeleted": "Waarde verwijderd",
+    "valueTooLarge": "{{field}} is te groot. Het maximum is {{max}}.",
     "sold": "Verkocht",
     "synced": "Gesynchroniseerd",
     "syncedFrom": "Gesynchroniseerd vanaf {{source}}",
@@ -2467,6 +2471,7 @@
     "performanceRisk": "Risico",
     "performanceRiskHint": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
     "performanceRiskHintLimited": "Waargenomen van {{start}} tot {{end}} ({{observations}} rendementen). De periode is beperkt door beschikbare waarderingen; Sharpe, Sortino en Calmar vereisen minstens 60 rendementen.",
+    "performanceRiskComparable": "Portefeuille en benchmarks gebruiken dezelfde observatiedatums.",
     "performanceRiskSeries": "Reeks",
     "performanceRiskObservations": "Rendementen",
     "performanceRiskAnnualizedReturn": "Geannualiseerd rendement",
@@ -2526,7 +2531,34 @@
     "performanceTradeImportNoHistory": "Geen geschiedenis van de bank",
     "performanceTradeImportRetry": "Opnieuw proberen",
     "linkedLoans": "Gekoppelde leningen",
-    "propertyEquity": "Waarde {{value}} · Schuld {{debt}} · Eigen vermogen {{equity}}"
+    "propertyEquity": "Waarde {{value}} · Schuld {{debt}} · Eigen vermogen {{equity}}",
+    "performanceCustomBenchmarkHint": "Aangepaste benchmarks combineren 2 tot 6 onderdelen met dagelijkse herbalancering naar hun doelgewichten, nadat elk onderdeel is omgerekend naar de valuta van uw portefeuille.",
+    "customBenchmarksTitle": "Aangepaste benchmarks",
+    "customBenchmarkCreate": "Aangepaste benchmark aanmaken",
+    "customBenchmarkCreateTitle": "Aangepaste benchmark aanmaken",
+    "customBenchmarkEditTitle": "Aangepaste benchmark bewerken",
+    "customBenchmarkDialogDescription": "Combineer 2 tot 6 indices, ETF's, aandelen of crypto in een aangepaste benchmark met doelgewichten.",
+    "customBenchmarkNameLabel": "Naam van benchmark",
+    "customBenchmarkNamePlaceholder": "bijv. 80/20 Global",
+    "customBenchmarkSearchLabel": "Onderdeel toevoegen",
+    "customBenchmarkSearchPlaceholder": "Zoek een index, ETF, aandeel of crypto…",
+    "customBenchmarkComponentsLabel": "Onderdelen ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Zoek hierboven om 2 tot 6 onderdelen toe te voegen.",
+    "customBenchmarkNeedMoreComponents": "Voeg minstens {{min}} onderdelen toe.",
+    "customBenchmarkWeightLabel": "Gewicht voor {{name}} (%)",
+    "customBenchmarkSplitEqually": "Gelijk verdelen",
+    "customBenchmarkTotalExact": "Totaal: 100%",
+    "customBenchmarkTotalRemaining": "Totaal: {{total}}% (nog {{remaining}}% over)",
+    "customBenchmarkTotalOver": "Totaal: {{total}}% ({{over}}% te veel)",
+    "customBenchmarkInvalidWeight": "Elk gewicht moet tussen 0,01% en 99,99% liggen met maximaal 2 decimalen.",
+    "customBenchmarkRemoveComponent": "{{name}} verwijderen",
+    "customBenchmarkEditLabel": "{{name}} bewerken",
+    "customBenchmarkDeleteLabel": "{{name}} verwijderen",
+    "customBenchmarkCreated": "Aangepaste benchmark “{{name}}” aangemaakt",
+    "customBenchmarkUpdated": "Aangepaste benchmark “{{name}}” bijgewerkt",
+    "customBenchmarkDeleted": "Aangepaste benchmark “{{name}}” verwijderd",
+    "customBenchmarkSaveError": "Kon aangepaste benchmark niet opslaan.",
+    "customBenchmarkDeleteError": "Kon aangepaste benchmark niet verwijderen."
   },
   "reports": {
     "section": "Analyses",
@@ -2663,7 +2695,20 @@
       "page": "Pagina {{page}} van {{pages}}",
       "previousPage": "Vorige pagina",
       "nextPage": "Volgende pagina"
-    }
+    },
+    "rangeHint30d": "Afgelopen 30 dagen",
+    "rangeHintLast3m": "Afgelopen 3 maanden",
+    "rangeHintLast6m": "Afgelopen 6 maanden",
+    "rangeHintLast12m": "Afgelopen 12 maanden",
+    "rangeHintLast24m": "Afgelopen 24 maanden",
+    "rangeHintYtd": "Sinds begin van het jaar",
+    "rangeHintNext3m": "Komende 3 maanden",
+    "rangeHintNext6m": "Komende 6 maanden",
+    "rangeHintNext12m": "Komende 12 maanden",
+    "intervalHintDaily": "Dagelijks",
+    "intervalHintWeekly": "Wekelijks",
+    "intervalHintMonthly": "Maandelijks",
+    "intervalHintYearly": "Jaarlijks"
   },
   "payees": {
     "noPayeeFound": "Geen begunstigde gevonden.",
@@ -3329,6 +3374,7 @@
     "reading": "Lezen…",
     "understood": "Begrepen: {{intents}}.",
     "notUnderstood": "Dat kon ik niet plaatsen. Kies hierboven de optie die het dichtst in de buurt komt.",
+    "noAssistant": "De assistent is in deze ruimte nog niet ingesteld, dus ik kan geen zinnen lezen. Kies hierboven de optie die het dichtst in de buurt komt.",
     "numbers": {
       "debt": "Laten we uitzoeken wat de creditcard u echt kost. Waar komen uw cijfers vandaan?",
       "spending": "Breng uw cijfers mee en ik laat zien waar het geld naartoe ging.",
@@ -4973,6 +5019,8 @@
     "sectionLinked": "Gekoppeld aan terugbetalingen",
     "sectionNet": "Telt als {{amount}} in rapporten",
     "sectionLeft": "{{amount}} nog niet gekoppeld",
+    "disabledTransfer": "Niet beschikbaar omdat deze transactie een overboeking is. Ontkoppel de overboeking om terugbetalingen te koppelen.",
+    "disabledTransferLinked": "Deze transactie is een overboeking, dus de gekoppelde terugbetalingen tellen niet mee. Ontkoppel de overboeking om ze weer te gebruiken.",
     "errors": {
       "transfer": "Een overboeking kan niet als terugbetaling worden gekoppeld.",
       "excluded": "Een transactie die buiten rapporten valt, kan niet als terugbetaling worden gekoppeld.",
@@ -4985,7 +5033,8 @@
       "beyondAmount": "Een terugbetaling kan niet voor meer dan haar bedrag worden gekoppeld.",
       "shrink": "Het bedrag kan niet lager zijn dan wat er al van is gekoppeld.",
       "unlinkFirstDirection": "Ontkoppel de terugbetalingen voordat je de richting wijzigt.",
-      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt."
+      "unlinkFirstGroupSplit": "Ontkoppel de terugbetalingen voordat je over personen verdeelt.",
+      "unlinkFirstTransfer": "Ontkoppel de terugbetalingen voordat je haar als overboeking koppelt."
     }
   },
   "notifications": {
@@ -5224,5 +5273,30 @@
     "gone": "Deze uitnodiging is niet meer geldig. Vraag de afzender om een nieuwe.",
     "missing": "Deze link is onvolledig. Open de link uit de uitnodiging opnieuw.",
     "accountExists": "Er bestaat al een account met dit adres. Log in om de uitnodiging te accepteren."
+  },
+  "cardRecurring": {
+    "title": "Terugkerend op je kaarten",
+    "description": "Gevonden in kaartbetalingen van de afgelopen 12 maanden. Termijnbetalingen en overboekingen tellen niet mee.",
+    "subscriptions": "Abonnementen",
+    "habits": "Gewoonten",
+    "activeTotal": "Actief: {{amount}}/maand",
+    "habitsTotal": "{{amount}} in 12 maanden",
+    "perMonth": "{{amount}}/maand",
+    "perYear": "{{amount}} in 12 maanden",
+    "active": "Actief",
+    "stopped": "Gestopt",
+    "charges": "Afschrijvingen: {{count}}",
+    "hide": "Verbergen in deze lijst",
+    "unhide": "Weer tonen",
+    "showHidden": "Verborgen tonen ({{count}})",
+    "hideHidden": "Verborgen verbergen",
+    "none": "Niets gevonden.",
+    "unconverted": "Afschrijvingen in {{currencies}} tellen niet mee: er is geen wisselkoers.",
+    "installmentsLeftOut": "Termijnregels niet meegeteld: {{count}}",
+    "subscriptionsHint": "Ongeveer eens per maand afgeschreven. Een sterk wisselend bedrag toont het gemiddelde.",
+    "perMonthAverage": "gem. {{amount}}/maand",
+    "lastCharge": "Laatste afschrijving: {{amount}}",
+    "habitsHint": "Vaak uitgaven op dezelfde plek, wisselende bedragen.",
+    "onlyActive": "Alleen actieve"
   }
 }

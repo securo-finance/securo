@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.module_gate import require_module
 from app.services.module_service import ModuleId
+from app.core.app_clock import app_today
 from app.core.auth import current_active_user
 from app.core.config import get_settings
 from app.core.database import get_async_session
@@ -51,6 +52,9 @@ from app.schemas.asset import (
     AssetValueCreate,
     AssetValueRead,
     BenchmarkMatch,
+    CustomBenchmarkCreate,
+    CustomBenchmarkRead,
+    CustomBenchmarkUpdate,
     HoldingTradeImportIssueRead,
     HoldingTradeImportRead,
     MarketSymbolMatch,
@@ -64,6 +68,7 @@ from app.services import (
     asset_service,
     asset_transaction_service,
     connection_service,
+    custom_benchmark_service,
     portfolio_invested_service,
     portfolio_performance_service,
 )
@@ -149,6 +154,14 @@ async def market_quote(
 # ----------------------------------------------------------------------------
 
 
+def _require_benchmarks_enabled() -> None:
+    if not get_settings().performance_benchmarks_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Benchmark comparison is disabled on this server.",
+        )
+
+
 @router.get("/benchmarks/search", response_model=list[BenchmarkMatch])
 async def benchmark_search(
     q: str = Query(..., min_length=2, max_length=64),
@@ -156,11 +169,7 @@ async def benchmark_search(
     _: User = Depends(current_active_user),
 ) -> list[BenchmarkMatch]:
     """Search index catalogs only when the Performance tab asks for it."""
-    if not get_settings().performance_benchmarks_enabled:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Benchmark comparison is disabled on this server.",
-        )
+    _require_benchmarks_enabled()
     try:
         return await get_benchmark_provider().search(q, limit=limit)
     except BenchmarkRateLimitedError as exc:
@@ -173,6 +182,79 @@ async def benchmark_search(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Benchmark search is temporarily unavailable.",
         ) from exc
+
+
+@router.get("/benchmarks/custom", response_model=list[CustomBenchmarkRead])
+async def list_custom_benchmarks(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> list[CustomBenchmarkRead]:
+    """List workspace custom blended benchmarks."""
+    _require_benchmarks_enabled()
+    items = await custom_benchmark_service.list_custom_benchmarks(session, ctx.workspace.id)
+    return [CustomBenchmarkRead.model_validate(item) for item in items]
+
+
+@router.post(
+    "/benchmarks/custom",
+    response_model=CustomBenchmarkRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_custom_benchmark(
+    data: CustomBenchmarkCreate,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> CustomBenchmarkRead:
+    """Create a workspace custom blended benchmark."""
+    _require_benchmarks_enabled()
+    try:
+        created = await custom_benchmark_service.create_custom_benchmark(
+            session, ctx.workspace.id, data
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    return CustomBenchmarkRead.model_validate(created)
+
+
+@router.patch("/benchmarks/custom/{benchmark_id}", response_model=CustomBenchmarkRead)
+async def update_custom_benchmark(
+    benchmark_id: uuid.UUID,
+    data: CustomBenchmarkUpdate,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> CustomBenchmarkRead:
+    """Replace a workspace custom blended benchmark's name and components."""
+    _require_benchmarks_enabled()
+    updated = await custom_benchmark_service.update_custom_benchmark(
+        session, ctx.workspace.id, benchmark_id, data
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Custom benchmark not found",
+        )
+    return CustomBenchmarkRead.model_validate(updated)
+
+
+@router.delete("/benchmarks/custom/{benchmark_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_custom_benchmark(
+    benchmark_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    """Delete a workspace custom blended benchmark."""
+    _require_benchmarks_enabled()
+    deleted = await custom_benchmark_service.delete_custom_benchmark(
+        session, ctx.workspace.id, benchmark_id
+    )
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Custom benchmark not found",
+        )
 
 
 async def _trade_import_read(session: AsyncSession, workspace_id: uuid.UUID) -> HoldingTradeImportRead:
@@ -228,7 +310,7 @@ async def portfolio_performance(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="provider and benchmark must contain the same number of values",
         )
-    if any(item not in {"yahoo", "b3"} for item in providers):
+    if any(item not in {"yahoo", "b3", "custom"} for item in providers):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Unknown benchmark provider",
@@ -243,7 +325,17 @@ async def portfolio_performance(
     # client keys each series by the provider and symbol it sent.
     unique: dict[tuple[str, str], tuple[str, str]] = {}
     for provider_name, symbol in zip(providers, symbols, strict=True):
-        unique.setdefault((provider_name, symbol.upper()), (provider_name, symbol))
+        if provider_name == "custom":
+            try:
+                dedup_symbol = str(uuid.UUID(symbol))
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Invalid benchmark symbol",
+                ) from exc
+        else:
+            dedup_symbol = symbol.upper()
+        unique.setdefault((provider_name, dedup_symbol), (provider_name, symbol))
     comparisons = list(unique.values())
     if len(comparisons) > 5:
         raise HTTPException(
@@ -408,7 +500,11 @@ async def portfolio_trend(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await asset_service.get_portfolio_trend(session, ctx.workspace.id, ctx.user_id)
+    # The chart ends today, so its last point equals the holdings list and
+    # the dashboard; entries dated ahead stay stored and show from their day.
+    return await asset_service.get_portfolio_trend(
+        session, ctx.workspace.id, ctx.user_id, until=app_today()
+    )
 
 
 @router.get("/portfolio-invested", response_model=list[PortfolioInvestedPoint])

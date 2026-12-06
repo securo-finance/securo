@@ -22,7 +22,7 @@ so a payback never takes off more than it brought in.
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import exists, or_, select
@@ -34,6 +34,7 @@ from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 
 _ZERO = Decimal("0")
+_CENT = Decimal("0.01")
 _OPPOSITE = {"debit": "credit", "credit": "debit"}
 
 
@@ -59,6 +60,9 @@ def _counted_ids():
         select(Transaction.id)
         .where(
             counts_as_user_pnl_row(),
+            # A row stored with another type counts in no direction's total,
+            # so there is nothing to take it off.
+            Transaction.type.in_(tuple(_OPPOSITE)),
             ~exists().where(TransactionSplit.transaction_id == Transaction.id),
         )
         .correlate(None)
@@ -117,18 +121,27 @@ async def _effective_amounts(
 def _spread(
     tx: Transaction, label: Any, type_: str, amount: Decimal
 ) -> list[NettingPart]:
-    """`amount` over the parts of `tx` that count, in proportion."""
-    from app.services._query_filters import user_pnl_parts
+    """`amount` over the parts of `tx` that count, in proportion and in
+    whole cents that add up to `amount` rounded half up.
 
-    if not amount:
-        return []
+    Split unrounded (5.00 over three equal lines is 1.666... each), every
+    view rounded on its own: the Statement per category came to 3.99 where
+    the dashboard, rounding the month, showed 4.00.
+    """
+    from app.services._query_filters import user_pnl_parts
+    from app.services.category_line_service import _distribute
+
     parts = user_pnl_parts(tx)
-    weight = sum((ratio for _, _, ratio in parts), _ZERO)
-    if not weight:
+    weights = [ratio for _, _, ratio in parts]
+    if not amount or not sum(weights, _ZERO):
         return []
+    sign = -1 if amount < 0 else 1
+    cents = abs(amount).quantize(_CENT, rounding=ROUND_HALF_UP)
+    shares = _distribute(cents, weights, allow_zero=True)
     return [
-        NettingPart(tx.id, label, category_id, type_, amount * ratio / weight)
-        for category_id, _, ratio in parts
+        NettingPart(tx.id, label, category_id, type_, sign * share)
+        for (category_id, _, _), share in zip(parts, shares)
+        if share
     ]
 
 
@@ -139,11 +152,18 @@ async def _in_primary(
     primary_currency: Optional[str],
     rates: dict,
 ) -> Optional[Decimal]:
-    """`amount`, in `tx`'s currency, at the rate the row's own totals use."""
+    """`amount`, in `tx`'s currency, at the rate the row's own totals use.
+
+    Left unrounded: the caller rounds each refund once and splits its cents
+    over the allocations. Cents per allocation would take 25.03 twice off a
+    USD 10.00 refund at 50.05 split 5 + 5, a cent more than the refund.
+    """
     from app.services._query_filters import _others_share_in_primary
 
     row = (tx.id, tx.category_id, tx.type, tx.currency, tx.amount, tx.amount_primary, tx.date, amount)
-    return await _others_share_in_primary(session, row, primary_currency, rates)
+    return await _others_share_in_primary(
+        session, row, primary_currency, rates, in_cents=False
+    )
 
 
 async def live_allocations_for(
@@ -280,6 +300,28 @@ async def reimbursement_offset_parts(
                 counted_share[allocation.anchor_id], counted_share[allocation.counterpart_id]
             )
 
+    # Each refund is rounded once and its cents split over its allocations, so
+    # the anchors give up the same cents the refund does: a USD 10.00 refund
+    # at 50.05 over two dinners is 25.02 + 25.03, not 25.03 twice.
+    from app.services.category_line_service import _distribute
+
+    by_refund: dict[uuid.UUID, list[ReimbursementAllocation]] = {}
+    for allocation in allocations:
+        if allocation.id in converted:
+            by_refund.setdefault(allocation.counterpart_id, []).append(allocation)
+    for group in by_refund.values():
+        # The query has no order, and a tied remainder goes to the later
+        # allocation: sort so the same allocation gets the cent every time.
+        group.sort(key=lambda a: str(a.id))
+        weights = [abs(converted[a.id]) for a in group]
+        total = sum((converted[a.id] for a in group), _ZERO)
+        if not total or not sum(weights, _ZERO):
+            continue
+        sign = -1 if total < 0 else 1
+        cents = abs(total).quantize(_CENT, rounding=ROUND_HALF_UP)
+        for allocation, share in zip(group, _distribute(cents, weights, allow_zero=True)):
+            converted[allocation.id] = sign * share
+
     parts: list[NettingPart] = []
     for tx_id, (tx, row_label) in counterparts.items():
         total = sum(
@@ -298,8 +340,10 @@ async def reimbursement_offset_parts(
             else _magnitude(tx)
         )
         # What the anchor counts, not its whole amount: the excess beyond it
-        # flips to the other direction.
-        reduced = min(total, full * counted_share[tx_id])
+        # flips to the other direction. Rounded once here, so the two halves
+        # add up to the whole cents `total` holds: 5.005 rounded on each side
+        # would move 5.02 against a refund of 5.01.
+        reduced = min(total, (full * counted_share[tx_id]).quantize(_CENT, rounding=ROUND_HALF_UP))
         parts.extend(_spread(tx, row_label, tx.type, reduced))
         parts.extend(_spread(tx, row_label, _OPPOSITE[tx.type], -(total - reduced)))
     return parts

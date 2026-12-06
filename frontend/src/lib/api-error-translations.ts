@@ -70,6 +70,7 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'The amount cannot be less than what is allocated out of it': 'reimbursements.errors.shrink',
   'Unlink the reimbursements before changing the direction': 'reimbursements.errors.unlinkFirstDirection',
   'Unlink the reimbursements before splitting among people': 'reimbursements.errors.unlinkFirstGroupSplit',
+  'Unlink the reimbursements before linking it as a transfer': 'reimbursements.errors.unlinkFirstTransfer',
   'A recurring transaction with the same description, frequency and start date already exists':
     'recurring.duplicate',
   'This transaction already belongs to a recurring transaction':
