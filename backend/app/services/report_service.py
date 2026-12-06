@@ -61,6 +61,8 @@ from app.services.dashboard_service import (
     _account_balance_at,
     _account_balances_at,
     _get_forecast_transactions,
+    _held_by_provider_balance,
+    _held_by_provider_balance_expr,
     _get_open_accounts,
     _open_on,
 )
@@ -1765,6 +1767,7 @@ async def get_cash_flow_report(
                 line_amount(),
                 line_amount_primary(viewer),
                 Transaction.currency,
+                _held_by_provider_balance_expr().label("held"),
             ).select_from(Transaction)
         )
         .join(Account, Transaction.account_id == Account.id)
@@ -1781,7 +1784,7 @@ async def get_cash_flow_report(
             *acct_filter,
         )
     )
-    for report_date, balance_date, tx_type, amt, amt_primary, ccy in posted_result.all():
+    for report_date, balance_date, tx_type, amt, amt_primary, ccy, held in posted_result.all():
         if amt_primary is not None:
             amount_primary = float(amt_primary)
         else:
@@ -1791,7 +1794,9 @@ async def get_cash_flow_report(
         amount_primary = abs(amount_primary)
         if chart_start <= report_date <= end:
             _add_flow(report_date, amount_primary, tx_type == "credit")
-        if chart_start < balance_date <= end:
+        # A future installment the provider balance already holds is in the
+        # starting balance: it stays in the month's outflow, not in the walk.
+        if chart_start < balance_date <= end and not held:
             _add_balance_flow(balance_date, amount_primary, tx_type == "credit")
 
     # 2. Pending rows are forecast rows. They never enter the past/actual
@@ -1837,7 +1842,7 @@ async def get_cash_flow_report(
                 pending_current_delta += (
                     amount_primary if tx.type == "credit" else -amount_primary
                 )
-        elif balance_date <= end:
+        elif balance_date <= end and not _held_by_provider_balance(tx):
             _add_balance_flow(balance_date, amount_primary, tx.type == "credit")
 
     # In accrual mode, a posted card purchase made today is already part of a

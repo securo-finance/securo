@@ -459,6 +459,9 @@ async def get_summary(
                 and tx.source != "recurring"
             ):
                 continue
+            # Nor a future installment the provider balance already holds.
+            if _held_by_provider_balance(tx):
+                continue
             account_currency = tx.account.currency if tx.account else tx.currency
             projected_balance[account_currency] = (
                 projected_balance.get(account_currency, 0.0)
@@ -1544,6 +1547,37 @@ def _holds_future_installments(account: Account) -> bool:
         account.connection_id
         and account.type == "credit_card"
         and account.credit_limit is not None
+    )
+
+
+def _held_by_provider_balance(tx: Transaction) -> bool:
+    """Whether a forecast row is already inside its account's current balance.
+
+    A future installment on a card whose provider balance holds them
+    (``_holds_future_installments``) is debt today's number already counts.
+    A balance walk that starts from that number and applies the row again on
+    its date counts it twice; projections of income and expense still list
+    it in its own month. The rows are the ones ``_future_installments`` reads.
+    """
+    return (
+        tx.account is not None
+        and _holds_future_installments(tx.account)
+        and tx.installment_purchase_date is not None
+        and tx.date > app_today()
+        and tx.source != "opening_balance"
+    )
+
+
+def _held_by_provider_balance_expr():
+    """``_held_by_provider_balance`` as a SQL condition, for queries that read
+    columns instead of rows. The query must join ``Account``."""
+    return and_(
+        Account.connection_id.is_not(None),
+        Account.type == "credit_card",
+        Account.credit_limit.is_not(None),
+        Transaction.installment_purchase_date.is_not(None),
+        Transaction.date > app_today(),
+        Transaction.source != "opening_balance",
     )
 
 
@@ -2918,6 +2952,15 @@ async def get_balance_history(
             for tx in carried_forecasts:
                 if tx.is_ignored or (tx.category and tx.category.is_ignored):
                     continue
+                if _held_by_provider_balance(tx):
+                    # Already in the starting balance, which holds it whole.
+                    # Netting still takes the linked part out, as for the
+                    # snapshot-held pending rows below.
+                    if tx.id in carried_shares:
+                        current_start += (carried_shares[tx.id] - 1.0) * await _signed_forecast_amount_primary(
+                            session, tx, primary_currency, rates=rates
+                        )
+                    continue
                 if (
                     tx.account
                     and tx.account.connection_id
@@ -2952,7 +2995,14 @@ async def get_balance_history(
         for tx in forecast_transactions:
             if tx.is_ignored or (tx.category and tx.category.is_ignored):
                 continue
-            amount = _signed_transaction_amount(tx) * forecast_shares.get(tx.id, 1.0)
+            share = forecast_shares.get(tx.id, 1.0)
+            if _held_by_provider_balance(tx):
+                # Already in the starting balance, which holds it whole; only
+                # what netting takes off it still moves the curve.
+                if tx.id not in forecast_shares:
+                    continue
+                share -= 1.0
+            amount = _signed_transaction_amount(tx) * share
             if (
                 tx.account
                 and tx.account.connection_id

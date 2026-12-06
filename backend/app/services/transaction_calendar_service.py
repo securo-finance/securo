@@ -25,6 +25,7 @@ from app.services.dashboard_service import (
     _balance_at,
     _daily_balance_deltas_by_date,
     _get_forecast_transactions,
+    _held_by_provider_balance,
     _installment_purchase_effects_by_date,
 )
 from app.services._query_filters import reporting_date_col, reporting_date_value
@@ -116,6 +117,9 @@ async def get_transaction_calendar(
         )
         for tx in before_grid_rows:
             if tx.is_ignored or (tx.category and tx.category.is_ignored):
+                continue
+            if _held_by_provider_balance(tx):
+                # Today's balance already holds it.
                 continue
             start_balance += await _signed_balance_delta_primary(
                 session, tx, primary_currency
@@ -225,7 +229,9 @@ async def get_transaction_calendar(
         # Forecast rows are excluded from actual deltas but included in the
         # projected walk. The seed already contains forecast rows before the
         # grid; rows inside the grid are applied here.
-        if not ignored:
+        # A future installment the provider balance already holds is listed
+        # on its day but does not move the balance again.
+        if not ignored and not _held_by_provider_balance(tx):
             forecast_deltas[tx.date] = forecast_deltas.get(tx.date, 0.0) + await _signed_balance_delta_primary(
                 session, tx, primary_currency
             )
