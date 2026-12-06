@@ -2,8 +2,9 @@
  * The first sign-in: an empty page with the conversation alone, then the app,
  * where the person chose to go, with the assistant's opening if it spoke.
  */
+import { useEffect } from 'react'
 import { screen } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
 import { renderWithProviders } from '@/test/utils'
@@ -79,6 +80,8 @@ vi.mock('@/components/onboarding-conversation', async () => {
           </button>
           <button onClick={() => onLeaving({ destination: 'import' })}>Leave</button>
           <button onClick={() => { onLeaving({ destination: 'import' }); onDone({ destination: 'import' }) }}>Finish</button>
+          <button onClick={() => onLeaving({ destination: 'accounts' })}>Leave for the bank</button>
+          <button onClick={() => { onLeaving({ destination: 'accounts' }); onDone({ destination: 'accounts' }) }}>Finish at the bank</button>
         </div>
       )
     },
@@ -122,6 +125,38 @@ it('starts on an empty page with the conversation, then opens the app where the 
   expect(await screen.findByText('Import page')).toBeInTheDocument()
   expect(screen.queryByRole('dialog', { name: 'First-run conversation' })).not.toBeInTheDocument()
 })
+
+/** Like the dashboard: keeps its filters in the address as soon as it mounts. */
+function DashboardSyncingUrl() {
+  const [, setSearchParams] = useSearchParams()
+  useEffect(() => setSearchParams({}, { replace: true }), [setSearchParams])
+  return <p>Dashboard page</p>
+}
+
+function AccountsPage() {
+  const connectBank = (useLocation().state as { connectBank?: boolean } | null)?.connectBank
+  return <p>{connectBank ? 'Accounts page, connecting a bank' : 'Accounts page'}</p>
+}
+
+it.each(['Leave for the bank', 'Finish at the bank'])(
+  'opens the bank connection on the accounts page, not the dashboard behind the conversation (%s)',
+  async (button) => {
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<DashboardSyncingUrl />} />
+          <Route path="/accounts" element={<AccountsPage />} />
+        </Route>
+      </Routes>,
+      { route: '/' },
+    )
+
+    await user.click(await screen.findByRole('button', { name: button }))
+
+    expect(await screen.findByText('Accounts page, connecting a bank')).toBeInTheDocument()
+    expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
+  },
+)
 
 it('keeps the tour for an account that confirmed its first access before the conversation existed', async () => {
   state.user = { ...state.user, preferences: { language: 'en', first_access_confirmed: true } }
