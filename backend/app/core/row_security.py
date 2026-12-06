@@ -35,10 +35,20 @@ NOT_COVERED: dict[str, str] = {
     "workspace_members": "read to find out which workspace a request may enter",
     "access_tokens": "read by hash before any workspace is known",
     "workspace_invitations": "read by token hash before any workspace is known",
-    "groups": "shared with members in other workspaces",
-    "group_members": "shared with members in other workspaces",
-    "group_settlements": "shared with members in other workspaces",
-    "transaction_splits": "shared with members in other workspaces",
+}
+
+#: A group is shared with its members in other workspaces, and they record
+#: settlements and splits into it from theirs. Besides its own workspace's rows,
+#: each group table opens the rows of the groups a session reaches (its
+#: workspace's groups and the ones the viewer is a member of): table ->
+#: (column, definer function that answers the ids, commands it opens).
+#: Settlements open for writing too: a linked member records one from their
+#: workspace, and the group's owner may correct or remove it from the group's.
+GROUP_REACH: dict[str, tuple[str, str, str]] = {
+    "groups": ("id", "securo_reachable_groups", "SELECT"),
+    "group_members": ("group_id", "securo_reachable_groups", "SELECT"),
+    "group_settlements": ("group_id", "securo_reachable_groups", "ALL"),
+    "transaction_splits": ("group_member_id", "securo_reachable_group_members", "SELECT"),
 }
 
 #: Tables scoped through a parent that is covered: table -> (FK column, parent).
@@ -241,6 +251,20 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         f"JOIN {sch}.groups g ON g.id = m.group_id "
         f"WHERE m.linked_user_id = {viewer} "
         f"OR (m.is_self AND g.user_id = {viewer}) $f$",
+        # The groups a session reaches: its workspace's, and the ones the
+        # viewer is a member of from another workspace (the same member rule
+        # as above). Without a viewer, as for an access token, only the first.
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_reachable_groups() RETURNS SETOF uuid "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT id FROM {sch}.groups WHERE workspace_id = {current} "
+        f"UNION SELECT m.group_id FROM {sch}.group_members m "
+        f"JOIN {sch}.groups g ON g.id = m.group_id "
+        f"WHERE m.linked_user_id = {viewer} "
+        f"OR (m.is_self AND g.user_id = {viewer}) $f$",
+        f"CREATE OR REPLACE FUNCTION {sch}.securo_reachable_group_members() RETURNS SETOF uuid "
+        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        f"SELECT id FROM {sch}.group_members "
+        f"WHERE group_id IN (SELECT {sch}.securo_reachable_groups()) $f$",
         # How the rows shared with the viewer from another workspace are
         # classified by their owner (issue #2080): the categories and category
         # lines stay hidden (ADR 0043), so this answers only what the totals
@@ -296,6 +320,8 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
     for signature in (
         "securo_row_workspace(text, uuid)",
         "securo_shared_with_viewer()",
+        "securo_reachable_groups()",
+        "securo_reachable_group_members()",
         "securo_shared_classification()",
         "securo_provider_connections(text, text)",
         "securo_owned_bank_connections(uuid)",
@@ -322,6 +348,16 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
             f"DROP POLICY IF EXISTS securo_shared ON {table}",
             f"CREATE POLICY securo_shared ON {table} FOR SELECT TO {rol} "
             f"USING (id IN (SELECT {sch}.securo_shared_with_viewer()))",
+        ]
+    for name, (column, function, command) in GROUP_REACH.items():
+        if name not in tables:
+            continue
+        table = f"{sch}.{quote(name)}"
+        reach = f"{column} IN (SELECT {sch}.{function}())"
+        check = f" WITH CHECK ({reach})" if command != "SELECT" else ""
+        out += [
+            f"DROP POLICY IF EXISTS securo_group ON {table}",
+            f"CREATE POLICY securo_group ON {table} FOR {command} TO {rol} USING ({reach}){check}",
         ]
     return out
 

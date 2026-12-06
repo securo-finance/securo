@@ -239,6 +239,160 @@ async def test_shared_expense_is_read_only_for_the_member(stack):
             )).rowcount == 0
 
 
+GROUP_TABLES = ("groups", "group_members", "group_settlements", "transaction_splits")
+
+
+async def _group(stack, workspace, linked_user=None, recorded_from=None):
+    """A group in `workspace` with one member, a settlement and a split.
+
+    The settlement and the split are recorded from `recorded_from` (the group's
+    own workspace by default), as a linked member does from their own one.
+    """
+    recorded_from = recorded_from or workspace
+    group = _row(TABLES["groups"], workspace_id=workspace)
+    member = _row(
+        TABLES["group_members"], workspace_id=workspace, group_id=group["id"],
+        linked_user_id=linked_user, is_self=False,
+    )
+    rows = {
+        "groups": group,
+        "group_members": member,
+        "group_settlements": _row(
+            TABLES["group_settlements"], workspace_id=recorded_from, group_id=group["id"],
+            from_member_id=member["id"], to_member_id=member["id"],
+        ),
+        "transaction_splits": _row(
+            TABLES["transaction_splits"], workspace_id=recorded_from,
+            transaction_id=stack.rows["transactions", recorded_from]["id"], group_member_id=member["id"],
+        ),
+    }
+    async with _unchecked(stack) as session:
+        for name, row in rows.items():
+            await session.execute(insert(TABLES[name]).values(**row))
+    return rows
+
+
+async def _seen(session, rows):
+    found = {}
+    for name in GROUP_TABLES:
+        table = TABLES[name]
+        found[name] = await session.scalar(
+            select(func.count()).select_from(table).where(table.c.id == rows[name]["id"])
+        )
+    return found
+
+
+async def test_a_group_of_another_workspace_stays_out(stack):
+    """Issue #691: the group tables were outside the policies, so any session read them."""
+    await _seed(stack)
+    theirs = await _group(stack, B, linked_user=uuid.uuid4())
+    nothing = dict.fromkeys(GROUP_TABLES, 0)
+    async with stack.app() as session:
+        assert await _seen(session, theirs) == nothing, "read without a workspace"
+    for user in (None, uuid.uuid4()):
+        async with stack.app() as session:
+            await row_security.bind_workspace(session, A, user)
+            assert await _seen(session, theirs) == nothing, "read from another workspace"
+            for name in GROUP_TABLES:
+                table = TABLES[name]
+                row = theirs[name]
+                assert (await session.execute(table.delete().where(table.c.id == row["id"]))).rowcount == 0
+                assert (await session.execute(
+                    table.update().where(table.c.id == row["id"]).values(id=row["id"])
+                )).rowcount == 0
+            await session.rollback()
+
+
+async def test_a_member_reaches_the_group_from_their_own_workspace(stack):
+    """What the group screens read across workspaces keeps working."""
+    await _seed(stack)
+    member_user = uuid.uuid4()
+    theirs = await _group(stack, B, linked_user=member_user)
+    async with stack.app() as session:
+        await row_security.bind_workspace(session, A, member_user)
+        assert await _seen(session, theirs) == dict.fromkeys(GROUP_TABLES, 1)
+        # Reading the group is not owning it: its rows stay the owner's to change.
+        for name in ("transaction_splits", "group_members", "groups"):
+            table = TABLES[name]
+            assert (await session.execute(table.delete().where(table.c.id == theirs[name]["id"]))).rowcount == 0
+        # A settlement is recorded from the member's own workspace, into the group.
+        settlements = TABLES["group_settlements"]
+        await session.execute(insert(settlements).values(**_row(
+            settlements, workspace_id=A, group_id=theirs["groups"]["id"],
+            from_member_id=theirs["group_members"]["id"], to_member_id=theirs["group_members"]["id"],
+        )))
+        await session.rollback()
+    # The group's own workspace sees what a linked member recorded from theirs,
+    # and the owner may correct or remove that settlement.
+    ours = await _group(stack, B, recorded_from=A)
+    async with stack.bound(B)() as session:
+        assert await _seen(session, ours) == dict.fromkeys(GROUP_TABLES, 1)
+        settlements = TABLES["group_settlements"]
+        changed = await session.execute(
+            settlements.update().where(settlements.c.id == ours["group_settlements"]["id"]).values(notes="x")
+        )
+        assert changed.rowcount == 1
+        await session.rollback()
+
+
+async def test_a_shared_group_works_over_the_api_under_the_restricted_role(stack, monkeypatch):
+    """Owner and linked member each from their own workspace, a stranger kept out."""
+    async def sessions():
+        async with stack.app() as session:
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_async_session, sessions)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        people = {}
+        for name in ("owner", "friend", "stranger"):
+            email, password = f"{name}@example.com", "Correct-horse-9"
+            made = await client.post("/api/auth/register", json={"email": email, "password": password})
+            assert made.status_code == 201, made.text
+            login = await client.post("/api/auth/login", data={"username": email, "password": password})
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+            account = await client.post("/api/accounts", headers=headers, json={
+                "name": f"{name} bank", "type": "checking", "balance": 0, "currency": "USD",
+            })
+            assert account.status_code == 201, account.text
+            people[name] = (headers, account.json()["id"])
+        owner, friend, stranger = (people[n][0] for n in ("owner", "friend", "stranger"))
+        group = (await client.post("/api/groups", headers=owner, json={
+            "name": "Trip", "kind": "social", "default_currency": "USD",
+        })).json()
+        base = f"/api/groups/{group['id']}"
+        me = (await client.post(f"{base}/members", headers=owner, json={"name": "Me", "is_self": True})).json()
+        pal = (await client.post(
+            f"{base}/members", headers=owner, json={"name": "Friend", "email": "friend@example.com"}
+        )).json()
+        for who, account_id, amount in ((owner, people["owner"][1], 90), (friend, people["friend"][1], 30)):
+            made = await client.post("/api/transactions", headers=who, json={
+                "account_id": account_id, "description": "Dinner", "amount": amount,
+                "date": "2026-04-28", "type": "debit", "currency": "USD",
+                "splits": {"share_type": "equal", "splits": [
+                    {"group_member_id": me["id"]}, {"group_member_id": pal["id"]},
+                ]},
+            })
+            assert made.status_code == 201, made.text
+        for who in (owner, friend):
+            for path in ("", "/members", "/transactions", "/balances", "/summary", "/settlements"):
+                assert (await client.get(f"{base}{path}", headers=who)).status_code == 200, path
+            assert len((await client.get(f"{base}/transactions", headers=who)).json()) == 2
+        shared = [t for t in (await client.get("/api/transactions", headers=friend)).json()["items"]
+                  if t.get("is_shared")]
+        assert len(shared) == 1
+        settled = await client.post(f"{base}/settlements", headers=friend, json={
+            "from_member_id": pal["id"], "to_member_id": me["id"], "amount": 30,
+            "currency": "USD", "date": "2026-04-29",
+        })
+        assert settled.status_code == 201, settled.text
+        corrected = await client.patch(
+            f"{base}/settlements/{settled.json()['id']}", headers=owner, json={"notes": "cash"}
+        )
+        assert corrected.status_code == 200, corrected.text
+        assert (await client.get(base, headers=stranger)).status_code == 404
+        assert (await client.get("/api/groups", headers=stranger)).json() == []
+
+
 async def test_the_quota_counts_connections_across_workspaces_and_reads_nothing_else(stack):
     """ADR 0049: bound to one workspace, the request still learns how many
     connections every workspace its user created holds, and only that number."""
