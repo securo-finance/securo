@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -49,10 +50,11 @@ from app.core.currency import same_currency
 from app.core.money import MoneyOutOfRange, as_stored_amount, quantize_bounded_conversion
 from app.models.account import Account
 from app.models.asset import Asset
+from app.models.fx_rate import FxRate
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.services.fx_rate_service import _get_exact_date_rate, _resolve_rate, sync_rates
+from app.services.fx_rate_service import _code, _get_exact_date_rate, sync_rates
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +74,11 @@ class RestampStats:
     _rates: dict[tuple[str, Optional[date]], Optional[Decimal]] = field(
         default_factory=dict, repr=False
     )
+    # Each currency's stored USD quotes, read once per run: (dates, rates),
+    # both sorted by date.
+    _history: dict[str, tuple[list[date], list[Decimal]]] = field(
+        default_factory=dict, repr=False
+    )
 
     def as_dict(self) -> dict:
         return {
@@ -89,14 +96,52 @@ async def _rate(
     """The stored rate from `currency` into the target on `on`, cached per run.
 
     Only stored rates are read (exact date, then the closest one), so a
-    restamp of a long history does not call the provider once per day.
+    restamp of a long history does not call the provider once per day. It
+    resolves the rate as `_resolve_rate(..., allow_fetch=False)` does, from
+    each currency's quotes read once, instead of two to four queries per
+    distinct date: on a history of a few thousand rows those queries were
+    most of a display currency switch (4.7-6.4 s for 2,740 rows).
     """
     key = (currency, on)
     if key not in stats._rates:
-        stats._rates[key] = await _resolve_rate(
-            session, currency, stats.currency, on, allow_fetch=False
-        )
+        source, target = _code(currency), _code(stats.currency)
+        if source == target:
+            rate: Optional[Decimal] = Decimal("1")
+        else:
+            # A future row uses the latest real rate, as `_resolve_rate` does.
+            when = min(on or app_today(), app_today())
+            usd_to_source = await _usd_quote(session, stats, source, when)
+            usd_to_target = await _usd_quote(session, stats, target, when)
+            rate = (
+                None
+                if usd_to_source is None or usd_to_target is None or usd_to_source == 0
+                else usd_to_target / usd_to_source
+            )
+        stats._rates[key] = rate
     return stats._rates[key]
+
+
+async def _usd_quote(
+    session: AsyncSession, stats: RestampStats, currency: str, on: date
+) -> Optional[Decimal]:
+    """USD into `currency` on `on`: that date's quote, else the closest before,
+    else the closest after, the order `_resolve_rate` falls back in."""
+    if currency == "USD":
+        return Decimal("1")
+    if currency not in stats._history:
+        rows = (
+            await session.execute(
+                select(FxRate.date, FxRate.rate)
+                .where(FxRate.base_currency == "USD", FxRate.quote_currency == currency)
+                .order_by(FxRate.date)
+            )
+        ).all()
+        stats._history[currency] = ([r.date for r in rows], [r.rate for r in rows])
+    dates, rates = stats._history[currency]
+    if not dates:
+        return None
+    at = bisect_right(dates, on)
+    return rates[at - 1] if at else rates[0]
 
 
 async def _converted(
