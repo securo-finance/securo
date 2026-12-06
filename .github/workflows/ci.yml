@@ -58,10 +58,10 @@ jobs:
           python-version-file: backend/.python-version
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -121,10 +121,10 @@ jobs:
           python-version-file: backend/.python-version
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -208,10 +208,10 @@ jobs:
 
       - name: Set up uv
         if: needs.backend-changes.outputs.run_backend != 'false'
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.0"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: |
             backend/uv.lock
@@ -319,6 +319,22 @@ jobs:
       - name: Test the installer
         run: python3 .github/ci/test_install_sh.py
 
+  nginx-conf:
+    name: Nginx Config
+    runs-on: ubuntu-latest
+
+    steps:
+      # The frontend image and the Helm chart each carry an nginx server block,
+      # and a caching mistake there (a stale shell, the shell cached under a
+      # chunk's URL) only shows in a browser after a deploy. The test loads
+      # both into the image's own nginx and checks the headers over HTTP.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test the nginx config
+        run: python3 .github/ci/test_nginx_conf.py
+
   frontend-checks:
     name: Frontend Checks
     runs-on: ubuntu-latest
@@ -386,11 +402,17 @@ jobs:
         if: steps.helm-changes.outputs.run_helm != 'false'
         uses: azure/setup-helm@v5
         with:
-          version: v4.3.0
+          version: v4.3.2
 
       - name: Lint Helm Chart
         if: steps.helm-changes.outputs.run_helm != 'false'
         run: helm lint charts/securo
+
+      # Pods on a ReadWriteOnce claim must be recreated, not rolled, or the
+      # new pod waits on another node for the old pod's volume (#2187).
+      - name: Check the Deployment strategy follows the volumes
+        if: steps.helm-changes.outputs.run_helm != 'false'
+        run: python3 .github/ci/test_helm_strategy.py
 
       - name: Validate Helm Chart with Kubeconform
         if: steps.helm-changes.outputs.run_helm != 'false'
@@ -441,3 +463,54 @@ jobs:
               --set config.agentsEnabled=true > "$t.yaml"
             grep -q 'name: wait-for-schema' "$t.yaml" || { echo "$t does not wait for the schema"; exit 1; }
           done
+
+      # The default values keep HTTPRoute off, so the render above never
+      # reaches it. Render it with empty and populated annotations and check
+      # the parsed YAML metadata so indentation or quoting mistakes cannot slip by.
+      - name: Check HTTPRoute annotations render in metadata
+        if: steps.helm-changes.outputs.run_helm != 'false'
+        run: |
+          helm lint charts/securo \
+            --set httpRoute.enabled=true \
+            --set-json 'httpRoute.parentRefs=[{"name":"external-gateway","namespace":"gateway-system"}]' \
+            --set-json 'httpRoute.annotations={"gethomepage.dev/enabled":"true","gethomepage.dev/name":"Securo"}'
+          helm template securo-test charts/securo \
+            --show-only templates/common/httproute.yaml \
+            --set httpRoute.enabled=true \
+            --set-json 'httpRoute.parentRefs=[{"name":"external-gateway","namespace":"gateway-system"}]' \
+            > httproute-empty.yaml
+          yq -o=json '.' httproute-empty.yaml > httproute-empty.json
+          helm template securo-test charts/securo \
+            --show-only templates/common/httproute.yaml \
+            --set httpRoute.enabled=true \
+            --set-json 'httpRoute.parentRefs=[{"name":"external-gateway","namespace":"gateway-system"}]' \
+            --set-json 'httpRoute.annotations={"gethomepage.dev/enabled":"true","gethomepage.dev/name":"Securo"}' \
+            > httproute-annotated.yaml
+          yq -o=json '.' httproute-annotated.yaml > httproute-annotated.json
+          yq -o=json '.' charts/securo/values.yaml > values.json
+          python3 - <<'PY'
+          import json
+
+          with open("values.json") as f:
+              values = json.load(f)
+          assert values["httpRoute"]["annotations"] == {}, values["httpRoute"]
+
+          with open("httproute-empty.json") as f:
+              empty = json.load(f)
+          assert empty["apiVersion"] == "gateway.networking.k8s.io/v1", empty
+          assert empty["kind"] == "HTTPRoute", empty
+          assert empty["metadata"]["labels"]["app.kubernetes.io/name"] == "securo", empty["metadata"]
+          assert "annotations" not in empty["metadata"], empty["metadata"]
+
+          with open("httproute-annotated.json") as f:
+              annotated = json.load(f)
+          assert annotated["apiVersion"] == "gateway.networking.k8s.io/v1", annotated
+          assert annotated["kind"] == "HTTPRoute", annotated
+          assert annotated["metadata"]["labels"]["app.kubernetes.io/name"] == "securo", annotated["metadata"]
+          annotations = annotated["metadata"].get("annotations")
+          assert annotations == {
+              "gethomepage.dev/enabled": "true",
+              "gethomepage.dev/name": "Securo",
+          }, annotations
+          assert all(isinstance(v, str) for v in annotations.values()), annotations
+          PY

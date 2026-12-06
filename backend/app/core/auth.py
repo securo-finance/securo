@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional, cast
 
@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 #: A value with no account behind it, hashed where an unknown address asks for
 #: a recovery link so the answer costs what a live account's answer costs.
 _NO_SUCH_ACCOUNT = "no-such-account"
+
+#: The audience of the link that sets an operator-opened account's first password (#1967).
+FIRST_ACCESS_AUDIENCE = "securo:first-access"
 
 
 async def get_user_db(session: AsyncSession = Depends(get_async_session)):
@@ -119,6 +122,11 @@ def _requested_currency(user_update: schemas.BaseUserUpdate) -> Optional[str]:
 class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
     reset_password_token_secret = settings.secret_key
     verification_token_secret = settings.secret_key
+    #: The `password_set_at` this manager's last update wrote, if it wrote a
+    #: password. The session handed back after a change is built from it, not
+    #: from the row read after the commit, which a reset may already have
+    #: moved on (ADR 0063).
+    written_password_set_at: Optional[datetime] = None
 
     @property
     def db_session(self) -> AsyncSession:
@@ -177,15 +185,20 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         adapter commits inside `update`, so for this one call the manager
         uses one that only flushes: the preference and the restamp then
         commit together or not at all, and a retry after a failure still sees
-        the change. Today's quotes are fetched first, since that commits.
+        the change. Today's quotes are fetched first, into a savepoint of
+        this same transaction: a commit there would release the row lock
+        before the password is written, and a reset committing in that gap
+        would be overwritten (ADR 0063).
         """
+        from app.services.fx_rate_service import rates_in_callers_transaction
         from app.services.primary_restamp_service import (
             fetch_missing_today_rates,
             restamp_user_primary_amounts,
         )
 
         session = self.db_session
-        await fetch_missing_today_rates(session, user.id, new_currency)
+        with rates_in_callers_transaction():
+            await fetch_missing_today_rates(session, user.id, new_currency)
         committing_db = self.user_db
         self.user_db = _FlushingUserDatabase(session, User)
         try:
@@ -208,7 +221,8 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         #1965) has one from then on.
         """
         if update_dict.get("password") is not None:
-            update_dict = {**update_dict, "password_set_at": datetime.now(timezone.utc)}
+            self.written_password_set_at = datetime.now(timezone.utc)
+            update_dict = {**update_dict, "password_set_at": self.written_password_set_at}
         return await super()._update(user, update_dict)
 
     def spend_password_hash(self) -> None:
@@ -254,10 +268,38 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         )
         await self.on_after_forgot_password(user, token, request)
 
+    def first_access_token(self, user: User) -> str:
+        """A link for an account born without a password to set its first one (#1967).
+
+        Its own audience and lifetime (FIRST_ACCESS_TOKEN_MINUTES), so a
+        recovery link can't stand in for it nor the other way round. Like a
+        recovery link it names the address it goes to and a fingerprint of the
+        stored password: the first password set changes that hash, so the link
+        works once.
+        """
+        token_data = {
+            "sub": str(user.id),
+            "password_fgpt": self.password_helper.hash(user.hashed_password),
+            "aud": FIRST_ACCESS_AUDIENCE,
+            "email": user.email,
+        }
+        return generate_jwt(
+            token_data,
+            self.reset_password_token_secret,
+            get_settings().first_access_token_minutes * 60,
+        )
+
     async def reset_password(
         self, token: str, password: str, request: Optional[Request] = None
     ) -> User:
-        """Refuse a link issued for an address the account no longer has."""
+        """Refuse a link issued for an address the account no longer has.
+
+        The same screen takes a first-access link (#1967): it sets the first
+        password of an account the operator opened.
+        """
+        first_access = self._first_access_claims(token)
+        if first_access is not None:
+            return await self._set_first_password(first_access, password, request)
         claims = self._reset_token_claims(token)
         issued_for = claims.get("email")
         if not isinstance(issued_for, str):
@@ -282,6 +324,50 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         except jwt.PyJWTError:
             raise exceptions.InvalidResetPasswordToken() from None
 
+    def is_first_access_token(self, token: str) -> bool:
+        """Whether the token is a valid first-access link (#1967), not a recovery one."""
+        return self._first_access_claims(token) is not None
+
+    def _first_access_claims(self, token: str) -> Optional[dict]:
+        """The claims of a first-access link, or None when the token is anything else."""
+        try:
+            return decode_jwt(token, self.reset_password_token_secret, [FIRST_ACCESS_AUDIENCE])
+        except jwt.PyJWTError:
+            return None
+
+    async def _set_first_password(
+        self, claims: dict, password: str, request: Optional[Request] = None
+    ) -> User:
+        try:
+            user = await self.get(uuid.UUID(str(claims.get("sub"))))
+        except (exceptions.UserNotExists, ValueError):
+            raise exceptions.InvalidResetPasswordToken() from None
+        # Checked under the row lock until the password commits: an address or
+        # password changed meanwhile must spend the link, not be overwritten.
+        user = (
+            await self.db_session.execute(
+                select(User)
+                .where(User.id == user.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        fingerprint = claims.get("password_fgpt")
+        if (
+            user.email != claims.get("email")
+            # Once a password is set the link has done its job.
+            or user.password_set_at is not None
+            or not isinstance(fingerprint, str)
+            or not self.password_helper.verify_and_update(user.hashed_password, fingerprint)[0]
+        ):
+            raise exceptions.InvalidResetPasswordToken()
+        if not user.is_active:
+            raise exceptions.UserInactive()
+        # The link reached the mailbox, which proves the address is the person's.
+        updated = await self._update(user, {"password": password, "is_verified": True})
+        await self.on_after_reset_password(updated, request)
+        return updated
+
     async def on_after_forgot_password(
         self, user: User, token: str, request: Optional[Request] = None
     ):
@@ -303,7 +389,15 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         templates = await admin_service.get_email_templates(self.db_session)
         message = email_service.password_reset_email(
             to=user.email,
-            link=email_service.password_reset_link(token, settings),
+            # Only a language the account stores: the English default would
+            # override a language the person picked in their browser.
+            link=email_service.password_reset_link(
+                token,
+                settings,
+                language=user.preferences.get("language")
+                if isinstance(user.preferences, dict)
+                else None,
+            ),
             language=language,
             token_minutes=settings.password_reset_token_minutes,
             app_name=settings.app_name,
@@ -371,8 +465,79 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
 bearer_transport = BearerTransport(tokenUrl="/api/auth/login")
 
 
-def get_jwt_strategy() -> JWTStrategy:
-    return JWTStrategy(
+#: The session token's claim naming the password it was issued under (ADR 0063).
+PASSWORD_STAMP_CLAIM = "pwd"
+
+#: The response header that hands a new session to the person who just
+#: changed their password from the account screen (ADR 0063).
+SESSION_TOKEN_HEADER = "X-Session-Token"
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def password_stamp(user: User) -> Optional[int]:
+    """When the account's password was last set, in microseconds since the
+    epoch, or None for an account that never set one (ADR 0063).
+
+    SQLite hands the column back without a time zone; it was written in UTC.
+    """
+    return stamp_of(user.password_set_at)
+
+
+def stamp_of(stamp: Optional[datetime]) -> Optional[int]:
+    """`password_stamp` of a `password_set_at` value."""
+    if stamp is None:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return (stamp - _EPOCH) // timedelta(microseconds=1)
+
+
+class SessionJWTStrategy(JWTStrategy[User, uuid.UUID]):
+    """Session tokens that stop working once the password changes (ADR 0063).
+
+    A bare JWT is valid until it expires, so a session someone else held went
+    on working for up to a day after the owner reset or changed the password
+    to lock them out. Each token now carries the moment the password it was
+    issued under was set, and is refused once the account's stamp moved on.
+    A token without the claim predates this rule and is refused too.
+    """
+
+    async def write_token(self, user: User) -> str:
+        return self.write_token_under(user, password_stamp(user))
+
+    def write_token_under(self, user: User, stamp: Optional[int]) -> str:
+        """A session for `user` bound to a given password stamp."""
+        data = {
+            "sub": str(user.id),
+            "aud": self.token_audience,
+            PASSWORD_STAMP_CLAIM: stamp,
+        }
+        return generate_jwt(data, self.encode_key, self.lifetime_seconds, algorithm=self.algorithm)
+
+    async def read_token(
+        self, token: Optional[str], user_manager: BaseUserManager[User, uuid.UUID]
+    ) -> Optional[User]:
+        if token is None:
+            return None
+        try:
+            data = decode_jwt(token, self.decode_key, self.token_audience, algorithms=[self.algorithm])
+        except jwt.PyJWTError:
+            return None
+        user_id = data.get("sub")
+        if user_id is None or PASSWORD_STAMP_CLAIM not in data:
+            return None
+        try:
+            user = await user_manager.get(user_manager.parse_id(user_id))
+        except (exceptions.UserNotExists, exceptions.InvalidID):
+            return None
+        if data[PASSWORD_STAMP_CLAIM] != password_stamp(user):
+            return None
+        return user
+
+
+def get_jwt_strategy() -> SessionJWTStrategy:
+    return SessionJWTStrategy(
         secret=settings.secret_key.get_secret_value(),
         lifetime_seconds=settings.access_token_expire_minutes * 60,
     )

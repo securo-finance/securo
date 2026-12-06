@@ -657,6 +657,14 @@ def test_a_code_report_reads_only_what_its_scopes_grant():
     ]
     parse_manifest(manifest)  # write includes read
 
+    goals_manifest = _code_manifest(inputs=["goals"])
+    with pytest.raises(ValidationError, match="input goals needs goals:read"):
+        parse_manifest(goals_manifest)
+    goals_manifest["api_scopes"] = [{"scope": "goals:read", "purpose": "Reads your goals"}]
+    parse_manifest(goals_manifest)
+    goals_manifest["api_scopes"] = [{"scope": "goals:write", "purpose": "Manages your goals"}]
+    parse_manifest(goals_manifest)  # write includes read
+
 
 @pytest.mark.parametrize(
     ("change", "message"),
@@ -774,6 +782,90 @@ async def test_a_code_report_reads_only_the_accounts_picked(
                               account_ids=[str(ledger["card"].id)])
     kpi, _, text = resp.json()["view"]["blocks"]
     assert kpi["value"] == 60.0 and json.loads(text["text"])["accounts"] == 1
+
+
+GOALS_REPORT_SOURCE = '''
+import json
+from decimal import Decimal
+
+
+class Plugin:
+    def report(self, params, context):
+        goals = params["data"].get("goals", [])
+        items = [
+            {
+                "label": g["name"],
+                "value": float(Decimal(g["current_amount_primary"])),
+                "target": float(Decimal(g["target_amount_primary"])),
+            }
+            for g in goals
+        ]
+        return {
+            "blocks": [
+                {"type": "progress", "items": items, "over_is": "good"},
+                {"type": "text", "text": json.dumps({
+                    "keys": sorted(params["data"].keys()),
+                    "goals": [(g["name"], g["current_amount"], g["target_amount"], g["percentage"]) for g in goals],
+                })},
+            ]
+        }
+
+plugin = Plugin()
+'''
+
+
+@pytest.mark.asyncio
+async def test_a_code_report_reads_workspace_goals(
+    client: AsyncClient, auth_headers: dict, code_catalog, plugin_runner, session, test_user, test_workspace
+):
+    from app.models.goal import Goal
+    from app.models.workspace import Workspace
+
+    manifest = _code_manifest(key="goal-progress", name={"en": "Goal progress"}, inputs=["goals"])
+    manifest["api_scopes"] = [{"scope": "goals:read", "purpose": "Reads your goals for its charts"}]
+    code_catalog.manifests[code_plugins.V1] = manifest
+    code_catalog.archives[code_plugins.V1] = code_plugins._tarball(GOALS_REPORT_SOURCE)
+    plan = (
+        await client.get(f"/api/plugins/{CODE_PLUGIN}/plan", params={"action": "install"}, headers=auth_headers)
+    ).json()
+    apply_resp = await client.post(
+        f"/api/plugins/{CODE_PLUGIN}/apply",
+        json={"action": "install", "commit": plan["commit"], "token": plan["token"]},
+        headers=auth_headers,
+    )
+    assert apply_resp.status_code == 200, apply_resp.text
+
+    other_ws = Workspace(
+        id=uuid.uuid4(), name="Other", kind="personal", created_by_user_id=test_user.id,
+        default_currency="BRL", locale="pt-BR",
+    )
+    session.add(other_ws)
+    await session.flush()
+    session.add_all([
+        Goal(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Emergency Fund", target_amount=Decimal("10000.00"), current_amount=Decimal("2500.00"),
+            currency="BRL", tracking_type="manual",
+        ),
+        Goal(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=other_ws.id,
+            name="Other Workspace Goal", target_amount=Decimal("5000.00"), current_amount=Decimal("1000.00"),
+            currency="BRL", tracking_type="manual",
+        ),
+    ])
+    await session.commit()
+
+    today = app_today()
+    resp = await _code_report(client, auth_headers, "goal-progress", today, today)
+    assert resp.status_code == 200, resp.text
+    progress, text = resp.json()["view"]["blocks"]
+    assert progress["type"] == "progress" and progress["over_is"] == "good"
+    assert progress["items"] == [{"label": "Emergency Fund", "value": 2500.0, "target": 10000.0}]
+    facts = json.loads(text["text"])
+    assert facts == {
+        "keys": ["goals"],
+        "goals": [["Emergency Fund", "2500.00", "10000.00", 25.0]],
+    }
 
 
 @pytest.mark.asyncio

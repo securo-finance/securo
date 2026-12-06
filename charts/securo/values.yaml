@@ -29,6 +29,10 @@ secret:
   # Pluggy
   pluggyClientId: ""
   pluggyClientSecret: ""
+  # Optional webhook signing secret (whsec_...); empty leaves the route off.
+  # The previous one is set only while rotating (see .env.example).
+  pluggyWebhookSecret: ""
+  pluggyWebhookSecretPrevious: ""
 
   # Enable Banking
   enableBankingAppId: ""
@@ -57,6 +61,9 @@ config:
   localAuthEnabled: "true"
   # Leave empty to auto-compute from global.domain (e.g. http://securo.local/oauth/callback)
   pluggyOauthRedirectUri: ""
+  # true while rotating the webhook secret: a bad signature answers 503,
+  # which Pluggy retries, instead of 401 (see .env.example).
+  pluggyWebhookRotating: "false"
   enableBankingApiUrl: "https://api.enablebanking.com"
   # Leave empty to auto-compute from global.domain
   enableBankingOauthRedirectUri: ""
@@ -90,6 +97,11 @@ config:
   # catalog is fetched only when someone opens it.
   pluginsEnabled: "false"
   pluginsIndexUrl: "https://plugins.usesecuro.com/v1/index.json"
+
+  # Hosted instances only (MANAGED_INSTANCE on): the page where an account's
+  # holder manages their subscription, linked from the user menu with their
+  # email as ?email=. Empty shows no link.
+  accountManagementUrl: ""
 
   # Redis configuration
   # If redis.enabled is true, the internal redis will be deployed.
@@ -150,10 +162,27 @@ backend:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Deployment strategy. Empty picks one from the volumes the pod mounts:
+  # Recreate when any of them is ReadWriteOnce (the default accessMode under
+  # `persistence`), so an upgrade on a multi-node cluster does not leave the
+  # new pod waiting for a volume the old pod still holds; RollingUpdate when
+  # they are all ReadWriteMany or persistence is off. Anything set here is
+  # used as given, for example:
+  #   strategy:
+  #     type: RollingUpdate
+  #     rollingUpdate:
+  #       maxSurge: 0
+  #       maxUnavailable: 1
+  strategy: {}
 
 # Frontend configuration
 frontend:
   backendUrl: ""
+  # Nginx client_max_body_size (defaults to "30m" when empty). Keep above your
+  # highest backend upload limit to leave headroom for multipart/form-data
+  # overhead (AGENTS_KNOWLEDGE_MAX_FILE_SIZE_MB defaults to 25 MB;
+  # STORAGE_MAX_FILE_SIZE_MB defaults to 10 MB).
+  clientMaxBodySize: "30m"
   replicaCount: 1
   image:
     repository: ghcr.io/securo-finance/securo-frontend
@@ -188,6 +217,8 @@ celeryWorker:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Same as `backend.strategy`, for the worker Deployment.
+  strategy: {}
 
 # Celery Beat configuration
 celeryBeat:
@@ -206,6 +237,8 @@ celeryBeat:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Same as `backend.strategy`, for the beat Deployment.
+  strategy: {}
 
 # Database migration Job, a plain Job (not a Helm hook) that runs the backend
 # image on every install and upgrade. The new pods don't wait for this Job to
@@ -249,6 +282,8 @@ mcpServer:
   extraEnvFrom: []
   extraVolumes: []
   extraVolumeMounts: []
+  # Same as `backend.strategy`, for the MCP server Deployment.
+  strategy: {}
 
 # Plugins with code. Off by default: a plugin with code runs in its own
 # container next to the backend, never inside the API process. The runner
@@ -400,6 +435,9 @@ ingress:
 
 httpRoute:
   enabled: false
+  annotations: {}
+    # gethomepage.dev/enabled: "true"
+    # gethomepage.dev/name: Securo
   parentRefs: []
   # - name: external-gateway
   #   namespace: gateway-system

@@ -1,6 +1,7 @@
 // The app configures the default i18next instance (see lib/i18n.ts); reading
 // it here avoids importing that module and its browser-only setup.
 import i18n from 'i18next'
+import { quotaMessageKey } from '@/lib/quota'
 
 /**
  * Backend messages the user can trigger from the UI, mapped to translation
@@ -11,6 +12,23 @@ import i18n from 'i18next'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
+  'Stopped.': 'agents.chat.stopped',
+  'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',
+  'The agent is still answering in this conversation': 'agents.chat.stillAnswering',
+  'The recording is empty.': 'agents.voice.errors.empty',
+  'The recording is too long.': 'agents.voice.errors.tooLong',
+  'This audio format is not supported.': 'agents.voice.errors.format',
+  'The transcription service could not be reached.': 'agents.voice.errors.service',
+  'The transcription service refused the recording.': 'agents.voice.errors.service',
+  'The transcription service returned an invalid answer.': 'agents.voice.errors.service',
+  'Voice input is not enabled in this workspace': 'agents.voice.errors.off',
+  'This connection cannot transcribe audio': 'agents.voice.settings.cannotTranscribe',
+  'Only photos (PNG, JPEG, WebP) and PDFs can be attached.': 'agents.attachments.errors.type',
+  'Attach up to 3 files at a time.': 'agents.attachments.errors.count',
+  'The attached files are too large. Keep them under 10 MB together.': 'agents.attachments.errors.size',
+  'A PDF is password protected.': 'agents.attachments.errors.encrypted',
+  'An attached file could not be read.': 'agents.attachments.errors.unreadable',
+  "This agent's model does not read images. Pick a model that does in the agent's settings, or attach a PDF with text.": 'agents.attachments.errors.vision',
   'Cannot change amount or date on a synchronized transaction': 'transactions.syncedAmountDateError',
   'A category split needs at least two lines': 'categoryLines.errors.tooFewLines',
   'Each category can appear only once in a split': 'categoryLines.errors.duplicateCategory',
@@ -39,6 +57,20 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'Undo the split across categories before linking it as a transfer': 'categoryLines.errors.undoFirstTransfer',
   'Undo the split across categories before splitting among people': 'categoryLines.errors.undoFirstGroupSplit',
   'Undo the split across categories before adding a mortgage breakdown': 'categoryLines.errors.undoFirstMortgage',
+  'A transfer cannot be linked as a reimbursement': 'reimbursements.errors.transfer',
+  'A transaction left out of reports cannot be linked as a reimbursement': 'reimbursements.errors.excluded',
+  'This transaction cannot be linked as a reimbursement': 'reimbursements.errors.notLinkable',
+  'A transaction with no amount cannot be linked as a reimbursement': 'reimbursements.errors.noAmount',
+  'A transaction in an ignored or transfer category cannot be linked as a reimbursement': 'reimbursements.errors.category',
+  'A transaction split among people cannot be linked as a reimbursement': 'reimbursements.errors.groupSplit',
+  'A reimbursement cannot have reimbursements of its own': 'reimbursements.errors.chain',
+  'A transaction with reimbursements of its own cannot be a reimbursement': 'reimbursements.errors.chain',
+  'A reimbursement must go in the opposite direction': 'reimbursements.errors.direction',
+  'A reimbursement cannot be allocated beyond its amount': 'reimbursements.errors.beyondAmount',
+  'The amount cannot be less than what is allocated out of it': 'reimbursements.errors.shrink',
+  'Unlink the reimbursements before changing the direction': 'reimbursements.errors.unlinkFirstDirection',
+  'Unlink the reimbursements before splitting among people': 'reimbursements.errors.unlinkFirstGroupSplit',
+  'Unlink the reimbursements before linking it as a transfer': 'reimbursements.errors.unlinkFirstTransfer',
   'A recurring transaction with the same description, frequency and start date already exists':
     'recurring.duplicate',
   'This transaction already belongs to a recurring transaction':
@@ -49,6 +81,8 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'categoryLines.errors.destinationInvalid',
   'These budgets are in different currencies and there is no exchange rate for their month to combine them.':
     'categoryLines.errors.mergeNeedsRate',
+  'This workspace is suspended, so it can be read and exported but not changed': 'workspaceStatus.error',
+  'This account is being closed, so it can be read and exported but not changed': 'accountClosing.error',
   // Budget amount bounds, raised by the schema as a 422 for every create,
   // update and batch call.
   'The budget limit must be at least 0.01': 'budgets.amountTooSmall',
@@ -70,9 +104,27 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'splitGroups.errorOnlyReceiver',
   "Linked transaction must be your own credit in the settlement's currency":
     'splitGroups.errorReceiverCurrency',
+  // The chat refusing on a managed instance (ADR 0064): the agent builder,
+  // the LLM connections and any agent other than the workspace's assistant.
+  'Not available on this instance': 'agents.globalChat.notAvailable',
+  'The assistant is not available right now. Try again in a moment.':
+    'agents.globalChat.managedUnavailable',
+  'Agent reached its tool-call limit.': 'agents.globalChat.toolLimit',
   // The instance has no free database connection right now (issue #600).
   'The instance is at its database connection limit. Try again in a moment.':
     'common.databaseBusy',
+  // Fixed answers to an unexpected error, whose own text stays in the server
+  // log because it can carry SQL and its parameters (task 645).
+  'The goal could not be saved. Try again.': 'goals.saveFailed',
+  // The goal routes' own refusals (issue #763).
+  'Goal not found': 'goals.notFound',
+  'Linked account not found': 'goals.linkedAccountNotFound',
+  'Linked asset not found': 'goals.linkedAssetNotFound',
+  'Linked wallet not found': 'goals.linkedWalletNotFound',
+  'The bank provider could not complete the request. Try again in a moment.':
+    'connections.providerFailed',
+  'The sync failed. Try again in a moment.': 'connections.syncFailed',
+  'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
 }
 
 /**
@@ -121,6 +173,12 @@ const KNOWN_CODES: Record<string, string> = {
   user_sole_owner: 'admin.users.soleOwner',
 }
 
+/** Whether the API message is one the app knows and translates, even when
+ *  its English translation reads the same as the message. */
+export function isKnownApiMessage(message: string): boolean {
+  return Boolean(knownKey(message))
+}
+
 export function translateApiMessage(message: string): string {
   const key = knownKey(message)
   return key && i18n.isInitialized && i18n.exists(key) ? i18n.t(key) : message
@@ -131,14 +189,26 @@ export function translateApiMessage(message: string): string {
  * code when there is one, else its message (translated when a known one).
  */
 export function translateApiDetail(detail: Record<string, unknown>): string | null {
-  const key = typeof detail.code === 'string' ? KNOWN_CODES[detail.code] : undefined
-  if (key && i18n.isInitialized && i18n.exists(key)) {
-    const values: Record<string, string> = {}
-    for (const [name, value] of Object.entries(detail)) {
-      if (typeof value === 'string' || typeof value === 'number') values[name] = String(value)
-    }
-    return i18n.t(key, values)
+  const key = typeof detail.code === 'string'
+    ? detail.code === 'quota_exceeded' && typeof detail.counter === 'string'
+      // A usage limit (ADR 0049): the counter picks the sentence.
+      ? quotaMessageKey(detail.counter, false, Number(detail.maximum))
+      : KNOWN_CODES[detail.code]
+    : undefined
+  if (!key || !i18n.isInitialized) return fallbackMessage(detail)
+  const values: Record<string, string | number> = {}
+  for (const [name, value] of Object.entries(detail)) {
+    if (typeof value === 'string' || typeof value === 'number') values[name] = String(value)
   }
+  if (detail.code === 'quota_exceeded') {
+    values.label = i18n.t(`quota.counters.${String(detail.counter)}`)
+    // The limit's sentences have plural forms: a limit of 1 reads in the singular.
+    values.count = Number(detail.maximum) || 0
+  }
+  return i18n.exists(key, values) ? i18n.t(key, values) : fallbackMessage(detail)
+}
+
+function fallbackMessage(detail: Record<string, unknown>): string | null {
   const message = detail.message
   return typeof message === 'string' && message.trim() ? translateApiMessage(message) : null
 }

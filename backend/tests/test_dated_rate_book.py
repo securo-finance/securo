@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
@@ -24,7 +25,7 @@ def _rate(currency: str, day: date, value: str) -> FxRate:
 
 
 @pytest.mark.asyncio
-async def test_book_matches_get_rate_on_every_date(session: AsyncSession):
+async def test_book_matches_get_rate_on_every_date(session: AsyncSession, clean_db):
     start = date(2020, 1, 10)
     # Gaps on purpose: BRL weekly, EUR only in two months, nothing for JPY.
     session.add_all(
@@ -43,8 +44,11 @@ async def test_book_matches_get_rate_on_every_date(session: AsyncSession):
 
 
 @pytest.mark.asyncio
-async def test_book_reads_a_future_date_at_todays_rate(session: AsyncSession):
-    today = date.today()
+async def test_book_reads_a_future_date_at_todays_rate(session: AsyncSession, clean_db):
+    # The in-memory database is shared by the whole run: without clean_db a
+    # rate an earlier test committed for today breaks the inserts below.
+    # "Today" is the book's own, so a host date in another zone can't split them.
+    today = app_today()
     session.add_all([_rate("BRL", today - timedelta(days=3), "5.10"), _rate("BRL", today, "5.20")])
     await session.commit()
 

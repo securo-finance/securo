@@ -2,6 +2,7 @@ from app.models.user import User
 from app.models.access_token import AccessToken
 from app.models.passkey import UserPasskey
 from app.models.user_quota import UserQuota
+from app.models.user_module_limit import UserModuleLimit
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
@@ -13,6 +14,7 @@ from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.transaction import Transaction
 from app.models.rule import Rule
 from app.models.workspace_plugin import WorkspacePlugin
+from app.models.workspace_invitation import WorkspaceInvitation
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
@@ -23,9 +25,11 @@ from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.fx_rate import FxRate
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.document_extraction import DocumentExtraction, WorkspaceDocumentAiSettings
+from app.models.voice_input import WorkspaceVoiceInputSettings
 from app.models.notification import Notification, NotificationDelivery, NotificationPreference
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.app_settings import AppSetting
@@ -36,6 +40,7 @@ from app.models.group import Group, GroupMember
 from app.models.transaction_split import TransactionSplit
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.recurring_transaction_category_line import RecurringTransactionCategoryLine
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.group_settlement import GroupSettlement
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.invoice import (
@@ -67,10 +72,12 @@ __all__ = [
     "NotificationDelivery",
     "NotificationPreference",
     "WorkspaceDocumentAiSettings",
+    "WorkspaceVoiceInputSettings",
     "AccessToken",
     "User",
     "UserPasskey",
     "UserQuota",
+    "UserModuleLimit",
     "Workspace",
     "WorkspaceMember",
     "WorkspaceTaxId",
@@ -84,6 +91,7 @@ __all__ = [
     "Transaction",
     "Rule",
     "WorkspacePlugin",
+    "WorkspaceInvitation",
     "PluginConnection",
     "PluginConnectionRoutine",
     "PluginLogo",
@@ -95,6 +103,8 @@ __all__ = [
     "AssetGroup",
     "AssetTransaction",
     "AssetValue",
+    "CustomBenchmark",
+    "CustomBenchmarkComponent",
     "FxRate",
     "TransactionAttachment",
     "Payee",
@@ -110,6 +120,7 @@ __all__ = [
     "TransactionSplit",
     "TransactionCategoryLine",
     "RecurringTransactionCategoryLine",
+    "ReimbursementAllocation",
     "GroupSettlement",
     "Collection",
     "Invoice",

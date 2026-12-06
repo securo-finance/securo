@@ -31,6 +31,11 @@ def _assert_enabled(ctx: WorkspaceContext, module: ModuleId) -> None:
         raise HTTPException(status_code=404, detail="Not found")
 
 
+def assert_module(ctx: WorkspaceContext, module: ModuleId) -> None:
+    """Inside a route whose module depends on the row it is addressed at."""
+    _assert_enabled(ctx, module)
+
+
 def require_module(module: ModuleId) -> Callable[..., Awaitable[WorkspaceContext]]:
     """Read access to a module's routes."""
 

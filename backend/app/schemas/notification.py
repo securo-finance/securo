@@ -14,6 +14,9 @@ NotificationKind = Literal[
     "group_expense",
     "group_settlement",
     "backup_failed",
+    "quota_excess",
+    "account_closing",
+    "agent_routine",
 ]
 
 #: `open` holds now, `unread` is open and not read yet, `all` adds what was resolved.

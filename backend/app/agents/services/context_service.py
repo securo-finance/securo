@@ -95,6 +95,17 @@ async def build_context_primer(
             lines.append(piece)
         lines.append("")
 
+    if workspace_id is not None:
+        # What the person said they want from this workspace when it was set up.
+        from app.models.workspace import Workspace
+        from app.services.onboarding_service import describe_for_assistant
+
+        workspace = await session.get(Workspace, workspace_id)
+        said = describe_for_assistant(workspace) if workspace is not None else None
+        if said:
+            lines.append(said)
+            lines.append("")
+
     lines.append(
         "Use the available tools (list_transactions, get_dashboard_snapshot, "
         "aggregate, etc.) for precise current data. The summary above is "

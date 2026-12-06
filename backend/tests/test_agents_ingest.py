@@ -62,7 +62,7 @@ async def test_do_ingest_happy_path_writes_chunks_and_marks_ready(
     result = await _do_ingest(_session_maker_from(session), doc.id, test_agent.id)
 
     assert result == {"ok": True, "chunks": 2}
-    refreshed = await knowledge_service.get_doc(session, doc.id, test_user.id)
+    refreshed = await knowledge_service.get_doc(session, doc.id, test_agent.id)
 
     assert refreshed is not None
     # The session_maker inside _do_ingest commits — we need a fresh read.
@@ -98,7 +98,7 @@ async def test_do_ingest_marks_failed_when_storage_unreadable(
     result = await _do_ingest(_session_maker_from(session), doc.id, test_agent.id)
     assert result == {"ok": False, "reason": "read failed"}
 
-    refreshed = await knowledge_service.get_doc(session, doc.id, test_user.id)
+    refreshed = await knowledge_service.get_doc(session, doc.id, test_agent.id)
 
     assert refreshed is not None
     await session.refresh(refreshed)
@@ -126,7 +126,7 @@ async def test_do_ingest_marks_failed_when_no_extractable_text(
     result = await _do_ingest(_session_maker_from(session), doc.id, test_agent.id)
     assert result == {"ok": False, "reason": "no text"}
 
-    refreshed = await knowledge_service.get_doc(session, doc.id, test_user.id)
+    refreshed = await knowledge_service.get_doc(session, doc.id, test_agent.id)
 
     assert refreshed is not None
     await session.refresh(refreshed)
@@ -160,7 +160,7 @@ async def test_do_ingest_marks_failed_when_embedding_fails(
     result = await _do_ingest(_session_maker_from(session), doc.id, test_agent.id)
     assert result == {"ok": False, "reason": "embed failed"}
 
-    refreshed = await knowledge_service.get_doc(session, doc.id, test_user.id)
+    refreshed = await knowledge_service.get_doc(session, doc.id, test_agent.id)
 
     assert refreshed is not None
     await session.refresh(refreshed)

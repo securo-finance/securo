@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 import { PluginConnections } from '@/components/plugin-connections'
@@ -6,6 +7,9 @@ import { PluginPlanDialog } from '@/components/plugin-plan-dialog'
 import { WorkspaceContext } from '@/contexts/workspace-context'
 import { renderWithProviders, t } from '@/test/utils'
 import type { InstalledPlugin, PluginConnection, PluginPlan } from '@/types'
+
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock('sonner', () => ({ toast }))
 
 const api = vi.hoisted(() => ({
   plugins: {
@@ -94,6 +98,8 @@ function workspace(canManage: boolean, canWrite = true) {
 
 beforeEach(() => {
   Object.values(api.plugins).forEach((fn) => fn.mockReset())
+  toast.success.mockReset()
+  toast.error.mockReset()
 })
 
 describe('PluginPlanDialog with code', () => {
@@ -136,6 +142,99 @@ describe('PluginPlanDialog with code', () => {
     expect(screen.queryByText(t('plugins.code.provides'))).not.toBeInTheDocument()
   })
 
+  it('says a plugin that only brings MCP servers runs no code, and where they are', async () => {
+    api.plugins.plan.mockResolvedValue({
+      ...PLAN,
+      code: {
+        ...PLAN.code!,
+        integrations: [],
+        api_scopes: [],
+        network: [{ host: 'mcp.firecrawl.dev', purpose: { en: 'The Firecrawl MCP server' } }],
+        new_hosts: [],
+        runs_code: false,
+        mcp_servers: [{ key: 'firecrawl', name: { en: 'Firecrawl' }, host: 'mcp.firecrawl.dev' }],
+      },
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/firecrawl', name: 'Firecrawl', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByText(t('plugins.code.mcpOnly'))).toBeInTheDocument()
+    expect(screen.getByText(t('plugins.code.introMcp.install'))).toBeInTheDocument()
+    expect(screen.queryByText(t('plugins.code.intro.install'))).not.toBeInTheDocument()
+    expect(screen.queryByText(t('plugins.code.runsCode'))).not.toBeInTheDocument()
+    const servers = screen.getByTestId('plugin-mcp-servers')
+    expect(servers).toHaveTextContent('Firecrawl')
+    expect(servers).toHaveTextContent('mcp.firecrawl.dev')
+  })
+
+  it('on an update that drops code for MCP servers, says what goes and what it reaches next', async () => {
+    api.plugins.plan.mockResolvedValue({
+      ...PLAN,
+      action: 'update',
+      code: {
+        ...PLAN.code!,
+        integrations: [],
+        api_scopes: [],
+        drops_code: true,
+        connections: 2,
+        runs_code: false,
+        network: [{ host: 'mcp.firecrawl.dev', purpose: { en: 'The Firecrawl MCP server' } }],
+        new_hosts: ['mcp.firecrawl.dev'],
+        mcp_servers: [{ key: 'firecrawl', name: { en: 'Firecrawl' }, host: 'mcp.firecrawl.dev' }],
+        removed_mcp_servers: [{ key: 'old', name: { en: 'Old search' }, host: 'mcp.firecrawl.dev' }],
+      },
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/firecrawl', name: 'Firecrawl', action: 'update' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByText(t('plugins.code.removeConnections', { count: 2 }))).toBeInTheDocument()
+    expect(screen.getByTestId('plugin-mcp-servers')).toHaveTextContent('mcp.firecrawl.dev')
+    expect(screen.getByTestId('plugin-removed-mcp-servers')).toHaveTextContent('Old search')
+  })
+
+  it('on an update that only takes MCP servers away, names them', async () => {
+    api.plugins.plan.mockResolvedValue({
+      ...PLAN,
+      action: 'update',
+      code: {
+        ...PLAN.code!, integrations: [], api_scopes: [], network: [], new_hosts: [], connections: 0,
+        runs_code: false, mcp_servers: [],
+        removed_mcp_servers: [{ key: 'firecrawl', name: { en: 'Firecrawl' }, host: 'mcp.firecrawl.dev' }],
+      },
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/firecrawl', name: 'Firecrawl', action: 'update' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByTestId('plugin-removed-mcp-servers')).toHaveTextContent('Firecrawl')
+    expect(screen.queryByText(t('plugins.code.mcpOnly'))).not.toBeInTheDocument()
+  })
+
+  it('on an update that drops code and servers, shows what goes, servers included', async () => {
+    api.plugins.plan.mockResolvedValue({
+      ...PLAN,
+      action: 'update',
+      code: {
+        ...PLAN.code!, drops_code: true, connections: 1, mcp_servers: [],
+        removed_mcp_servers: [{ key: 'firecrawl', name: { en: 'Firecrawl' }, host: 'mcp.firecrawl.dev' }],
+      },
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/firecrawl', name: 'Firecrawl', action: 'update' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByText(t('plugins.code.removeConnections', { count: 1 }))).toBeInTheDocument()
+    expect(screen.getByTestId('plugin-removed-mcp-servers')).toHaveTextContent('Firecrawl')
+    expect(screen.queryByTestId('plugin-mcp-servers')).not.toBeInTheDocument()
+    expect(screen.queryByText(t('plugins.code.runsCode'))).not.toBeInTheDocument()
+  })
+
   it('lists the records an integration syncs as a connected bank', async () => {
     const integrations = [
       { key: 'keys', name: { en: 'Ledger' }, auth: 'credentials' as const, provides: ['accounts', 'holdings'] as const },
@@ -150,6 +249,109 @@ describe('PluginPlanDialog with code', () => {
     expect(await screen.findByText(t('plugins.code.provides'))).toBeInTheDocument()
     expect(screen.getByText(`${t('plugins.code.kinds.accounts')}, ${t('plugins.code.kinds.holdings')}`)).toBeInTheDocument()
     expect(screen.queryByText('Ledger hooks')).not.toBeInTheDocument()
+  })
+
+  it('shows runnerUnavailable toast and invalidates catalog/detail without refetching plan when apply returns 503', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, retryDelay: 0, gcTime: 0, staleTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    api.plugins.plan.mockResolvedValue(PLAN)
+    api.plugins.apply.mockRejectedValue({ response: { status: 503 } })
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+      { queryClient },
+    )
+    expect(await screen.findByText('api.ledger.example')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('plugins.confirm.install') }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.runnerUnavailable')))
+    expect(toast.error).not.toHaveBeenCalledWith(t('plugins.planChanged'))
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['plugins', 'catalog'] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['plugins', 'detail', 'acme/ledger'] })
+    expect(invalidateSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: expect.arrayContaining(['plan']) }),
+    )
+    expect(api.plugins.plan).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows runnerUnavailable description when plan fails with 503', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, retryDelay: 0, gcTime: 0, staleTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    api.plugins.plan.mockRejectedValue({ response: { status: 503 } })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+      { queryClient },
+    )
+    expect(await screen.findByText(t('plugins.runnerUnavailable'))).toBeInTheDocument()
+    expect(screen.queryByText(t('plugins.planFailed'))).not.toBeInTheDocument()
+  })
+
+  it('shows planFailed description when plan fails with a non-503 error', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, retryDelay: 0, gcTime: 0, staleTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    api.plugins.plan.mockRejectedValue({ response: { status: 500 } })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+      { queryClient },
+    )
+    expect(await screen.findByText(t('plugins.planFailed'))).toBeInTheDocument()
+    expect(screen.queryByText(t('plugins.runnerUnavailable'))).not.toBeInTheDocument()
+  })
+
+  it('shows planChanged toast and refetches when apply returns 409', async () => {
+    api.plugins.plan.mockResolvedValue(PLAN)
+    api.plugins.apply.mockRejectedValue({ response: { status: 409 } })
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    expect(await screen.findByText('api.ledger.example')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('plugins.confirm.install') }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.planChanged')))
+    await waitFor(() => expect(api.plugins.plan).toHaveBeenCalledTimes(2))
+  })
+
+  it('transitions to runnerUnavailable in dialog when 409 on apply triggers a refetch that returns 503', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, retryDelay: 0, gcTime: 0, staleTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    api.plugins.plan
+      .mockResolvedValueOnce(PLAN)
+      .mockRejectedValue({ response: { status: 503 } })
+    api.plugins.apply.mockRejectedValue({ response: { status: 409 } })
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+      { queryClient },
+    )
+    expect(await screen.findByText('api.ledger.example')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('plugins.confirm.install') }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('plugins.planChanged')))
+    expect(await screen.findByText(t('plugins.runnerUnavailable'))).toBeInTheDocument()
+    expect(screen.queryByText('api.ledger.example')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.retry') })).toBeInTheDocument()
   })
 })
 
@@ -359,6 +561,24 @@ describe('PluginConnections: files and routines', () => {
     expect(await screen.findByText(/layout\.csv/)).toBeInTheDocument()
     expect(screen.getByText(new RegExp(t('plugins.connections.fileSaved')))).toBeInTheDocument()
     expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled()
+  })
+
+  it('scrolls when the form is taller than the screen, instead of running past it', async () => {
+    api.plugins.connections.mockResolvedValue([])
+    const { PluginConnectionDialog } = await import('@/components/plugin-connections')
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginConnectionDialog plugin={FILES} onClose={() => {}} onDone={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    const dialog = await screen.findByRole('dialog')
+    // Never taller than the visible viewport (dvh, so a phone's browser bars count), and it scrolls.
+    expect(dialog.className).toContain('max-h-[calc(100dvh-2rem)]')
+    expect(dialog.className).toContain('overflow-y-auto')
+    // The buttons scroll with the form: nothing is pinned, so a short screen still reaches every field.
+    expect(dialog.contains(screen.getByRole('button', { name: t('common.cancel') }))).toBe(true)
+    // A long label or file name wraps instead of widening the dialog past a narrow screen.
+    expect(dialog.className).toContain('grid-cols-[minmax(0,1fr)]')
   })
 
   it('lists each routine with its schedule and error, and runs one now', async () => {

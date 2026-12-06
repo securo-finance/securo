@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 
 import { ProtectedRoute } from '@/components/protected-route'
+import { forgetPendingInvitation, rememberPendingInvitation } from '@/lib/pending-invitation'
 import { renderWithProviders, t } from '@/test/utils'
 
 const useAuth = vi.hoisted(() => vi.fn())
@@ -97,5 +98,28 @@ describe('ProtectedRoute', () => {
     await user.click(screen.getByRole('button', { name: t('common.retry') }))
 
     expect(retrySession).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends someone back to the invitation they signed in to accept', () => {
+    useAuth.mockReturnValue({ token: 'jwt', user: null, isLoading: false })
+    rememberPendingInvitation('tok-1')
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/invitation" element={<div>invitation page</div>} />
+        <Route
+          path="/private"
+          element={
+            <ProtectedRoute>
+              <div>private page</div>
+            </ProtectedRoute>
+          }
+        />
+      </Routes>,
+      { route: '/private' },
+    )
+
+    expect(screen.getByText('invitation page')).toBeInTheDocument()
+    forgetPendingInvitation()
   })
 })

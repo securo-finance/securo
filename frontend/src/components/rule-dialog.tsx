@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Hint } from '@/components/ui/tooltip'
+import { iconDanger } from '@/lib/icon-action'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
-import { isInvalidDescriptionAction, parseRulePriority, previewableActions } from '@/lib/rule-form-utils'
+import {
+  assignedConditionPayeeIds,
+  availableConditionPayees,
+  isInvalidDescriptionAction,
+  parseRulePriority,
+  previewableActions,
+} from '@/lib/rule-form-utils'
 import { rules as rulesApi } from '@/lib/api'
 import { formatSignedAmount } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -435,11 +443,12 @@ export interface RuleDialogInitialData {
 }
 
 export function RuleDialog({
-  open, onClose, rule, categories, categoryGroups, currentCategories = [], accounts, payees, onSave, loading, initialData,
+  open, onClose, rule, existingRules, categories, categoryGroups, currentCategories = [], accounts, payees, onSave, loading, initialData,
 }: {
   open: boolean
   onClose: () => void
   rule: Rule | null
+  existingRules?: Rule[]
   categories: Category[]
   categoryGroups: CategoryGroup[]
   currentCategories?: Category[]
@@ -473,6 +482,7 @@ export function RuleDialog({
     initialData?.overwriteExistingCategories ?? false
   )
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [showAllPayees, setShowAllPayees] = useState(false)
 
   // Signed amounts are not obvious from a bare number box, so say it once,
   // right where the threshold is typed: income positive, expenses negative.
@@ -482,6 +492,10 @@ export function RuleDialog({
   )
   const hasProviderCategoryCondition = useMemo(
     () => flattenConditions(conditions).some(c => c.field === 'provider_category'),
+    [conditions],
+  )
+  const hasPayeeCondition = useMemo(
+    () => flattenConditions(conditions).some(c => c.field === 'payee_id'),
     [conditions],
   )
 
@@ -494,6 +508,41 @@ export function RuleDialog({
     enabled: open && hasProviderCategoryCondition,
     staleTime: 60_000,
   })
+
+  // Fall back to loading workspace rules when the host didn't pass them
+  // (e.g. creating a rule from Transactions or Dashboard) so the payee
+  // condition picker still hides payees already used by other rules (#1761).
+  const { data: fetchedRules = [] } = useQuery({
+    queryKey: ['rules'],
+    queryFn: rulesApi.list,
+    enabled: open && existingRules === undefined && hasPayeeCondition,
+  })
+  const workspaceRules = existingRules ?? fetchedRules
+
+  const assignedPayeeIds = useMemo(
+    () => assignedConditionPayeeIds(workspaceRules, rule),
+    [workspaceRules, rule],
+  )
+
+  const conditionPayeesFor = (cond: RuleCondition): Payee[] =>
+    cond.field === 'payee_id' && !showAllPayees
+      ? availableConditionPayees(payees, assignedPayeeIds, String(cond.value ?? ''))
+      : payees
+
+  const hasHiddenAssignedPayees = useMemo(
+    () =>
+      flattenConditions(conditions).some(
+        c =>
+          c.field === 'payee_id' &&
+          availableConditionPayees(payees, assignedPayeeIds, String(c.value ?? '')).length < payees.length,
+      ),
+    [conditions, payees, assignedPayeeIds],
+  )
+
+  const allPayeesAssigned = useMemo(
+    () => payees.length > 0 && payees.every(p => assignedPayeeIds.has(p.id)),
+    [payees, assignedPayeeIds],
+  )
 
   function updateCondition(i: number, field: keyof RuleCondition, val: string | number) {
     setConditions(prev => prev.map((node, idx) => (
@@ -641,14 +690,16 @@ export function RuleDialog({
                       <span className="text-xs font-medium text-muted-foreground">{t('rules.group')}</span>
                       <div className="flex items-center gap-1">
                         <OpToggle value={node.op} onChange={(op) => setGroupOp(i, op)} />
-                        <button
-                          type="button"
-                          className="shrink-0 p-1 text-muted-foreground transition-colors hover:text-rose-500"
-                          title={t('rules.removeGroup')}
-                          onClick={() => removeCondition(i)}
-                        >
-                          <X size={13} />
-                        </button>
+                        <Hint label={t('rules.removeGroup')}>
+                          <button
+                            aria-label={t('rules.removeGroup')}
+                            type="button"
+                            className={cn('shrink-0 p-1', iconDanger)}
+                            onClick={() => removeCondition(i)}
+                          >
+                            <X size={13} />
+                          </button>
+                        </Hint>
                       </div>
                     </div>
                     {node.conditions.map((cond, j) => (
@@ -656,7 +707,7 @@ export function RuleDialog({
                         key={j}
                         condition={cond}
                         accounts={sortedAccounts}
-                        payees={payees}
+                        payees={conditionPayeesFor(cond)}
                         onChange={(field, val) => updateGroupCondition(i, j, field, val)}
                         onRemove={() => removeGroupCondition(i, j)}
                       />
@@ -674,7 +725,7 @@ export function RuleDialog({
                     key={i}
                     condition={node}
                     accounts={sortedAccounts}
-                    payees={payees}
+                    payees={conditionPayeesFor(node)}
                     onChange={(field, val) => updateCondition(i, field, val)}
                     onRemove={() => removeCondition(i)}
                   />
@@ -682,6 +733,24 @@ export function RuleDialog({
               ))}
               {hasBlankCondition && (
                 <p className="text-xs text-rose-500">{t('rules.blankConditionValue')}</p>
+              )}
+              {hasPayeeCondition && hasHiddenAssignedPayees && (
+                <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                  <span>
+                    {showAllPayees
+                      ? t('rules.showingAllPayeesHint')
+                      : allPayeesAssigned
+                        ? t('rules.allPayeesAssignedHint')
+                        : t('rules.assignedPayeesHiddenHint')}
+                  </span>
+                  <button
+                    type="button"
+                    className="font-medium text-primary hover:text-primary/80"
+                    onClick={() => setShowAllPayees(prev => !prev)}
+                  >
+                    {showAllPayees ? t('rules.hideAssignedPayees') : t('rules.showAllPayees')}
+                  </button>
+                </p>
               )}
               {hasProviderCategoryCondition && (
                 <p className="text-xs text-muted-foreground">
@@ -701,14 +770,15 @@ export function RuleDialog({
                 >
                   <Plus size={12} /> {t('rules.addCondition')}
                 </button>
-                <button
-                  type="button"
-                  className="text-xs text-primary hover:text-primary/80 font-medium flex items-center gap-1"
-                  title={t('rules.addGroupHint')}
-                  onClick={addGroup}
-                >
-                  <Plus size={12} /> {t('rules.addGroup')}
-                </button>
+                <Hint label={t('rules.addGroupHint')}>
+                  <button
+                    type="button"
+                    className="text-xs text-primary hover:text-primary/80 font-medium flex items-center gap-1"
+                    onClick={addGroup}
+                  >
+                    <Plus size={12} /> {t('rules.addGroup')}
+                  </button>
+                </Hint>
               </div>
               {hasAmountCondition && (
                 <p className="text-xs text-muted-foreground">{t('rules.amountSignHint')}</p>

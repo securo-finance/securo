@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, ChartColumnBig, ExternalLink, Globe, KeyRound, LayoutDashboard, Plug, RefreshCw, ShieldCheck, Star, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChartColumnBig, ExternalLink, Globe, KeyRound, LayoutDashboard, Plug, RefreshCw, Server, ShieldCheck, Star, Trash2 } from 'lucide-react'
 
 import { CategoryIcon } from '@/components/category-icon'
 import { PluginAvatar } from '@/components/plugin-avatar'
@@ -176,7 +176,7 @@ export default function PluginDetailPage() {
             <PluginConnections plugin={installed} />
           ) : tab === 'overview' ? (
             data.readme ? (
-              <PluginReadme markdown={data.readme} base={`${plugin.repository}/blob/${plugin.commit}/`} />
+              <PluginReadme markdown={data.readme} repository={plugin.repository} commit={plugin.commit} />
             ) : (
               <p className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">{t('plugins.detail.noReadme')}</p>
             )
@@ -397,6 +397,20 @@ function Contents({ contents }: { contents: PluginContents }) {
             <Plug size={15} className="shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{localized(integration.name, lang)}</span>
             <span className="shrink-0 text-xs text-muted-foreground">{t(`plugins.code.auth.${integration.auth}`)}</span>
+          </li>
+        ))}
+      </ContentSection>
+      <ContentSection title={t('plugins.kindName.mcp_servers')} count={contents.mcp_servers?.length ?? 0}>
+        {(contents.mcp_servers ?? []).map((server) => (
+          <li key={server.key} className="flex items-start gap-3 px-4 py-2.5" data-testid="plugin-detail-mcp-server">
+            <Server size={15} className="mt-0.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{localized(server.name, lang)}</span>
+              {server.description && (
+                <span className="block text-xs text-muted-foreground">{localized(server.description, lang)}</span>
+              )}
+            </span>
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">{server.host}</span>
           </li>
         ))}
       </ContentSection>

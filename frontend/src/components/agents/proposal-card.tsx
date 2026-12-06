@@ -4,12 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { extractApiError } from '@/lib/api-errors'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/date-range-format'
+import { formatCurrency } from '@/lib/format'
 import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
-import { useDateLocale } from '@/hooks/use-display-locale'
+import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import {
   accounts,
+  agents,
+  assets,
   budgets,
   categories,
   categoryGroups,
@@ -20,10 +24,15 @@ import {
 } from '@/lib/api'
 
 import type { ProposalKind, ProposalData, TransferLeg } from '@/lib/agent-proposals'
+import type { RoutineSchedule } from '@/lib/api'
+import { describeSchedule } from '@/lib/routine-schedule'
 
 interface Props {
   toolCallId: string
   data: ProposalData
+  /** The raw payload behind a disclosure, for who builds agents; hidden
+   *  where the chat is for people only (a managed instance). */
+  showRaw?: boolean
 }
 
 const APPLIED_KEY = 'securo:agent-proposal-applied'
@@ -42,17 +51,31 @@ function persistApplied(toolCallId: string, ref?: string) {
   localStorage.setItem(APPLIED_KEY, JSON.stringify(all))
 }
 
-export function ProposalCard({ toolCallId, data }: Props) {
+class StaleArchiveProposalError extends Error {
+  readonly missingCount: number
+  readonly updatedCount: number
+
+  constructor(missingIds: string[], updatedCount: number) {
+    super('stale archive proposal')
+    this.missingCount = missingIds.length
+    this.updatedCount = updatedCount
+  }
+}
+
+export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
+  const displayLocale = useDisplayLocale()
   const qc = useQueryClient()
   const initiallyApplied = loadApplied()[toolCallId]
   const [appliedAt, setAppliedAt] = useState<number | null>(initiallyApplied?.ts ?? null)
+  const [staleMessage, setStaleMessage] = useState<string | null>(null)
   const [showJson, setShowJson] = useState(false)
 
   const apply = useMutation({
     mutationFn: () => applyProposal(data),
     onSuccess: (ref) => {
+      setStaleMessage(null)
       persistApplied(toolCallId, typeof ref === 'string' ? ref : undefined)
       setAppliedAt(Date.now())
       toast.success(t('agents.proposal.applied'))
@@ -66,11 +89,40 @@ export function ProposalCard({ toolCallId, data }: Props) {
         'rules',
         'goals',
         'dashboard',
+        'reports',
+        'assets',
+        'asset-groups',
+        'portfolio-trend',
+        'asset-values',
+        'asset-trend',
+        'agent-routines',
       ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
     },
     onError: (err: unknown) => {
-      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-      toast.error(detail || t('agents.proposal.applyFailed'))
+      if (err instanceof StaleArchiveProposalError) {
+        const msg =
+          err.updatedCount > 0
+            ? t('agents.proposal.staleTargetsPartial', {
+                updated: err.updatedCount,
+                missing: err.missingCount,
+              })
+            : t('agents.proposal.staleTargets', { count: err.missingCount })
+        setStaleMessage(msg)
+        toast.error(msg)
+        if (err.updatedCount > 0) {
+          ;[
+            'dashboard',
+            'reports',
+            'assets',
+            'asset-groups',
+            'portfolio-trend',
+            'asset-values',
+            'asset-trend',
+          ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
+        }
+        return
+      }
+      toast.error(extractApiError(err, t('agents.proposal.applyFailed')))
     },
   })
 
@@ -87,8 +139,9 @@ export function ProposalCard({ toolCallId, data }: Props) {
   if (!data.kind) return null
 
   const kind = data.kind
-  const summary = renderSummary(kind, data, t, dateLocale)
+  const summary = renderSummary(kind, data, t, dateLocale, displayLocale)
   const isApplied = appliedAt !== null
+  const isStale = !isApplied && staleMessage !== null
 
   return (
     <div
@@ -96,13 +149,17 @@ export function ProposalCard({ toolCallId, data }: Props) {
         'rounded-md border text-sm overflow-hidden',
         isApplied
           ? 'border-emerald-300/40 bg-emerald-50/30 dark:bg-emerald-950/15'
-          : 'border-amber-300/50 bg-amber-50/40 dark:bg-amber-950/15',
+          : isStale
+            ? 'border-rose-300/50 bg-rose-50/40 dark:bg-rose-950/15'
+            : 'border-amber-300/50 bg-amber-50/40 dark:bg-amber-950/15',
       )}
     >
       <div className="px-3 py-2.5 flex items-start gap-3">
         <div className="shrink-0 mt-0.5">
           {isApplied ? (
             <Check className="h-4 w-4 text-emerald-600" />
+          ) : isStale ? (
+            <AlertCircle className="h-4 w-4 text-rose-600" />
           ) : (
             <Sparkles className="h-4 w-4 text-amber-600" />
           )}
@@ -115,13 +172,22 @@ export function ProposalCard({ toolCallId, data }: Props) {
                 'text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded',
                 isApplied
                   ? 'bg-emerald-200/70 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200'
-                  : 'bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
+                  : isStale
+                    ? 'bg-rose-200/70 text-rose-900 dark:bg-rose-900/40 dark:text-rose-200'
+                    : 'bg-amber-200/70 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
               )}
             >
-              {isApplied ? t('agents.proposal.applied') : t('agents.proposal.label')}
+              {isApplied
+                ? t('agents.proposal.applied')
+                : isStale
+                  ? t('agents.proposal.stale')
+                  : t('agents.proposal.label')}
             </span>
           </div>
           <div className="mt-1 text-muted-foreground text-[13px] leading-snug">{summary}</div>
+          {isStale && (
+            <div className="mt-1 text-xs text-rose-700 dark:text-rose-300">{staleMessage}</div>
+          )}
           <SplitPreview proposed={data.proposed} />
         </div>
         <div className="shrink-0 flex items-center gap-1.5">
@@ -129,6 +195,11 @@ export function ProposalCard({ toolCallId, data }: Props) {
             <span className="text-xs text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
               <Check className="h-3.5 w-3.5" />
               {t('agents.proposal.applied')}
+            </span>
+          ) : isStale ? (
+            <span className="text-xs text-rose-700 dark:text-rose-300 inline-flex items-center gap-1">
+              <AlertCircle className="h-3.5 w-3.5" />
+              {t('agents.proposal.stale')}
             </span>
           ) : (
             <Button size="sm" onClick={() => apply.mutate()} disabled={apply.isPending}>
@@ -142,15 +213,17 @@ export function ProposalCard({ toolCallId, data }: Props) {
           )}
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => setShowJson((v) => !v)}
-        className="w-full text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground border-t px-3 py-1.5 flex items-center gap-1.5"
-      >
-        {showJson ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-        {t('agents.proposal.showRaw')}
-      </button>
-      {showJson && (
+      {showRaw && (
+        <button
+          type="button"
+          onClick={() => setShowJson((v) => !v)}
+          className="w-full text-[11px] uppercase tracking-wider text-muted-foreground hover:text-foreground border-t px-3 py-1.5 flex items-center gap-1.5"
+        >
+          {showJson ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          {t('agents.proposal.showRaw')}
+        </button>
+      )}
+      {showRaw && showJson && (
         <pre className="border-t px-3 py-2 text-[11px] leading-snug font-mono bg-background/60 overflow-x-auto">
           {safeStringify(data)}
         </pre>
@@ -166,6 +239,96 @@ function kindTitle(kind: ProposalKind, t: ReturnType<typeof useTranslation>['t']
   if (kind === 'create_manual_account') return t('accounts.addManual')
   if (kind === 'update_manual_account') return t('accounts.editAccount')
   return t(`agents.proposal.kind.${kind}`)
+}
+
+function assetTypeLabel(
+  assetType: unknown,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  const raw = String(assetType ?? 'other')
+  const suffix = raw
+    .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+    .replace(/^./, (c) => c.toUpperCase())
+  return t(`assets.type${suffix}`, { defaultValue: raw })
+}
+
+function formatAssetMoney(
+  amount: unknown,
+  currency: unknown,
+  displayLocale: string,
+): string {
+  if (amount == null) return '?'
+  const n = typeof amount === 'number' ? amount : Number(amount)
+  if (!Number.isFinite(n)) return '?'
+  const c = typeof currency === 'string' && currency ? currency : 'BRL'
+  return formatCurrency(n, c, displayLocale)
+}
+
+function assetFieldLabel(
+  field: string,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  switch (field) {
+    case 'name':
+      return t('assets.name')
+    case 'type':
+      return t('assets.type')
+    case 'currency':
+      return t('assets.currency')
+    case 'units':
+      return t('assets.quantity')
+    case 'purchase_date':
+      return t('assets.purchaseDate')
+    case 'purchase_price':
+      return t('assets.purchasePrice')
+    case 'sell_date':
+      return t('assets.sellDate')
+    case 'sell_price':
+      return t('assets.sellPrice')
+    case 'growth_type':
+      return t('assets.growthType')
+    case 'growth_rate':
+      return t('assets.growthRate')
+    case 'growth_frequency':
+      return t('assets.growthFrequency')
+    case 'growth_start_date':
+      return t('assets.growthStartDate')
+    case 'group_id':
+      return t('assets.wallet')
+    default:
+      return field
+  }
+}
+
+function formatChangeEntries(
+  changes: Record<string, unknown>,
+  target: Record<string, unknown>,
+  changeLabels: ProposalData['change_labels'],
+  t: ReturnType<typeof useTranslation>['t'],
+  dateLocale: string,
+  displayLocale: string,
+  moneyFields: Set<string>,
+  dateFields: Set<string>,
+): string {
+  const beforeCurrency = target.currency
+  const afterCurrency = changes.currency ?? target.currency
+  return Object.entries(changes)
+    .map(([k, v]) => {
+      const fieldLabel = assetFieldLabel(k, t)
+      const labelPair = changeLabels?.[k]
+      if (labelPair) {
+        return `${fieldLabel}: ${String(labelPair.before ?? '∅')} → ${String(labelPair.after ?? '∅')}`
+      }
+      const rawBefore = target[k]
+      const formatVal = (val: unknown, currency: unknown) => {
+        if (val == null) return '∅'
+        if (moneyFields.has(k)) return formatAssetMoney(val, currency, displayLocale)
+        if (dateFields.has(k)) return formatDate(String(val), dateLocale)
+        return String(val)
+      }
+      return `${fieldLabel}: ${formatVal(rawBefore, beforeCurrency)} → ${formatVal(v, afterCurrency)}`
+    })
+    .join(', ')
 }
 
 function accountTypeLabel(
@@ -206,6 +369,7 @@ function renderSummary(
   d: ProposalData,
   t: ReturnType<typeof useTranslation>['t'],
   dateLocale: string,
+  displayLocale: string,
 ): string {
   const p = (d.proposed || {}) as Record<string, unknown>
   const tgt = (d.target || {}) as Record<string, unknown>
@@ -291,6 +455,27 @@ function renderSummary(
       return t(d.mode === 'delete' ? 'agents.proposal.summary.deleteRecurring' : 'agents.proposal.summary.deactivateRecurring', {
         description: String(tgt.description ?? '?'),
       })
+    case 'update_routine': {
+      const c = (d.changes || {}) as Record<string, unknown>
+      const parts: string[] = []
+      if (c.active === false) parts.push(t('agents.proposal.routineChange.pause'))
+      if (c.active === true) parts.push(t('agents.proposal.routineChange.resume'))
+      if (c.name) parts.push(t('agents.proposal.routineChange.name', { name: String(c.name) }))
+      if (c.schedule) parts.push(describeSchedule(c.schedule as RoutineSchedule, t, dateLocale))
+      if (c.notify) parts.push(t(`agents.routines.notify.${String(c.notify)}`))
+      if (c.instructions) parts.push(t('agents.proposal.routineChange.instructions', { instructions: String(c.instructions) }))
+      return t('agents.proposal.summary.updateRoutine', { name: String(tgt.name ?? '?'), changes: parts.join('; ') })
+    }
+    case 'delete_routine':
+      return t('agents.proposal.summary.deleteRoutine', { name: String(tgt.name ?? '?') })
+    case 'run_routine':
+      return t('agents.proposal.summary.runRoutine', { name: String(tgt.name ?? '?') })
+    case 'create_routine':
+      return t('agents.proposal.summary.createRoutine', {
+        name: String(p.name ?? '?'),
+        when: p.schedule ? describeSchedule(p.schedule as RoutineSchedule, t, dateLocale) : '—',
+        instructions: String(p.instructions ?? ''),
+      })
     case 'create_goal':
       return t('agents.proposal.summary.createGoal', {
         name: String(p.name ?? '?'),
@@ -365,6 +550,74 @@ function renderSummary(
       return t('agents.proposal.summary.createCategoryGroup', {
         name: String(p.name ?? '?'),
       }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
+    case 'create_asset': {
+      const val = p.current_value ?? p.purchase_price
+      return t('agents.proposal.summary.createAsset', {
+        name: String(p.name ?? '?'),
+        type: assetTypeLabel(p.type, t),
+        amount: val != null ? formatAssetMoney(val, p.currency, displayLocale) : '—',
+      }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
+    }
+    case 'update_asset': {
+      const changes = (d.changes || {}) as Record<string, unknown>
+      const formattedChanges = formatChangeEntries(
+        changes,
+        tgt,
+        d.change_labels,
+        t,
+        dateLocale,
+        displayLocale,
+        new Set(['purchase_price', 'sell_price']),
+        new Set(['purchase_date', 'sell_date', 'growth_start_date']),
+      )
+      const parts = [
+        ...(formattedChanges ? [formattedChanges] : []),
+        ...(d.regenerate_growth ? [t('agents.proposal.summary.regenerateGrowth')] : []),
+      ]
+      return t('agents.proposal.summary.updateAsset', {
+        name: String(tgt.name ?? '?'),
+        changes: parts.join(', ') || '—',
+      })
+    }
+    case 'archive_assets': {
+      const items = d.affected ?? []
+      const count = d.affected_count ?? items.length
+      const names = items.map((a) => a.name ?? a.id).join(', ') || '?'
+      return t(
+        d.is_archived === false
+          ? 'agents.proposal.summary.unarchiveAssets'
+          : 'agents.proposal.summary.archiveAssets',
+        { count, names },
+      )
+    }
+    case 'asset_purchase_backfill': {
+      const changes = (d.changes || {}) as Record<string, unknown>
+      const parts: string[] = []
+      if (changes.purchase_price !== undefined || changes.purchase_date !== undefined) {
+        parts.push(
+          t('agents.proposal.summary.assetBackfillPurchase', {
+            amount: formatAssetMoney(
+              changes.purchase_price ?? tgt.purchase_price,
+              tgt.currency,
+              displayLocale,
+            ),
+            date: changes.purchase_date
+              ? formatDate(String(changes.purchase_date), dateLocale)
+              : tgt.purchase_date
+                ? formatDate(String(tgt.purchase_date), dateLocale)
+                : '—',
+          }),
+        )
+      }
+      const entries = d.value_entries ?? d.values ?? []
+      if (entries.length > 0) {
+        parts.push(t('agents.proposal.summary.assetBackfillValues', { count: entries.length }))
+      }
+      return t('agents.proposal.summary.assetPurchaseBackfill', {
+        name: String(tgt.name ?? '?'),
+        details: parts.join(' · ') || '—',
+      })
+    }
     default:
       return ''
   }
@@ -480,6 +733,8 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         category_id: String(p.category_id),
         amount: Number(p.amount),
         month: String(p.month),
+        // A budget proposed for every month is created for every month.
+        is_recurring: p.is_recurring === true,
       })
       return b.id
     }
@@ -584,6 +839,32 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       }
       return id
     }
+    case 'update_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.update(id, (data.changes || {}) as Parameters<typeof agents.routines.update>[1])
+      return id
+    }
+    case 'delete_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.remove(id)
+      return id
+    }
+    case 'run_routine': {
+      const id = String((data.target as Record<string, unknown>).id)
+      await agents.routines.runNow(id)
+      return id
+    }
+    case 'create_routine': {
+      const agentId = String(p.agent_id ?? '')
+      if (!agentId) throw new Error('no agent')
+      const r = await agents.routines.create(agentId, {
+        name: String(p.name),
+        instructions: String(p.instructions),
+        schedule: p.schedule as RoutineSchedule,
+        notify: (p.notify as 'new' | 'always') || 'new',
+      })
+      return r.id
+    }
     case 'create_goal': {
       const g = await goals.create({
         name: String(p.name),
@@ -650,6 +931,61 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         color: (p.color as string) || undefined,
       })
       return g.id
+    }
+    case 'create_asset': {
+      const payload: Record<string, unknown> = { ...p }
+      delete payload.group_name
+      const created = await assets.create(payload as Parameters<typeof assets.create>[0])
+      return created.id
+    }
+    case 'update_asset': {
+      const id = String((data.target as Record<string, unknown>).id)
+      const raw: Record<string, unknown> = { ...((data.changes || {}) as Record<string, unknown>) }
+      const valueEntry = raw.value_entry as { amount: number; date: string } | undefined
+      delete raw.value_entry
+      delete raw.group_name
+      if (Object.keys(raw).length > 0 || data.regenerate_growth) {
+        await assets.update(
+          id,
+          raw as Parameters<typeof assets.update>[1],
+          data.regenerate_growth ? { regenerateGrowth: true } : undefined,
+        )
+      }
+      if (valueEntry) {
+        await assets.addValue(id, {
+          amount: Number(valueEntry.amount),
+          date: String(valueEntry.date),
+        })
+      }
+      return id
+    }
+    case 'archive_assets': {
+      const ids = data.asset_ids?.length
+        ? data.asset_ids
+        : (data.affected ?? []).map((a) => a.id)
+      const targetArchived = data.is_archived ?? true
+      const result = await assets.archiveBatch(ids, targetArchived)
+      const missingIds = Array.from(
+        new Set([...(data.missing_ids ?? []), ...(result.missing_ids ?? [])]),
+      )
+      if (missingIds.length > 0) {
+        throw new StaleArchiveProposalError(missingIds, result.updated_count)
+      }
+      return `${result.updated_count} updated`
+    }
+    case 'asset_purchase_backfill': {
+      const id = String((data.target as Record<string, unknown>).id)
+      const raw: Record<string, unknown> = { ...((data.changes || {}) as Record<string, unknown>) }
+      const entries = data.value_entries ?? data.values ?? []
+      await assets.backfill(id, {
+        ...(raw.purchase_date !== undefined ? { purchase_date: String(raw.purchase_date) } : {}),
+        ...(raw.purchase_price !== undefined ? { purchase_price: Number(raw.purchase_price) } : {}),
+        values: entries.map((entry) => ({
+          date: String(entry.date),
+          amount: Number(entry.amount),
+        })),
+      })
+      return id
     }
   }
 }

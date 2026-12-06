@@ -14,6 +14,7 @@ import { monthLastDay, shiftMonth } from '@/lib/month-utils'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAssistant } from '@/contexts/assistant-context'
+import { useHasModule } from '@/contexts/workspace-context'
 import { AccountIcon } from '@/components/account-icon'
 import { CategoryIcon } from '@/components/category-icon'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -103,10 +104,12 @@ export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const { mask } = usePrivacyMode()
+  const hasModule = useHasModule()
   const { data: summary, isLoading, isError, refetch } = useSummary(scope)
   const { data: comparison, isLoading: budgetsLoading, isError: budgetsError, refetch: refetchBudgets } = useQuery({
     queryKey: ['budgets', 'comparison', scope.month],
     queryFn: () => budgets.comparison(`${scope.month}-01`),
+    enabled: hasModule('budgets'),
   })
   const money = (value: number) => mask(formatCurrency(value, scope.currency, locale))
   const spent = expensesOf(summary)
@@ -178,14 +181,19 @@ export function SpendingDistributionWidget({ scope }: { scope: DashboardScope })
     enabled: !scope.noAccounts,
   })
   // The all-in amount, settled plus pending and recurring projections, as the
-  // spending-by-category widget shows it.
+  // spending-by-category widget shows it. The uncategorized bucket (no
+  // category id) is named in the reader's language, not the API's.
   const rows = useMemo(
     () =>
       (data ?? [])
-        .map((row) => ({ ...row, total: Number(row.projected_total ?? row.total) }))
+        .map((row) => ({
+          ...row,
+          category_name: row.category_id ? row.category_name : t('dashboard.uncategorized'),
+          total: Number(row.projected_total ?? row.total),
+        }))
         .filter((row) => row.total > 0)
         .sort((a, b) => b.total - a.total),
-    [data],
+    [data, t],
   )
   const total = rows.reduce((sum, row) => sum + row.total, 0)
   const top = rows.slice(0, 5)

@@ -21,7 +21,7 @@ from app.models.user import User
 from app.models.user_quota import UserQuota
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
 from app.schemas.user import UserUpdate
-from app.services import operator_account_service
+from app.services import operator_account_service, quota_service
 
 TOKEN = "operator-secret-token"
 URL = "/api/operator/accounts"
@@ -50,6 +50,8 @@ def _body(**overrides) -> dict:
         "language": "pt-BR",
         "workspaces": [{"name": "Casa", "kind": "personal", "default_currency": "BRL"}],
         "quotas": {"max_personal_workspaces": 1, "max_business_workspaces": 1, "max_bank_connections": 3},
+        # Email is off in tests; the first access is covered in test_first_access_link.py.
+        "first_access": "response",
     }
     return body | overrides
 
@@ -124,6 +126,7 @@ async def test_a_first_call_opens_the_account_ready_to_use(managed, operator, cl
     assert data["quotas"] == {
         "max_personal_workspaces": 1, "max_business_workspaces": 1,
         "max_bank_connections": 3, "max_members_per_workspace": None,
+        "max_assistant_messages_per_month": None,
     }
 
     [user] = await _accounts(session, "ana@example.com")
@@ -149,6 +152,30 @@ async def test_a_first_call_opens_the_account_ready_to_use(managed, operator, cl
     assert (wallet.name, wallet.currency, wallet.user_id) == ("Carteira", "BRL", user.id)
     assert await _count(session, Category, Category.workspace_id == workspace.id) > 0
     assert await _count(session, Rule, Rule.workspace_id == workspace.id) > 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("language", "date_format"), [("pt-BR", "DD/MM/YYYY"), ("en", "MM/DD/YYYY")])
+async def test_the_account_reads_dates_the_way_its_language_does(
+    managed, operator, client: AsyncClient, session: AsyncSession, language, date_format
+):
+    resp = await client.post(URL, json=_body(language=language), headers=operator)
+    assert resp.status_code == 201, resp.text
+    [user] = await _accounts(session, "ana@example.com")
+    assert (user.preferences or {}).get("date_format") == date_format
+
+
+@pytest.mark.parametrize(
+    ("language", "date_format"),
+    [
+        ("en", "MM/DD/YYYY"), ("en-US", "MM/DD/YYYY"), ("EN_us", "MM/DD/YYYY"),
+        ("en-GB", "DD/MM/YYYY"), ("pt-BR", "DD/MM/YYYY"), ("pt-PT", "DD/MM/YYYY"),
+        ("de", "DD/MM/YYYY"), ("fr", "DD/MM/YYYY"), ("es", "DD/MM/YYYY"),
+        ("ja", "YYYY-MM-DD"), ("zh-CN", "YYYY-MM-DD"), ("hu", "YYYY-MM-DD"),
+    ],
+)
+def test_date_format_for(language, date_format):
+    assert operator_account_service.date_format_for(language) == date_format
 
 
 @pytest.mark.asyncio
@@ -253,6 +280,45 @@ async def test_losing_the_race_to_another_email_is_refused(
     assert await _accounts(session, "bia@example.com") == []
 
 
+def _commit_between_the_lookups():
+    """The reference lookup misses, as if the winner committed right after it."""
+    real = operator_account_service._by_reference
+    calls = 0
+
+    async def by_reference(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real(*args, **kwargs)
+
+    return patch.object(operator_account_service, "_by_reference", by_reference)
+
+
+@pytest.mark.asyncio
+async def test_a_retry_whose_email_lookup_finds_the_winner_answers_it(
+    managed, operator, client: AsyncClient, session: AsyncSession
+):
+    first = await client.post(URL, json=_body(), headers=operator)
+    assert first.status_code == 201, first.text
+    with _commit_between_the_lookups():
+        again = await client.post(URL, json=_body(email="ANA@example.com"), headers=operator)
+    assert again.status_code == 200, again.text
+    assert again.json()["created"] is False
+    assert again.json()["user_id"] == first.json()["user_id"]
+    assert again.json()["workspaces"] == first.json()["workspaces"]
+    assert len(await _accounts(session, "ana@example.com")) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_email_opened_under_another_reference_is_still_taken(
+    managed, operator, client: AsyncClient, session: AsyncSession
+):
+    assert (await client.post(URL, json=_body(), headers=operator)).status_code == 201
+    with _commit_between_the_lookups():
+        resp = await client.post(URL, json=_body(external_reference="crm-0099"), headers=operator)
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "email_taken"
+
+
 @pytest.mark.asyncio
 async def test_a_taken_email_is_refused_not_merged(
     managed, operator, client: AsyncClient, session: AsyncSession, test_user
@@ -330,9 +396,7 @@ async def test_without_limits_the_account_gets_no_row_of_its_own(managed, operat
     user_id = uuid.UUID(resp.json()["user_id"])
     # No row, so the instance's defaults hold for it, not a row of nulls.
     assert await session.get(UserQuota, user_id) is None
-    assert resp.json()["quotas"] == dict.fromkeys(
-        ["max_personal_workspaces", "max_business_workspaces", "max_bank_connections", "max_members_per_workspace"]
-    )
+    assert resp.json()["quotas"] == dict.fromkeys(quota_service.COUNTERS)
     [entry] = list(await session.scalars(select(AdminAccessLog).where(AdminAccessLog.target_user_id == user_id)))
     assert entry.changes["quotas"] == {"from": None, "to": None}
 
@@ -347,7 +411,7 @@ async def test_without_limits_the_answer_shows_the_defaults_that_hold(managed, o
     resp = await client.post(URL, json=body, headers=operator)
     assert resp.status_code == 201, resp.text
     assert await session.get(UserQuota, uuid.UUID(resp.json()["user_id"])) is None
-    assert resp.json()["quotas"] == defaults | {"max_members_per_workspace": None}
+    assert resp.json()["quotas"] == defaults | {"max_members_per_workspace": None, "max_assistant_messages_per_month": None}
 
 
 @pytest.mark.asyncio
@@ -386,3 +450,21 @@ async def test_the_opening_is_recorded_with_the_operator_as_actor(managed, opera
     assert entry.changes["quotas"]["to"]["max_bank_connections"] == 3
     viewers = set(await session.scalars(select(AdminAccessLogViewer.viewer_id).where(AdminAccessLogViewer.entry_id == entry.id)))
     assert viewers == {user_id}
+
+
+@pytest.mark.asyncio
+async def test_the_name_given_is_how_the_app_calls_the_person(managed, operator, client: AsyncClient, session: AsyncSession):
+    resp = await client.post(URL, json=_body(name="  Ana Souza "), headers=operator)
+    assert resp.status_code == 201, resp.text
+
+    [user] = await _accounts(session, "ana@example.com")
+    assert (user.preferences or {}).get("display_name") == "Ana Souza"
+
+
+@pytest.mark.asyncio
+async def test_without_a_name_none_is_stored(managed, operator, client: AsyncClient, session: AsyncSession):
+    resp = await client.post(URL, json=_body(), headers=operator)
+    assert resp.status_code == 201, resp.text
+
+    [user] = await _accounts(session, "ana@example.com")
+    assert "display_name" not in (user.preferences or {})

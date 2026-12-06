@@ -440,7 +440,8 @@ export default function BudgetsPage() {
       <Dialog open={suggestOpen} onOpenChange={(open) => { setSuggestOpen(open); if (!open) setSuggestEdits({}) }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t('budgets.suggestTitle')}</DialogTitle></DialogHeader>
-          <div className="space-y-4">
+          {/* DialogContent is a grid: min-w-0 stops this wrapper growing to its widest row. */}
+          <div className="space-y-4 min-w-0">
             <div className="flex items-center gap-4">
               <div className="space-y-1">
                 <Label htmlFor={`${id}-suggest-period`}>{t('budgets.suggestPeriod')}</Label>
@@ -470,25 +471,31 @@ export default function BudgetsPage() {
                 {suggestable.map((suggestion) => {
                   const row = rowFor(suggestion)
                   return (
-                    <div key={suggestion.category_id} className="flex items-center gap-3 border-b border-border last:border-0 px-3 py-2">
+                    // On a phone the name gets its own line and spent + amount sit under it;
+                    // from sm up it is one line again. The amount input never shrinks.
+                    <div key={suggestion.category_id} className="flex items-start sm:items-center gap-3 border-b border-border last:border-0 px-3 py-2">
                       <input
                         type="checkbox"
                         checked={row.checked}
                         onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...rowFor(suggestion), checked: event.target.checked } }))}
-                        className="rounded border-border"
+                        className="mt-1.5 sm:mt-0 shrink-0 rounded border-border"
                         aria-label={suggestion.category_name}
                       />
-                      <span className="flex-1 text-sm font-medium text-foreground truncate">{suggestion.category_name}</span>
-                      <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">{t('budgets.suggestSpent', { amount: fmt(Number(suggestion.total_spent)) })}</span>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={row.amount}
-                        onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...rowFor(suggestion), amount: event.target.value } }))}
-                        className="w-24 h-8"
-                        aria-label={`${suggestion.category_name} ${t('budgets.amount')}`}
-                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                        <span className="min-w-0 break-words text-sm font-medium text-foreground sm:flex-1 sm:truncate">{suggestion.category_name}</span>
+                        <div className="flex items-center justify-between gap-3 sm:justify-end">
+                          <span className="min-w-0 text-xs text-muted-foreground tabular-nums">{t('budgets.suggestSpent', { amount: fmt(Number(suggestion.total_spent)) })}</span>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={row.amount}
+                            onChange={(event) => setSuggestEdits((previous) => ({ ...previous, [suggestion.category_id]: { ...rowFor(suggestion), amount: event.target.value } }))}
+                            className="w-28 h-8 shrink-0"
+                            aria-label={`${suggestion.category_name} ${t('budgets.amount')}`}
+                          />
+                        </div>
+                      </div>
                     </div>
                   )
                 })}

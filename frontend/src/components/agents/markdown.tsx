@@ -3,8 +3,10 @@ import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import { Component, memo, type ReactNode } from 'react'
 import { AgentChart, type ChartSpec } from '@/components/agents/agent-chart'
+import { ChatLink } from '@/components/agents/app-link'
 
 type NodeProps = { children?: ReactNode }
+
 
 interface Props {
   children: string
@@ -14,8 +16,8 @@ interface Props {
 /**
  * Tailwind-styled GFM markdown for chat messages.
  *
- * Deliberately conservative: no raw HTML, no images, links open in a new
- * tab with rel=noopener. Sized to feel right inside the chat bubble — not
+ * Deliberately conservative: no raw HTML, no images; links to other sites
+ * open in a new tab with rel=noopener, links inside Securo open in place. Sized to feel right inside the chat bubble — not
  * a documentation page.
  *
  * Wrapped in React.memo at the bottom so static assistant messages
@@ -45,16 +47,7 @@ function _Markdown({ children, className }: Props) {
               {children}
             </blockquote>
           ),
-          a: ({ href, children }: NodeProps & { href?: string }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary underline underline-offset-2 hover:opacity-80"
-            >
-              {children}
-            </a>
-          ),
+          a: ChatLink,
           hr: () => <hr className="my-3 border-border" />,
           table: ({ children }: NodeProps) => (
             <div className="my-2 overflow-x-auto">

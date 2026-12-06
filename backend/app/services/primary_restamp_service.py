@@ -27,8 +27,10 @@ Rows are matched by `user_id`, the same owner `stamp_primary_amount` converts
 for, so a member's switch leaves rows other members created alone.
 
 The restamp only reads stored rates and never commits. Fetching today's quotes
-from the provider commits the session, so callers do it first, with
-`fetch_missing_today_rates`, before any write they still have to commit.
+from the provider commits the session, unless the caller runs it inside
+`rates_in_callers_transaction`, so callers do it first, with
+`fetch_missing_today_rates`, before any write they still have to commit. A
+caller holding a row lock it must keep wraps the fetch in that context.
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.core.currency import same_currency
-from app.core.money import MoneyOutOfRange, bounded_conversion
+from app.core.money import MoneyOutOfRange, as_stored_amount, quantize_bounded_conversion
 from app.models.account import Account
 from app.models.asset import Asset
 from app.models.recurring_transaction import RecurringTransaction
@@ -109,15 +111,15 @@ async def _converted(
         return None, None
     amount = Decimal(str(amount))
     if currency == stats.currency:
-        return amount.quantize(CENT), Decimal("1")
+        return as_stored_amount(amount), Decimal("1")
     rate = await _rate(session, stats, currency, on)
     if rate is None:
         stats.unconverted += 1
         return None, None
     try:
-        primary = bounded_conversion((amount * rate).quantize(CENT))
+        primary = quantize_bounded_conversion(amount * rate)
     except MoneyOutOfRange:
-        # Past what the column holds in the new currency (issue #422): left
+        # Past what the column holds in the new currency (issue #1795): left
         # "not converted", like a row with no rate, instead of failing the
         # whole restamp at commit.
         stats.unconverted += 1
@@ -190,7 +192,9 @@ async def fetch_missing_today_rates(
     provider failure only leaves the stored history to fall back on.
 
     `sync_rates` commits the session, so call this before making any change
-    the caller still has to commit.
+    the caller still has to commit. Inside `rates_in_callers_transaction` it
+    writes the rates in a savepoint instead and the caller's commit stores
+    them, which keeps any row lock the caller already holds.
     """
     today = app_today()
     for code in sorted(await _row_currencies(session, user_id) | {currency}):
@@ -216,7 +220,8 @@ async def restamp_user_primary_amounts(
     # Lock the owner's row until the caller commits, so a currency switch
     # committed meanwhile cannot leave rows stamped in the one read here. A
     # pending switch in this same session is flushed first, so the reload
-    # sees it. Call it after `fetch_missing_today_rates`, which commits.
+    # sees it. Call it after `fetch_missing_today_rates`, which commits
+    # unless run inside `rates_in_callers_transaction`.
     await session.flush()
     user = (
         await session.execute(
