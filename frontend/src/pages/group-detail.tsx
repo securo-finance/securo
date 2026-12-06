@@ -382,6 +382,10 @@ export default function GroupDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'settlements'] })
       queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'balances'] })
     },
+    // Without this a refused delete left the row in place with no word why.
+    onError: (err: unknown) => {
+      toast.error(extractApiError(err, t('common.error')))
+    },
   })
 
   const openSettleUp = (

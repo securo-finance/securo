@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   settlements: vi.fn(),
   transactions: vi.fn(),
   createSettlement: vi.fn(),
+  deleteSettlement: vi.fn(),
   listTransactions: vi.fn(),
 }))
 
@@ -22,7 +23,7 @@ vi.mock('@/lib/api', () => ({
     get: api.get,
     balances: api.balances,
     transactions: api.transactions,
-    settlements: { list: api.settlements, create: api.createSettlement, delete: vi.fn() },
+    settlements: { list: api.settlements, create: api.createSettlement, delete: api.deleteSettlement },
     members: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   },
   accounts: { list: vi.fn().mockResolvedValue([]) },
@@ -276,6 +277,54 @@ describe('GroupDetailPage balances', () => {
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(t('splitGroups.errorExceedsAmount'))
+    })
+  })
+
+  describe('deleting a settlement the API refuses', () => {
+    const settlement = {
+      id: 's1', group_id: 'g1', from_member_id: 'm-bob', to_member_id: 'm-alice',
+      amount: 30, currency: 'USD', date: '2026-10-21', transaction_id: null, notes: null,
+      created_at: '2026-10-21T00:00:00Z',
+    }
+
+    beforeEach(() => {
+      auth.userId = 'user-alice'
+      api.get.mockResolvedValue(group('alice'))
+      api.balances.mockResolvedValue({
+        group_id: 'g1', self_member_id: 'm-alice', default_currency: 'USD', lines: [],
+      })
+      api.settlements.mockResolvedValue([settlement])
+    })
+
+    it('tells the owner why, in their language', async () => {
+      // The payer's workspace was suspended after the settlement was recorded.
+      api.deleteSettlement.mockRejectedValue({
+        response: {
+          status: 403,
+          data: { detail: 'This workspace is suspended, so it can be read and exported but not changed' },
+        },
+      })
+      const { user } = renderPage()
+
+      await screen.findByText('$30.00')
+      await user.click(screen.getByRole('button', { name: t('common.delete') }))
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(t('workspaceStatus.error'))
+      })
+      expect(api.deleteSettlement).toHaveBeenCalledWith('g1', 's1')
+    })
+
+    it('shows a generic error when the request fails without an answer', async () => {
+      api.deleteSettlement.mockRejectedValue(new Error('Network Error'))
+      const { user } = renderPage()
+
+      await screen.findByText('$30.00')
+      await user.click(screen.getByRole('button', { name: t('common.delete') }))
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(t('common.error'))
+      })
     })
   })
 
