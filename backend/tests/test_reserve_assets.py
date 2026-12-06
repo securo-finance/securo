@@ -68,6 +68,7 @@ async def test_first_import_makes_one_asset_per_reserve(
     assets = await _reserve_assets(session, conn)
     assert set(assets) == {"Emergency fund", "Round-up savings", "Marketplace savings"}
     wallet = await session.get(AssetGroup, assets["Round-up savings"].group_id)
+    assert wallet is not None
     assert wallet.name == "Mercado Pago"
     assert wallet.connection_id == conn.id
     assert {a.group_id for a in assets.values()} == {wallet.id}
