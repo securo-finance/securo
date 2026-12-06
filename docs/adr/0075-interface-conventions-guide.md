@@ -12,7 +12,7 @@ The frontend had no written conventions for how controls behave. Most icon-only 
 
 ## Decision
 
-- The conventions live in `docs/design.md`, a guide edited in place. A pull request that changes or adds a convention updates the guide in the same pull request.
+- The conventions live in `docs/DESIGN.md`, a guide edited in place. A pull request that changes or adds a convention updates the guide in the same pull request.
 - `AGENTS.md` points contributors and their agents to the guide, next to the existing accessibility rule.
 - The first conventions in the guide come from #2046 and #2285:
   - hints through `Hint`, never the native `title`;
