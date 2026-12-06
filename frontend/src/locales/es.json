@@ -3420,7 +3420,8 @@
     "introTagline": "Tu dinero, a tu manera.",
     "introSkip": "Haz clic o pulsa cualquier tecla para continuar",
     "loadFailed": "No pude cargar las preguntas.",
-    "pdfNotYet": "Antes que nada: los extractos en PDF todavía no se leen. Conecta tu banco, o exporta el extracto en OFX o CSV; la página Importar tiene una guía para los principales bancos brasileños."
+    "pdfNotYet": "Antes que nada: los extractos en PDF todavía no se leen. Conecta tu banco, o exporta el extracto en OFX o CSV; la página Importar tiene una guía para los principales bancos brasileños.",
+    "pdfNotYetGeneric": "Antes de nada: los extractos en PDF todavía no se leen. Conecta tu banco o exporta el extracto en OFX o CSV desde tu banco; la página Importar te muestra cómo."
   },
   "gettingStarted": {
     "doneTitle": "Todo configurado",
@@ -5320,6 +5321,7 @@
       "caixa": "En la banca en línea, abre “Extrato por período”, elige las fechas y selecciona OFX.",
       "inter": "En la app, abre “Extrato”, toca el icono de exportar y elige OFX; el archivo llega por correo. En la banca en línea: “Conta Digital” → “Extrato” → “Exportar” → OFX.",
       "santander": "En la banca en línea, ve a “Conta Corrente” → “Extrato”, elige el período y guárdalo en formato “Money” (OFX)."
-    }
+    },
+    "generic": "Entra en la web o la app de tu banco, abre el extracto o el historial de movimientos y busca Exportar o Descargar. Elige OFX (también llamado QFX o “Money”) o CSV. Si la app solo ofrece PDF, prueba la web en un ordenador, donde suele haber más opciones de exportación."
   }
 }

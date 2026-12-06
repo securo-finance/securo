@@ -3539,7 +3539,8 @@
     "introTagline": "Twoje pieniądze, na Twoich zasadach.",
     "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować",
     "loadFailed": "Nie udało się wczytać pytań.",
-    "pdfNotYet": "Najpierw jedno: wyciągi w PDF nie są jeszcze odczytywane. Połącz swój bank albo wyeksportuj wyciąg do OFX lub CSV; na stronie Import jest poradnik dla głównych banków brazylijskich."
+    "pdfNotYet": "Najpierw jedno: wyciągi w PDF nie są jeszcze odczytywane. Połącz swój bank albo wyeksportuj wyciąg do OFX lub CSV; na stronie Import jest poradnik dla głównych banków brazylijskich.",
+    "pdfNotYetGeneric": "Najpierw jedno: wyciągi w PDF nie są jeszcze odczytywane. Połącz swój bank albo wyeksportuj wyciąg z banku jako OFX lub CSV; strona Import pokazuje, jak to zrobić."
   },
   "gettingStarted": {
     "doneTitle": "Wszystko skonfigurowane",
@@ -5474,6 +5475,7 @@
       "caixa": "W bankowości internetowej otwórz „Extrato por período”, wybierz daty i zaznacz OFX.",
       "inter": "W aplikacji otwórz „Extrato”, stuknij ikonę eksportu i wybierz OFX; plik przychodzi e-mailem. W bankowości internetowej: „Conta Digital” → „Extrato” → „Exportar” → OFX.",
       "santander": "W bankowości internetowej przejdź do „Conta Corrente” → „Extrato”, wybierz okres i zapisz w formacie „Money” (OFX)."
-    }
+    },
+    "generic": "Zaloguj się na stronie lub w aplikacji swojego banku, otwórz wyciąg lub historię transakcji i poszukaj opcji Eksportuj lub Pobierz. Wybierz OFX (zwany też QFX lub „Money”) albo CSV. Jeśli aplikacja oferuje tylko PDF, spróbuj na stronie w komputerze, gdzie opcji eksportu jest zwykle więcej."
   }
 }

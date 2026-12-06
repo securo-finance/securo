@@ -146,7 +146,8 @@ def test_report_periods_match_the_page():
 def test_the_assistant_can_open_the_bank_export_guide():
     page, url, _ = app_map.build("import", {"guide": True})
     assert url == "/import?guide=1"
-    assert "Nubank" in next(p for p in page.params if p.name == "guide").about
+    about = next(p for p in page.params if p.name == "guide").about
+    assert "Nubank" in about and "Brazilian workspace" in about
 
 
 def test_names_from_the_data_tools_are_read_as_the_pages_own():

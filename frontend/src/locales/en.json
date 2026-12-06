@@ -3405,7 +3405,8 @@
     "introTagline": "Your money, on your terms.",
     "introSkip": "Click or press any key to continue",
     "loadFailed": "I couldn't load the questions.",
-    "pdfNotYet": "One thing first: PDF statements aren't read yet. Connect your bank, or export the statement as OFX or CSV; the Import page has a guide for the main Brazilian banks."
+    "pdfNotYet": "One thing first: PDF statements aren't read yet. Connect your bank, or export the statement as OFX or CSV; the Import page has a guide for the main Brazilian banks.",
+    "pdfNotYetGeneric": "One thing first: PDF statements aren't read yet. Connect your bank, or export the statement as OFX or CSV from your bank; the Import page shows how."
   },
   "gettingStarted": {
     "doneTitle": "You're set up",
@@ -5298,6 +5299,7 @@
       "caixa": "In internet banking, open “Extrato por período”, pick the dates and choose OFX.",
       "inter": "In the app, open “Extrato”, tap the export icon and choose OFX; the file arrives by email. In internet banking: “Conta Digital” → “Extrato” → “Exportar” → OFX.",
       "santander": "In internet banking, go to “Conta Corrente” → “Extrato”, pick the period and save it in the “Money” (OFX) format."
-    }
+    },
+    "generic": "Sign in to your bank's website or app, open the account statement or transaction history and look for Export or Download. Choose OFX (also called QFX or “Money”) or CSV. If the app only offers PDF, try the website on a computer, where the export options are usually wider."
   }
 }

@@ -14,11 +14,15 @@ const GUIDE_BANKS = [
 ] as const
 
 /**
- * How to save a statement as OFX or CSV in the main Brazilian banks, for the
- * people who can't connect their bank and have only the PDF the bank emails.
- * Opened from the import screen, and by the assistant with /import?guide=1.
+ * How to save a statement as OFX or CSV, for the people who can't connect
+ * their bank and have only the PDF the bank emails. A Brazilian workspace
+ * gets the steps in the main Brazilian banks; any other gets the general
+ * steps, with no bank names. Opened from the import screen, and by the
+ * assistant with /import?guide=1.
  */
-export function BankExportGuide({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function BankExportGuide({
+  open, onOpenChange, brazilian,
+}: { open: boolean; onOpenChange: (open: boolean) => void; brazilian: boolean }) {
   const { t } = useTranslation()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -27,15 +31,21 @@ export function BankExportGuide({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogTitle>{t('bankExportGuide.title')}</DialogTitle>
           <DialogDescription>{t('bankExportGuide.intro')}</DialogDescription>
         </DialogHeader>
-        <dl className="space-y-3 text-sm">
-          {GUIDE_BANKS.map((bank) => (
-            <div key={bank.key}>
-              <dt className="font-semibold text-foreground">{bank.name}</dt>
-              <dd className="text-muted-foreground">{t(`bankExportGuide.banks.${bank.key}`)}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-xs text-muted-foreground">{t('bankExportGuide.tip')}</p>
+        {brazilian ? (
+          <>
+            <dl className="space-y-3 text-sm">
+              {GUIDE_BANKS.map((bank) => (
+                <div key={bank.key}>
+                  <dt className="font-semibold text-foreground">{bank.name}</dt>
+                  <dd className="text-muted-foreground">{t(`bankExportGuide.banks.${bank.key}`)}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-xs text-muted-foreground">{t('bankExportGuide.tip')}</p>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('bankExportGuide.generic')}</p>
+        )}
       </DialogContent>
     </Dialog>
   )

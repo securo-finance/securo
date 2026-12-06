@@ -3405,7 +3405,8 @@
     "introTagline": "A pénzed, a te szabályaid szerint.",
     "introSkip": "Kattints vagy nyomj meg egy billentyűt a folytatáshoz",
     "loadFailed": "Nem sikerült betölteni a kérdéseket.",
-    "pdfNotYet": "Előbb egy dolog: a PDF-kivonatokat még nem olvassuk be. Kapcsolja össze a bankját, vagy exportálja a kivonatot OFX vagy CSV formátumba; az Importálás oldalon útmutató van a fő brazil bankokhoz."
+    "pdfNotYet": "Előbb egy dolog: a PDF-kivonatokat még nem olvassuk be. Kapcsolja össze a bankját, vagy exportálja a kivonatot OFX vagy CSV formátumba; az Importálás oldalon útmutató van a fő brazil bankokhoz.",
+    "pdfNotYetGeneric": "Előbb egy dolog: a PDF-kivonatokat még nem olvassuk be. Kapcsold össze a bankodat, vagy exportáld a kivonatot a bankodból OFX vagy CSV formátumban; az Importálás oldal megmutatja, hogyan."
   },
   "gettingStarted": {
     "doneTitle": "Minden be van állítva",
@@ -5298,6 +5299,7 @@
       "caixa": "A netbankban nyissa meg az „Extrato por período” menüt, válassza ki a dátumokat és az OFX-et.",
       "inter": "Az alkalmazásban nyissa meg az „Extrato” menüt, koppintson az exportálás ikonra, és válassza az OFX-et; a fájl e-mailben érkezik. A netbankban: „Conta Digital” → „Extrato” → „Exportar” → OFX.",
       "santander": "A netbankban lépjen a „Conta Corrente” → „Extrato” menübe, válassza ki az időszakot, és mentse „Money” (OFX) formátumban."
-    }
+    },
+    "generic": "Jelentkezz be a bankod weboldalára vagy alkalmazásába, nyisd meg a számlakivonatot vagy a tranzakciós előzményeket, és keresd az Exportálás vagy Letöltés lehetőséget. Válaszd az OFX (más néven QFX vagy „Money”) vagy a CSV formátumot. Ha az alkalmazás csak PDF-et kínál, próbáld a weboldalt számítógépen, ott általában több exportálási lehetőség van."
   }
 }

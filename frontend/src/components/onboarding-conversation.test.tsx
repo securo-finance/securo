@@ -47,6 +47,7 @@ const auth = vi.hoisted(() => ({ user: null as User | null, updateUser: vi.fn() 
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => auth }))
 
 const personal = { id: 'ws-1', name: 'Personal', kind: 'personal', role: 'owner', is_archived: false } as Workspace
+const brazilian = { ...personal, tax_jurisdiction: 'BR', default_currency: 'BRL' } as Workspace
 const ws = vi.hoisted(() => ({
   current: null as Workspace | null,
   workspaces: [] as Workspace[],
@@ -108,6 +109,7 @@ describe('OnboardingConversation', () => {
     expect(await screen.findByText("With your numbers in, I'll work out how big your reserve should be.")).toBeInTheDocument()
     // Self-hosted: nothing is said about PDFs.
     expect(screen.queryByText(t('onboardingChat.pdfNotYet'))).not.toBeInTheDocument()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYetGeneric'))).not.toBeInTheDocument()
     // No bank provider configured: importing leads.
     expect(screen.queryByRole('button', { name: 'Connect my bank' })).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Later' }))
@@ -126,6 +128,7 @@ describe('OnboardingConversation', () => {
 
   it('says on a hosted instance that PDF statements are not read yet', async () => {
     flags.managedInstance = true
+    ws.current = brazilian
     const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
 
     await user.click(await screen.findByRole('button', { name: 'Skip' }))
@@ -137,9 +140,27 @@ describe('OnboardingConversation', () => {
     const notice = screen.getByText(t('onboardingChat.pdfNotYet'))
     // Ahead of the lead, which for some intents asks where the numbers come from.
     expect(notice.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYetGeneric'))).not.toBeInTheDocument()
+  })
+
+  it('does not promise the Brazilian bank guide to a workspace outside Brazil', async () => {
+    flags.managedInstance = true
+    ws.current = { ...personal, tax_jurisdiction: null, default_currency: 'EUR' }
+    const { user } = renderWithProviders(<OnboardingConversation onDone={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Skip' }))
+    await user.click(await screen.findByRole('button', { name: 'Just me' }))
+    await user.click(await screen.findByRole('button', { name: 'See where my money goes' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+
+    const lead = await screen.findByText(t('onboardingChat.numbers.spending'))
+    const notice = screen.getByText(t('onboardingChat.pdfNotYetGeneric'))
+    expect(notice.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(t('onboardingChat.pdfNotYet'))).not.toBeInTheDocument()
   })
 
   it('still says it when the instance flags arrive after the numbers step', async () => {
+    ws.current = brazilian
     const onDone = vi.fn()
     const { user, rerender } = renderWithProviders(<OnboardingConversation onDone={onDone} />)
 

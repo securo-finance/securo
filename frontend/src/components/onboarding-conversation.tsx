@@ -17,6 +17,7 @@ import { useWorkspace } from '@/contexts/workspace-context'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { connections, onboarding as onboardingApi } from '@/lib/api'
+import { isBrazilianWorkspace } from '@/lib/brazilian-workspace'
 import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
 import { markOnboardingDoneHere } from '@/lib/onboarding-done'
 import { cn } from '@/lib/utils'
@@ -240,22 +241,26 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   // A hosted instance reads no PDF statements (ADR 0064): said before the
   // person picks "Import a statement" with only the bank's PDF in hand.
   const pdfNotRead = managedInstance && !documentAiEnabled && hasModule('import')
+  // Only a Brazilian workspace is told the Import page has steps for its
+  // banks; the guide shows any other the general steps.
+  const pdfNotice = !pdfNotRead ? null : isBrazilianWorkspace(current) ? 'pdfNotYet' : 'pdfNotYetGeneric'
   const pdfSaidRef = useRef(false)
   // goToNumbers can run from a closure made before an awaited reply, so it
   // reads the flags of the latest render through this ref, set in a layout
   // effect so the committed value is there before any continuation runs.
-  const pdfNotReadRef = useRef(pdfNotRead)
+  const pdfNoticeRef = useRef(pdfNotice)
   useLayoutEffect(() => {
-    pdfNotReadRef.current = pdfNotRead
-  }, [pdfNotRead])
+    pdfNoticeRef.current = pdfNotice
+  }, [pdfNotice])
 
   const goToNumbers = (chosen: string[]) => {
     const lead = chosen[0] ? `numbers.${chosen[0]}` : 'numbers.default'
     // Before the lead: the debt and default leads end on where the numbers
     // come from, and the notice belongs ahead of that question.
-    if (pdfNotReadRef.current && !pdfSaidRef.current) {
+    const notice = pdfNoticeRef.current
+    if (notice && !pdfSaidRef.current) {
       pdfSaidRef.current = true
-      say({ from: 'securo', key: 'pdfNotYet' })
+      say({ from: 'securo', key: notice })
     }
     say({ from: 'securo', key: lead })
     setStage('numbers')
@@ -263,10 +268,10 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
 
   // The flags may arrive after the numbers step was reached: say it then.
   useEffect(() => {
-    if (stage !== 'numbers' || !pdfNotRead || pdfSaidRef.current) return
+    if (stage !== 'numbers' || !pdfNotice || pdfSaidRef.current) return
     pdfSaidRef.current = true
-    setLines((prev) => [...prev, { from: 'securo', key: 'pdfNotYet' }])
-  }, [stage, pdfNotRead])
+    setLines((prev) => [...prev, { from: 'securo', key: pdfNotice }])
+  }, [stage, pdfNotice])
 
   // --- Answers -------------------------------------------------------------
 

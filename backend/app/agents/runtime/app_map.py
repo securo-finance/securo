@@ -89,8 +89,9 @@ PAGES: tuple[Page, ...] = (
     Page("groups", "/groups", "Groups", "shared expenses with other people and who owes whom"),
     Page("import", "/import", "Import",
          "import transactions from a bank file (OFX, CSV, QIF), with a guide to exporting one",
-         (Param("guide", "flag", "open the guide to saving a statement as OFX or CSV in Nubank, Itaú, "
-                "Bradesco, Banco do Brasil, Caixa, Inter and Santander"),)),
+         (Param("guide", "flag", "open the guide to saving a statement as OFX or CSV: steps in Nubank, "
+                "Itaú, Bradesco, Banco do Brasil, Caixa, Inter and Santander for a Brazilian workspace, "
+                "the general steps for any other"),)),
     Page("notifications", "/notifications", "Notifications", "every notification, routine reports included"),
     Page("settings", "/workspace/settings", "Workspace settings", "currency, timezone, members, modules"),
 )

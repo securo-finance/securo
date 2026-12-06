@@ -26,6 +26,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { DocumentStatementSummary } from '@/components/document-statement-summary'
 import { BankExportGuide } from '@/components/bank-export-guide'
+import { isBrazilianWorkspace } from '@/lib/brazilian-workspace'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import {
   DOCUMENT_EXTENSIONS,
@@ -72,7 +73,7 @@ function toReviewTransactions(txns: ImportPreviewTransaction[]): ImportReviewTra
 function TransactionImportPanel() {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const { canWrite, hasModule } = useWorkspace()
+  const { canWrite, hasModule, current: workspace } = useWorkspace()
   const { managedInstance, isKnown: flagsKnown } = useFeatureFlags()
   const [searchParams, setSearchParams] = useSearchParams()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
@@ -498,7 +499,7 @@ function TransactionImportPanel() {
           </div>
         </div>
       )}
-      <BankExportGuide open={guideOpen} onOpenChange={setGuideOpen} />
+      <BankExportGuide open={guideOpen} onOpenChange={setGuideOpen} brazilian={isBrazilianWorkspace(workspace)} />
 
       {/* Review section */}
       {previewData && (

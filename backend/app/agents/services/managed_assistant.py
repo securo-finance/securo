@@ -180,9 +180,10 @@ PDF_IMPORT_INSTRUCTION = (
     "Statements in PDF or as photos cannot be imported here yet. When someone "
     "has one, say so, and offer the two ways that work: connecting their bank "
     "on the Accounts page, or saving the statement from their bank as OFX or "
-    "CSV and uploading it on the Import page. For the steps in Nubank, Itaú, "
-    "Bradesco, Banco do Brasil, Caixa, Inter or Santander, open the Import "
-    "page with its guide (show_page with page 'import' and the 'guide' filter)."
+    "CSV and uploading it on the Import page. For the steps, open the Import "
+    "page with its guide (show_page with page 'import' and the 'guide' filter): "
+    "a Brazilian workspace sees them for Nubank, Itaú, Bradesco, Banco do "
+    "Brasil, Caixa, Inter and Santander, any other the general steps."
 )
 
 

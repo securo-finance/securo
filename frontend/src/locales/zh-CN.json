@@ -3405,7 +3405,8 @@
     "introTagline": "你的钱，你做主。",
     "introSkip": "点击或按任意键继续",
     "loadFailed": "无法加载问题。",
-    "pdfNotYet": "先说一点:暂时还不能读取 PDF 对账单。请连接你的银行,或把对账单导出为 OFX 或 CSV;导入页面有巴西主要银行的导出指南。"
+    "pdfNotYet": "先说一点:暂时还不能读取 PDF 对账单。请连接你的银行,或把对账单导出为 OFX 或 CSV;导入页面有巴西主要银行的导出指南。",
+    "pdfNotYetGeneric": "先说一点:暂时还不能读取 PDF 对账单。请连接你的银行,或从银行导出 OFX 或 CSV 格式的对账单;导入页面会说明怎么做。"
   },
   "gettingStarted": {
     "doneTitle": "设置完成",
@@ -5298,6 +5299,7 @@
       "caixa": "在网上银行打开“Extrato por período”,选择日期并选 OFX。",
       "inter": "在 App 中打开“Extrato”,点导出图标并选 OFX,文件会发送到邮箱。网上银行:“Conta Digital”→“Extrato”→“Exportar”→ OFX。",
       "santander": "在网上银行进入“Conta Corrente”→“Extrato”,选择时间段并以“Money”(OFX)格式保存。"
-    }
+    },
+    "generic": "登录银行的网站或 App,打开账户对账单或交易记录,找到“导出”或“下载”。选择 OFX(也叫 QFX 或“Money”)或 CSV。如果 App 只提供 PDF,请在电脑上试试网站,那里的导出选项通常更多。"
   }
 }

@@ -289,6 +289,8 @@ def test_on_a_managed_instance_the_prompt_says_pdfs_are_not_read(setting, overri
 
     assert PDF_IMPORT_INSTRUCTION in prompt
     assert "'import'" in PDF_IMPORT_INSTRUCTION and "'guide'" in PDF_IMPORT_INSTRUCTION
+    # The bank steps are only shown to a Brazilian workspace (the guide follows it).
+    assert "Brazilian workspace" in PDF_IMPORT_INSTRUCTION and "general steps" in PDF_IMPORT_INSTRUCTION
     assert prompt.endswith(language_instruction("pt-BR"))
 
 

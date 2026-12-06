@@ -3420,7 +3420,8 @@
     "introTagline": "Votre argent, à votre façon.",
     "introSkip": "Cliquez ou appuyez sur une touche pour continuer",
     "loadFailed": "Je n'ai pas pu charger les questions.",
-    "pdfNotYet": "Avant tout : les relevés PDF ne sont pas encore lus. Connectez votre banque, ou exportez le relevé en OFX ou CSV ; la page Importer contient un guide pour les principales banques brésiliennes."
+    "pdfNotYet": "Avant tout : les relevés PDF ne sont pas encore lus. Connectez votre banque, ou exportez le relevé en OFX ou CSV ; la page Importer contient un guide pour les principales banques brésiliennes.",
+    "pdfNotYetGeneric": "Une chose d'abord : les relevés en PDF ne sont pas encore lus. Connectez votre banque, ou exportez le relevé en OFX ou CSV depuis votre banque ; la page Importer explique comment."
   },
   "gettingStarted": {
     "doneTitle": "Vous êtes prêt",
@@ -5320,6 +5321,7 @@
       "caixa": "Dans la banque en ligne, ouvrez « Extrato por período », choisissez les dates et sélectionnez OFX.",
       "inter": "Dans l'application, ouvrez « Extrato », touchez l'icône d'export et choisissez OFX ; le fichier arrive par e-mail. Dans la banque en ligne : « Conta Digital » → « Extrato » → « Exportar » → OFX.",
       "santander": "Dans la banque en ligne, allez dans « Conta Corrente » → « Extrato », choisissez la période et enregistrez au format « Money » (OFX)."
-    }
+    },
+    "generic": "Connectez-vous au site ou à l'application de votre banque, ouvrez le relevé ou l'historique des opérations et cherchez Exporter ou Télécharger. Choisissez OFX (aussi appelé QFX ou « Money ») ou CSV. Si l'application ne propose que le PDF, essayez le site sur un ordinateur, où les options d'export sont souvent plus larges."
   }
 }

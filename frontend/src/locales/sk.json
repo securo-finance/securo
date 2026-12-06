@@ -3571,7 +3571,8 @@
     "introTagline": "Tvoje peniaze, po tvojom.",
     "introSkip": "Pokračuj kliknutím alebo ľubovoľným klávesom",
     "loadFailed": "Otázky sa nepodarilo načítať.",
-    "pdfNotYet": "Najprv jedna vec: výpisy v PDF sa zatiaľ nenačítavajú. Pripojte svoju banku, alebo výpis exportujte do OFX či CSV; na stránke Import je návod pre hlavné brazílske banky."
+    "pdfNotYet": "Najprv jedna vec: výpisy v PDF sa zatiaľ nenačítavajú. Pripojte svoju banku, alebo výpis exportujte do OFX či CSV; na stránke Import je návod pre hlavné brazílske banky.",
+    "pdfNotYetGeneric": "Najprv jedna vec: výpisy v PDF sa zatiaľ nečítajú. Pripojte svoju banku alebo z nej výpis exportujte ako OFX či CSV; stránka Import ukáže ako."
   },
   "gettingStarted": {
     "doneTitle": "Máte nastavené",
@@ -5508,6 +5509,7 @@
       "caixa": "V internetovom bankovníctve otvorte „Extrato por período“, zvoľte dátumy a vyberte OFX.",
       "inter": "V aplikácii otvorte „Extrato“, ťuknite na ikonu exportu a zvoľte OFX; súbor príde e-mailom. V internetovom bankovníctve: „Conta Digital“ → „Extrato“ → „Exportar“ → OFX.",
       "santander": "V internetovom bankovníctve prejdite do „Conta Corrente“ → „Extrato“, zvoľte obdobie a uložte vo formáte „Money“ (OFX)."
-    }
+    },
+    "generic": "Prihláste sa na web alebo do aplikácie svojej banky, otvorte výpis alebo históriu transakcií a hľadajte Exportovať alebo Stiahnuť. Zvoľte OFX (aj QFX alebo „Money“) alebo CSV. Ak aplikácia ponúka iba PDF, skúste web na počítači, kde býva možností exportu viac."
   }
 }

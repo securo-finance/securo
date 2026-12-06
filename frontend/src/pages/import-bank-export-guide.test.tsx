@@ -27,6 +27,8 @@ vi.mock('@/hooks/use-feature-flags', () => ({
   }),
 }))
 
+const BANKS = ['Nubank', 'Itaú', 'Bradesco', 'Banco do Brasil', 'Caixa', 'Inter', 'Santander']
+
 // The preview route's answer to a PDF where reading is not set up.
 const SETUP_DETAIL =
   'PDF and image files are not statement formats. Export the statement as OFX, CSV, QIF or CAMT, ' +
@@ -44,8 +46,12 @@ vi.mock('@/hooks/use-document-extraction', async (importOriginal) => ({
   }),
 }))
 
+// The bank list follows the workspace's own country and currency.
+const workspace = vi.hoisted(() => ({
+  current: { tax_jurisdiction: 'BR' as string | null, default_currency: 'BRL' },
+}))
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: true, hasModule: () => true }),
+  useWorkspace: () => ({ canWrite: true, hasModule: () => true, current: workspace.current }),
 }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: {} } }) }))
 vi.mock('@/components/import-history', () => ({ ImportHistory: () => null }))
@@ -60,6 +66,7 @@ beforeEach(() => {
   flags.managed = true
   flags.available = false
   flags.connected = false
+  workspace.current = { tax_jurisdiction: 'BR', default_currency: 'BRL' }
   api.accounts.list.mockResolvedValue([])
   api.categories.list.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
@@ -84,16 +91,40 @@ describe('import screen without PDF reading', () => {
     expect(screen.getByRole('link', { name: t('bankExportGuide.connectBank') })).toHaveAttribute('href', '/accounts')
   })
 
-  it('opens the export guide from the button', async () => {
+  it('opens the export guide with the Brazilian banks for a Brazilian workspace', async () => {
     const { user } = renderPage()
 
     await user.click(screen.getByRole('button', { name: t('bankExportGuide.open') }))
 
     const guide = await screen.findByRole('dialog', { name: t('bankExportGuide.title') })
-    for (const bank of ['Nubank', 'Itaú', 'Bradesco', 'Banco do Brasil', 'Caixa', 'Inter', 'Santander']) {
+    for (const bank of BANKS) {
       expect(guide).toHaveTextContent(bank)
     }
     expect(guide).toHaveTextContent(t('bankExportGuide.banks.nubank'))
+    expect(guide).not.toHaveTextContent(t('bankExportGuide.generic'))
+  })
+
+  it('shows any other workspace only the general steps, with no bank names', async () => {
+    workspace.current = { tax_jurisdiction: 'US', default_currency: 'USD' }
+    const { user } = renderPage()
+
+    await user.click(screen.getByRole('button', { name: t('bankExportGuide.open') }))
+
+    const guide = await screen.findByRole('dialog', { name: t('bankExportGuide.title') })
+    expect(guide).toHaveTextContent(t('bankExportGuide.generic'))
+    for (const bank of BANKS) {
+      expect(guide).not.toHaveTextContent(bank)
+    }
+    expect(guide).not.toHaveTextContent(t('bankExportGuide.tip'))
+  })
+
+  it('goes by the country the workspace files in over its currency', async () => {
+    workspace.current = { tax_jurisdiction: 'PT', default_currency: 'BRL' }
+    renderPage('/import?guide=1')
+
+    const guide = await screen.findByRole('dialog', { name: t('bankExportGuide.title') })
+    expect(guide).toHaveTextContent(t('bankExportGuide.generic'))
+    expect(guide).not.toHaveTextContent('Nubank')
   })
 
   it('opens the guide from the address the assistant links to', async () => {
