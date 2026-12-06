@@ -40,6 +40,12 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.asset_tasks.apply_asset_growth_rules",
         "schedule": 60 * 60,  # every hour; idempotent (checks last value date)
     },
+    "catch-up-due-asset-trades-hourly": {
+        "task": "app.tasks.asset_tasks.catch_up_due_asset_trades",
+        # A trade dated ahead joins its holding's position on its day; the
+        # replay only writes a holding whose cached units are behind.
+        "schedule": 60 * 60,
+    },
     "refresh-market-prices-daily": {
         "task": "app.tasks.asset_tasks.refresh_market_prices",
         # Once a day is enough for personal portfolio tracking — keeps us

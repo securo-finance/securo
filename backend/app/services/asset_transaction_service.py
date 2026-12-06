@@ -422,10 +422,40 @@ def _raise_if_too_large_to_store(transactions: list[AssetTransaction], asset: As
         )
 
 
+def _due(transactions: list[AssetTransaction]) -> list[AssetTransaction]:
+    """The trades that have happened by today. One dated ahead joins the
+    position on its day, as the dashboard and the chart count it."""
+    today = app_today()
+    return [tx for tx in transactions if tx.date <= today]
+
+
+async def catch_up_due_trades(
+    session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID
+) -> bool:
+    """Re-cache a holding whose position is missing trades that came due since.
+
+    A trade dated ahead stays out of the cached position until its day, and
+    nothing writes to the holding on that day. Locks the holding like any
+    ledger write; returns whether the position changed, and the caller commits.
+    """
+    asset = await _lock_asset(session, asset_id, workspace_id)
+    if asset is None or asset.connection_id is not None:
+        return False
+    txs = await _load_txs(session, asset.id, refresh=True)
+    units = _recompute(_due(txs))["units"].quantize(_QUANTITY_QUANTUM, rounding=ROUND_HALF_UP)
+    if units == _d(asset.units).quantize(_QUANTITY_QUANTUM, rounding=ROUND_HALF_UP):
+        return False
+    await recompute_and_cache(session, asset)
+    return True
+
+
 async def recompute_and_cache(
     session: AsyncSession, asset: Asset, *, from_sync: bool = False
 ) -> None:
     """Recompute the derived position from the ledger and cache it on the asset.
+
+    Only trades dated up to today count: a buy or a sell dated ahead joins the
+    position on its day, when `catch_up_due_trades` picks it up.
 
     Keeps `purchase_price` as the cost basis of the held units so the existing
     `gain_loss = current_value - purchase_price` math reads as the unrealized
@@ -441,7 +471,7 @@ async def recompute_and_cache(
         select(AssetTransaction).where(AssetTransaction.asset_id == asset.id)
     )
     txs = list(result.scalars().all())
-    pos = _recompute(txs)
+    pos = _recompute(_due(txs))
 
     asset.units = reported_units if keeps_units else pos["units"]
     asset.average_price = pos["average_price"]

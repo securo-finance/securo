@@ -430,6 +430,7 @@ JOBS = [
     ("app.tasks.recurring_tasks", "_make_session_maker", "_generate_all"),
     ("app.tasks.asset_tasks", "_make_session_maker", "_apply_growth_rules"),
     ("app.tasks.asset_tasks", "_make_session_maker", "_refresh_market_prices"),
+    ("app.tasks.asset_tasks", "_make_session_maker", "_catch_up_due_trades"),
     ("app.tasks.fx_rate_tasks", "_make_session_maker", "_restamp_recurring_fx"),
     ("app.tasks.fx_rate_tasks", "_make_session_maker", "_restamp_fallback_transactions"),
     ("app.tasks.fx_backfill_tasks", "_make_session_maker", "_backfill_primary_amounts"),

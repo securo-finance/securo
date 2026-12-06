@@ -927,7 +927,9 @@ async def test_buy_dated_in_the_future_is_still_accepted(session, test_workspace
     )
 
     assert read is not None
-    assert read.units == 10
+    assert read.transaction_count == 1
+    # Recorded, but held only from its day on (tests/test_asset_future_trades.py).
+    assert read.units == 0
 
 
 @pytest.mark.asyncio
