@@ -504,6 +504,43 @@ async def test_budget_accepts_the_smallest_and_a_large_valid_limit(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/budgets", "/api/budgets/batch"])
+async def test_a_limit_that_rounds_to_nothing_is_refused_on_create(
+    client, auth_headers, test_categories, path
+):
+    """0.004 is under a cent: 422 naming the floor, never 500 (board #564)."""
+    category_id = str(test_categories[0].id)
+    if path.endswith("batch"):
+        body = {"month": _current_month_str(), "items": [{"category_id": category_id, "amount": "0.004"}]}
+    else:
+        body = {"category_id": category_id, "amount": "0.004", "month": _current_month_str()}
+
+    response = await client.post(path, json=body, headers=auth_headers)
+
+    _assert_readable_error(response, 422)
+    assert response.json()["detail"][0]["type"] == "budget_amount_not_positive"
+
+
+@pytest.mark.asyncio
+async def test_an_edit_under_a_cent_does_not_clear_the_limit(client, auth_headers, test_categories):
+    """Only an explicit 0 clears a limit; 0.004 would store 0.00, the same
+    row as a cleared one, so it is refused (board #564)."""
+    created = await client.post(
+        "/api/budgets",
+        json={"category_id": str(test_categories[0].id), "amount": 100, "month": _current_month_str()},
+        headers=auth_headers,
+    )
+    budget_id = created.json()["id"]
+
+    response = await client.patch(f"/api/budgets/{budget_id}", json={"amount": "0.004"}, headers=auth_headers)
+
+    _assert_readable_error(response, 422)
+    assert response.json()["detail"][0]["type"] == "budget_amount_not_positive"
+    listed = await client.get("/api/budgets", params={"month": _current_month_str()}, headers=auth_headers)
+    assert [Decimal(b["amount"]) for b in listed.json() if b["id"] == budget_id] == [Decimal("100")]
+
+
+@pytest.mark.asyncio
 async def test_budget_amount_error_names_the_bound(
     client, auth_headers, test_categories
 ):

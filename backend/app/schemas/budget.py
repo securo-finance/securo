@@ -22,19 +22,20 @@ def validate_budget_amount(value: Decimal, *, allow_zero: bool = False) -> Decim
     `allow_zero` is for an edit: the budgets screen clears a limit by sending
     `amount: 0`, and that zero row is the tombstone that stops a recurring
     series (`planBudgetChange` in budget-settings-utils.ts). Create and batch
-    keep the 0.01 floor, since a new budget of nothing has no use.
+    keep the 0.01 floor, since a new budget of nothing has no use. Only an
+    exact zero clears: 0.004 would be stored as 0.00, the same row, so a
+    limit between zero and a cent is refused on an edit too.
 
     The ceiling is the exact last value the column holds, so a limit that
     would round up to the next digit (9999999999999.999) is refused here
     instead of overflowing the write.
     """
-    if allow_zero:
-        if value < 0:
-            raise PydanticCustomError(
-                "budget_amount_negative",
-                "The budget limit cannot be negative",
-            )
-    elif value < MIN_BUDGET_AMOUNT:
+    if allow_zero and value < 0:
+        raise PydanticCustomError(
+            "budget_amount_negative",
+            "The budget limit cannot be negative",
+        )
+    if value < MIN_BUDGET_AMOUNT and not (allow_zero and value == 0):
         raise PydanticCustomError(
             "budget_amount_not_positive",
             "The budget limit must be at least 0.01",
