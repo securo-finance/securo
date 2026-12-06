@@ -1426,7 +1426,6 @@
     "confirmClose": "Lezárod ezt a számlát? Nem fog szerepelni az összesítésekben.",
     "confirmCloseBank": "Ezzel a számla szinkronizálása is leáll.",
     "mergedCount": "{{count}} tranzakció összevonva a szinkronizált adatokkal",
-    "selectConnector": "Csatlakozó kiválasztása",
     "selectConnectorDesc": "Válassz bankkapcsolat-szolgáltatót",
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
@@ -1443,8 +1442,7 @@
       "simplefin": {
         "name": "Egyesült államokbeli és kanadai bankok",
         "description": "Bankok az Egyesült Államokban és Kanadában."
-      },
-      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+      }
     },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
@@ -1561,9 +1559,6 @@
     "importPending": "Függő tranzakciók importálása",
     "syncAssets": "Befektetési eszközök importálása",
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
-    "initialSyncSettings": "Szinkronizálási beállítások",
-    "initialSyncSettingsDesc": "Válaszd ki, mit importáljon a Securo, mielőtt megnyitja a csatlakozót.",
-    "continueToConnector": "Tovább a csatlakozóhoz",
     "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
     "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },
@@ -1926,7 +1921,9 @@
       "rules": "Szabályok",
       "queue": "Rád vár",
       "history": "Előzmények"
-    }
+    },
+    "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
+    "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz"
   },
   "categories": {
     "title": "Kategóriák",
@@ -2089,6 +2086,9 @@
     "name": "Név",
     "icon": "Ikon",
     "color": "Szín",
+    "colorPicker": "Színválasztó",
+    "colorText": "Szín hex vagy RGB formában",
+    "colorInvalid": "Adjon meg egy színt, például #E1B99D vagy rgb(225, 185, 157).",
     "position": "Pozíció",
     "created": "Csoport létrehozva",
     "updated": "Csoport frissítve",
@@ -2693,7 +2693,20 @@
       "page": "{{page}}. oldal / {{pages}}",
       "previousPage": "Előző oldal",
       "nextPage": "Következő oldal"
-    }
+    },
+    "rangeHint30d": "Elmúlt 30 nap",
+    "rangeHintLast3m": "Elmúlt 3 hónap",
+    "rangeHintLast6m": "Elmúlt 6 hónap",
+    "rangeHintLast12m": "Elmúlt 12 hónap",
+    "rangeHintLast24m": "Elmúlt 24 hónap",
+    "rangeHintYtd": "Év elejétől",
+    "rangeHintNext3m": "Következő 3 hónap",
+    "rangeHintNext6m": "Következő 6 hónap",
+    "rangeHintNext12m": "Következő 12 hónap",
+    "intervalHintDaily": "Napi",
+    "intervalHintWeekly": "Heti",
+    "intervalHintMonthly": "Havi",
+    "intervalHintYearly": "Éves"
   },
   "payees": {
     "noPayeeFound": "Nincs ilyen partner.",

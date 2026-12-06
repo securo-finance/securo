@@ -79,6 +79,7 @@ from app.services.text_similarity import normalize_words, token_overlap
 from app.services.account_service import (
     LIABILITY_ACCOUNT_TYPES,
     _provider_to_internal_balance,
+    _recompute_effective_dates,
     keep_balance_as_manual,
     sync_opening_balance_for_connected_account,
 )
@@ -7161,10 +7162,21 @@ async def _sync_connection(
                     # the higher source of truth than a fresh None.
                     if acc_data.credit_limit is not None:
                         account.credit_limit = acc_data.credit_limit
+                    cycle_days = (account.statement_close_day, account.payment_due_day)
                     if acc_data.statement_close_day is not None:
                         account.statement_close_day = acc_data.statement_close_day
                     if acc_data.payment_due_day is not None:
                         account.payment_due_day = acc_data.payment_due_day
+                    # New cycle days move the rows no bill is linked to onto
+                    # other bills, as when the user edits them; a stale
+                    # effective_date would keep such a row on its old bill
+                    # while the new cycle also counts it (internal QA task 801).
+                    if (
+                        account.type == "credit_card"
+                        and (account.statement_close_day, account.payment_due_day)
+                        != cycle_days
+                    ):
+                        await _recompute_effective_dates(session, account)
                     if acc_data.minimum_payment is not None:
                         account.minimum_payment = acc_data.minimum_payment
                     if acc_data.card_brand is not None:

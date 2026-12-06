@@ -1426,7 +1426,6 @@
     "confirmClose": "この口座を閉鎖しますか?合計から除外されます。",
     "confirmCloseBank": "この口座の同期も停止されます。",
     "mergedCount": "{{count}}件の取引を同期データと統合しました",
-    "selectConnector": "コネクタを選択",
     "selectConnectorDesc": "銀行接続プロバイダーを選択してください",
     "connectorNotConfigured": "このコネクタには設定が必要です。必要な認証情報を設定して有効化してください。",
     "connectorAskAdmin": "このコネクタは未設定です。管理者に設定を依頼してください。",
@@ -1443,8 +1442,7 @@
       "simplefin": {
         "name": "米国・カナダの銀行",
         "description": "アメリカ合衆国とカナダの銀行。"
-      },
-      "unavailable": "現在ご利用いただけません。しばらくしてからもう一度お試しください。"
+      }
     },
     "selectCountry": "国を選択",
     "selectCountryDesc": "銀行のある国を選択してください",
@@ -1561,9 +1559,6 @@
     "importPending": "保留中の取引をインポート",
     "syncAssets": "投資資産をインポート",
     "syncAssetsHint": "無効にすると、この接続は口座と取引を同期しますが、プロバイダーの投資保有はそのままにします。",
-    "initialSyncSettings": "同期オプション",
-    "initialSyncSettingsDesc": "コネクタを開く前にSecuroがインポートする内容を選択してください。",
-    "continueToConnector": "コネクタへ進む",
     "providerFailed": "銀行プロバイダーがリクエストを完了できませんでした。しばらくしてからもう一度お試しください。",
     "syncFailed": "同期に失敗しました。しばらくしてからもう一度お試しください。"
   },
@@ -1926,7 +1921,9 @@
       "rules": "ルール",
       "queue": "要対応",
       "history": "履歴"
-    }
+    },
+    "activeHint": "ルールは有効です。クリックで無効にします",
+    "inactiveHint": "ルールは無効です。クリックで有効にします"
   },
   "categories": {
     "title": "カテゴリ",
@@ -2089,6 +2086,9 @@
     "name": "名前",
     "icon": "アイコン",
     "color": "色",
+    "colorPicker": "カラーピッカー",
+    "colorText": "16進数またはRGBの色",
+    "colorInvalid": "#E1B99D や rgb(225, 185, 157) のように色を入力してください。",
     "position": "並び順",
     "created": "グループを作成しました",
     "updated": "グループを更新しました",
@@ -2693,7 +2693,20 @@
       "page": "{{page}} / {{pages}} ページ",
       "previousPage": "前のページ",
       "nextPage": "次のページ"
-    }
+    },
+    "rangeHint30d": "過去30日間",
+    "rangeHintLast3m": "過去3か月",
+    "rangeHintLast6m": "過去6か月",
+    "rangeHintLast12m": "過去12か月",
+    "rangeHintLast24m": "過去24か月",
+    "rangeHintYtd": "年初から今日まで",
+    "rangeHintNext3m": "今後3か月",
+    "rangeHintNext6m": "今後6か月",
+    "rangeHintNext12m": "今後12か月",
+    "intervalHintDaily": "日別",
+    "intervalHintWeekly": "週別",
+    "intervalHintMonthly": "月別",
+    "intervalHintYearly": "年別"
   },
   "payees": {
     "noPayeeFound": "取引相手が見つかりません。",

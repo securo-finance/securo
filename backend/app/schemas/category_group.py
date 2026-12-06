@@ -3,7 +3,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.category import ICON_MAX_LENGTH, CategoryRead
+from app.schemas.category import ICON_MAX_LENGTH, CategoryRead, HexColor
 
 
 class CategoryGroupBase(BaseModel):
@@ -14,13 +14,13 @@ class CategoryGroupBase(BaseModel):
 
 
 class CategoryGroupCreate(CategoryGroupBase):
-    pass
+    color: HexColor = "#6B7280"
 
 
 class CategoryGroupUpdate(BaseModel):
     name: Optional[str] = None
     icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
-    color: Optional[str] = None
+    color: Optional[HexColor] = None
     position: Optional[int] = None
     is_hidden: Optional[bool] = None
 
