@@ -1426,7 +1426,6 @@
     "confirmClose": "यह खाता बंद करें? यह कुल से छिपा दिया जाएगा।",
     "confirmCloseBank": "इससे इस खाते का सिंक होना भी रुक जाएगा।",
     "mergedCount": "{{count}} लेन-देन सिंक किए गए डेटा के साथ मिला दिए गए",
-    "selectConnector": "कनेक्टर चुनें",
     "selectConnectorDesc": "कोई बैंक कनेक्शन प्रदाता चुनें",
     "connectorNotConfigured": "इस कनेक्टर के लिए कॉन्फ़िगरेशन ज़रूरी है। इसे चालू करने के लिए ज़रूरी क्रेडेंशियल सेट करें।",
     "connectorAskAdmin": "यह कनेक्टर सेट नहीं है। इसे सेट करने के लिए किसी व्यवस्थापक से कहें।",
@@ -1443,8 +1442,7 @@
       "simplefin": {
         "name": "अमेरिका और कनाडा के बैंक",
         "description": "संयुक्त राज्य अमेरिका और कनाडा के बैंक।"
-      },
-      "unavailable": "अभी उपलब्ध नहीं है। कृपया बाद में पुनः प्रयास करें।"
+      }
     },
     "selectCountry": "देश चुनें",
     "selectCountryDesc": "वह देश चुनें जहाँ आपका बैंक है",
@@ -1571,9 +1569,6 @@
     "importPending": "लंबित लेन-देन इंपोर्ट करें",
     "syncAssets": "निवेश संपत्तियाँ इंपोर्ट करें",
     "syncAssetsHint": "बंद होने पर, यह कनेक्शन खाते और लेन-देन सिंक करता है लेकिन प्रदाता की निवेश होल्डिंग्स को नहीं छूता।",
-    "initialSyncSettings": "सिंक विकल्प",
-    "initialSyncSettingsDesc": "कनेक्टर खोलने से पहले चुनें कि Securo को क्या इंपोर्ट करना चाहिए।",
-    "continueToConnector": "कनेक्टर पर जारी रखें",
     "providerFailed": "बैंक प्रदाता अनुरोध पूरा नहीं कर सका। थोड़ी देर में फिर कोशिश करें।",
     "syncFailed": "सिंक विफल रहा। थोड़ी देर में फिर कोशिश करें।"
   },
@@ -1936,7 +1931,9 @@
       "rules": "नियम",
       "queue": "आपकी प्रतीक्षा में",
       "history": "इतिहास"
-    }
+    },
+    "activeHint": "नियम सक्रिय है। बंद करने के लिए क्लिक करें",
+    "inactiveHint": "नियम निष्क्रिय है। चालू करने के लिए क्लिक करें"
   },
   "categories": {
     "title": "श्रेणियाँ",
@@ -2099,6 +2096,9 @@
     "name": "नाम",
     "icon": "आइकन",
     "color": "रंग",
+    "colorPicker": "रंग चयनकर्ता",
+    "colorText": "hex या RGB में रंग",
+    "colorInvalid": "#E1B99D या rgb(225, 185, 157) जैसा रंग दर्ज करें।",
     "position": "स्थान",
     "created": "समूह बना",
     "updated": "समूह अपडेट हुआ",
@@ -2703,7 +2703,20 @@
       "page": "पृष्ठ {{page}} / {{pages}}",
       "previousPage": "पिछला पृष्ठ",
       "nextPage": "अगला पृष्ठ"
-    }
+    },
+    "rangeHint30d": "पिछले 30 दिन",
+    "rangeHintLast3m": "पिछले 3 महीने",
+    "rangeHintLast6m": "पिछले 6 महीने",
+    "rangeHintLast12m": "पिछले 12 महीने",
+    "rangeHintLast24m": "पिछले 24 महीने",
+    "rangeHintYtd": "वर्ष की शुरुआत से अब तक",
+    "rangeHintNext3m": "अगले 3 महीने",
+    "rangeHintNext6m": "अगले 6 महीने",
+    "rangeHintNext12m": "अगले 12 महीने",
+    "intervalHintDaily": "दैनिक",
+    "intervalHintWeekly": "साप्ताहिक",
+    "intervalHintMonthly": "मासिक",
+    "intervalHintYearly": "वार्षिक"
   },
   "payees": {
     "noPayeeFound": "कोई प्राप्तकर्ता नहीं मिला।",

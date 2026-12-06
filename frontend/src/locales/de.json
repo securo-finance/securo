@@ -1427,7 +1427,6 @@
     "confirmClose": "Möchtest du dieses Konto schließen? Es wird in den Summen nicht mehr berücksichtigt.",
     "confirmCloseBank": "Dadurch wird auch die Synchronisierung dieses Kontos gestoppt.",
     "mergedCount": "{{count}} Transaktionen mit synchronisierten Daten zusammengeführt",
-    "selectConnector": "Schnittstelle auswählen",
     "selectConnectorDesc": "Wähle einen Anbieter für die Bankverbindung",
     "connectorNotConfigured": "Diese Schnittstelle erfordert eine Konfiguration. Richte die erforderlichen Zugangsdaten ein, um sie zu aktivieren.",
     "connectorAskAdmin": "Diese Schnittstelle ist nicht eingerichtet. Bitte einen Administrator, sie zu konfigurieren.",
@@ -1444,8 +1443,7 @@
       "simplefin": {
         "name": "Banken in den USA und Kanada",
         "description": "Banken in den Vereinigten Staaten und Kanada."
-      },
-      "unavailable": "Derzeit nicht verfügbar. Bitte später erneut versuchen."
+      }
     },
     "selectCountry": "Land auswählen",
     "selectCountryDesc": "Wähle das Land aus, in dem sich deine Bank befindet",
@@ -1572,9 +1570,6 @@
     "importPending": "Ausstehende Transaktionen importieren",
     "syncAssets": "Investment-Assets importieren",
     "syncAssetsHint": "Wenn deaktiviert, synchronisiert diese Verbindung Konten und Transaktionen, lässt aber Investment-Bestände des Anbieters unverändert.",
-    "initialSyncSettings": "Synchronisierungsoptionen",
-    "initialSyncSettingsDesc": "Wähle aus, was Securo importieren soll, bevor der Connector geöffnet wird.",
-    "continueToConnector": "Weiter zum Connector",
     "providerFailed": "Der Bankanbieter konnte die Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal.",
     "syncFailed": "Die Synchronisierung ist fehlgeschlagen. Versuchen Sie es gleich noch einmal."
   },
@@ -1937,7 +1932,9 @@
       "rules": "Regeln",
       "queue": "Wartet auf Sie",
       "history": "Verlauf"
-    }
+    },
+    "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
   },
   "categories": {
     "title": "Kategorien",
@@ -2100,6 +2097,9 @@
     "name": "Name",
     "icon": "Symbol",
     "color": "Farbe",
+    "colorPicker": "Farbauswahl",
+    "colorText": "Farbe als Hex oder RGB",
+    "colorInvalid": "Gib eine Farbe wie #E1B99D oder rgb(225, 185, 157) ein.",
     "position": "Position",
     "created": "Gruppe erstellt",
     "updated": "Gruppe aktualisiert",
@@ -2704,7 +2704,20 @@
       "page": "Seite {{page}} von {{pages}}",
       "previousPage": "Vorherige Seite",
       "nextPage": "Nächste Seite"
-    }
+    },
+    "rangeHint30d": "Letzte 30 Tage",
+    "rangeHintLast3m": "Letzte 3 Monate",
+    "rangeHintLast6m": "Letzte 6 Monate",
+    "rangeHintLast12m": "Letzte 12 Monate",
+    "rangeHintLast24m": "Letzte 24 Monate",
+    "rangeHintYtd": "Seit Jahresbeginn",
+    "rangeHintNext3m": "Nächste 3 Monate",
+    "rangeHintNext6m": "Nächste 6 Monate",
+    "rangeHintNext12m": "Nächste 12 Monate",
+    "intervalHintDaily": "Täglich",
+    "intervalHintWeekly": "Wöchentlich",
+    "intervalHintMonthly": "Monatlich",
+    "intervalHintYearly": "Jährlich"
   },
   "payees": {
     "noPayeeFound": "Kein Zahlungsempfänger gefunden.",

@@ -1496,7 +1496,6 @@
     "mergedCount_few": "{{count}} transakcie zlúčené so synchronizovanými dátami",
     "mergedCount_many": "{{count}} transakcie zlúčené so synchronizovanými dátami",
     "mergedCount_other": "{{count}} transakcií zlúčených so synchronizovanými dátami",
-    "selectConnector": "Vybrať konektor",
     "selectConnectorDesc": "Vyber poskytovateľa prepojenia banky",
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguráciu. Na jeho zapnutie nastav požadované prihlasovacie údaje.",
     "connectorAskAdmin": "Tento konektor nie je nastavený. Požiadaj správcu, aby ho nakonfiguroval.",
@@ -1513,8 +1512,7 @@
       "simplefin": {
         "name": "Banky v USA a Kanade",
         "description": "Banky v Spojených štátoch a Kanade."
-      },
-      "unavailable": "Momentálne nedostupné. Skúste to neskôr."
+      }
     },
     "selectCountry": "Vybrať krajinu",
     "selectCountryDesc": "Vyber krajinu, v ktorej je tvoja banka",
@@ -1641,9 +1639,6 @@
     "importPending": "Importovať čakajúce transakcie",
     "syncAssets": "Importovať investičné aktíva",
     "syncAssetsHint": "Ak je vypnuté, prepojenie synchronizuje účty a transakcie, ale investičné pozície od poskytovateľa nechá nedotknuté.",
-    "initialSyncSettings": "Možnosti synchronizácie",
-    "initialSyncSettingsDesc": "Vyber, čo má Securo importovať, skôr než otvoríš konektor.",
-    "continueToConnector": "Pokračovať ku konektoru",
     "providerFailed": "Bankový poskytovateľ nemohol požiadavku dokončiť. Skúste to o chvíľu znova.",
     "syncFailed": "Synchronizácia zlyhala. Skúste to o chvíľu znova."
   },
@@ -2040,7 +2035,9 @@
       "rules": "Pravidlá",
       "queue": "Čaká na vás",
       "history": "História"
-    }
+    },
+    "activeHint": "Pravidlo je aktívne. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktívne. Kliknutím ho zapnete"
   },
   "categories": {
     "title": "Kategórie",
@@ -2203,6 +2200,9 @@
     "name": "Názov",
     "icon": "Ikona",
     "color": "Farba",
+    "colorPicker": "Výber farby",
+    "colorText": "Farba v hex alebo RGB",
+    "colorInvalid": "Zadajte farbu, napríklad #E1B99D alebo rgb(225, 185, 157).",
     "position": "Pozícia",
     "created": "Skupina vytvorená",
     "updated": "Skupina aktualizovaná",
@@ -2837,7 +2837,20 @@
       "page": "Strana {{page}} z {{pages}}",
       "previousPage": "Predchádzajúca strana",
       "nextPage": "Ďalšia strana"
-    }
+    },
+    "rangeHint30d": "Posledných 30 dní",
+    "rangeHintLast3m": "Posledné 3 mesiace",
+    "rangeHintLast6m": "Posledných 6 mesiacov",
+    "rangeHintLast12m": "Posledných 12 mesiacov",
+    "rangeHintLast24m": "Posledných 24 mesiacov",
+    "rangeHintYtd": "Od začiatku roka",
+    "rangeHintNext3m": "Nasledujúce 3 mesiace",
+    "rangeHintNext6m": "Nasledujúcich 6 mesiacov",
+    "rangeHintNext12m": "Nasledujúcich 12 mesiacov",
+    "intervalHintDaily": "Denne",
+    "intervalHintWeekly": "Týždenne",
+    "intervalHintMonthly": "Mesačne",
+    "intervalHintYearly": "Ročne"
   },
   "payees": {
     "noPayeeFound": "Príjemca sa nenašiel.",

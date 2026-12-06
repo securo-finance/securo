@@ -1432,7 +1432,6 @@
     "confirmClose": "¿Cerrar esta cuenta? Será ocultada de los totales.",
     "confirmCloseBank": "Esto también dejará de sincronizar esta cuenta.",
     "mergedCount": "{{count}} transacciones fusionadas con datos sincronizados",
-    "selectConnector": "Seleccionar conector",
     "selectConnectorDesc": "Elige un proveedor de conexión bancaria",
     "connectorNotConfigured": "Este conector requiere configuración. Configura las credenciales necesarias para activarlo.",
     "connectorAskAdmin": "Este conector no está configurado. Pide a un administrador que lo configure.",
@@ -1449,8 +1448,7 @@
       "simplefin": {
         "name": "Bancos de EE. UU. y Canadá",
         "description": "Bancos de Estados Unidos y Canadá."
-      },
-      "unavailable": "No disponible por ahora. Inténtalo más tarde."
+      }
     },
     "selectCountry": "Selecciona país",
     "selectCountryDesc": "Elige el país en el que está tu banco",
@@ -1577,9 +1575,6 @@
     "importPending": "Importar transacciones pendientes",
     "syncAssets": "Importar activos de inversión",
     "syncAssetsHint": "Cuando está desactivado, esta conexión sincroniza cuentas y transacciones, pero deja intactas las inversiones del proveedor.",
-    "initialSyncSettings": "Opciones de sincronización",
-    "initialSyncSettingsDesc": "Elige qué debe importar Securo antes de abrir el conector.",
-    "continueToConnector": "Continuar al conector",
     "providerFailed": "El proveedor bancario no pudo completar la solicitud. Inténtalo de nuevo en un momento.",
     "syncFailed": "La sincronización falló. Inténtalo de nuevo en un momento."
   },
@@ -1942,7 +1937,9 @@
       "rules": "Reglas",
       "queue": "Esperándote",
       "history": "Historial"
-    }
+    },
+    "activeHint": "Regla activa. Haz clic para desactivarla",
+    "inactiveHint": "Regla inactiva. Haz clic para activarla"
   },
   "categories": {
     "title": "Categorías",
@@ -2105,6 +2102,9 @@
     "name": "Nombre",
     "icon": "Icono",
     "color": "Color",
+    "colorPicker": "Selector de color",
+    "colorText": "Color en hex o RGB",
+    "colorInvalid": "Introduce un color como #E1B99D o rgb(225, 185, 157).",
     "position": "Posición",
     "created": "Grupo creado",
     "updated": "Grupo actualizado",
@@ -2712,7 +2712,20 @@
       "page": "Página {{page}} de {{pages}}",
       "previousPage": "Página anterior",
       "nextPage": "Página siguiente"
-    }
+    },
+    "rangeHint30d": "Últimos 30 días",
+    "rangeHintLast3m": "Últimos 3 meses",
+    "rangeHintLast6m": "Últimos 6 meses",
+    "rangeHintLast12m": "Últimos 12 meses",
+    "rangeHintLast24m": "Últimos 24 meses",
+    "rangeHintYtd": "Desde el inicio del año",
+    "rangeHintNext3m": "Próximos 3 meses",
+    "rangeHintNext6m": "Próximos 6 meses",
+    "rangeHintNext12m": "Próximos 12 meses",
+    "intervalHintDaily": "Diario",
+    "intervalHintWeekly": "Semanal",
+    "intervalHintMonthly": "Mensual",
+    "intervalHintYearly": "Anual"
   },
   "payees": {
     "noPayeeFound": "No se encontró ningún beneficiario.",

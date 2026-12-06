@@ -1512,7 +1512,6 @@
     "mergedCount_few": "{{count}} transakce sloučeny se synchronizovanými daty",
     "mergedCount_many": "{{count}} transakce sloučeno se synchronizovanými daty",
     "mergedCount_other": "{{count}} transakcí sloučeno se synchronizovanými daty",
-    "selectConnector": "Vybrat konektor",
     "selectConnectorDesc": "Vybrat poskytovatele propojení banky",
     "connectorNotConfigured": "Tento konektor vyžaduje konfiguraci. Pro jeho zapnutí nastavte požadované přihlašovací údaje.",
     "connectorAskAdmin": "Tento konektor není nastaven. Požádejte správce o jeho konfiguraci.",
@@ -1529,8 +1528,7 @@
       "simplefin": {
         "name": "Banky v USA a Kanadě",
         "description": "Banky ve Spojených státech a Kanadě."
-      },
-      "unavailable": "Momentálně nedostupné. Zkuste to později."
+      }
     },
     "selectCountry": "Vybrat zemi",
     "selectCountryDesc": "Vybrat zemi, ve které je vaše banka",
@@ -1657,9 +1655,6 @@
     "importPending": "Importovat čekající transakce",
     "syncAssets": "Importovat investiční aktiva",
     "syncAssetsHint": "Pokud je vypnuto, propojení synchronizuje účty a transakce, ale investiční pozice od poskytovatele nechá beze změny.",
-    "initialSyncSettings": "Možnosti synchronizace",
-    "initialSyncSettingsDesc": "Vyberte, co má Securo importovat, než otevřete konektor.",
-    "continueToConnector": "Pokračovat ke konektoru",
     "providerFailed": "Bankovní poskytovatel nemohl požadavek dokončit. Zkuste to za chvíli znovu.",
     "syncFailed": "Synchronizace selhala. Zkuste to za chvíli znovu."
   },
@@ -2056,7 +2051,9 @@
       "rules": "Pravidla",
       "queue": "Čeká na vás",
       "history": "Historie"
-    }
+    },
+    "activeHint": "Pravidlo je aktivní. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktivní. Kliknutím ho zapnete"
   },
   "categories": {
     "title": "Kategorie",
@@ -2219,6 +2216,9 @@
     "name": "Název",
     "icon": "Ikona",
     "color": "Barva",
+    "colorPicker": "Výběr barvy",
+    "colorText": "Barva v hex nebo RGB",
+    "colorInvalid": "Zadejte barvu, například #E1B99D nebo rgb(225, 185, 157).",
     "position": "Pozice",
     "created": "Skupina vytvořena",
     "updated": "Skupina aktualizována",
@@ -2853,7 +2853,20 @@
       "page": "Strana {{page}} z {{pages}}",
       "previousPage": "Předchozí strana",
       "nextPage": "Další strana"
-    }
+    },
+    "rangeHint30d": "Posledních 30 dní",
+    "rangeHintLast3m": "Poslední 3 měsíce",
+    "rangeHintLast6m": "Posledních 6 měsíců",
+    "rangeHintLast12m": "Posledních 12 měsíců",
+    "rangeHintLast24m": "Posledních 24 měsíců",
+    "rangeHintYtd": "Od začátku roku",
+    "rangeHintNext3m": "Příští 3 měsíce",
+    "rangeHintNext6m": "Příštích 6 měsíců",
+    "rangeHintNext12m": "Příštích 12 měsíců",
+    "intervalHintDaily": "Denně",
+    "intervalHintWeekly": "Týdně",
+    "intervalHintMonthly": "Měsíčně",
+    "intervalHintYearly": "Ročně"
   },
   "payees": {
     "noPayeeFound": "Příjemce nebyl nalezen.",
