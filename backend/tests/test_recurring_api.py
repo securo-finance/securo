@@ -1044,6 +1044,54 @@ async def test_saving_the_same_bill_twice_returns_409(client, auth_headers, test
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("again", ["Netflix ", "NETFLIX", "  netflix\t"])
+async def test_the_same_bill_in_other_case_or_spacing_returns_409(
+    client, auth_headers, test_account, session, again
+):
+    """Board #350: "Netflix " or "NETFLIX" next to "Netflix", same amount,
+    account and frequency, made a second series instead of the 409."""
+    first = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description="Netflix"),
+        headers=auth_headers,
+    )
+    assert first.status_code == 201, first.text
+
+    second = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description=again),
+        headers=auth_headers,
+    )
+    assert second.status_code == 409, second.text
+    series = (
+        await session.execute(
+            select(RecurringTransaction.id).where(
+                RecurringTransaction.account_id == test_account.id
+            )
+        )
+    ).all()
+    assert len(series) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_different_bill_with_a_similar_name_is_still_created(
+    client, auth_headers, test_account
+):
+    first = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description="Netflix"),
+        headers=auth_headers,
+    )
+    assert first.status_code == 201, first.text
+    other = await client.post(
+        "/api/recurring-transactions",
+        json=_bill_payload(test_account.id, description="Netflix Kids"),
+        headers=auth_headers,
+    )
+    assert other.status_code == 201, other.text
+
+
+@pytest.mark.asyncio
 async def test_create_from_transaction_links_the_source(
     client, auth_headers, test_account, test_transactions, session
 ):

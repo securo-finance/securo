@@ -136,18 +136,27 @@ async def _find_duplicate_recurring(
     frequency: str,
     start_date: date,
 ) -> Optional[uuid.UUID]:
-    """The id of the bill the uq_recurring_tx constraint would collide with."""
-    return (
-        await session.execute(
-            select(RecurringTransaction.id).where(
-                RecurringTransaction.workspace_id == workspace_id,
-                RecurringTransaction.user_id == user_id,
-                RecurringTransaction.description == description,
-                RecurringTransaction.frequency == frequency,
-                RecurringTransaction.start_date == start_date,
-            )
+    """The id of a bill this one repeats: the uq_recurring_tx columns, with the
+    description compared without case or the spaces around it, so "Netflix "
+    and "NETFLIX" next to "Netflix" are the same bill (board #350)."""
+    wanted = _same_name_key(description)
+    candidates = await session.execute(
+        select(RecurringTransaction.id, RecurringTransaction.description).where(
+            RecurringTransaction.workspace_id == workspace_id,
+            RecurringTransaction.user_id == user_id,
+            RecurringTransaction.frequency == frequency,
+            RecurringTransaction.start_date == start_date,
         )
-    ).scalar_one_or_none()
+    )
+    return next(
+        (row.id for row in candidates if _same_name_key(row.description) == wanted),
+        None,
+    )
+
+
+def _same_name_key(description: str) -> str:
+    # In Python, not SQL: SQLite's lower() leaves accented letters alone.
+    return description.strip().casefold()
 
 
 async def create_recurring_transaction(
