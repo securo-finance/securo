@@ -391,3 +391,68 @@ async def test_net_worth_report_leaves_out_installments_bought_later(
 
     assert [p.value for p in report.trend[:-1]] == pytest.approx([0.0] * (len(report.trend) - 1))
     assert report.trend[-1].value == pytest.approx(-400.0)
+
+
+@pytest.mark.asyncio
+async def test_a_comparison_month_whose_only_change_is_a_purchase_is_drawn(
+    session, test_user, test_workspace
+):
+    """A comparison month with no row of its own still moves by the future
+    installments of a purchase made in it, so it has a curve."""
+    today = date.today()
+    last_month = _previous_month(today)
+    purchased = last_month + timedelta(days=10)
+    card = await _card(session, test_user, test_workspace, balance="400", credit_limit="5000")
+    await _charge(session, card, 200, today + timedelta(days=30), purchased=purchased, number=2)
+    await _charge(session, card, 200, today + timedelta(days=60), purchased=purchased, number=3)
+
+    history = await get_balance_history(
+        session, test_workspace.id, test_user.id,
+        month=today.replace(day=1), comparison_months=[last_month],
+    )
+
+    assert history.comparison is not None
+    by_day = {point.day: point.balance for point in history.comparison}
+    assert by_day[purchased.day - 1] == pytest.approx(0.0)
+    assert by_day[purchased.day] == pytest.approx(-400.0)
+
+
+@pytest.mark.asyncio
+async def test_purchase_effects_convert_a_day_once_per_currency(
+    session, test_user, test_workspace
+):
+    """Installments of a purchase on a card in another currency are summed
+    before the conversion, as the snapshot is, so per-row rounding does not
+    build up on the purchase day."""
+    from app.models.fx_rate import FxRate
+    from app.services.fx_rate_service import RateBook
+    from app.services.loan_schedule import add_months
+
+    today = date.today()
+    primary = test_user.primary_currency or "BRL"
+    foreign = "EUR" if primary != "EUR" else "GBP"
+    session.add(FxRate(base_currency="USD", quote_currency=foreign, date=today,
+                       rate=Decimal("7"), source="test"))
+    if primary != "USD":
+        session.add(FxRate(base_currency="USD", quote_currency=primary, date=today,
+                           rate=Decimal("1"), source="test"))
+    await session.commit()
+    card = await _card(session, test_user, test_workspace, balance="399.96", credit_limit="5000")
+    card.currency = foreign
+    await session.commit()
+    purchased = today - timedelta(days=3)
+    for number in range(2, 14):
+        await _charge(
+            session, card, "33.33", add_months(purchased, number - 1),
+            purchased=purchased, number=number,
+        )
+
+    effects = await _installment_purchase_effects_by_date(
+        session, test_workspace.id, purchased, today + timedelta(days=1),
+        primary_currency_hint=primary,
+    )
+    whole, _ = await RateBook(session).convert(Decimal("-399.96"), foreign, primary)
+
+    # Converted row by row the day would read 12 x -4.76 = -57.12.
+    assert effects == {purchased: pytest.approx(float(whole))}
+    assert float(whole) == pytest.approx(-57.14)

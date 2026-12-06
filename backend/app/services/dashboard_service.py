@@ -2487,14 +2487,20 @@ async def _installment_purchase_effects_by_date(
             for month_start in month_starts
         )
 
-    primary_currency = primary_currency_hint or get_settings().default_currency
-    rates = rates or RateBook(session)
-    effects: dict[date, float] = {}
+    # Summed per day and currency before converting, as the daily deltas are,
+    # so the rounding matches the snapshot the curve ends on.
+    native: dict[tuple[date, str], Decimal] = {}
     for row_date, purchase_date, number, currency, signed in result.all():
         purchased = min(_series_purchase_date(row_date, purchase_date, number), today)
         if not in_window(purchased):
             continue
-        amount = Decimal(str(signed or 0))
+        key = (purchased, currency)
+        native[key] = native.get(key, Decimal("0")) + Decimal(str(signed or 0))
+
+    primary_currency = primary_currency_hint or get_settings().default_currency
+    rates = rates or RateBook(session)
+    effects: dict[date, float] = {}
+    for (purchased, currency), amount in native.items():
         if currency != primary_currency:
             amount, _ = await rates.convert(amount, currency, primary_currency)
         effects[purchased] = effects.get(purchased, 0.0) + float(amount)
@@ -2834,12 +2840,14 @@ async def get_balance_history(
             rates=rates,
             date_col=date_col,
         )
+        # A month whose only change is a purchase's future installments still
+        # moves the curve (#2280), so they count before asking for data.
+        comparison_deltas = with_effects(
+            comparison_deltas, await purchase_effects(comparison_start, comparison_end)
+        )
         if comparison_deltas:
             comparison_deltas = with_effects(
                 comparison_deltas, await netting_effects(comparison_start, comparison_end)
-            )
-            comparison_deltas = with_effects(
-                comparison_deltas, await purchase_effects(comparison_start, comparison_end)
             )
             comparison = []
             comparison_balance = comparison_opening_balance
