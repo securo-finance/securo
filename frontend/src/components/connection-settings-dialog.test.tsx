@@ -6,10 +6,15 @@ import type { BankConnection } from '@/types'
 
 const api = vi.hoisted(() => ({
   updateSettings: vi.fn(),
+  invalidateSyncedRecords: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
   connections: { updateSettings: api.updateSettings },
+}))
+
+vi.mock('@/lib/invalidate-queries', () => ({
+  invalidateSyncedRecords: api.invalidateSyncedRecords,
 }))
 
 vi.mock('sonner', () => ({
@@ -71,5 +76,34 @@ describe('ConnectionSettingsDialog reserves switch', () => {
     )
 
     expect(screen.getByLabelText(t('connections.reservesAsAssets'))).toBeChecked()
+  })
+
+  it('refreshes the assets from what the server saved, not the form', async () => {
+    const user = userEvent.setup()
+    let resolve: (value: BankConnection) => void = () => {}
+    api.updateSettings.mockReturnValue(new Promise<BankConnection>((r) => { resolve = r }))
+    renderWithProviders(
+      <ConnectionSettingsDialog open onClose={vi.fn()} connection={connection()} hasReservedBalances />,
+    )
+
+    const toggle = screen.getByLabelText(t('connections.reservesAsAssets'))
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await user.click(toggle) // unchecked again while the save is in flight
+    resolve(connection({ reserves_as_assets: true }))
+
+    await waitFor(() => expect(api.invalidateSyncedRecords).toHaveBeenCalled())
+  })
+
+  it('leaves the assets alone when the switch did not change', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <ConnectionSettingsDialog open onClose={vi.fn()} connection={connection()} hasReservedBalances />,
+    )
+
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalled())
+    expect(api.invalidateSyncedRecords).not.toHaveBeenCalled()
   })
 })

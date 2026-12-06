@@ -68,9 +68,11 @@ export function ConnectionSettingsDialog({
         ...(supportsAssetSync ? { sync_assets: syncAssets } : {}),
         ...(showReserves ? { reserves_as_assets: reservesAsAssets } : {}),
       }),
-    onSuccess: () => {
-      // The reserves switch adds or archives assets as it saves.
-      if (reservesAsAssets !== (connection?.settings?.reserves_as_assets ?? false)) {
+    onSuccess: (updated) => {
+      // The reserves switch adds or archives assets as it saves. Compared on
+      // what the server saved, not the form, which can change mid-request.
+      const before = connection?.settings?.reserves_as_assets ?? false
+      if ((updated.settings?.reserves_as_assets ?? false) !== before) {
         invalidateSyncedRecords(queryClient)
       }
       queryClient.invalidateQueries({ queryKey: ['connections'] })

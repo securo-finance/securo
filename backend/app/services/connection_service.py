@@ -2,6 +2,7 @@ import hashlib
 import logging
 import re
 import uuid
+from urllib.parse import quote
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
@@ -25,7 +26,11 @@ from app.core.money import (
     bounded_fx_rate,
     quantize_bounded_conversion,
 )
-from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
+from app.models.asset import (
+    PROVIDER_VALUE_DATE_METADATA_KEY,
+    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
@@ -576,28 +581,44 @@ async def _sync_reserved_balances(
 # whether a bank's balance already includes its reserves is not known.
 _RESERVES_AS_ASSETS = "reserves_as_assets"
 # Asset.external_id of a reserve synced as an asset:
-# "reserved:{account external id}:{reserve external id}:{currency}". The
-# holdings sync and the auto-invested deduction leave these assets alone.
+# "reserved:{account}:{reserve}:{currency}", each part percent-encoded so a
+# ":" in a provider id cannot shift the parts. The holdings sync and the
+# auto-invested deduction leave these assets alone.
 _RESERVE_ASSET_PREFIX = "reserved:"
-# Set on a reserve asset the sync archived (the reserve went away or the
-# switch was turned off), so the sync may bring it back. An asset the user
-# archived has no marker and stays archived.
-_RESERVE_ARCHIVED_BY_SYNC = "archived_by_sync"
+# Longest encoded account id kept as is; a longer one is hashed, so the
+# account namespace stays bounded and the reserve part always fits.
+_RESERVE_ACCOUNT_ID_MAX = 100
 
 
 def _reserves_as_assets_enabled(settings: Optional[dict]) -> bool:
     return (settings or {}).get(_RESERVES_AS_ASSETS) is True
 
 
+def _reserve_account_namespace(account_external_id: str) -> str:
+    """The key prefix every reserve asset of one account starts with.
+
+    Percent-encoding leaves no ":" in the account part, so one account's
+    prefix never matches another's keys. "#" is encoded too, so a hashed
+    namespace cannot collide with a plain one.
+    """
+    encoded = quote(account_external_id, safe="")
+    if len(encoded) > _RESERVE_ACCOUNT_ID_MAX:
+        encoded = "#" + hashlib.sha256(account_external_id.encode("utf-8")).hexdigest()
+    return f"{_RESERVE_ASSET_PREFIX}{encoded}:"
+
+
 def _reserve_asset_external_id(
     account_external_id: str, item: ReservedBalanceData
 ) -> str:
-    """The asset key of one reserve, squeezed into the 255-char column."""
-    key = f"{_RESERVE_ASSET_PREFIX}{account_external_id}:{item.external_id}:{item.currency}"
+    """The asset key of one reserve, within the 255-char column."""
+    namespace = _reserve_account_namespace(account_external_id)
+    key = f"{namespace}{quote(item.external_id, safe='')}:{quote(item.currency, safe='')}"
     if len(key) <= 255:
         return key
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    return f"{key[:190]}:{digest}"
+    digest = hashlib.sha256(
+        f"{item.external_id}\0{item.currency}".encode("utf-8")
+    ).hexdigest()
+    return f"{namespace}#{digest}"
 
 
 def _is_reserve_asset_id(external_id: Optional[str]) -> bool:
@@ -608,7 +629,7 @@ def _archive_reserve_asset(asset: Asset) -> None:
     asset.is_archived = True
     asset.external_metadata = {
         **(asset.external_metadata or {}),
-        _RESERVE_ARCHIVED_BY_SYNC: True,
+        RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY: True,
     }
 
 
@@ -649,8 +670,11 @@ async def _sync_reserve_assets(
         return asset.connection_id in (connection.id, None)
 
     if not _reserves_as_assets_enabled(connection.settings):
+        # Only this connection's assets: an orphan of a deleted connection is
+        # adopted by a matching reserve when the switch is on, never archived
+        # by another connection that has it off.
         for asset in stored:
-            if owned(asset) and not asset.is_archived:
+            if asset.connection_id == connection.id and not asset.is_archived:
                 _archive_reserve_asset(asset)
         await session.flush()
         return
@@ -660,7 +684,7 @@ async def _sync_reserve_assets(
     for account, reserves in accounts:
         if reserves is None or not account.external_id:
             continue
-        prefix = f"{_RESERVE_ASSET_PREFIX}{account.external_id}:"
+        prefix = _reserve_account_namespace(account.external_id)
         seen: set[str] = set()
         for item in reserves:
             external_id = _reserve_asset_external_id(account.external_id, item)
@@ -696,7 +720,7 @@ async def _sync_reserve_assets(
                 by_external[external_id] = asset
             else:
                 if asset.is_archived and (asset.external_metadata or {}).get(
-                    _RESERVE_ARCHIVED_BY_SYNC
+                    RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY
                 ):
                     asset.is_archived = False
                 asset.external_metadata = None
@@ -2549,6 +2573,9 @@ async def update_connection_settings(
     connection = await get_connection(session, connection_id, workspace_id)
     if not connection:
         return None
+    # Read the settings under the row lock: two saves at once must not both
+    # compare against the same old reserves switch (ADR 0075).
+    await session.refresh(connection, with_for_update=True)
 
     if "display_name" in settings_update:
         raw = settings_update.pop("display_name")

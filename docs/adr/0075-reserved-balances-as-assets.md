@@ -31,13 +31,15 @@ list of banks is kept in the code.
   with reserves.
 - **Sync**: `app/services/connection_service.py::_sync_reserve_assets` runs
   after the holdings on every sync. Each reserve is one asset in the
-  connection's wallet, keyed `reserved:{account}:{reserve}:{currency}`, valued
-  at its amount for the day. A reserve that leaves a complete list is
-  archived; an unreported or incomplete list (`None`) changes nothing, as in
-  0022. Flipping the switch applies at once from the stored reserves
-  (`_apply_reserves_as_assets`); off archives the assets it made. Assets the
-  sync archived carry a marker, so it restores them and never one the user
-  archived.
+  connection's wallet, keyed `reserved:{account}:{reserve}:{currency}` with
+  each part percent-encoded (a long account id is hashed, so the key fits
+  255 characters), valued at its amount for the day. A reserve that leaves a
+  complete list is archived; an unreported or incomplete list (`None`)
+  changes nothing, as in 0022. Flipping the switch applies at once from the
+  stored reserves (`_apply_reserves_as_assets`); off archives the assets this
+  connection made, never a deleted connection's. Assets the sync archived
+  carry a marker, so it restores them; archiving or restoring by the user
+  clears it, so the sync never undoes the user's choice.
 - **Kept apart from holdings**: the holdings sync does not archive these
   assets, the auto-invested deduction (issue #843) never counts them, and they
   do not offer trade import.
