@@ -2041,7 +2041,9 @@
       "rules": "Pravidla",
       "queue": "Čeká na vás",
       "history": "Historie"
-    }
+    },
+    "activeHint": "Pravidlo je aktivní. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktivní. Kliknutím ho zapnete"
   },
   "categories": {
     "title": "Kategorie",

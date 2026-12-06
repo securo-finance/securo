@@ -1922,7 +1922,9 @@
       "rules": "Regeln",
       "queue": "Wartet auf Sie",
       "history": "Verlauf"
-    }
+    },
+    "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
+    "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
   },
   "categories": {
     "title": "Kategorien",

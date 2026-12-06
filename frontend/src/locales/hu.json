@@ -1921,7 +1921,9 @@
       "rules": "Szabályok",
       "queue": "Rád vár",
       "history": "Előzmények"
-    }
+    },
+    "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
+    "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz"
   },
   "categories": {
     "title": "Kategóriák",

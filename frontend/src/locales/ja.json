@@ -1921,7 +1921,9 @@
       "rules": "ルール",
       "queue": "要対応",
       "history": "履歴"
-    }
+    },
+    "activeHint": "ルールは有効です。クリックで無効にします",
+    "inactiveHint": "ルールは無効です。クリックで有効にします"
   },
   "categories": {
     "title": "カテゴリ",

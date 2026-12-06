@@ -1927,7 +1927,9 @@
       "rules": "Règles",
       "queue": "En attente de vous",
       "history": "Historique"
-    }
+    },
+    "activeHint": "Règle active. Cliquez pour la désactiver",
+    "inactiveHint": "Règle inactive. Cliquez pour l'activer"
   },
   "categories": {
     "title": "Catégories",

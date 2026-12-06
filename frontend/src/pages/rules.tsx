@@ -21,7 +21,10 @@ import {
 import type { Category, Payee, Rule, RuleAction, RuleExportPayload, RulePack } from '@/types'
 import { conditionSummary } from '@/lib/rule-summary'
 import { normalizeRuleMatchValue, ruleSearchText } from '@/lib/rule-match-utils'
-import { Trash2, Plus, RefreshCw, Package, Check, ArrowUpDown, ArrowUp, ArrowDown, Download, Upload, Search, Power, ArrowLeftRight } from 'lucide-react'
+import { Hint } from '@/components/ui/tooltip'
+import { iconDanger } from '@/lib/icon-action'
+import { Switch } from '@/components/ui/switch'
+import { Trash2, Plus, RefreshCw, Package, Check, ArrowUpDown, ArrowUp, ArrowDown, Download, Upload, Search, ArrowLeftRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { localized } from '@/lib/localized-text'
 import { PageHeader } from '@/components/page-header'
@@ -217,16 +220,24 @@ export default function RulesPage() {
   // about to be rewritten. So the row does the smaller act, and catching
   // up stays explicit: the editor's own checkbox, or "Reset and
   // reapply" in the header.
+  //
+  // The switch moves at once and holds the new state while the save runs,
+  // going back if it fails. Only the rule being saved ignores clicks: the
+  // others stay usable instead of every switch on the page locking up.
+  const [toggling, setToggling] = useState<Record<string, boolean>>({})
   const toggleMutation = useMutation({
     mutationFn: (rule: Rule) =>
       rulesApi.update(rule.id, { is_active: !rule.is_active, apply_to_existing: false }),
-    onSuccess: (_result, rule) => {
-      queryClient.invalidateQueries({ queryKey: ['rules'] })
+    onMutate: (rule) => setToggling((prev) => ({ ...prev, [rule.id]: !rule.is_active })),
+    onSuccess: async (_result, rule) => {
       toast.success(t(rule.is_active ? 'rules.turnedOff' : 'rules.turnedOn'))
+      await queryClient.invalidateQueries({ queryKey: ['rules'] })
     },
     onError: (err: unknown) => {
       toast.error(extractApiError(err, t('common.error')))
     },
+    onSettled: (_result, _error, rule) =>
+      setToggling((prev) => { const next = { ...prev }; delete next[rule.id]; return next }),
   })
 
   const deleteMutation = useMutation({
@@ -468,84 +479,90 @@ export default function RulesPage() {
                     if (file) void handleImportFile(file)
                   }}
                 />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => exportMutation.mutate()}
-                  disabled={exportMutation.isPending}
-                  aria-label={t('rules.export')}
-                  title={t('rules.export')}
-                >
-                  <Download size={12} />
-                  <span className="hidden sm:inline">{t('rules.export')}</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => importInputRef.current?.click()}
-                  disabled={importMutation.isPending}
-                  aria-label={t('rules.import')}
-                  title={t('rules.import')}
-                >
-                  <Upload size={12} />
-                  <span className="hidden sm:inline">{t('rules.import')}</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => setPacksDialogOpen(true)}
-                  aria-label={t('rules.packs')}
-                  title={t('rules.packs')}
-                >
-                  <Package size={12} />
-                  <span className="hidden sm:inline">{t('rules.packs')}</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => {
-                    if (window.confirm(t('rules.confirmScanForTransfers'))) {
-                      detectTransfersMutation.mutate()
-                    }
-                  }}
-                  disabled={scanningTransfers}
-                  aria-label={scanTransfersLabel}
-                  title={scanTransfersLabel}
-                >
-                  {scanningTransfers
-                    ? <RefreshCw size={12} className="animate-spin" />
-                    : <ArrowLeftRight size={12} />}
-                  <span className="hidden sm:inline">{scanTransfersLabel}</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => {
-                    if (window.confirm(t('rules.confirmResetAndReapplyAll', 'Reset matching transaction categories, notes, and rule-managed descriptions, then reapply all active rules?'))) {
-                      applyAllMutation.mutate()
-                    }
-                  }}
-                  disabled={applyAllMutation.isPending}
-                  aria-label={t('rules.resetAndReapplyAll', 'Reset and reapply')}
-                  title={t('rules.resetAndReapplyAll', 'Reset and reapply')}
-                >
-                  <RefreshCw size={12} />
-                  <span className="hidden sm:inline">{t('rules.resetAndReapplyAll', 'Reset and reapply')}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={openCreate}
-                  aria-label={t('rules.add')}
-                  title={t('rules.add')}
-                >
-                  <Plus size={13} /> <span className="hidden sm:inline">{t('rules.add')}</span>
-                </Button>
+                <Hint label={t('rules.export')}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => exportMutation.mutate()}
+                    disabled={exportMutation.isPending}
+                    aria-label={t('rules.export')}
+                  >
+                    <Download size={12} />
+                    <span className="hidden sm:inline">{t('rules.export')}</span>
+                  </Button>
+                </Hint>
+                <Hint label={t('rules.import')}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => importInputRef.current?.click()}
+                    disabled={importMutation.isPending}
+                    aria-label={t('rules.import')}
+                  >
+                    <Upload size={12} />
+                    <span className="hidden sm:inline">{t('rules.import')}</span>
+                  </Button>
+                </Hint>
+                <Hint label={t('rules.packs')}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => setPacksDialogOpen(true)}
+                    aria-label={t('rules.packs')}
+                  >
+                    <Package size={12} />
+                    <span className="hidden sm:inline">{t('rules.packs')}</span>
+                  </Button>
+                </Hint>
+                <Hint label={scanTransfersLabel}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => {
+                      if (window.confirm(t('rules.confirmScanForTransfers'))) {
+                        detectTransfersMutation.mutate()
+                      }
+                    }}
+                    disabled={scanningTransfers}
+                    aria-label={scanTransfersLabel}
+                  >
+                    {scanningTransfers
+                      ? <RefreshCw size={12} className="animate-spin" />
+                      : <ArrowLeftRight size={12} />}
+                    <span className="hidden sm:inline">{scanTransfersLabel}</span>
+                  </Button>
+                </Hint>
+                <Hint label={t('rules.resetAndReapplyAll', 'Reset and reapply')}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => {
+                      if (window.confirm(t('rules.confirmResetAndReapplyAll', 'Reset matching transaction categories, notes, and rule-managed descriptions, then reapply all active rules?'))) {
+                        applyAllMutation.mutate()
+                      }
+                    }}
+                    disabled={applyAllMutation.isPending}
+                    aria-label={t('rules.resetAndReapplyAll', 'Reset and reapply')}
+                  >
+                    <RefreshCw size={12} />
+                    <span className="hidden sm:inline">{t('rules.resetAndReapplyAll', 'Reset and reapply')}</span>
+                  </Button>
+                </Hint>
+                <Hint label={t('rules.add')}>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={openCreate}
+                    aria-label={t('rules.add')}
+                  >
+                    <Plus size={13} /> <span className="hidden sm:inline">{t('rules.add')}</span>
+                  </Button>
+                </Hint>
               </div>
             ) : undefined
           }
@@ -667,27 +684,30 @@ export default function RulesPage() {
                           not want to change. It lives on the row now, in
                           the same place and the same shape as on a
                           matching rule below. */}
-                      <button
-                        className={cn(
-                          'p-1.5 rounded-md transition-colors hover:bg-background',
-                          rule.is_active
-                            ? 'text-emerald-600 hover:text-emerald-700'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                        onClick={(e) => { e.stopPropagation(); toggleMutation.mutate(rule) }}
-                        disabled={toggleMutation.isPending}
-                        title={t(rule.is_active ? 'rules.turnOff' : 'rules.turnOn')}
-                      >
-                        <Power size={13} />
-                      </button>
-                      <button
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-50 transition-colors"
-                        onClick={(e) => { e.stopPropagation(); setDeletingRule(rule) }}
-                        disabled={deleteMutation.isPending}
-                        title={t('common.delete')}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {/* A switch reads as on or off at a glance; the
+                          power icon only did through its colour. The span
+                          keeps the click off the row, which opens the editor. */}
+                      <Hint label={t(rule.is_active ? 'rules.activeHint' : 'rules.inactiveHint')}>
+                        <span className="inline-flex px-1" onClick={(e) => e.stopPropagation()}>
+                          <Switch
+                            size="sm"
+                            tone="success"
+                            checked={toggling[rule.id] ?? rule.is_active}
+                            onCheckedChange={() => { if (!(rule.id in toggling)) toggleMutation.mutate(rule) }}
+                            aria-label={t(rule.is_active ? 'rules.turnOff' : 'rules.turnOn')}
+                          />
+                        </span>
+                      </Hint>
+                      <Hint label={t('common.delete')}>
+                        <button
+                          aria-label={t('common.delete')}
+                          className={cn('p-1.5', iconDanger)}
+                          onClick={(e) => { e.stopPropagation(); setDeletingRule(rule) }}
+                          disabled={deleteMutation.isPending}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </Hint>
                     </div>
                   )}
                 </div>
@@ -871,16 +891,17 @@ function RulePacksDialog({ open, onClose }: { open: boolean; onClose: () => void
                 </Button>
               )}
               {pack.rules_from_pack > 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                  onClick={() => setRemoving(pack)}
-                  aria-label={t('rules.removePackAria', { name: localized(pack.names, i18n.language) })}
-                  title={t('rules.removePack')}
-                >
-                  <Trash2 size={13} />
-                </Button>
+                <Hint label={t('rules.removePack')}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={cn('h-7 w-7 p-0', iconDanger)}
+                    onClick={() => setRemoving(pack)}
+                    aria-label={t('rules.removePackAria', { name: localized(pack.names, i18n.language) })}
+                  >
+                    <Trash2 size={13} />
+                  </Button>
+                </Hint>
               )}
             </div>
           ))}

@@ -2025,7 +2025,9 @@
       "rules": "Pravidlá",
       "queue": "Čaká na vás",
       "history": "História"
-    }
+    },
+    "activeHint": "Pravidlo je aktívne. Kliknutím ho vypnete",
+    "inactiveHint": "Pravidlo je neaktívne. Kliknutím ho zapnete"
   },
   "categories": {
     "title": "Kategórie",

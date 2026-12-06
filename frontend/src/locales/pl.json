@@ -2004,7 +2004,9 @@
       "rules": "Reguły",
       "queue": "Czeka na Ciebie",
       "history": "Historia"
-    }
+    },
+    "activeHint": "Reguła aktywna. Kliknij, aby ją wyłączyć",
+    "inactiveHint": "Reguła nieaktywna. Kliknij, aby ją włączyć"
   },
   "categories": {
     "title": "Kategorie",
