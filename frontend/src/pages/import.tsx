@@ -73,7 +73,7 @@ function TransactionImportPanel() {
   const { t } = useTranslation()
   const { user } = useAuth()
   const { canWrite, hasModule } = useWorkspace()
-  const { managedInstance } = useFeatureFlags()
+  const { managedInstance, isKnown: flagsKnown } = useFeatureFlags()
   const [searchParams, setSearchParams] = useSearchParams()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
@@ -249,8 +249,9 @@ function TransactionImportPanel() {
   function processFile(file: File) {
     // Where the instance reads no documents, a PDF or a photo can't be parsed:
     // say what to bring instead. Where it does but no connection is picked,
-    // the file still goes to the preview, whose error says how to set it up.
-    if (!documentAiAvailable && isDocumentFile(file.name)) {
+    // the file still goes to the preview, whose error says how to set it up,
+    // and so does one dropped before the instance's flags are read.
+    if (flagsKnown && !documentAiAvailable && isDocumentFile(file.name)) {
       toast.error(t('bankExportGuide.fileRefused'))
       if (fileInputRef.current) fileInputRef.current.value = ''
       return

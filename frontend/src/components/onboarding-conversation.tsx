@@ -241,12 +241,18 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   // person picks "Import a statement" with only the bank's PDF in hand.
   const pdfNotRead = managedInstance && !documentAiEnabled && hasModule('import')
   const pdfSaidRef = useRef(false)
+  // goToNumbers can run from a closure made before an awaited reply, so it
+  // reads the flags of the latest render through this ref.
+  const pdfNotReadRef = useRef(pdfNotRead)
+  useEffect(() => {
+    pdfNotReadRef.current = pdfNotRead
+  }, [pdfNotRead])
 
   const goToNumbers = (chosen: string[]) => {
     const lead = chosen[0] ? `numbers.${chosen[0]}` : 'numbers.default'
     // Before the lead: the debt and default leads end on where the numbers
     // come from, and the notice belongs ahead of that question.
-    if (pdfNotRead && !pdfSaidRef.current) {
+    if (pdfNotReadRef.current && !pdfSaidRef.current) {
       pdfSaidRef.current = true
       say({ from: 'securo', key: 'pdfNotYet' })
     }

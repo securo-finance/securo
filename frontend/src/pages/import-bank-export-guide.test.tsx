@@ -19,10 +19,18 @@ vi.mock('@/lib/api', () => api)
 
 // `available`: the instance reads documents. `connected`: this workspace
 // picked a connection to read them with.
-const flags = vi.hoisted(() => ({ managed: true, available: false, connected: false }))
+// `known`: the instance's flags were read (false while app-info loads).
+const flags = vi.hoisted(() => ({ known: true, managed: true, available: false, connected: false }))
 vi.mock('@/hooks/use-feature-flags', () => ({
-  useFeatureFlags: () => ({ managedInstance: flags.managed, documentAiEnabled: flags.available }),
+  useFeatureFlags: () => ({
+    isKnown: flags.known, managedInstance: flags.managed, documentAiEnabled: flags.available,
+  }),
 }))
+
+// The preview route's answer to a PDF where reading is not set up.
+const SETUP_DETAIL =
+  'PDF and image files are not statement formats. Export the statement as OFX, CSV, QIF or CAMT, ' +
+  'or turn on document reading (an LLM connection under Agents) to read it with a model.'
 
 const docStart = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/use-document-extraction', async (importOriginal) => ({
@@ -45,6 +53,7 @@ vi.mock('@/components/asset-import-panel', () => ({ AssetImportPanel: () => null
 
 beforeEach(() => {
   vi.clearAllMocks()
+  flags.known = true
   flags.managed = true
   flags.available = false
   flags.connected = false
@@ -115,11 +124,25 @@ describe('import screen where the instance reads PDFs', () => {
   it('leaves a PDF to the preview, whose answer says how to set reading up', async () => {
     flags.managed = false
     flags.available = true
+    api.transactions.previewImport.mockRejectedValue({ response: { data: { detail: SETUP_DETAIL } } })
     const { container } = renderPage()
 
     dropPdf(container)
 
-    // Refused files never reach the preview; this one does.
+    expect(await screen.findByText(SETUP_DETAIL)).toBeInTheDocument()
+    expect(api.transactions.previewImport).toHaveBeenCalled()
+  })
+})
+
+describe('import screen before the instance flags are read', () => {
+  it('sends a PDF to the preview instead of refusing it on a guess', async () => {
+    flags.known = false
+    flags.managed = false
+    flags.available = false
+    const { container } = renderPage()
+
+    dropPdf(container)
+
     await waitFor(() => expect(api.transactions.previewImport).toHaveBeenCalled())
   })
 })
