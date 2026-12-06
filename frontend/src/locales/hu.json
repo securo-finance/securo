@@ -1713,6 +1713,7 @@
     "linkedWalletNotFound": "A kapcsolt tárca nem található.",
     "debtPayoff": "Adósságtörlesztés",
     "remainingDebt": "{{amount}} fennmaradó tartozás",
+    "remainingToTarget": "Még {{amount}} a célig",
     "debtPaidOff": "Kifizetve",
     "debtTargetReached": "Cél elérve",
     "paidOffProgress": "{{paid}} / {{total}} törlesztve",

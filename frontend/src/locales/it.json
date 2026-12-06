@@ -1719,6 +1719,7 @@
     "linkedWalletNotFound": "Il portafoglio collegato non è stato trovato.",
     "debtPayoff": "Estinzione debito",
     "remainingDebt": "{{amount}} debito residuo",
+    "remainingToTarget": "{{amount}} all'obiettivo",
     "debtPaidOff": "Estinto",
     "debtTargetReached": "Obiettivo raggiunto",
     "paidOffProgress": "{{paid}} / {{total}} rimborsati",

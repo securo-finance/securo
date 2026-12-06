@@ -1713,6 +1713,7 @@
     "linkedWalletNotFound": "Το συνδεδεμένο χαρτοφυλάκιο δεν βρέθηκε.",
     "debtPayoff": "Εξόφληση χρέους",
     "remainingDebt": "{{amount}} υπόλοιπο χρέους",
+    "remainingToTarget": "{{amount}} έως τον στόχο",
     "debtPaidOff": "Εξοφλήθηκε",
     "debtTargetReached": "Ο στόχος επιτεύχθηκε",
     "paidOffProgress": "{{paid}} / {{total}} εξοφλήθηκαν",

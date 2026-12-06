@@ -1713,6 +1713,7 @@
     "linkedWalletNotFound": "リンクされたウォレットが見つかりません。",
     "debtPayoff": "返済目標",
     "remainingDebt": "残債 {{amount}}",
+    "remainingToTarget": "目標まで {{amount}}",
     "debtPaidOff": "完済",
     "debtTargetReached": "目標達成",
     "paidOffProgress": "{{paid}} / {{total}} 返済済み",

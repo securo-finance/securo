@@ -1719,6 +1719,7 @@
     "linkedWalletNotFound": "Le portefeuille lié est introuvable.",
     "debtPayoff": "Remboursement de dette",
     "remainingDebt": "{{amount}} de dette restante",
+    "remainingToTarget": "{{amount}} jusqu'à l'objectif",
     "debtPaidOff": "Remboursé",
     "debtTargetReached": "Objectif atteint",
     "paidOffProgress": "{{paid}} / {{total}} remboursé",

@@ -348,7 +348,7 @@ export default function GoalsPage() {
                           <>
                             <span className="tabular-nums font-medium text-foreground">
                               {remaining > 0
-                                ? t('goals.remainingDebt', {
+                                ? t(Number(goal.target_amount) < 0 ? 'goals.remainingToTarget' : 'goals.remainingDebt', {
                                     amount: mask(formatCurrency(remaining, goal.currency, locale)),
                                   })
                                 : isDebtCleared(goal)

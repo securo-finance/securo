@@ -1715,6 +1715,7 @@
     "linkedWalletNotFound": "De gekoppelde portefeuille is niet gevonden.",
     "debtPayoff": "Schuldaflossing",
     "remainingDebt": "{{amount}} resterende schuld",
+    "remainingToTarget": "Nog {{amount}} tot doel",
     "debtPaidOff": "Afgelost",
     "debtTargetReached": "Doel bereikt",
     "paidOffProgress": "{{paid}} / {{total}} afgelost",

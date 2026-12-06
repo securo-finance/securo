@@ -1736,6 +1736,7 @@
     "linkedWalletNotFound": "Связанный кошелек не найден.",
     "debtPayoff": "Погашение долга",
     "remainingDebt": "Остаток долга: {{amount}}",
+    "remainingToTarget": "До цели: {{amount}}",
     "debtPaidOff": "Погашен",
     "debtTargetReached": "Цель достигнута",
     "paidOffProgress": "Погашено {{paid}} / {{total}}",

@@ -1713,6 +1713,7 @@
     "linkedWalletNotFound": "The linked wallet was not found.",
     "debtPayoff": "Debt payoff",
     "remainingDebt": "{{amount}} remaining debt",
+    "remainingToTarget": "{{amount}} to target",
     "debtPaidOff": "Paid off",
     "debtTargetReached": "Target reached",
     "paidOffProgress": "{{paid}} / {{total}} paid",

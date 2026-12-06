@@ -1714,6 +1714,7 @@
     "linkedWalletNotFound": "Das verknüpfte Depot wurde nicht gefunden.",
     "debtPayoff": "Schuldenabbau",
     "remainingDebt": "{{amount}} Restschuld",
+    "remainingToTarget": "Noch {{amount}} bis zum Ziel",
     "debtPaidOff": "Abbezahlt",
     "debtTargetReached": "Ziel erreicht",
     "paidOffProgress": "{{paid}} / {{total}} getilgt",

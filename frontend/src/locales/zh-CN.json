@@ -1713,6 +1713,7 @@
     "linkedWalletNotFound": "未找到关联的钱包。",
     "debtPayoff": "还债目标",
     "remainingDebt": "剩余债务 {{amount}}",
+    "remainingToTarget": "距离目标 {{amount}}",
     "debtPaidOff": "已还清",
     "debtTargetReached": "目标已达成",
     "paidOffProgress": "已还 {{paid}} / {{total}}",

@@ -1621,7 +1621,7 @@ export default function DashboardPage() {
                       <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
                         {isDebtPayoff
                           ? remaining > 0
-                            ? t('goals.remainingDebt', {
+                            ? t(Number(goal.target_amount) < 0 ? 'goals.remainingToTarget' : 'goals.remainingDebt', {
                                 amount: mask(formatCurrency(remaining, goal.currency, locale)),
                               })
                             : isDebtCleared(goal)

@@ -1728,6 +1728,7 @@
     "linkedWalletNotFound": "הארנק המקושר לא נמצא.",
     "debtPayoff": "פירעון חוב",
     "remainingDebt": "חוב נותר {{amount}}",
+    "remainingToTarget": "{{amount}} עד ליעד",
     "debtPaidOff": "נפרע במלואו",
     "debtTargetReached": "היעד הושג",
     "paidOffProgress": "שולם {{paid}} / {{total}}",

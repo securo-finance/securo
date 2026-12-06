@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 
+import { formatCurrency } from '@/lib/format'
 import GoalsPage from '@/pages/goals'
 import { goal as makeGoal } from '@/test/goal-fixtures'
 import { renderWithProviders, t } from '@/test/utils'
@@ -320,5 +321,51 @@ describe('GoalsPage debt payoff goals (#1759)', () => {
     const [updatedId, updatePayload] = api.goals.update.mock.calls[0] as [string, Record<string, unknown>]
     expect(updatedId).toBe('debt-edit-1')
     expect(updatePayload).not.toHaveProperty('initial_amount')
+  })
+
+  it('uses remaining-to-target instead of remaining-debt for an in-progress negative partial target', async () => {
+    api.goals.list.mockResolvedValue([
+      makeGoal(
+        {
+          id: 'debt-partial-active',
+          name: 'Mortgage Milestone',
+          currency: 'EUR',
+          initial_amount: -10000,
+          current_amount: -4000,
+          target_amount: -2000,
+          remaining_amount: 2000,
+          is_debt_payoff: true,
+          percentage: 75,
+        },
+        TODAY,
+      ),
+      makeGoal(
+        {
+          id: 'debt-zero-active',
+          name: 'Car Loan Full Payoff',
+          currency: 'EUR',
+          initial_amount: -10000,
+          current_amount: -4000,
+          target_amount: 0,
+          remaining_amount: 4000,
+          is_debt_payoff: true,
+          percentage: 60,
+        },
+        TODAY,
+      ),
+    ])
+
+    renderWithProviders(<GoalsPage />)
+
+    expect(await screen.findByText('Mortgage Milestone')).toBeInTheDocument()
+    expect(
+      screen.getByText(t('goals.remainingToTarget', { amount: formatCurrency(2000, 'EUR', 'en-US') })),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(t('goals.remainingDebt', { amount: formatCurrency(2000, 'EUR', 'en-US') })),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') })),
+    ).toBeInTheDocument()
   })
 })

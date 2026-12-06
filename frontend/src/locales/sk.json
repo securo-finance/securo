@@ -1791,6 +1791,7 @@
     "linkedWalletNotFound": "Prepojená peňaženka sa nenašla.",
     "debtPayoff": "Splatenie dlhu",
     "remainingDebt": "Zostávajúci dlh {{amount}}",
+    "remainingToTarget": "Do cieľa zostáva {{amount}}",
     "debtPaidOff": "Splatené",
     "debtTargetReached": "Cieľ dosiahnutý",
     "paidOffProgress": "Splatené {{paid}} / {{total}}",

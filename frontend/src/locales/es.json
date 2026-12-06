@@ -1719,6 +1719,7 @@
     "linkedWalletNotFound": "No se encontró la cartera vinculada.",
     "debtPayoff": "Pago de deuda",
     "remainingDebt": "{{amount}} de deuda restante",
+    "remainingToTarget": "{{amount}} hasta el objetivo",
     "debtPaidOff": "Saldada",
     "debtTargetReached": "Objetivo alcanzado",
     "paidOffProgress": "{{paid}} / {{total}} pagado",

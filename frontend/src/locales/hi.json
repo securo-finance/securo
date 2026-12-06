@@ -1713,6 +1713,7 @@
     "linkedWalletNotFound": "जुड़ा हुआ वॉलेट नहीं मिला।",
     "debtPayoff": "कर्ज़ चुकौती",
     "remainingDebt": "{{amount}} शेष कर्ज़",
+    "remainingToTarget": "लक्ष्य तक {{amount}} शेष",
     "debtPaidOff": "चुकता हो गया",
     "debtTargetReached": "लक्ष्य हासिल हुआ",
     "paidOffProgress": "{{paid}} / {{total}} चुकाया गया",
