@@ -235,7 +235,7 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         f"BEGIN CASE p_table {branches} ELSE RETURN NULL; END CASE; END $f$",
         # The same rule as shared_scope.viewer_member_predicate.
         f"CREATE OR REPLACE FUNCTION {sch}.securo_shared_with_viewer() RETURNS SETOF uuid "
-        "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
+        "LANGUAGE sql STABLE PARALLEL SAFE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
         f"SELECT s.transaction_id FROM {sch}.transaction_splits s "
         f"JOIN {sch}.group_members m ON m.id = s.group_member_id "
         f"JOIN {sch}.groups g ON g.id = m.group_id "
@@ -303,25 +303,30 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
     ):
         out.append(f"REVOKE ALL ON FUNCTION {sch}.{signature} FROM PUBLIC")
         out.append(f"GRANT EXECUTE ON FUNCTION {sch}.{signature} TO {rol}")
+    # `(SELECT current)` is an InitPlan, read once per statement; the bare
+    # expression was checked on every row and kept the plan off parallel
+    # workers (ADR 0043, Performance).
     for name in covered_tables(tables):
         table = f"{sch}.{quote(name)}"
         if name in VIA_PARENT:
             column, parent = VIA_PARENT[name]
-            rule = f"{column} IN (SELECT id FROM {sch}.{quote(parent)} WHERE workspace_id = {current})"
+            rule = f"{column} IN (SELECT id FROM {sch}.{quote(parent)} WHERE workspace_id = (SELECT {current}))"
         else:
-            rule = f"workspace_id = {current}"
+            rule = f"workspace_id = (SELECT {current})"
         out += [
             f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY",
             f"DROP POLICY IF EXISTS securo_workspace ON {table}",
             f"CREATE POLICY securo_workspace ON {table} TO {rol} USING ({rule}) WITH CHECK ({rule})",
         ]
     # A member's share of an expense that lives in another workspace: read only.
+    # The function is read in FROM (not as `SELECT f()`, a set-returning call
+    # that is never parallel safe) so the policy keeps parallel plans.
     if "transactions" in tables:
         table = f"{sch}.transactions"
         out += [
             f"DROP POLICY IF EXISTS securo_shared ON {table}",
             f"CREATE POLICY securo_shared ON {table} FOR SELECT TO {rol} "
-            f"USING (id IN (SELECT {sch}.securo_shared_with_viewer()))",
+            f"USING (id IN (SELECT s FROM {sch}.securo_shared_with_viewer() s))",
         ]
     return out
 

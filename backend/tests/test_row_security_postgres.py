@@ -239,6 +239,47 @@ async def test_shared_expense_is_read_only_for_the_member(stack):
             )).rowcount == 0
 
 
+async def test_policies_read_the_workspace_once_and_keep_parallel_plans(stack):
+    """A policy that calls current_setting() per row, or a parallel-unsafe
+    function, roughly doubled the heavy reads under row security (ADR 0043):
+    every policy reads the bound workspace through a sub-select, run once per
+    statement, and the shared-rows function stays parallel safe."""
+    await _seed(stack)
+    async with stack.owner() as session:
+        schema = await session.scalar(text("SELECT current_schema()"))
+        rules = (await session.execute(text(
+            "SELECT tablename, policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') "
+            "FROM pg_policies WHERE schemaname = :schema"
+        ), {"schema": schema})).all()
+        parallel = await session.scalar(text(
+            "SELECT proparallel::text FROM pg_proc WHERE proname = 'securo_shared_with_viewer' "
+            "AND pronamespace = CAST(:schema AS regnamespace)"
+        ), {"schema": schema})
+    once = re.compile(r"\( SELECT \(NULLIF\(current_setting\('app\.workspace_id'::text, true\), ''::text\)\)::uuid AS \"?nullif\"?\)")
+    per_row = [f"{t}.{p}" for t, p, rule in rules if "current_setting" in once.sub("", rule)]
+    assert rules and not per_row, f"policies read the setting per row: {per_row}"
+    assert parallel == "s"
+
+    # The shared expense still shows, and only to its member, inside a parallel worker.
+    member_user = uuid.uuid4()
+    shared = stack.rows["transactions", B]["id"]
+    async with _unchecked(stack) as session:
+        group = _row(TABLES["groups"], workspace_id=B)
+        member = _row(
+            TABLES["group_members"], workspace_id=B, group_id=group["id"], linked_user_id=member_user
+        )
+        split = _row(
+            TABLES["transaction_splits"], workspace_id=B, transaction_id=shared, group_member_id=member["id"]
+        )
+        for name, row in (("groups", group), ("group_members", member), ("transaction_splits", split)):
+            await session.execute(insert(TABLES[name]).values(**row))
+    for user, seen in ((member_user, 2), (uuid.uuid4(), 1)):
+        async with stack.app() as session:
+            await row_security.bind_workspace(session, A, user)
+            await session.execute(text("SET LOCAL debug_parallel_query = on"))
+            assert await session.scalar(select(func.count()).select_from(Transaction)) == seen
+
+
 async def test_the_quota_counts_connections_across_workspaces_and_reads_nothing_else(stack):
     """ADR 0049: bound to one workspace, the request still learns how many
     connections every workspace its user created holds, and only that number."""

@@ -343,7 +343,11 @@ def _open_bill_subquery(today: _Date, account_ids: list[uuid.UUID]):
 def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUID]):
     """`_balance_subqueries` with row security on: the same four totals, with
     the transactions summed per account before they meet `accounts`
-    (`account_totals_aggregate_first`, issue #2055)."""
+    (`account_totals_aggregate_first`, issue #2055).
+
+    Each total is a MATERIALIZED CTE: the planner guesses one row for the
+    grouped totals and, as plain subqueries, rescanned the costliest one for
+    every account it joined (ADR 0043, Performance)."""
     prev_month_end = today.replace(day=1) - timedelta(days=1)
     balance_sq = account_totals_aggregate_first(
         account_ids,
@@ -353,13 +357,13 @@ def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUI
         account_filter=lambda rows, account: or_(
             rows.c.status == "posted", account.type == "credit_card"
         ),
-    ).subquery()
+    ).cte("current_balances").prefix_with("MATERIALIZED")
     prev_balance_sq = account_totals_aggregate_first(
         account_ids,
         Transaction.date <= prev_month_end,
         Transaction.status == "posted",
         label="previous_balance",
-    ).subquery()
+    ).cte("previous_balances").prefix_with("MATERIALIZED")
     future_charges_sq = account_totals_aggregate_first(
         account_ids,
         Transaction.type == "debit",
@@ -367,7 +371,7 @@ def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUI
         label="future_charges",
         signed=False,
         account_filter=lambda _rows, account: account.type == "credit_card",
-    ).subquery()
+    ).cte("future_charges").prefix_with("MATERIALIZED")
     return balance_sq, prev_balance_sq, future_charges_sq, _open_bill_subquery(today, account_ids)
 
 

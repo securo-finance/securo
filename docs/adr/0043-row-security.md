@@ -18,6 +18,16 @@ The workspace boundary (ADR 0002) is a filter each query has to remember. Tests 
 - A transaction shared with a person from another workspace is readable, never writable, through a second policy that repeats `viewer_member_predicate`. An access token gets none.
 - Its category and category lines stay hidden; how its owner classifies it does not. `securo_shared_classification` answers, per shared row with a transfer-like or ignored category or with category lines (ADR 0017), the row category's two flags, whether any line counts, and how much of the lines is transfer-like and how much is out of income and expense: flags and amounts, no category ids or names, executable by the restricted role only. With the switch on, `counts_as_pnl`, `is_transfer_row`, `counts_as_user_pnl_row` and the list's ignored filter read it as `id = ANY(ARRAY(...))`, and the transactions list summary reads the lines' amounts over the same rows as its parts, except when filtered by category.
 
+## Performance
+
+A policy is a filter Postgres adds to every scan of the table, so its form decides the plan as much as the query does. Written as `workspace_id = NULLIF(current_setting(...), '')::uuid`, it was checked on every row and kept the plan off parallel workers, and the shared-rows policy called its function as a set-returning `SELECT f()`, which is never parallel safe. On 245k transactions the transactions list, accounts and dashboard summary took 1.5x, 2.5x and 2.3x as long as the owner role.
+
+- Every policy reads the workspace as `(SELECT NULLIF(current_setting(...), '')::uuid)`: an InitPlan, run once per statement and handed to parallel workers as a parameter.
+- `securo_shared_with_viewer` is `PARALLEL SAFE` and the policy reads it in `FROM` (`id IN (SELECT s FROM securo_shared_with_viewer() s)`).
+- The aggregate-first account balances (#2055) are `MATERIALIZED` CTEs. With the filter in place the planner guesses one row per total and, as plain subqueries, rescanned the costliest one for each account.
+
+The rows each policy lets through are the same; only when the expression is evaluated changed. `securo_shared_classification` is still parallel unsafe, so the income and expense filters that read it keep serial plans for now.
+
 ## Not covered yet
 
 - `workspace_members`, `access_tokens`, `groups`, `group_members`, `group_settlements` and `transaction_splits` have no policy. User-owned and instance tables (ADR 0002) have none either.
@@ -33,4 +43,4 @@ The workspace boundary (ADR 0002) is a filter each query has to remember. Tests 
 
 ## Enforced by
 
-`backend/tests/test_row_security_postgres.py`, as a real restricted role: every covered table read, inserted, updated and deleted across workspaces, the context across commits and the pool, each scheduled job, shared transactions, startup, and a sign-up to transactions pass over HTTP. A new table with `workspace_id` is covered unless listed.
+`backend/tests/test_row_security_postgres.py`, as a real restricted role: every covered table read, inserted, updated and deleted across workspaces, the context across commits and the pool, each scheduled job, shared transactions (also inside a parallel worker), the policies' form that keeps the workspace read once per statement, startup, and a sign-up to transactions pass over HTTP. A new table with `workspace_id` is covered unless listed.
