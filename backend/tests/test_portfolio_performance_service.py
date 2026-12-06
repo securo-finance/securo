@@ -1781,6 +1781,60 @@ async def test_synced_ledger_counts_purchases_exactly(
 
 
 @pytest.mark.asyncio
+async def test_a_synced_holding_the_provider_reports_gone_without_a_sale_leaves_at_its_value(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Bought through the connection, then reported withdrawn with no sale
+    trade and no price: it left at its last value, not as a total loss."""
+    end = date(2026, 3, 20)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ABCD3",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        sell_date=date(2026, 3, 10),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal("20.00"),
+            date=date(2026, 3, 2),
+            source="pluggy",
+        )
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            price=Decimal(price),
+            date=point_date,
+            source="sync",
+        )
+        for point_date, amount, price in [
+            (date(2026, 3, 3), "200.00", "20.00"),
+            (date(2026, 3, 10), "220.00", "22.00"),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+    )
+    assert result.portfolio_return == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
 async def test_placeholder_after_partial_redemption_is_not_a_valuation(
     session: AsyncSession, test_user: User, test_workspace
 ):
