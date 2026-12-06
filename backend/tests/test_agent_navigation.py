@@ -143,6 +143,12 @@ def test_report_periods_match_the_page():
 
 
 
+def test_the_assistant_can_open_the_bank_export_guide():
+    page, url, _ = app_map.build("import", {"guide": True})
+    assert url == "/import?guide=1"
+    assert "Nubank" in next(p for p in page.params if p.name == "guide").about
+
+
 def test_names_from_the_data_tools_are_read_as_the_pages_own():
     _, url, _ = app_map.build("transactions", {"from_date": "2026-11-01", "to_date": "2026-11-30", "uncategorized": True})
     assert url == "/transactions?from=2026-11-01&to=2026-11-30&uncategorized=1"

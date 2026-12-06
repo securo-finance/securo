@@ -3419,7 +3419,8 @@
     "introWelcomeNamed": "Benvenuto, {{name}}",
     "introTagline": "I tuoi soldi, a modo tuo.",
     "introSkip": "Fai clic o premi un tasto per continuare",
-    "loadFailed": "Non sono riuscito a caricare le domande."
+    "loadFailed": "Non sono riuscito a caricare le domande.",
+    "pdfNotYet": "Prima di tutto: gli estratti in PDF non vengono ancora letti. Collega la tua banca, oppure esporta l'estratto in OFX o CSV; la pagina Importa ha una guida per le principali banche brasiliane."
   },
   "gettingStarted": {
     "doneTitle": "Tutto configurato",
@@ -5301,5 +5302,24 @@
     "lastCharge": "Ultimo addebito: {{amount}}",
     "habitsHint": "Spese frequenti nello stesso posto, importi variabili.",
     "onlyActive": "Solo attive"
+  },
+  "bankExportGuide": {
+    "title": "Esporta l'estratto conto dalla tua banca",
+    "intro": "La maggior parte delle banche salva l'estratto come file OFX (a volte chiamato “Money 2000”) o CSV. Scegli il periodo, salva il file e caricalo qui.",
+    "lead": "Hai solo il PDF della banca? Scopri come esportare l'estratto in OFX o CSV.",
+    "pdfNotYet": "Gli estratti in PDF non vengono ancora letti. Collega la tua banca, oppure esporta l'estratto in OFX o CSV e caricalo qui.",
+    "connectBank": "Collega la mia banca",
+    "open": "Come esportare dalla tua banca",
+    "fileRefused": "I file PDF e le foto non si possono importare qui. Esporta l'estratto in OFX o CSV dalla tua banca e carica quel file.",
+    "tip": "I nomi dei menu cambiano tra le versioni dell'app. Se non li trovi, cerca “Exportar”, “Salvar como” o “OFX” nella schermata dell'estratto.",
+    "banks": {
+      "nubank": "Nell'app, tocca il saldo del conto, poi “Exportar extrato” e scegli il mese. I file OFX e CSV arrivano via e-mail.",
+      "itau": "Nell'home banking dal computer, apri “Extrato”, scegli il periodo e salva in OFX (“Money 2000”).",
+      "bradesco": "Nell'home banking, vai su “Saldos e Extratos” → “Extrato Mensal / Por Período”, cerca il periodo, poi “Salvar como arquivo” → OFX (“Money 2000”).",
+      "bb": "Nell'home banking, vai su “Conta Corrente” → “Extrato”, scegli il periodo e salva in OFX (“Money 2000”).",
+      "caixa": "Nell'home banking, apri “Extrato por período”, scegli le date e seleziona OFX.",
+      "inter": "Nell'app, apri “Extrato”, tocca l'icona di esportazione e scegli OFX; il file arriva via e-mail. Nell'home banking: “Conta Digital” → “Extrato” → “Exportar” → OFX.",
+      "santander": "Nell'home banking, vai su “Conta Corrente” → “Extrato”, scegli il periodo e salva nel formato “Money” (OFX)."
+    }
   }
 }

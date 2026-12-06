@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -25,6 +25,8 @@ import { ImportHistory } from '@/components/import-history'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { DocumentStatementSummary } from '@/components/document-statement-summary'
+import { BankExportGuide } from '@/components/bank-export-guide'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import {
   DOCUMENT_EXTENSIONS,
   documentErrorMessage,
@@ -70,7 +72,9 @@ function toReviewTransactions(txns: ImportPreviewTransaction[]): ImportReviewTra
 function TransactionImportPanel() {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, hasModule } = useWorkspace()
+  const { managedInstance } = useFeatureFlags()
+  const [searchParams, setSearchParams] = useSearchParams()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -126,6 +130,18 @@ function TransactionImportPanel() {
   }, [doc.uploadError, t])
 
   const documentFailed = extraction?.status === 'failed'
+  // A hosted instance reads no PDF statements (ADR 0064): the screen says so
+  // before anyone tries, and points to connecting the bank or to an OFX/CSV.
+  const pdfNotRead = managedInstance && !documentAiEnabled
+
+  // The guide lives in the address (?guide=1), so the assistant can open it.
+  const guideOpen = searchParams.get('guide') === '1'
+  const setGuideOpen = (open: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (open) params.set('guide', '1')
+    else params.delete('guide')
+    setSearchParams(params, { replace: true })
+  }
 
   const { data: accountsList } = useQuery({
     queryKey: ['accounts'],
@@ -229,6 +245,13 @@ function TransactionImportPanel() {
   }
 
   function processFile(file: File) {
+    // Without document reading a PDF or a photo can't be parsed: say what to
+    // bring instead of sending it to fail as an unknown format.
+    if (!documentAiEnabled && isDocumentFile(file.name)) {
+      toast.error(t('bankExportGuide.fileRefused'))
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
     setFileName(file.name)
     setCurrentFile(file)
     resetCsvOptions()
@@ -453,6 +476,25 @@ function TransactionImportPanel() {
           )}
         </div>
       </div>}
+
+      {canWrite && !previewData && (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">
+            {pdfNotRead ? t('bankExportGuide.pdfNotYet') : t('bankExportGuide.lead')}
+          </p>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {pdfNotRead && hasModule('accounts') && (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/accounts">{t('bankExportGuide.connectBank')}</Link>
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => setGuideOpen(true)}>
+              {t('bankExportGuide.open')}
+            </Button>
+          </div>
+        </div>
+      )}
+      <BankExportGuide open={guideOpen} onOpenChange={setGuideOpen} />
 
       {/* Review section */}
       {previewData && (

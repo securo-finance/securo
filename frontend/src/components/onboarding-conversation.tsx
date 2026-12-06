@@ -15,6 +15,7 @@ import { ShellLogo } from '@/components/shell-logo'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useChooseLanguage } from '@/hooks/use-choose-language'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { connections, onboarding as onboardingApi } from '@/lib/api'
 import { resolveSupportedLang, SUPPORTED_LANGS } from '@/lib/i18n'
 import { markOnboardingDoneHere } from '@/lib/onboarding-done'
@@ -82,6 +83,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const { user } = useAuth()
   const { current, workspaces, hasModule, refresh, switchWorkspace } = useWorkspace()
   const chooseLanguage = useChooseLanguage()
+  const { managedInstance, documentAiEnabled } = useFeatureFlags()
   const queryClient = useQueryClient()
   const language = resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language)
 
@@ -238,6 +240,11 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const goToNumbers = (chosen: string[]) => {
     const lead = chosen[0] ? `numbers.${chosen[0]}` : 'numbers.default'
     say({ from: 'securo', key: lead })
+    // A hosted instance reads no PDF statements (ADR 0064): said before the
+    // person picks "Import a statement" with only the bank's PDF in hand.
+    if (managedInstance && !documentAiEnabled && hasModule('import')) {
+      say({ from: 'securo', key: 'pdfNotYet' })
+    }
     setStage('numbers')
   }
 

@@ -3404,7 +3404,8 @@
     "introWelcomeNamed": "欢迎，{{name}}",
     "introTagline": "你的钱，你做主。",
     "introSkip": "点击或按任意键继续",
-    "loadFailed": "无法加载问题。"
+    "loadFailed": "无法加载问题。",
+    "pdfNotYet": "先说一点:暂时还不能读取 PDF 对账单。请连接你的银行,或把对账单导出为 OFX 或 CSV;导入页面有巴西主要银行的导出指南。"
   },
   "gettingStarted": {
     "doneTitle": "设置完成",
@@ -5279,5 +5280,24 @@
     "lastCharge": "最近一次扣费：{{amount}}",
     "habitsHint": "在同一处频繁消费，金额不固定。",
     "onlyActive": "仅显示有效"
+  },
+  "bankExportGuide": {
+    "title": "从银行导出对账单",
+    "intro": "大多数银行可以把对账单保存为 OFX 文件(有时叫“Money 2000”)或 CSV。选择时间段,保存文件,然后在这里上传。",
+    "lead": "只有银行的 PDF?看看如何把对账单导出为 OFX 或 CSV。",
+    "pdfNotYet": "暂时还不能读取 PDF 对账单。请连接你的银行,或把对账单导出为 OFX 或 CSV 后在这里上传。",
+    "connectBank": "连接我的银行",
+    "open": "如何从银行导出",
+    "fileRefused": "这里无法导入 PDF 文件和照片。请在银行把对账单导出为 OFX 或 CSV,然后上传该文件。",
+    "tip": "菜单名称会随应用版本变化。如果找不到,请在对账单页面查找“Exportar”“Salvar como”或“OFX”。",
+    "banks": {
+      "nubank": "在 App 中点击账户余额,再点“Exportar extrato”并选择月份。OFX 和 CSV 文件会发送到你的邮箱。",
+      "itau": "在电脑上的网上银行打开“Extrato”,选择时间段并保存为 OFX(“Money 2000”)。",
+      "bradesco": "在网上银行进入“Saldos e Extratos”→“Extrato Mensal / Por Período”,查询时间段,然后选“Salvar como arquivo”→ OFX(“Money 2000”)。",
+      "bb": "在网上银行进入“Conta Corrente”→“Extrato”,选择时间段并保存为 OFX(“Money 2000”)。",
+      "caixa": "在网上银行打开“Extrato por período”,选择日期并选 OFX。",
+      "inter": "在 App 中打开“Extrato”,点导出图标并选 OFX,文件会发送到邮箱。网上银行:“Conta Digital”→“Extrato”→“Exportar”→ OFX。",
+      "santander": "在网上银行进入“Conta Corrente”→“Extrato”,选择时间段并以“Money”(OFX)格式保存。"
+    }
   }
 }

@@ -3404,7 +3404,8 @@
     "introWelcomeNamed": "Welcome, {{name}}",
     "introTagline": "Your money, on your terms.",
     "introSkip": "Click or press any key to continue",
-    "loadFailed": "I couldn't load the questions."
+    "loadFailed": "I couldn't load the questions.",
+    "pdfNotYet": "One thing first: PDF statements aren't read yet. Connect your bank, or export the statement as OFX or CSV; the Import page has a guide for the main Brazilian banks."
   },
   "gettingStarted": {
     "doneTitle": "You're set up",
@@ -5279,5 +5280,24 @@
     "lastCharge": "Last charge: {{amount}}",
     "habitsHint": "Frequent spending at the same place, amounts vary.",
     "onlyActive": "Active only"
+  },
+  "bankExportGuide": {
+    "title": "Export a statement from your bank",
+    "intro": "Most banks save the statement as an OFX file (sometimes called “Money 2000”) or as CSV. Pick the period, save the file and upload it here.",
+    "lead": "Only have the PDF from your bank? See how to export the statement as OFX or CSV.",
+    "pdfNotYet": "PDF statements aren't read yet. Connect your bank, or export the statement as OFX or CSV and upload it here.",
+    "connectBank": "Connect your bank",
+    "open": "How to export from your bank",
+    "fileRefused": "PDF files and photos can't be imported here. Export the statement as OFX or CSV from your bank and upload that file.",
+    "tip": "Menu names change between app versions. If you can't find them, look for “Exportar”, “Salvar como” or “OFX” on the statement screen.",
+    "banks": {
+      "nubank": "In the app, tap your account balance, then “Exportar extrato” and pick the month. The OFX and CSV files arrive by email.",
+      "itau": "In internet banking on a computer, open “Extrato”, pick the period and save it as OFX (“Money 2000”).",
+      "bradesco": "In internet banking, go to “Saldos e Extratos” → “Extrato Mensal / Por Período”, search the period, then “Salvar como arquivo” → OFX (“Money 2000”).",
+      "bb": "In internet banking, go to “Conta Corrente” → “Extrato”, pick the period and save it as OFX (“Money 2000”).",
+      "caixa": "In internet banking, open “Extrato por período”, pick the dates and choose OFX.",
+      "inter": "In the app, open “Extrato”, tap the export icon and choose OFX; the file arrives by email. In internet banking: “Conta Digital” → “Extrato” → “Exportar” → OFX.",
+      "santander": "In internet banking, go to “Conta Corrente” → “Extrato”, pick the period and save it in the “Money” (OFX) format."
+    }
   }
 }

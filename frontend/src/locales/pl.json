@@ -3538,7 +3538,8 @@
     "introWelcomeNamed": "Witaj, {{name}}",
     "introTagline": "Twoje pieniądze, na Twoich zasadach.",
     "introSkip": "Kliknij lub naciśnij dowolny klawisz, aby kontynuować",
-    "loadFailed": "Nie udało się wczytać pytań."
+    "loadFailed": "Nie udało się wczytać pytań.",
+    "pdfNotYet": "Najpierw jedno: wyciągi w PDF nie są jeszcze odczytywane. Połącz swój bank albo wyeksportuj wyciąg do OFX lub CSV; na stronie Import jest poradnik dla głównych banków brazylijskich."
   },
   "gettingStarted": {
     "doneTitle": "Wszystko skonfigurowane",
@@ -5455,5 +5456,24 @@
     "lastCharge": "Ostatnie obciążenie: {{amount}}",
     "habitsHint": "Częste wydatki w tym samym miejscu, różne kwoty.",
     "onlyActive": "Tylko aktywne"
+  },
+  "bankExportGuide": {
+    "title": "Wyeksportuj wyciąg z banku",
+    "intro": "Większość banków zapisuje wyciąg jako plik OFX (czasem nazywany „Money 2000”) lub CSV. Wybierz okres, zapisz plik i prześlij go tutaj.",
+    "lead": "Masz tylko PDF z banku? Zobacz, jak wyeksportować wyciąg do OFX lub CSV.",
+    "pdfNotYet": "Wyciągi w PDF nie są jeszcze odczytywane. Połącz swój bank albo wyeksportuj wyciąg do OFX lub CSV i prześlij go tutaj.",
+    "connectBank": "Połącz mój bank",
+    "open": "Jak wyeksportować z banku",
+    "fileRefused": "Plików PDF i zdjęć nie można tu zaimportować. Wyeksportuj wyciąg do OFX lub CSV w swoim banku i prześlij ten plik.",
+    "tip": "Nazwy menu zmieniają się między wersjami aplikacji. Jeśli ich nie znajdziesz, szukaj „Exportar”, „Salvar como” lub „OFX” na ekranie wyciągu.",
+    "banks": {
+      "nubank": "W aplikacji stuknij saldo konta, potem „Exportar extrato” i wybierz miesiąc. Pliki OFX i CSV przychodzą e-mailem.",
+      "itau": "W bankowości internetowej na komputerze otwórz „Extrato”, wybierz okres i zapisz jako OFX („Money 2000”).",
+      "bradesco": "W bankowości internetowej przejdź do „Saldos e Extratos” → „Extrato Mensal / Por Período”, wyszukaj okres, potem „Salvar como arquivo” → OFX („Money 2000”).",
+      "bb": "W bankowości internetowej przejdź do „Conta Corrente” → „Extrato”, wybierz okres i zapisz jako OFX („Money 2000”).",
+      "caixa": "W bankowości internetowej otwórz „Extrato por período”, wybierz daty i zaznacz OFX.",
+      "inter": "W aplikacji otwórz „Extrato”, stuknij ikonę eksportu i wybierz OFX; plik przychodzi e-mailem. W bankowości internetowej: „Conta Digital” → „Extrato” → „Exportar” → OFX.",
+      "santander": "W bankowości internetowej przejdź do „Conta Corrente” → „Extrato”, wybierz okres i zapisz w formacie „Money” (OFX)."
+    }
   }
 }
