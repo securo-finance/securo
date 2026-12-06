@@ -37,10 +37,15 @@ vi.mock('@/contexts/workspace-context', () => ({
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
 }))
 
+const RENT_CATEGORY_ID = '11111111-1111-4111-8111-111111111111'
+const HOUSING_GROUP_ID = '22222222-2222-4222-8222-222222222222'
+const HIDDEN_LEGACY_GROUP_ID = '33333333-3333-4333-8333-333333333333'
+const OTHER_HIDDEN_GROUP_ID = '44444444-4444-4444-8444-444444444444'
+
 const rentCategory: Category = {
-  id: 'cat-rent',
+  id: RENT_CATEGORY_ID,
   user_id: 'user-1',
-  group_id: 'group-housing',
+  group_id: HOUSING_GROUP_ID,
   name: 'Rent',
   icon: 'home',
   color: '#336699',
@@ -51,7 +56,7 @@ const rentCategory: Category = {
 }
 
 const housingGroup: CategoryGroup = {
-  id: 'group-housing',
+  id: HOUSING_GROUP_ID,
   user_id: 'user-1',
   name: 'Housing',
   icon: 'home',
@@ -63,7 +68,7 @@ const housingGroup: CategoryGroup = {
 }
 
 const hiddenLegacyGroup: CategoryGroup = {
-  id: 'group-hidden-system',
+  id: HIDDEN_LEGACY_GROUP_ID,
   user_id: 'user-1',
   name: 'Legacy Transfers',
   icon: 'arrow-left-right',
@@ -75,7 +80,7 @@ const hiddenLegacyGroup: CategoryGroup = {
 }
 
 const otherHiddenGroup: CategoryGroup = {
-  id: 'group-hidden-other',
+  id: OTHER_HIDDEN_GROUP_ID,
   user_id: 'user-1',
   name: 'Unused Hidden Group',
   icon: 'archive',
@@ -92,8 +97,8 @@ const categoryRule: Rule = {
   name: 'Rent tagger',
   conditions_op: 'and',
   conditions: [
-    { field: 'category_id', op: 'equals', value: 'cat-rent' },
-    { field: 'category_group_id', op: 'not_equals', value: 'group-housing' },
+    { field: 'category_id', op: 'equals', value: RENT_CATEGORY_ID },
+    { field: 'category_group_id', op: 'not_equals', value: HOUSING_GROUP_ID },
   ],
   actions: [{ op: 'append_notes', value: '#check' }],
   priority: 0,
@@ -136,7 +141,7 @@ describe('RulesPage category and category group condition summaries (#926)', () 
       name: 'Legacy transfer tagger',
       conditions_op: 'and',
       conditions: [
-        { field: 'category_group_id', op: 'equals', value: 'group-hidden-system' },
+        { field: 'category_group_id', op: 'equals', value: HIDDEN_LEGACY_GROUP_ID },
       ],
       actions: [{ op: 'append_notes', value: '#legacy' }],
       priority: 1,
@@ -150,7 +155,7 @@ describe('RulesPage category and category group condition summaries (#926)', () 
     expect(
       await screen.findByText('Category group is "Legacy Transfers"'),
     ).toBeInTheDocument()
-    expect(screen.queryByText(/group-hidden-system/)).not.toBeInTheDocument()
+    expect(screen.queryByText(HIDDEN_LEGACY_GROUP_ID)).not.toBeInTheDocument()
 
     await user.click(screen.getByText('Legacy transfer tagger'))
 
@@ -158,7 +163,7 @@ describe('RulesPage category and category group condition summaries (#926)', () 
     const groupSelect = Array.from(dialog.querySelectorAll('select')).find(
       (s) => s.options[0]?.textContent === t('rules.selectCategoryGroup'),
     ) as HTMLSelectElement
-    expect(groupSelect.value).toBe('group-hidden-system')
+    expect(groupSelect.value).toBe(HIDDEN_LEGACY_GROUP_ID)
     expect(Array.from(groupSelect.options).map((o) => o.textContent)).toEqual([
       t('rules.selectCategoryGroup'),
       'Legacy Transfers',
@@ -174,7 +179,7 @@ describe('RulesPage category and category group condition summaries (#926)', () 
       name: 'Fixed costs',
       conditions_op: 'and',
       conditions: [
-        { field: 'category_group_id', op: 'equals', value: 'group-housing' },
+        { field: 'category_group_id', op: 'equals', value: HOUSING_GROUP_ID },
       ],
       actions: [{ op: 'append_notes', value: '#fixed' }],
       priority: 0,
@@ -186,7 +191,7 @@ describe('RulesPage category and category group condition summaries (#926)', () 
       name: 'Monthly bill',
       conditions_op: 'and',
       conditions: [
-        { field: 'category_id', op: 'equals', value: 'cat-rent' },
+        { field: 'category_id', op: 'equals', value: RENT_CATEGORY_ID },
       ],
       actions: [{ op: 'append_notes', value: '#monthly' }],
       priority: 1,

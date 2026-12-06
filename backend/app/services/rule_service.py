@@ -901,6 +901,7 @@ async def preview_rules_for_transaction(
     *,
     skip_description: bool = False,
     skip_payee: bool = False,
+    allow_category_override: bool = False,
     workspace_rules: "WorkspaceRules | None" = None,
 ) -> Transaction:
     """Apply active rules to a detached preview and return it without persistence."""
@@ -912,6 +913,7 @@ async def preview_rules_for_transaction(
         skip_category_rules=skip_category_rules,
         skip_description=skip_description,
         skip_payee=skip_payee,
+        allow_category_override=allow_category_override,
         workspace_rules=workspace_rules,
     )
     return preview
@@ -1169,6 +1171,7 @@ async def apply_rules_to_transaction(
     *,
     skip_description: bool = False,
     skip_payee: bool = False,
+    allow_category_override: bool = False,
     workspace_rules: WorkspaceRules | None = None,
 ) -> None:
     """Apply all active rules to a transaction, modifying it in-place. Commits nothing.
@@ -1219,9 +1222,12 @@ async def apply_rules_to_transaction(
     )
 
     # A row split across categories is categorized: its lines hold the
-    # categories and its own category_id stays null.
+    # categories and its own category_id stays null. When `allow_category_override`
+    # is set (e.g. an import row seeded with its file's category so category
+    # conditions see it), the first matching `set_category` rule may still
+    # replace the seed.
     category_set = (
-        transaction.category_id is not None
+        (transaction.category_id is not None and not allow_category_override)
         or transaction.has_category_lines
         or skip_category_rules
     )

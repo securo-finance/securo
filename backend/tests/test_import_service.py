@@ -3548,6 +3548,122 @@ async def test_import_suggestions_seed_csv_category_for_category_conditions(
 
 
 @pytest.mark.asyncio
+async def test_import_transactions_seed_csv_category_for_category_conditions(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """Confirming a CSV import without a user-selected category_id must seed
+    rules with the file's category, matching preview: category conditions see
+    the CSV category, a matching set_category rule still overrides it, no-match
+    rows keep the CSV category, and explicit user choices or force_uncategorized
+    are preserved."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.schemas.transaction import TransactionImport
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    override_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Special Housing", icon="star", color="#009966",
+    )
+    manual_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Manual Pick", icon="check", color="#996600",
+    )
+    session.add_all([rent, misc, override_cat, manual_cat])
+    await session.flush()
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent to Misc",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Override housing landlord",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)},
+                {"field": "description", "op": "contains", "value": "LANDLORD"},
+            ],
+            actions=[{"op": "set_category", "value": str(override_cat.id)}],
+            priority=1,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    # Frontend sends category_name without suggested_category_id, and sets
+    # category_id only when the user explicitly picked a category.
+    rows = [
+        TransactionImport(
+            description="APARTMENT FEE", amount=Decimal("1500.00"),
+            date=date(2025, 4, 15), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="LANDLORD PAYMENT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 16), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="CORNER STORE", amount=Decimal("25.00"),
+            date=date(2025, 4, 17), type="debit", category_name=None,
+        ),
+        TransactionImport(
+            description="LANDLORD MANUAL", amount=Decimal("1500.00"),
+            date=date(2025, 4, 18), type="debit", category_name="Rent",
+            category_id=manual_cat.id,
+        ),
+        TransactionImport(
+            description="APARTMENT UNCAT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 19), type="debit", category_name="Rent",
+            force_uncategorized=True,
+        ),
+    ]
+
+    imported, skipped, _, import_id = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows,
+        "csv", detected_format="csv",
+    )
+
+    assert (imported, skipped) == (5, 0)
+    stored = {
+        tx.description: tx.category_id
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    assert stored["APARTMENT FEE"] == rent.id
+    assert stored["LANDLORD PAYMENT"] == override_cat.id
+    assert stored["CORNER STORE"] == misc.id
+    assert stored["LANDLORD MANUAL"] == manual_cat.id
+    assert stored["APARTMENT UNCAT"] is None
+
+
+@pytest.mark.asyncio
 async def test_import_posted_status_rule_applies_to_matched_recurring_placeholder(
     session: AsyncSession, test_user, test_workspace, test_account, test_categories,
 ):

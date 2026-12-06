@@ -1827,6 +1827,7 @@ async def import_transactions(
                 )
                 import_payee_id = payee_ids[import_payee_raw] = import_payee_entity.id
 
+        split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
         user_category_id = txn_data.category_id
         suggested_category_id = txn_data.suggested_category_id
         csv_category_id = (
@@ -1834,11 +1835,22 @@ async def import_transactions(
             if txn_data.category_name
             else None
         )
-        category_id = (
+        explicit_category_id = (
             None
             if txn_data.force_uncategorized
             else user_category_id or suggested_category_id
         )
+        # Seed rules with the file's own category (matching preview in
+        # `enrich_with_category_suggestions`) when the user has not chosen a
+        # category and the row is not split, while letting matching
+        # `set_category` rules override that seed.
+        seed_csv_category = (
+            explicit_category_id is None
+            and not txn_data.force_uncategorized
+            and split_payload is None
+            and csv_category_id is not None
+        )
+        category_id = csv_category_id if seed_csv_category else explicit_category_id
 
         incoming = Transaction(
             user_id=user_id,
@@ -1867,7 +1879,8 @@ async def import_transactions(
             session,
             user_id,
             incoming,
-            skip_category_rules=txn_data.force_uncategorized,
+            skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
+            allow_category_override=seed_csv_category,
             workspace_rules=workspace_rules,
         )
         if preview.category_id is None and not txn_data.force_uncategorized:
@@ -2016,7 +2029,6 @@ async def import_transactions(
         if recurring_link is not None:
             recurring_match_service.advance_past(recurring_link, txn_data.date)
 
-        split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
         await apply_rules_to_transaction(
             session,
             user_id,
@@ -2024,6 +2036,7 @@ async def import_transactions(
             # A split brought back from an export keeps its categories; rules
             # never categorize a split row.
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
+            allow_category_override=seed_csv_category,
             workspace_rules=workspace_rules,
         )
         if split_payload is not None:
