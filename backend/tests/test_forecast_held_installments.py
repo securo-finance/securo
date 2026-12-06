@@ -181,6 +181,7 @@ async def test_cash_flow_takes_each_held_installment_off_in_its_own_month(
 
     totals = {b.key: b.value for b in report.summary.breakdowns}
     assert totals["startingBalance"] == pytest.approx(0.0)
+    assert report.meta.held_installments == pytest.approx(400.0)
     assert totals["projectedExpenses"] == pytest.approx(400.0)
     assert totals["endingBalance"] == pytest.approx(-400.0)
     trend = {p.date: p.value for p in report.trend}
@@ -318,6 +319,7 @@ async def test_cash_flow_walk_still_applies_installments_no_balance_holds(
 
     totals = {b.key: b.value for b in report.summary.breakdowns}
     assert totals["endingBalance"] == pytest.approx(totals["startingBalance"] - 400.0)
+    assert report.meta.held_installments is None
 
 
 async def _future_charge_naming_no_purchase(session, card: Account) -> None:
@@ -425,3 +427,105 @@ async def test_netted_curve_takes_a_held_installments_reimbursed_part_out(
     assert netted.netted is True
     assert real.current[-1].balance == pytest.approx(-200.0)
     assert netted.current[-1].balance == pytest.approx(real.current[-1].balance)
+
+
+@pytest.mark.asyncio
+async def test_accrual_cash_flow_takes_out_an_installment_billed_past_the_chart(
+    session, test_user, test_workspace
+):
+    """In accrual mode the walk dates a row by its bill. An installment dated
+    inside the chart but billed after it is taken out of the start too, so
+    the start leaves out every held installment and the end keeps the one
+    the chart never bills."""
+    from app.services import admin_service
+
+    await admin_service.set_app_setting(session, "credit_card_accounting_mode", "accrual")
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card, status="posted")
+    last = (await session.execute(
+        select(Transaction).where(
+            Transaction.account_id == card.id, Transaction.installment_number == 3
+        )
+    )).scalar_one()
+    last.effective_date = add_months(last.date, 3)
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 2, "monthly", card.currency
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert report.meta.held_installments == pytest.approx(400.0)
+    assert totals["startingBalance"] == pytest.approx(0.0)
+    assert totals["endingBalance"] == pytest.approx(-200.0)
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_takes_a_pending_installment_off_once_when_billed_before_its_date(
+    session, test_user, test_workspace
+):
+    """A pending row is walked on its bill date. Billed inside the chart but
+    dated after it, it is taken out of the start once, not also as past the
+    chart."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card, status="pending")
+    last = (await session.execute(select(Transaction).where(
+        Transaction.account_id == card.id, Transaction.installment_number == 3
+    ))).scalar_one()
+    last.date = add_months(date.today(), 4)
+    last.effective_date = last.date
+    last.effective_bill_date = add_months(date.today(), 1)
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 2, "monthly", card.currency
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert report.meta.held_installments == pytest.approx(400.0)
+    assert totals["startingBalance"] == pytest.approx(0.0)
+    assert totals["endingBalance"] == pytest.approx(-400.0)
+
+
+@pytest.mark.asyncio
+async def test_accrual_cash_flow_keeps_a_past_dated_installment_in_the_start(
+    session, test_user, test_workspace
+):
+    """An installment dated today or earlier is debt today, whatever its bill
+    date: it stays in the start."""
+    from app.services import admin_service
+
+    await admin_service.set_app_setting(session, "credit_card_accounting_mode", "accrual")
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card, status="posted")
+    first = (await session.execute(select(Transaction).where(
+        Transaction.account_id == card.id, Transaction.installment_number == 2
+    ))).scalar_one()
+    first.date = date.today() - timedelta(days=1)
+    first.effective_date = add_months(date.today(), 4)
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 2, "monthly", card.currency
+    )
+
+    assert report.meta.held_installments == pytest.approx(200.0)
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_nets_a_held_credit_installment(session, test_user, test_workspace):
+    """A refunded installment nets against the debt: nothing is left out, so
+    there is nothing to label."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card, status="posted")
+    refund = (await session.execute(select(Transaction).where(
+        Transaction.account_id == card.id, Transaction.installment_number == 3
+    ))).scalar_one()
+    refund.type = "credit"
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 6, "monthly", card.currency
+    )
+
+    assert report.meta.held_installments is None

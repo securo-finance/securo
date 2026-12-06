@@ -2606,6 +2606,7 @@
     "change": "Variation",
     "inflowOutflow": "Entrées vs sorties",
     "startingBalance": "Solde de départ",
+    "startingBalanceHeld": "Hors {{amount}} d’échéances de carte non encore facturées",
     "endingBalance": "Solde projeté",
     "runwayNegativeOn": "Le solde devient négatif le {{date}}",
     "runwayAlreadyNegative": "Déjà négatif",

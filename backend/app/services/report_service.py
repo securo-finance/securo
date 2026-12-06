@@ -1788,8 +1788,8 @@ async def get_cash_flow_report(
     # A card's provider balance already holds its future installments. Cash
     # flow shows when money leaves, so each one the walk applies on its date
     # is taken out of the starting balance at the amount the walk applies
-    # (``held_applied``), and the ones dated past the chart are taken out
-    # below; the debt is not counted from today and again on each date.
+    # (``held_applied``), and the ones the walk dates past the chart are taken
+    # out below; the debt is not counted from today and again on each date.
     held_applied = 0.0
     for report_date, balance_date, tx_type, amt, amt_primary, ccy, held in posted_result.all():
         if amt_primary is not None:
@@ -1877,11 +1877,13 @@ async def get_cash_flow_report(
             else:
                 current_balance -= amount_primary
 
-    current_balance -= held_applied
+    held_out = held_applied
     for ccy, unbilled in (await _unbilled_installments_by_currency(
-        session, await _get_open_accounts(session, workspace_id, account_ids), after=end,
+        session, await _get_open_accounts(session, workspace_id, account_ids),
+        after=end, after_col=forecast_balance_date_col,
     )).items():
-        current_balance -= await _to_primary(Decimal(str(unbilled)), ccy)
+        held_out += await _to_primary(Decimal(str(unbilled)), ccy)
+    current_balance -= held_out
 
     # 3. Forward projection. Default: deterministic recurring rules.
     #    Baseline mode: replace them with a historical-mean estimate so the
@@ -2120,6 +2122,7 @@ async def get_cash_flow_report(
         runway_date=runway_date.isoformat() if runway_date else None,
         lowest_balance=round(lowest_balance, 2),
         lowest_balance_date=lowest_balance_date.isoformat(),
+        held_installments=round(-held_out, 2) if held_out < 0 else None,
     )
 
     composition: list[ReportCompositionItem] = []

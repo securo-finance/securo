@@ -2606,6 +2606,7 @@
     "change": "Variación",
     "inflowOutflow": "Entrada vs. salida",
     "startingBalance": "Saldo inicial",
+    "startingBalanceHeld": "Sin {{amount}} en cuotas de tarjeta por facturar",
     "endingBalance": "Saldo proyectado",
     "runwayNegativeOn": "El saldo queda en negativo el {{date}}",
     "runwayAlreadyNegative": "Ya está en negativo",

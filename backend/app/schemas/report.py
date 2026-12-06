@@ -55,6 +55,10 @@ class ReportMeta(BaseModel):
     runway_date: str | None = None
     lowest_balance: float | None = None
     lowest_balance_date: str | None = None
+    # Cash flow only: the card installments still to be billed that the
+    # starting balance leaves out, as a positive amount owed. Each one leaves
+    # on its own date in the projection instead.
+    held_installments: float | None = None
 
 
 class CategoryTrendItem(BaseModel):

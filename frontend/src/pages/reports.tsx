@@ -592,6 +592,10 @@ export default function ReportsPage() {
   const runwayDate = meta?.type === 'cash_flow' ? meta.runway_date ?? null : null
   const lowestBalance = meta?.type === 'cash_flow' ? meta.lowest_balance ?? null : null
   const lowestBalanceDate = meta?.type === 'cash_flow' ? meta.lowest_balance_date ?? null : null
+  // Card installments still to be billed that the starting balance leaves
+  // out: each one leaves on its own date, so the start differs from the
+  // accounts' balance today by this amount.
+  const heldInstallments = meta?.type === 'cash_flow' ? meta.held_installments ?? null : null
   // The backend reports today as the runway date when the balance is already
   // below zero, which is a different thing to say than "it will go negative".
   // It reckons that day in the workspace's own timezone, so this has to as
@@ -1169,6 +1173,13 @@ export default function ReportsPage() {
                     <p className="text-lg font-bold tabular-nums text-foreground whitespace-nowrap">
                       {mask(formatCurrency(b.value, userCurrency, locale))}
                     </p>
+                    {b.key === 'startingBalance' && heldInstallments && heldInstallments > 0 ? (
+                      <p className="text-xs text-muted-foreground max-w-52" data-testid="cash-flow-held-installments">
+                        {t('reports.startingBalanceHeld', {
+                          amount: mask(formatCurrency(heldInstallments, userCurrency, locale)),
+                        })}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
                 {/* Cash flow only: the lowest point of the projection. It keeps

@@ -2747,6 +2747,7 @@
     "change": "Změna",
     "inflowOutflow": "Příliv vs odliv",
     "startingBalance": "Počáteční zůstatek",
+    "startingBalanceHeld": "Bez {{amount}} dosud nevyúčtovaných splátek karty",
     "endingBalance": "Předpokládaný zůstatek",
     "runwayNegativeOn": "Zůstatek bude záporný {{date}}",
     "runwayAlreadyNegative": "Už v mínusu",

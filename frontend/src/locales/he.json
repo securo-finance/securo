@@ -2620,6 +2620,7 @@
     "change": "שינוי",
     "inflowOutflow": "כניסות מול יציאות",
     "startingBalance": "יתרת פתיחה",
+    "startingBalanceHeld": "ללא {{amount}} בתשלומי כרטיס שטרם חויבו",
     "endingBalance": "יתרה צפויה",
     "runwayNegativeOn": "היתרה הופכת לשלילית ב-{{date}}",
     "runwayAlreadyNegative": "כבר שלילית",

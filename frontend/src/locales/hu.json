@@ -2597,6 +2597,7 @@
     "change": "Változás",
     "inflowOutflow": "Beáramlás és kiáramlás",
     "startingBalance": "Nyitó egyenleg",
+    "startingBalanceHeld": "{{amount}} még nem számlázott kártyarészlet nélkül",
     "endingBalance": "Várható egyenleg",
     "runwayNegativeOn": "Az egyenleg negatívba fordul: {{date}}",
     "runwayAlreadyNegative": "Már negatív",

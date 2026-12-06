@@ -2599,6 +2599,7 @@
     "change": "Verandering",
     "inflowOutflow": "Instroom versus uitstroom",
     "startingBalance": "Beginsaldo",
+    "startingBalanceHeld": "Zonder {{amount}} aan nog niet gefactureerde kaarttermijnen",
     "endingBalance": "Geprojecteerd saldo",
     "runwayNegativeOn": "Het saldo wordt negatief op {{date}}",
     "runwayAlreadyNegative": "Al negatief",

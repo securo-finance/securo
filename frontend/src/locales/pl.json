@@ -2704,6 +2704,7 @@
     "change": "Zmiana",
     "inflowOutflow": "Wpływy a wypływy",
     "startingBalance": "Saldo początkowe",
+    "startingBalanceHeld": "Bez {{amount}} niezafakturowanych jeszcze rat karty",
     "endingBalance": "Saldo prognozowane",
     "runwayNegativeOn": "Saldo spadnie poniżej zera {{date}}",
     "runwayAlreadyNegative": "Już na minusie",

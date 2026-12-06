@@ -1615,6 +1615,7 @@ def _series_purchase_date(
 
 async def _future_installments(
     session: AsyncSession, accounts: list[Account], *, after: Optional[date] = None,
+    after_col=None,
 ) -> dict[uuid.UUID, list[tuple[date, float]]]:
     """Per account, the installments dated after today that its provider balance
     holds, each as (purchase date, signed amount in the account's currency).
@@ -1624,13 +1625,16 @@ async def _future_installments(
     purchase date stays in every snapshot, as before (#1554). Status does not
     matter, since the provider balance holds them pending or posted. Ignored
     rows and rows in an ignored category stay out, as everywhere else in a
-    balance. ``after`` keeps only the rows dated after it (and after today).
+    balance. ``after`` keeps only the rows whose ``after_col`` (their date by
+    default) falls after it.
     """
     ids = [a.id for a in accounts if _holds_future_installments(a)]
     if not ids:
         return {}
     today = app_today()
-    dated_after = max(today, after) if after is not None else today
+    later = [] if after is None else [
+        (after_col if after_col is not None else Transaction.date) > after
+    ]
     rows = await session.execute(
         select(
             Transaction.account_id,
@@ -1643,7 +1647,8 @@ async def _future_installments(
         .outerjoin(Category, Transaction.category_id == Category.id)
         .where(
             Transaction.account_id.in_(ids),
-            Transaction.date > dated_after,
+            Transaction.date > today,
+            *later,
             Transaction.installment_purchase_date.is_not(None),
             Transaction.source != "opening_balance",
             Transaction.is_ignored == False,
@@ -1662,7 +1667,7 @@ async def _future_installments(
 
 async def _unbilled_installments_by_currency(
     session: AsyncSession, accounts: list[Account], cutoff: Optional[date] = None,
-    *, after: Optional[date] = None,
+    *, after: Optional[date] = None, after_col=None,
 ) -> dict[str, float]:
     """Per currency, the signed sum of the future installments that the
     accounts' provider balances hold (``_future_installments``). With a past
@@ -1676,7 +1681,7 @@ async def _unbilled_installments_by_currency(
     currency_of = {account.id: account.currency for account in accounts}
     totals: dict[str, float] = {}
     for account_id, installments in (
-        await _future_installments(session, accounts, after=after)
+        await _future_installments(session, accounts, after=after, after_col=after_col)
     ).items():
         currency = currency_of[account_id]
         held = sum(amount for _, amount in installments)

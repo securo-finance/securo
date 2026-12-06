@@ -2597,6 +2597,7 @@
     "change": "变动",
     "inflowOutflow": "流入与流出",
     "startingBalance": "期初余额",
+    "startingBalanceHeld": "不含尚未出账的信用卡分期 {{amount}}",
     "endingBalance": "预计余额",
     "runwayNegativeOn": "余额将于 {{date}} 转为负值",
     "runwayAlreadyNegative": "当前已为负值",
