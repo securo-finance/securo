@@ -2825,7 +2825,20 @@
       "page": "Strana {{page}} z {{pages}}",
       "previousPage": "Predchádzajúca strana",
       "nextPage": "Ďalšia strana"
-    }
+    },
+    "rangeHint30d": "Posledných 30 dní",
+    "rangeHintLast3m": "Posledné 3 mesiace",
+    "rangeHintLast6m": "Posledných 6 mesiacov",
+    "rangeHintLast12m": "Posledných 12 mesiacov",
+    "rangeHintLast24m": "Posledných 24 mesiacov",
+    "rangeHintYtd": "Od začiatku roka",
+    "rangeHintNext3m": "Nasledujúce 3 mesiace",
+    "rangeHintNext6m": "Nasledujúcich 6 mesiacov",
+    "rangeHintNext12m": "Nasledujúcich 12 mesiacov",
+    "intervalHintDaily": "Denne",
+    "intervalHintWeekly": "Týždenne",
+    "intervalHintMonthly": "Mesačne",
+    "intervalHintYearly": "Ročne"
   },
   "payees": {
     "noPayeeFound": "Príjemca sa nenašiel.",

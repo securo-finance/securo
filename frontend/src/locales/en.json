@@ -2691,7 +2691,20 @@
       "page": "Page {{page}} of {{pages}}",
       "previousPage": "Previous page",
       "nextPage": "Next page"
-    }
+    },
+    "rangeHint30d": "Last 30 days",
+    "rangeHintLast3m": "Last 3 months",
+    "rangeHintLast6m": "Last 6 months",
+    "rangeHintLast12m": "Last 12 months",
+    "rangeHintLast24m": "Last 24 months",
+    "rangeHintYtd": "Year to date",
+    "rangeHintNext3m": "Next 3 months",
+    "rangeHintNext6m": "Next 6 months",
+    "rangeHintNext12m": "Next 12 months",
+    "intervalHintDaily": "Daily",
+    "intervalHintWeekly": "Weekly",
+    "intervalHintMonthly": "Monthly",
+    "intervalHintYearly": "Yearly"
   },
   "payees": {
     "noPayeeFound": "No payee found.",
