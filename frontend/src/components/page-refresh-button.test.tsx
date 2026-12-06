@@ -38,4 +38,14 @@ describe('PageRefreshButton', () => {
     settle()
     await waitFor(() => expect(button).toBeEnabled())
   })
+
+  it('names itself in a styled hint, not a native title', async () => {
+    const { user } = renderWithProviders(<PageRefreshButton onRefresh={() => {}} />)
+    const button = screen.getByRole('button', { name: 'Refresh' })
+
+    expect(button).not.toHaveAttribute('title')
+    await user.hover(button)
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Refresh')
+  })
 })

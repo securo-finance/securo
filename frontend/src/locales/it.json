@@ -1927,7 +1927,9 @@
       "rules": "Regole",
       "queue": "In attesa di te",
       "history": "Cronologia"
-    }
+    },
+    "activeHint": "Regola attiva. Fai clic per disattivarla",
+    "inactiveHint": "Regola inattiva. Fai clic per attivarla"
   },
   "categories": {
     "title": "Categorie",

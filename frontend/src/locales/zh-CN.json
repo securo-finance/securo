@@ -1921,7 +1921,9 @@
       "rules": "规则",
       "queue": "待您确认",
       "history": "历史记录"
-    }
+    },
+    "activeHint": "规则已启用。点击停用",
+    "inactiveHint": "规则已停用。点击启用"
   },
   "categories": {
     "title": "分类",

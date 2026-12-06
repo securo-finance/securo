@@ -1921,7 +1921,9 @@
       "rules": "Rules",
       "queue": "Waiting for you",
       "history": "History"
-    }
+    },
+    "activeHint": "Active rule. Click to turn it off",
+    "inactiveHint": "Inactive rule. Click to turn it on"
   },
   "categories": {
     "title": "Categories",

@@ -1926,7 +1926,9 @@
       "rules": "Regras",
       "queue": "À sua espera",
       "history": "Histórico"
-    }
+    },
+    "activeHint": "Regra ativa. Clique para desativar",
+    "inactiveHint": "Regra desativada. Clique para ativar"
   },
   "categories": {
     "title": "Categorias",

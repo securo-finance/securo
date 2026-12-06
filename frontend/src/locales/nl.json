@@ -1923,7 +1923,9 @@
       "rules": "Regels",
       "queue": "Wacht op jou",
       "history": "Geschiedenis"
-    }
+    },
+    "activeHint": "Regel actief. Klik om uit te zetten",
+    "inactiveHint": "Regel inactief. Klik om aan te zetten"
   },
   "categories": {
     "title": "Categorieën",
