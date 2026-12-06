@@ -2220,12 +2220,12 @@ async def test_get_transactions_maps_activobank_authorization_to_pending(eb_keys
             },
             {
                 **_flat_entry("BOOK", "23.30"),
-                "remittance_information": "COMPRA XXXX WWW.AMAZON <ref> amzn.co",
+                "remittance_information": "WWW AMAZON               amzn com billLU",
                 "booking_date": "2026-12-04",
             },
             {
                 **_flat_entry("BOOK", "16.60"),
-                "remittance_information": "COMPRA XXXX WWW.AMAZON <ref> amzn.co",
+                "remittance_information": "WWW AMAZON               amzn com billLU",
                 "value_date": "2026-12-03",
             },
         ],
