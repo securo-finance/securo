@@ -112,6 +112,8 @@ async def _guarded(call):
             status_code=status.HTTP_409_CONFLICT,
             detail="The plugin or this workspace changed since the preview. Review it again.",
         )
+    except connections.ConnectionBusy as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except PluginIndexError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Plugin catalog unavailable: {exc}")
 

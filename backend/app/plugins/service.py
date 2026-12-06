@@ -18,6 +18,7 @@ from typing import Any, Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import redis as redis_store
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
 from app.models.rule import Rule
@@ -30,6 +31,70 @@ from app.services.category_defaults import DEFAULT_CATEGORIES, DEFAULT_GROUPS
 from app.services.rule_packs import built_in_packs
 
 logger = logging.getLogger(__name__)
+
+#: Active post-commit disconnect holds pinning `(plugin_id, commit)` on the
+#: runner so another workspace removing the same commit cannot delete its code
+#: before our disconnect hook runs (ADR 0058). Kept both in-process and in
+#: Redis (with crash-safe TTL) so concurrent requests across workers coordinate.
+_LOCAL_DISCONNECT_HOLDS: dict[tuple[str, str], int] = {}
+_DISCONNECT_HOLD_TTL_SECONDS = 300
+
+
+def _disconnect_holds_set_key(plugin_id: str, commit: str) -> str:
+    return f"plugin-disconnect-holds:{plugin_id}:{commit}"
+
+
+def _disconnect_hold_token_key(token: str) -> str:
+    return f"plugin-disconnect-hold:{token}"
+
+
+async def _acquire_disconnect_hold(plugin_id: str, commit: str) -> str:
+    key = (plugin_id, commit)
+    token = uuid.uuid4().hex
+    _LOCAL_DISCONNECT_HOLDS[key] = _LOCAL_DISCONNECT_HOLDS.get(key, 0) + 1
+    try:
+        redis = await redis_store.get_redis()
+        set_key = _disconnect_holds_set_key(plugin_id, commit)
+        await redis.set(_disconnect_hold_token_key(token), "1", ex=_DISCONNECT_HOLD_TTL_SECONDS)
+        await redis.sadd(set_key, token)
+        await redis.expire(set_key, _DISCONNECT_HOLD_TTL_SECONDS)
+    except Exception:  # noqa: BLE001 - local hold still protects this worker
+        logger.debug("Couldn't record Redis disconnect hold for %s@%s", plugin_id, commit)
+    return token
+
+
+async def _release_disconnect_hold(plugin_id: str, commit: str, token: str) -> None:
+    key = (plugin_id, commit)
+    remaining = _LOCAL_DISCONNECT_HOLDS.get(key, 0) - 1
+    if remaining <= 0:
+        _LOCAL_DISCONNECT_HOLDS.pop(key, None)
+    else:
+        _LOCAL_DISCONNECT_HOLDS[key] = remaining
+    try:
+        redis = await redis_store.get_redis()
+        await redis.delete(_disconnect_hold_token_key(token))
+        await redis.srem(_disconnect_holds_set_key(plugin_id, commit), token)
+    except Exception:  # noqa: BLE001 - TTL cleans up any stale Redis entry
+        logger.debug("Couldn't release Redis disconnect hold for %s@%s", plugin_id, commit)
+
+
+async def _has_pending_disconnect_hold(plugin_id: str, commit: str) -> bool:
+    if _LOCAL_DISCONNECT_HOLDS.get((plugin_id, commit), 0) > 0:
+        return True
+    try:
+        redis = await redis_store.get_redis()
+        set_key = _disconnect_holds_set_key(plugin_id, commit)
+        members = await redis.smembers(set_key)
+        if not members:
+            return False
+        for raw_token in list(members):
+            token = raw_token.decode() if isinstance(raw_token, bytes) else str(raw_token)
+            if await redis.get(_disconnect_hold_token_key(token)):
+                return True
+            await redis.srem(set_key, token)
+    except Exception:  # noqa: BLE001
+        logger.debug("Couldn't check Redis disconnect holds for %s@%s", plugin_id, commit)
+    return False
 
 Action = Literal["install", "update", "remove"]
 
@@ -423,6 +488,9 @@ async def apply(
     if manifest is not None and manifest.has_code and entry is not None:
         # If the runner can't take it, nothing changes here.
         installed_now = await _install_code(entry, manifest)
+    held_locks: list[str] = []
+    disconnect_holds: list[tuple[str, str, str]] = []
+    pending_disconnects: list[connections.DisconnectTarget] = []
     try:
         if manifest is not None and entry is not None and target_commit is not None:
             await _store_logos(session, entry, target_commit, manifest)
@@ -448,7 +516,6 @@ async def apply(
         ) if current else set()
         await _release_themes(session, workspace_id, plugin_id, gone_themes)
         drops_code = current is not None and current.has_code and not (manifest and manifest.has_code)
-        pending_disconnects: list[connections.DisconnectTarget] = []
         if drops_code:
             # A version without code (or removing): its connections and their tokens go too.
             await connections.delete_all(
@@ -457,6 +524,7 @@ async def apply(
                 plugin_id,
                 commit=previous_commit,
                 pending_disconnects=pending_disconnects,
+                acquired_locks=held_locks,
             )
         if manifest is None or target_commit is None:  # removing
             if record is not None:
@@ -477,6 +545,7 @@ async def apply(
                     lang=lang,
                     previous_commit=previous_commit,
                     pending_disconnects=pending_disconnects,
+                    acquired_locks=held_locks,
                 )
         # The MCP servers it brings follow it in, along and out (ADR 0069).
         from app.agents.services import mcp_server_service
@@ -484,16 +553,34 @@ async def apply(
         await mcp_server_service.follow_plugin(
             session, workspace_id, plugin_id, manifest, user_id=user_id, lang=lang
         )
+        # Pin every commit needed by pending disconnect hooks BEFORE committing,
+        # while this workspace's DB row still keeps the commit alive, so another
+        # workspace releasing the same commit cannot delete it mid-disconnect.
+        for target_plugin_id, target_c in sorted(
+            {(t.plugin_id, t.commit) for t in pending_disconnects}
+        ):
+            hold_token = await _acquire_disconnect_hold(target_plugin_id, target_c)
+            disconnect_holds.append((target_plugin_id, target_c, hold_token))
         await session.commit()
     except BaseException:
+        for held_plugin, held_commit, hold_token in disconnect_holds:
+            await _release_disconnect_hold(held_plugin, held_commit, hold_token)
+        disconnect_holds.clear()
         if installed_now and target_commit is not None:
             await session.rollback()
             await _release_code(session, plugin_id, target_commit)
         raise
+    finally:
+        for lock in held_locks:
+            await connections.release_lock(lock)
     # Run post-commit remote disconnect hooks using the previous plugin commit
-    # BEFORE releasing that commit from the runner (ADR 0058).
-    if pending_disconnects:
-        await connections.notify_disconnect_targets(pending_disconnects)
+    # BEFORE releasing our hold and that commit from the runner (ADR 0058).
+    try:
+        if pending_disconnects:
+            await connections.notify_disconnect_targets(pending_disconnects)
+    finally:
+        for held_plugin, held_commit, hold_token in disconnect_holds:
+            await _release_disconnect_hold(held_plugin, held_commit, hold_token)
     if current is not None and current.has_code and previous_commit and previous_commit != target_commit:
         await _release_code(session, plugin_id, previous_commit)
     return PluginPlan(action, plugin_id, target_commit, result.plan, consent, None)
@@ -548,7 +635,10 @@ async def install_on_runner(entry: index.IndexEntry, manifest: Manifest) -> bool
 
 
 async def _release_code(session: AsyncSession, plugin_id: str, commit: str) -> None:
-    """Take a commit off the runner, and drop its logos, once no workspace runs it."""
+    """Take a commit off the runner, and drop its logos, once no workspace runs
+    it and no pending post-commit disconnect hook still needs it."""
+    if await _has_pending_disconnect_hold(plugin_id, commit):
+        return
     await logos.release(session, plugin_id, commit)
     await session.commit()
     still_used = await session.scalar(
@@ -556,7 +646,7 @@ async def _release_code(session: AsyncSession, plugin_id: str, commit: str) -> N
         .where(WorkspacePlugin.plugin_id == plugin_id, WorkspacePlugin.commit == commit)
         .limit(1)
     )
-    if still_used is not None or not runner.configured():
+    if still_used is not None or await _has_pending_disconnect_hold(plugin_id, commit) or not runner.configured():
         return
     try:
         async with runner.RunnerClient() as client:

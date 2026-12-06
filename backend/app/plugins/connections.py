@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core import redis as redis_store
 from app.models.access_token import AccessToken
+from app.models.account import Account
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.workspace_plugin import WorkspacePlugin
@@ -806,6 +807,89 @@ def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) ->
     return stored
 
 
+def _replay_cursor_keys(
+    live_state: dict[str, Any],
+    checkpoint_state: dict[str, Any],
+    declared_cursor_keys: Sequence[str] | None,
+) -> list[str] | None:
+    """State keys representing transaction cursors for closed-account replay.
+
+    Uses the integration's explicit `cursor_keys` when declared, otherwise any
+    `cursor` / `*_cursor` keys present in either state dict. Returns `None`
+    when no cursor keys can be identified (falling back to full state).
+    """
+    if declared_cursor_keys:
+        return list(dict.fromkeys(declared_cursor_keys))
+    inferred = sorted(
+        k
+        for k in (set(live_state) | set(checkpoint_state))
+        if isinstance(k, str) and (k == "cursor" or k.endswith("_cursor"))
+    )
+    return inferred or None
+
+
+def _merge_replay_state(
+    live_state: dict[str, Any],
+    checkpoint_state: dict[str, Any],
+    declared_cursor_keys: Sequence[str] | None,
+) -> dict[str, Any]:
+    """Rewind only cursor keys from `checkpoint_state` while keeping all other
+    live plugin state (e.g. `credit_card_balances`, `institution_name`)."""
+    keys = _replay_cursor_keys(live_state, checkpoint_state, declared_cursor_keys)
+    if keys is None:
+        return copy.deepcopy(checkpoint_state)
+    merged = copy.deepcopy(live_state)
+    for key in keys:
+        if key in checkpoint_state:
+            merged[key] = copy.deepcopy(checkpoint_state[key])
+        else:
+            merged.pop(key, None)
+    return merged
+
+
+def _extract_replay_checkpoint(
+    state: dict[str, Any],
+    declared_cursor_keys: Sequence[str] | None,
+) -> dict[str, Any]:
+    """Snapshot only the cursor keys from `state` when known, so closed-account
+    checkpoints never freeze older balance caches."""
+    keys = _replay_cursor_keys(state, state, declared_cursor_keys)
+    if keys is None:
+        return copy.deepcopy(state)
+    return {key: copy.deepcopy(state[key]) for key in keys if key in state}
+
+
+def _queue_pending_replay_entry(
+    settings: dict[str, Any],
+    *,
+    seq: int,
+    checkpoint_state: dict[str, Any],
+    account_external_ids: Sequence[str],
+) -> None:
+    """Merge a pending replay checkpoint into `settings[PENDING_REPLAY_STATE_KEY]`,
+    always retaining the earliest `(seq, state)` and the union of accounts."""
+    existing_pending = settings.get(PENDING_REPLAY_STATE_KEY)
+    existing_accounts: list[str] = []
+    if isinstance(existing_pending, dict) and isinstance(existing_pending.get("accounts"), list):
+        existing_accounts = [str(a) for a in existing_pending["accounts"] if isinstance(a, str)]
+    merged_accounts = list(dict.fromkeys([*existing_accounts, *account_external_ids]))
+    if (
+        not isinstance(existing_pending, dict)
+        or not isinstance(existing_pending.get("state"), dict)
+        or seq < int(existing_pending.get("seq", 0))
+    ):
+        settings[PENDING_REPLAY_STATE_KEY] = {
+            "seq": seq,
+            "state": copy.deepcopy(checkpoint_state),
+            "accounts": merged_accounts,
+        }
+    else:
+        settings[PENDING_REPLAY_STATE_KEY] = {
+            **existing_pending,
+            "accounts": merged_accounts,
+        }
+
+
 async def sync(session: AsyncSession, connection: PluginConnection) -> PluginConnection:
     """Run the plugin's `sync` once and record how it went.
 
@@ -826,8 +910,10 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     try:
         # Read again under the lock: another sync may have moved the cursor or the secrets.
         await session.refresh(connection)
-        pre_sync_state = copy.deepcopy(dict(connection.state or {}))
+        live_state = copy.deepcopy(dict(connection.state or {}))
+        pre_sync_state = copy.deepcopy(live_state)
         consumed_pending_replay: dict[str, Any] | None = None
+        pending_checkpoint_state: dict[str, Any] | None = None
         if connection.bank_connection_id is not None:
             bank_for_state = await session.get(BankConnection, connection.bank_connection_id)
             if bank_for_state is not None:
@@ -838,18 +924,26 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                 else None
             )
             if isinstance(pending_entry, dict) and isinstance(pending_entry.get("state"), dict):
-                pre_sync_state = copy.deepcopy(dict(pending_entry["state"]))
+                pending_checkpoint_state = copy.deepcopy(dict(pending_entry["state"]))
                 consumed_pending_replay = copy.deepcopy(pending_entry)
         params: dict[str, Any] = {
             "state": copy.deepcopy(pre_sync_state),
             "last_sync_at": connection.last_sync_at.isoformat() if connection.last_sync_at else None,
         }
         provides: list[str] | None = None
+        cursor_keys: Sequence[str] | None = None
         try:
             # One read of the installed version for the whole sync: an update
             # committed while the plugin runs must not change how its reply is read.
             record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
             commit = record.commit
+            integration = _integration(manifest, connection.integration)
+            cursor_keys = integration.cursor_keys
+            if pending_checkpoint_state is not None:
+                pre_sync_state = _merge_replay_state(
+                    live_state, pending_checkpoint_state, cursor_keys
+                )
+                params["state"] = copy.deepcopy(pre_sync_state)
             provides = _provides(connection, manifest)
             if provides is not None:
                 params["since"] = await _since(session, connection)
@@ -877,6 +971,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                     manifest,
                     pre_sync_state=pre_sync_state,
                     consumed_pending_replay=consumed_pending_replay,
+                    cursor_keys=cursor_keys,
                 )
         await _mirror_status(session, connection)
         await session.commit()
@@ -915,6 +1010,7 @@ async def _write_payload(
     *,
     pre_sync_state: dict[str, Any] | None = None,
     consumed_pending_replay: dict[str, Any] | None = None,
+    cursor_keys: Sequence[str] | None = None,
 ) -> None:
     """Write what `sync` returned through the bank sync pipeline, then keep the plugin's cursor.
 
@@ -934,6 +1030,7 @@ async def _write_payload(
         _failed(connection, str(exc), needs_auth=False)
         return
     skipped_closed_incremental: set[str] = set()
+    processed_transaction_accounts: set[str] = set()
     if payload is not None:
         bank = await session.get(BankConnection, connection.bank_connection_id)
         if bank is None:
@@ -976,6 +1073,7 @@ async def _write_payload(
             _failed(refreshed, f"Securo couldn't save what the plugin returned ({type(exc).__name__})", needs_auth=False)
             return
         skipped_closed_incremental = set(payload_provider.skipped_closed_incremental_accounts)
+        processed_transaction_accounts = set(payload_provider.processed_transaction_accounts)
         await session.refresh(connection)
     else:
         # No records, so the pipeline's check never ran: check here before the cursor moves.
@@ -983,25 +1081,84 @@ async def _write_payload(
     if connection.bank_connection_id is not None and (
         consumed_pending_replay is not None or skipped_closed_incremental
     ):
-        bank = await session.get(BankConnection, connection.bank_connection_id)
+        # Lock BankConnection in the same BankConnection -> Account order used by
+        # `account_service.reopen_account` so a concurrent reopen cannot miss a
+        # checkpoint being written for skipped closed-account deltas.
+        bank = (
+            await session.execute(
+                select(BankConnection)
+                .where(BankConnection.id == connection.bank_connection_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
         if bank is not None:
-            await session.refresh(bank)
             new_settings = dict(bank.settings or {})
             if (
                 consumed_pending_replay is not None
+                and payload is not None
                 and new_settings.get(PENDING_REPLAY_STATE_KEY) == consumed_pending_replay
             ):
-                new_settings.pop(PENDING_REPLAY_STATE_KEY, None)
+                pending_accounts = (
+                    [
+                        str(a)
+                        for a in consumed_pending_replay["accounts"]
+                        if isinstance(a, str)
+                    ]
+                    if isinstance(consumed_pending_replay.get("accounts"), list)
+                    else []
+                )
+                if pending_accounts:
+                    remaining_accounts = [
+                        a for a in pending_accounts if a not in processed_transaction_accounts
+                    ]
+                    if remaining_accounts:
+                        new_settings[PENDING_REPLAY_STATE_KEY] = {
+                            **consumed_pending_replay,
+                            "accounts": remaining_accounts,
+                        }
+                    else:
+                        new_settings.pop(PENDING_REPLAY_STATE_KEY, None)
+                elif processed_transaction_accounts:
+                    new_settings.pop(PENDING_REPLAY_STATE_KEY, None)
             if skipped_closed_incremental:
+                acc_rows = (
+                    await session.execute(
+                        select(Account.external_id, Account.is_closed).where(
+                            Account.connection_id == bank.id,
+                            Account.external_id.in_(sorted(skipped_closed_incremental)),
+                        )
+                    )
+                ).all()
+                still_closed = {
+                    ext_id for ext_id, is_closed in acc_rows if ext_id and is_closed
+                }
+                reopened_during_sync = [
+                    ext_id for ext_id, is_closed in acc_rows if ext_id and not is_closed
+                ]
                 replay_states = dict(new_settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY) or {})
                 seq = int(new_settings.get(CLOSED_ACCOUNT_REPLAY_SEQ_KEY) or 0) + 1
                 added_any = False
-                saved_snapshot = copy.deepcopy(dict(pre_sync_state or {}))
-                for ext_id in sorted(skipped_closed_incremental):
+                saved_snapshot = _extract_replay_checkpoint(
+                    dict(pre_sync_state or {}), cursor_keys
+                )
+                for ext_id in sorted(still_closed):
                     if ext_id not in replay_states:
-                        replay_states[ext_id] = {"seq": seq, "state": copy.deepcopy(saved_snapshot)}
+                        replay_states[ext_id] = {
+                            "seq": seq,
+                            "state": copy.deepcopy(saved_snapshot),
+                        }
                         added_any = True
-                new_settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = replay_states
+                if replay_states:
+                    new_settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = replay_states
+                if reopened_during_sync:
+                    _queue_pending_replay_entry(
+                        new_settings,
+                        seq=seq,
+                        checkpoint_state=saved_snapshot,
+                        account_external_ids=sorted(reopened_during_sync),
+                    )
+                    added_any = True
                 if added_any:
                     new_settings[CLOSED_ACCOUNT_REPLAY_SEQ_KEY] = seq
             bank.settings = new_settings
@@ -1066,6 +1223,11 @@ async def _acquire(key: str) -> bool:
 async def _release(key: str) -> None:
     redis = await redis_store.get_redis()
     await redis.delete(key)
+
+
+async def release_lock(key: str) -> None:
+    """Release a per-connection lock previously handed off via `acquired_locks`."""
+    await _release(key)
 
 
 def _failed(connection: PluginConnection, message: str, *, needs_auth: bool) -> None:
@@ -1397,31 +1559,54 @@ async def delete_all(
     *,
     commit: str | None = None,
     pending_disconnects: list[DisconnectTarget] | None = None,
+    acquired_locks: list[str] | None = None,
 ) -> int:
     """Every connection of a plugin being removed from a workspace (not committed).
 
-    Callers that commit the deletion pass ``pending_disconnects`` and run
-    ``notify_disconnect_targets(pending_disconnects)`` after commit so a commit
-    failure never revokes remote credentials still stored locally.
+    Takes each connection's `plugin-sync:{id}` lock, refreshes the row under it,
+    and captures revocation targets only from the refreshed secrets so an
+    in-flight OAuth exchange cannot race the uninstall. Callers that commit the
+    deletion pass ``pending_disconnects`` and ``acquired_locks`` (releasing the
+    locks after ``session.commit()`` and running ``notify_disconnect_targets``
+    after commit).
     """
     rows = await session.scalars(
-        select(PluginConnection).where(
-            PluginConnection.workspace_id == workspace_id, PluginConnection.plugin_id == plugin_id
+        select(PluginConnection)
+        .where(
+            PluginConnection.workspace_id == workspace_id,
+            PluginConnection.plugin_id == plugin_id,
         )
+        .order_by(PluginConnection.id)
     )
     count = 0
-    for connection in rows.all():
-        if pending_disconnects is not None:
-            target = await _capture_disconnect(session, connection, commit=commit)
-            if target is not None:
-                pending_disconnects.append(target)
-        await _drop_bank(session, connection, keep_records=True)
-        await _revoke_token(session, connection)
-        await _drop_routines(session, connection)
-        await notification_service.connection_changed(session, connection, removed=True)
-        await session.delete(connection)
-        count += 1
-    return count
+    local_locks: list[str] = []
+    try:
+        for connection in rows.all():
+            lock = f"plugin-sync:{connection.id}"
+            if not await _acquire(lock):
+                raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+            local_locks.append(lock)
+            refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+            if refreshed is None:
+                continue
+            connection = refreshed
+            if pending_disconnects is not None:
+                target = await _capture_disconnect(session, connection, commit=commit)
+                if target is not None:
+                    pending_disconnects.append(target)
+            await _drop_bank(session, connection, keep_records=True)
+            await _revoke_token(session, connection)
+            await _drop_routines(session, connection)
+            await notification_service.connection_changed(session, connection, removed=True)
+            await session.delete(connection)
+            count += 1
+        if acquired_locks is not None:
+            acquired_locks.extend(local_locks)
+            local_locks.clear()
+        return count
+    finally:
+        for lock in local_locks:
+            await _release(lock)
 
 
 async def follow_manifest(
@@ -1432,6 +1617,7 @@ async def follow_manifest(
     lang: str,
     previous_commit: str | None = None,
     pending_disconnects: list[DisconnectTarget] | None = None,
+    acquired_locks: list[str] | None = None,
 ) -> None:
     """After an update the owner agreed to, connections act with the new scopes (not committed).
 
@@ -1445,59 +1631,78 @@ async def follow_manifest(
     """
     scopes = [s.scope for s in manifest.api_scopes]
     rows = await session.scalars(
-        select(PluginConnection).where(
-            PluginConnection.workspace_id == workspace_id, PluginConnection.plugin_id == manifest.id
+        select(PluginConnection)
+        .where(
+            PluginConnection.workspace_id == workspace_id,
+            PluginConnection.plugin_id == manifest.id,
         )
+        .order_by(PluginConnection.id)
     )
     integrations = {i.key: i for i in manifest.contributes.integrations}
-    for connection in rows.all():
-        integration = integrations.get(connection.integration)
-        if integration is None or (connection.bank_connection_id is not None and not integration.is_provider):
-            # The new version dropped this integration, or no longer syncs it
-            # as a bank: nothing can run it as it was set up anymore.
-            if pending_disconnects is not None:
-                target = await _capture_disconnect(session, connection, commit=previous_commit)
-                if target is not None:
-                    pending_disconnects.append(target)
-            await _drop_bank(session, connection, keep_records=True)
+    local_locks: list[str] = []
+    try:
+        for connection in rows.all():
+            integration = integrations.get(connection.integration)
+            if integration is None or (connection.bank_connection_id is not None and not integration.is_provider):
+                # The new version dropped this integration, or no longer syncs it
+                # as a bank: nothing can run it as it was set up anymore.
+                lock = f"plugin-sync:{connection.id}"
+                if not await _acquire(lock):
+                    raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+                local_locks.append(lock)
+                refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+                if refreshed is None:
+                    continue
+                connection = refreshed
+                if pending_disconnects is not None:
+                    target = await _capture_disconnect(session, connection, commit=previous_commit)
+                    if target is not None:
+                        pending_disconnects.append(target)
+                await _drop_bank(session, connection, keep_records=True)
+                await _revoke_token(session, connection)
+                await _drop_routines(session, connection)
+                await notification_service.connection_changed(session, connection, removed=True)
+                await session.delete(connection)
+                continue
+            if integration.is_provider and connection.bank_connection_id is None and connection.created_by is not None:
+                await _add_bank(session, connection, localized(manifest.name, lang), connection.created_by)
+            connection.sync_minutes = integration.sync_minutes
+            await _follow_routines(session, connection, integration)
+            token = await session.get(AccessToken, connection.access_token_id) if connection.access_token_id else None
+            if token is not None and token.revoked_at is None and scopes:
+                token.scopes = list(scopes)
+                continue
+            # Revoked before anything else, so a token never outlives the scopes it was for.
             await _revoke_token(session, connection)
-            await _drop_routines(session, connection)
-            await notification_service.connection_changed(session, connection, removed=True)
-            await session.delete(connection)
-            continue
-        if integration.is_provider and connection.bank_connection_id is None and connection.created_by is not None:
-            await _add_bank(session, connection, localized(manifest.name, lang), connection.created_by)
-        connection.sync_minutes = integration.sync_minutes
-        await _follow_routines(session, connection, integration)
-        token = await session.get(AccessToken, connection.access_token_id) if connection.access_token_id else None
-        if token is not None and token.revoked_at is None and scopes:
-            token.scopes = list(scopes)
-            continue
-        # Revoked before anything else, so a token never outlives the scopes it was for.
-        await _revoke_token(session, connection)
-        connection.access_token_id = None
-        try:
-            secrets = vault.unseal(connection.secrets)
-        except vault.SealBroken:
-            continue  # set up again anyway; nothing to hand a token to
-        secrets.pop(_API_TOKEN, None)
-        connection.access_token_id = None
-        if scopes and connection.created_by is not None:
-            raw = access_token_service.TOKEN_PREFIX + secrets_module.token_urlsafe(32)
-            fresh = AccessToken(
-                workspace_id=workspace_id,
-                user_id=connection.created_by,
-                name=f"{localized(manifest.name, lang)}: {connection.name}"[:100],
-                token_prefix=raw[: len(access_token_service.TOKEN_PREFIX) + 6],
-                token_hash=access_token_service.hash_token(raw),
-                scopes=list(scopes),
-                created_at=_now(),
-            )
-            session.add(fresh)
-            await session.flush()
-            connection.access_token_id = fresh.id
-            secrets[_API_TOKEN] = raw
-        connection.secrets = vault.seal(secrets)
+            connection.access_token_id = None
+            try:
+                secrets = vault.unseal(connection.secrets)
+            except vault.SealBroken:
+                continue  # set up again anyway; nothing to hand a token to
+            secrets.pop(_API_TOKEN, None)
+            connection.access_token_id = None
+            if scopes and connection.created_by is not None:
+                raw = access_token_service.TOKEN_PREFIX + secrets_module.token_urlsafe(32)
+                fresh = AccessToken(
+                    workspace_id=workspace_id,
+                    user_id=connection.created_by,
+                    name=f"{localized(manifest.name, lang)}: {connection.name}"[:100],
+                    token_prefix=raw[: len(access_token_service.TOKEN_PREFIX) + 6],
+                    token_hash=access_token_service.hash_token(raw),
+                    scopes=list(scopes),
+                    created_at=_now(),
+                )
+                session.add(fresh)
+                await session.flush()
+                connection.access_token_id = fresh.id
+                secrets[_API_TOKEN] = raw
+            connection.secrets = vault.seal(secrets)
+        if acquired_locks is not None:
+            acquired_locks.extend(local_locks)
+            local_locks.clear()
+    finally:
+        for lock in local_locks:
+            await _release(lock)
 
 
 async def _revoke_token(session: AsyncSession, connection: PluginConnection) -> None:

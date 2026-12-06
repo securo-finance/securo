@@ -82,6 +82,7 @@ class FakePlaidServer:
     def __init__(self, mod: ModuleType) -> None:
         self.mod = mod
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.txn_sync_cursors: list[str | None] = []
         self.removed_access_tokens: list[str] = []
         self.link_token_counter = 0
         self.sync_round = 0
@@ -258,6 +259,7 @@ class FakePlaidServer:
                     error_code="PRODUCT_NOT_READY",
                 )
             cursor = payload.get("cursor")
+            self.txn_sync_cursors.append(cursor)
             if self.mutate_once and cursor == "page-1":
                 self.mutate_once = False
                 raise self.mod.PlaidAPIError(
@@ -607,6 +609,9 @@ async def test_plaid_full_hosted_link_sync_liabilities_investments_and_update_mo
     await connections.sync(session, connection)
     assert (connection.status, connection.last_error) == ("active", None)
     assert connection.state["transactions_cursor"] == "cursor-v1"
+    # Plaid requires mutation recovery to restart the full pull from the original
+    # cursor (no cursor -> page-1 [mutated] -> no cursor -> page-1).
+    assert fake.txn_sync_cursors == [None, "page-1", None, "page-1"]
 
     bank = await _bank(session, connection)
     bank_id = bank.id
@@ -1955,19 +1960,24 @@ def test_plaid_http_requester_blocks_redirects_oversized_responses_bad_urls_and_
         def __exit__(self, *args):
             return False
 
-    # 3. 307 HTTPError raised by opener turns into a redirect RuntimeError.
-    def raise_307(request, timeout):
-        raise urllib.error.HTTPError(
-            request.full_url,
-            307,
-            "Temporary Redirect",
-            email.message.Message(),
-            io.BytesIO(b""),
-        )
+    # 3. 307 redirect through the REAL opener from `_build_opener` (stubbing
+    #    only the HTTPS transport) must raise without sending a second request.
+    import urllib.response
 
-    monkeypatch.setattr(mod, "_build_opener", lambda: _FakeOpener(raise_307))
+    sent_redirect_urls: list[str] = []
+
+    def fake_https_open(self, req):
+        sent_redirect_urls.append(req.full_url)
+        hdrs = email.message.Message()
+        hdrs["Location"] = "https://sandbox.plaid.com/redirect-target"
+        resp = urllib.response.addinfourl(io.BytesIO(b""), hdrs, req.full_url, code=307)
+        setattr(resp, "msg", "Temporary Redirect")
+        return resp
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_https_open)
     with pytest.raises(RuntimeError, match="HTTP 307 redirect"):
         mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
+    assert sent_redirect_urls == ["https://sandbox.plaid.com/accounts/get"]
 
     # 4. Oversized response body raises size-limit RuntimeError without full read.
     monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 32)

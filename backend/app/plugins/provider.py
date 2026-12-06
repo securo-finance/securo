@@ -83,6 +83,10 @@ class PluginPayloadProvider(BankProvider):
         # payload carried deltas for a closed account that sync intentionally left
         # untouched, so the plugin wrapper can retain a replay checkpoint.
         self.skipped_closed_incremental_accounts: set[str] = set()
+        # Populated by `connection_service.sync_connection` for every open account
+        # whose transaction feed was actually processed during this sync (not closed,
+        # not missing/incomplete), so pending replays only clear once replayed.
+        self.processed_transaction_accounts: set[str] = set()
 
     def has_incremental_changes(self, account_external_id: str) -> bool:
         """Whether the payload carries incremental additions/modifications/removals for this account."""

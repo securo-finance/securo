@@ -1222,7 +1222,36 @@ async def close_account(
 async def reopen_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await get_account(session, account_id, workspace_id)
+    # Coordinate with plugin sync's closed-account checkpoint commit in strict
+    # BankConnection -> Account lock order so reopening never misses a
+    # checkpoint being written for deltas skipped by an in-flight sync.
+    conn_id = await session.scalar(
+        select(Account.connection_id).where(
+            Account.id == account_id,
+            Account.workspace_id == workspace_id,
+        )
+    )
+    bank = None
+    if conn_id is not None:
+        from app.models.bank_connection import BankConnection
+
+        bank = (
+            await session.execute(
+                select(BankConnection)
+                .where(BankConnection.id == conn_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    account = (
+        await session.execute(
+            select(Account)
+            .where(Account.id == account_id, Account.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if not account:
         return None
     if not account.is_closed:
@@ -1241,7 +1270,15 @@ async def reopen_account(
             PENDING_REPLAY_STATE_KEY,
         )
 
-        bank = await session.get(BankConnection, account.connection_id)
+        if bank is None or bank.id != account.connection_id:
+            bank = (
+                await session.execute(
+                    select(BankConnection)
+                    .where(BankConnection.id == account.connection_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one_or_none()
         if bank is not None and isinstance(bank.settings, dict):
             replay_states = bank.settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY)
             if isinstance(replay_states, dict) and account.external_id in replay_states:
@@ -1257,6 +1294,14 @@ async def reopen_account(
                 if isinstance(saved_entry, dict) and isinstance(saved_entry.get("state"), dict):
                     existing_pending = new_settings.get(PENDING_REPLAY_STATE_KEY)
                     saved_seq = int(saved_entry.get("seq", 0))
+                    existing_accounts: list[str] = []
+                    if isinstance(existing_pending, dict) and isinstance(
+                        existing_pending.get("accounts"), list
+                    ):
+                        existing_accounts = [
+                            str(a) for a in existing_pending["accounts"] if isinstance(a, str)
+                        ]
+                    merged_accounts = list(dict.fromkeys([*existing_accounts, account.external_id]))
                     if (
                         not isinstance(existing_pending, dict)
                         or not isinstance(existing_pending.get("state"), dict)
@@ -1265,6 +1310,12 @@ async def reopen_account(
                         new_settings[PENDING_REPLAY_STATE_KEY] = {
                             "seq": saved_seq,
                             "state": dict(saved_entry["state"]),
+                            "accounts": merged_accounts,
+                        }
+                    else:
+                        new_settings[PENDING_REPLAY_STATE_KEY] = {
+                            **existing_pending,
+                            "accounts": merged_accounts,
                         }
                 bank.settings = new_settings
 

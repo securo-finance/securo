@@ -1343,7 +1343,11 @@ class PlaidPlugin:
         incomplete = False
 
         raw_holdings = resp.get("holdings")
-        for raw in raw_holdings if isinstance(raw_holdings, list) else []:
+        if not isinstance(raw_holdings, list):
+            # Missing or malformed `holdings` (e.g. `holdings: null`) must omit
+            # the snapshot instead of emitting `[]` and archiving live positions.
+            return None, {}
+        for raw in raw_holdings:
             if not isinstance(raw, dict):
                 continue
             acc_id = str(raw.get("account_id") or "").strip()[:255]

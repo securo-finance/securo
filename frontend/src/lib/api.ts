@@ -2773,10 +2773,15 @@ export const plugins = {
     state: string,
     params?: Record<string, string>,
   ): Promise<PluginConnection> => {
+    const extraParams = params
+      ? Object.fromEntries(
+          Object.entries(params).filter(([key]) => !(code && key === 'code')),
+        )
+      : undefined
     const { data } = await api.post('/plugins/oauth/callback', {
       code: code || null,
       state,
-      ...(params && Object.keys(params).length > 0 ? { params } : {}),
+      ...(extraParams && Object.keys(extraParams).length > 0 ? { params: extraParams } : {}),
     })
     return data
   },

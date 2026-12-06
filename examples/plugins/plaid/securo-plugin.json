@@ -122,7 +122,8 @@
           }
         ],
         "sync_minutes": 360,
-        "provides": ["accounts", "transactions", "bills", "holdings", "trades"]
+        "provides": ["accounts", "transactions", "bills", "holdings", "trades"],
+        "cursor_keys": ["transactions_cursor"]
       }
     ]
   }

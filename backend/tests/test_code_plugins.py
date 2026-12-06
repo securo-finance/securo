@@ -1503,10 +1503,21 @@ async def test_disconnect_hook_invoked_on_delete_delete_all_and_follow_manifest(
     with pytest.raises(connections.ConnectionBusy):
         await connections.delete(session, c_busy)
     assert await session.get(PluginConnection, c_busy_id) is not None
-    # Simulate `finish_oauth` replacing credentials while holding the lock.
-    c_busy.secrets = vault.seal({"access_token": "tok_secret_busy_new"})
+    # Simulate `finish_oauth` replacing credentials while holding the lock,
+    # updating the database without synchronizing `c_busy` so `delete` must
+    # refresh the row under the lock rather than reading the stale ORM object.
+    from sqlalchemy import update as sa_update
+
+    sealed_new = vault.seal({"access_token": "tok_secret_busy_new"})
+    await session.execute(
+        sa_update(PluginConnection)
+        .where(PluginConnection.id == c_busy_id)
+        .values(secrets=sealed_new)
+        .execution_options(synchronize_session=False)
+    )
     conn_by_token["tok_secret_busy_new"] = c_busy
     await session.commit()
+    assert vault.unseal(c_busy.secrets)["access_token"] == "tok_secret_busy"
     sync_locks.discard(f"plugin-sync:{c_busy_id}")
     await connections.delete(session, c_busy)
     assert await session.get(PluginConnection, c_busy_id) is None
@@ -1750,6 +1761,14 @@ async def test_service_update_retires_integration_with_previous_commit_after_com
     session.add(conn)
     await session.commit()
 
+    real_commit = session.commit
+
+    async def tracked_commit():
+        events.append(("commit", None))
+        return await real_commit()
+
+    monkeypatch.setattr(session, "commit", tracked_commit)
+
     # Publish V2 dropping the `keys` integration.
     def _drop_keys(manifest: dict[str, Any]) -> None:
         manifest["version"] = "2.0.0"
@@ -1770,7 +1789,7 @@ async def test_service_update_retires_integration_with_previous_commit_after_com
         lang="en",
         is_owner=True,
     )
-    assert events == [("disconnect", V1), ("release", V1)]
+    assert events == [("commit", None), ("disconnect", V1), ("release", V1)]
     assert await session.get(PluginConnection, conn_id) is None
 
 

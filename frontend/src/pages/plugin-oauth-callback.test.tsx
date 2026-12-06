@@ -72,14 +72,14 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?code=auth-code-9&state=state-url-2' },
+      { route: '/plugins/oauth/callback?code=auth-code-9&state=state-url-2&scope=read' },
     )
 
     await waitFor(() =>
       expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
         'auth-code-9',
         'state-url-2',
-        { code: 'auth-code-9' },
+        { scope: 'read' },
       ),
     )
     await waitFor(() => expect(toast.success).toHaveBeenCalled())

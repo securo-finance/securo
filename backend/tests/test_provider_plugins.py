@@ -3132,8 +3132,10 @@ async def test_replaces_external_id_respects_cleared_payee_and_runs_payee_rules_
         {
             "external_id": "posted-cleared-payee",
             "replaces_external_id": "hold-cleared-payee",
-            "description": "Corner Bistro",
-            "payee": "Corner Bistro",
+            # Matches the `Blue Bottle` set_payee rule so the test fails if
+            # settlement lets a matching rule restore an explicitly cleared payee.
+            "description": "Blue Bottle Coffee #99",
+            "payee": "Blue Bottle",
             "amount": "35.00",
             "date": "2026-11-16",
             "type": "debit",
@@ -4146,7 +4148,8 @@ plugin = Plugin()
     # does not duplicate `open-1..3`, advances back to `c3`, and clears pending replay.
     await connections.sync(session, connection)
     assert connection.state["cursor"] == "c3"
-    assert connection.state["seen"][-1] == "c1"
+    # Live non-cursor state (`seen`) survives replay without rewinding.
+    assert connection.state["seen"] == [None, "c1", "c2", "c1"]
     open_rows = await _rows(session, Transaction, account_id=open_acc_id)
     closed_rows = await _rows(session, Transaction, account_id=closed_acc_id)
     assert sorted(t.external_id for t in open_rows) == ["open-1", "open-2", "open-3"]

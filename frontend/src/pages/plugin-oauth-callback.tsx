@@ -66,7 +66,7 @@ export default function PluginOAuthCallbackPage() {
     submitted.add(state)
     const callbackParams: Record<string, string> = {}
     for (const [key, value] of new URLSearchParams(queryString).entries()) {
-      if (key && key !== 'state') callbackParams[key] = value
+      if (key && key !== 'state' && !(code && key === 'code')) callbackParams[key] = value
     }
     ;(async () => {
       try {

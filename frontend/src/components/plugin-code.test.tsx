@@ -659,7 +659,10 @@ describe('PluginConnections: files and routines', () => {
         },
       ],
     }
-    const assign = vi.fn()
+    let stateAtAssign: string | null = null
+    const assign = vi.fn(() => {
+      stateAtAssign = sessionStorage.getItem('securo:pluginOAuthState')
+    })
     const originalLocation = window.location
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -681,6 +684,7 @@ describe('PluginConnections: files and routines', () => {
       await user.type(screen.getByLabelText('Client ID'), 'cid-1')
       await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
       await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/tok-1'))
+      expect(stateAtAssign).toBe('state-from-connect')
       expect(sessionStorage.getItem('securo:pluginOAuthState')).toBe('state-from-connect')
     } finally {
       sessionStorage.removeItem('securo:pluginOAuthState')
