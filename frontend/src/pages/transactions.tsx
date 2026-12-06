@@ -519,7 +519,7 @@ export default function TransactionsPage() {
   // "Mark all as read" clears every unread row of the workspace, whatever the
   // filters show, so the review queue also counts those (issue #411). The key
   // sits under ['transactions'], so every invalidation of the list refreshes it.
-  const { data: workspaceUnread } = useQuery({
+  const { data: workspaceUnread, refetch: refetchWorkspaceUnread } = useQuery({
     queryKey: ['transactions', 'unread-total', currentWorkspace?.id],
     enabled: onlyUnread && viewMode === 'list',
     queryFn: () => transactions.list({ page: 1, limit: 1, unread_only: true }),
@@ -1745,7 +1745,11 @@ export default function TransactionsPage() {
             onRefresh={noAccounts ? undefined : () => {
               void refreshTransactionsView({
                 viewMode,
-                refetchList: refetch,
+                // The queue's count drives "mark all": after an import it
+                // must be read again with the list, not left at its old value.
+                refetchList: onlyUnread
+                  ? async () => (await Promise.all([refetch(), refetchWorkspaceUnread()]))[0]
+                  : refetch,
                 refetchCalendar,
                 onError: (message) => toast.error(message),
               })
