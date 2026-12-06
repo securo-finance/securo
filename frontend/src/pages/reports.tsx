@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { Hint } from '@/components/ui/tooltip'
+import { InfoTip } from '@/components/ui/info-tip'
 import { PageHeader } from '@/components/page-header'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
@@ -878,8 +879,10 @@ export default function ReportsPage() {
                   </span>
                   {t('reports.includeEstimate')}
                 </button>
-                {/* Only the "?" opens the explanation, and only it lights up. */}
-                <Hint label={t('reports.includeEstimateHelp')}>
+                {/* Only the "?" opens the explanation, and only it lights up. Hover
+                    and focus show it; a click or a tap pins it, since a tooltip
+                    never opens on touch. */}
+                <InfoTip label={t('reports.includeEstimateHelp')}>
                   <button
                     type="button"
                     aria-label={t('reports.includeEstimateHelp')}
@@ -887,7 +890,7 @@ export default function ReportsPage() {
                   >
                     <HelpCircle className="h-3.5 w-3.5" />
                   </button>
-                </Hint>
+                </InfoTip>
               </div>
             )}
             {/* On a phone the presets, the custom range and the year picker do

@@ -319,6 +319,28 @@ describe('Reports page: short preset and interval labels', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.includeEstimateHelp'))
   })
 
+  // A Radix tooltip ignores touch and closes on click, so the "?" used to do
+  // nothing when clicked or tapped, and a phone had no way to read it.
+  it('opens the Include estimate explanation on a click and a tap, without flipping the switch', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    const help = screen.getByRole('button', { name: t('reports.includeEstimateHelp') })
+    const toggle = screen.getByRole('button', { name: t('reports.includeEstimate') })
+    const pressed = toggle.getAttribute('aria-pressed')
+
+    await user.click(help)
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('reports.includeEstimateHelp'))
+    await user.click(help)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.pointer([{ keys: '[TouchA]', target: help }])
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('reports.includeEstimateHelp'))
+    expect(toggle).toHaveAttribute('aria-pressed', pressed)
+  })
+
   it('reads the Cash Flow presets as the coming months', async () => {
     const { user } = renderWithProviders(<ReportsPage />)
     await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())

@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { InfoTip } from '@/components/ui/info-tip'
 import { MonthPicker } from '@/components/ui/monthpicker'
 import {
   Table,
@@ -1103,16 +1104,11 @@ export default function DashboardPage() {
           <div className="relative min-w-0 before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border">
             <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center gap-1">
               {t('dashboard.netWorth')}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-muted text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-[9px] font-bold leading-none"
-                  >
-                    i
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="w-56">
+              {/* Hover and focus show the breakdown; a click or a tap pins it, since a
+                  tooltip never opens on touch. */}
+              <InfoTip
+                className="w-56"
+                label={<>
                   <p>{t('dashboard.netWorthTooltip')}</p>
                   <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
                     <div className="flex justify-between gap-3">
@@ -1150,8 +1146,15 @@ export default function DashboardPage() {
                       </div>
                     )}
                   </div>
-                </TooltipContent>
-              </Tooltip>
+                </>}
+              >
+                <button
+                  type="button"
+                  className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-muted text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-[9px] font-bold leading-none"
+                >
+                  i
+                </button>
+              </InfoTip>
             </p>
             {/* Net worth stays neutral so the secondary row does not out-shout
                 the headline above it. It is the larger number here; colouring
