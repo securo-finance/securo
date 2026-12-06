@@ -3741,7 +3741,11 @@
         "create_routine": "Нова рутина",
         "update_routine": "Змінити рутину",
         "delete_routine": "Видалити рутину",
-        "run_routine": "Запустити рутину зараз"
+        "run_routine": "Запустити рутину зараз",
+        "create_asset": "Додати актив",
+        "update_asset": "Оновити актив",
+        "archive_assets": "Архівувати активи",
+        "asset_purchase_backfill": "Заповнити історію купівлі активу"
       },
       "summary": {
         "categorize": "{{count}} транзакцій → {{category}}",
@@ -3771,14 +3775,25 @@
         "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}",
         "updateRoutine": "Рутина «{{name}}»: {{changes}}",
         "deleteRoutine": "Видалити рутину «{{name}}» та її звіти",
-        "runRoutine": "Запустити «{{name}}» зараз; звіт прийде сповіщенням"
+        "runRoutine": "Запустити «{{name}}» зараз; звіт прийде сповіщенням",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Архівувати {{count}} актив(ів): {{names}}",
+        "unarchiveAssets": "Відновити {{count}} актив(ів): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "купівля {{amount}} від {{date}}",
+        "assetBackfillValues": "{{count}} знімок(ів) вартості",
+        "regenerateGrowth": "перерахувати історію зростання"
       },
       "routineChange": {
         "pause": "призупинити",
         "resume": "знову ввімкнути",
         "name": "перейменувати на «{{name}}»",
         "instructions": "нові інструкції: {{instructions}}"
-      }
+      },
+      "stale": "застаріло",
+      "staleTargets": "{{count}} цільових активів більше не існують — запросіть нову пропозицію",
+      "staleTargetsPartial": "Оновлено активів: {{updated}}, але {{missing}} цільових активів більше не існують — запросіть нову пропозицію"
     },
     "conversation": {
       "rename": "Перейменувати",

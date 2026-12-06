@@ -3692,7 +3692,11 @@
         "create_routine": "Nieuwe routine",
         "update_routine": "Routine wijzigen",
         "delete_routine": "Routine verwijderen",
-        "run_routine": "Routine nu uitvoeren"
+        "run_routine": "Routine nu uitvoeren",
+        "create_asset": "Activa toevoegen",
+        "update_asset": "Activa bijwerken",
+        "archive_assets": "Activa archiveren",
+        "asset_purchase_backfill": "Aankoopgeschiedenis van activa aanvullen"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3722,14 +3726,25 @@
         "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Routine \"{{name}}\": {{changes}}",
         "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen",
-        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding"
+        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} activum/activa archiveren: {{names}}",
+        "unarchiveAssets": "{{count}} activum/activa herstellen: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "aankoop {{amount}} op {{date}}",
+        "assetBackfillValues": "{{count}} waardemoment(en)",
+        "regenerateGrowth": "groeigeschiedenis opnieuw genereren"
       },
       "routineChange": {
         "pause": "pauzeren",
         "resume": "weer aanzetten",
         "name": "hernoemen naar \"{{name}}\"",
         "instructions": "nieuwe instructies: {{instructions}}"
-      }
+      },
+      "stale": "verouderd",
+      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
+      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan"
     },
     "conversation": {
       "rename": "Hernoemen",

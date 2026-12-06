@@ -3679,7 +3679,11 @@
         "create_routine": "Nuova routine",
         "update_routine": "Modifica routine",
         "delete_routine": "Rimuovi routine",
-        "run_routine": "Esegui routine ora"
+        "run_routine": "Esegui routine ora",
+        "create_asset": "Aggiungi attività",
+        "update_asset": "Aggiorna attività",
+        "archive_assets": "Archivia attività",
+        "asset_purchase_backfill": "Completa cronologia acquisti attività"
       },
       "summary": {
         "categorize": "{{count}} transazione/i → {{category}}",
@@ -3709,14 +3713,25 @@
         "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Routine \"{{name}}\": {{changes}}",
         "deleteRoutine": "Rimuovere la routine \"{{name}}\" e i suoi report",
-        "runRoutine": "Esegui \"{{name}}\" ora; il report arriva come notifica"
+        "runRoutine": "Esegui \"{{name}}\" ora; il report arriva come notifica",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivia {{count}} attività: {{names}}",
+        "unarchiveAssets": "Ripristina {{count}} attività: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "acquisto {{amount}} il {{date}}",
+        "assetBackfillValues": "{{count}} rilevazione/i di valore",
+        "regenerateGrowth": "rigenera cronologia di crescita"
       },
       "routineChange": {
         "pause": "metterla in pausa",
         "resume": "riattivarla",
         "name": "rinominarla \"{{name}}\"",
         "instructions": "nuove istruzioni: {{instructions}}"
-      }
+      },
+      "stale": "obsoleta",
+      "staleTargets": "{{count}} asset di destinazione non esistono più — richiedi una nuova proposta",
+      "staleTargetsPartial": "{{updated}} asset aggiornati, ma {{missing}} asset di destinazione non esistono più — richiedi una nuova proposta"
     },
     "conversation": {
       "rename": "Rinomina",

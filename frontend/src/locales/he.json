@@ -3719,7 +3719,11 @@
         "create_routine": "שגרה חדשה",
         "update_routine": "שינוי שגרה",
         "delete_routine": "הסרת שגרה",
-        "run_routine": "הרצת השגרה עכשיו"
+        "run_routine": "הרצת השגרה עכשיו",
+        "create_asset": "הוספת נכס",
+        "update_asset": "עדכון נכס",
+        "archive_assets": "העברת נכסים לארכיון",
+        "asset_purchase_backfill": "השלמת היסטוריית רכישת נכס"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3749,14 +3753,25 @@
         "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
         "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
-        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "העברה לארכיון של {{count}} נכס(ים): {{names}}",
+        "unarchiveAssets": "שחזור של {{count}} נכס(ים): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "רכישה של {{amount}} בתאריך {{date}}",
+        "assetBackfillValues": "{{count}} תיעוד(י) שווי",
+        "regenerateGrowth": "יצירה מחדש של היסטוריית צמיחה"
       },
       "routineChange": {
         "pause": "השהיה",
         "resume": "הפעלה מחדש",
         "name": "שינוי שם ל-\"{{name}}\"",
         "instructions": "הוראות חדשות: {{instructions}}"
-      }
+      },
+      "stale": "לא עדכנית",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה"
     },
     "conversation": {
       "rename": "שינוי שם",

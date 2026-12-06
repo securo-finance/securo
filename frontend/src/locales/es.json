@@ -3679,7 +3679,11 @@
         "create_routine": "Nueva rutina",
         "update_routine": "Cambiar rutina",
         "delete_routine": "Quitar rutina",
-        "run_routine": "Ejecutar rutina ahora"
+        "run_routine": "Ejecutar rutina ahora",
+        "create_asset": "Agregar activo",
+        "update_asset": "Actualizar activo",
+        "archive_assets": "Archivar activos",
+        "asset_purchase_backfill": "Completar historial de compra del activo"
       },
       "summary": {
         "categorize": "{{count}} transacción(es) → {{category}}",
@@ -3709,14 +3713,25 @@
         "createRoutine": "Rutina \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Rutina \"{{name}}\": {{changes}}",
         "deleteRoutine": "Quitar la rutina \"{{name}}\" y sus informes",
-        "runRoutine": "Ejecutar \"{{name}}\" ahora; el informe llega como notificación"
+        "runRoutine": "Ejecutar \"{{name}}\" ahora; el informe llega como notificación",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivar {{count}} activo(s): {{names}}",
+        "unarchiveAssets": "Restaurar {{count}} activo(s): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "compra de {{amount}} el {{date}}",
+        "assetBackfillValues": "{{count}} registro(s) de valor",
+        "regenerateGrowth": "regenerar historial de crecimiento"
       },
       "routineChange": {
         "pause": "pausarla",
         "resume": "volver a activarla",
         "name": "renombrar a \"{{name}}\"",
         "instructions": "nuevas instrucciones: {{instructions}}"
-      }
+      },
+      "stale": "desactualizada",
+      "staleTargets": "{{count}} activo(s) objetivo ya no existen — solicita una nueva propuesta",
+      "staleTargetsPartial": "Se actualizaron {{updated}} activo(s), pero {{missing}} activo(s) objetivo ya no existen — solicita una nueva propuesta"
     },
     "conversation": {
       "rename": "Renombrar",
