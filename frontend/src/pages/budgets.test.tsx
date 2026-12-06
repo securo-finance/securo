@@ -166,7 +166,8 @@ describe('Budget settings page', () => {
     expect(name.parentElement).toHaveClass('flex-col', 'sm:flex-row')
     expect(spent).not.toHaveClass('whitespace-nowrap')
     expect(spent.parentElement).toContainElement(amount)
-    expect(amount).toHaveClass('shrink-0')
+    expect(amount).toHaveClass('w-28', 'shrink-0')
+    expect(amount).not.toHaveClass('w-full')
   })
 
   it('saves budget edits together and persists a recurring toggle-off without changing amount', async () => {
