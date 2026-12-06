@@ -1161,7 +1161,7 @@ export default function AssetsPage() {
         hint: isProviderOwned ? t('assets.syncedReadOnly') : undefined,
       },
     ]
-    if (isConnectionSynced && !asset.sell_date && LINKABLE_TICKER_TYPES.has(asset.type)) {
+    if (isConnectionSynced && !asset.is_sold && LINKABLE_TICKER_TYPES.has(asset.type)) {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
     if (isMarketPriced) {
