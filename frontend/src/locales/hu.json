@@ -1381,6 +1381,7 @@
     "syncDone": "Szinkronizálás kész",
     "syncRateLimited": "Elérted a bank napi korlátját, nem érkeztek új adatok. Próbáld újra később.",
     "syncPartial": "Néhány számla frissült, de a többinél elérted a bank napi korlátját. Ezeket később újra megpróbáljuk.",
+    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet — frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
     "syncError": "Sikertelen szinkronizálás",
     "syncFailure": {
       "failedAt": "Az utolsó szinkronizálás sikertelen volt: {{when}}.",
@@ -1425,7 +1426,6 @@
     "confirmClose": "Lezárod ezt a számlát? Nem fog szerepelni az összesítésekben.",
     "confirmCloseBank": "Ezzel a számla szinkronizálása is leáll.",
     "mergedCount": "{{count}} tranzakció összevonva a szinkronizált adatokkal",
-    "selectConnector": "Csatlakozó kiválasztása",
     "selectConnectorDesc": "Válassz bankkapcsolat-szolgáltatót",
     "connectorNotConfigured": "Ez a csatlakozó konfigurációt igényel. Állítsd be a szükséges hitelesítő adatokat az engedélyezéséhez.",
     "connectorAskAdmin": "Ez a csatlakozó nincs beállítva. Kérd meg az adminisztrátort, hogy konfigurálja.",
@@ -1442,8 +1442,7 @@
       "simplefin": {
         "name": "Egyesült államokbeli és kanadai bankok",
         "description": "Bankok az Egyesült Államokban és Kanadában."
-      },
-      "unavailable": "Jelenleg nem érhető el. Próbálja újra később."
+      }
     },
     "selectCountry": "Ország kiválasztása",
     "selectCountryDesc": "Válaszd ki, melyik országban van a bankod",
@@ -1560,9 +1559,6 @@
     "importPending": "Függő tranzakciók importálása",
     "syncAssets": "Befektetési eszközök importálása",
     "syncAssetsHint": "Ha ki van kapcsolva, ez a kapcsolat szinkronizálja a számlákat és tranzakciókat, de a szolgáltatónál lévő befektetési állományt érintetlenül hagyja.",
-    "initialSyncSettings": "Szinkronizálási beállítások",
-    "initialSyncSettingsDesc": "Válaszd ki, mit importáljon a Securo, mielőtt megnyitja a csatlakozót.",
-    "continueToConnector": "Tovább a csatlakozóhoz",
     "providerFailed": "A banki szolgáltató nem tudta teljesíteni a kérést. Próbálja újra egy pillanat múlva.",
     "syncFailed": "A szinkronizálás nem sikerült. Próbálja újra egy pillanat múlva."
   },
@@ -2088,6 +2084,9 @@
     "name": "Név",
     "icon": "Ikon",
     "color": "Szín",
+    "colorPicker": "Színválasztó",
+    "colorText": "Szín hex vagy RGB formában",
+    "colorInvalid": "Adjon meg egy színt, például #E1B99D vagy rgb(225, 185, 157).",
     "position": "Pozíció",
     "created": "Csoport létrehozva",
     "updated": "Csoport frissítve",
@@ -2528,7 +2527,34 @@
     "total": "Összesen",
     "confirmRegenerateTitle": "Újragenerálod az értékeket?",
     "confirmRegenerate": "A növekedési paraméterek megváltoztak. Az összes automatikusan generált érték törlődik és újraszámolódik. A kézi értékek megmaradnak.",
-    "regenerate": "Újragenerálás"
+    "regenerate": "Újragenerálás",
+    "performanceCustomBenchmarkHint": "Az egyéni benchmarkok 2–6 összetevőt kombinálnak napi újrasúlyozással a célsúlyokra, miután minden összetevőt átváltanak a portfóliód pénznemére.",
+    "customBenchmarksTitle": "Egyéni benchmarkok",
+    "customBenchmarkCreate": "Egyéni benchmark létrehozása",
+    "customBenchmarkCreateTitle": "Egyéni benchmark létrehozása",
+    "customBenchmarkEditTitle": "Egyéni benchmark szerkesztése",
+    "customBenchmarkDialogDescription": "Kombinálj 2–6 indexet, ETF-et, részvényt vagy kriptót egyéni benchmarkká célsúlyokkal.",
+    "customBenchmarkNameLabel": "Benchmark neve",
+    "customBenchmarkNamePlaceholder": "pl. 80/20 Global",
+    "customBenchmarkSearchLabel": "Összetevő hozzáadása",
+    "customBenchmarkSearchPlaceholder": "Index, ETF, részvény vagy kripto keresése…",
+    "customBenchmarkComponentsLabel": "Összetevők ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Keress fent 2–6 összetevő hozzáadásához.",
+    "customBenchmarkNeedMoreComponents": "Adj hozzá legalább {{min}} összetevőt.",
+    "customBenchmarkWeightLabel": "{{name}} súlya (%)",
+    "customBenchmarkSplitEqually": "Egyenlő elosztás",
+    "customBenchmarkTotalExact": "Összesen: 100%",
+    "customBenchmarkTotalRemaining": "Összesen: {{total}}% ({{remaining}}% maradt)",
+    "customBenchmarkTotalOver": "Összesen: {{total}}% ({{over}}% többlet)",
+    "customBenchmarkInvalidWeight": "Minden súlynak 0,01% és 99,99% között kell lennie, legfeljebb 2 tizedesjeggyel.",
+    "customBenchmarkRemoveComponent": "{{name}} eltávolítása",
+    "customBenchmarkEditLabel": "{{name}} szerkesztése",
+    "customBenchmarkDeleteLabel": "{{name}} törlése",
+    "customBenchmarkCreated": "„{{name}}” egyéni benchmark létrehozva",
+    "customBenchmarkUpdated": "„{{name}}” egyéni benchmark frissítve",
+    "customBenchmarkDeleted": "„{{name}}” egyéni benchmark törölve",
+    "customBenchmarkSaveError": "Nem sikerült menteni az egyéni benchmarkot.",
+    "customBenchmarkDeleteError": "Nem sikerült törölni az egyéni benchmarkot."
   },
   "reports": {
     "section": "Elemzések",
@@ -2665,7 +2691,20 @@
       "page": "{{page}}. oldal / {{pages}}",
       "previousPage": "Előző oldal",
       "nextPage": "Következő oldal"
-    }
+    },
+    "rangeHint30d": "Elmúlt 30 nap",
+    "rangeHintLast3m": "Elmúlt 3 hónap",
+    "rangeHintLast6m": "Elmúlt 6 hónap",
+    "rangeHintLast12m": "Elmúlt 12 hónap",
+    "rangeHintLast24m": "Elmúlt 24 hónap",
+    "rangeHintYtd": "Év elejétől",
+    "rangeHintNext3m": "Következő 3 hónap",
+    "rangeHintNext6m": "Következő 6 hónap",
+    "rangeHintNext12m": "Következő 12 hónap",
+    "intervalHintDaily": "Napi",
+    "intervalHintWeekly": "Heti",
+    "intervalHintMonthly": "Havi",
+    "intervalHintYearly": "Éves"
   },
   "payees": {
     "noPayeeFound": "Nincs ilyen partner.",

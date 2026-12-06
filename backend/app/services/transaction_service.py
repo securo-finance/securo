@@ -5,8 +5,11 @@ from decimal import Decimal
 from typing import Literal, Optional, cast
 
 from sqlalchemy import (
+    ARRAY,
     CursorResult,
+    Uuid,
     and_,
+    any_,
     case,
     delete,
     exists,
@@ -71,7 +74,11 @@ from app.services import (
 )
 from app.services.account_service import get_account, get_running_balances
 from app.services.primary_restamp_service import typed_primary_amount
-from app.services.credit_card_service import apply_effective_date, cc_cycle_bill_due_dates
+from app.services.credit_card_service import (
+    apply_effective_date,
+    bill_purchase_window,
+    cc_cycle_bill_due_dates,
+)
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
@@ -89,6 +96,7 @@ from app.services._query_filters import (
     category_counts_as_pnl,
     counts_as_pnl,
     counts_as_user_pnl_row,
+    in_bill_window,
     is_not_ignored,
     is_transfer,
     is_transfer_row,
@@ -368,29 +376,41 @@ async def _shared_lines_share(
     moves from income or expense to excluded) or transfer-like (`transfer`
     True: what the transfer filter counts of it, all excluded).
     """
-    shared = shared_classification()
-    c = shared.c
+    c = shared_classification().c
     if transfer:
         amount = c.transfer_amount
-        which = (c.transfer.is_(False), Transaction.transfer_pair_id.is_(None))
+        own = c.transfer.is_(False)
+        which = (Transaction.transfer_pair_id.is_(None),)
     else:
         amount = c.outside_amount
+        own = c.lines_counting.is_(True)
         # Only what the summary counted: not a row out for another reason.
-        which = (c.lines_counting.is_(True), counts_as_pnl(Transaction.category_id))
+        which = (counts_as_pnl(Transaction.category_id),)
+    # The few rows the function answers, read once. They drive the statement
+    # through the primary key (`id = ANY(...)`, as in `shared_row_where`):
+    # joined as a table instead, the planner guesses the function's size and
+    # scans the whole transactions table to keep a handful of rows (#753).
+    lines = (
+        select(c.transaction_id, amount.label("amount"))
+        .where(amount.is_not(None), own)
+        .cte("shared_lines")
+        .prefix_with("MATERIALIZED")
+    )
+    ids = func.array(select(lines.c.transaction_id).scalar_subquery(), type_=ARRAY(Uuid))
     rows = await session.execute(
         select(
             Transaction.type,
             func.sum(
-                func.abs(primary * amount * literal_column("1.0"))
+                func.abs(primary * lines.c.amount * literal_column("1.0"))
                 / func.nullif(func.abs(Transaction.amount), 0)
                 * share_fraction
             ),
         )
-        .join(shared, c.transaction_id == Transaction.id)
+        .join(lines, lines.c.transaction_id == Transaction.id)
         .where(
+            Transaction.id == any_(ids),
             Transaction.id.in_(scope_ids),
             Transaction.type.in_(("credit", "debit")),
-            amount.is_not(None),
             *which,
         )
         .group_by(Transaction.type)
@@ -910,15 +930,30 @@ async def get_transactions(
                     Transaction.effective_date != active_due_subq,
                 )),
             ]
-            if in_cycle is not None:
-                # One of this card's cycles: an override joins the bill
-                # whose due date it names, as on the unbilled bars (#806).
-                unlinked_clauses.append(in_cycle)
+            # Same placement as the bill's totals: an unlinked purchase
+            # counts on the bill its cycle closes into, so one made after
+            # the close stays off it (internal QA task 801). When the window
+            # is one of this card's cycles, it already is that purchase
+            # window, and an override joins the bill whose due date it
+            # names, as on the unbilled bars (#806).
+            if in_cycle is not None and cycle is not None:
+                purchase_window = (from_date, to_date)
             else:
-                if from_date:
-                    unlinked_clauses.append(filter_date_col >= from_date)
-                if to_date:
-                    unlinked_clauses.append(filter_date_col <= to_date)
+                close_day = (await session.execute(
+                    select(Account.statement_close_day)
+                    .join(CreditCardBill, CreditCardBill.account_id == Account.id)
+                    .where(CreditCardBill.id == bill_id)
+                )).scalar_one_or_none()
+                purchase_window = bill_purchase_window(from_date, to_date, close_day)
+            placed = in_bill_window(
+                filter_date_col, from_date, to_date, purchase_window, active_due_subq,
+            )
+            if in_cycle is not None and cycle is not None:
+                placed = or_(
+                    _and(override.is_(None), placed),
+                    _and(override > cycle["prev"], override <= cycle["this"]),
+                )
+            unlinked_clauses.append(placed)
             bill_predicates.append(_and(*unlinked_clauses))
         base_query = base_query.where(or_(*bill_predicates))
     else:
@@ -1165,10 +1200,13 @@ async def get_transactions(
                 expense += row_total
         if row_security.enabled() and not filter_category_ids:
             # The same rows as the parts above: with the default scope read
-            # as two arms, `base_query` alone has no workspace filter.
+            # as two arms, `base_query` alone has no workspace filter. Only
+            # rows of another workspace are answered, so of the two arms only
+            # the shared one can hold them; the other would read this whole
+            # workspace for nothing (#753).
             lines = await _shared_lines_share(
                 session,
-                scope_ids,
+                scope_ids if arms is None else arms[1].with_only_columns(Transaction.id),
                 func.coalesce(viewer.amount(), Transaction.amount),
                 viewer_share_fraction,
                 transfer=txn_type == "transfer",

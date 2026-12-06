@@ -25,6 +25,7 @@ import { MonthStepper } from '@/components/month-stepper'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { Hint } from '@/components/ui/tooltip'
 import { TransactionDrillDown, type DrillDownFilter } from '@/components/transaction-drill-down'
 import {
   STATEMENT_COLUMN_OPTIONS,
@@ -84,16 +85,17 @@ export function StatementControls({ month, onMonthChange, settings, onSettingsCh
         nextLabel={t('common.next')}
       />
       <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={t('reports.statementSettings')}
-            title={t('reports.statementSettings')}
-            className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <SlidersHorizontal size={16} />
-          </button>
-        </PopoverTrigger>
+        <Hint label={t('reports.statementSettings')}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={t('reports.statementSettings')}
+              className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <SlidersHorizontal size={16} />
+            </button>
+          </PopoverTrigger>
+        </Hint>
         <PopoverContent align="end" className="w-64 space-y-4">
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold mb-2">{t('reports.statementSortBy')}</legend>
@@ -241,15 +243,16 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
         <td key={ym} className="px-3 py-2.5 text-end whitespace-nowrap">
           <div className="flex items-center justify-end gap-2.5">
             {opts.row && !isZero && (
-              <button
-                type="button"
-                onClick={() => openDrillDown(opts.row!, ym)}
-                aria-label={t('reports.statementViewTransactions')}
-                title={t('reports.statementViewTransactions')}
-                className="text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <TextSearch size={15} />
-              </button>
+              <Hint label={t('reports.statementViewTransactions')}>
+                <button
+                  type="button"
+                  onClick={() => openDrillDown(opts.row!, ym)}
+                  aria-label={t('reports.statementViewTransactions')}
+                  className="text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <TextSearch size={15} />
+                </button>
+              </Hint>
             )}
             {change && <ChangeBadge change={change} />}
             <span

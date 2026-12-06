@@ -1381,6 +1381,7 @@
     "syncDone": "同步完成",
     "syncRateLimited": "已达到银行每日同步次数上限，未获取到新数据，请稍后再试。",
     "syncPartial": "部分账户已更新，其余账户已达到银行每日上限，稍后将自动重试。",
+    "syncTimedOut": "同步等待响应超时，但可能仍在后台完成——请稍后刷新查看。",
     "syncError": "同步失败",
     "syncFailure": {
       "failedAt": "上次同步失败于 {{when}}。",
@@ -1425,7 +1426,6 @@
     "confirmClose": "确定要关闭此账户吗？关闭后将不计入总额统计。",
     "confirmCloseBank": "同时也会停止同步此账户。",
     "mergedCount": "已将 {{count}} 笔交易与同步数据合并",
-    "selectConnector": "选择连接器",
     "selectConnectorDesc": "选择银行连接服务商",
     "connectorNotConfigured": "此连接器尚未配置，请先设置所需凭据以启用。",
     "connectorAskAdmin": "此连接器尚未设置，请联系管理员进行配置。",
@@ -1442,8 +1442,7 @@
       "simplefin": {
         "name": "美国和加拿大银行",
         "description": "美国和加拿大的银行。"
-      },
-      "unavailable": "暂时不可用，请稍后再试。"
+      }
     },
     "selectCountry": "选择国家或地区",
     "selectCountryDesc": "选择您的银行所在的国家或地区",
@@ -1560,9 +1559,6 @@
     "importPending": "导入待入账交易",
     "syncAssets": "导入投资资产",
     "syncAssetsHint": "关闭后，此连接仅同步账户和交易记录，不会改动服务商的投资持仓。",
-    "initialSyncSettings": "同步选项",
-    "initialSyncSettingsDesc": "在打开连接器前，选择 Securo 需要导入的数据。",
-    "continueToConnector": "继续前往连接器",
     "providerFailed": "银行服务商无法完成请求，请稍后再试。",
     "syncFailed": "同步失败，请稍后再试。"
   },
@@ -2088,6 +2084,9 @@
     "name": "名称",
     "icon": "图标",
     "color": "颜色",
+    "colorPicker": "颜色选择器",
+    "colorText": "十六进制或 RGB 颜色",
+    "colorInvalid": "请输入颜色，例如 #E1B99D 或 rgb(225, 185, 157)。",
     "position": "排序位置",
     "created": "分类组已创建",
     "updated": "分类组已更新",
@@ -2528,7 +2527,34 @@
     "confirmRegenerate": "增长参数已更改。所有自动生成的估值将被删除并重新计算，手动输入的估值将予以保留。",
     "regenerate": "重新生成",
     "linkedLoans": "关联贷款",
-    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}"
+    "propertyEquity": "估值 {{value}} · 负债 {{debt}} · 净值 {{equity}}",
+    "performanceCustomBenchmarkHint": "自定义基准将每个成分换算为您投资组合的币种后，按目标权重每日再平衡，组合 2 至 6 个成分。",
+    "customBenchmarksTitle": "自定义基准",
+    "customBenchmarkCreate": "创建自定义基准",
+    "customBenchmarkCreateTitle": "创建自定义基准",
+    "customBenchmarkEditTitle": "编辑自定义基准",
+    "customBenchmarkDialogDescription": "将 2 至 6 个指数、ETF、股票或加密货币按目标权重组合成自定义基准。",
+    "customBenchmarkNameLabel": "基准名称",
+    "customBenchmarkNamePlaceholder": "例如 80/20 Global",
+    "customBenchmarkSearchLabel": "添加成分",
+    "customBenchmarkSearchPlaceholder": "搜索指数、ETF、股票或加密货币…",
+    "customBenchmarkComponentsLabel": "成分 ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "请在上方搜索以添加 2 至 6 个成分。",
+    "customBenchmarkNeedMoreComponents": "请至少添加 {{min}} 个成分。",
+    "customBenchmarkWeightLabel": "{{name}} 的权重 (%)",
+    "customBenchmarkSplitEqually": "平均分配",
+    "customBenchmarkTotalExact": "总计: 100%",
+    "customBenchmarkTotalRemaining": "总计: {{total}}%（剩余 {{remaining}}%）",
+    "customBenchmarkTotalOver": "总计: {{total}}%（超出 {{over}}%）",
+    "customBenchmarkInvalidWeight": "每项权重必须在 0.01% 到 99.99% 之间，最多保留 2 位小数。",
+    "customBenchmarkRemoveComponent": "移除 {{name}}",
+    "customBenchmarkEditLabel": "编辑 {{name}}",
+    "customBenchmarkDeleteLabel": "删除 {{name}}",
+    "customBenchmarkCreated": "已创建自定义基准“{{name}}”",
+    "customBenchmarkUpdated": "已更新自定义基准“{{name}}”",
+    "customBenchmarkDeleted": "已删除自定义基准“{{name}}”",
+    "customBenchmarkSaveError": "无法保存自定义基准。",
+    "customBenchmarkDeleteError": "无法删除自定义基准。"
   },
   "reports": {
     "section": "统计分析",
@@ -2665,7 +2691,20 @@
       "page": "第 {{page}} / {{pages}} 页",
       "previousPage": "上一页",
       "nextPage": "下一页"
-    }
+    },
+    "rangeHint30d": "最近 30 天",
+    "rangeHintLast3m": "最近 3 个月",
+    "rangeHintLast6m": "最近 6 个月",
+    "rangeHintLast12m": "最近 12 个月",
+    "rangeHintLast24m": "最近 24 个月",
+    "rangeHintYtd": "年初至今",
+    "rangeHintNext3m": "未来 3 个月",
+    "rangeHintNext6m": "未来 6 个月",
+    "rangeHintNext12m": "未来 12 个月",
+    "intervalHintDaily": "按日",
+    "intervalHintWeekly": "按周",
+    "intervalHintMonthly": "按月",
+    "intervalHintYearly": "按年"
   },
   "payees": {
     "noPayeeFound": "未找到交易对象。",

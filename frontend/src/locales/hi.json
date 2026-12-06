@@ -1381,6 +1381,7 @@
     "syncDone": "सिंक पूरा हुआ",
     "syncRateLimited": "बैंक की दैनिक सीमा पूरी हो गई, कोई नया डेटा प्राप्त नहीं हुआ। कृपया बाद में पुनः प्रयास करें।",
     "syncPartial": "कुछ खाते अपडेट हो गए, लेकिन बाकी खातों के लिए बैंक की दैनिक सीमा पूरी हो गई। उन्हें बाद में फिर से आज़माया जाएगा।",
+    "syncTimedOut": "प्रतिक्रिया की प्रतीक्षा करते समय सिंक का समय समाप्त हो गया। यह अभी भी पृष्ठभूमि में पूरा हो सकता है — जांचने के लिए थोड़ी देर में रीफ़्रेश करें।",
     "syncError": "सिंक विफल",
     "syncFailure": {
       "failedAt": "पिछला सिंक {{when}} को विफल रहा।",
@@ -1425,7 +1426,6 @@
     "confirmClose": "यह खाता बंद करें? यह कुल से छिपा दिया जाएगा।",
     "confirmCloseBank": "इससे इस खाते का सिंक होना भी रुक जाएगा।",
     "mergedCount": "{{count}} लेन-देन सिंक किए गए डेटा के साथ मिला दिए गए",
-    "selectConnector": "कनेक्टर चुनें",
     "selectConnectorDesc": "कोई बैंक कनेक्शन प्रदाता चुनें",
     "connectorNotConfigured": "इस कनेक्टर के लिए कॉन्फ़िगरेशन ज़रूरी है। इसे चालू करने के लिए ज़रूरी क्रेडेंशियल सेट करें।",
     "connectorAskAdmin": "यह कनेक्टर सेट नहीं है। इसे सेट करने के लिए किसी व्यवस्थापक से कहें।",
@@ -1442,8 +1442,7 @@
       "simplefin": {
         "name": "अमेरिका और कनाडा के बैंक",
         "description": "संयुक्त राज्य अमेरिका और कनाडा के बैंक।"
-      },
-      "unavailable": "अभी उपलब्ध नहीं है। कृपया बाद में पुनः प्रयास करें।"
+      }
     },
     "selectCountry": "देश चुनें",
     "selectCountryDesc": "वह देश चुनें जहाँ आपका बैंक है",
@@ -1560,9 +1559,6 @@
     "importPending": "लंबित लेन-देन इंपोर्ट करें",
     "syncAssets": "निवेश संपत्तियाँ इंपोर्ट करें",
     "syncAssetsHint": "बंद होने पर, यह कनेक्शन खाते और लेन-देन सिंक करता है लेकिन प्रदाता की निवेश होल्डिंग्स को नहीं छूता।",
-    "initialSyncSettings": "सिंक विकल्प",
-    "initialSyncSettingsDesc": "कनेक्टर खोलने से पहले चुनें कि Securo को क्या इंपोर्ट करना चाहिए।",
-    "continueToConnector": "कनेक्टर पर जारी रखें",
     "providerFailed": "बैंक प्रदाता अनुरोध पूरा नहीं कर सका। थोड़ी देर में फिर कोशिश करें।",
     "syncFailed": "सिंक विफल रहा। थोड़ी देर में फिर कोशिश करें।"
   },
@@ -2088,6 +2084,9 @@
     "name": "नाम",
     "icon": "आइकन",
     "color": "रंग",
+    "colorPicker": "रंग चयनकर्ता",
+    "colorText": "hex या RGB में रंग",
+    "colorInvalid": "#E1B99D या rgb(225, 185, 157) जैसा रंग दर्ज करें।",
     "position": "स्थान",
     "created": "समूह बना",
     "updated": "समूह अपडेट हुआ",
@@ -2528,7 +2527,34 @@
     "performanceTradeImportNoHistory": "बैंक से कोई इतिहास नहीं",
     "performanceTradeImportRetry": "फिर से कोशिश करें",
     "linkedLoans": "जुड़े हुए ऋण",
-    "propertyEquity": "मूल्य {{value}} · ऋण {{debt}} · इक्विटी {{equity}}"
+    "propertyEquity": "मूल्य {{value}} · ऋण {{debt}} · इक्विटी {{equity}}",
+    "performanceCustomBenchmarkHint": "कस्टम बेंचमार्क प्रत्येक घटक को आपके पोर्टफ़ोलियो की मुद्रा में बदलने के बाद, उनके लक्ष्य भारांक पर दैनिक रीबैलेंसिंग के साथ 2 से 6 घटकों को मिलाते हैं।",
+    "customBenchmarksTitle": "कस्टम बेंचमार्क",
+    "customBenchmarkCreate": "कस्टम बेंचमार्क बनाएँ",
+    "customBenchmarkCreateTitle": "कस्टम बेंचमार्क बनाएँ",
+    "customBenchmarkEditTitle": "कस्टम बेंचमार्क संपादित करें",
+    "customBenchmarkDialogDescription": "लक्ष्य भारांक के साथ 2 से 6 सूचकांक, ETF, शेयर या क्रिप्टो को कस्टम बेंचमार्क में मिलाएँ।",
+    "customBenchmarkNameLabel": "बेंचमार्क नाम",
+    "customBenchmarkNamePlaceholder": "जैसे 80/20 Global",
+    "customBenchmarkSearchLabel": "घटक जोड़ें",
+    "customBenchmarkSearchPlaceholder": "सूचकांक, ETF, शेयर या क्रिप्टो खोजें…",
+    "customBenchmarkComponentsLabel": "घटक ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "2 से 6 घटक जोड़ने के लिए ऊपर खोजें।",
+    "customBenchmarkNeedMoreComponents": "कम से कम {{min}} घटक जोड़ें।",
+    "customBenchmarkWeightLabel": "{{name}} का भारांक (%)",
+    "customBenchmarkSplitEqually": "बराबर बाँटें",
+    "customBenchmarkTotalExact": "कुल: 100%",
+    "customBenchmarkTotalRemaining": "कुल: {{total}}% ({{remaining}}% शेष)",
+    "customBenchmarkTotalOver": "कुल: {{total}}% ({{over}}% अधिक)",
+    "customBenchmarkInvalidWeight": "प्रत्येक भारांक 0.01% और 99.99% के बीच अधिकतम 2 दशमलव स्थानों तक होना चाहिए।",
+    "customBenchmarkRemoveComponent": "{{name}} हटाएँ",
+    "customBenchmarkEditLabel": "{{name}} संपादित करें",
+    "customBenchmarkDeleteLabel": "{{name}} हटाएँ",
+    "customBenchmarkCreated": "कस्टम बेंचमार्क “{{name}}” बनाया गया",
+    "customBenchmarkUpdated": "कस्टम बेंचमार्क “{{name}}” अपडेट किया गया",
+    "customBenchmarkDeleted": "कस्टम बेंचमार्क “{{name}}” हटाया गया",
+    "customBenchmarkSaveError": "कस्टम बेंचमार्क सहेजा नहीं जा सका।",
+    "customBenchmarkDeleteError": "कस्टम बेंचमार्क हटाया नहीं जा सका।"
   },
   "reports": {
     "section": "एनालिटिक्स",
@@ -2665,7 +2691,20 @@
       "page": "पृष्ठ {{page}} / {{pages}}",
       "previousPage": "पिछला पृष्ठ",
       "nextPage": "अगला पृष्ठ"
-    }
+    },
+    "rangeHint30d": "पिछले 30 दिन",
+    "rangeHintLast3m": "पिछले 3 महीने",
+    "rangeHintLast6m": "पिछले 6 महीने",
+    "rangeHintLast12m": "पिछले 12 महीने",
+    "rangeHintLast24m": "पिछले 24 महीने",
+    "rangeHintYtd": "वर्ष की शुरुआत से अब तक",
+    "rangeHintNext3m": "अगले 3 महीने",
+    "rangeHintNext6m": "अगले 6 महीने",
+    "rangeHintNext12m": "अगले 12 महीने",
+    "intervalHintDaily": "दैनिक",
+    "intervalHintWeekly": "साप्ताहिक",
+    "intervalHintMonthly": "मासिक",
+    "intervalHintYearly": "वार्षिक"
   },
   "payees": {
     "noPayeeFound": "कोई प्राप्तकर्ता नहीं मिला।",

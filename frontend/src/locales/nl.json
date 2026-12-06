@@ -1382,6 +1382,7 @@
     "syncDone": "Synchronisatie voltooid",
     "syncRateLimited": "Dagelijks banklimiet bereikt, er is geen nieuwe data opgehaald. Probeer het later opnieuw.",
     "syncPartial": "Sommige rekeningen zijn bijgewerkt, maar voor de andere is het dagelijkse banklimiet bereikt. Die worden later opnieuw geprobeerd.",
+    "syncTimedOut": "De synchronisatie kreeg geen tijdige reactie. Mogelijk wordt deze op de achtergrond nog afgerond — ververs over een moment om te controleren.",
     "syncError": "Synchronisatie mislukt",
     "syncFailure": {
       "failedAt": "Laatste synchronisatie mislukt op {{when}}.",
@@ -1426,7 +1427,6 @@
     "confirmClose": "Dit account sluiten? Het wordt verborgen voor de totalen.",
     "confirmCloseBank": "Hierdoor stopt ook de synchronisatie van dit account.",
     "mergedCount": "{{count}} transacties samengevoegd met gesynchroniseerde gegevens",
-    "selectConnector": "Selecteer Connector",
     "selectConnectorDesc": "Kies een aanbieder van een bankverbinding",
     "connectorNotConfigured": "Deze connector vereist configuratie. Stel de vereiste inloggegevens in om dit in te schakelen.",
     "connectorAskAdmin": "Deze connector is niet ingesteld. Vraag een beheerder om deze te configureren.",
@@ -1443,8 +1443,7 @@
       "simplefin": {
         "name": "Banken in de VS en Canada",
         "description": "Banken in de Verenigde Staten en Canada."
-      },
-      "unavailable": "Momenteel niet beschikbaar. Probeer het later opnieuw."
+      }
     },
     "selectCountry": "Selecteer land",
     "selectCountryDesc": "Kies het land waar uw bank gevestigd is",
@@ -1562,9 +1561,6 @@
     "importPending": "Importeer openstaande transacties",
     "syncAssets": "Investeringsactiva importeren",
     "syncAssetsHint": "Indien uitgeschakeld, synchroniseert deze verbinding accounts en transacties, maar laat de investeringen van de provider onaangeroerd.",
-    "initialSyncSettings": "Synchronisatie-opties",
-    "initialSyncSettingsDesc": "Kies wat Securo moet importeren voordat u de connector opent.",
-    "continueToConnector": "Ga verder naar de connector",
     "providerFailed": "De bankprovider kon het verzoek niet afronden. Probeer het zo opnieuw.",
     "syncFailed": "De synchronisatie is mislukt. Probeer het zo opnieuw."
   },
@@ -2090,6 +2086,9 @@
     "name": "Naam",
     "icon": "Icoon",
     "color": "Kleur",
+    "colorPicker": "Kleurkiezer",
+    "colorText": "Kleur in hex of RGB",
+    "colorInvalid": "Voer een kleur in zoals #E1B99D of rgb(225, 185, 157).",
     "position": "Positie",
     "created": "Groep gemaakt",
     "updated": "Groep bijgewerkt",
@@ -2530,7 +2529,34 @@
     "performanceTradeImportNoHistory": "Geen geschiedenis van de bank",
     "performanceTradeImportRetry": "Opnieuw proberen",
     "linkedLoans": "Gekoppelde leningen",
-    "propertyEquity": "Waarde {{value}} · Schuld {{debt}} · Eigen vermogen {{equity}}"
+    "propertyEquity": "Waarde {{value}} · Schuld {{debt}} · Eigen vermogen {{equity}}",
+    "performanceCustomBenchmarkHint": "Aangepaste benchmarks combineren 2 tot 6 onderdelen met dagelijkse herbalancering naar hun doelgewichten, nadat elk onderdeel is omgerekend naar de valuta van uw portefeuille.",
+    "customBenchmarksTitle": "Aangepaste benchmarks",
+    "customBenchmarkCreate": "Aangepaste benchmark aanmaken",
+    "customBenchmarkCreateTitle": "Aangepaste benchmark aanmaken",
+    "customBenchmarkEditTitle": "Aangepaste benchmark bewerken",
+    "customBenchmarkDialogDescription": "Combineer 2 tot 6 indices, ETF's, aandelen of crypto in een aangepaste benchmark met doelgewichten.",
+    "customBenchmarkNameLabel": "Naam van benchmark",
+    "customBenchmarkNamePlaceholder": "bijv. 80/20 Global",
+    "customBenchmarkSearchLabel": "Onderdeel toevoegen",
+    "customBenchmarkSearchPlaceholder": "Zoek een index, ETF, aandeel of crypto…",
+    "customBenchmarkComponentsLabel": "Onderdelen ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Zoek hierboven om 2 tot 6 onderdelen toe te voegen.",
+    "customBenchmarkNeedMoreComponents": "Voeg minstens {{min}} onderdelen toe.",
+    "customBenchmarkWeightLabel": "Gewicht voor {{name}} (%)",
+    "customBenchmarkSplitEqually": "Gelijk verdelen",
+    "customBenchmarkTotalExact": "Totaal: 100%",
+    "customBenchmarkTotalRemaining": "Totaal: {{total}}% (nog {{remaining}}% over)",
+    "customBenchmarkTotalOver": "Totaal: {{total}}% ({{over}}% te veel)",
+    "customBenchmarkInvalidWeight": "Elk gewicht moet tussen 0,01% en 99,99% liggen met maximaal 2 decimalen.",
+    "customBenchmarkRemoveComponent": "{{name}} verwijderen",
+    "customBenchmarkEditLabel": "{{name}} bewerken",
+    "customBenchmarkDeleteLabel": "{{name}} verwijderen",
+    "customBenchmarkCreated": "Aangepaste benchmark “{{name}}” aangemaakt",
+    "customBenchmarkUpdated": "Aangepaste benchmark “{{name}}” bijgewerkt",
+    "customBenchmarkDeleted": "Aangepaste benchmark “{{name}}” verwijderd",
+    "customBenchmarkSaveError": "Kon aangepaste benchmark niet opslaan.",
+    "customBenchmarkDeleteError": "Kon aangepaste benchmark niet verwijderen."
   },
   "reports": {
     "section": "Analyses",
@@ -2667,7 +2693,20 @@
       "page": "Pagina {{page}} van {{pages}}",
       "previousPage": "Vorige pagina",
       "nextPage": "Volgende pagina"
-    }
+    },
+    "rangeHint30d": "Afgelopen 30 dagen",
+    "rangeHintLast3m": "Afgelopen 3 maanden",
+    "rangeHintLast6m": "Afgelopen 6 maanden",
+    "rangeHintLast12m": "Afgelopen 12 maanden",
+    "rangeHintLast24m": "Afgelopen 24 maanden",
+    "rangeHintYtd": "Sinds begin van het jaar",
+    "rangeHintNext3m": "Komende 3 maanden",
+    "rangeHintNext6m": "Komende 6 maanden",
+    "rangeHintNext12m": "Komende 12 maanden",
+    "intervalHintDaily": "Dagelijks",
+    "intervalHintWeekly": "Wekelijks",
+    "intervalHintMonthly": "Maandelijks",
+    "intervalHintYearly": "Jaarlijks"
   },
   "payees": {
     "noPayeeFound": "Geen begunstigde gevonden.",

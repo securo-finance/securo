@@ -851,8 +851,9 @@ export default function AssetsPage() {
     return Math.round(current * 100) / 100
   }, [formMethod, formPurchasePrice, formGrowthRate, formGrowthType, formGrowthFrequency, formGrowthStartDate, formPurchaseDate])
 
-  const activeAssets = useMemo(() => assetsList?.filter(a => !a.sell_date && !a.is_archived) ?? [], [assetsList])
-  const soldAssets = assetsList?.filter(a => a.sell_date && !a.is_archived) ?? []
+  // A sale dated in the future leaves the holding active, and in the total, until that day.
+  const activeAssets = useMemo(() => assetsList?.filter(a => !a.is_sold && !a.is_archived) ?? [], [assetsList])
+  const soldAssets = assetsList?.filter(a => a.is_sold && !a.is_archived) ?? []
   // Realized result per currency, never converted; primary currency first.
   const soldTotals = (() => {
     const sums = new Map<string, number>()
@@ -1152,7 +1153,7 @@ export default function AssetsPage() {
     ]
     if (isMarketPriced) {
       actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
-      if (asset.ticker && !asset.sell_date) {
+      if (asset.ticker && !asset.is_sold) {
         actions.push({
           key: 'refresh-price',
           label: t('assets.refreshPrice'),
@@ -1214,14 +1215,14 @@ export default function AssetsPage() {
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
     const unconverted =
-      !asset.sell_date &&
+      !asset.is_sold &&
       asset.current_value != null &&
       asset.currency !== userCurrency &&
       asset.current_value_primary == null
     // Archived holdings sit outside the portfolio total, so a share of it
     // would be meaningless (issue #1046).
-    const pctOfPortfolio = asset.sell_date || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
-    const needsBuys = isMarketPriced && !hasCost && !asset.sell_date
+    const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
+    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
     // screen, so the row just asks how old it is.
@@ -1291,7 +1292,7 @@ export default function AssetsPage() {
                     })}
                   </Badge>
                 )}
-                {asset.sell_date && variant !== 'sold' && (
+                {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
                 {isSynced && !isMarketPriced && (
@@ -1864,6 +1865,7 @@ export default function AssetsPage() {
           locale={locale}
           dateLocale={dateLocale}
           mask={mask}
+          canWrite={canWrite}
           canManage={canManage}
         />
       ) : (
@@ -3345,7 +3347,7 @@ function AssetTransactionsTab({
   })
 
   const marketHoldings = useMemo(
-    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.sell_date),
+    () => holdings.filter((h) => h.valuation_method === 'market_price' && !h.is_sold),
     [holdings],
   )
   // Market holdings that exist but have no recorded buys → flagged in amber so

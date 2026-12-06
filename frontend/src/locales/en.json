@@ -1381,6 +1381,7 @@
     "syncDone": "Sync completed",
     "syncRateLimited": "Bank daily limit reached, no new data was fetched. Try again later.",
     "syncPartial": "Some accounts were updated, but the bank's daily limit was reached for the others. They will be retried later.",
+    "syncTimedOut": "Sync timed out waiting for a response. It may still complete in the background — refresh in a moment to check.",
     "syncError": "Sync failed",
     "syncFailure": {
       "failedAt": "Last sync failed on {{when}}.",
@@ -1425,7 +1426,6 @@
     "confirmClose": "Close this account? It will be hidden from totals.",
     "confirmCloseBank": "This will also stop syncing this account.",
     "mergedCount": "{{count}} transactions merged with synced data",
-    "selectConnector": "Select Connector",
     "selectConnectorDesc": "Choose a bank connection provider",
     "connectorNotConfigured": "This connector requires configuration. Set up the required credentials to enable it.",
     "connectorAskAdmin": "This connector is not set up. Ask an administrator to configure it.",
@@ -1442,8 +1442,7 @@
       "simplefin": {
         "name": "US and Canadian banks",
         "description": "Banks in the United States and Canada."
-      },
-      "unavailable": "Unavailable right now. Please try again later."
+      }
     },
     "selectCountry": "Select country",
     "selectCountryDesc": "Choose the country your bank is in",
@@ -1560,9 +1559,6 @@
     "importPending": "Import pending transactions",
     "syncAssets": "Import investment assets",
     "syncAssetsHint": "When disabled, this connection syncs accounts and transactions but leaves provider investment holdings untouched.",
-    "initialSyncSettings": "Sync options",
-    "initialSyncSettingsDesc": "Choose what Securo should import before opening the connector.",
-    "continueToConnector": "Continue to connector",
     "providerFailed": "The bank provider could not complete the request. Try again in a moment.",
     "syncFailed": "The sync failed. Try again in a moment."
   },
@@ -2088,6 +2084,9 @@
     "name": "Name",
     "icon": "Icon",
     "color": "Color",
+    "colorPicker": "Color picker",
+    "colorText": "Hex or RGB color",
+    "colorInvalid": "Enter a color like #E1B99D or rgb(225, 185, 157).",
     "position": "Position",
     "created": "Group created",
     "updated": "Group updated",
@@ -2528,7 +2527,34 @@
     "confirmRegenerate": "Growth parameters changed. All automatically generated values will be deleted and recalculated. Manual values will be kept.",
     "regenerate": "Regenerate",
     "linkedLoans": "Linked loans",
-    "propertyEquity": "Value {{value}} · Debt {{debt}} · Equity {{equity}}"
+    "propertyEquity": "Value {{value}} · Debt {{debt}} · Equity {{equity}}",
+    "performanceCustomBenchmarkHint": "Custom benchmarks blend 2 to 6 components with daily rebalancing to their target weights, after converting each component to your portfolio's currency.",
+    "customBenchmarksTitle": "Custom benchmarks",
+    "customBenchmarkCreate": "Create custom benchmark",
+    "customBenchmarkCreateTitle": "Create custom benchmark",
+    "customBenchmarkEditTitle": "Edit custom benchmark",
+    "customBenchmarkDialogDescription": "Blend 2 to 6 indices, ETFs, stocks or crypto into a custom benchmark with target weights.",
+    "customBenchmarkNameLabel": "Benchmark name",
+    "customBenchmarkNamePlaceholder": "e.g. 80/20 Global",
+    "customBenchmarkSearchLabel": "Add component",
+    "customBenchmarkSearchPlaceholder": "Search an index, ETF, stock or crypto…",
+    "customBenchmarkComponentsLabel": "Components ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Search above to add 2 to 6 components.",
+    "customBenchmarkNeedMoreComponents": "Add at least {{min}} components.",
+    "customBenchmarkWeightLabel": "Weight for {{name}} (%)",
+    "customBenchmarkSplitEqually": "Split equally",
+    "customBenchmarkTotalExact": "Total: 100%",
+    "customBenchmarkTotalRemaining": "Total: {{total}}% ({{remaining}}% remaining)",
+    "customBenchmarkTotalOver": "Total: {{total}}% ({{over}}% over)",
+    "customBenchmarkInvalidWeight": "Each weight must be between 0.01% and 99.99% with up to 2 decimal places.",
+    "customBenchmarkRemoveComponent": "Remove {{name}}",
+    "customBenchmarkEditLabel": "Edit {{name}}",
+    "customBenchmarkDeleteLabel": "Delete {{name}}",
+    "customBenchmarkCreated": "Created custom benchmark “{{name}}”",
+    "customBenchmarkUpdated": "Updated custom benchmark “{{name}}”",
+    "customBenchmarkDeleted": "Deleted custom benchmark “{{name}}”",
+    "customBenchmarkSaveError": "Could not save custom benchmark.",
+    "customBenchmarkDeleteError": "Could not delete custom benchmark."
   },
   "reports": {
     "section": "Analytics",
@@ -2665,7 +2691,20 @@
       "page": "Page {{page}} of {{pages}}",
       "previousPage": "Previous page",
       "nextPage": "Next page"
-    }
+    },
+    "rangeHint30d": "Last 30 days",
+    "rangeHintLast3m": "Last 3 months",
+    "rangeHintLast6m": "Last 6 months",
+    "rangeHintLast12m": "Last 12 months",
+    "rangeHintLast24m": "Last 24 months",
+    "rangeHintYtd": "Year to date",
+    "rangeHintNext3m": "Next 3 months",
+    "rangeHintNext6m": "Next 6 months",
+    "rangeHintNext12m": "Next 12 months",
+    "intervalHintDaily": "Daily",
+    "intervalHintWeekly": "Weekly",
+    "intervalHintMonthly": "Monthly",
+    "intervalHintYearly": "Yearly"
   },
   "payees": {
     "noPayeeFound": "No payee found.",

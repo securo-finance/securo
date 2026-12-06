@@ -1022,6 +1022,7 @@
     "syncDone": "Ο συγχρονισμός ολοκληρώθηκε",
     "syncRateLimited": "Συμπληρώθηκε το ημερήσιο όριο της τράπεζας, δεν ανακτήθηκαν νέα δεδομένα. Δοκιμάστε ξανά αργότερα.",
     "syncPartial": "Ορισμένοι λογαριασμοί ενημερώθηκαν, αλλά για τους υπόλοιπους συμπληρώθηκε το ημερήσιο όριο της τράπεζας. Θα γίνει νέα προσπάθεια αργότερα.",
+    "syncTimedOut": "Έληξε το χρονικό όριο αναμονής για απάντηση συγχρονισμού. Ενδέχεται να ολοκληρωθεί στο παρασκήνιο — ανανεώστε τη σελίδα σε λίγο για να ελέγξετε.",
     "syncError": "Ο συγχρονισμός απέτυχε",
     "syncFailure": {
       "failedAt": "Ο τελευταίος συγχρονισμός απέτυχε στις {{when}}.",
@@ -1066,7 +1067,6 @@
     "confirmClose": "Κλείσιμο αυτού του λογαριασμού; Θα αποκρυφτεί από τα σύνολα.",
     "confirmCloseBank": "Αυτό θα σταματήσει επίσης τον συγχρονισμό αυτού του λογαριασμού.",
     "mergedCount": "{{count}} συναλλαγές συγχωνεύτηκαν με συγχρονισμένα δεδομένα",
-    "selectConnector": "Επιλογή συνδέσμου",
     "selectConnectorDesc": "Επιλέξτε έναν πάροχο τραπεζικής σύνδεσης",
     "connectorNotConfigured": "Αυτός ο σύνδεσμος απαιτεί διαμόρφωση. Ορίστε τα απαιτούμενα διαπιστευτήρια για να τον ενεργοποιήσετε.",
     "connectorAskAdmin": "Αυτός ο σύνδεσμος δεν έχει ρυθμιστεί. Ζητήστε από έναν διαχειριστή να τον ρυθμίσει.",
@@ -1083,8 +1083,7 @@
       "simplefin": {
         "name": "Τράπεζες ΗΠΑ και Καναδά",
         "description": "Τράπεζες στις Ηνωμένες Πολιτείες και τον Καναδά."
-      },
-      "unavailable": "Μη διαθέσιμο αυτή τη στιγμή. Δοκιμάστε ξανά αργότερα."
+      }
     },
     "selectCountry": "Επιλογή χώρας",
     "selectCountryDesc": "Επιλέξτε τη χώρα στην οποία βρίσκεται η τράπεζά σας",
@@ -1201,9 +1200,6 @@
     "importPending": "Εισαγωγή εκκρεμών συναλλαγών",
     "syncAssets": "Εισαγωγή επενδυτικών στοιχείων",
     "syncAssetsHint": "Όταν είναι απενεργοποιημένο, αυτή η σύνδεση συγχρονίζει λογαριασμούς και συναλλαγές αλλά αφήνει ανέπαφες τις επενδυτικές θέσεις του παρόχου.",
-    "initialSyncSettings": "Επιλογές συγχρονισμού",
-    "initialSyncSettingsDesc": "Επιλέξτε τι θα πρέπει να εισαγάγει το Securo πριν ανοίξει τον σύνδεσμο.",
-    "continueToConnector": "Συνέχεια στον σύνδεσμο",
     "providerFailed": "Ο τραπεζικός πάροχος δεν μπόρεσε να ολοκληρώσει το αίτημα. Δοκιμάστε ξανά σε λίγο.",
     "syncFailed": "Ο συγχρονισμός απέτυχε. Δοκιμάστε ξανά σε λίγο."
   },
@@ -2088,6 +2084,9 @@
     "name": "Όνομα",
     "icon": "Εικονίδιο",
     "color": "Χρώμα",
+    "colorPicker": "Επιλογή χρώματος",
+    "colorText": "Χρώμα σε hex ή RGB",
+    "colorInvalid": "Εισαγάγετε ένα χρώμα όπως #E1B99D ή rgb(225, 185, 157).",
     "position": "Θέση",
     "created": "Η ομάδα δημιουργήθηκε",
     "updated": "Η ομάδα ενημερώθηκε",
@@ -2528,7 +2527,34 @@
     "performanceTradeImportNoHistory": "Χωρίς ιστορικό από την τράπεζα",
     "performanceTradeImportRetry": "Δοκιμάστε ξανά",
     "linkedLoans": "Συνδεδεμένα δάνεια",
-    "propertyEquity": "Αξία {{value}} · Χρέος {{debt}} · Καθαρή αξία {{equity}}"
+    "propertyEquity": "Αξία {{value}} · Χρέος {{debt}} · Καθαρή αξία {{equity}}",
+    "performanceCustomBenchmarkHint": "Οι προσαρμοσμένοι δείκτες αναφοράς συνδυάζουν 2 έως 6 στοιχεία με ημερήσια εξισορρόπηση στα βάρη-στόχους τους, αφού μετατραπεί κάθε στοιχείο στο νόμισμα του χαρτοφυλακίου σας.",
+    "customBenchmarksTitle": "Προσαρμοσμένοι δείκτες αναφοράς",
+    "customBenchmarkCreate": "Δημιουργία προσαρμοσμένου δείκτη",
+    "customBenchmarkCreateTitle": "Δημιουργία προσαρμοσμένου δείκτη αναφοράς",
+    "customBenchmarkEditTitle": "Επεξεργασία προσαρμοσμένου δείκτη αναφοράς",
+    "customBenchmarkDialogDescription": "Συνδυάστε 2 έως 6 δείκτες, ETF, μετοχές ή κρυπτονομίσματα σε έναν προσαρμοσμένο δείκτη αναφοράς με βάρη-στόχους.",
+    "customBenchmarkNameLabel": "Όνομα δείκτη αναφοράς",
+    "customBenchmarkNamePlaceholder": "π.χ. 80/20 Global",
+    "customBenchmarkSearchLabel": "Προσθήκη στοιχείου",
+    "customBenchmarkSearchPlaceholder": "Αναζήτηση δείκτη, ETF, μετοχής ή κρυπτονομίσματος…",
+    "customBenchmarkComponentsLabel": "Στοιχεία ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Αναζητήστε παραπάνω για να προσθέσετε 2 έως 6 στοιχεία.",
+    "customBenchmarkNeedMoreComponents": "Προσθέστε τουλάχιστον {{min}} στοιχεία.",
+    "customBenchmarkWeightLabel": "Βάρος για {{name}} (%)",
+    "customBenchmarkSplitEqually": "Ισόποση κατανομή",
+    "customBenchmarkTotalExact": "Σύνολο: 100%",
+    "customBenchmarkTotalRemaining": "Σύνολο: {{total}}% (απομένει {{remaining}}%)",
+    "customBenchmarkTotalOver": "Σύνολο: {{total}}% (υπέρβαση {{over}}%)",
+    "customBenchmarkInvalidWeight": "Κάθε βάρος πρέπει να είναι μεταξύ 0,01% και 99,99% με έως 2 δεκαδικά ψηφία.",
+    "customBenchmarkRemoveComponent": "Αφαίρεση {{name}}",
+    "customBenchmarkEditLabel": "Επεξεργασία {{name}}",
+    "customBenchmarkDeleteLabel": "Διαγραφή {{name}}",
+    "customBenchmarkCreated": "Δημιουργήθηκε ο προσαρμοσμένος δείκτης «{{name}}»",
+    "customBenchmarkUpdated": "Ενημερώθηκε ο προσαρμοσμένος δείκτης «{{name}}»",
+    "customBenchmarkDeleted": "Διαγράφηκε ο προσαρμοσμένος δείκτης «{{name}}»",
+    "customBenchmarkSaveError": "Δεν ήταν δυνατή η αποθήκευση του προσαρμοσμένου δείκτη αναφοράς.",
+    "customBenchmarkDeleteError": "Δεν ήταν δυνατή η διαγραφή του προσαρμοσμένου δείκτη αναφοράς."
   },
   "payees": {
     "noPayeeFound": "Δεν βρέθηκε δικαιούχος.",
@@ -2721,7 +2747,20 @@
       "page": "Σελίδα {{page}} από {{pages}}",
       "previousPage": "Προηγούμενη σελίδα",
       "nextPage": "Επόμενη σελίδα"
-    }
+    },
+    "rangeHint30d": "Τελευταίες 30 ημέρες",
+    "rangeHintLast3m": "Τελευταίοι 3 μήνες",
+    "rangeHintLast6m": "Τελευταίοι 6 μήνες",
+    "rangeHintLast12m": "Τελευταίοι 12 μήνες",
+    "rangeHintLast24m": "Τελευταίοι 24 μήνες",
+    "rangeHintYtd": "Από την αρχή του έτους",
+    "rangeHintNext3m": "Επόμενοι 3 μήνες",
+    "rangeHintNext6m": "Επόμενοι 6 μήνες",
+    "rangeHintNext12m": "Επόμενοι 12 μήνες",
+    "intervalHintDaily": "Ημερήσια",
+    "intervalHintWeekly": "Εβδομαδιαία",
+    "intervalHintMonthly": "Μηνιαία",
+    "intervalHintYearly": "Ετήσια"
   },
   "fiscal": {
     "kind": {

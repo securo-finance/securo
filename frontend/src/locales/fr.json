@@ -1387,6 +1387,7 @@
     "syncDone": "Synchronisation terminée",
     "syncRateLimited": "Limite journalier de la banque atteint, aucune donnée nouvelle n'a été récupérée. Réessayez plus tard.",
     "syncPartial": "Certains comptes ont été mis à jour, mais la limite journalière de la banque a été atteinte pour les autres. Ils seront réessayés plus tard.",
+    "syncTimedOut": "La synchronisation a expiré en attendant une réponse. Elle peut encore se terminer en arrière-plan — actualisez dans un instant pour vérifier.",
     "syncError": "Échec de la synchronisation",
     "syncFailure": {
       "failedAt": "La dernière synchronisation a échoué le {{when}}.",
@@ -1431,7 +1432,6 @@
     "confirmClose": "Clôturer ce compte ? Il sera masqué des totaux.",
     "confirmCloseBank": "Cela arrêtera également la synchronisation de ce compte.",
     "mergedCount": "{{count}} transactions fusionnées avec les données synchronisées",
-    "selectConnector": "Sélectionner un connecteur",
     "selectConnectorDesc": "Choisissez un fournisseur de connexion bancaire",
     "connectorNotConfigured": "Ce connecteur nécessite une configuration. Configurez les identifiants requis pour l'activer.",
     "connectorAskAdmin": "Ce connecteur n’est pas configuré. Demandez à un administrateur de le configurer.",
@@ -1448,8 +1448,7 @@
       "simplefin": {
         "name": "Banques des États-Unis et du Canada",
         "description": "Banques aux États-Unis et au Canada."
-      },
-      "unavailable": "Indisponible pour le moment. Réessayez plus tard."
+      }
     },
     "selectCountry": "Sélectionner un pays",
     "selectCountryDesc": "Choisissez le pays où se trouve votre banque",
@@ -1566,9 +1565,6 @@
     "importPending": "Importer les transactions en attente",
     "syncAssets": "Importer les actifs d'investissement",
     "syncAssetsHint": "Lorsqu'il est désactivé, cette connexion synchronise les comptes et transactions mais ne touche pas aux positions d'investissement du fournisseur.",
-    "initialSyncSettings": "Options de synchronisation",
-    "initialSyncSettingsDesc": "Choisissez ce que Securo doit importer avant d'ouvrir le connecteur.",
-    "continueToConnector": "Continuer vers le connecteur",
     "providerFailed": "Le fournisseur bancaire n'a pas pu traiter la demande. Réessayez dans un instant.",
     "syncFailed": "La synchronisation a échoué. Réessayez dans un instant."
   },
@@ -2094,6 +2090,9 @@
     "name": "Nom",
     "icon": "Icône",
     "color": "Couleur",
+    "colorPicker": "Sélecteur de couleur",
+    "colorText": "Couleur hex ou RVB",
+    "colorInvalid": "Saisissez une couleur comme #E1B99D ou rgb(225, 185, 157).",
     "position": "Position",
     "created": "Groupe créé",
     "updated": "Groupe mis à jour",
@@ -2537,7 +2536,34 @@
     "confirmRegenerate": "Les paramètres de croissance ont changé. Toutes les valeurs générées automatiquement seront supprimées et recalculées. Les valeurs manuelles seront conservées.",
     "regenerate": "Régénérer",
     "linkedLoans": "Prêts liés",
-    "propertyEquity": "Valeur {{value}} · Dette {{debt}} · Valeur nette {{equity}}"
+    "propertyEquity": "Valeur {{value}} · Dette {{debt}} · Valeur nette {{equity}}",
+    "performanceCustomBenchmarkHint": "Les indices personnalisés combinent de 2 à 6 composants avec un rééquilibrage quotidien vers leurs pondérations cibles, après conversion de chaque composant dans la devise de votre portefeuille.",
+    "customBenchmarksTitle": "Indices personnalisés",
+    "customBenchmarkCreate": "Créer un indice personnalisé",
+    "customBenchmarkCreateTitle": "Créer un indice personnalisé",
+    "customBenchmarkEditTitle": "Modifier l’indice personnalisé",
+    "customBenchmarkDialogDescription": "Combinez de 2 à 6 indices, ETF, actions ou cryptos dans un indice de référence personnalisé avec des pondérations cibles.",
+    "customBenchmarkNameLabel": "Nom de l’indice",
+    "customBenchmarkNamePlaceholder": "ex. 80/20 Global",
+    "customBenchmarkSearchLabel": "Ajouter un composant",
+    "customBenchmarkSearchPlaceholder": "Rechercher un indice, un ETF, une action ou une crypto…",
+    "customBenchmarkComponentsLabel": "Composants ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Recherchez ci-dessus pour ajouter 2 à 6 composants.",
+    "customBenchmarkNeedMoreComponents": "Ajoutez au moins {{min}} composants.",
+    "customBenchmarkWeightLabel": "Pondération pour {{name}} (%)",
+    "customBenchmarkSplitEqually": "Répartir équitablement",
+    "customBenchmarkTotalExact": "Total : 100 %",
+    "customBenchmarkTotalRemaining": "Total : {{total}} % ({{remaining}} % restant)",
+    "customBenchmarkTotalOver": "Total : {{total}} % ({{over}} % en trop)",
+    "customBenchmarkInvalidWeight": "Chaque pondération doit être comprise entre 0,01 % et 99,99 % avec au plus 2 décimales.",
+    "customBenchmarkRemoveComponent": "Retirer {{name}}",
+    "customBenchmarkEditLabel": "Modifier {{name}}",
+    "customBenchmarkDeleteLabel": "Supprimer {{name}}",
+    "customBenchmarkCreated": "Indice personnalisé « {{name}} » créé",
+    "customBenchmarkUpdated": "Indice personnalisé « {{name}} » mis à jour",
+    "customBenchmarkDeleted": "Indice personnalisé « {{name}} » supprimé",
+    "customBenchmarkSaveError": "Impossible d’enregistrer l’indice personnalisé.",
+    "customBenchmarkDeleteError": "Impossible de supprimer l’indice personnalisé."
   },
   "reports": {
     "section": "Analyses",
@@ -2674,7 +2700,20 @@
       "page": "Page {{page}} sur {{pages}}",
       "previousPage": "Page précédente",
       "nextPage": "Page suivante"
-    }
+    },
+    "rangeHint30d": "30 derniers jours",
+    "rangeHintLast3m": "3 derniers mois",
+    "rangeHintLast6m": "6 derniers mois",
+    "rangeHintLast12m": "12 derniers mois",
+    "rangeHintLast24m": "24 derniers mois",
+    "rangeHintYtd": "Depuis le début de l'année",
+    "rangeHintNext3m": "3 prochains mois",
+    "rangeHintNext6m": "6 prochains mois",
+    "rangeHintNext12m": "12 prochains mois",
+    "intervalHintDaily": "Quotidien",
+    "intervalHintWeekly": "Hebdomadaire",
+    "intervalHintMonthly": "Mensuel",
+    "intervalHintYearly": "Annuel"
   },
   "payees": {
     "noPayeeFound": "Aucun bénéficiaire trouvé.",

@@ -1387,6 +1387,7 @@
     "syncDone": "Sincronização concluída",
     "syncRateLimited": "Limite diário do banco atingido, nenhum dado novo foi buscado. Tente novamente mais tarde.",
     "syncPartial": "Algumas contas foram atualizadas, mas o limite diário do banco foi atingido para as outras. Elas serão tentadas de novo mais tarde.",
+    "syncTimedOut": "A sincronização atingiu o tempo limite aguardando uma resposta. Ela ainda pode terminar em segundo plano — atualize em instantes para conferir.",
     "syncError": "Erro ao sincronizar",
     "syncFailure": {
       "failedAt": "A última sincronização falhou em {{when}}.",
@@ -1431,7 +1432,6 @@
     "confirmClose": "Encerrar esta conta? Ela será ocultada dos totais.",
     "confirmCloseBank": "Isso também interromperá a sincronização desta conta.",
     "mergedCount": "{{count}} transações mescladas com dados sincronizados",
-    "selectConnector": "Selecionar Conector",
     "selectConnectorDesc": "Escolha um provedor de conexão bancária",
     "connectorNotConfigured": "Este conector requer configuração. Configure as credenciais necessárias para habilitá-lo.",
     "connectorAskAdmin": "Este conector não está configurado. Peça a um administrador para configurá-lo.",
@@ -1448,8 +1448,7 @@
       "simplefin": {
         "name": "Bancos dos EUA e do Canadá",
         "description": "Bancos dos Estados Unidos e do Canadá."
-      },
-      "unavailable": "Indisponível no momento. Tente mais tarde."
+      }
     },
     "selectCountry": "Selecione o país",
     "selectCountryDesc": "Escolha o país do seu banco",
@@ -1566,9 +1565,6 @@
     "importPending": "Importar transações pendentes",
     "syncAssets": "Importar ativos de investimento",
     "syncAssetsHint": "Quando desativado, esta conexão sincroniza contas e transações, mas não altera os investimentos do provedor.",
-    "initialSyncSettings": "Opções de sincronização",
-    "initialSyncSettingsDesc": "Escolha o que o Securo deve importar antes de abrir o conector.",
-    "continueToConnector": "Continuar para o conector",
     "providerFailed": "O provedor bancário não conseguiu concluir o pedido. Tente de novo em instantes.",
     "syncFailed": "A sincronização falhou. Tente de novo em instantes."
   },
@@ -2094,6 +2090,9 @@
     "name": "Nome",
     "icon": "Ícone",
     "color": "Cor",
+    "colorPicker": "Seletor de cor",
+    "colorText": "Cor em hex ou RGB",
+    "colorInvalid": "Digite uma cor como #E1B99D ou rgb(225, 185, 157).",
     "position": "Posição",
     "created": "Grupo criado",
     "updated": "Grupo atualizado",
@@ -2537,7 +2536,34 @@
     "confirmRegenerate": "Os parâmetros de crescimento foram alterados. Todos os valores gerados automaticamente serão excluídos e recalculados. Valores manuais serão mantidos.",
     "regenerate": "Regenerar",
     "linkedLoans": "Empréstimos vinculados",
-    "propertyEquity": "Valor {{value}} · Dívida {{debt}} · Patrimônio {{equity}}"
+    "propertyEquity": "Valor {{value}} · Dívida {{debt}} · Patrimônio {{equity}}",
+    "performanceCustomBenchmarkHint": "Benchmarks personalizados combinam de 2 a 6 componentes com rebalanceamento diário para os pesos-alvo, após converter cada componente para a moeda da sua carteira.",
+    "customBenchmarksTitle": "Benchmarks personalizados",
+    "customBenchmarkCreate": "Criar benchmark personalizado",
+    "customBenchmarkCreateTitle": "Criar benchmark personalizado",
+    "customBenchmarkEditTitle": "Editar benchmark personalizado",
+    "customBenchmarkDialogDescription": "Combine de 2 a 6 índices, ETFs, ações ou criptos em um benchmark personalizado com pesos-alvo.",
+    "customBenchmarkNameLabel": "Nome do benchmark",
+    "customBenchmarkNamePlaceholder": "ex.: 80/20 Global",
+    "customBenchmarkSearchLabel": "Adicionar componente",
+    "customBenchmarkSearchPlaceholder": "Busque um índice, ETF, ação ou cripto…",
+    "customBenchmarkComponentsLabel": "Componentes ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Pesquise acima para adicionar de 2 a 6 componentes.",
+    "customBenchmarkNeedMoreComponents": "Adicione pelo menos {{min}} componentes.",
+    "customBenchmarkWeightLabel": "Peso para {{name}} (%)",
+    "customBenchmarkSplitEqually": "Dividir igualmente",
+    "customBenchmarkTotalExact": "Total: 100%",
+    "customBenchmarkTotalRemaining": "Total: {{total}}% (restam {{remaining}}%)",
+    "customBenchmarkTotalOver": "Total: {{total}}% ({{over}}% acima)",
+    "customBenchmarkInvalidWeight": "Cada peso deve estar entre 0,01% e 99,99% com até 2 casas decimais.",
+    "customBenchmarkRemoveComponent": "Remover {{name}}",
+    "customBenchmarkEditLabel": "Editar {{name}}",
+    "customBenchmarkDeleteLabel": "Excluir {{name}}",
+    "customBenchmarkCreated": "Benchmark personalizado “{{name}}” criado",
+    "customBenchmarkUpdated": "Benchmark personalizado “{{name}}” atualizado",
+    "customBenchmarkDeleted": "Benchmark personalizado “{{name}}” excluído",
+    "customBenchmarkSaveError": "Não foi possível salvar o benchmark personalizado.",
+    "customBenchmarkDeleteError": "Não foi possível excluir o benchmark personalizado."
   },
   "reports": {
     "section": "Análises",
@@ -2674,7 +2700,20 @@
       "page": "Página {{page}} de {{pages}}",
       "previousPage": "Página anterior",
       "nextPage": "Próxima página"
-    }
+    },
+    "rangeHint30d": "Últimos 30 dias",
+    "rangeHintLast3m": "Últimos 3 meses",
+    "rangeHintLast6m": "Últimos 6 meses",
+    "rangeHintLast12m": "Últimos 12 meses",
+    "rangeHintLast24m": "Últimos 24 meses",
+    "rangeHintYtd": "Do início do ano até hoje",
+    "rangeHintNext3m": "Próximos 3 meses",
+    "rangeHintNext6m": "Próximos 6 meses",
+    "rangeHintNext12m": "Próximos 12 meses",
+    "intervalHintDaily": "Diário",
+    "intervalHintWeekly": "Semanal",
+    "intervalHintMonthly": "Mensal",
+    "intervalHintYearly": "Anual"
   },
   "payees": {
     "noPayeeFound": "Nenhuma pessoa encontrada.",

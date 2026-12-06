@@ -1396,6 +1396,7 @@
     "syncDone": "הסנכרון הושלם",
     "syncRateLimited": "הגעתם למגבלה היומית של הבנק, לא נמשכו נתונים חדשים. נסו שוב מאוחר יותר.",
     "syncPartial": "חלק מהחשבונות עודכנו, אך עבור האחרים הגעתם למגבלה היומית של הבנק. ניסיון נוסף יתבצע מאוחר יותר.",
+    "syncTimedOut": "תם הזמן הקצוב להמתנה לתגובת הסנכרון. ייתכן שהוא עדיין יושלם ברקע — רעננו בעוד רגע כדי לבדוק.",
     "syncError": "הסנכרון נכשל",
     "syncFailure": {
       "failedAt": "הסנכרון האחרון נכשל ב־{{when}}.",
@@ -1440,7 +1441,6 @@
     "confirmClose": "לסגור את החשבון? הוא יוסתר מהסיכומים.",
     "confirmCloseBank": "פעולה זו תעצור גם את סנכרון החשבון.",
     "mergedCount": "{{count}} תנועות מוזגו עם נתונים מסונכרנים",
-    "selectConnector": "בחירת מחבר",
     "selectConnectorDesc": "בחרו ספק חיבור בנקאי",
     "connectorNotConfigured": "מחבר זה דורש הגדרה. הגדירו את פרטי הגישה הנדרשים כדי להפעיל אותו.",
     "connectorAskAdmin": "מחבר זה אינו מוגדר. בקשו ממנהל מערכת להגדיר אותו.",
@@ -1457,8 +1457,7 @@
       "simplefin": {
         "name": "בנקים בארה״ב ובקנדה",
         "description": "בנקים בארצות הברית ובקנדה."
-      },
-      "unavailable": "לא זמין כרגע. נסו שוב מאוחר יותר."
+      }
     },
     "selectCountry": "בחירת מדינה",
     "selectCountryDesc": "בחרו את המדינה שבה נמצא הבנק",
@@ -1575,9 +1574,6 @@
     "importPending": "ייבוא תנועות ממתינות",
     "syncAssets": "ייבוא נכסי השקעה",
     "syncAssetsHint": "כשמושבת, החיבור מסנכרן חשבונות ותנועות אך לא נוגע באחזקות ההשקעה של הספק.",
-    "initialSyncSettings": "אפשרויות סנכרון",
-    "initialSyncSettingsDesc": "בחרו מה Securo ייבא לפני פתיחת המחבר.",
-    "continueToConnector": "המשך למחבר",
     "providerFailed": "ספק הבנקאות לא הצליח להשלים את הבקשה. נסו שוב בעוד רגע.",
     "syncFailed": "הסנכרון נכשל. נסו שוב בעוד רגע."
   },
@@ -2108,6 +2104,9 @@
     "name": "שם",
     "icon": "סמל",
     "color": "צבע",
+    "colorPicker": "בורר צבעים",
+    "colorText": "צבע ב-hex או RGB",
+    "colorInvalid": "הזינו צבע כמו #E1B99D או rgb(225, 185, 157).",
     "position": "מיקום",
     "created": "הקבוצה נוצרה",
     "updated": "הקבוצה עודכנה",
@@ -2551,7 +2550,34 @@
     "confirmRegenerate": "פרמטרי הצמיחה השתנו. כל הערכים שנוצרו אוטומטית יימחקו ויחושבו מחדש. ערכים ידניים יישמרו.",
     "regenerate": "יצירה מחדש",
     "linkedLoans": "הלוואות מקושרות",
-    "propertyEquity": "שווי {{value}} · חוב {{debt}} · הון עצמי {{equity}}"
+    "propertyEquity": "שווי {{value}} · חוב {{debt}} · הון עצמי {{equity}}",
+    "performanceCustomBenchmarkHint": "מדדי ייחוס מותאמים אישית משלבים 2 עד 6 רכיבים עם איזון מחדש יומי למשקלי היעד שלהם, לאחר המרת כל רכיב למטבע התיק שלך.",
+    "customBenchmarksTitle": "מדדי ייחוס מותאמים אישית",
+    "customBenchmarkCreate": "צור מדד ייחוס מותאם אישית",
+    "customBenchmarkCreateTitle": "צור מדד ייחוס מותאם אישית",
+    "customBenchmarkEditTitle": "ערוך מדד ייחוס מותאם אישית",
+    "customBenchmarkDialogDescription": "שלב 2 עד 6 מדדים, תעודות סל, מניות או מטבעות קריפטו למדד ייחוס מותאם אישית עם משקלי יעד.",
+    "customBenchmarkNameLabel": "שם מדד הייחוס",
+    "customBenchmarkNamePlaceholder": "לדוגמה, 80/20 Global",
+    "customBenchmarkSearchLabel": "הוסף רכיב",
+    "customBenchmarkSearchPlaceholder": "חפש מדד, תעודת סל, מניה או קריפטו…",
+    "customBenchmarkComponentsLabel": "רכיבים ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "חפש למעלה כדי להוסיף 2 עד 6 רכיבים.",
+    "customBenchmarkNeedMoreComponents": "הוסף לפחות {{min}} רכיבים.",
+    "customBenchmarkWeightLabel": "משקל עבור {{name}} (%)",
+    "customBenchmarkSplitEqually": "חלק שווה בשווה",
+    "customBenchmarkTotalExact": "סה״כ: 100%",
+    "customBenchmarkTotalRemaining": "סה״כ: {{total}}% (נותרו {{remaining}}%)",
+    "customBenchmarkTotalOver": "סה״כ: {{total}}% (חריגה של {{over}}%)",
+    "customBenchmarkInvalidWeight": "כל משקל חייב להיות בין 0.01% ל-99.99% עם עד 2 ספרות אחרי הנקודה.",
+    "customBenchmarkRemoveComponent": "הסר את {{name}}",
+    "customBenchmarkEditLabel": "ערוך את {{name}}",
+    "customBenchmarkDeleteLabel": "מחק את {{name}}",
+    "customBenchmarkCreated": "מדד הייחוס המותאם אישית «{{name}}» נוצר",
+    "customBenchmarkUpdated": "מדד הייחוס המותאם אישית «{{name}}» עודכן",
+    "customBenchmarkDeleted": "מדד הייחוס המותאם אישית «{{name}}» נמחק",
+    "customBenchmarkSaveError": "לא ניתן היה לשמור את מדד הייחוס המותאם אישית.",
+    "customBenchmarkDeleteError": "לא ניתן היה למחוק את מדד הייחוס המותאם אישית."
   },
   "reports": {
     "section": "ניתוח",
@@ -2688,7 +2714,20 @@
       "page": "עמוד {{page}} מתוך {{pages}}",
       "previousPage": "העמוד הקודם",
       "nextPage": "העמוד הבא"
-    }
+    },
+    "rangeHint30d": "30 הימים האחרונים",
+    "rangeHintLast3m": "3 החודשים האחרונים",
+    "rangeHintLast6m": "6 החודשים האחרונים",
+    "rangeHintLast12m": "12 החודשים האחרונים",
+    "rangeHintLast24m": "24 החודשים האחרונים",
+    "rangeHintYtd": "מתחילת השנה",
+    "rangeHintNext3m": "3 החודשים הבאים",
+    "rangeHintNext6m": "6 החודשים הבאים",
+    "rangeHintNext12m": "12 החודשים הבאים",
+    "intervalHintDaily": "יומי",
+    "intervalHintWeekly": "שבועי",
+    "intervalHintMonthly": "חודשי",
+    "intervalHintYearly": "שנתי"
   },
   "payees": {
     "noPayeeFound": "לא נמצא מוטב.",

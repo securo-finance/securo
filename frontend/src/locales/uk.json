@@ -1404,6 +1404,7 @@
     "syncDone": "Синхронізацію завершено",
     "syncRateLimited": "Досягнуто добовий ліміт банку, нових даних не отримано. Спробуйте пізніше.",
     "syncPartial": "Частину рахунків оновлено, але для решти досягнуто добовий ліміт банку. Їх буде оновлено пізніше.",
+    "syncTimedOut": "Минув час очікування відповіді під час синхронізації. Вона все ще може завершитися у фоновому режимі — оновіть сторінку за мить, щоб перевірити.",
     "syncError": "Синхронізація не вдалася",
     "syncFailure": {
       "failedAt": "Остання синхронізація не вдалася {{when}}.",
@@ -1448,7 +1449,6 @@
     "confirmClose": "Закрити цей рахунок? Він буде прихований із підсумків.",
     "confirmCloseBank": "Це також зупинить синхронізацію цього рахунку.",
     "mergedCount": "{{count}} транзакцій об'єднано із синхронізованими даними",
-    "selectConnector": "Оберіть конектор",
     "selectConnectorDesc": "Оберіть провайдера підключення до банку",
     "connectorNotConfigured": "Цей конектор потребує налаштування. Укажіть необхідні облікові дані, щоб активувати його.",
     "connectorAskAdmin": "Цей конектор не налаштовано. Попросіть адміністратора налаштувати його.",
@@ -1465,8 +1465,7 @@
       "simplefin": {
         "name": "Банки США та Канади",
         "description": "Банки в США та Канаді."
-      },
-      "unavailable": "Зараз недоступно. Спробуйте пізніше."
+      }
     },
     "selectCountry": "Оберіть країну",
     "selectCountryDesc": "Оберіть країну, в якій розташований ваш банк",
@@ -1583,9 +1582,6 @@
     "importPending": "Імпортувати очікувані транзакції",
     "syncAssets": "Імпортувати інвестиційні активи",
     "syncAssetsHint": "Якщо вимкнено, це підключення синхронізує рахунки й транзакції, але не змінює інвестиційні активи провайдера.",
-    "initialSyncSettings": "Параметри синхронізації",
-    "initialSyncSettingsDesc": "Виберіть, що Securo має імпортувати перед відкриттям конектора.",
-    "continueToConnector": "Перейти до конектора",
     "providerFailed": "Банківський провайдер не зміг виконати запит. Спробуйте ще раз за мить.",
     "syncFailed": "Синхронізація не вдалася. Спробуйте ще раз за мить."
   },
@@ -2121,6 +2117,9 @@
     "name": "Назва",
     "icon": "Іконка",
     "color": "Колір",
+    "colorPicker": "Вибір кольору",
+    "colorText": "Колір у hex або RGB",
+    "colorInvalid": "Введіть колір, наприклад #E1B99D або rgb(225, 185, 157).",
     "position": "Позиція",
     "created": "Групу створено",
     "updated": "Групу оновлено",
@@ -2567,7 +2566,34 @@
     "confirmRegenerate": "Параметри зростання змінено. Усі автоматично згенеровані значення буде видалено та перераховано. Ручні значення збережуться.",
     "regenerate": "Перегенерувати",
     "linkedLoans": "Пов’язані кредити",
-    "propertyEquity": "Вартість {{value}} · Борг {{debt}} · Власний капітал {{equity}}"
+    "propertyEquity": "Вартість {{value}} · Борг {{debt}} · Власний капітал {{equity}}",
+    "performanceCustomBenchmarkHint": "Користувацькі бенчмарки поєднують від 2 до 6 компонентів із щоденним ребалансуванням до цільових часток після конвертації кожного компонента у валюту вашого портфеля.",
+    "customBenchmarksTitle": "Користувацькі бенчмарки",
+    "customBenchmarkCreate": "Створити бенчмарк",
+    "customBenchmarkCreateTitle": "Створити користувацький бенчмарк",
+    "customBenchmarkEditTitle": "Редагувати користувацький бенчмарк",
+    "customBenchmarkDialogDescription": "Поєднайте від 2 до 6 індексів, ETF, акцій або криптовалют у користувацький бенчмарк із цільовими частками.",
+    "customBenchmarkNameLabel": "Назва бенчмарка",
+    "customBenchmarkNamePlaceholder": "напр., 80/20 Global",
+    "customBenchmarkSearchLabel": "Додати компонент",
+    "customBenchmarkSearchPlaceholder": "Знайти індекс, ETF, акцію або криптовалюту…",
+    "customBenchmarkComponentsLabel": "Компоненти ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Скористайтеся пошуком вище, щоб додати від 2 до 6 компонентів.",
+    "customBenchmarkNeedMoreComponents": "Додайте щонайменше {{min}} компоненти.",
+    "customBenchmarkWeightLabel": "Частка для {{name}} (%)",
+    "customBenchmarkSplitEqually": "Розділити порівну",
+    "customBenchmarkTotalExact": "Разом: 100%",
+    "customBenchmarkTotalRemaining": "Разом: {{total}}% (залишилось {{remaining}}%)",
+    "customBenchmarkTotalOver": "Разом: {{total}}% (перевищення {{over}}%)",
+    "customBenchmarkInvalidWeight": "Кожна частка має бути від 0,01% до 99,99% і містити щонайбільше 2 знаки після коми.",
+    "customBenchmarkRemoveComponent": "Видалити {{name}}",
+    "customBenchmarkEditLabel": "Редагувати {{name}}",
+    "customBenchmarkDeleteLabel": "Видалити {{name}}",
+    "customBenchmarkCreated": "Створено користувацький бенчмарк «{{name}}»",
+    "customBenchmarkUpdated": "Оновлено користувацький бенчмарк «{{name}}»",
+    "customBenchmarkDeleted": "Видалено користувацький бенчмарк «{{name}}»",
+    "customBenchmarkSaveError": "Не вдалося зберегти користувацький бенчмарк.",
+    "customBenchmarkDeleteError": "Не вдалося видалити користувацький бенчмарк."
   },
   "reports": {
     "section": "Аналітика",
@@ -2704,7 +2730,20 @@
       "page": "Сторінка {{page}} з {{pages}}",
       "previousPage": "Попередня сторінка",
       "nextPage": "Наступна сторінка"
-    }
+    },
+    "rangeHint30d": "Останні 30 днів",
+    "rangeHintLast3m": "Останні 3 місяці",
+    "rangeHintLast6m": "Останні 6 місяців",
+    "rangeHintLast12m": "Останні 12 місяців",
+    "rangeHintLast24m": "Останні 24 місяці",
+    "rangeHintYtd": "З початку року",
+    "rangeHintNext3m": "Наступні 3 місяці",
+    "rangeHintNext6m": "Наступні 6 місяців",
+    "rangeHintNext12m": "Наступні 12 місяців",
+    "intervalHintDaily": "По днях",
+    "intervalHintWeekly": "По тижнях",
+    "intervalHintMonthly": "По місяцях",
+    "intervalHintYearly": "По роках"
   },
   "payees": {
     "noPayeeFound": "Отримувача не знайдено.",
