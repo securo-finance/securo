@@ -34,11 +34,16 @@ export type BudgetOperation =
   | { type: 'update'; id: string; data: { amount: number; effective_month?: string } }
   | { type: 'delete'; id: string }
 
-/** Empty or zero removes a budget; invalid and negative values are rejected. */
+/**
+ * Empty or zero removes a budget; invalid and negative values are rejected, and
+ * so is anything above zero but under one cent, which the API refuses and which
+ * rounding would otherwise turn into a silent clear.
+ */
 export function parseBudgetDraft(draft: string, locale = 'en-US'): number | null {
   if (!draft.trim()) return 0
   const amount = parseAmountInput(draft, locale)
   if (amount === null || amount < 0) return null
+  if (amount > 0 && amount < 0.01) return null
   return Math.round(amount * 100) / 100
 }
 

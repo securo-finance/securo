@@ -19,6 +19,17 @@ describe('parseBudgetDraft', () => {
     expect(parseBudgetDraft('abc')).toBeNull()
     expect(parseBudgetDraft('-5')).toBeNull()
   })
+
+  it('rejects an amount above zero but under one cent instead of rounding it to a clear', () => {
+    expect(parseBudgetDraft('0,004', 'pt-BR')).toBeNull()
+    expect(parseBudgetDraft('0,005', 'pt-BR')).toBeNull()
+    expect(parseBudgetDraft('0,009', 'pt-BR')).toBeNull()
+    expect(parseBudgetDraft('0.004')).toBeNull()
+    expect(parseBudgetDraft('0,01', 'pt-BR')).toBe(0.01)
+    expect(parseBudgetDraft('0,014', 'pt-BR')).toBe(0.01)
+    expect(parseBudgetDraft('0', 'pt-BR')).toBe(0)
+    expect(parseBudgetDraft('0,00', 'pt-BR')).toBe(0)
+  })
 })
 
 describe('budget settings helpers', () => {

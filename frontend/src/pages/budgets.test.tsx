@@ -9,6 +9,7 @@ import { renderWithProviders, t } from '@/test/utils'
 import type { Budget, BudgetVsActual, Category } from '@/types'
 
 const api = vi.hoisted(() => ({
+  locale: 'en-US',
   activeAccountIds: null as string[] | null,
   canWrite: true,
   privacyMode: false,
@@ -25,7 +26,7 @@ vi.mock('@/lib/api', () => ({
   budgets: api.budgets, categories: api.categories, categoryGroups: api.categoryGroups,
   dashboard: api.dashboard, transactions: api.transactions, admin: api.admin,
 }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => api.locale, useDateLocale: () => 'en-US' }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }) }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' } }) }))
@@ -77,6 +78,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(Date.UTC(2026, 9, 10, 12)))
   vi.clearAllMocks()
+  api.locale = 'en-US'
   api.activeAccountIds = null
   api.canWrite = true
   api.privacyMode = false
@@ -370,6 +372,22 @@ describe('Budget spending in the inline editor', () => {
       expect(budgetRow().getByRole('alert')).toHaveTextContent(t('budgets.invalidAmount'))
       expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
     }
+  })
+
+  it('refuses "0,004" on a set limit instead of saving it as a cleared budget', async () => {
+    api.locale = 'pt-BR'
+    api.budgets.list.mockResolvedValue([{ ...rent, amount: 100 }, { ...rent, id: 'b-rent-later', month: '2026-12-01' }])
+    const { user } = renderWithProviders(<BudgetsPage />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.clear(budgetInput())
+    await user.type(budgetInput(), '0,004')
+
+    expect(budgetInput()).toHaveAttribute('aria-invalid', 'true')
+    expect(budgetRow().getByRole('alert')).toHaveTextContent(t('budgets.invalidAmount'))
+    const save = screen.getByRole('button', { name: t('common.save') })
+    expect(save).toBeDisabled()
+    await user.click(save)
+    expectNoBudgetWrites()
   })
 
   it('opens the real panel by keyboard without losing drafts, and restores focus when closed', async () => {
