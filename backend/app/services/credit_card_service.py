@@ -251,3 +251,35 @@ def cc_cycle_bill_due_dates(
         "next": d_next,
         "degenerate": d_this == d_prev or d_this == d_next,
     }
+
+
+def start_after_published_bill(
+    cycle: dict,
+    window_start: Optional[date],
+    statement_close_day: Optional[int],
+    payment_due_day: Optional[int],
+    latest_due: Optional[date],
+) -> dict:
+    """``cycle`` for a bar without a published bill, starting where the
+    newest published bill before it ends.
+
+    ``cycle["prev"]`` is the previous bill's due date under today's due
+    day. When that previous bill is published with another due date (the
+    due day changed after it was issued), an override between the two
+    dates would fall on neither the published bill nor this bar. So the
+    first bar after the newest published bill (``latest_due``, the newest
+    due date before this cycle's own) takes overrides from that bill's due
+    date on. A bar further on keeps ``prev``, since the bars between them
+    own those dates."""
+    if latest_due is None or latest_due >= cycle["this"]:
+        return cycle
+    if window_start is None or not statement_close_day or not payment_due_day:
+        return cycle
+    # The bill of the cycle before the previous one: 32 days back from the
+    # window's start always lands in that cycle (cycles are 28 to 31 days).
+    before_prev = compute_effective_date(
+        window_start - timedelta(days=32), statement_close_day, payment_due_day,
+    )
+    if latest_due <= before_prev:
+        return cycle
+    return {**cycle, "prev": latest_due}

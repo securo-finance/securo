@@ -58,6 +58,7 @@ from app.services.credit_card_service import (
     cc_cycle_bill_due_dates,
     compute_available_credit,
     get_cycle_dates,
+    start_after_published_bill,
 )
 from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
 from app.models.category import Category
@@ -1332,6 +1333,17 @@ async def get_account_summary(
         )
         if bill_due != cycle["this"]:
             cycle = None
+    if cycle is not None and bill_id is None and unbilled_only:
+        latest_due = await session.scalar(
+            select(func.max(CreditCardBill.due_date)).where(
+                CreditCardBill.account_id == account_id,
+                CreditCardBill.due_date < cycle["this"],
+            )
+        )
+        cycle = start_after_published_bill(
+            cycle, date_from, account.statement_close_day,
+            account.payment_due_day, latest_due,
+        )
 
     def _membership():
         """Window predicate for these totals: the plain date window, or

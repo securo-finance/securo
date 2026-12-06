@@ -78,6 +78,7 @@ from app.services.credit_card_service import (
     apply_effective_date,
     bill_purchase_window,
     cc_cycle_bill_due_dates,
+    start_after_published_bill,
 )
 from app.services.rule_service import apply_rules_to_transaction
 from app.services.transfer_detection_service import detect_transfer_pairs
@@ -840,10 +841,12 @@ async def get_transactions(
     if from_date is not None and to_date is not None:
         # The list endpoint funnels the single account_id param into
         # account_ids, so accept either shape when exactly one account
-        # is in scope.
-        single_account = account_id
-        if single_account is None and account_ids is not None and len(account_ids) == 1:
-            single_account = account_ids[0]
+        # is in scope. `account_ids` wins over `account_id`, as in the
+        # account filter above, so the calendar is the listed account's.
+        if account_ids:
+            single_account = account_ids[0] if len(account_ids) == 1 else None
+        else:
+            single_account = account_id
         if single_account is not None:
             acct_row = (
                 await session.execute(
@@ -858,6 +861,20 @@ async def get_transactions(
                 cycle = cc_cycle_bill_due_dates(
                     from_date, to_date, acct_row[1], acct_row[2]
                 )
+                if cycle is not None and bill_id is None and unbilled_only:
+                    # Same start as the bar's totals (see
+                    # `start_after_published_bill`).
+                    from app.models.credit_card_bill import CreditCardBill  # local — avoid cycle
+
+                    latest_due = await session.scalar(
+                        select(func.max(CreditCardBill.due_date)).where(
+                            CreditCardBill.account_id == single_account,
+                            CreditCardBill.due_date < cycle["this"],
+                        )
+                    )
+                    cycle = start_after_published_bill(
+                        cycle, from_date, acct_row[1], acct_row[2], latest_due,
+                    )
     if cycle is not None and bill_id is not None:
         # A published bill's view sends its due-to-due window, which can
         # also read as the purchase cycle of a later bill (close 6 / due 5).
