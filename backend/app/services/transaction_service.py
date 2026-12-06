@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, Optional, cast
 
 from sqlalchemy import (
@@ -1122,6 +1122,12 @@ async def get_transactions(
                 Transaction.type,
                 pnl_filter.label("counts"),
                 (func.abs(line_primary_or_amount(viewer)) * viewer_share_fraction).label("amount"),
+                # A row without a stamp falls back to its own amount, in its
+                # own currency: keep that currency to convert the sum below.
+                case(
+                    (Transaction.amount_primary.is_(None), func.upper(Transaction.currency)),
+                    else_=literal(None),
+                ).label("native_currency"),
             ).select_from(Transaction)
         ).where(Transaction.id.in_(scope_ids))
         if filter_category_ids:
@@ -1144,8 +1150,16 @@ async def get_transactions(
                 parts_subq.c.type,
                 parts_subq.c.counts,
                 func.coalesce(func.sum(parts_subq.c.amount), 0),
-            ).group_by(parts_subq.c.type, parts_subq.c.counts)
+                parts_subq.c.native_currency,
+            ).group_by(
+                parts_subq.c.type, parts_subq.c.counts, parts_subq.c.native_currency
+            )
         )
+        from app.services.fx_rate_service import convert as _convert
+
+        # Same conversion as `viewer_shares_in_primary` gives the report and
+        # the dashboard card for unstamped shares (internal QA task 377).
+        native_rates: dict[str, Decimal] = {}
         income = Decimal("0")
         expense = Decimal("0")
         # Excluded: the absolute total of everything filtered out of P/L for
@@ -1153,8 +1167,16 @@ async def get_transactions(
         # transfer-like movement (e.g. how much was moved/invested) without
         # distorting income/expense/net.
         excluded = Decimal("0")
-        for row_type, counts, row_total in summary_rows:
+        for row_type, counts, row_total, native_currency in summary_rows:
             row_total = Decimal(str(row_total or 0))
+            if native_currency and native_currency != viewer.currency:
+                if native_currency not in native_rates:
+                    _, native_rates[native_currency] = await _convert(
+                        session, Decimal("1"), native_currency, viewer.currency
+                    )
+                row_total = (row_total * native_rates[native_currency]).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
             if not counts:
                 excluded += row_total
             elif row_type == "credit":

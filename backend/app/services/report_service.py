@@ -926,11 +926,14 @@ async def get_income_expenses_report(
         session, (label_expr,), shared_filters, primary_currency, viewer
     )
     from app.services.fx_rate_service import convert as fx_convert
+    # A share keeps its sign: an exact split can leave the viewer a negative
+    # share of an expense (they are owed it), which lowers their expenses as
+    # on the dashboard card and the transactions footer (internal QA task 377).
     for (period,), (share_income, share_expenses) in shared_by_period.items():
         existing_income, existing_expenses = data_map.get(period, (0.0, 0.0))
         data_map[period] = (
             existing_income + float(share_income),
-            existing_expenses + abs(float(share_expenses)),
+            existing_expenses + float(share_expenses),
         )
 
     # Custom windows report only actuals, including when they end today.
@@ -1335,8 +1338,10 @@ async def get_income_expenses_report(
         for txn_type, value in zip(("credit", "debit"), totals)
     ]
     for period_label, cat_id, txn_type, value in shared_slices:
-        amount = abs(float(value))
-        if amount <= 0:
+        # Signed, as in the summary above: a negative share lowers its slice,
+        # and a slice left at or below zero is dropped below.
+        amount = float(value)
+        if amount == 0:
             continue
         mapped_cat = shared_category_map.get(cat_id) if cat_id is not None else None
         if mapped_cat is not None:

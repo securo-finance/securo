@@ -742,7 +742,8 @@ async def get_summary(
             exclude_workspace_id=workspace_id,
         )
         monthly_income_primary += shared_inc_pri
-        monthly_expenses_primary += abs(shared_exp_pri)
+        # Signed: a negative share lowers the total, as in the nominal figure.
+        monthly_expenses_primary += shared_exp_pri
 
     projected_income_primary = monthly_income_primary
     projected_expenses_primary = monthly_expenses_primary

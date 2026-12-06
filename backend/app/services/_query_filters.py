@@ -1334,7 +1334,9 @@ async def viewer_shared_pnl(
     if primary_currency is not None:
         totals = await viewer_shares_in_primary(session, (), where, primary_currency)
         income, expense = totals.get((), (Decimal("0"), Decimal("0")))
-        return float(income), float(abs(expense))
+        # Signed like the nominal sum below: shares that net negative lower
+        # the caller's expenses (internal QA task 377).
+        return float(income), float(expense)
 
     result = await session.execute(
         select(
