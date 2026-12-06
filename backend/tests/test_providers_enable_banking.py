@@ -2206,6 +2206,95 @@ async def test_get_transactions_maps_unreferenced_othr_entry_to_pending(eb_keys)
 
 
 @pytest.mark.asyncio
+async def test_get_transactions_maps_activobank_authorization_to_pending(eb_keys):
+    """ActivoBank lists a card authorization under the merchant's raw
+    descriptor with no booking or value date, then books it a day later
+    as "COMPRA XXXX ...". Stored as posted, the hold and the booked entry
+    both stayed (#2281)."""
+    provider = EnableBankingProvider()
+    page = {
+        "transactions": [
+            {
+                **_flat_entry("BOOK", "9.08"),
+                "remittance_information": "WWW AMAZON               amzn com billLU",
+            },
+            {
+                **_flat_entry("BOOK", "23.30"),
+                "remittance_information": "WWW AMAZON               amzn com billLU",
+                "booking_date": "2026-12-04",
+            },
+            {
+                **_flat_entry("BOOK", "16.60"),
+                "remittance_information": "WWW AMAZON               amzn com billLU",
+                "value_date": "2026-12-03",
+            },
+        ],
+        "continuation_key": "",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=page)
+
+    with _patch_client(provider, handler):
+        txns = await provider.get_transactions(
+            {"session_id": "sess-x", "aspsp": {"name": "ActivoBank"}},
+            "acc-1",
+            date(2026, 5, 1),
+        )
+
+    assert [(t.amount, t.status) for t in txns] == [
+        (Decimal("9.08"), "pending"),
+        (Decimal("23.30"), "posted"),
+        (Decimal("16.60"), "posted"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_maps_millennium_authorization_to_pending(eb_keys):
+    """Millennium BCP (same group as ActivoBank) shows the same pattern
+    (#2281). A booked "COMPRA ..." spelling stays posted even without
+    dates, and the same authorization shape from any other bank stays
+    posted: the rule is scoped to these two institutions."""
+    provider = EnableBankingProvider()
+    other = EnableBankingProvider()
+    page = {
+        "transactions": [
+            {
+                **_flat_entry("BOOK", "9.99"),
+                "remittance_information": "APPLE COM BILL ITUNES COM IE",
+            },
+            {
+                **_flat_entry("BOOK", "5.00"),
+                "remittance_information": "COMPRA XXXX APPLE.COM BILL ITUNES.COM",
+            },
+        ],
+        "continuation_key": "",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=page)
+
+    with _patch_client(provider, handler), _patch_client(other, handler):
+        txns = await provider.get_transactions(
+            {"session_id": "sess-x", "aspsp": {"name": "Millennium BCP"}},
+            "acc-1",
+            date(2026, 5, 1),
+        )
+        other_txns = await other.get_transactions(
+            {"session_id": "sess-x"}, "acc-1", date(2026, 5, 1)
+        )
+
+    assert [(t.amount, t.status) for t in txns] == [
+        (Decimal("9.99"), "pending"),
+        (Decimal("5.00"), "posted"),
+    ]
+    assert [(t.amount, t.status) for t in other_txns] == [
+        (Decimal("9.99"), "posted"),
+        (Decimal("5.00"), "posted"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_get_transactions_maps_every_flat_status(eb_keys):
     """A cancelled or rejected entry moved no money, so it is skipped; a held
     or scheduled one has not settled, so it is pending (#1232)."""
