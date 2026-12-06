@@ -1747,8 +1747,13 @@ export default function TransactionsPage() {
                 viewMode,
                 // The queue's count drives "mark all": after an import it
                 // must be read again with the list, not left at its old value.
+                // Only the list's result is awaited, so a slow count never
+                // holds back the list's error.
                 refetchList: onlyUnread
-                  ? async () => (await Promise.all([refetch(), refetchWorkspaceUnread()]))[0]
+                  ? () => {
+                      void refetchWorkspaceUnread()
+                      return refetch()
+                    }
                   : refetch,
                 refetchCalendar,
                 onError: (message) => toast.error(message),
