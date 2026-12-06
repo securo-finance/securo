@@ -1331,8 +1331,15 @@ async def update_asset(
                 else update_data["sell_date"]
             )
             eff_currency = update_data.get("currency") or cur_currency
+            date_changed = (
+                not pre_is_ledger
+                and (
+                    ("purchase_date" in update_data and update_data["purchase_date"] != cur_pdate)
+                    or ("sell_date" in update_data and update_data["sell_date"] != cur_sdate)
+                )
+            )
             dates_ok = not (
-                ("purchase_date" in update_data or "sell_date" in update_data)
+                date_changed
                 and eff_date is not None
                 and eff_sell is not None
                 and eff_date > eff_sell
@@ -1377,11 +1384,16 @@ async def update_asset(
         for key in _LEDGER_DERIVED_FIELDS:
             update_data.pop(key, None)
 
+    date_changed = (
+        ("purchase_date" in update_data and update_data["purchase_date"] != asset.purchase_date)
+        or ("sell_date" in update_data and update_data["sell_date"] != asset.sell_date)
+    )
+
     for key, value in update_data.items():
         setattr(asset, key, value)
 
     if (
-        ("purchase_date" in update_data or "sell_date" in update_data)
+        date_changed
         and asset.purchase_date is not None
         and asset.sell_date is not None
         and asset.purchase_date > asset.sell_date

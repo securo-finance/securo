@@ -1960,6 +1960,36 @@ async def test_asset_update_date_validation_and_atomic_rest_routes(
     assert rename_legacy.status_code == 200
     assert rename_legacy.json()["name"] == "Legacy Renamed"
 
+    # Full edit-form PATCH resending the same unchanged inverted legacy dates also succeeds
+    full_form_legacy = await client.patch(
+        f"/api/assets/{legacy.id}",
+        headers=auth_headers,
+        json={
+            "name": "Legacy Full Form",
+            "purchase_date": "2025-07-01",
+            "sell_date": "2025-06-01",
+        },
+    )
+    assert full_form_legacy.status_code == 200
+    assert full_form_legacy.json()["name"] == "Legacy Full Form"
+
+    # Actually changing either date while leaving the pair inverted is still rejected (422)
+    changed_purchase_legacy = await client.patch(
+        f"/api/assets/{legacy.id}",
+        headers=auth_headers,
+        json={"purchase_date": "2025-07-02", "sell_date": "2025-06-01"},
+    )
+    assert changed_purchase_legacy.status_code == 422
+    assert "purchase_date cannot be after sell_date" in changed_purchase_legacy.json()["detail"]
+
+    changed_sell_legacy = await client.patch(
+        f"/api/assets/{legacy.id}",
+        headers=auth_headers,
+        json={"purchase_date": "2025-07-01", "sell_date": "2025-05-31"},
+    )
+    assert changed_sell_legacy.status_code == 422
+    assert "purchase_date cannot be after sell_date" in changed_sell_legacy.json()["detail"]
+
     # Snapshot amount exceeding asset_values.amount column ceiling returns 422
     from app.core.money import MAX_MONEY_AMOUNT, max_asset_value
     from app.services import asset_service
