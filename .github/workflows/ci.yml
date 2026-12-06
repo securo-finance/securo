@@ -304,6 +304,15 @@ jobs:
       - name: Check the paths AGENTS.md and the ADRs cite
         run: python3 .github/ci/check_doc_paths.py
 
+      # The ADR index in docs/adr/README.md is generated from the ADR files.
+      # On a pull request this checkout is the merge with main, so two ADRs
+      # that took the same number fail here, before either is merged.
+      - name: Test the ADR index generator
+        run: python3 .github/ci/test_adr_index.py
+
+      - name: Check the ADR index is up to date
+        run: python3 .github/ci/adr_index.py --check
+
   installer:
     name: Installer Script
     runs-on: ubuntu-latest

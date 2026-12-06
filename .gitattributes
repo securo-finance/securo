@@ -1,0 +1,5 @@
+# The ADR index is generated (.github/ci/adr_index.py). Two pull requests that
+# each add an ADR both append a row at the end of it: a union merge keeps both
+# rows instead of stopping on a conflict, and the CI check then asks for the
+# script to be run again if the order or a number is off.
+docs/adr/README.md merge=union
