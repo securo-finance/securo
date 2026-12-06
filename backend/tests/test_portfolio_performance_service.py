@@ -1893,6 +1893,138 @@ async def test_a_sale_that_leaves_a_sliver_exits_only_the_sliver(
     assert result.portfolio_return == pytest.approx(10.0)
 
 
+async def _withdrawn_holding(session, test_user, test_workspace, trades, values, sell_price=None):
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ABCD3",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        sell_date=date(2026, 3, 10),
+        sell_price=sell_price,
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind=kind,
+            quantity=Decimal(quantity),
+            price=Decimal(price),
+            date=trade_date,
+            source="pluggy",
+        )
+        for kind, quantity, price, trade_date in trades
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            price=Decimal(price) if price else None,
+            date=point_date,
+            source="sync",
+        )
+        for point_date, amount, price in values
+    )
+    await session.commit()
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=date(2026, 3, 20)
+    )
+    return result.portfolio_return
+
+
+@pytest.mark.asyncio
+async def test_a_stored_sale_price_is_not_counted_on_top_of_the_trades_sale(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The trades sold 9.99 of 10 and the holding also has the sale's total
+    as its price: only the 0.01 the trades still hold leaves on top."""
+    portfolio_return = await _withdrawn_holding(
+        session, test_user, test_workspace,
+        trades=[
+            ("buy", "10", "20.00", date(2026, 3, 2)),
+            ("sell", "9.99", "22.00", date(2026, 3, 10)),
+        ],
+        values=[(date(2026, 3, 3), "200.00", "20.00"), (date(2026, 3, 10), "220.00", "22.00")],
+        sell_price=Decimal("220.00"),
+    )
+    assert portfolio_return == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_a_holding_gone_without_a_sale_leaves_at_a_valuation_with_no_unit_price(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Older synced rows carry an amount but no unit price: the holding
+    leaves at its last valuation, not at its purchase price."""
+    portfolio_return = await _withdrawn_holding(
+        session, test_user, test_workspace,
+        trades=[("buy", "10", "20.00", date(2026, 3, 2))],
+        values=[(date(2026, 3, 3), "200.00", None), (date(2026, 3, 10), "220.00", None)],
+    )
+    assert portfolio_return == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_a_holding_gone_without_a_sale_leaves_at_its_gross_valuation(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Performance values the holding gross of tax, so it leaves at the
+    gross valuation too, not at the net unit price times its shares."""
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ABCD3",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        sell_date=date(2026, 3, 10),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal("20.00"),
+            date=date(2026, 3, 2),
+            source="pluggy",
+        )
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            gross_amount=Decimal(gross),
+            price=Decimal(price),
+            date=point_date,
+            source="sync",
+        )
+        for point_date, amount, gross, price in [
+            (date(2026, 3, 3), "200.00", "200.00", "20.00"),
+            (date(2026, 3, 10), "210.00", "220.00", "21.00"),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=date(2026, 3, 20)
+    )
+    assert result.portfolio_return == pytest.approx(10.0)
+
+
 @pytest.mark.asyncio
 async def test_placeholder_after_partial_redemption_is_not_a_valuation(
     session: AsyncSession, test_user: User, test_workspace
