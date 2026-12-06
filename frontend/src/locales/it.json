@@ -2700,7 +2700,20 @@
       "page": "Pagina {{page}} di {{pages}}",
       "previousPage": "Pagina precedente",
       "nextPage": "Pagina successiva"
-    }
+    },
+    "rangeHint30d": "Ultimi 30 giorni",
+    "rangeHintLast3m": "Ultimi 3 mesi",
+    "rangeHintLast6m": "Ultimi 6 mesi",
+    "rangeHintLast12m": "Ultimi 12 mesi",
+    "rangeHintLast24m": "Ultimi 24 mesi",
+    "rangeHintYtd": "Da inizio anno",
+    "rangeHintNext3m": "Prossimi 3 mesi",
+    "rangeHintNext6m": "Prossimi 6 mesi",
+    "rangeHintNext12m": "Prossimi 12 mesi",
+    "intervalHintDaily": "Giornaliero",
+    "intervalHintWeekly": "Settimanale",
+    "intervalHintMonthly": "Mensile",
+    "intervalHintYearly": "Annuale"
   },
   "payees": {
     "noPayeeFound": "Nessun beneficiario trovato.",

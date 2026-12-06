@@ -2692,7 +2692,20 @@
       "page": "Seite {{page}} von {{pages}}",
       "previousPage": "Vorherige Seite",
       "nextPage": "Nächste Seite"
-    }
+    },
+    "rangeHint30d": "Letzte 30 Tage",
+    "rangeHintLast3m": "Letzte 3 Monate",
+    "rangeHintLast6m": "Letzte 6 Monate",
+    "rangeHintLast12m": "Letzte 12 Monate",
+    "rangeHintLast24m": "Letzte 24 Monate",
+    "rangeHintYtd": "Seit Jahresbeginn",
+    "rangeHintNext3m": "Nächste 3 Monate",
+    "rangeHintNext6m": "Nächste 6 Monate",
+    "rangeHintNext12m": "Nächste 12 Monate",
+    "intervalHintDaily": "Täglich",
+    "intervalHintWeekly": "Wöchentlich",
+    "intervalHintMonthly": "Monatlich",
+    "intervalHintYearly": "Jährlich"
   },
   "payees": {
     "noPayeeFound": "Kein Zahlungsempfänger gefunden.",

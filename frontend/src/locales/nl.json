@@ -2693,7 +2693,20 @@
       "page": "Pagina {{page}} van {{pages}}",
       "previousPage": "Vorige pagina",
       "nextPage": "Volgende pagina"
-    }
+    },
+    "rangeHint30d": "Afgelopen 30 dagen",
+    "rangeHintLast3m": "Afgelopen 3 maanden",
+    "rangeHintLast6m": "Afgelopen 6 maanden",
+    "rangeHintLast12m": "Afgelopen 12 maanden",
+    "rangeHintLast24m": "Afgelopen 24 maanden",
+    "rangeHintYtd": "Sinds begin van het jaar",
+    "rangeHintNext3m": "Komende 3 maanden",
+    "rangeHintNext6m": "Komende 6 maanden",
+    "rangeHintNext12m": "Komende 12 maanden",
+    "intervalHintDaily": "Dagelijks",
+    "intervalHintWeekly": "Wekelijks",
+    "intervalHintMonthly": "Maandelijks",
+    "intervalHintYearly": "Jaarlijks"
   },
   "payees": {
     "noPayeeFound": "Geen begunstigde gevonden.",

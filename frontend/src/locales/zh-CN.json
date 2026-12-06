@@ -2691,7 +2691,20 @@
       "page": "第 {{page}} / {{pages}} 页",
       "previousPage": "上一页",
       "nextPage": "下一页"
-    }
+    },
+    "rangeHint30d": "最近 30 天",
+    "rangeHintLast3m": "最近 3 个月",
+    "rangeHintLast6m": "最近 6 个月",
+    "rangeHintLast12m": "最近 12 个月",
+    "rangeHintLast24m": "最近 24 个月",
+    "rangeHintYtd": "年初至今",
+    "rangeHintNext3m": "未来 3 个月",
+    "rangeHintNext6m": "未来 6 个月",
+    "rangeHintNext12m": "未来 12 个月",
+    "intervalHintDaily": "按日",
+    "intervalHintWeekly": "按周",
+    "intervalHintMonthly": "按月",
+    "intervalHintYearly": "按年"
   },
   "payees": {
     "noPayeeFound": "未找到交易对象。",

@@ -2730,7 +2730,20 @@
       "page": "Сторінка {{page}} з {{pages}}",
       "previousPage": "Попередня сторінка",
       "nextPage": "Наступна сторінка"
-    }
+    },
+    "rangeHint30d": "Останні 30 днів",
+    "rangeHintLast3m": "Останні 3 місяці",
+    "rangeHintLast6m": "Останні 6 місяців",
+    "rangeHintLast12m": "Останні 12 місяців",
+    "rangeHintLast24m": "Останні 24 місяці",
+    "rangeHintYtd": "З початку року",
+    "rangeHintNext3m": "Наступні 3 місяці",
+    "rangeHintNext6m": "Наступні 6 місяців",
+    "rangeHintNext12m": "Наступні 12 місяців",
+    "intervalHintDaily": "По днях",
+    "intervalHintWeekly": "По тижнях",
+    "intervalHintMonthly": "По місяцях",
+    "intervalHintYearly": "По роках"
   },
   "payees": {
     "noPayeeFound": "Отримувача не знайдено.",

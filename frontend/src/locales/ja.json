@@ -2691,7 +2691,20 @@
       "page": "{{page}} / {{pages}} ページ",
       "previousPage": "前のページ",
       "nextPage": "次のページ"
-    }
+    },
+    "rangeHint30d": "過去30日間",
+    "rangeHintLast3m": "過去3か月",
+    "rangeHintLast6m": "過去6か月",
+    "rangeHintLast12m": "過去12か月",
+    "rangeHintLast24m": "過去24か月",
+    "rangeHintYtd": "年初から今日まで",
+    "rangeHintNext3m": "今後3か月",
+    "rangeHintNext6m": "今後6か月",
+    "rangeHintNext12m": "今後12か月",
+    "intervalHintDaily": "日別",
+    "intervalHintWeekly": "週別",
+    "intervalHintMonthly": "月別",
+    "intervalHintYearly": "年別"
   },
   "payees": {
     "noPayeeFound": "取引相手が見つかりません。",

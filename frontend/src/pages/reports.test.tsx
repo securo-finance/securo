@@ -231,6 +231,48 @@ it('preserves saved custom dates across supported tabs and preset dismissal', as
     .toEqual(['2026-01-01', '2026-09-12']))
 })
 
+describe('Reports page: short preset and interval labels', () => {
+  it('names a past preset in full on hover', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+
+    await user.hover(screen.getByRole('button', { name: t('reports.range6m') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.rangeHintLast6m'))
+  })
+
+  it('names an interval in full on hover', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+
+    await user.hover(screen.getByRole('button', { name: t('reports.intervalWeekly') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.intervalHintWeekly'))
+  })
+
+  it('names the period arrows in a styled hint, not a native title', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    const previous = screen.getByRole('button', { name: t('reports.periodPrev') })
+
+    expect(previous).not.toHaveAttribute('title')
+    await user.hover(previous)
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.periodPrev'))
+  })
+
+  it('reads the Cash Flow presets as the coming months', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    await user.hover(screen.getByRole('button', { name: t('reports.range6m') }))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.rangeHintNext6m'))
+  })
+})
+
 describe('Reports page — query failure', () => {
   it('surfaces a rejected custom range instead of showing stale numbers', async () => {
     const { user } = renderWithProviders(<ReportsPage />)
