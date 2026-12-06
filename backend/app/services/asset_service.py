@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today, today_in, workspace_timezone
+from app.core.currency import UnsupportedCurrency, check_transaction_currency
 from app.core.money import MoneyOutOfRange, bounded_asset_value, bounded_money
 from app.models.account import Account
 from app.models.asset import (
@@ -1303,6 +1304,20 @@ async def update_asset(
         ).one_or_none()
         if pre_row is not None:
             cur_currency, cur_price, cur_pdate, cur_sdate, cur_avg = pre_row
+            # A new code must be one the instance offers ("QQQ" used to be
+            # stored as typed). The asset's own code is accepted as it is, so
+            # a holding quoted in another currency still saves when the form
+            # sends its currency back unchanged.
+            if "currency" in update_data:
+                try:
+                    update_data["currency"] = check_transaction_currency(
+                        update_data["currency"], cur_currency
+                    )
+                except UnsupportedCurrency as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=str(exc),
+                    ) from exc
             pre_tx_count = (
                 await session.scalar(
                     select(func.count())
