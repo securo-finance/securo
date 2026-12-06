@@ -9,7 +9,9 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from sqlalchemy import ARRAY, Uuid, and_, any_, case, exists, func, literal_column, or_, select
+from sqlalchemy import (
+    ARRAY, Uuid, and_, any_, case, exists, func, literal_column, not_, or_, select, true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -23,6 +25,7 @@ from app.core.shared_scope import (
 )
 from app.models.account import Account
 from app.models.category import Category
+from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.category_defaults import (
@@ -183,6 +186,115 @@ def account_totals_aggregate_first(
     if account_filter is not None:
         query = query.where(account_filter(grouped, Account))
     return query
+
+
+def is_card_repayment():
+    """A payment into a card: the credit leg of a transfer, which the bill
+    totals net against older debt first (issue #668), or an unpaired credit
+    filed in a transfer-like category, which `counts_on_bill` keeps off the
+    bill and leaves to the older debt."""
+    transfer_category = and_(
+        Transaction.category_id.is_not(None),
+        Transaction.category_id.in_(_transfer_category_ids()),
+    )
+    return and_(
+        Transaction.type == "credit",
+        Transaction.source != "opening_balance",
+        or_(Transaction.transfer_pair_id.is_not(None), transfer_category),
+    )
+
+
+def _effective_date_is_a_placement():
+    """Whether a row's ``effective_date`` places it on a bill.
+    ``compute_effective_date`` always lands after the purchase date, so an
+    ``effective_date`` equal to the purchase date is only the fallback of a
+    card without both cycle days, except on a sync-pending row, which the
+    pending guard keeps off every bill whose due date it does not name."""
+    return or_(
+        Transaction.effective_date > Transaction.date,
+        and_(Transaction.source == "sync", Transaction.status == "pending"),
+    )
+
+
+def preclassified_to_bill(bill_due_date):
+    """A row no bill is linked to that the cycle math already filed on the
+    bill due on ``bill_due_date`` (sync-pending charges of the open bill,
+    issue #92). NULL-safe, so it can be negated."""
+    return func.coalesce(
+        and_(
+            Transaction.effective_date == bill_due_date,
+            _effective_date_is_a_placement(),
+        ),
+        False,
+    )
+
+
+def filed_on_a_bill(other_than=None):
+    """A row whose ``effective_date`` places it on one of its card's
+    bills, other than the one due on ``other_than`` when given. Such a row
+    counts on that bill only, so the purchase window of another bill does
+    not take it too, and it is older debt exactly for the bills after it.
+    The bill table is aliased so a ``other_than`` subquery on it is not
+    correlated to this one."""
+    bill = aliased(CreditCardBill)
+    bill_match = [
+        bill.account_id == Transaction.account_id,
+        bill.due_date == Transaction.effective_date,
+    ]
+    if other_than is not None:
+        bill_match.append(bill.due_date != other_than)
+    return and_(
+        _effective_date_is_a_placement(),
+        exists(select(bill.id).where(*bill_match)),
+    )
+
+
+def in_bill_window(
+    date_col,
+    date_from: Optional[date],
+    date_to: Optional[date],
+    purchase_window: Optional[tuple[date, date]],
+    bill_due_date,
+):
+    """Whether a row no bill is linked to belongs to the bill whose window
+    is ``[date_from, date_to]`` (previous due date + 1, due date).
+
+    A row moved by hand onto a bill (``effective_bill_date``, #162) names it
+    by its due date, so it is placed by the bill window. So is a payment into
+    the card (``is_card_repayment``): one made between the close and the due
+    date pays this bill, not the cycle it was made in. Any other row is
+    placed by the cycle it was made in, ``purchase_window`` from
+    ``credit_card_service.bill_purchase_window``, so a purchase made after
+    the close counts only on the next bill, or by ``preclassified_to_bill``
+    when the cycle math already filed it on this bill's due date
+    ``bill_due_date``. A row filed on another existing bill
+    (``filed_on_a_bill``) stays there, so a row counts on one bill at most.
+    Without a purchase window every row is placed by the bill window."""
+    bounds = []
+    if date_from is not None:
+        bounds.append(date_col >= date_from)
+    if date_to is not None:
+        bounds.append(date_col <= date_to)
+    in_window = and_(true(), *bounds)
+    if purchase_window is None:
+        return in_window
+    first, last = purchase_window
+    by_bill_window = or_(
+        Transaction.effective_bill_date.is_not(None), is_card_repayment(),
+    )
+    return or_(
+        and_(by_bill_window, in_window),
+        and_(
+            not_(by_bill_window),
+            or_(
+                and_(
+                    date_col >= first, date_col <= last,
+                    not_(filed_on_a_bill(other_than=bill_due_date)),
+                ),
+                preclassified_to_bill(bill_due_date),
+            ),
+        ),
+    )
 
 
 def reporting_date_col(accounting_mode: str):
