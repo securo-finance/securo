@@ -3196,8 +3196,25 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
 
   // The chart starts from the trades too: wait for them like the history.
   const hasChart = !tradesPending && !tradesFailed && trendWithPurchase.length > 1
-  // In chart-only mode (market-priced holdings, paired with the ledger) there's
-  // nothing to show until the value series has at least two points.
+  const tradesFailedNotice = (
+    <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+      <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+      <span className="flex-1">{t('assets.valueHistoryTradesFailed')}</span>
+      <button
+        onClick={() => void tradesQuery.refetch()}
+        className="rounded-md border border-current px-2.5 py-1 font-medium"
+      >
+        {t('common.retry')}
+      </button>
+    </div>
+  )
+
+  // In chart-only mode (market-priced holdings, paired with the ledger) the
+  // chart is the whole view: say when it can't be drawn for want of the
+  // trades, otherwise show nothing until the series has two points.
+  if (chartOnly && tradesFailed) {
+    return <div className="border-t border-border px-5 py-5 bg-muted/5">{tradesFailedNotice}</div>
+  }
   if (chartOnly && !hasChart) return null
 
   return (
@@ -3309,16 +3326,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       {!chartOnly && <div>
         <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">{t('assets.valueHistory')}</p>
         {tradesFailed ? (
-          <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-            <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
-            <span className="flex-1">{t('assets.valueHistoryTradesFailed')}</span>
-            <button
-              onClick={() => void tradesQuery.refetch()}
-              className="rounded-md border border-current px-2.5 py-1 font-medium"
-            >
-              {t('common.retry')}
-            </button>
-          </div>
+          tradesFailedNotice
         ) : valuesLoading || tradesPending ? (
           <Skeleton className="h-20 w-full rounded-lg" />
         ) : valuesWithPurchase.length > 0 ? (

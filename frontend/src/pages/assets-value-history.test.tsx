@@ -257,6 +257,22 @@ describe('Value history of a holding with trades', () => {
     expect(historyRow('$34.50')).toHaveTextContent('+$1.50 (+6.82%)')
   })
 
+  it("says a market-priced holding's trades could not load where its chart goes", async () => {
+    const priced = makeHolding({ name: 'Example Market Corp' })
+    api.assets.list.mockResolvedValue([priced])
+    api.assets.transactions.mockRejectedValue(new Error('network'))
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+    await user.click(await screen.findByText(priced.name))
+
+    expect(await screen.findByText(t('assets.valueHistoryTradesFailed'))).toBeInTheDocument()
+
+    api.assets.transactions.mockResolvedValue([makeTransaction()])
+    await user.click(screen.getByRole('button', { name: t('common.retry') }))
+    await vi.waitFor(() =>
+      expect(screen.queryByText(t('assets.valueHistoryTradesFailed'))).not.toBeInTheDocument(),
+    )
+  })
+
   it('keeps the Purchase row of a holding without trades', async () => {
     await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
 
