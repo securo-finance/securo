@@ -2747,7 +2747,20 @@
       "page": "Σελίδα {{page}} από {{pages}}",
       "previousPage": "Προηγούμενη σελίδα",
       "nextPage": "Επόμενη σελίδα"
-    }
+    },
+    "rangeHint30d": "Τελευταίες 30 ημέρες",
+    "rangeHintLast3m": "Τελευταίοι 3 μήνες",
+    "rangeHintLast6m": "Τελευταίοι 6 μήνες",
+    "rangeHintLast12m": "Τελευταίοι 12 μήνες",
+    "rangeHintLast24m": "Τελευταίοι 24 μήνες",
+    "rangeHintYtd": "Από την αρχή του έτους",
+    "rangeHintNext3m": "Επόμενοι 3 μήνες",
+    "rangeHintNext6m": "Επόμενοι 6 μήνες",
+    "rangeHintNext12m": "Επόμενοι 12 μήνες",
+    "intervalHintDaily": "Ημερήσια",
+    "intervalHintWeekly": "Εβδομαδιαία",
+    "intervalHintMonthly": "Μηνιαία",
+    "intervalHintYearly": "Ετήσια"
   },
   "fiscal": {
     "kind": {

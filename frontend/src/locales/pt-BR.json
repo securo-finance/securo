@@ -2700,7 +2700,20 @@
       "page": "Página {{page}} de {{pages}}",
       "previousPage": "Página anterior",
       "nextPage": "Próxima página"
-    }
+    },
+    "rangeHint30d": "Últimos 30 dias",
+    "rangeHintLast3m": "Últimos 3 meses",
+    "rangeHintLast6m": "Últimos 6 meses",
+    "rangeHintLast12m": "Últimos 12 meses",
+    "rangeHintLast24m": "Últimos 24 meses",
+    "rangeHintYtd": "Do início do ano até hoje",
+    "rangeHintNext3m": "Próximos 3 meses",
+    "rangeHintNext6m": "Próximos 6 meses",
+    "rangeHintNext12m": "Próximos 12 meses",
+    "intervalHintDaily": "Diário",
+    "intervalHintWeekly": "Semanal",
+    "intervalHintMonthly": "Mensal",
+    "intervalHintYearly": "Anual"
   },
   "payees": {
     "noPayeeFound": "Nenhuma pessoa encontrada.",

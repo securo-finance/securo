@@ -2798,7 +2798,20 @@
       "page": "Strona {{page}} z {{pages}}",
       "previousPage": "Poprzednia strona",
       "nextPage": "Następna strona"
-    }
+    },
+    "rangeHint30d": "Ostatnie 30 dni",
+    "rangeHintLast3m": "Ostatnie 3 miesiące",
+    "rangeHintLast6m": "Ostatnie 6 miesięcy",
+    "rangeHintLast12m": "Ostatnie 12 miesięcy",
+    "rangeHintLast24m": "Ostatnie 24 miesiące",
+    "rangeHintYtd": "Od początku roku",
+    "rangeHintNext3m": "Następne 3 miesiące",
+    "rangeHintNext6m": "Następne 6 miesięcy",
+    "rangeHintNext12m": "Następne 12 miesięcy",
+    "intervalHintDaily": "Dziennie",
+    "intervalHintWeekly": "Tygodniowo",
+    "intervalHintMonthly": "Miesięcznie",
+    "intervalHintYearly": "Rocznie"
   },
   "payees": {
     "noPayeeFound": "Nie znaleziono odbiorcy.",

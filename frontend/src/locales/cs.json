@@ -2841,7 +2841,20 @@
       "page": "Strana {{page}} z {{pages}}",
       "previousPage": "Předchozí strana",
       "nextPage": "Další strana"
-    }
+    },
+    "rangeHint30d": "Posledních 30 dní",
+    "rangeHintLast3m": "Poslední 3 měsíce",
+    "rangeHintLast6m": "Posledních 6 měsíců",
+    "rangeHintLast12m": "Posledních 12 měsíců",
+    "rangeHintLast24m": "Posledních 24 měsíců",
+    "rangeHintYtd": "Od začátku roku",
+    "rangeHintNext3m": "Příští 3 měsíce",
+    "rangeHintNext6m": "Příštích 6 měsíců",
+    "rangeHintNext12m": "Příštích 12 měsíců",
+    "intervalHintDaily": "Denně",
+    "intervalHintWeekly": "Týdně",
+    "intervalHintMonthly": "Měsíčně",
+    "intervalHintYearly": "Ročně"
   },
   "payees": {
     "noPayeeFound": "Příjemce nebyl nalezen.",

@@ -2691,7 +2691,20 @@
       "page": "पृष्ठ {{page}} / {{pages}}",
       "previousPage": "पिछला पृष्ठ",
       "nextPage": "अगला पृष्ठ"
-    }
+    },
+    "rangeHint30d": "पिछले 30 दिन",
+    "rangeHintLast3m": "पिछले 3 महीने",
+    "rangeHintLast6m": "पिछले 6 महीने",
+    "rangeHintLast12m": "पिछले 12 महीने",
+    "rangeHintLast24m": "पिछले 24 महीने",
+    "rangeHintYtd": "वर्ष की शुरुआत से अब तक",
+    "rangeHintNext3m": "अगले 3 महीने",
+    "rangeHintNext6m": "अगले 6 महीने",
+    "rangeHintNext12m": "अगले 12 महीने",
+    "intervalHintDaily": "दैनिक",
+    "intervalHintWeekly": "साप्ताहिक",
+    "intervalHintMonthly": "मासिक",
+    "intervalHintYearly": "वार्षिक"
   },
   "payees": {
     "noPayeeFound": "कोई प्राप्तकर्ता नहीं मिला।",

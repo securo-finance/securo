@@ -2691,7 +2691,20 @@
       "page": "{{page}}. oldal / {{pages}}",
       "previousPage": "Előző oldal",
       "nextPage": "Következő oldal"
-    }
+    },
+    "rangeHint30d": "Elmúlt 30 nap",
+    "rangeHintLast3m": "Elmúlt 3 hónap",
+    "rangeHintLast6m": "Elmúlt 6 hónap",
+    "rangeHintLast12m": "Elmúlt 12 hónap",
+    "rangeHintLast24m": "Elmúlt 24 hónap",
+    "rangeHintYtd": "Év elejétől",
+    "rangeHintNext3m": "Következő 3 hónap",
+    "rangeHintNext6m": "Következő 6 hónap",
+    "rangeHintNext12m": "Következő 12 hónap",
+    "intervalHintDaily": "Napi",
+    "intervalHintWeekly": "Heti",
+    "intervalHintMonthly": "Havi",
+    "intervalHintYearly": "Éves"
   },
   "payees": {
     "noPayeeFound": "Nincs ilyen partner.",

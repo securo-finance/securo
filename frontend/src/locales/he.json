@@ -2714,7 +2714,20 @@
       "page": "עמוד {{page}} מתוך {{pages}}",
       "previousPage": "העמוד הקודם",
       "nextPage": "העמוד הבא"
-    }
+    },
+    "rangeHint30d": "30 הימים האחרונים",
+    "rangeHintLast3m": "3 החודשים האחרונים",
+    "rangeHintLast6m": "6 החודשים האחרונים",
+    "rangeHintLast12m": "12 החודשים האחרונים",
+    "rangeHintLast24m": "24 החודשים האחרונים",
+    "rangeHintYtd": "מתחילת השנה",
+    "rangeHintNext3m": "3 החודשים הבאים",
+    "rangeHintNext6m": "6 החודשים הבאים",
+    "rangeHintNext12m": "12 החודשים הבאים",
+    "intervalHintDaily": "יומי",
+    "intervalHintWeekly": "שבועי",
+    "intervalHintMonthly": "חודשי",
+    "intervalHintYearly": "שנתי"
   },
   "payees": {
     "noPayeeFound": "לא נמצא מוטב.",
