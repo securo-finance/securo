@@ -102,10 +102,9 @@ from app.services._query_filters import (
     is_transfer_row,
     line_category_id,
     line_primary_or_amount,
-    matching_foreign_category_ids,
+    ViewerCategoryMap,
     reporting_date_col,
     reporting_date_value,
-    resolve_viewer_category_map,
     shared_classification,
     shared_row_where,
     with_category_lines,
@@ -136,6 +135,20 @@ async def _candidate_foreign_category_ids(
         .distinct()
     )
     return {cid for cid in rows.scalars().all() if cid is not None}
+
+
+def _maps_onto(
+    foreign_id: uuid.UUID,
+    viewer_cat: Optional[Category],
+    targets: Optional[set[uuid.UUID]] = None,
+) -> bool:
+    """A foreign category resolved onto another category of the viewer's
+    workspace (one of ``targets`` when given). A category of the viewer's own
+    workspace on a shared row resolves to itself and is not a mapping, as in
+    ``matching_foreign_category_ids``, which only looks at other workspaces."""
+    if viewer_cat is None or viewer_cat.id == foreign_id:
+        return False
+    return targets is None or viewer_cat.id in targets
 
 
 async def _ensure_category_in_workspace(
@@ -610,6 +623,9 @@ async def get_transactions(
     filter_category_ids = list(category_ids) if category_ids else (
         [category_id] if category_id else []
     )
+    # Foreign categories resolve onto this workspace's once per request: the
+    # filters below and the remap of the page read the same answers (#663).
+    viewer_cat_map = ViewerCategoryMap(session, workspace_id)
     cand_foreign_cat_ids: Optional[set[uuid.UUID]] = None
     foreign_cat_ids: set[uuid.UUID] = set()
     if filter_category_ids:
@@ -617,24 +633,17 @@ async def get_transactions(
             session, workspace_id, foreign_tx_ids_subq
         )
         if cand_foreign_cat_ids:
-            foreign_cat_ids = await matching_foreign_category_ids(
-                session,
-                filter_category_ids,
-                workspace_id,
-                candidate_foreign_cat_ids=cand_foreign_cat_ids,
-            )
-            # Also allow drilling down directly on an unmapped foreign category
-            # slice emitted by Dashboard or Income & Expenses reports.
-            direct_foreign_candidates = set(filter_category_ids) & cand_foreign_cat_ids
-            if direct_foreign_candidates:
-                direct_resolved = await resolve_viewer_category_map(
-                    session, direct_foreign_candidates, workspace_id
-                )
-                foreign_cat_ids |= {
-                    cid
-                    for cid in direct_foreign_candidates
-                    if direct_resolved.get(cid) is None
-                }
+            resolved = await viewer_cat_map.resolve(cand_foreign_cat_ids)
+            filter_set = set(filter_category_ids)
+            # A shared row's category that maps onto a filtered one, or an
+            # unmapped foreign category slice the Dashboard or Income &
+            # Expenses reports emitted and the viewer drilled into directly.
+            foreign_cat_ids = {
+                cid
+                for cid, vcat in resolved.items()
+                if (vcat is None and cid in filter_set)
+                or _maps_onto(cid, vcat, filter_set)
+            }
         cat_clauses = [
             and_(
                 Transaction.workspace_id == workspace_id,
@@ -668,18 +677,11 @@ async def get_transactions(
             )
         mapped_foreign_ids: set[uuid.UUID] = set()
         if cand_foreign_cat_ids:
-            viewer_cat_ids = (
-                await session.execute(
-                    select(Category.id).where(Category.workspace_id == workspace_id)
-                )
-            ).scalars().all()
-            if viewer_cat_ids:
-                mapped_foreign_ids = await matching_foreign_category_ids(
-                    session,
-                    viewer_cat_ids,
-                    workspace_id,
-                    candidate_foreign_cat_ids=cand_foreign_cat_ids,
-                )
+            mapped_foreign_ids = {
+                cid
+                for cid, vcat in (await viewer_cat_map.resolve(cand_foreign_cat_ids)).items()
+                if _maps_onto(cid, vcat)
+            }
         plain_unmapped = (
             and_(
                 Transaction.has_category_lines.is_(False),
@@ -1304,9 +1306,7 @@ async def get_transactions(
                     if line.category_id is not None:
                         foreign_cat_ids_to_remap.add(line.category_id)
         if foreign_cat_ids_to_remap:
-            cat_map = await resolve_viewer_category_map(
-                session, foreign_cat_ids_to_remap, workspace_id
-            )
+            cat_map = await viewer_cat_map.resolve(foreign_cat_ids_to_remap)
             for tx in transactions:
                 if tx.workspace_id != workspace_id:
                     if tx.category_id is not None:

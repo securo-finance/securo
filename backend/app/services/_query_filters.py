@@ -1434,64 +1434,89 @@ async def resolve_viewer_category_map(
     compatibility and deterministic tie-breaking. Never returns a foreign
     ``Category`` instance (unmapped IDs resolve to ``None``).
     """
-    ids = {cid for cid in foreign_cat_ids if cid is not None}
-    if not ids:
-        return {}
+    return await ViewerCategoryMap(session, viewer_workspace_id).resolve(foreign_cat_ids)
 
-    foreign_cats = (
-        await session.execute(select(Category).where(Category.id.in_(ids)))
-    ).scalars().all()
-    viewer_cats = (
-        await session.execute(
-            select(Category)
-            .where(Category.workspace_id == viewer_workspace_id)
-            .order_by(
-                Category.is_hidden.asc(),
-                Category.is_system.desc(),
-                Category.name,
-                Category.id,
+
+class ViewerCategoryMap:
+    """``resolve_viewer_category_map`` for one request, read once.
+
+    The viewer's categories are loaded on the first lookup and each foreign
+    category once, so a list that filters on the mapping and then remaps its
+    page reads the same answers without asking the database again (#663).
+    """
+
+    def __init__(self, session: AsyncSession, viewer_workspace_id: uuid.UUID):
+        self._session = session
+        self._viewer_workspace_id = viewer_workspace_id
+        self._by_norm_name: Optional[dict[str, list[Category]]] = None
+        self._by_default_key: dict[str, list[Category]] = {}
+        self._resolved: dict[uuid.UUID, Optional[Category]] = {}
+
+    async def _load_viewer_categories(self) -> dict[str, list[Category]]:
+        if self._by_norm_name is not None:
+            return self._by_norm_name
+        viewer_cats = (
+            await self._session.execute(
+                select(Category)
+                .where(Category.workspace_id == self._viewer_workspace_id)
+                .order_by(
+                    Category.is_hidden.asc(),
+                    Category.is_system.desc(),
+                    Category.name,
+                    Category.id,
+                )
             )
-        )
-    ).scalars().all()
+        ).scalars().all()
+        by_norm_name: dict[str, list[Category]] = {}
+        for vcat in viewer_cats:
+            norm = normalize_category_name(vcat.name)
+            by_norm_name.setdefault(norm, []).append(vcat)
+            default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
+            if default_key is not None:
+                self._by_default_key.setdefault(default_key, []).append(vcat)
+        self._by_norm_name = by_norm_name
+        return by_norm_name
 
-    by_norm_name: dict[str, list[Category]] = {}
-    by_default_key: dict[str, list[Category]] = {}
-    for vcat in viewer_cats:
-        norm = normalize_category_name(vcat.name)
-        by_norm_name.setdefault(norm, []).append(vcat)
-        default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
-        if default_key is not None:
-            by_default_key.setdefault(default_key, []).append(vcat)
+    def _match(self, fcat: Category, by_norm_name: dict[str, list[Category]]):
+        if fcat.workspace_id == self._viewer_workspace_id:
+            return fcat
 
-    def _compatible(fcat: Category, vcat: Category) -> bool:
-        return (
-            vcat.treat_as_transfer == fcat.treat_as_transfer
-            and vcat.is_ignored == fcat.is_ignored
-        )
+        def _compatible(vcat: Category) -> bool:
+            return (
+                vcat.treat_as_transfer == fcat.treat_as_transfer
+                and vcat.is_ignored == fcat.is_ignored
+            )
 
-    mapping: dict[uuid.UUID, Optional[Category]] = {cid: None for cid in ids}
-    for fcat in foreign_cats:
-        if fcat.workspace_id == viewer_workspace_id:
-            mapping[fcat.id] = fcat
-            continue
         norm = normalize_category_name(fcat.name)
-        match = next(
-            (vcat for vcat in by_norm_name.get(norm, ()) if _compatible(fcat, vcat)),
-            None,
-        )
+        match = next((v for v in by_norm_name.get(norm, ()) if _compatible(v)), None)
         if match is None:
             default_key = VARIANT_TO_DEFAULT_KEY.get(norm)
             if default_key is not None:
                 match = next(
-                    (
-                        vcat
-                        for vcat in by_default_key.get(default_key, ())
-                        if _compatible(fcat, vcat)
-                    ),
+                    (v for v in self._by_default_key.get(default_key, ()) if _compatible(v)),
                     None,
                 )
-        mapping[fcat.id] = match
-    return mapping
+        return match
+
+    async def resolve(
+        self, foreign_cat_ids: Iterable[Optional[uuid.UUID]]
+    ) -> dict[uuid.UUID, Optional[Category]]:
+        ids = {cid for cid in foreign_cat_ids if cid is not None}
+        if not ids:
+            return {}
+        missing = ids - self._resolved.keys()
+        if missing:
+            foreign_cats = (
+                await self._session.execute(
+                    select(Category).where(Category.id.in_(missing))
+                )
+            ).scalars().all()
+            by_norm_name = await self._load_viewer_categories()
+            for cid in missing:
+                self._resolved[cid] = None
+            for fcat in foreign_cats:
+                self._resolved[fcat.id] = self._match(fcat, by_norm_name)
+        return {cid: self._resolved[cid] for cid in ids}
 
 
 async def matching_foreign_category_ids(
