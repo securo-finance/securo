@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { Toaster } from 'sonner'
+import { fireEvent, screen } from '@testing-library/react'
+import { Toaster, toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ImportPage from '@/pages/import'
@@ -53,6 +53,9 @@ vi.mock('@/components/asset-import-panel', () => ({ AssetImportPanel: () => null
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // Sonner keeps its toasts in a module store: one test's toast would show
+  // up in the next one's Toaster.
+  toast.dismiss()
   flags.known = true
   flags.managed = true
   flags.available = false
@@ -139,10 +142,12 @@ describe('import screen before the instance flags are read', () => {
     flags.known = false
     flags.managed = false
     flags.available = false
+    api.transactions.previewImport.mockRejectedValue({ response: { data: { detail: SETUP_DETAIL } } })
     const { container } = renderPage()
 
     dropPdf(container)
 
-    await waitFor(() => expect(api.transactions.previewImport).toHaveBeenCalled())
+    expect(await screen.findByText(SETUP_DETAIL)).toBeInTheDocument()
+    expect(screen.queryByText(t('bankExportGuide.fileRefused'))).not.toBeInTheDocument()
   })
 })

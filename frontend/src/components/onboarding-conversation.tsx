@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ArrowUp, Check, Loader2, Sparkles } from 'lucide-react'
@@ -242,9 +242,10 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
   const pdfNotRead = managedInstance && !documentAiEnabled && hasModule('import')
   const pdfSaidRef = useRef(false)
   // goToNumbers can run from a closure made before an awaited reply, so it
-  // reads the flags of the latest render through this ref.
+  // reads the flags of the latest render through this ref, set in a layout
+  // effect so the committed value is there before any continuation runs.
   const pdfNotReadRef = useRef(pdfNotRead)
-  useEffect(() => {
+  useLayoutEffect(() => {
     pdfNotReadRef.current = pdfNotRead
   }, [pdfNotRead])
 
