@@ -2013,7 +2013,8 @@ class TestOverrideOnCycleWithoutPublishedBill:
         """Close 6 / due 5: the bill view sends the due-to-due window
         [11-06, 12-05], which is also the purchase cycle of the bill due
         2027-01-05. An unlinked override on 12-05 still belongs to the
-        bill due 12-05, not to the later cycle's rule."""
+        bill due 12-05, not to the later cycle's rule, and a purchase made
+        after that bill's close stays off it (internal QA task 801)."""
         from app.models.credit_card_bill import CreditCardBill
         from app.services.account_service import get_account_summary
         from app.services.transaction_service import get_transactions
@@ -2043,7 +2044,12 @@ class TestOverrideOnCycleWithoutPublishedBill:
         apply_effective_date(moved, account)
         plain = await _make_tx(
             session, test_user.id, account.id,
-            date(2026, 11, 20), Decimal("100.00"), source="manual",
+            date(2026, 10, 25), Decimal("100.00"), source="manual",
+        )
+        # Made after the 11-06 close: the next bill's, not this one's.
+        late = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 20), Decimal("40.00"), source="manual",
         )
         await session.commit()
         dec = await session.scalar(
@@ -2068,6 +2074,7 @@ class TestOverrideOnCycleWithoutPublishedBill:
         assert summary is not None
 
         assert {t.id for t in bill_txs} == {moved.id, plain.id}
+        assert late.id not in {t.id for t in bill_txs}
         assert summary["projected_expenses"] == pytest.approx(155.55)
 
 

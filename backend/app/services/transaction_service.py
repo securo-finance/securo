@@ -936,7 +936,13 @@ async def get_transactions(
             # is one of this card's cycles, it already is that purchase
             # window, and an override joins the bill whose due date it
             # names, as on the unbilled bars (#806).
-            if in_cycle is not None and cycle is not None:
+            purchase_window: Optional[tuple[date, date]]
+            if (
+                in_cycle is not None
+                and cycle is not None
+                and from_date is not None
+                and to_date is not None
+            ):
                 purchase_window = (from_date, to_date)
             else:
                 close_day = (await session.execute(
