@@ -5228,8 +5228,8 @@
       "max_members_per_workspace_other": "Este espacio de trabajo alcanzó el límite de {{maximum}} miembros de su propietario. Para añadir otro, hay que eliminar miembros hasta que queden menos de {{maximum}}.",
       "max_members_per_workspace_many": "Este espacio de trabajo alcanzó el límite de {{maximum}} miembros de su propietario. Para añadir otro, hay que eliminar miembros hasta que queden menos de {{maximum}}."
     },
-    "none": "{{label}}: el límite de esta cuenta en esta instancia es 0, así que no se puede agregar ninguno.",
-    "ownerNone": "{{label}}: la persona propietaria de este espacio de trabajo tiene un límite de 0 en esta instancia, así que no se puede agregar ninguno.",
+    "none": "{{label}}: el límite de esta cuenta en esta instancia es 0, así que no se puede agregar nada.",
+    "ownerNone": "{{label}}: la persona propietaria de este espacio de trabajo tiene un límite de 0 en esta instancia, así que no se puede agregar nada.",
     "reachedGeneric": "Esta cuenta alcanzó uno de sus límites de uso."
   },
   "accountClosing": {

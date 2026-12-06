@@ -121,6 +121,28 @@ it('reads a limit of 1 in the singular in Portuguese too, and 2 in the plural', 
   }
 })
 
+it('reads a limit of 0 in Portuguese without a pronoun that disagrees with the counter', async () => {
+  await i18n.changeLanguage('pt-BR')
+  try {
+    await mount(null)
+    notice.handle(refusal('max_bank_connections', 0))
+    notice.handle(refusal('max_personal_workspaces', 0))
+    mocks.creator = 'someone-else'
+    await mount(null)
+    notice.handle(refusal('max_bank_connections', 0))
+    notice.handle(refusal('max_members_per_workspace', 0))
+
+    expect(mocks.toastError.mock.calls.map(([text]) => text)).toEqual([
+      'Conexões bancárias: o limite desta conta nesta instância é 0, então nada pode ser adicionado.',
+      'Espaços de trabalho pessoais: o limite desta conta nesta instância é 0, então nada pode ser adicionado.',
+      'Conexões bancárias: o dono deste espaço de trabalho tem limite 0 nesta instância, então nada pode ser adicionado.',
+      'Membros por espaço de trabalho: o dono deste espaço de trabalho tem limite 0 nesta instância, então nada pode ser adicionado.',
+    ])
+  } finally {
+    await i18n.changeLanguage('en')
+  }
+})
+
 it('links to the operator page only when the instance sets one', async () => {
   const open = vi.spyOn(window, 'open').mockImplementation(() => null)
   await mount('/help/limits')
