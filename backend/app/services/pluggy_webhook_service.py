@@ -316,7 +316,11 @@ async def refresh_item_status(
     item_id = connection.external_id
     if provider is None:
         # The registry types every provider as BankProvider; this one is Pluggy's.
-        provider = cast(Any, get_provider("pluggy", settings=await resolve_settings(session)))
+        # The item lives under the client of the connection's workspace (ADR 0058).
+        provider = cast(
+            Any,
+            get_provider("pluggy", settings=await resolve_settings(session, connection.workspace_id)),
+        )
     # No transaction stays open, and no row stays locked, while Pluggy answers.
     await session.rollback()
     item = await provider.get_item(item_id)
