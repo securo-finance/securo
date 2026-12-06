@@ -2970,6 +2970,8 @@
     "errorExceedsAmount": "Le liquidazioni collegate a questo accredito supererebbero il suo importo.",
     "errorOnlyReceiver": "Solo chi riceve il denaro può collegare la transazione in entrata.",
     "errorReceiverCurrency": "Scegli una tua transazione in entrata nella valuta della liquidazione.",
+    "errorSettlementGone": "Questo saldo non esiste più.",
+    "errorDeleteOnlyCreator": "Solo chi ha registrato il saldo può eliminarlo.",
     "settlements": "Saldi",
     "recordSettlement": "Registra saldo",
     "noSettlements": "Ancora nessun saldo.",

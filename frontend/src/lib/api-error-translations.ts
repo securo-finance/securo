@@ -104,6 +104,9 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'splitGroups.errorOnlyReceiver',
   "Linked transaction must be your own credit in the settlement's currency":
     'splitGroups.errorReceiverCurrency',
+  // Deleting a group settlement, refused by the route or the service.
+  'Settlement not found': 'splitGroups.errorSettlementGone',
+  'You can only delete settlements you created': 'splitGroups.errorDeleteOnlyCreator',
   // The chat refusing on a managed instance (ADR 0064): the agent builder,
   // the LLM connections and any agent other than the workspace's assistant.
   'Not available on this instance': 'agents.globalChat.notAvailable',

@@ -2961,6 +2961,8 @@
     "errorExceedsAmount": "关联到此入账交易的还款总额不能超过该交易金额。",
     "errorOnlyReceiver": "只有收款方才能关联入账交易。",
     "errorReceiverCurrency": "请选择一笔你自己且与结算币种一致的入账交易。",
+    "errorSettlementGone": "此结算已不存在。",
+    "errorDeleteOnlyCreator": "只有记录该结算的人才能删除它。",
     "settlements": "结算记录",
     "recordSettlement": "记录结算",
     "noSettlements": "暂无结算记录。",

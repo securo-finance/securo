@@ -2984,6 +2984,8 @@
     "errorExceedsAmount": "ההתחשבנויות המקושרות לזכות הזו יעלו על הסכום שלה.",
     "errorOnlyReceiver": "רק מי שמקבל את הכסף יכול לקשר את התנועה הנכנסת.",
     "errorReceiverCurrency": "בחר תנועה נכנסת משלך במטבע ההתחשבנות.",
+    "errorSettlementGone": "ההתחשבנות הזו כבר לא קיימת.",
+    "errorDeleteOnlyCreator": "רק מי שרשם את ההתחשבנות יכול למחוק אותה.",
     "settlements": "התחשבנויות",
     "recordSettlement": "רישום התחשבנות",
     "noSettlements": "אין עדיין התחשבנויות.",

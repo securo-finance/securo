@@ -3123,6 +3123,8 @@
     "errorExceedsAmount": "Vyrovnání propojená s touto příchozí platbou by přesáhla její částku.",
     "errorOnlyReceiver": "Příchozí transakci může propojit jen ten, kdo peníze přijímá.",
     "errorReceiverCurrency": "Vyberte svou vlastní příchozí transakci v měně vyrovnání.",
+    "errorSettlementGone": "Toto vyrovnání už neexistuje.",
+    "errorDeleteOnlyCreator": "Vyrovnání může smazat jen ten, kdo ho zaznamenal.",
     "settlements": "Vyrovnání",
     "recordSettlement": "Zaznamenat vyrovnání",
     "noSettlements": "Zatím žádná vyrovnání.",

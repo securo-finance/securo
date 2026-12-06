@@ -2962,6 +2962,8 @@
     "errorExceedsAmount": "Die mit dieser Gutschrift verknüpften Abrechnungen würden ihren Betrag übersteigen.",
     "errorOnlyReceiver": "Nur wer das Geld erhält, kann die eingehende Transaktion verknüpfen.",
     "errorReceiverCurrency": "Wähle eine eigene eingehende Transaktion in der Währung der Abrechnung.",
+    "errorSettlementGone": "Diese Ausgleichszahlung gibt es nicht mehr.",
+    "errorDeleteOnlyCreator": "Nur wer die Ausgleichszahlung erfasst hat, kann sie löschen.",
     "settlements": "Abrechnungen",
     "recordSettlement": "Abrechnung erfassen",
     "noSettlements": "Noch keine Abrechnungen.",

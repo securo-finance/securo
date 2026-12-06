@@ -2961,6 +2961,8 @@
     "errorExceedsAmount": "The paybacks linked to this credit would add up to more than its amount.",
     "errorOnlyReceiver": "Only the person receiving the money can link the incoming transaction.",
     "errorReceiverCurrency": "Pick one of your own incoming transactions in the settlement's currency.",
+    "errorSettlementGone": "This settlement no longer exists.",
+    "errorDeleteOnlyCreator": "Only the person who recorded a settlement can delete it.",
     "settlements": "Settlements",
     "recordSettlement": "Record settlement",
     "noSettlements": "No settlements yet.",

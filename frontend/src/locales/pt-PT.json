@@ -2969,6 +2969,8 @@
     "errorExceedsAmount": "Os acertos vinculados a este crédito ultrapassariam o seu valor.",
     "errorOnlyReceiver": "Só quem recebe o dinheiro pode vincular a transação de entrada.",
     "errorReceiverCurrency": "Escolhe uma transação de entrada tua, na moeda do acerto.",
+    "errorSettlementGone": "Este acerto já não existe.",
+    "errorDeleteOnlyCreator": "Só quem registou o acerto o pode eliminar.",
     "settlements": "Acertos",
     "recordSettlement": "Registar acerto",
     "noSettlements": "Sem acertos ainda.",

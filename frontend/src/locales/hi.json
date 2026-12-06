@@ -2961,6 +2961,8 @@
     "errorExceedsAmount": "इस क्रेडिट से जुड़े भुगतान इसकी राशि से अधिक हो जाएँगे।",
     "errorOnlyReceiver": "आने वाली लेन-देन को केवल वही लिंक कर सकता है जिसे पैसे मिल रहे हैं।",
     "errorReceiverCurrency": "भुगतान की मुद्रा में अपनी ही आने वाली लेन-देन चुनें।",
+    "errorSettlementGone": "यह निपटान अब मौजूद नहीं है।",
+    "errorDeleteOnlyCreator": "निपटान को केवल वही हटा सकता है जिसने उसे दर्ज किया था।",
     "settlements": "निपटान",
     "recordSettlement": "निपटान दर्ज करें",
     "noSettlements": "अभी कोई निपटान नहीं।",

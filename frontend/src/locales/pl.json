@@ -3083,6 +3083,8 @@
     "errorExceedsAmount": "Rozliczenia powiązane z tą wpłatą przekroczyłyby jej kwotę.",
     "errorOnlyReceiver": "Tylko osoba otrzymująca pieniądze może powiązać transakcję przychodzącą.",
     "errorReceiverCurrency": "Wybierz własną transakcję przychodzącą w walucie rozliczenia.",
+    "errorSettlementGone": "To rozliczenie już nie istnieje.",
+    "errorDeleteOnlyCreator": "Tylko osoba, która zapisała rozliczenie, może je usunąć.",
     "settlements": "Rozliczenia",
     "recordSettlement": "Zapisz rozliczenie",
     "noSettlements": "Brak rozliczeń.",

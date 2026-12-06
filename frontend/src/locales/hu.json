@@ -2961,6 +2961,8 @@
     "errorExceedsAmount": "A jóváíráshoz kapcsolt elszámolások meghaladnák annak összegét.",
     "errorOnlyReceiver": "A bejövő tranzakciót csak az kapcsolhatja hozzá, aki a pénzt kapja.",
     "errorReceiverCurrency": "Válassz saját bejövő tranzakciót az elszámolás pénznemében.",
+    "errorSettlementGone": "Ez az elszámolás már nem létezik.",
+    "errorDeleteOnlyCreator": "Az elszámolást csak az törölheti, aki rögzítette.",
     "settlements": "Kiegyenlítések",
     "recordSettlement": "Kiegyenlítés rögzítése",
     "noSettlements": "Még nincsenek kiegyenlítések.",

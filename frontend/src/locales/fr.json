@@ -2970,6 +2970,8 @@
     "errorExceedsAmount": "Les règlements liés à ce crédit dépasseraient son montant.",
     "errorOnlyReceiver": "Seule la personne qui reçoit l'argent peut lier la transaction entrante.",
     "errorReceiverCurrency": "Choisissez une de vos transactions entrantes dans la devise du règlement.",
+    "errorSettlementGone": "Ce règlement n'existe plus.",
+    "errorDeleteOnlyCreator": "Seule la personne qui a enregistré le règlement peut le supprimer.",
     "settlements": "Règlements",
     "recordSettlement": "Enregistrer un règlement",
     "noSettlements": "Aucun règlement pour l'instant.",

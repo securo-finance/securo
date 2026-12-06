@@ -385,6 +385,10 @@ export default function GroupDetailPage() {
     // Without this a refused delete left the row in place with no word why.
     onError: (err: unknown) => {
       toast.error(extractApiError(err, t('common.error')))
+      // A settlement already gone (404) would otherwise stay listed, with its
+      // balance, until a reload.
+      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'settlements'] })
+      queryClient.invalidateQueries({ queryKey: ['groups', groupId, 'balances'] })
     },
   })
 

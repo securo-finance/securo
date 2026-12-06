@@ -2961,6 +2961,8 @@
     "errorExceedsAmount": "De afrekeningen die aan dit tegoed zijn gekoppeld, zouden boven het bedrag uitkomen.",
     "errorOnlyReceiver": "Alleen wie het geld ontvangt, kan de inkomende transactie koppelen.",
     "errorReceiverCurrency": "Kies een eigen inkomende transactie in de valuta van de afrekening.",
+    "errorSettlementGone": "Deze verrekening bestaat niet meer.",
+    "errorDeleteOnlyCreator": "Alleen wie de verrekening heeft vastgelegd, kan deze verwijderen.",
     "settlements": "Facturen",
     "recordSettlement": "Factuur registreren",
     "noSettlements": "Nog geen facturen.",

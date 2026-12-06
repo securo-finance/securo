@@ -2970,6 +2970,8 @@
     "errorExceedsAmount": "Las liquidaciones vinculadas a este crédito superarían su importe.",
     "errorOnlyReceiver": "Solo quien recibe el dinero puede vincular la transacción de entrada.",
     "errorReceiverCurrency": "Elige una transacción de entrada tuya en la moneda de la liquidación.",
+    "errorSettlementGone": "Esta liquidación ya no existe.",
+    "errorDeleteOnlyCreator": "Solo quien registró la liquidación puede eliminarla.",
     "settlements": "Liquidaciones",
     "recordSettlement": "Registrar liquidación",
     "noSettlements": "Aún no hay liquidaciones.",

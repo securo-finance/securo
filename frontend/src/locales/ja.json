@@ -2961,6 +2961,8 @@
     "errorExceedsAmount": "このクレジットにリンクされた精算が金額を超えてしまいます。",
     "errorOnlyReceiver": "入金取引をリンクできるのは、お金を受け取る本人だけです。",
     "errorReceiverCurrency": "精算と同じ通貨の自分の入金取引を選んでください。",
+    "errorSettlementGone": "この精算はもう存在しません。",
+    "errorDeleteOnlyCreator": "精算を削除できるのは、それを記録した人だけです。",
     "settlements": "精算",
     "recordSettlement": "精算を記録",
     "noSettlements": "精算はまだありません。",

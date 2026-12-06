@@ -315,6 +315,43 @@ describe('GroupDetailPage balances', () => {
       expect(api.deleteSettlement).toHaveBeenCalledWith('g1', 's1')
     })
 
+    it('drops a settlement that is already gone and says so', async () => {
+      // Someone else deleted it after this page loaded.
+      let gone = false
+      api.settlements.mockImplementation(async () => (gone ? [] : [settlement]))
+      api.deleteSettlement.mockImplementation(async () => {
+        gone = true
+        throw { response: { status: 404, data: { detail: 'Settlement not found' } } }
+      })
+      const { user } = renderPage()
+
+      await screen.findByText('$30.00')
+      const balanceReads = api.balances.mock.calls.length
+      await user.click(screen.getByRole('button', { name: t('common.delete') }))
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(t('splitGroups.errorSettlementGone'))
+      })
+      await waitFor(() => {
+        expect(screen.queryByText('$30.00')).not.toBeInTheDocument()
+      })
+      expect(api.balances.mock.calls.length).toBeGreaterThan(balanceReads)
+    })
+
+    it('says only the person who recorded it can delete it', async () => {
+      api.deleteSettlement.mockRejectedValue({
+        response: { status: 403, data: { detail: 'You can only delete settlements you created' } },
+      })
+      const { user } = renderPage()
+
+      await screen.findByText('$30.00')
+      await user.click(screen.getByRole('button', { name: t('common.delete') }))
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(t('splitGroups.errorDeleteOnlyCreator'))
+      })
+    })
+
     it('shows a generic error when the request fails without an answer', async () => {
       api.deleteSettlement.mockRejectedValue(new Error('Network Error'))
       const { user } = renderPage()

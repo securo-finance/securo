@@ -3115,6 +3115,8 @@
     "errorExceedsAmount": "Vyrovnania prepojené s touto prichádzajúcou platbou by presiahli jej sumu.",
     "errorOnlyReceiver": "Prichádzajúcu transakciu môže prepojiť len ten, kto peniaze prijíma.",
     "errorReceiverCurrency": "Vyberte svoju vlastnú prichádzajúcu transakciu v mene vyrovnania.",
+    "errorSettlementGone": "Toto vyrovnanie už neexistuje.",
+    "errorDeleteOnlyCreator": "Vyrovnanie môže odstrániť iba ten, kto ho zaznamenal.",
     "settlements": "Vyrovnania",
     "recordSettlement": "Zaznamenať vyrovnanie",
     "noSettlements": "Zatiaľ žiadne vyrovnania.",
