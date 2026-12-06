@@ -108,7 +108,7 @@ describe('nginx proxy configuration for manual connection sync (#2016)', () => {
       expect(syncDirectives).toContain('resolver ${NGINX_RESOLVER} valid=5s;')
       expect(syncDirectives).toContain('set $upstream ${BACKEND_URL};')
       expect(syncDirectives).toContain('proxy_pass $upstream;')
-      expect(syncDirectives).toContain('proxy_set_header Host $host;')
+      expect(syncDirectives).toContain('proxy_set_header Host ${PROXY_HOST};')
       expect(syncDirectives).toContain('proxy_set_header X-Real-IP $remote_addr;')
       expect(syncDirectives).toContain('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;')
       expect(syncDirectives).toContain('proxy_set_header X-Forwarded-Proto $scheme;')
