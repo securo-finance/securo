@@ -1559,6 +1559,8 @@
     "importPending": "导入待入账交易",
     "syncAssets": "导入投资资产",
     "syncAssetsHint": "关闭后，此连接仅同步账户和交易记录，不会改动服务商的投资持仓。",
+    "reservesAsAssets": "将预留余额计为资产",
+    "reservesAsAssetsHint": "此连接账户中的每笔预留余额（例如 Mercado Pago 的 cofrinho）都会成为一项资产，并有自己的价值历史。仅当银行余额不包含这些预留时才开启，否则这笔钱会被重复计算。",
     "providerFailed": "银行服务商无法完成请求，请稍后再试。",
     "syncFailed": "同步失败，请稍后再试。"
   },

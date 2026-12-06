@@ -1,0 +1,240 @@
+"""Reserved balances synced as assets, per connection (ADR 0075, issue #2227)."""
+from decimal import Decimal
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.app_clock import app_today
+from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
+from app.models.asset_value import AssetValue
+from app.providers.base import HoldingData
+from app.services.connection_service import (
+    holding_trade_import_status,
+    sync_connection,
+    update_connection_settings,
+)
+from tests.test_connection_service import (
+    MP_POCKETS,
+    _import_mp,
+    _mp_account,
+    _mp_account_row,
+    _reserved,
+)
+
+
+async def _sync(session, conn, test_user, test_workspace, acc_data, holdings=None):
+    """One sync of the Mercado Pago account; ``holdings`` is the /investments payload."""
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "refreshed"})
+    provider.get_accounts = AsyncMock(return_value=[acc_data])
+    provider.get_transactions = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=list(holdings or []))
+    provider.holdings_fetched = True
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        return await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+
+async def _switch(session, conn, test_workspace, on: bool):
+    return await update_connection_settings(
+        session, conn.id, test_workspace.id, {"reserves_as_assets": on}
+    )
+
+
+async def _reserve_assets(session, conn) -> dict[str, Asset]:
+    rows = (
+        await session.scalars(
+            select(Asset)
+            .where(Asset.connection_id == conn.id, Asset.external_id.startswith("reserved:"))
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    return {asset.name: asset for asset in rows}
+
+
+async def _value_today(session, asset: Asset) -> Decimal | None:
+    return await session.scalar(
+        select(AssetValue.amount).where(
+            AssetValue.asset_id == asset.id, AssetValue.date == app_today()
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_reserves_stay_display_only_by_default(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    assert await _reserve_assets(session, conn) == {}
+
+
+@pytest.mark.asyncio
+async def test_switch_on_makes_one_asset_per_reserve_right_away(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Turning the switch on reads the stored reserves: no sync needed."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    await _switch(session, conn, test_workspace, True)
+
+    assets = await _reserve_assets(session, conn)
+    assert set(assets) == {"Emergency fund", "Round-up savings", "Marketplace savings"}
+    wallet = await session.get(AssetGroup, assets["Round-up savings"].group_id)
+    assert wallet.name == "Mercado Pago"
+    assert wallet.connection_id == conn.id
+    assert {a.group_id for a in assets.values()} == {wallet.id}
+    for asset in assets.values():
+        assert asset.workspace_id == test_workspace.id
+        assert asset.source == "pluggy"
+        assert asset.currency == "BRL"
+        assert asset.is_archived is False
+    assert await _value_today(session, assets["Round-up savings"]) == Decimal("2000")
+    # A zero reserve is still shown, like on the account.
+    assert await _value_today(session, assets["Emergency fund"]) == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_sync_values_reserves_and_archives_the_ones_gone(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    ids = {name: asset.id for name, asset in (await _reserve_assets(session, conn)).items()}
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account([
+        _reserved("round-up", "Travel savings", "BRL", "2100.55"),
+        _reserved("marketplace", "Marketplace savings", "BRL", "2000"),
+    ]))
+
+    assets = await _reserve_assets(session, conn)
+    # A rename keeps the asset: identity is the provider's identification.
+    assert assets["Travel savings"].id == ids["Round-up savings"]
+    assert await _value_today(session, assets["Travel savings"]) == Decimal("2100.55")
+    assert assets["Emergency fund"].is_archived is True
+
+    # The reserve comes back: the sync archived it, so the sync restores it.
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+    assets = await _reserve_assets(session, conn)
+    assert assets["Emergency fund"].is_archived is False
+    assert assets["Emergency fund"].id == ids["Emergency fund"]
+
+
+@pytest.mark.asyncio
+async def test_unreported_reserves_leave_their_assets_alone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """``None`` is an unreported or incomplete read (ADR 0022): nothing changes."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(None))
+
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 3
+    assert not any(asset.is_archived for asset in assets.values())
+
+
+@pytest.mark.asyncio
+async def test_switch_off_archives_and_on_restores_but_not_a_users_archive(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    assets = await _reserve_assets(session, conn)
+    assets["Marketplace savings"].is_archived = True  # archived by the user
+    await session.commit()
+
+    await _switch(session, conn, test_workspace, False)
+    assert all(a.is_archived for a in (await _reserve_assets(session, conn)).values())
+    # Off, a sync keeps them archived and makes no new ones.
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS))
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 3
+    assert all(a.is_archived for a in assets.values())
+
+    await _switch(session, conn, test_workspace, True)
+    assets = await _reserve_assets(session, conn)
+    assert assets["Round-up savings"].is_archived is False
+    assert assets["Emergency fund"].is_archived is False
+    assert assets["Marketplace savings"].is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_reserve_assets_never_stand_for_the_auto_invested_balance(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A reserve worth exactly the auto-invested balance must not take it off
+    the account: the reserve is not in the balance (issue #843 deduction)."""
+    pocket = [_reserved("round-up", "Round-up savings", "BRL", "1000.00")]
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(pocket))
+    # No holdings payload: the deduction is read from the stored assets.
+    await update_connection_settings(
+        session, conn.id, test_workspace.id,
+        {"reserves_as_assets": True, "sync_assets": False},
+    )
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(pocket))
+
+    account = await _mp_account_row(session, conn)
+    await session.refresh(account)
+    assert account.balance == Decimal("1000.00")
+    assert len(await _reserve_assets(session, conn)) == 1
+
+
+@pytest.mark.asyncio
+async def test_holdings_sync_leaves_reserve_assets_alone(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The holdings sync archives assets missing from /investments; the
+    reserves are never in that payload."""
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+    cdb = HoldingData(
+        external_id="cdb-1", name="CDB", currency="BRL", current_value=Decimal("500"),
+    )
+
+    await _sync(session, conn, test_user, test_workspace, _mp_account(MP_POCKETS), [cdb])
+
+    assets = await _reserve_assets(session, conn)
+    assert len(assets) == 3
+    assert not any(asset.is_archived for asset in assets.values())
+    holding = await session.scalar(select(Asset).where(Asset.external_id == "cdb-1"))
+    assert holding is not None and holding.is_archived is False
+
+
+@pytest.mark.asyncio
+async def test_reserve_assets_do_not_offer_trade_import(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+    await _switch(session, conn, test_workspace, True)
+
+    has_holdings, _, _ = await holding_trade_import_status(session, test_workspace.id)
+
+    assert has_holdings is False
+
+
+@pytest.mark.asyncio
+async def test_settings_api_accepts_the_switch(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    conn = await _import_mp(session, test_user, test_workspace, _mp_account(MP_POCKETS))
+
+    resp = await client.patch(
+        f"/api/connections/{conn.id}/settings",
+        headers=auth_headers,
+        json={"reserves_as_assets": True},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["settings"]["reserves_as_assets"] is True
+    assert len(await _reserve_assets(session, conn)) == 3
+
