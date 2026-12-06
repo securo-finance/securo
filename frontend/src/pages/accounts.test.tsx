@@ -240,6 +240,21 @@ describe('AccountsPage connection limit (#1972)', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it('opens the bank picker on arrival when sent here to connect a bank', async () => {
+    quota.mine.mockResolvedValue(NO_LIMITS)
+    renderWithProviders(<AccountsPage />, { route: { pathname: '/accounts', state: { connectBank: true } } })
+
+    expect(await screen.findByTestId('connector-select')).toBeInTheDocument()
+  })
+
+  it('does not open the bank picker on a plain visit', async () => {
+    quota.mine.mockResolvedValue(NO_LIMITS)
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await screen.findByRole('button', { name: 'connect bank' })
+    expect(screen.queryByTestId('connector-select')).not.toBeInTheDocument()
+  })
+
   it("leaves the check to the server in a workspace someone else created", async () => {
     quota.creator = 'someone-else'
     quota.mine.mockResolvedValue(FULL)

@@ -3,7 +3,8 @@
  * where the person chose to go, with the assistant's opening if it spoke.
  */
 import { screen } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
 import { renderWithProviders } from '@/test/utils'
@@ -79,6 +80,7 @@ vi.mock('@/components/onboarding-conversation', async () => {
           </button>
           <button onClick={() => onLeaving({ destination: 'import' })}>Leave</button>
           <button onClick={() => { onLeaving({ destination: 'import' }); onDone({ destination: 'import' }) }}>Finish</button>
+          <button onClick={() => onLeaving({ destination: 'accounts' })}>Connect my bank</button>
         </div>
       )
     },
@@ -151,6 +153,35 @@ it('shows the app behind the conversation while it hands over, without remountin
   expect(await screen.findByText('Import page')).toBeInTheDocument()
   // The same conversation, still on top while it moves.
   expect(screen.getByRole('dialog', { name: 'First-run conversation' })).toBe(before)
+})
+
+it('lands on the accounts page asking for the bank connection, not on the dashboard behind it', async () => {
+  // Like the real dashboard: on mount it writes its month into the address.
+  function SyncingDashboard() {
+    const [, setSearchParams] = useSearchParams()
+    useEffect(() => { setSearchParams({ month: '2026-12' }, { replace: true }) }, [setSearchParams])
+    return <p>Dashboard page</p>
+  }
+  function AccountsPage() {
+    const { state: routeState } = useLocation()
+    return <p>{(routeState as { connectBank?: boolean } | null)?.connectBank ? 'Accounts page, connecting' : 'Accounts page'}</p>
+  }
+  const { user } = renderWithProviders(
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<SyncingDashboard />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+      </Route>
+    </Routes>,
+    { route: '/' },
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Connect my bank' }))
+
+  // Nothing sends it back: the dashboard never mounts on the way out.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
+  expect(screen.getByText('Accounts page, connecting')).toBeInTheDocument()
 })
 
 it('still opens for a new account on a browser where someone else already went through it', async () => {

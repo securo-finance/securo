@@ -36,8 +36,8 @@ export function createTestQueryClient(): QueryClient {
 }
 
 export interface ProviderOptions extends Omit<RenderOptions, 'wrapper'> {
-  /** Initial URL for the memory router. */
-  route?: string
+  /** Initial URL for the memory router, or an entry with its history state. */
+  route?: string | { pathname: string; state?: unknown }
   /**
    * Route pattern to mount the element under, for components that read params
    * with `useParams`. Pass `path="/accounts/:id"` with `route="/accounts/42"`.

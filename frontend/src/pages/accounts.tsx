@@ -7,7 +7,7 @@ import {
   syncFailureAction,
   syncFailureCodeFromResponse,
 } from '@/lib/sync-failure'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -122,6 +122,20 @@ export default function AccountsPage() {
     connection?: PluginConnection
   } | null>(null)
   const { pluginsEnabled } = useFeatureFlags()
+
+  // Sent here to connect a bank (the first-run conversation's "Connect my
+  // bank"): the connection opens at once, once per history entry, and the
+  // request then leaves the entry so a reload doesn't repeat it.
+  const location = useLocation()
+  const connectBankAsked = Boolean((location.state as { connectBank?: boolean } | null)?.connectBank) && canWrite
+  const [connectBankSeen, setConnectBankSeen] = useState<string | null>(null)
+  if (connectBankAsked && connectBankSeen !== location.key) {
+    setConnectBankSeen(location.key)
+    openConnectBank()
+  }
+  useEffect(() => {
+    if (connectBankAsked) navigate(location.pathname + location.search, { replace: true, state: null })
+  }, [connectBankAsked, navigate, location.pathname, location.search])
 
   const { data: accountsList, isLoading: accountsLoading, isFetching: accountsFetching } = useQuery({
     queryKey: ['accounts'],

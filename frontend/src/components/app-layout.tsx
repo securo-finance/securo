@@ -263,19 +263,25 @@ export function AppLayout() {
   // The conversation saved everything it learned; take the person where
   // their numbers come from, and let the assistant speak first if it did.
   // While it hands over, the app is already there behind it.
-  const [onboardingLeaving, setOnboardingLeaving] = useState(false)
+  // The app joins only once the address is there: shown a render earlier, the
+  // page still at the old address (the dashboard, which writes its month into
+  // the address on mount) would replace the destination with itself.
+  const [leavingTo, setLeavingTo] = useState<string | null>(null)
+  const onboardingLeaving = leavingTo !== null && location.pathname === leavingTo
   // The chat it became opens in place, once, with no slide of its own.
   const [chatInstant, setChatInstant] = useState(false)
   const handleOnboardingLeaving = useCallback(
     (result: OnboardingResult) => {
-      setOnboardingLeaving(true)
-      navigateTo(result.destination === 'dashboard' ? '/' : `/${result.destination}`)
+      const to = result.destination === 'dashboard' ? '/' : `/${result.destination}`
+      setLeavingTo(to)
+      // "Connect my bank" opens the connection, not just the page.
+      navigateTo(to, result.destination === 'accounts' ? { state: { connectBank: true } } : undefined)
     },
     [navigateTo],
   )
   const handleOnboardingDone = useCallback((result: OnboardingResult) => {
     setFirstAccessDone(true)
-    setOnboardingLeaving(false)
+    setLeavingTo(null)
     if (result.greeting) {
       setChatInstant(true)
       setChatFocus({ agentId: result.greeting.agentId, conversationId: result.greeting.conversationId, nonce: Date.now() })
