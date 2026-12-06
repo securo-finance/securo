@@ -1799,7 +1799,17 @@
     "notFound": "Tento cíl už neexistuje.",
     "linkedAccountNotFound": "Propojený účet nebyl nalezen.",
     "linkedAssetNotFound": "Propojené aktivum nebylo nalezeno.",
-    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena."
+    "linkedWalletNotFound": "Propojená peněženka nebyla nalezena.",
+    "debtPayoff": "Splácení dluhu",
+    "remainingDebt": "Zbývající dluh {{amount}}",
+    "debtPaidOff": "Splaceno",
+    "debtTargetReached": "Cíl dosažen",
+    "paidOffProgress": "Splaceno {{paid}} / {{total}}",
+    "targetAmountHint": "Použijte 0 pro sledování splacení záporného zůstatku.",
+    "initialAmount": "Počáteční zůstatek",
+    "initialAmountHint": "Původní záporný zůstatek (např. -10000). Ponechte prázdné pro použití aktuálního zůstatku.",
+    "initialAmountEditHint": "Původní záporný zůstatek (např. -10000). Ponechte prázdné pro zachování stávajícího počátečního zůstatku.",
+    "invalidTargetAmount": "Cílová částka musí být větší než nula, nebo větší než záporný počáteční zůstatek u cílů splácení dluhu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",

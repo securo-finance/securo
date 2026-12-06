@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
+import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -1596,6 +1597,8 @@ export default function DashboardPage() {
           </div>
           <div className="divide-y divide-border">
             {goalsSummary.map((goal) => {
+              const isDebtPayoff = isDebtPayoffGoal(goal)
+              const remaining = goalRemainingAmount(goal)
               const progressColor = goal.percentage >= 100
                 ? 'bg-emerald-500'
                 : goal.percentage >= 60
@@ -1618,14 +1621,22 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-sm font-medium text-foreground truncate">{goal.name}</span>
                       <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
-                        {mask(formatCurrency(goal.current_amount, goal.currency, locale))} / {mask(formatCurrency(goal.target_amount, goal.currency, locale))}
+                        {isDebtPayoff
+                          ? remaining > 0
+                            ? t('goals.remainingDebt', {
+                                amount: mask(formatCurrency(remaining, goal.currency, locale)),
+                              })
+                            : isDebtCleared(goal)
+                              ? t('goals.debtPaidOff')
+                              : t('goals.debtTargetReached')
+                          : `${mask(formatCurrency(goal.current_amount, goal.currency, locale))} / ${mask(formatCurrency(goal.target_amount, goal.currency, locale))}`}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <div className="flex-1 h-1.5 bg-muted/60 rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${progressColor}`}
-                          style={{ width: `${Math.min(goal.percentage, 100)}%` }}
+                          style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }}
                         />
                       </div>
                       <span className="text-[11px] font-bold tabular-nums text-muted-foreground shrink-0">

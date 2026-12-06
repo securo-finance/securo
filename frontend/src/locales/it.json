@@ -1711,7 +1711,17 @@
     "notFound": "Questo obiettivo non esiste più.",
     "linkedAccountNotFound": "Il conto collegato non è stato trovato.",
     "linkedAssetNotFound": "L'attività collegata non è stata trovata.",
-    "linkedWalletNotFound": "Il portafoglio collegato non è stato trovato."
+    "linkedWalletNotFound": "Il portafoglio collegato non è stato trovato.",
+    "debtPayoff": "Estinzione debito",
+    "remainingDebt": "{{amount}} debito residuo",
+    "debtPaidOff": "Estinto",
+    "debtTargetReached": "Obiettivo raggiunto",
+    "paidOffProgress": "{{paid}} / {{total}} rimborsati",
+    "targetAmountHint": "Usa 0 per monitorare l'estinzione di un saldo negativo.",
+    "initialAmount": "Saldo iniziale",
+    "initialAmountHint": "Saldo negativo originale (es. -10000). Lascia vuoto per usare il saldo attuale.",
+    "initialAmountEditHint": "Saldo negativo originale (es. -10000). Lascia vuoto per mantenere il saldo iniziale esistente.",
+    "invalidTargetAmount": "L'importo obiettivo deve essere maggiore di zero oppure maggiore di un saldo iniziale negativo per obiettivi di estinzione debito."
   },
   "recurring": {
     "makeFromTransaction": "Nuova ricorrente da questa transazione",

@@ -1711,7 +1711,17 @@
     "notFound": "Cet objectif n'existe plus.",
     "linkedAccountNotFound": "Le compte lié est introuvable.",
     "linkedAssetNotFound": "L'actif lié est introuvable.",
-    "linkedWalletNotFound": "Le portefeuille lié est introuvable."
+    "linkedWalletNotFound": "Le portefeuille lié est introuvable.",
+    "debtPayoff": "Remboursement de dette",
+    "remainingDebt": "{{amount}} de dette restante",
+    "debtPaidOff": "Remboursé",
+    "debtTargetReached": "Objectif atteint",
+    "paidOffProgress": "{{paid}} / {{total}} remboursé",
+    "targetAmountHint": "Saisissez 0 pour suivre le remboursement d'un solde négatif.",
+    "initialAmount": "Solde initial",
+    "initialAmountHint": "Solde négatif d'origine (ex. -10000). Laissez vide pour utiliser le solde actuel.",
+    "initialAmountEditHint": "Solde négatif d'origine (ex. -10000). Laissez vide pour conserver le solde initial existant.",
+    "invalidTargetAmount": "Le montant cible doit être supérieur à zéro, ou supérieur à un solde initial négatif pour les objectifs de remboursement de dette."
   },
   "recurring": {
     "makeFromTransaction": "Nouvelle récurrence à partir de cette transaction",

@@ -1711,7 +1711,17 @@
     "notFound": "Esta meta ya no existe.",
     "linkedAccountNotFound": "No se encontró la cuenta vinculada.",
     "linkedAssetNotFound": "No se encontró el activo vinculado.",
-    "linkedWalletNotFound": "No se encontró la cartera vinculada."
+    "linkedWalletNotFound": "No se encontró la cartera vinculada.",
+    "debtPayoff": "Pago de deuda",
+    "remainingDebt": "{{amount}} de deuda restante",
+    "debtPaidOff": "Saldada",
+    "debtTargetReached": "Objetivo alcanzado",
+    "paidOffProgress": "{{paid}} / {{total}} pagado",
+    "targetAmountHint": "Usa 0 para seguir la liquidación de una deuda con saldo negativo.",
+    "initialAmount": "Saldo inicial",
+    "initialAmountHint": "Saldo negativo original (p. ej., -10000). Déjalo vacío para usar el saldo actual.",
+    "initialAmountEditHint": "Saldo negativo original (p. ej., -10000). Déjalo vacío para mantener el saldo inicial existente.",
+    "invalidTargetAmount": "El importe objetivo debe ser mayor que cero, o mayor que un saldo inicial negativo para objetivos de pago de deuda."
   },
   "recurring": {
     "makeFromTransaction": "Nueva recurrente a partir de esta transacción",

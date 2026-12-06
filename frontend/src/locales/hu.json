@@ -1705,7 +1705,17 @@
     "notFound": "Ez a cél már nem létezik.",
     "linkedAccountNotFound": "A kapcsolt számla nem található.",
     "linkedAssetNotFound": "A kapcsolt eszköz nem található.",
-    "linkedWalletNotFound": "A kapcsolt tárca nem található."
+    "linkedWalletNotFound": "A kapcsolt tárca nem található.",
+    "debtPayoff": "Adósságtörlesztés",
+    "remainingDebt": "{{amount}} fennmaradó tartozás",
+    "debtPaidOff": "Kifizetve",
+    "debtTargetReached": "Cél elérve",
+    "paidOffProgress": "{{paid}} / {{total}} törlesztve",
+    "targetAmountHint": "Írj be 0-t egy negatív egyenlegű tartozás törlesztésének követéséhez.",
+    "initialAmount": "Kezdő egyenleg",
+    "initialAmountHint": "Eredeti negatív egyenleg (pl. -10000). Hagyd üresen a jelenlegi egyenleg használatához.",
+    "initialAmountEditHint": "Eredeti negatív egyenleg (pl. -10000). Hagyd üresen a meglévő kezdő egyenleg megtartásához.",
+    "invalidTargetAmount": "A célösszegnek nullánál nagyobbnak kell lennie, vagy adósságtörlesztési célnál nagyobbnak egy negatív kezdő egyenlegnél."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
