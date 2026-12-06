@@ -1132,18 +1132,23 @@ export default function ReportsPage() {
                 <p className="text-xs font-medium text-muted-foreground mb-0.5 uppercase tracking-wider">
                   {t(currentTab.labelKey)}
                 </p>
-                <div className="flex items-baseline gap-3">
-                  <p className="text-3xl font-bold tabular-nums text-foreground">
+                {/* A value of a billion or more fills a phone: the change
+                    moves to the next line instead of past the card's edge,
+                    and the value never breaks after its minus sign. */}
+                <div className="flex flex-wrap items-baseline gap-x-3" data-testid="reports-headline">
+                  <p className="text-2xl sm:text-3xl font-bold tabular-nums text-foreground whitespace-nowrap">
                     {mask(formatCurrency(summary?.primary_value ?? 0, userCurrency, locale))}
                   </p>
                   {summary?.change_percent !== null && summary?.change_percent !== undefined && (
-                    <span className={`text-sm font-semibold tabular-nums ${changeColor}`}>
+                    <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${changeColor}`}>
                       {changePrefix}{summary.change_percent.toFixed(1)}%
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {mask(`${changePrefix}${formatCurrency(summary?.change_amount ?? 0, userCurrency, locale)}`)}
+                  <span className="whitespace-nowrap">
+                    {mask(`${changePrefix}${formatCurrency(summary?.change_amount ?? 0, userCurrency, locale)}`)}
+                  </span>
                   {' '}{t(meta?.type === 'cash_flow' ? 'reports.vsToday' : 'reports.vsStart')}
                 </p>
               </div>
@@ -1159,7 +1164,7 @@ export default function ReportsPage() {
                         {t(`reports.${b.key}`, { defaultValue: b.label })}
                       </p>
                     </div>
-                    <p className="text-lg font-bold tabular-nums text-foreground">
+                    <p className="text-lg font-bold tabular-nums text-foreground whitespace-nowrap">
                       {mask(formatCurrency(b.value, userCurrency, locale))}
                     </p>
                   </div>

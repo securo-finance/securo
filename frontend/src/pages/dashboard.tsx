@@ -1117,36 +1117,36 @@ export default function DashboardPage() {
                   <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
                     <div className="flex justify-between gap-3">
                       <span>{t('dashboard.cashBalance')}</span>
-                      <span>{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>
+                      <span className="whitespace-nowrap">{mask(formatCurrency(netWorthCashBalance, primaryCurrency, locale))}</span>
                     </div>
                     {Math.abs(investmentAccountsValue) >= 0.01 && (
                       <div className="flex justify-between gap-3">
                         <span>{t('dashboard.investmentAccounts')}</span>
-                        <span>{mask(formatCurrency(investmentAccountsValue, primaryCurrency, locale))}</span>
+                        <span className="whitespace-nowrap">{mask(formatCurrency(investmentAccountsValue, primaryCurrency, locale))}</span>
                       </div>
                     )}
                     {assetsValue > 0 && (
                       <div className="flex justify-between gap-3">
                         <span>{t('dashboard.assetsValue')}</span>
-                        <span>{mask(formatCurrency(assetsValue, primaryCurrency, locale))}</span>
+                        <span className="whitespace-nowrap">{mask(formatCurrency(assetsValue, primaryCurrency, locale))}</span>
                       </div>
                     )}
                     {creditCardBalance !== 0 && (
                       <div className="flex justify-between gap-3">
                         <span>{t('dashboard.creditCardBalance')}</span>
-                        <span>{mask(formatCurrency(creditCardBalance, primaryCurrency, locale))}</span>
+                        <span className="whitespace-nowrap">{mask(formatCurrency(creditCardBalance, primaryCurrency, locale))}</span>
                       </div>
                     )}
                     {loanBalance !== 0 && (
                       <div className="flex justify-between gap-3">
                         <span>{t('dashboard.loanBalance')}</span>
-                        <span>{mask(formatCurrency(loanBalance, primaryCurrency, locale))}</span>
+                        <span className="whitespace-nowrap">{mask(formatCurrency(loanBalance, primaryCurrency, locale))}</span>
                       </div>
                     )}
                     {hasProjectedBalance && (
                       <div className="flex justify-between gap-3">
                         <span>{t('dashboard.projectedBalance')}</span>
-                        <span>{mask(formatCurrency(projectedBalance, primaryCurrency, locale))}</span>
+                        <span className="whitespace-nowrap">{mask(formatCurrency(projectedBalance, primaryCurrency, locale))}</span>
                       </div>
                     )}
                   </div>
