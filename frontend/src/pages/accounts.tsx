@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatAccountMask, getAccountLabel, getAccountName } from '@/lib/account-utils'
 import { getConnectionName } from '@/lib/connection-utils'
-import { SYNC_FAILURE_MESSAGE_KEY, syncFailureAction, syncFailureCodeFromResponse } from '@/lib/sync-failure'
+import {
+  isSyncGatewayTimeout,
+  SYNC_FAILURE_MESSAGE_KEY,
+  syncFailureAction,
+  syncFailureCodeFromResponse,
+} from '@/lib/sync-failure'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -245,6 +250,12 @@ export default function AccountsPage() {
     },
     onError: (err) => {
       queryClient.invalidateQueries({ queryKey: ['connections'] })
+      // A gateway timeout (504) means a proxy stopped waiting for a long sync,
+      // not that the bank failed — the backend may still finish it (#2016).
+      if (isSyncGatewayTimeout(err)) {
+        toast.warning(t('accounts.syncTimedOut'))
+        return
+      }
       // The same translated message the connection card shows, never the
       // server's English detail; that stays only for an operator problem.
       const response = axios.isAxiosError(err) ? err.response : undefined

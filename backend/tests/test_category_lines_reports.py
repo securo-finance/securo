@@ -187,7 +187,7 @@ async def test_the_scene_before_any_split(scene):
     snap = await _snapshot(scene)
 
     assert snap["income"] == 1000 and snap["expenses"] == 450
-    assert snap["spending"] == {"Alimentação": 150, "Transporte": 100, "Sem categoria": 200}
+    assert snap["spending"] == {"Alimentação": 150, "Transporte": 100, "Uncategorized": 200}
     assert snap["pending_categorization"] == 1
     assert snap["footer"] == (1000, 450, 0)
     assert snap["calendar"] == (1000, 450, 0)

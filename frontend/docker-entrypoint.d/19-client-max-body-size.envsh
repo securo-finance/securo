@@ -1,0 +1,8 @@
+#!/bin/sh
+# Fallback for NGINX_CLIENT_MAX_BODY_SIZE so an empty value does not render an
+# invalid `client_max_body_size ;` directive after envsubst (issue #1259).
+#
+# Deliberately no `set -e`: the entrypoint *sources* .envsh files, so it would
+# leak into the entrypoint's own shell and change its semantics.
+: "${NGINX_CLIENT_MAX_BODY_SIZE:=30m}"
+export NGINX_CLIENT_MAX_BODY_SIZE

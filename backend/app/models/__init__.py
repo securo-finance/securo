@@ -26,6 +26,7 @@ from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.fx_rate import FxRate
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.document_extraction import DocumentExtraction, WorkspaceDocumentAiSettings
@@ -104,6 +105,8 @@ __all__ = [
     "AssetGroup",
     "AssetTransaction",
     "AssetValue",
+    "CustomBenchmark",
+    "CustomBenchmarkComponent",
     "FxRate",
     "TransactionAttachment",
     "Payee",

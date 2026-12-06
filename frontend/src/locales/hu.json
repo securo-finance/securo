@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "Soha"
   },
   "dashboard": {
+    "uncategorized": "Kategorizálatlan",
     "title": "Áttekintés",
     "greetingMorning": "Jó reggelt",
     "greetingAfternoon": "Jó napot",
@@ -1380,6 +1381,7 @@
     "syncDone": "Szinkronizálás kész",
     "syncRateLimited": "Elérted a bank napi korlátját, nem érkeztek új adatok. Próbáld újra később.",
     "syncPartial": "Néhány számla frissült, de a többinél elérted a bank napi korlátját. Ezeket később újra megpróbáljuk.",
+    "syncTimedOut": "A szinkronizálás túllépte a válaszra várás időkorlátját. A háttérben még befejeződhet — frissítsd az oldalt egy pillanat múlva az ellenőrzéshez.",
     "syncError": "Sikertelen szinkronizálás",
     "syncFailure": {
       "failedAt": "Az utolsó szinkronizálás sikertelen volt: {{when}}.",
@@ -2273,7 +2275,8 @@
       "split_in_future": "a felosztás nem lehet jövőbeli dátumú",
       "nothing_held_before_split": "a felosztás előtt nincs darab a pozícióban",
       "too_large": "a pozíció túl nagy lenne a mentéshez",
-      "holding_moved": "a pozíció az import közben átnevezésre került vagy másik pénztárcába került"
+      "holding_moved": "a pozíció az import közben átnevezésre, másik pénztárcába vagy archiválásra került",
+      "ambiguous_holding": "ebben a pénztárcában több kézzel vezetett pozíció van ehhez a tickerhez; rögzítse a megbízást a megfelelőn"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2416,6 +2419,7 @@
     "sourcePurchase": "Vásárlás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",
+    "valueTooLarge": "{{field}}: az érték túl nagy. A legnagyobb megengedett érték {{max}}.",
     "sold": "Eladva",
     "synced": "Szinkronizálva",
     "syncedFrom": "Szinkronizálva innen: {{source}}",
@@ -2535,7 +2539,34 @@
     "total": "Összesen",
     "confirmRegenerateTitle": "Újragenerálod az értékeket?",
     "confirmRegenerate": "A növekedési paraméterek megváltoztak. Az összes automatikusan generált érték törlődik és újraszámolódik. A kézi értékek megmaradnak.",
-    "regenerate": "Újragenerálás"
+    "regenerate": "Újragenerálás",
+    "performanceCustomBenchmarkHint": "Az egyéni benchmarkok 2–6 összetevőt kombinálnak napi újrasúlyozással a célsúlyokra, miután minden összetevőt átváltanak a portfóliód pénznemére.",
+    "customBenchmarksTitle": "Egyéni benchmarkok",
+    "customBenchmarkCreate": "Egyéni benchmark létrehozása",
+    "customBenchmarkCreateTitle": "Egyéni benchmark létrehozása",
+    "customBenchmarkEditTitle": "Egyéni benchmark szerkesztése",
+    "customBenchmarkDialogDescription": "Kombinálj 2–6 indexet, ETF-et, részvényt vagy kriptót egyéni benchmarkká célsúlyokkal.",
+    "customBenchmarkNameLabel": "Benchmark neve",
+    "customBenchmarkNamePlaceholder": "pl. 80/20 Global",
+    "customBenchmarkSearchLabel": "Összetevő hozzáadása",
+    "customBenchmarkSearchPlaceholder": "Index, ETF, részvény vagy kripto keresése…",
+    "customBenchmarkComponentsLabel": "Összetevők ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "Keress fent 2–6 összetevő hozzáadásához.",
+    "customBenchmarkNeedMoreComponents": "Adj hozzá legalább {{min}} összetevőt.",
+    "customBenchmarkWeightLabel": "{{name}} súlya (%)",
+    "customBenchmarkSplitEqually": "Egyenlő elosztás",
+    "customBenchmarkTotalExact": "Összesen: 100%",
+    "customBenchmarkTotalRemaining": "Összesen: {{total}}% ({{remaining}}% maradt)",
+    "customBenchmarkTotalOver": "Összesen: {{total}}% ({{over}}% többlet)",
+    "customBenchmarkInvalidWeight": "Minden súlynak 0,01% és 99,99% között kell lennie, legfeljebb 2 tizedesjeggyel.",
+    "customBenchmarkRemoveComponent": "{{name}} eltávolítása",
+    "customBenchmarkEditLabel": "{{name}} szerkesztése",
+    "customBenchmarkDeleteLabel": "{{name}} törlése",
+    "customBenchmarkCreated": "„{{name}}” egyéni benchmark létrehozva",
+    "customBenchmarkUpdated": "„{{name}}” egyéni benchmark frissítve",
+    "customBenchmarkDeleted": "„{{name}}” egyéni benchmark törölve",
+    "customBenchmarkSaveError": "Nem sikerült menteni az egyéni benchmarkot.",
+    "customBenchmarkDeleteError": "Nem sikerült törölni az egyéni benchmarkot."
   },
   "reports": {
     "section": "Elemzések",
@@ -3338,6 +3369,7 @@
     "reading": "Olvasom…",
     "understood": "Értem: {{intents}}.",
     "notUnderstood": "Ezt nem tudtam besorolni. Válaszd a legközelebbi lehetőséget fent.",
+    "noAssistant": "Az asszisztens még nincs beállítva ebben a térben, ezért nem tudok mondatokat olvasni. Válaszd a legközelebbi lehetőséget fent.",
     "numbers": {
       "debt": "Nézzük meg, mennyibe kerül valójában a kártya. Honnan jönnek a számaid?",
       "spending": "Hozd a számaidat, és megmutatom, hová ment a pénz.",
@@ -5221,5 +5253,30 @@
     "gone": "Ez a meghívó már nem érvényes. Kérj újat attól, aki küldte.",
     "missing": "Ez a link hiányos. Nyisd meg újra a meghívóban lévő linket.",
     "accountExists": "Ehhez a címhez már tartozik fiók. Jelentkezz be a meghívó elfogadásához."
+  },
+  "cardRecurring": {
+    "title": "Ismétlődő terhelések a kártyáidon",
+    "description": "Az elmúlt 12 hónap kártyás fizetéseiből. A részletek és az átutalások kimaradnak.",
+    "subscriptions": "Előfizetések",
+    "habits": "Szokások",
+    "activeTotal": "Aktív: {{amount}}/hó",
+    "habitsTotal": "{{amount}} 12 hónap alatt",
+    "perMonth": "{{amount}}/hó",
+    "perYear": "{{amount}} 12 hónap alatt",
+    "active": "Aktív",
+    "stopped": "Leállt",
+    "charges": "Terhelések: {{count}}",
+    "hide": "Elrejtés ebből a listából",
+    "unhide": "Megjelenítés újra",
+    "showHidden": "Rejtettek mutatása ({{count}})",
+    "hideHidden": "Rejtettek elrejtése",
+    "none": "Nincs találat.",
+    "unconverted": "A(z) {{currencies}} pénznemű terhelések kimaradnak: nincs árfolyam.",
+    "installmentsLeftOut": "Kihagyott részletsorok: {{count}}",
+    "subscriptionsHint": "Nagyjából havonta terhelik. Erősen változó összegnél az átlag látszik.",
+    "perMonthAverage": "átlag {{amount}}/hó",
+    "lastCharge": "Utolsó terhelés: {{amount}}",
+    "habitsHint": "Gyakori költés ugyanott, változó összegekkel.",
+    "onlyActive": "Csak aktívak"
   }
 }

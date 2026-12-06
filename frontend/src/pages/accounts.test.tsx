@@ -385,6 +385,36 @@ describe('AccountsPage last sync failure', () => {
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Provider 'x' is not configured."))
   })
+
+  it('warns of a timeout instead of a bank error when a manual sync returns 504 (#2016)', async () => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 504'), {
+        isAxiosError: true,
+        response: { status: 504, data: '<html><title>504 Gateway Time-out</title></html>' },
+      }),
+    )
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.syncTimedOut')))
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('shows the generic sync failure instead of blaming the bank on a network error', async () => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(
+      Object.assign(new Error('Network Error'), {
+        isAxiosError: true,
+      }),
+    )
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('accounts.syncError')))
+  })
 })
 
 describe('AccountsPage disconnect dialog', () => {

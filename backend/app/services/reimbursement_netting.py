@@ -60,6 +60,9 @@ def _counted_ids():
         select(Transaction.id)
         .where(
             counts_as_user_pnl_row(),
+            # A row stored with another type counts in no direction's total,
+            # so there is nothing to take it off.
+            Transaction.type.in_(tuple(_OPPOSITE)),
             ~exists().where(TransactionSplit.transaction_id == Transaction.id),
         )
         .correlate(None)
@@ -149,11 +152,18 @@ async def _in_primary(
     primary_currency: Optional[str],
     rates: dict,
 ) -> Optional[Decimal]:
-    """`amount`, in `tx`'s currency, at the rate the row's own totals use."""
+    """`amount`, in `tx`'s currency, at the rate the row's own totals use.
+
+    Left unrounded: the caller rounds each refund once and splits its cents
+    over the allocations. Cents per allocation would take 25.03 twice off a
+    USD 10.00 refund at 50.05 split 5 + 5, a cent more than the refund.
+    """
     from app.services._query_filters import _others_share_in_primary
 
     row = (tx.id, tx.category_id, tx.type, tx.currency, tx.amount, tx.amount_primary, tx.date, amount)
-    return await _others_share_in_primary(session, row, primary_currency, rates)
+    return await _others_share_in_primary(
+        session, row, primary_currency, rates, in_cents=False
+    )
 
 
 async def live_allocations_for(
@@ -300,6 +310,9 @@ async def reimbursement_offset_parts(
         if allocation.id in converted:
             by_refund.setdefault(allocation.counterpart_id, []).append(allocation)
     for group in by_refund.values():
+        # The query has no order, and a tied remainder goes to the later
+        # allocation: sort so the same allocation gets the cent every time.
+        group.sort(key=lambda a: str(a.id))
         weights = [abs(converted[a.id]) for a in group]
         total = sum((converted[a.id] for a in group), _ZERO)
         if not total or not sum(weights, _ZERO):
@@ -327,8 +340,10 @@ async def reimbursement_offset_parts(
             else _magnitude(tx)
         )
         # What the anchor counts, not its whole amount: the excess beyond it
-        # flips to the other direction.
-        reduced = min(total, full * counted_share[tx_id])
+        # flips to the other direction. Rounded once here, so the two halves
+        # add up to the whole cents `total` holds: 5.005 rounded on each side
+        # would move 5.02 against a refund of 5.01.
+        reduced = min(total, (full * counted_share[tx_id]).quantize(_CENT, rounding=ROUND_HALF_UP))
         parts.extend(_spread(tx, row_label, tx.type, reduced))
         parts.extend(_spread(tx, row_label, _OPPOSITE[tx.type], -(total - reduced)))
     return parts

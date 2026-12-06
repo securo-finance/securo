@@ -15,9 +15,13 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from decimal import Decimal
+from typing import cast
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, insert, literal, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.expression import ClauseElement, Executable
 
 from app.core import row_security
 from app.core.app_clock import app_today
@@ -332,6 +336,76 @@ async def test_foreign_categories_stay_unreadable(stack, monkeypatch):  # noqa: 
             "SELECT has_function_privilege('public', 'securo_shared_classification()', 'EXECUTE')"
         ))
         assert public is False
+
+
+class _Explain(Executable, ClauseElement):
+    inherit_cache = False
+
+    def __init__(self, statement):
+        self.statement = statement
+
+
+@compiles(_Explain, "postgresql")
+def _compile_explain(element, compiler, **kw):
+    return "EXPLAIN (FORMAT JSON) " + compiler.process(element.statement, **kw)
+
+
+def _scans(node):
+    yield node
+    for child in node.get("Plans", []):
+        yield from _scans(child)
+
+
+async def test_lines_correction_reads_the_shared_rows_by_key(stack, monkeypatch):  # noqa: F811
+    """The summary's split correction finds its few shared rows through the
+    primary key, not by scanning every transaction the database holds (#753)."""
+    people, _ = await _seed(stack)
+    table = Transaction.__table__
+    async with stack.owner() as session, session.begin():
+        # A long history of the viewer's own: none of it is shared, so none
+        # of it is what the correction looks for.
+        source = people["a"]["rows"]["own_food"].id
+        n = func.generate_series(1, 20000).table_valued("n")
+        await session.execute(insert(Transaction).from_select(
+            [c.name for c in table.columns],
+            select(*(func.gen_random_uuid() if c.name == "id" else c for c in table.columns))
+            .select_from(table)
+            .join(n, literal(True))
+            .where(table.c.id == source),
+        ))
+    async with stack.owner() as session, session.begin():
+        await session.execute(text("ANALYZE"))
+
+    plans = []
+    original = transaction_service._shared_lines_share
+
+    class Explaining:
+        def __init__(self, session):
+            self.session = session
+
+        async def execute(self, statement):
+            plans.append((await self.session.execute(_Explain(statement))).scalar_one()[0]["Plan"])
+            return await self.session.execute(statement)
+
+    async def explained(session, *args, **kwargs):
+        return await original(cast(AsyncSession, Explaining(session)), *args, **kwargs)
+
+    for name in ("none", "transfer"):
+        off = await _list(stack, monkeypatch, False, people["a"], **FILTERS[name])
+        with monkeypatch.context() as patched:
+            patched.setattr(transaction_service, "_shared_lines_share", explained)
+            on = await _list(stack, monkeypatch, True, people["a"], **FILTERS[name])
+        # Same total and summary as row security off (the page differs: the
+        # long history is ordered by date only).
+        assert on[1:] == off[1:], name
+
+    assert len(plans) == 2
+    for plan in plans:
+        full = [
+            node for node in _scans(plan)
+            if node.get("Relation Name") == "transactions" and node["Node Type"] == "Seq Scan"
+        ]
+        assert full == [], full
 
 
 async def test_off_calls_neither_function(monkeypatch):

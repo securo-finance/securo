@@ -835,6 +835,7 @@
     "passkeyNeverUsed": "कभी नहीं"
   },
   "dashboard": {
+    "uncategorized": "अवर्गीकृत",
     "title": "डैशबोर्ड",
     "greetingMorning": "सुप्रभात",
     "greetingAfternoon": "नमस्कार",
@@ -1380,6 +1381,7 @@
     "syncDone": "सिंक पूरा हुआ",
     "syncRateLimited": "बैंक की दैनिक सीमा पूरी हो गई, कोई नया डेटा प्राप्त नहीं हुआ। कृपया बाद में पुनः प्रयास करें।",
     "syncPartial": "कुछ खाते अपडेट हो गए, लेकिन बाकी खातों के लिए बैंक की दैनिक सीमा पूरी हो गई। उन्हें बाद में फिर से आज़माया जाएगा।",
+    "syncTimedOut": "प्रतिक्रिया की प्रतीक्षा करते समय सिंक का समय समाप्त हो गया। यह अभी भी पृष्ठभूमि में पूरा हो सकता है — जांचने के लिए थोड़ी देर में रीफ़्रेश करें।",
     "syncError": "सिंक विफल",
     "syncFailure": {
       "failedAt": "पिछला सिंक {{when}} को विफल रहा।",
@@ -2273,7 +2275,8 @@
       "split_in_future": "स्प्लिट की तारीख भविष्य की नहीं हो सकती",
       "nothing_held_before_split": "स्प्लिट से पहले कोई इकाई नहीं है",
       "too_large": "होल्डिंग सहेजने के लिए बहुत बड़ी हो जाएगी",
-      "holding_moved": "आयात के दौरान होल्डिंग का नाम बदला गया या उसे किसी अन्य वॉलेट में ले जाया गया"
+      "holding_moved": "आयात के दौरान होल्डिंग का नाम बदला गया, उसे किसी अन्य वॉलेट में ले जाया गया या संग्रहीत किया गया",
+      "ambiguous_holding": "इस वॉलेट में इस टिकर की एक से अधिक मैन्युअल होल्डिंग हैं; ऑर्डर सही होल्डिंग पर दर्ज करें"
     },
     "splitRatio": "{{old}} → {{new}}"
   },
@@ -2414,6 +2417,7 @@
     "sourcePurchase": "खरीद",
     "valueAdded": "मूल्य जोड़ा गया",
     "valueDeleted": "मूल्य हटाया गया",
+    "valueTooLarge": "{{field}} बहुत बड़ा है। अधिकतम {{max}} हो सकता है।",
     "sold": "बेचा गया",
     "synced": "सिंक हुआ",
     "syncedFrom": "{{source}} से सिंक हुआ",
@@ -2535,7 +2539,34 @@
     "performanceTradeImportNoHistory": "बैंक से कोई इतिहास नहीं",
     "performanceTradeImportRetry": "फिर से कोशिश करें",
     "linkedLoans": "जुड़े हुए ऋण",
-    "propertyEquity": "मूल्य {{value}} · ऋण {{debt}} · इक्विटी {{equity}}"
+    "propertyEquity": "मूल्य {{value}} · ऋण {{debt}} · इक्विटी {{equity}}",
+    "performanceCustomBenchmarkHint": "कस्टम बेंचमार्क प्रत्येक घटक को आपके पोर्टफ़ोलियो की मुद्रा में बदलने के बाद, उनके लक्ष्य भारांक पर दैनिक रीबैलेंसिंग के साथ 2 से 6 घटकों को मिलाते हैं।",
+    "customBenchmarksTitle": "कस्टम बेंचमार्क",
+    "customBenchmarkCreate": "कस्टम बेंचमार्क बनाएँ",
+    "customBenchmarkCreateTitle": "कस्टम बेंचमार्क बनाएँ",
+    "customBenchmarkEditTitle": "कस्टम बेंचमार्क संपादित करें",
+    "customBenchmarkDialogDescription": "लक्ष्य भारांक के साथ 2 से 6 सूचकांक, ETF, शेयर या क्रिप्टो को कस्टम बेंचमार्क में मिलाएँ।",
+    "customBenchmarkNameLabel": "बेंचमार्क नाम",
+    "customBenchmarkNamePlaceholder": "जैसे 80/20 Global",
+    "customBenchmarkSearchLabel": "घटक जोड़ें",
+    "customBenchmarkSearchPlaceholder": "सूचकांक, ETF, शेयर या क्रिप्टो खोजें…",
+    "customBenchmarkComponentsLabel": "घटक ({{count}}/{{max}})",
+    "customBenchmarkNoComponents": "2 से 6 घटक जोड़ने के लिए ऊपर खोजें।",
+    "customBenchmarkNeedMoreComponents": "कम से कम {{min}} घटक जोड़ें।",
+    "customBenchmarkWeightLabel": "{{name}} का भारांक (%)",
+    "customBenchmarkSplitEqually": "बराबर बाँटें",
+    "customBenchmarkTotalExact": "कुल: 100%",
+    "customBenchmarkTotalRemaining": "कुल: {{total}}% ({{remaining}}% शेष)",
+    "customBenchmarkTotalOver": "कुल: {{total}}% ({{over}}% अधिक)",
+    "customBenchmarkInvalidWeight": "प्रत्येक भारांक 0.01% और 99.99% के बीच अधिकतम 2 दशमलव स्थानों तक होना चाहिए।",
+    "customBenchmarkRemoveComponent": "{{name}} हटाएँ",
+    "customBenchmarkEditLabel": "{{name}} संपादित करें",
+    "customBenchmarkDeleteLabel": "{{name}} हटाएँ",
+    "customBenchmarkCreated": "कस्टम बेंचमार्क “{{name}}” बनाया गया",
+    "customBenchmarkUpdated": "कस्टम बेंचमार्क “{{name}}” अपडेट किया गया",
+    "customBenchmarkDeleted": "कस्टम बेंचमार्क “{{name}}” हटाया गया",
+    "customBenchmarkSaveError": "कस्टम बेंचमार्क सहेजा नहीं जा सका।",
+    "customBenchmarkDeleteError": "कस्टम बेंचमार्क हटाया नहीं जा सका।"
   },
   "reports": {
     "section": "एनालिटिक्स",
@@ -3338,6 +3369,7 @@
     "reading": "पढ़ रहा हूँ…",
     "understood": "समझ गया: {{intents}}।",
     "notUnderstood": "मैं इसे समझ नहीं पाया। ऊपर से सबसे मिलता-जुलता विकल्प चुनें।",
+    "noAssistant": "इस स्पेस में असिस्टेंट अभी सेट नहीं है, इसलिए मैं वाक्य नहीं पढ़ सकता। ऊपर से सबसे मिलता-जुलता विकल्प चुनें।",
     "numbers": {
       "debt": "चलिए देखते हैं कि कार्ड आपको असल में कितना महँगा पड़ रहा है। आपके आँकड़े कहाँ से आते हैं?",
       "spending": "अपने आँकड़े लाइए, मैं दिखाऊँगा कि पैसा कहाँ गया।",
@@ -5221,5 +5253,30 @@
     "gone": "यह निमंत्रण अब मान्य नहीं है। भेजने वाले से नया माँगें।",
     "missing": "यह लिंक अधूरा है। निमंत्रण वाला लिंक फिर से खोलें।",
     "accountExists": "इस पते से पहले से एक खाता है। निमंत्रण स्वीकार करने के लिए साइन इन करें।"
+  },
+  "cardRecurring": {
+    "title": "आपके कार्डों पर आवर्ती खर्च",
+    "description": "पिछले 12 महीनों के कार्ड शुल्कों में मिले। किस्तें और ट्रांसफर शामिल नहीं हैं।",
+    "subscriptions": "सदस्यताएँ",
+    "habits": "आदतें",
+    "activeTotal": "सक्रिय: {{amount}}/माह",
+    "habitsTotal": "12 महीनों में {{amount}}",
+    "perMonth": "{{amount}}/माह",
+    "perYear": "12 महीनों में {{amount}}",
+    "active": "सक्रिय",
+    "stopped": "बंद",
+    "charges": "शुल्क: {{count}}",
+    "hide": "इस सूची से छिपाएँ",
+    "unhide": "फिर से दिखाएँ",
+    "showHidden": "छिपे हुए दिखाएँ ({{count}})",
+    "hideHidden": "छिपे हुए छिपाएँ",
+    "none": "कुछ नहीं मिला।",
+    "unconverted": "{{currencies}} में शुल्क शामिल नहीं हैं: उनकी विनिमय दर नहीं है।",
+    "installmentsLeftOut": "छोड़ी गई किस्त पंक्तियाँ: {{count}}",
+    "subscriptionsHint": "लगभग हर महीने एक बार। काफ़ी बदलने वाली राशि का औसत दिखाया जाता है।",
+    "perMonthAverage": "औसत {{amount}}/माह",
+    "lastCharge": "आख़िरी शुल्क: {{amount}}",
+    "habitsHint": "एक ही जगह बार-बार खर्च, राशि बदलती रहती है।",
+    "onlyActive": "केवल सक्रिय"
   }
 }
