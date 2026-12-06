@@ -1426,7 +1426,6 @@
     "confirmClose": "Close this account? It will be hidden from totals.",
     "confirmCloseBank": "This will also stop syncing this account.",
     "mergedCount": "{{count}} transactions merged with synced data",
-    "selectConnector": "Select Connector",
     "selectConnectorDesc": "Choose a bank connection provider",
     "connectorNotConfigured": "This connector requires configuration. Set up the required credentials to enable it.",
     "connectorAskAdmin": "This connector is not set up. Ask an administrator to configure it.",
@@ -1443,8 +1442,7 @@
       "simplefin": {
         "name": "US and Canadian banks",
         "description": "Banks in the United States and Canada."
-      },
-      "unavailable": "Unavailable right now. Please try again later."
+      }
     },
     "selectCountry": "Select country",
     "selectCountryDesc": "Choose the country your bank is in",
@@ -1561,9 +1559,6 @@
     "importPending": "Import pending transactions",
     "syncAssets": "Import investment assets",
     "syncAssetsHint": "When disabled, this connection syncs accounts and transactions but leaves provider investment holdings untouched.",
-    "initialSyncSettings": "Sync options",
-    "initialSyncSettingsDesc": "Choose what Securo should import before opening the connector.",
-    "continueToConnector": "Continue to connector",
     "providerFailed": "The bank provider could not complete the request. Try again in a moment.",
     "syncFailed": "The sync failed. Try again in a moment."
   },
@@ -1926,7 +1921,9 @@
       "rules": "Rules",
       "queue": "Waiting for you",
       "history": "History"
-    }
+    },
+    "activeHint": "Active rule. Click to turn it off",
+    "inactiveHint": "Inactive rule. Click to turn it on"
   },
   "categories": {
     "title": "Categories",
@@ -2089,6 +2086,9 @@
     "name": "Name",
     "icon": "Icon",
     "color": "Color",
+    "colorPicker": "Color picker",
+    "colorText": "Hex or RGB color",
+    "colorInvalid": "Enter a color like #E1B99D or rgb(225, 185, 157).",
     "position": "Position",
     "created": "Group created",
     "updated": "Group updated",
@@ -2693,7 +2693,20 @@
       "page": "Page {{page}} of {{pages}}",
       "previousPage": "Previous page",
       "nextPage": "Next page"
-    }
+    },
+    "rangeHint30d": "Last 30 days",
+    "rangeHintLast3m": "Last 3 months",
+    "rangeHintLast6m": "Last 6 months",
+    "rangeHintLast12m": "Last 12 months",
+    "rangeHintLast24m": "Last 24 months",
+    "rangeHintYtd": "Year to date",
+    "rangeHintNext3m": "Next 3 months",
+    "rangeHintNext6m": "Next 6 months",
+    "rangeHintNext12m": "Next 12 months",
+    "intervalHintDaily": "Daily",
+    "intervalHintWeekly": "Weekly",
+    "intervalHintMonthly": "Monthly",
+    "intervalHintYearly": "Yearly"
   },
   "payees": {
     "noPayeeFound": "No payee found.",
