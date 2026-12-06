@@ -40,9 +40,9 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from typing import Optional
+from typing import Optional, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -171,8 +171,23 @@ async def _converted(
     return primary, rate.quantize(RATE_SCALE)
 
 
+class _Amounts(Protocol):
+    """What the per-row rules read: a `Transaction` or a row of its columns."""
+
+    @property
+    def amount(self) -> Decimal: ...
+    @property
+    def currency(self) -> str: ...
+    @property
+    def amount_account(self) -> Optional[Decimal]: ...
+    @property
+    def amount_primary_typed(self) -> Optional[Decimal]: ...
+    @property
+    def amount_primary_typed_currency(self) -> Optional[str]: ...
+
+
 def _charged_in_primary(
-    stats: RestampStats, tx: Transaction, account_currency: str
+    stats: RestampStats, tx: _Amounts, account_currency: str
 ) -> Optional[tuple[Decimal, Decimal]]:
     """What the account was charged, when the new primary is its currency.
 
@@ -194,7 +209,7 @@ def _charged_in_primary(
 
 
 def typed_primary_amount(
-    tx: Transaction, currency: str
+    tx: _Amounts, currency: str
 ) -> Optional[tuple[Decimal, Decimal]]:
     """(amount, rate) the user typed for `tx` in `currency`, if they did.
 
@@ -252,6 +267,55 @@ async def fetch_missing_today_rates(
         logger.warning("FX rate fetch before a restamp failed for %s", today, exc_info=True)
 
 
+_TX_COLUMNS = (
+    Transaction.id,
+    Transaction.amount,
+    Transaction.currency,
+    Transaction.date,
+    Transaction.amount_account,
+    Transaction.amount_primary,
+    Transaction.fx_rate_used,
+    Transaction.amount_primary_typed,
+    Transaction.amount_primary_typed_currency,
+)
+
+
+async def _restamp_transactions(
+    session: AsyncSession, stats: RestampStats, user_id: uuid.UUID
+) -> None:
+    """Restamp the owner's transactions as plain rows, written in bulk.
+
+    A long history is tens of thousands of rows: loading each as an ORM
+    object and flushing each change one by one took most of a switch (#438).
+    Only the columns the rules read are selected, and the changed rows go out
+    as one bulk UPDATE by primary key.
+    """
+    rows = (
+        await session.execute(
+            select(*_TX_COLUMNS, Account.currency.label("account_currency"))
+            .join(Account, Account.id == Transaction.account_id)
+            .where(Transaction.user_id == user_id)
+        )
+    ).all()
+    changes: list[dict] = []
+    for tx in rows:
+        charged = typed_primary_amount(tx, stats.currency) or _charged_in_primary(
+            stats, tx, tx.account_currency
+        )
+        if charged is not None:
+            primary, rate = charged
+        else:
+            primary, rate = await _converted(session, stats, tx.amount, tx.currency, tx.date)
+        if (tx.amount_primary, tx.fx_rate_used) != (primary, rate):
+            changes.append({"id": tx.id, "amount_primary": primary, "fx_rate_used": rate})
+    stats.transactions += len(changes)
+    if not changes:
+        return
+    # A bulk UPDATE by primary key also sets the new values on objects this
+    # session holds, so they match the database without a refresh.
+    await session.execute(update(Transaction), changes)
+
+
 async def restamp_user_primary_amounts(
     session: AsyncSession, user_id: uuid.UUID
 ) -> dict:
@@ -279,14 +343,8 @@ async def restamp_user_primary_amounts(
         return {}
     stats = RestampStats(currency=user.primary_currency)
 
-    transactions = (
-        await session.execute(
-            select(Transaction, Account.currency)
-            .join(Account, Account.id == Transaction.account_id)
-            .where(Transaction.user_id == user_id)
-            .execution_options(populate_existing=True)
-        )
-    ).all()
+    await _restamp_transactions(session, stats, user_id)
+
     recurring = (
         await session.execute(
             select(RecurringTransaction)
@@ -301,18 +359,6 @@ async def restamp_user_primary_amounts(
             .execution_options(populate_existing=True)
         )
     ).scalars().all()
-
-    for tx, account_currency in transactions:
-        charged = typed_primary_amount(tx, stats.currency) or _charged_in_primary(
-            stats, tx, account_currency
-        )
-        if charged is not None:
-            primary, rate = charged
-        else:
-            primary, rate = await _converted(session, stats, tx.amount, tx.currency, tx.date)
-        if (tx.amount_primary, tx.fx_rate_used) != (primary, rate):
-            tx.amount_primary, tx.fx_rate_used = primary, rate
-            stats.transactions += 1
 
     for rec in recurring:
         # Same date the recurring paths stamp with (`restamp_recurring_fx`).
