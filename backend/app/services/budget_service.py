@@ -319,6 +319,46 @@ async def delete_budget(
     return True
 
 
+def _credits_sum(viewer):
+    """Per category, the credits a budget's net spending subtracts, as
+    positive magnitudes read the same way as that net."""
+    return func.sum(
+        case((Transaction.type == "credit", func.abs(line_primary_or_amount(viewer))), else_=0)
+    )
+
+
+async def _add_back_settled_credits(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    viewer,
+    spending_map: dict[str, Decimal],
+    credits_map: dict[str, Decimal],
+    filters: list,
+) -> None:
+    """Give back to spending the part of the viewer's credits a group
+    payback already settled.
+
+    That part is a friend paying back their share, which the split offset
+    already took off the expense, so it is not a refund: subtracting it from
+    the category too counted the same money twice. The Statement, the
+    dashboard and Income vs Expenses leave it out the same way, and this
+    reads the same per-line cents the Statement takes off (#798). No more
+    comes back than the category's credits held, as in the Statement.
+    """
+    from app.services.category_statement_service import (
+        _settled_credit_offset_by_category,
+    )
+
+    settled = await _settled_credit_offset_by_category(session, user_id, filters, viewer)
+    for cat_uuid, offset in settled.items():
+        if cat_uuid is None:
+            continue
+        cat_id = str(cat_uuid)
+        back = min(Decimal(str(offset)), credits_map.get(cat_id, Decimal("0")))
+        if back > 0:
+            spending_map[cat_id] = spending_map.get(cat_id, Decimal("0")) + back
+
+
 async def get_budget_vs_actual(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -375,6 +415,7 @@ async def get_budget_vs_actual(
                         else_=0,
                     )
                 ),
+                _credits_sum(viewer),
             ).select_from(Transaction)
         )
         .where(
@@ -392,8 +433,20 @@ async def get_budget_vs_actual(
     # negative (a payback booked in it) can still end up with spending once
     # a reimbursement offset takes that credit out.
     spending_map: dict[str, Decimal] = {}
+    credits_map: dict[str, Decimal] = {}
     for row in spending_result.all():
         spending_map[str(row[0])] = row[1] or Decimal("0")
+        credits_map[str(row[0])] = row[2] or Decimal("0")
+    await _add_back_settled_credits(
+        session, user_id, viewer, spending_map, credits_map,
+        [
+            Transaction.workspace_id == workspace_id,
+            Transaction.status == "posted",
+            report_date >= month_start,
+            report_date < month_end,
+            report_date <= app_today(),
+        ],
+    )
 
     # Subtract non-owner shares of own splits — only the user's share counts.
     own_offset = await owner_split_offset_by_category(
@@ -498,6 +551,7 @@ async def get_budget_vs_actual(
                         else_=0,
                     )
                 ),
+                _credits_sum(viewer),
             ).select_from(Transaction)
         )
         .where(
@@ -512,8 +566,20 @@ async def get_budget_vs_actual(
         .group_by(line_category_id())
     )
     prev_spending_map: dict[str, Decimal] = {}
+    prev_credits_map: dict[str, Decimal] = {}
     for row in prev_spending_result.all():
         prev_spending_map[str(row[0])] = row[1] or Decimal("0")
+        prev_credits_map[str(row[0])] = row[2] or Decimal("0")
+    await _add_back_settled_credits(
+        session, user_id, viewer, prev_spending_map, prev_credits_map,
+        [
+            Transaction.workspace_id == workspace_id,
+            Transaction.status == "posted",
+            report_date >= prev_month_start,
+            report_date < prev_month_end,
+            report_date <= app_today(),
+        ],
+    )
 
     prev_own_offset = await owner_split_offset_by_category(
         session, user_id, prev_month_start, prev_month_end,
@@ -712,14 +778,27 @@ async def get_budget_suggestions(
 
     spending_result = await session.execute(
         with_category_lines(
-            select(line_category_id(), func.sum(net_expr)).select_from(Transaction)
+            select(line_category_id(), func.sum(net_expr), _credits_sum(viewer))
+            .select_from(Transaction)
         )
         .where(*window_filters)
         .group_by(line_category_id())
     )
     total_by_cat: dict[str, Decimal] = {}
-    for cat_uuid, net in spending_result.all():
+    credits_by_cat: dict[str, Decimal] = {}
+    for cat_uuid, net, credits in spending_result.all():
         total_by_cat[str(cat_uuid)] = net or Decimal("0")
+        credits_by_cat[str(cat_uuid)] = credits or Decimal("0")
+    await _add_back_settled_credits(
+        session, user_id, viewer, total_by_cat, credits_by_cat,
+        [
+            Transaction.workspace_id == workspace_id,
+            Transaction.status == "posted",
+            report_date >= window_start,
+            report_date < window_end,
+            report_date <= today,
+        ],
+    )
 
     # Net per category and day in SQL, rolled up to months in Python (SQLite
     # and Postgres do not share a portable month-truncation function). The
