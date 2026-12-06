@@ -2,13 +2,13 @@ import hashlib
 import logging
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal, Optional
 
-from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -3656,33 +3656,492 @@ def _eb_reworded_entry(held: dict, booked: dict) -> bool:
     )
 
 
-def _eb_exact_twin_in_batch(
-    held: Transaction, txn_data, incoming_batch: Sequence[TransactionData],
-) -> bool:
-    """Whether another entry of this fetch matches `held` by description.
+def _eb_counterparty_iban(raw: dict) -> Optional[str]:
+    """The counterparty account IBAN on an Enable Banking entry, if present."""
+    indicator = raw.get("credit_debit_indicator")
+    if not isinstance(indicator, str):
+        return None
+    party = {"DBIT": "creditor", "CRDT": "debtor"}.get(indicator.upper())
+    if party is None:
+        return None
+    account = raw.get(f"{party}_account")
+    iban = account.get("iban") if isinstance(account, dict) else None
+    return iban.strip().upper() if isinstance(iban, str) and iban.strip() else None
 
-    A reworded match (`_eb_reworded_entry`) is weaker than a description
-    match, and the entries of a fetch are matched one at a time. Without this
-    check, "BETA COFFEE SHOP NEW YORK" processed first would take the held
-    "ALPHA COFFEE SHOP NEW YORK" row, its category and its notes, while the
-    referenced copy of ALPHA in the same fetch landed as a new row.
+
+def _eb_counterparties_disagree(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads identify a counterparty (by IBAN
+    or name) and those identities disagree. Omitting the field on either side
+    is not a contradiction."""
+    held_iban = _eb_counterparty_iban(held)
+    incoming_iban = _eb_counterparty_iban(incoming)
+    if held_iban is not None and incoming_iban is not None and held_iban != incoming_iban:
+        return True
+    held_party, incoming_party = _eb_counterparty(held), _eb_counterparty(incoming)
+    if held_party is None or incoming_party is None:
+        return False
+    return token_overlap(held_party, incoming_party) < 0.7
+
+
+def _eb_has_text(raw: dict) -> bool:
+    """Whether an Enable Banking payload carries merchant or remittance text
+    of its own rather than falling back to the 'Transaction' placeholder."""
+    if _eb_remittance(raw) is not None or _eb_counterparty(raw) is not None:
+        return True
+    additional = raw.get("additional_information")
+    return isinstance(additional, str) and bool(additional.strip())
+
+
+def _eb_date_field(raw: dict, key: str) -> Optional[date]:
+    """Parse a plausible ISO date (`YYYY-MM-DD...`, after 1970) from an Enable
+    Banking payload, matching `enable_banking._plausible_date`."""
+    value = raw.get(key)
+    if isinstance(value, str):
+        try:
+            parsed = date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+        return parsed if parsed.year > 1970 else None
+    return None
+
+
+def _eb_booking_date_revised(held: dict, incoming: dict) -> bool:
+    """Whether both Enable Banking payloads carry plausible booking dates and
+    they differ (e.g. Santander PT revising `booking_date` while keeping
+    `value_date` fixed, #995)."""
+    held_booking = booking_date(held)
+    incoming_booking = booking_date(incoming)
+    return (
+        held_booking is not None
+        and incoming_booking is not None
+        and held_booking != incoming_booking
+    )
+
+
+def _eb_same_value_date_revision(held: dict, incoming: dict) -> bool:
+    """Whether two Enable Banking payloads share a plausible `value_date`
+    without contradicting each other on `transaction_date`, and with any
+    revised `booking_date` still within Path 4's 3-day window.
+
+    Some institutions (Santander PT among them, #995) revise a booked entry's
+    `booking_date` on a later fetch while keeping its `value_date` fixed and
+    omitting `transaction_date`. Two weekend purchases that settle on the
+    same Monday share a `value_date` too, so differing `transaction_date`
+    values veto the match.
     """
-    held_text = held.original_description or held.description
+    held_value = _eb_date_field(held, "value_date")
+    incoming_value = _eb_date_field(incoming, "value_date")
+    if held_value is None or held_value != incoming_value:
+        return False
+    held_txn = _eb_date_field(held, "transaction_date")
+    incoming_txn = _eb_date_field(incoming, "transaction_date")
+    if (
+        held_txn is not None
+        and incoming_txn is not None
+        and held_txn != incoming_txn
+    ):
+        return False
+    held_booking = booking_date(held)
+    incoming_booking = booking_date(incoming)
+    return not (
+        held_booking is not None
+        and incoming_booking is not None
+        and abs((held_booking - incoming_booking).days) > 3
+    )
+
+
+def _common_prefix_len(left: str, right: str) -> int:
+    """Number of leading characters shared by `left` and `right`."""
+    count = 0
+    for a, b in zip(left, right):
+        if a != b:
+            break
+        count += 1
+    return count
+
+
+#: Minimum non-zero stem length and maximum trailing sequence width for two
+#: Enable Banking `entry_reference` values to count as re-issues of the same
+#: entry across a revised `booking_date` (#995). Santander PT references are
+#: 24 digits: a 20-character stem (`YYYYMMDDHHMMSS` + 6-digit transaction
+#: block) plus a 4-digit trailing sequence, or `YYYYMMDD-` + 16 digits.
+_EB_MIN_REF_STEM = 20
+_EB_MAX_REF_SEQUENCE = 4
+
+
+def _eb_within_rekey_window(
+    row_date: date, stored_date: Optional[date], target_date: date,
+) -> bool:
+    """Whether a held row falls within Path 4's 3-day re-key window of
+    `target_date` (by either its stored column date or its payload date)."""
+    return abs((row_date - target_date).days) <= 3 or (
+        stored_date is not None and abs((stored_date - target_date).days) <= 3
+    )
+
+
+def _eb_santander_fixed_stem(ref: str) -> Optional[str]:
+    """The fixed transaction stem of a Santander-style timestamped
+    `entry_reference` (`YYYYMMDDHHMMSS` or `YYYYMMDD-HHMMSS` followed by a
+    6-digit transaction block and a 4-digit trailing sequence), or `None` when
+    `ref` does not match one of those shapes."""
+    if len(ref) == 24 and ref.isascii() and ref.isdigit():
+        date_part = ref[:8]
+        time_and_block = ref[8:20]
+    elif (
+        len(ref) == 25
+        and ref[8] == "-"
+        and ref[:8].isascii()
+        and ref[:8].isdigit()
+        and ref[9:].isascii()
+        and ref[9:].isdigit()
+    ):
+        date_part = ref[:8]
+        time_and_block = ref[9:21]
+    else:
+        return None
+    try:
+        parsed_date = date(
+            int(date_part[:4]), int(date_part[4:6]), int(date_part[6:8]),
+        )
+    except ValueError:
+        return None
+    if parsed_date.year <= 1970:
+        return None
+    hour = int(time_and_block[:2])
+    minute = int(time_and_block[2:4])
+    second = int(time_and_block[4:6])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59):
+        return None
+    if not time_and_block[6:].strip("0"):
+        return None
+    return ref[:-_EB_MAX_REF_SEQUENCE]
+
+
+def _eb_same_ref_stem(left: str, right: str) -> bool:
+    """Whether two distinct `entry_reference` values share a long transaction
+    stem and differ only in a short trailing numeric sequence (#995).
+
+    Santander PT references carry a 20-character stem (`YYYYMMDDHHMMSS` +
+    6-digit block, optionally hyphenated after `YYYYMMDD`) followed by a
+    4-digit sequence that rotates on re-fetch. Outside those fixed-width
+    formats, only a punctuation-delimited trailing counter of at most
+    `_EB_MAX_REF_SEQUENCE` total digits after at least `_EB_MIN_REF_STEM`
+    non-zero stem characters qualifies. This lets revised-`booking_date`
+    re-keys tie two payloads together without collapsing distinct next-day
+    purchases that merely share an account prefix or wide sequential counter
+    (e.g. `2026-09-21.1` vs `2026-09-21.2`, Bankinter's zero-padded account
+    counter, or `LONG-ACCOUNT-PREFIX-HERE-10000001` vs `...10000002`).
+    """
+    if not left or not right or left == right:
+        return False
+    left_santander = _eb_santander_fixed_stem(left)
+    right_santander = _eb_santander_fixed_stem(right)
+    if left_santander is not None or right_santander is not None:
+        return left_santander is not None and left_santander == right_santander
+    prefix_len = _common_prefix_len(left, right)
+    left_tail = left[prefix_len:]
+    right_tail = right[prefix_len:]
+    if not (
+        (not left_tail or (left_tail.isascii() and left_tail.isdigit()))
+        and (not right_tail or (right_tail.isascii() and right_tail.isdigit()))
+    ):
+        return False
+    # Walk back across all shared ASCII digits before the differing tail so the
+    # entire delimited counter is checked against `_EB_MAX_REF_SEQUENCE`, even
+    # when shared leading digits are nonzero (e.g. `...10000001` vs
+    # `...10000002`).
+    seq_start = prefix_len
+    while (
+        seq_start > 0
+        and left[seq_start - 1].isascii()
+        and left[seq_start - 1].isdigit()
+    ):
+        seq_start -= 1
+    if (
+        seq_start == 0
+        or left[seq_start - 1].isalnum()
+        or not (1 <= len(left) - seq_start <= _EB_MAX_REF_SEQUENCE)
+        or not (1 <= len(right) - seq_start <= _EB_MAX_REF_SEQUENCE)
+    ):
+        return False
+    stem = left[: seq_start - 1].lstrip("0")
+    return len(stem) >= _EB_MIN_REF_STEM
+
+
+def _remaining_batch_after(
+    incoming_batch: Sequence[TransactionData], txn_data,
+) -> Sequence[TransactionData]:
+    """Entries in `incoming_batch` strictly after `txn_data`, which have not
+    been processed yet by `_sync_connection`."""
+    for idx, other in enumerate(incoming_batch):
+        if other is txn_data:
+            return incoming_batch[idx + 1:]
+    for idx, other in enumerate(incoming_batch):
+        if other.external_id == txn_data.external_id:
+            return incoming_batch[idx + 1:]
+    return incoming_batch
+
+
+def _eb_exact_twin_in_batch(
+    held: Transaction,
+    txn_data,
+    incoming_batch: Sequence[TransactionData],
+    *,
+    exclude_external_ids: Optional[set[str]] = None,
+    earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
+) -> bool:
+    """Whether another unclaimed entry of this fetch matches `held` on its
+    own date and description.
+
+    A reworded match (`_eb_reworded_entry`) is weaker than an exact-date
+    description match, and the entries of a fetch are matched one at a time.
+    Without this check, "BETA COFFEE SHOP NEW YORK" processed first would take
+    the held row, its category and its notes, while the held row's own copy in
+    the same fetch landed as a new row.
+    """
+    excluded = exclude_external_ids or set()
+    held_raw = held.raw_data if isinstance(held.raw_data, dict) else {}
     # A row stored before the provider's date order changed keeps the date it
     # was given then; its payload names the date its entry carries now.
-    held_dates = {held.date}
-    if isinstance(held.raw_data, dict):
-        held_dates.add(entry_date(held.raw_data))
-    return any(
-        other.external_id != txn_data.external_id
-        and other.amount == held.amount
-        and other.type == held.type
-        and other.currency == held.currency
-        and other.date in held_dates
-        and other.status == held.status
-        and token_overlap(held_text, other.description) >= 0.9
-        for other in incoming_batch
+    stored_date = entry_date(held_raw)
+    held_dates = {held.date} if stored_date is None else {held.date, stored_date}
+    held_text = held.original_description or held.description
+    for pos, other in enumerate(incoming_batch):
+        if (
+            earlier_resolved is not None
+            and pos in earlier_resolved
+            and earlier_resolved[pos] != held.id
+        ):
+            continue
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+        if (
+            other.external_id != txn_data.external_id
+            and other.external_id not in excluded
+            and other.amount == held.amount
+            and other.type == held.type
+            and other.currency == held.currency
+            and other.date in held_dates
+            and other.status == held.status
+            and not _eb_booking_date_revised(held_raw, other_raw)
+            and token_overlap(held_text, other.description) >= 0.9
+            and not _eb_counterparties_disagree(held_raw, other_raw)
+        ):
+            return True
+    return False
+
+
+def _eb_better_ref_claimants(
+    candidate: Transaction,
+    candidate_ref: str,
+    txn_data,
+    entry_ref: str,
+    incoming_batch: Sequence[TransactionData],
+    *,
+    matched_incoming_ids: set[str],
+    held_exact_refs: Mapping[str, Sequence[tuple[date, Optional[date]]]],
+    match_value_date: bool = False,
+    allow_value_date_claimants: bool = False,
+    earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
+) -> dict[str, tuple[bool, bool, bool, int]]:
+    """Unclaimed entries in `incoming_batch` that outrank `txn_data` for
+    `candidate` — either by carrying `candidate`'s exact `entry_reference`, by
+    matching `candidate`'s own date when `txn_data` only matched by
+    `value_date`, by sharing `candidate`'s reference stem (`_eb_same_ref_stem`)
+    when `txn_data` does not, or by sharing a strictly longer `entry_reference`
+    prefix — mapped to each claimant's own preference rank
+    `(exact_ref, same_stem, exact_date, common_prefix_len)`.
+
+    Entries resolved by an earlier matching path (exact `external_id`, manual
+    fuzzy adoption, Path 1 installment, Path 2 pending↔posted settlement, or
+    Path 3 timestamp match) onto a different row never reach Path 4 and are
+    excluded via `earlier_resolved` so they cannot reserve `candidate`."""
+    cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
+    current_same_stem = _eb_same_ref_stem(candidate_ref, entry_ref)
+    current_rank = (
+        current_same_stem,
+        _common_prefix_len(candidate_ref, entry_ref),
     )
+    stored_date = entry_date(cand_raw)
+    cand_dates = {candidate.date} if stored_date is None else {candidate.date, stored_date}
+    cand_text = candidate.original_description or candidate.description
+    claimants: dict[str, tuple[bool, bool, bool, int]] = {}
+    for pos, other in enumerate(incoming_batch):
+        if (
+            earlier_resolved is not None
+            and pos in earlier_resolved
+            and earlier_resolved[pos] != candidate.id
+        ):
+            continue
+        if (
+            other.external_id == txn_data.external_id
+            or other.external_id in matched_incoming_ids
+            or other.amount != candidate.amount
+            or other.type != candidate.type
+            or other.currency != candidate.currency
+            or other.status != candidate.status
+        ):
+            continue
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+        other_ref = other_raw.get("entry_reference")
+        other_ref = other_ref.strip() if isinstance(other_ref, str) else ""
+        within_window = _eb_within_rekey_window(candidate.date, stored_date, other.date)
+        exact_date_other = (
+            other.date in cand_dates
+            and not _eb_booking_date_revised(cand_raw, other_raw)
+        )
+        if other_ref == candidate_ref:
+            if within_window:
+                rank = (True, False, exact_date_other, len(candidate_ref))
+                prev = claimants.get(other.external_id)
+                if prev is None or rank > prev:
+                    claimants[other.external_id] = rank
+            continue
+        if (
+            other_ref
+            and other_ref != "0"
+            and any(
+                _eb_within_rekey_window(held_date, held_stored_date, other.date)
+                for held_date, held_stored_date in held_exact_refs.get(other_ref, ())
+            )
+        ):
+            continue
+        if match_value_date and exact_date_other:
+            # An unclaimed exact-date twin outranks a value-date revision match
+            # only when it also shares `candidate`'s reference stem (rather
+            # than an unrelated same-day sibling with a different stem).
+            if not (other_ref and _eb_same_ref_stem(candidate_ref, other_ref)):
+                continue
+            other_same_stem = True
+            other_prefix_len = _common_prefix_len(candidate_ref, other_ref)
+        else:
+            if not other_ref or other_ref == "0":
+                continue
+            other_same_stem = _eb_same_ref_stem(candidate_ref, other_ref)
+            other_prefix_len = _common_prefix_len(candidate_ref, other_ref)
+            other_rank = (other_same_stem, other_prefix_len)
+            if other_rank <= current_rank:
+                continue
+            if match_value_date:
+                if (
+                    not within_window
+                    or not _eb_has_text(other_raw)
+                    or not _eb_same_value_date_revision(cand_raw, other_raw)
+                    or not other_same_stem
+                ):
+                    continue
+            elif not exact_date_other:
+                # A revised-booking-date entry still outranks a date-only match
+                # when it shares `candidate`'s reference stem (and the current
+                # entry does not) and is itself eligible to re-key `candidate`
+                # on a complete fetch.
+                if not (
+                    allow_value_date_claimants
+                    and other_same_stem
+                    and not current_same_stem
+                    and candidate.status == "posted"
+                    and within_window
+                    and _eb_has_text(cand_raw)
+                    and _eb_has_text(other_raw)
+                    and _eb_same_value_date_revision(cand_raw, other_raw)
+                ):
+                    continue
+        if token_overlap(cand_text, other.description) < 0.9:
+            continue
+        if _eb_counterparties_disagree(cand_raw, other_raw):
+            continue
+        rank = (False, other_same_stem, exact_date_other, other_prefix_len)
+        prev = claimants.get(other.external_id)
+        if prev is None or rank > prev:
+            claimants[other.external_id] = rank
+    return claimants
+
+
+def _pick_eb_rewritten_ref_match(
+    matches: Sequence[tuple[Transaction, str]],
+    txn_data,
+    entry_ref: str,
+    incoming_batch: Sequence[TransactionData],
+    *,
+    matched_incoming_ids: set[str],
+    held_exact_refs: Mapping[str, Sequence[tuple[date, Optional[date]]]],
+    match_value_date: bool = False,
+    allow_value_date_claimants: bool = False,
+    earlier_resolved: Optional[Mapping[int, Optional[uuid.UUID]]] = None,
+) -> Optional[Transaction]:
+    """Choose the held row to re-key among rewritten-reference candidates.
+
+    Prefers candidates sharing the reference stem (`_eb_same_ref_stem`), then
+    those with the longest shared `entry_reference` prefix (keeping oldest-
+    first order on ties). When another unclaimed entry in the same fetch
+    outranks `txn_data` for one or more candidates — for example, a brand-new
+    purchase arriving ahead of an existing purchase whose trailing sequence
+    was re-issued, or an exact-date copy arriving after a value-date revision
+    (#995) — reserve each stronger claimant's best eligible candidate first
+    (by claimant preference rank, then batch order, then oldest-first) before
+    picking `txn_data`'s best remaining eligible candidate (preferring
+    uncontested candidates on ties), or yield when every candidate is reserved.
+    """
+    if not matches:
+        return None
+
+    def _rank(pair: tuple[Transaction, str]) -> tuple[bool, int]:
+        _, cand_ref = pair
+        return (
+            _eb_same_ref_stem(cand_ref, entry_ref),
+            _common_prefix_len(cand_ref, entry_ref),
+        )
+
+    if not incoming_batch:
+        return max(matches, key=_rank)[0]
+
+    batch_pos: dict[str, int] = {}
+    for pos, other in enumerate(incoming_batch):
+        batch_pos.setdefault(other.external_id, pos)
+
+    uncontested_indices: set[int] = set()
+    claim_edges: list[tuple[tuple[bool, bool, bool, int], int, int, str]] = []
+    for cand_idx, (candidate, candidate_ref) in enumerate(matches):
+        better = _eb_better_ref_claimants(
+            candidate,
+            candidate_ref,
+            txn_data,
+            entry_ref,
+            incoming_batch,
+            matched_incoming_ids=matched_incoming_ids,
+            held_exact_refs=held_exact_refs,
+            match_value_date=match_value_date,
+            allow_value_date_claimants=allow_value_date_claimants,
+            earlier_resolved=earlier_resolved,
+        )
+        if not better:
+            uncontested_indices.add(cand_idx)
+        else:
+            for claimant_id, claimant_rank in better.items():
+                claim_edges.append(
+                    (claimant_rank, -batch_pos[claimant_id], -cand_idx, claimant_id)
+                )
+
+    claim_edges.sort(reverse=True)
+    reserved_indices: set[int] = set()
+    assigned_claimants: set[str] = set()
+    for _, _, neg_cand_idx, claimant_id in claim_edges:
+        cand_idx = -neg_cand_idx
+        if claimant_id in assigned_claimants or cand_idx in reserved_indices:
+            continue
+        assigned_claimants.add(claimant_id)
+        reserved_indices.add(cand_idx)
+
+    remaining = [
+        (cand_idx, pair)
+        for cand_idx, pair in enumerate(matches)
+        if cand_idx not in reserved_indices
+    ]
+    if remaining:
+        return max(
+            remaining,
+            key=lambda item: (_rank(item[1]), item[0] in uncontested_indices),
+        )[1][0]
+    return None
 
 
 async def _find_settled_eb_hold(
@@ -3849,7 +4308,130 @@ def _eb_purchase_date(raw: dict, booked_on: date) -> Optional[date]:
     return None
 
 
-def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
+@dataclass
+class _SimRow:
+    """Lightweight mutable copy of a stored transaction for simulating
+    earlier-path resolution of remaining batch entries without touching the
+    SQLAlchemy session."""
+
+    row_id: Optional[uuid.UUID]
+    external_id: Optional[str]
+    source: str
+    status: str
+    date: date
+    description: str
+    original_description: Optional[str]
+    payee: Optional[str]
+    raw_data: Optional[dict]
+    is_ignored: bool
+    installment_purchase_date: Optional[date]
+    installment_number: Optional[int]
+    total_installments: Optional[int]
+
+
+def _sim_row_from_tx(tx: Transaction) -> _SimRow:
+    return _SimRow(
+        row_id=tx.id,
+        external_id=tx.external_id,
+        source=tx.source,
+        status=tx.status,
+        date=tx.date,
+        description=tx.description,
+        original_description=tx.original_description,
+        payee=tx.payee,
+        raw_data=dict(tx.raw_data) if isinstance(tx.raw_data, dict) else None,
+        is_ignored=bool(tx.is_ignored),
+        installment_purchase_date=tx.installment_purchase_date,
+        installment_number=tx.installment_number,
+        total_installments=tx.total_installments,
+    )
+
+
+def _sim_row_from_incoming(txn_data: TransactionData) -> _SimRow:
+    return _SimRow(
+        row_id=None,
+        external_id=txn_data.external_id,
+        source="sync",
+        status=txn_data.status,
+        date=txn_data.date,
+        description=txn_data.description,
+        original_description=txn_data.description,
+        payee=txn_data.payee,
+        raw_data=dict(txn_data.raw_data) if isinstance(txn_data.raw_data, dict) else None,
+        is_ignored=False,
+        installment_purchase_date=txn_data.installment_purchase_date,
+        installment_number=txn_data.installment_number,
+        total_installments=txn_data.total_installments,
+    )
+
+
+def _sim_apply_twin_match(
+    sim: _SimRow,
+    other: TransactionData,
+    sim_by_ext: dict[str, _SimRow],
+) -> None:
+    """Advance a simulated stored row the way `_sync_connection` updates a
+    matched `synced_dup` (status promotion, key replacement, payload merge)."""
+    settles = sim.status == "pending" and other.status == "posted"
+    if sim.original_description is None:
+        sim.original_description = other.description
+    if settles:
+        sim.status = "posted"
+        replace_external_id = sim.source == "sync"
+    elif sim.external_id != other.external_id:
+        replace_external_id = sim.source == "sync" and not (
+            sim.status == "posted" and other.status == "pending"
+        )
+    else:
+        return
+    if sim.source in LOCAL_IMPORT_SOURCES:
+        replace_external_id = True
+    if sim.source == "sync" and sim.date.year <= 1970:
+        sim.date = other.date
+    if other.external_id and (replace_external_id or not sim.external_id):
+        old_ext = sim.external_id
+        if old_ext and sim_by_ext.get(old_ext) is sim:
+            del sim_by_ext[old_ext]
+        sim.external_id = other.external_id
+        sim_by_ext.setdefault(other.external_id, sim)
+    if other.raw_data and isinstance(other.raw_data, dict):
+        if isinstance(sim.raw_data, dict):
+            sim.raw_data = {**sim.raw_data, **other.raw_data}
+        else:
+            sim.raw_data = dict(other.raw_data)
+    provider_description = (other.description or "").strip()
+    if provider_description and sim.source == "sync":
+        sim.original_description = provider_description
+    elif provider_description and sim.original_description is None:
+        sim.original_description = provider_description
+
+
+def _sim_can_rekey_pending(
+    sim_rows: Sequence[_SimRow],
+    other: TransactionData,
+    incoming_external_ids: set[str],
+) -> bool:
+    """Whether a pending incoming entry could re-key an unclaimed stored
+    pending row in Path 4 instead of inserting a new pending row."""
+    other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+    other_ref = other_raw.get("entry_reference")
+    other_ref = other_ref.strip() if isinstance(other_ref, str) else ""
+    if not other_ref or other_ref == "0":
+        return False
+    for sim in sim_rows:
+        if (
+            sim.status != "pending"
+            or (sim.source != "sync" and sim.source not in LOCAL_IMPORT_SOURCES)
+            or not isinstance(sim.raw_data, dict)
+            or sim.external_id in incoming_external_ids
+        ):
+            continue
+        if _eb_within_rekey_window(sim.date, entry_date(sim.raw_data), other.date):
+            return True
+    return False
+
+
+def _eb_same_entry_day(stored: Transaction | _SimRow, txn_data) -> bool:
     """Whether a stored Enable Banking row and an incoming entry fall on the
     same day, though their dates differ.
 
@@ -3868,6 +4450,406 @@ def _eb_same_entry_day(stored: Transaction, txn_data) -> bool:
         return False
     booked_on = booking_date(stored_raw)
     return booked_on is not None and booked_on == booking_date(incoming_raw)
+
+
+def _matches_pending_posted_twin(
+    candidate: Transaction | _SimRow,
+    txn_data,
+    *,
+    live_external_ids: Optional[set[str]],
+    eb_payload_dates: bool,
+) -> bool:
+    """Whether `candidate` matches `txn_data` under Path 2 (pending↔posted
+    twin on the same account, amount, type and day)."""
+    if candidate.external_id is None or candidate.external_id == txn_data.external_id:
+        return False
+    if candidate.external_id.startswith("bill_charge:"):
+        return False
+    if candidate.status == txn_data.status:
+        return False
+    # A pending row the provider still returns, cancelled ones included,
+    # is an entry of its own, so only one that left the feed is matched
+    # by its payload dates. A fetch cut short can't tell, so it is
+    # matched. A posted row stays posted, so a pending copy can still
+    # fold into it while the bank lists both.
+    if candidate.date != txn_data.date:
+        if not eb_payload_dates:
+            return False
+        if not (
+            txn_data.date - MAX_VALUE_DATE_LEAD
+            <= candidate.date
+            <= txn_data.date + MAX_VALUE_DATE_LEAD
+        ):
+            return False
+        if not (
+            (
+                candidate.status != "pending"
+                or live_external_ids is None
+                or candidate.external_id not in live_external_ids
+            )
+            and _eb_same_entry_day(candidate, txn_data)
+        ):
+            return False
+    return (
+        token_overlap(
+            strip_sepa_prefix(
+                candidate.original_description or candidate.description or ""
+            ),
+            txn_data.description,
+        )
+        >= 0.7
+    )
+
+
+def _matches_timestamp_twin(
+    candidate: Transaction | _SimRow,
+    txn_data,
+    raw: dict,
+    *,
+    posted: Any,
+    transacted_at: Any,
+    incoming_external_ids: set[str],
+) -> bool:
+    """Whether `candidate` matches `txn_data` under Path 3 (exact bank
+    `posted`/`transacted_at` timestamp fingerprint)."""
+    if candidate.external_id is None or candidate.external_id == txn_data.external_id:
+        return False
+    if candidate.external_id.startswith("bill_charge:"):
+        return False
+    if candidate.external_id in incoming_external_ids:
+        return False
+    candidate_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
+    candidate_descriptions = (
+        candidate_raw.get("description"), candidate.payee, candidate.description,
+    )
+    incoming_descriptions = (
+        raw.get("description"), txn_data.payee, txn_data.description,
+    )
+    description_matches = any(
+        left and right and token_overlap(left, right) >= 0.9
+        for left in candidate_descriptions
+        for right in incoming_descriptions
+    )
+    return (
+        candidate_raw.get("posted") == posted
+        and candidate_raw.get("transacted_at") == transacted_at
+        and description_matches
+    )
+
+
+async def _eb_earlier_resolved_claimants(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    txn_data,
+    remaining_batch: Sequence[TransactionData],
+    *,
+    matched_incoming_ids: set[str],
+    incoming_external_ids: set[str],
+    live_external_ids: Optional[set[str]],
+    eb_payload_dates: bool,
+) -> dict[int, Optional[uuid.UUID]]:
+    """Simulate earlier matching paths (Pass 1 exact `external_id`, Pass 2
+    manual fuzzy adoption, Path 1 installment, Path 2 pending↔posted twin, and
+    Path 3 timestamp match) in batch order for `remaining_batch`.
+
+    Returns a mapping from position in `remaining_batch` to the matched stored
+    row's `id` (or `None` when resolved against a newly-inserted same-batch
+    row). Entries present in this map resolve before reaching Path 4, so they
+    must not reserve an unrelated booked row in Path 4; 1:1 consumption of
+    pending and manual rows is preserved so a second entry that falls past an
+    already-settled row still reaches Path 4.
+    """
+    if not remaining_batch:
+        return {}
+    if not any(
+        other.external_id != txn_data.external_id
+        and other.external_id not in matched_incoming_ids
+        and other.amount == txn_data.amount
+        and other.type == txn_data.type
+        and other.currency == txn_data.currency
+        and other.status == txn_data.status
+        for other in remaining_batch
+    ):
+        return {}
+
+    same_amt_entries = [
+        (pos, other)
+        for pos, other in enumerate(remaining_batch)
+        if other.amount == txn_data.amount and other.type == txn_data.type
+    ]
+    min_date = min(other.date for _, other in same_amt_entries)
+    max_date = max(other.date for _, other in same_amt_entries)
+    path2_pad = MAX_VALUE_DATE_LEAD if eb_payload_dates else timedelta(0)
+    date_pad = max(path2_pad, timedelta(days=3))
+    has_installments = any(
+        other.installment_purchase_date is not None
+        and other.installment_number is not None
+        and other.total_installments is not None
+        for _, other in same_amt_entries
+    )
+    has_timestamps = any(
+        isinstance(other.raw_data, dict)
+        and (
+            other.raw_data.get("posted") is not None
+            or other.raw_data.get("transacted_at") is not None
+        )
+        for _, other in same_amt_entries
+    )
+
+    ext_ids_to_check = sorted(
+        {other.external_id for _, other in same_amt_entries if other.external_id}
+    )
+    existing_by_ext: dict[str, Transaction] = {}
+    for start in range(0, len(ext_ids_to_check), 500):
+        chunk = ext_ids_to_check[start : start + 500]
+        existing_result = await session.execute(
+            select(Transaction)
+            .where(
+                Transaction.account_id == account_id,
+                Transaction.external_id.in_(chunk),
+            )
+            .order_by(Transaction.created_at, Transaction.id)
+        )
+        for row in existing_result.scalars():
+            if row.external_id:
+                existing_by_ext.setdefault(row.external_id, row)
+
+    source_clauses = [
+        and_(
+            Transaction.source == "sync",
+            Transaction.date >= min_date - date_pad,
+            Transaction.date <= max_date + date_pad,
+        ),
+        and_(
+            Transaction.source == "manual",
+            Transaction.external_id.is_(None),
+            Transaction.date >= min_date - timedelta(days=3),
+            Transaction.date <= max_date + timedelta(days=3),
+        ),
+    ]
+    if has_installments:
+        source_clauses.append(
+            and_(
+                Transaction.source == "sync",
+                Transaction.installment_purchase_date.is_not(None),
+            )
+        )
+    if has_timestamps:
+        source_clauses.append(
+            and_(
+                Transaction.source.in_(LOCAL_IMPORT_SOURCES),
+                Transaction.raw_data.is_not(None),
+                Transaction.date >= min_date - timedelta(days=3),
+                Transaction.date <= max_date + timedelta(days=3),
+            )
+        )
+    rows_result = await session.execute(
+        select(Transaction)
+        .where(
+            Transaction.account_id == account_id,
+            Transaction.amount == txn_data.amount,
+            Transaction.type == txn_data.type,
+            or_(*source_clauses),
+        )
+        .order_by(Transaction.created_at, Transaction.id)
+    )
+    db_rows = list(rows_result.scalars())
+
+    sim_by_id: dict[uuid.UUID, _SimRow] = {}
+    sim_rows: list[_SimRow] = []
+    for row in db_rows:
+        sim = _sim_row_from_tx(row)
+        sim_by_id[row.id] = sim
+        sim_rows.append(sim)
+
+    sim_by_ext: dict[str, _SimRow] = {}
+    for ext_id, row in existing_by_ext.items():
+        sim = sim_by_id.get(row.id)
+        if sim is None:
+            sim = _sim_row_from_tx(row)
+            sim_by_id[row.id] = sim
+        sim_by_ext[ext_id] = sim
+    for sim in sim_rows:
+        if sim.external_id:
+            sim_by_ext.setdefault(sim.external_id, sim)
+
+    # A posted `txn_data` is guaranteed to exist as a posted row after its turn
+    # finishes (either re-keying a held posted row or inserting a new one), so
+    # a subsequent pending twin in `remaining_batch` folds into it instead of
+    # inserting a synthetic pending row.
+    if txn_data.status == "posted":
+        txn_sim = _sim_row_from_incoming(txn_data)
+        if txn_data.external_id:
+            sim_by_ext.setdefault(txn_data.external_id, txn_sim)
+        sim_rows.append(txn_sim)
+
+    db_opposite_ext_ids = {
+        sim.external_id
+        for sim in sim_rows
+        if sim.external_id and sim.status != txn_data.status
+    }
+
+    resolved: dict[int, Optional[uuid.UUID]] = {}
+    for pos, other in enumerate(remaining_batch):
+        same_amt = other.amount == txn_data.amount and other.type == txn_data.type
+        if not same_amt and other.external_id not in db_opposite_ext_ids:
+            continue
+
+        # Pass 1: exact (account_id, external_id) match.
+        existing = sim_by_ext.get(other.external_id) if other.external_id else None
+        if existing is not None:
+            resolved[pos] = existing.row_id
+            if not existing.is_ignored:
+                if existing.source == "sync" and existing.date.year <= 1970:
+                    existing.date = other.date
+                if existing.status == "pending" and other.status == "posted":
+                    existing.status = "posted"
+                if other.raw_data and isinstance(other.raw_data, dict):
+                    if isinstance(existing.raw_data, dict):
+                        existing.raw_data = {**existing.raw_data, **other.raw_data}
+                    else:
+                        existing.raw_data = dict(other.raw_data)
+                provider_description = (other.description or "").strip()
+                if provider_description and existing.source == "sync":
+                    existing.original_description = provider_description
+                elif provider_description and existing.original_description is None:
+                    existing.original_description = provider_description
+            continue
+
+        if not same_amt:
+            continue
+
+        # Pass 2: fuzzy match against manual transactions.
+        best_manual: Optional[_SimRow] = None
+        best_score = 0.0
+        for sim in sim_rows:
+            if (
+                sim.source != "manual"
+                or sim.external_id is not None
+                or abs((sim.date - other.date).days) > 3
+            ):
+                continue
+            score = token_overlap(
+                sim.original_description or sim.description,
+                other.description,
+            )
+            if score > best_score:
+                best_score = score
+                best_manual = sim
+        if best_manual is not None and best_score >= 0.6:
+            resolved[pos] = best_manual.row_id
+            if not best_manual.is_ignored:
+                best_manual.source = "sync"
+                best_manual.external_id = other.external_id
+                if other.raw_data and isinstance(other.raw_data, dict):
+                    best_manual.raw_data = (
+                        {**best_manual.raw_data, **other.raw_data}
+                        if isinstance(best_manual.raw_data, dict)
+                        else dict(other.raw_data)
+                    )
+                if best_manual.original_description is None and other.description:
+                    best_manual.original_description = other.description.strip()
+                if other.external_id:
+                    sim_by_ext.setdefault(other.external_id, best_manual)
+            continue
+
+        # Path 1: installment fingerprint.
+        if (
+            other.installment_purchase_date is not None
+            and other.installment_number is not None
+            and other.total_installments is not None
+        ):
+            inst_match = next(
+                (
+                    sim
+                    for sim in sim_rows
+                    if sim.source == "sync"
+                    and sim.installment_purchase_date == other.installment_purchase_date
+                    and sim.installment_number == other.installment_number
+                    and sim.total_installments == other.total_installments
+                    and sim.external_id is not None
+                    and sim.external_id != other.external_id
+                    and not sim.external_id.startswith("bill_charge:")
+                ),
+                None,
+            )
+            if inst_match is not None:
+                resolved[pos] = inst_match.row_id
+                _sim_apply_twin_match(inst_match, other, sim_by_ext)
+                continue
+
+        # Path 2: pending↔posted twin.
+        twin_match = next(
+            (
+                sim
+                for sim in sim_rows
+                if sim.source == "sync"
+                and _matches_pending_posted_twin(
+                    sim,
+                    other,
+                    live_external_ids=live_external_ids,
+                    eb_payload_dates=eb_payload_dates,
+                )
+            ),
+            None,
+        )
+        if twin_match is not None:
+            resolved[pos] = twin_match.row_id
+            _sim_apply_twin_match(twin_match, other, sim_by_ext)
+            continue
+
+        # Path 3: exact posted/transacted timestamp fingerprint.
+        other_raw = other.raw_data if isinstance(other.raw_data, dict) else {}
+        other_posted = other_raw.get("posted")
+        other_transacted_at = other_raw.get("transacted_at")
+        if other_posted is not None or other_transacted_at is not None:
+            ts_match = next(
+                (
+                    sim
+                    for sim in sim_rows
+                    if (
+                        sim.source == "sync"
+                        or (
+                            sim.source in LOCAL_IMPORT_SOURCES
+                            and sim.raw_data is not None
+                        )
+                    )
+                    and sim.status == other.status
+                    and abs((sim.date - other.date).days) <= 3
+                    and _matches_timestamp_twin(
+                        sim,
+                        other,
+                        other_raw,
+                        posted=other_posted,
+                        transacted_at=other_transacted_at,
+                        incoming_external_ids=incoming_external_ids,
+                    )
+                ),
+                None,
+            )
+            if ts_match is not None:
+                resolved[pos] = ts_match.row_id
+                _sim_apply_twin_match(ts_match, other, sim_by_ext)
+                continue
+
+        # Not resolved by any earlier path: reaches Path 4 (and may insert).
+        sim = _sim_row_from_incoming(other)
+        if other.status == txn_data.status:
+            if other.external_id:
+                sim_by_ext.setdefault(other.external_id, sim)
+            if other.status == "posted":
+                sim_rows.append(sim)
+        elif other.status == "pending":
+            if not _sim_can_rekey_pending(sim_rows, other, incoming_external_ids):
+                if other.external_id:
+                    sim_by_ext.setdefault(other.external_id, sim)
+                sim_rows.append(sim)
+        else:
+            if other.external_id:
+                sim_by_ext.setdefault(other.external_id, sim)
+            sim_rows.append(sim)
+
+    return resolved
 
 
 async def _find_synced_duplicate(
@@ -3919,7 +4901,8 @@ async def _find_synced_duplicate(
         and txn_data.total_installments is not None
     ):
         result = await session.execute(
-            select(Transaction).where(
+            select(Transaction)
+            .where(
                 Transaction.account_id == account_id,
                 Transaction.source == "sync",
                 Transaction.installment_purchase_date == txn_data.installment_purchase_date,
@@ -3929,6 +4912,7 @@ async def _find_synced_duplicate(
                 Transaction.type == txn_data.type,
                 Transaction.external_id != txn_data.external_id,
             )
+            .order_by(Transaction.created_at, Transaction.id)
         )
         for candidate in result.scalars():
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
@@ -3954,7 +4938,8 @@ async def _find_synced_duplicate(
             txn_data.date - MAX_VALUE_DATE_LEAD, txn_data.date + MAX_VALUE_DATE_LEAD,
         )
     result = await session.execute(
-        select(Transaction).where(
+        select(Transaction)
+        .where(
             Transaction.account_id == account_id,
             Transaction.source == "sync",
             same_date,
@@ -3963,28 +4948,15 @@ async def _find_synced_duplicate(
             Transaction.status != txn_data.status,
             Transaction.external_id != txn_data.external_id,
         )
+        .order_by(Transaction.created_at, Transaction.id)
     )
     for candidate in result.scalars():
-        if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
-            continue
-        # A pending row the provider still returns, cancelled ones included,
-        # is an entry of its own, so only one that left the feed is matched
-        # by its payload dates. A fetch cut short can't tell, so it is
-        # matched. A posted row stays posted, so a pending copy can still
-        # fold into it while the bank lists both.
-        if candidate.date != txn_data.date and not (
-            (
-                candidate.status != "pending"
-                or live_external_ids is None
-                or candidate.external_id not in live_external_ids
-            )
-            and _eb_same_entry_day(candidate, txn_data)
+        if _matches_pending_posted_twin(
+            candidate,
+            txn_data,
+            live_external_ids=live_external_ids,
+            eb_payload_dates=eb_payload_dates,
         ):
-            continue
-        if token_overlap(
-            strip_sepa_prefix(candidate.original_description or candidate.description or ""),
-            txn_data.description,
-        ) >= 0.7:
             return candidate
 
     # Path 3: exact posted/transacted timestamp fingerprint. Some SimpleFIN
@@ -3997,7 +4969,8 @@ async def _find_synced_duplicate(
     transacted_at = raw.get("transacted_at")
     if posted is not None or transacted_at is not None:
         result = await session.execute(
-            select(Transaction).where(
+            select(Transaction)
+            .where(
                 Transaction.account_id == account_id,
                 or_(
                     Transaction.source == "sync",
@@ -4013,28 +4986,16 @@ async def _find_synced_duplicate(
                 Transaction.status == txn_data.status,
                 Transaction.external_id != txn_data.external_id,
             )
+            .order_by(Transaction.created_at, Transaction.id)
         )
         for candidate in result.scalars():
-            if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
-                continue
-            if candidate.external_id in incoming_external_ids:
-                continue
-            candidate_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
-            candidate_descriptions = (
-                candidate_raw.get("description"), candidate.payee, candidate.description,
-            )
-            incoming_descriptions = (
-                raw.get("description"), txn_data.payee, txn_data.description,
-            )
-            description_matches = any(
-                left and right and token_overlap(left, right) >= 0.9
-                for left in candidate_descriptions
-                for right in incoming_descriptions
-            )
-            if (
-                candidate_raw.get("posted") == posted
-                and candidate_raw.get("transacted_at") == transacted_at
-                and description_matches
+            if _matches_timestamp_twin(
+                candidate,
+                txn_data,
+                raw,
+                posted=posted,
+                transacted_at=transacted_at,
+                incoming_external_ids=incoming_external_ids,
             ):
                 return candidate
 
@@ -4068,13 +5029,22 @@ async def _find_synced_duplicate(
     # later change to that payload still re-keys it.
     #
     # Some institutions re-issue the reference itself: Bankinter sends a new
-    # tail for every entry of the last weeks on each fetch (#612), so the id
-    # the held row was stored under never comes back. Such a row is the same
-    # transaction when both agree on the account, date, amount, direction,
-    # currency, status and merchant text, and the held id is absent from this
-    # fetch. Two identical purchases held at once are a multiset: the oldest
-    # row takes the first entry and is claimed by it, so the next entry takes
-    # the other one instead of a twin being inserted.
+    # tail for every entry of the last weeks on each fetch (#612), and
+    # Santander PT rotates the trailing sequence while occasionally revising
+    # `booking_date` on a booked entry whose `value_date` stays fixed (#995),
+    # so the id the held row was stored under never comes back. Such a row is
+    # the same transaction when both agree on the account, date (or on a
+    # complete fetch, a shared `value_date` for a booked entry without
+    # conflicting `transaction_date` and tied by a shared `entry_reference`
+    # stem), amount, direction, currency, status, merchant text and
+    # counterparty (when both payloads name one), and the held id is absent
+    # from this fetch. Enable Banking's `transaction_id` is only a detail
+    # lookup key that can change between fetches and is not guaranteed unique,
+    # so it is never used as a cross-fetch anchor or veto. When two identical
+    # purchases are held at once, candidates sharing the reference stem win
+    # first, then the longest `entry_reference` prefix (oldest-first on ties),
+    # and an unclaimed exact-date or stronger-claimant twin in the same fetch
+    # is not stolen by a weaker match.
     entry_ref = raw.get("entry_reference")
     entry_ref = entry_ref.strip() if isinstance(entry_ref, str) else ""
     if entry_ref and entry_ref != "0":
@@ -4102,74 +5072,181 @@ async def _find_synced_duplicate(
         # of a fetch takes the older row and leaves the other one for the next.
         statement = statement.order_by(Transaction.created_at, Transaction.id)
         result = await session.execute(statement)
-        rekey_matches = []
-        late_ref_matches = []
-        rewritten_ref_matches = []
-        for candidate in result.scalars():
+        candidates = list(result.scalars())
+        matched_incoming_ids = {
+            candidate.external_id
+            for candidate in candidates
+            if candidate.external_id and candidate.external_id in incoming_external_ids
+        }
+        remaining_batch = _remaining_batch_after(incoming_batch, txn_data)
+        earlier_resolved: Optional[dict[int, Optional[uuid.UUID]]] = None
+
+        async def _get_earlier_resolved() -> dict[int, Optional[uuid.UUID]]:
+            nonlocal earlier_resolved
+            if earlier_resolved is None:
+                earlier_resolved = await _eb_earlier_resolved_claimants(
+                    session,
+                    account_id,
+                    txn_data,
+                    remaining_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    incoming_external_ids=incoming_external_ids,
+                    live_external_ids=live_external_ids,
+                    eb_payload_dates=eb_payload_dates,
+                )
+            return earlier_resolved
+
+        in_window_candidates: list[tuple[Transaction, dict, Optional[date]]] = []
+        held_exact_refs: dict[str, list[tuple[date, Optional[date]]]] = {}
+        for candidate in candidates:
             if candidate.external_id in incoming_external_ids:
                 continue
             if not isinstance(candidate.raw_data, dict):
                 continue
             stored_date = entry_date(candidate.raw_data)
-            if abs((candidate.date - txn_data.date).days) > 3 and (
-                stored_date is None or abs((stored_date - txn_data.date).days) > 3
-            ):
+            ref = candidate.raw_data.get("entry_reference")
+            if isinstance(ref, str):
+                ref = ref.strip()
+                if ref and ref != "0":
+                    held_exact_refs.setdefault(ref, []).append(
+                        (candidate.date, stored_date)
+                    )
+            if not _eb_within_rekey_window(candidate.date, stored_date, txn_data.date):
                 continue
-            candidate_ref = candidate.raw_data.get("entry_reference")
+            in_window_candidates.append((candidate, candidate.raw_data, stored_date))
+        rekey_matches = []
+        late_ref_matches = []
+        rewritten_ref_matches: list[tuple[Transaction, str]] = []
+        rewritten_value_date_matches: list[tuple[Transaction, str]] = []
+        for candidate, candidate_raw, stored_date in in_window_candidates:
+            candidate_ref = candidate_raw.get("entry_reference")
             if isinstance(candidate_ref, str):
                 candidate_ref = candidate_ref.strip()
             if candidate_ref == entry_ref:
                 rekey_matches.append(candidate)
-            elif (
-                candidate_ref in (None, "", "0")
-                and candidate.source == "sync"
-                and candidate.currency == txn_data.currency
-                # A row stored before the provider preferred the transaction
-                # date keeps the booking date it was given. Its payload still
-                # names the entry's date, so it is adopted rather than
-                # imported a second time.
-                and (
+                continue
+            if (
+                candidate.source != "sync"
+                or candidate.currency != txn_data.currency
+                or candidate.status != txn_data.status
+            ):
+                continue
+            # A row stored before the provider preferred the transaction
+            # date keeps the booking date it was given. Its payload still
+            # names the entry's date, so it is adopted rather than
+            # imported a second time. When `booking_date` itself was revised,
+            # route through the guarded value-date revision path instead.
+            same_date = (
+                (
                     candidate.date == txn_data.date
                     or stored_date == txn_data.date
                 )
-                and candidate.status == txn_data.status
-                and (
-                    token_overlap(
-                        candidate.original_description or candidate.description,
-                        txn_data.description,
-                    ) >= 0.9
+                and not _eb_booking_date_revised(candidate_raw, raw)
+            )
+            description_matches = (
+                token_overlap(
+                    candidate.original_description or candidate.description,
+                    txn_data.description,
+                )
+                >= 0.9
+            )
+            counterparties_disagree = _eb_counterparties_disagree(
+                candidate_raw, raw,
+            )
+            same_value_date_revision = (
+                not same_date
+                and live_external_ids is not None
+                and candidate.status == "posted"
+                and _eb_has_text(candidate_raw)
+                and _eb_has_text(raw)
+                and _eb_same_value_date_revision(candidate_raw, raw)
+            )
+            if candidate_ref in (None, "", "0"):
+                if same_date and (
+                    (description_matches and not counterparties_disagree)
                     or (
                         live_external_ids is not None
-                        and _eb_reworded_entry(candidate.raw_data, raw)
+                        and _eb_reworded_entry(candidate_raw, raw)
                         and not _eb_exact_twin_in_batch(
-                            candidate, txn_data, incoming_batch,
+                            candidate,
+                            txn_data,
+                            remaining_batch,
+                            exclude_external_ids=matched_incoming_ids,
+                            earlier_resolved=await _get_earlier_resolved(),
                         )
                     )
-                )
-            ):
-                late_ref_matches.append(candidate)
+                ):
+                    late_ref_matches.append(candidate)
             elif (
                 isinstance(candidate_ref, str)
                 and candidate_ref
-                and candidate.source == "sync"
-                and candidate.currency == txn_data.currency
-                and candidate.status == txn_data.status
-                and (
-                    candidate.date == txn_data.date
-                    or stored_date == txn_data.date
-                )
-                and token_overlap(
-                    candidate.original_description or candidate.description,
-                    txn_data.description,
-                ) >= 0.9
+                and description_matches
+                and not counterparties_disagree
             ):
-                rewritten_ref_matches.append(candidate)
+                if same_date:
+                    rewritten_ref_matches.append((candidate, candidate_ref))
+                elif (
+                    same_value_date_revision
+                    and _eb_same_ref_stem(candidate_ref, entry_ref)
+                ):
+                    rewritten_value_date_matches.append((candidate, candidate_ref))
         if len(rekey_matches) == 1:
             return rekey_matches[0]
-        if not rekey_matches and len(late_ref_matches) == 1:
-            return late_ref_matches[0]
-        if not rekey_matches and not late_ref_matches and rewritten_ref_matches:
-            return rewritten_ref_matches[0]
+        if not rekey_matches:
+            allow_value_date = live_external_ids is not None
+            # Prefer a candidate tied by a shared reference stem across both
+            # exact-date and revised-booking-date pools before falling back to
+            # unanchored date-only matches.
+            stem_exact_matches = [
+                pair
+                for pair in rewritten_ref_matches
+                if _eb_same_ref_stem(pair[1], entry_ref)
+            ]
+            if stem_exact_matches:
+                picked = _pick_eb_rewritten_ref_match(
+                    stem_exact_matches,
+                    txn_data,
+                    entry_ref,
+                    remaining_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    held_exact_refs=held_exact_refs,
+                    allow_value_date_claimants=allow_value_date,
+                    earlier_resolved=await _get_earlier_resolved(),
+                )
+                if picked is not None:
+                    return picked
+            if rewritten_value_date_matches:
+                picked = _pick_eb_rewritten_ref_match(
+                    rewritten_value_date_matches,
+                    txn_data,
+                    entry_ref,
+                    remaining_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    held_exact_refs=held_exact_refs,
+                    match_value_date=True,
+                    allow_value_date_claimants=allow_value_date,
+                    earlier_resolved=await _get_earlier_resolved(),
+                )
+                if picked is not None:
+                    return picked
+            if len(late_ref_matches) == 1:
+                return late_ref_matches[0]
+            if (
+                not late_ref_matches
+                and len(rewritten_ref_matches) > len(stem_exact_matches)
+            ):
+                picked = _pick_eb_rewritten_ref_match(
+                    rewritten_ref_matches,
+                    txn_data,
+                    entry_ref,
+                    remaining_batch,
+                    matched_incoming_ids=matched_incoming_ids,
+                    held_exact_refs=held_exact_refs,
+                    allow_value_date_claimants=allow_value_date,
+                    earlier_resolved=await _get_earlier_resolved(),
+                )
+                if picked is not None:
+                    return picked
 
     # Path 5: local import history from before the account was connected.
     # Posting lag and statement exports can shift the date or shorten the
