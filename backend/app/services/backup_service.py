@@ -368,6 +368,8 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "document_extractions": "what a model read from an uploaded document; the transactions it became are backed up",
     "workspace_document_ai_settings": "which agents LLM connection reads documents; connections are not backed up either",
     "workspace_voice_input_settings": "which agents LLM connection transcribes voice input; connections are not backed up either",
+    "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
+    "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",

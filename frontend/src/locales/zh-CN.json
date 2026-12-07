@@ -1936,6 +1936,43 @@
     "activeHint": "规则已启用。点击停用",
     "inactiveHint": "规则已停用。点击启用"
   },
+  "categoryFallback": {
+    "title": "当没有规则匹配时",
+    "hint": "上方规则都未分类的交易如何处理。",
+    "leaveUncategorized": "保持未分类",
+    "askAgent": "交给智能体",
+    "readOnlyAgent": "由智能体分类:{{name}}",
+    "noAgents": "你还没有智能体。",
+    "createAgent": "在智能体中创建一个",
+    "agent": "智能体",
+    "othersAgent": "{{name}}(其他成员的)",
+    "mode": "模式",
+    "modeSuggest": "建议",
+    "modeApply": "应用",
+    "modeSuggestHint": "智能体给出分类建议,你在“待您确认”中接受或拒绝。",
+    "modeApplyHint": "智能体直接设置分类;你仍可修改。",
+    "privacyHint": "它通过智能体自己的 LLM 连接读取描述、收款方、金额和日期。",
+    "pending": "待审核的建议:{{count}}",
+    "runNow": "分类较早的交易 · {{count}}",
+    "running": "正在分类…",
+    "allRead": "所有未分类的交易都已读取。",
+    "runQueued": "智能体正在读取你未分类的交易。",
+    "runError": "无法启动智能体。",
+    "saveError": "无法保存。",
+    "suggestedByAgentConfidence": "智能体建议(把握 {{confidence}}%)",
+    "accept": "接受",
+    "reject": "拒绝",
+    "accepted": "已更新分类:{{count}}",
+    "ruleHint": "{{label}} → {{category}},已接受 {{count}} 次。要创建规则,以后不再需要智能体吗?",
+    "createRule": "创建规则",
+    "ruleCreated": "规则已创建",
+    "acceptAll": "全部接受({{count}})",
+    "queueTitle": "智能体建议的分类",
+    "queueHint": "没有规则分类的交易。智能体选了一个分类,请接受或拒绝。",
+    "mayBe": "可能是",
+    "agentBadge": "智能体",
+    "autoHint": "新交易会在一分钟内自动读取。"
+  },
   "categories": {
     "title": "分类",
     "addCategory": "添加分类",
@@ -5093,6 +5130,10 @@
       "title": "待审核匹配：{{number}}",
       "detail": "Securo 发现了可能的匹配项，需要你的确认。"
     },
+    "categorySuggestion": {
+      "title": "待审核的分类:{{number}}",
+      "detail": "智能体为没有规则匹配的交易建议了分类。"
+    },
     "invoice": {
       "title": "{{name}}：发票已逾期",
       "detail": "金额 {{amount}}，到期日 {{date}}。"
@@ -5151,6 +5192,10 @@
       "agent_routine": {
         "label": "例行任务",
         "hint": "智能体的例行任务报告了一些内容。"
+      },
+      "category_suggestions": {
+        "label": "智能体建议的分类",
+        "hint": "智能体为没有规则匹配的交易建议了分类。"
       }
     },
     "group": {

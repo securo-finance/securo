@@ -31,6 +31,10 @@ import { PageHeader } from '@/components/page-header'
 import { PageRefreshButton } from '@/components/page-refresh-button'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { RuleDialog } from '@/components/rule-dialog'
+import { CategoryFallbackRow } from '@/components/category-fallback-row'
+import { CategorySuggestionsQueue } from '@/components/category-suggestions-queue'
+import { useCategorySuggestions } from '@/hooks/use-category-suggestions'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { ReconciliationRules } from '@/components/reconciliation-rules'
 import { ReconciliationQueue } from '@/components/reconciliation-queue'
 import { ReconciliationHistory } from '@/components/reconciliation-history'
@@ -104,6 +108,7 @@ export default function RulesPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { canWrite } = useWorkspace()
+  const { categoryFallbackConfigurable } = useFeatureFlags()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [packsDialogOpen, setPacksDialogOpen] = useState(false)
   const [importDialogOpen, setImportDialogOpen] = useState(false)
@@ -417,6 +422,10 @@ export default function RulesPage() {
     queryKey: ['reconciliation-suggestions'],
     queryFn: reconciliationApi.suggestions,
   })
+  // Everything waiting for a person counts, whatever proposed it: a rule's
+  // match or an agent's category (ADR 0076).
+  const { suggestions: categorySuggestions } = useCategorySuggestions()
+  const waitingCount = (pending?.length ?? 0) + categorySuggestions.length
 
   return (
     <div>
@@ -449,9 +458,9 @@ export default function RulesPage() {
               label: (
                 <span className="inline-flex items-center gap-1.5">
                   {t('rules.tab.queue')}
-                  {!!pending?.length && (
+                  {waitingCount > 0 && (
                     <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-semibold tabular-nums">
-                      {pending.length}
+                      {waitingCount}
                     </span>
                   )}
                 </span>
@@ -462,7 +471,12 @@ export default function RulesPage() {
         />
       </div>
 
-      {tab === 'queue' && <ReconciliationQueue canWrite={canWrite} />}
+      {tab === 'queue' && (
+        <>
+          <CategorySuggestionsQueue canWrite={canWrite} />
+          <ReconciliationQueue canWrite={canWrite} />
+        </>
+      )}
       {tab === 'history' && <ReconciliationHistory />}
 
       <div className={tab === 'rules' ? '' : 'hidden'}>
@@ -723,6 +737,9 @@ export default function RulesPage() {
             {hasFilters ? t('rules.noFilterResults') : t('rules.empty')}
           </p>
         )}
+        {/* The rules' "else": what happens when none of them matched. */}
+        {/* Hidden on a managed instance, where the operator sets it. */}
+        {categoryFallbackConfigurable && <CategoryFallbackRow canWrite={canWrite} />}
       </SectionCard>
 
       {/* Matching rules below categorization rules, because they are the
