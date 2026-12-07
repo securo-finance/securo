@@ -9,7 +9,9 @@ writes the answer. The model never writes anything itself.
 It is part of the agents module: available while AGENTS_ENABLED is on. On a
 managed instance nobody configures it: the operator sets the mode
 (MANAGED_CATEGORY_FALLBACK) and the model (MANAGED_CATEGORY_FALLBACK_PROVIDER,
-MANAGED_CATEGORY_FALLBACK_MODEL). There it is no agent at all: nothing shows
+MANAGED_CATEGORY_FALLBACK_MODEL), and in apply mode the confidence an answer
+needs to be applied (MANAGED_CATEGORY_FALLBACK_MIN_CONFIDENCE; below it the
+answer waits as a suggestion). There it is no agent at all: nothing shows
 in the chat or the agents list. Off, or with no agent picked, nothing here
 runs and no transaction leaves the instance.
 """
@@ -597,7 +599,7 @@ async def run(
             cat_n, confidence = parsed.get(i, (None, None))
             category = categories[cat_n - 1] if cat_n else None
             result.read += 1
-            if category is not None and mode == "apply":
+            if category is not None and mode == "apply" and _sure_enough(confidence):
                 # Written by `_apply`, with the category, or not at all.
                 to_apply.setdefault(category.id, []).append((row.id, confidence))
                 continue
@@ -626,6 +628,17 @@ async def run(
     if result.suggested:
         await _notify(session, workspace_id)
     return result
+
+
+def _sure_enough(confidence: Optional[int]) -> bool:
+    """Whether an answer in apply mode is applied, or waits for the person.
+
+    The operator's minimum (MANAGED_CATEGORY_FALLBACK_MIN_CONFIDENCE) holds
+    on a managed instance; 0, and self-hosted, applies every answer. With a
+    minimum, an answer that gives no confidence waits.
+    """
+    minimum = get_settings().managed_category_fallback_min_confidence if _managed() else 0
+    return minimum <= 0 or (confidence is not None and confidence >= minimum)
 
 
 async def _notify(session: AsyncSession, workspace_id: uuid.UUID) -> None:

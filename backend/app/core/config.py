@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     # person decides in the rules page's waiting list) or "apply". Set by the
     # operator; on a managed instance the person never configures it.
     managed_category_fallback: str = "off"
+    # In "apply", the confidence (0-100) an answer needs to be applied; one
+    # below it, or with none, waits for the person as in "suggest". 0 applies
+    # every answer.
+    managed_category_fallback_min_confidence: int = Field(default=0, ge=0, le=100)
     # The model that categorizes there: not an agent, never seen in the chat.
     # Empty falls back to the workspace assistant's (MANAGED_ASSISTANT_*), then
     # to AGENTS_DEFAULT_*, with the instance's AGENTS_* keys.
@@ -100,6 +104,13 @@ class Settings(BaseSettings):
         if mode not in ("off", "suggest", "apply"):
             raise ValueError("MANAGED_CATEGORY_FALLBACK must be off, suggest or apply")
         return mode
+
+    @field_validator("managed_category_fallback_min_confidence", mode="before")
+    @classmethod
+    def _blank_min_confidence_is_zero(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return 0
+        return value
 
     @field_validator("managed_assistant_temperature", mode="before")
     @classmethod

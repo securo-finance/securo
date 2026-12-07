@@ -337,6 +337,79 @@ async def test_on_a_managed_instance_nobody_configures_it_but_suggestions_wait(
     assert old.id != new.id
 
 
+async def test_a_managed_apply_applies_only_answers_at_the_minimum_confidence(
+    session, test_user, test_workspace, test_account, monkeypatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "managed_instance", True)
+    monkeypatch.setattr(get_settings(), "managed_category_fallback", "apply")
+    monkeypatch.setattr(get_settings(), "managed_category_fallback_min_confidence", 85)
+    cats = await _categories(session, test_workspace, test_user)
+    # The first pass starts the cutoff; only what comes after is read.
+    with patch("app.agents.runtime.executor.instance_provider", return_value=_ScriptedProvider([])):
+        await fallback.run(session, test_workspace.id)
+    sure = await _tx(session, test_account, "UBER TRIP", date=date(2026, 12, 3))
+    unsure = await _tx(session, test_account, "WHOLE FOODS", date=date(2026, 12, 2))
+    silent = await _tx(session, test_account, "XYZ*7781", date=date(2026, 12, 1))
+
+    # Newest first: UBER (1), WHOLE FOODS (2), XYZ (3).
+    provider = _ScriptedProvider([_answer([
+        {"t": 1, "c": 2, "confidence": 85}, {"t": 2, "c": 1, "confidence": 84}, {"t": 3, "c": 1},
+    ])])
+    with (
+        patch("app.agents.runtime.executor.instance_provider", return_value=provider),
+        patch.object(fallback, "_notify") as notify,
+    ):
+        result = await fallback.run(session, test_workspace.id)
+
+    assert result.status == "done" and result.applied == 1 and result.suggested == 2
+    # The ones below the minimum still count for the notification.
+    notify.assert_awaited_once()
+    for tx in (sure, unsure, silent):
+        await session.refresh(tx)
+    assert sure.category_id == cats["Transport"].id
+    assert unsure.category_id is None and silent.category_id is None
+    rows = {s.transaction_id: s for s in (await session.execute(select(CategorySuggestion))).scalars()}
+    assert rows[sure.id].status == "applied" and rows[sure.id].confidence == 85
+    assert rows[unsure.id].status == "pending" and rows[unsure.id].confidence == 84
+    assert rows[silent.id].status == "pending" and rows[silent.id].confidence is None
+    waiting = await fallback.pending_suggestions(session, test_workspace.id)
+    assert {w.transaction_id for w in waiting} == {unsure.id, silent.id}
+
+
+async def test_apply_with_no_minimum_applies_every_answer(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    cats = await _categories(session, test_workspace, test_user)
+    low = await _tx(session, test_account, "UBER TRIP", date=date(2026, 12, 2))
+    silent = await _tx(session, test_account, "WHOLE FOODS", date=date(2026, 12, 1))
+    await _settings(session, test_workspace, test_agent, mode="apply")
+
+    provider = _ScriptedProvider([_answer([{"t": 1, "c": 2, "confidence": 10}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.applied == 2 and result.suggested == 0
+    await session.refresh(low)
+    await session.refresh(silent)
+    assert low.category_id == cats["Transport"].id and silent.category_id == cats["Groceries"].id
+
+
+@pytest.mark.parametrize("value", [-1, 101, "abc"])
+def test_the_minimum_confidence_must_be_between_0_and_100(value):
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, managed_category_fallback_min_confidence=value)
+    assert Settings(_env_file=None).managed_category_fallback_min_confidence == 0
+    assert Settings(_env_file=None, managed_category_fallback_min_confidence="").managed_category_fallback_min_confidence == 0
+    assert Settings(_env_file=None, managed_category_fallback_min_confidence="85").managed_category_fallback_min_confidence == 85
+    assert Settings(_env_file=None, managed_category_fallback_min_confidence=100).managed_category_fallback_min_confidence == 100
+
+
 @pytest.mark.parametrize("mode", ["suggest", "apply"])
 async def test_save_refuses_an_unknown_mode(session, test_user, test_workspace, mode):
     row = await fallback.save_settings(session, test_workspace.id, test_user.id, agent_id=None, mode=mode)
