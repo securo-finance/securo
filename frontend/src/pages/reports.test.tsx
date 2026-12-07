@@ -1001,6 +1001,27 @@ describe('Reports page period bar on a phone', () => {
       }
     }
   })
+
+  it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { primary_value: -90352165.2, change_amount: -4462000000, change_percent: -102.5, breakdowns: [] },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const value = await screen.findByText('-$90,352,165.20')
+    const row = screen.getByTestId('reports-headline')
+    // Without flex-wrap the "%" ran past the card's edge on a phone.
+    expect(row).toHaveClass('flex', 'flex-wrap')
+    // Wrapping only on a phone: from sm up a wrapping row lets the column
+    // shrink to the value alone and pushes even a short change to a new line.
+    expect(row).toHaveClass('sm:flex-nowrap')
+    expect(row).toContainElement(value)
+    // No line break after the minus sign, and a size that fits 320 px.
+    expect(value).toHaveClass('whitespace-nowrap', 'text-2xl', 'sm:text-3xl')
+    expect(within(row).getByText('-102.5%')).toHaveClass('whitespace-nowrap')
+    expect(screen.getByText('-$4,462,000,000.00')).toHaveClass('whitespace-nowrap')
+  })
 })
 
 

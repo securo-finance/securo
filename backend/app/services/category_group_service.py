@@ -65,6 +65,7 @@ async def create_default_groups(
             color=data["color"],
             position=data["position"],
             is_system=True,
+            source_key=key,
         )
         session.add(group)
         groups[key] = group

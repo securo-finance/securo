@@ -22,6 +22,7 @@ from app.schemas.category import CategoryCreate, CategoryUpdate
 from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
     DEFAULT_CATEGORIES,
+    default_category_key_for_name,
     localized_name,
 )
 from app.services.category_group_service import create_default_groups
@@ -101,6 +102,7 @@ async def create_default_categories(
             icon=data["icon"],
             color=data["color"],
             is_system=True,
+            source_key=key,
             group_id=group.id if group else None,
             treat_as_transfer=data.get("treat_as_transfer", False),
         )
@@ -696,6 +698,44 @@ async def _transfer_category_references(
     await _repoint_rules(session, workspace_id, category_id, destination_id)
 
 
+def _is_verified_default_duplicate(
+    source_cat: Category,
+    destination: Category,
+) -> bool:
+    """True only when `destination` is demonstrably the same unkeyed default.
+
+    Ordinary reference transfers (`delete_category(..., transfer_to_id=...)`)
+    must never silently stamp a canonical default `source_key` onto a custom
+    category or onto a different default whose identity cannot be verified
+    (e.g. merging `transfers` or `groceries` into an unkeyed renamed
+    `Fast Food`). Automatic key transfer is therefore limited to merging a
+    duplicate back into an unkeyed system row whose own name matches the exact
+    same default key and whose transfer/ignored flags agree with both the
+    deleted row and the canonical default definition.
+    """
+    key = source_cat.source_key
+    if (
+        not source_cat.is_system
+        or source_cat.source is not None
+        or key not in DEFAULT_CATEGORIES
+    ):
+        return False
+    if (
+        not destination.is_system
+        or destination.source is not None
+        or destination.source_key is not None
+    ):
+        return False
+    if default_category_key_for_name(destination.name) != key:
+        return False
+    expected_transfer = bool(DEFAULT_CATEGORIES[key].get("treat_as_transfer", False))
+    return (
+        source_cat.treat_as_transfer == expected_transfer
+        and destination.treat_as_transfer == expected_transfer
+        and destination.is_ignored == source_cat.is_ignored
+    )
+
+
 async def delete_category(
     session: AsyncSession,
     category_id: uuid.UUID,
@@ -717,7 +757,26 @@ async def delete_category(
     if transfer_to_id is not None:
         if transfer_to_id == category_id:
             raise CategoryTransferError("A category cannot be transferred into itself.")
-        destination = await get_category(session, transfer_to_id, workspace_id)
+        # Lock both source and destination rows in id order and refresh them
+        # from the database so concurrent merges of the same source (or
+        # opposite-direction merges) serialize cleanly and cannot double-stamp
+        # a canonical `source_key` (#466).
+        locked_result = await session.execute(
+            select(Category)
+            .where(
+                Category.workspace_id == workspace_id,
+                Category.id.in_((category_id, transfer_to_id)),
+            )
+            .order_by(Category.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        locked_rows = {row.id: row for row in locked_result.scalars().all()}
+        locked_source = locked_rows.get(category_id)
+        if locked_source is None:
+            raise CategoryTransferError("Source category no longer exists.")
+        category = locked_source
+        destination = locked_rows.get(transfer_to_id)
         if not destination:
             raise CategoryTransferError("Destination category not found.")
         if (destination.is_ignored or destination.is_hidden) and await _used_in_category_lines(
@@ -736,6 +795,22 @@ async def delete_category(
         await _transfer_category_references(
             session, workspace_id, category_id, transfer_to_id
         )
+        if _is_verified_default_duplicate(category, destination):
+            other_holder = await session.scalar(
+                select(Category.id)
+                .where(
+                    Category.workspace_id == workspace_id,
+                    Category.source.is_(None),
+                    Category.source_key == category.source_key,
+                    Category.id != category.id,
+                )
+                .limit(1)
+            )
+            if other_holder is None:
+                # Merging a verified duplicate of the same default (e.g. an
+                # unkeyed localized copy left unstamped by migration 152)
+                # preserves the canonical key on the surviving row (#466).
+                destination.source_key = category.source_key
     else:
         usage = await get_category_usage(session, workspace_id, category_id)
         if not usage.is_empty:

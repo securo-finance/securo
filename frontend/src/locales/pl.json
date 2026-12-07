@@ -1766,7 +1766,18 @@
     "notFound": "Ten cel już nie istnieje.",
     "linkedAccountNotFound": "Nie znaleziono powiązanego konta.",
     "linkedAssetNotFound": "Nie znaleziono powiązanego aktywa.",
-    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela."
+    "linkedWalletNotFound": "Nie znaleziono powiązanego portfela.",
+    "debtPayoff": "Spłata długu",
+    "remainingDebt": "Pozostały dług: {{amount}}",
+    "remainingToTarget": "Do celu: {{amount}}",
+    "debtPaidOff": "Spłacono",
+    "debtTargetReached": "Cel osiągnięty",
+    "paidOffProgress": "Spłacono {{paid}} / {{total}}",
+    "targetAmountHint": "Wpisz 0, aby śledzić spłatę ujemnego salda.",
+    "initialAmount": "Saldo początkowe",
+    "initialAmountHint": "Pierwotne ujemne saldo (np. -10000). Zostaw puste, aby użyć bieżącego salda.",
+    "initialAmountEditHint": "Pierwotne ujemne saldo (np. -10000). Zostaw puste, aby zachować istniejące saldo początkowe.",
+    "invalidTargetAmount": "Kwota docelowa musi być większa od zera lub większa od ujemnego salda początkowego dla celów spłaty długu."
   },
   "recurring": {
     "makeFromTransaction": "Nowa cykliczna z tej transakcji",
@@ -2516,6 +2527,10 @@
     "sourceRule": "Reguła",
     "sourceSync": "Synchronizacja",
     "sourcePurchase": "Zakup",
+    "valueHistoryBought": "Kupiono za {{amount}}",
+    "valueHistorySold": "Sprzedano za {{amount}}",
+    "valueHistoryTradesFailed": "Nie udało się wczytać transakcji tego składnika, więc nie można pokazać historii jego wartości.",
+    "sourceSale": "Sprzedaż",
     "valueAdded": "Dodano wartość",
     "valueDeleted": "Usunięto wartość",
     "valueTooLarge": "{{field}}: wartość jest za duża. Maksimum to {{max}}.",
@@ -3801,7 +3816,11 @@
         "create_routine": "Nowa rutyna",
         "update_routine": "Zmień rutynę",
         "delete_routine": "Usuń rutynę",
-        "run_routine": "Uruchom rutynę teraz"
+        "run_routine": "Uruchom rutynę teraz",
+        "create_asset": "Dodaj aktywo",
+        "update_asset": "Zaktualizuj aktywo",
+        "archive_assets": "Archiwizuj aktywa",
+        "asset_purchase_backfill": "Uzupełnij historię zakupu aktywa"
       },
       "summary": {
         "categorize_one": "{{count}} transakcja → {{category}}",
@@ -3834,14 +3853,25 @@
         "createRoutine": "Rutyna „{{name}}”: {{when}}. {{instructions}}",
         "updateRoutine": "Rutyna „{{name}}”: {{changes}}",
         "deleteRoutine": "Usuń rutynę „{{name}}” i jej raporty",
-        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie"
+        "runRoutine": "Uruchom „{{name}}” teraz; raport przyjdzie jako powiadomienie",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archiwizuj {{count}} aktywów: {{names}}",
+        "unarchiveAssets": "Przywróć {{count}} aktywów: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "zakup {{amount}} dnia {{date}}",
+        "assetBackfillValues": "{{count}} wycena(y)",
+        "regenerateGrowth": "ponownie wygeneruj historię wzrostu"
       },
       "routineChange": {
         "pause": "wstrzymaj",
         "resume": "włącz ponownie",
         "name": "zmień nazwę na „{{name}}”",
         "instructions": "nowe instrukcje: {{instructions}}"
-      }
+      },
+      "stale": "nieaktualna",
+      "staleTargets": "{{count}} docelowych aktywów już nie istnieje — poproś o nową propozycję",
+      "staleTargetsPartial": "Zaktualizowano {{updated}} aktywów, ale {{missing}} docelowych aktywów już nie istnieje — poproś o nową propozycję"
     },
     "conversation": {
       "rename": "Zmień nazwę",

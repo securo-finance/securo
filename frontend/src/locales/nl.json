@@ -1707,7 +1707,18 @@
     "notFound": "Dit doel bestaat niet meer.",
     "linkedAccountNotFound": "De gekoppelde rekening is niet gevonden.",
     "linkedAssetNotFound": "Het gekoppelde bezit is niet gevonden.",
-    "linkedWalletNotFound": "De gekoppelde portefeuille is niet gevonden."
+    "linkedWalletNotFound": "De gekoppelde portefeuille is niet gevonden.",
+    "debtPayoff": "Schuldaflossing",
+    "remainingDebt": "{{amount}} resterende schuld",
+    "remainingToTarget": "Nog {{amount}} tot doel",
+    "debtPaidOff": "Afgelost",
+    "debtTargetReached": "Doel bereikt",
+    "paidOffProgress": "{{paid}} / {{total}} afgelost",
+    "targetAmountHint": "Gebruik 0 om het aflossen van een negatief saldo te volgen.",
+    "initialAmount": "Beginsaldo",
+    "initialAmountHint": "Oorspronkelijk negatief saldo (bijv. -10000). Laat leeg om het huidige saldo te gebruiken.",
+    "initialAmountEditHint": "Oorspronkelijk negatief saldo (bijv. -10000). Laat leeg om het bestaande beginsaldo te behouden.",
+    "invalidTargetAmount": "Het doelbedrag moet groter zijn dan nul, of groter dan een negatief beginsaldo bij schuldaflossingsdoelen."
   },
   "recurring": {
     "makeFromTransaction": "Nieuwe terugkerende transactie van deze transactie",
@@ -2411,6 +2422,10 @@
     "sourceRule": "Regel",
     "sourceSync": "Synchroniseren",
     "sourcePurchase": "Aankoop",
+    "valueHistoryBought": "{{amount}} gekocht",
+    "valueHistorySold": "{{amount}} verkocht",
+    "valueHistoryTradesFailed": "De transacties van deze positie konden niet worden geladen, dus de waardegeschiedenis kan niet worden getoond.",
+    "sourceSale": "Verkoop",
     "valueAdded": "Toegevoegde waarde",
     "valueDeleted": "Waarde verwijderd",
     "valueTooLarge": "{{field}} is te groot. Het maximum is {{max}}.",
@@ -3692,7 +3707,11 @@
         "create_routine": "Nieuwe routine",
         "update_routine": "Routine wijzigen",
         "delete_routine": "Routine verwijderen",
-        "run_routine": "Routine nu uitvoeren"
+        "run_routine": "Routine nu uitvoeren",
+        "create_asset": "Activa toevoegen",
+        "update_asset": "Activa bijwerken",
+        "archive_assets": "Activa archiveren",
+        "asset_purchase_backfill": "Aankoopgeschiedenis van activa aanvullen"
       },
       "summary": {
         "categorize": "{{count}} transactie(s) → {{category}}",
@@ -3722,14 +3741,25 @@
         "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Routine \"{{name}}\": {{changes}}",
         "deleteRoutine": "De routine \"{{name}}\" en haar verslagen verwijderen",
-        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding"
+        "runRoutine": "\"{{name}}\" nu uitvoeren; het verslag komt als melding",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} activum/activa archiveren: {{names}}",
+        "unarchiveAssets": "{{count}} activum/activa herstellen: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "aankoop {{amount}} op {{date}}",
+        "assetBackfillValues": "{{count}} waardemoment(en)",
+        "regenerateGrowth": "groeigeschiedenis opnieuw genereren"
       },
       "routineChange": {
         "pause": "pauzeren",
         "resume": "weer aanzetten",
         "name": "hernoemen naar \"{{name}}\"",
         "instructions": "nieuwe instructies: {{instructions}}"
-      }
+      },
+      "stale": "verouderd",
+      "staleTargets": "{{count}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan",
+      "staleTargetsPartial": "{{updated}} activum(a) bijgewerkt, maar {{missing}} doelactivum(a) bestaan niet meer — vraag een nieuw voorstel aan"
     },
     "conversation": {
       "rename": "Hernoemen",

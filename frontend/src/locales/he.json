@@ -1720,7 +1720,18 @@
     "notFound": "היעד הזה כבר לא קיים.",
     "linkedAccountNotFound": "החשבון המקושר לא נמצא.",
     "linkedAssetNotFound": "הנכס המקושר לא נמצא.",
-    "linkedWalletNotFound": "הארנק המקושר לא נמצא."
+    "linkedWalletNotFound": "הארנק המקושר לא נמצא.",
+    "debtPayoff": "פירעון חוב",
+    "remainingDebt": "חוב נותר {{amount}}",
+    "remainingToTarget": "{{amount}} עד ליעד",
+    "debtPaidOff": "נפרע במלואו",
+    "debtTargetReached": "היעד הושג",
+    "paidOffProgress": "שולם {{paid}} / {{total}}",
+    "targetAmountHint": "הזינו 0 כדי לעקוב אחר פירעון חוב עם יתרה שלילית.",
+    "initialAmount": "יתרת פתיחה",
+    "initialAmountHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי להשתמש ביתרה הנוכחית.",
+    "initialAmountEditHint": "יתרה שלילית מקורית (למשל -10000). השאירו ריק כדי לשמור על יתרת הפתיחה הקיימת.",
+    "invalidTargetAmount": "סכום היעד חייב להיות גדול מאפס, או גדול מיתרת פתיחה שלילית עבור יעדי פירעון חוב."
   },
   "recurring": {
     "makeFromTransaction": "תנועה קבועה חדשה מתנועה זו",
@@ -2432,6 +2443,10 @@
     "sourceRule": "כלל",
     "sourceSync": "סנכרון",
     "sourcePurchase": "רכישה",
+    "valueHistoryBought": "נקנו ב-{{amount}}",
+    "valueHistorySold": "נמכרו ב-{{amount}}",
+    "valueHistoryTradesFailed": "לא ניתן היה לטעון את העסקאות של נכס זה, ולכן לא ניתן להציג את היסטוריית הערך שלו.",
+    "sourceSale": "מכירה",
     "valueAdded": "השווי נוסף",
     "valueDeleted": "השווי נמחק",
     "valueTooLarge": "{{field}}: הערך גדול מדי. המקסימום הוא {{max}}.",
@@ -3719,7 +3734,11 @@
         "create_routine": "שגרה חדשה",
         "update_routine": "שינוי שגרה",
         "delete_routine": "הסרת שגרה",
-        "run_routine": "הרצת השגרה עכשיו"
+        "run_routine": "הרצת השגרה עכשיו",
+        "create_asset": "הוספת נכס",
+        "update_asset": "עדכון נכס",
+        "archive_assets": "העברת נכסים לארכיון",
+        "asset_purchase_backfill": "השלמת היסטוריית רכישת נכס"
       },
       "summary": {
         "categorize": "{{count}} תנועות ← {{category}}",
@@ -3749,14 +3768,25 @@
         "createRoutine": "השגרה \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "השגרה \"{{name}}\": {{changes}}",
         "deleteRoutine": "הסרת השגרה \"{{name}}\" והדוחות שלה",
-        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה"
+        "runRoutine": "הרצת \"{{name}}\" עכשיו; הדוח יגיע כהתראה",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "העברה לארכיון של {{count}} נכס(ים): {{names}}",
+        "unarchiveAssets": "שחזור של {{count}} נכס(ים): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "רכישה של {{amount}} בתאריך {{date}}",
+        "assetBackfillValues": "{{count}} תיעוד(י) שווי",
+        "regenerateGrowth": "יצירה מחדש של היסטוריית צמיחה"
       },
       "routineChange": {
         "pause": "השהיה",
         "resume": "הפעלה מחדש",
         "name": "שינוי שם ל-\"{{name}}\"",
         "instructions": "הוראות חדשות: {{instructions}}"
-      }
+      },
+      "stale": "לא עדכנית",
+      "staleTargets": "{{count}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה",
+      "staleTargetsPartial": "{{updated}} נכסים עודכנו, אך {{missing}} נכסי יעד אינם קיימים עוד — בקשו הצעה חדשה"
     },
     "conversation": {
       "rename": "שינוי שם",

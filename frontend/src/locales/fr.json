@@ -1711,7 +1711,18 @@
     "notFound": "Cet objectif n'existe plus.",
     "linkedAccountNotFound": "Le compte lié est introuvable.",
     "linkedAssetNotFound": "L'actif lié est introuvable.",
-    "linkedWalletNotFound": "Le portefeuille lié est introuvable."
+    "linkedWalletNotFound": "Le portefeuille lié est introuvable.",
+    "debtPayoff": "Remboursement de dette",
+    "remainingDebt": "{{amount}} de dette restante",
+    "remainingToTarget": "{{amount}} jusqu'à l'objectif",
+    "debtPaidOff": "Remboursé",
+    "debtTargetReached": "Objectif atteint",
+    "paidOffProgress": "{{paid}} / {{total}} remboursé",
+    "targetAmountHint": "Saisissez 0 pour suivre le remboursement d'un solde négatif.",
+    "initialAmount": "Solde initial",
+    "initialAmountHint": "Solde négatif d'origine (ex. -10000). Laissez vide pour utiliser le solde actuel.",
+    "initialAmountEditHint": "Solde négatif d'origine (ex. -10000). Laissez vide pour conserver le solde initial existant.",
+    "invalidTargetAmount": "Le montant cible doit être supérieur à zéro, ou supérieur à un solde initial négatif pour les objectifs de remboursement de dette."
   },
   "recurring": {
     "makeFromTransaction": "Nouvelle récurrence à partir de cette transaction",
@@ -2418,6 +2429,10 @@
     "sourceRule": "Règle",
     "sourceSync": "Synchronisation",
     "sourcePurchase": "Achat",
+    "valueHistoryBought": "{{amount}} achetés",
+    "valueHistorySold": "{{amount}} vendus",
+    "valueHistoryTradesFailed": "Impossible de charger les opérations de cet actif : son historique de valeurs ne peut pas être affiché.",
+    "sourceSale": "Vente",
     "valueAdded": "Valeur ajoutée",
     "valueDeleted": "Valeur supprimée",
     "valueTooLarge": "{{field}} est trop élevé. Le maximum autorisé est {{max}}.",
@@ -3705,7 +3720,11 @@
         "create_routine": "Nouvelle routine",
         "update_routine": "Modifier la routine",
         "delete_routine": "Retirer la routine",
-        "run_routine": "Lancer la routine maintenant"
+        "run_routine": "Lancer la routine maintenant",
+        "create_asset": "Ajouter un actif",
+        "update_asset": "Mettre à jour l'actif",
+        "archive_assets": "Archiver les actifs",
+        "asset_purchase_backfill": "Compléter l'historique d'achat de l'actif"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3735,14 +3754,25 @@
         "createRoutine": "Routine « {{name}} » : {{when}}. {{instructions}}",
         "updateRoutine": "Routine « {{name}} » : {{changes}}",
         "deleteRoutine": "Retirer la routine « {{name}} » et ses rapports",
-        "runRoutine": "Lancer « {{name}} » maintenant ; le rapport arrive en notification"
+        "runRoutine": "Lancer « {{name}} » maintenant ; le rapport arrive en notification",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archiver {{count}} actif(s) : {{names}}",
+        "unarchiveAssets": "Restaurer {{count}} actif(s) : {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "achat {{amount}} le {{date}}",
+        "assetBackfillValues": "{{count}} relevé(s) de valeur",
+        "regenerateGrowth": "régénérer l'historique de croissance"
       },
       "routineChange": {
         "pause": "la mettre en pause",
         "resume": "la réactiver",
         "name": "la renommer « {{name}} »",
         "instructions": "nouvelles instructions : {{instructions}}"
-      }
+      },
+      "stale": "obsolète",
+      "staleTargets": "{{count}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition",
+      "staleTargetsPartial": "{{updated}} actif(s) mis à jour, mais {{missing}} actif(s) cible(s) n'existent plus — demandez une nouvelle proposition"
     },
     "conversation": {
       "rename": "Renommer",
