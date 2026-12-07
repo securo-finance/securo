@@ -251,19 +251,20 @@ function storedReportsRange(tab: ReportTab): ReportsRange | null {
 }
 
 /**
- * The report tabs. A click marks its tab at once and renders the report as a
- * transition: a tab's charts take a few hundred milliseconds to render on a
- * slower machine, and rendered inside the click they kept the old tab marked
- * for that long, as if the click had not been taken. The marked tab lives
- * here, so marking it renders only this list, not the whole page.
+ * The report tabs. A click marks its tab at once, and the page renders the
+ * report as a transition (`onSelect`): a tab's charts take a few hundred
+ * milliseconds to render on a slower machine, and rendered inside the click
+ * they kept the old tab marked for that long, as if the click had not been
+ * taken. The marked tab lives here, so marking it renders only this list.
  */
-function ReportTabList({ tabs, activeTab, onSelect }: {
+function ReportTabList({ tabs, activeTab, switching, onSelect }: {
   tabs: ReportTab[]
   activeTab: string
+  /** A tab switch is still rendering. */
+  switching: boolean
   onSelect: (key: string) => void
 }) {
   const { t } = useTranslation()
-  const [switching, startSwitch] = useTransition()
   const [clicked, setClicked] = useState<string | null>(null)
   const marked = switching && clicked ? clicked : activeTab
   return (
@@ -274,7 +275,7 @@ function ReportTabList({ tabs, activeTab, onSelect }: {
           onClick={() => {
             if (!tab.enabled) return
             setClicked(tab.key)
-            startSwitch(() => onSelect(tab.key))
+            onSelect(tab.key)
           }}
           disabled={!tab.enabled}
           className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
@@ -470,8 +471,21 @@ export default function ReportsPage() {
           ? `${formatShortMonth(activeWindow.from, dateLocale)} - ${formatShortMonth(activeWindow.to, dateLocale)}`
           : t(`reports.${RANGE_LABELS[selectedRange.key]}`)
 
+  // A tab switch renders as a transition (see ReportTabList). Until it
+  // commits, this render's range and interval are the ones from before it, so
+  // a second click in that time checks against what the first one queued.
+  // Once nothing is pending, the committed state is current again: cleared
+  // after every such commit, also after a switch made outside a transition
+  // (the first tab, a link's ?tab=).
+  const [switchingTab, startTabSwitch] = useTransition()
+  const queuedRange = useRef<{ rangeKey: string; interval: string } | null>(null)
+  useEffect(() => {
+    if (!switchingTab) queuedRange.current = null
+  })
+
   const handleSelectTab = (key: string) => {
     const nextTab = allTabs.find((tab) => tab.key === key) ?? REPORT_TABS[0]
+    const current = queuedRange.current ?? { rangeKey, interval }
     setActiveTab(key)
     setCompositionView(key === 'net_worth' ? 'netWorth' : 'net')
     setSparklinePage(0)
@@ -480,6 +494,7 @@ export default function ReportsPage() {
     if (remembered) {
       setRangeKey(remembered.rangeKey)
       setInterval(remembered.interval)
+      queuedRange.current = { rangeKey: remembered.rangeKey, interval: remembered.interval }
       setPeriodOffset(nextTab.key === 'cash_flow' ? 0 : (remembered.periodOffset ?? 0))
       if (remembered.rangeKey === CUSTOM_RANGE_KEY) {
         setCustomFrom(remembered.from)
@@ -489,17 +504,21 @@ export default function ReportsPage() {
     }
     // Clamp the range/interval preset to what the new tab supports.
     const stillValid =
-      (rangeKey === CUSTOM_RANGE_KEY && nextTab.supportsCustomRange) ||
-      nextTab.rangeOptions.some((r) => r.key === rangeKey)
+      (current.rangeKey === CUSTOM_RANGE_KEY && nextTab.supportsCustomRange) ||
+      nextTab.rangeOptions.some((r) => r.key === current.rangeKey)
+    const next = { ...current }
     if (!stillValid) {
-      setRangeKey(nextTab.fallbackRangeKey)
+      next.rangeKey = nextTab.fallbackRangeKey
+      setRangeKey(next.rangeKey)
       setPeriodOffset(0)
     } else if (nextTab.key === 'cash_flow') {
       setPeriodOffset(0)
     }
-    if (!nextTab.intervalOptions.some((i) => i.value === interval)) {
-      setInterval(nextTab.fallbackInterval)
+    if (!nextTab.intervalOptions.some((i) => i.value === current.interval)) {
+      next.interval = nextTab.fallbackInterval
+      setInterval(next.interval)
     }
+    queuedRange.current = next
   }
 
   // The page opens on the first report someone kept, once their list is in
@@ -1089,7 +1108,11 @@ export default function ReportsPage() {
         <ReportTabList
           tabs={shownTabs}
           activeTab={activeTab}
-          onSelect={(key) => { openedOnLayout.current = true; handleSelectTab(key) }}
+          switching={switchingTab}
+          onSelect={(key) => {
+            openedOnLayout.current = true
+            startTabSwitch(() => handleSelectTab(key))
+          }}
         />
         </div>
         <Hint label={t('library.manageReports')}>
