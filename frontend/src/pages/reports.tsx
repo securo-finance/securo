@@ -615,7 +615,12 @@ export default function ReportsPage() {
   }
 
   const allBreakdowns = summary?.breakdowns ?? []
-  const breakdownData = allBreakdowns.filter((b) => b.value > 0)
+  // The cash flow keeps its starting balance at zero or below: it is where
+  // the line starts, and the note on the installments it leaves out hangs
+  // off it.
+  const breakdownData = allBreakdowns.filter(
+    (b) => b.value > 0 || (meta?.type === 'cash_flow' && b.key === 'startingBalance'),
+  )
 
   const colorMap: Record<string, string> = {}
   for (const b of allBreakdowns) {

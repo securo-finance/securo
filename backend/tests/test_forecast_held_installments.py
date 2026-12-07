@@ -57,7 +57,9 @@ async def _card(
     return card
 
 
-async def _installments(session, card: Account, *, status: str = "pending") -> list[date]:
+async def _installments(
+    session, card: Account, *, status: str = "pending", source: str = "sync"
+) -> list[date]:
     """Installments 2 and 3 of 200 of a purchase made five days ago, dated
     one and two months from today."""
     today = date.today()
@@ -67,7 +69,7 @@ async def _installments(session, card: Account, *, status: str = "pending") -> l
         session.add(Transaction(
             id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
             account_id=card.id, description=f"Purchase {number}/3",
-            amount=Decimal("200"), date=on, type="debit", source="sync",
+            amount=Decimal("200"), date=on, type="debit", source=source,
             currency=card.currency, status=status,
             installment_number=number, total_installments=3,
             installment_purchase_date=purchased,
@@ -529,3 +531,31 @@ async def test_cash_flow_nets_a_held_credit_installment(session, test_user, test
     )
 
     assert report.meta.held_installments is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "posted"])
+async def test_a_series_entered_by_hand_on_a_connected_card_still_moves_the_forecasts(
+    session, test_user, test_workspace, status
+):
+    """Only installments the provider sent are in its balance. A series the
+    user entered by hand is not, so every forecast applies it on its date."""
+    card = await _card(session, test_user, test_workspace, credit_limit="5000", balance="0")
+    await _installments(session, card, status=status, source="manual")
+    month = add_months(_next_month(), 1)
+
+    summary = await get_summary(session, test_workspace.id, test_user.id, month=_next_month())
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, 6, "monthly", card.currency
+    )
+    history = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=month,
+        comparison_months=[add_months(month, -1)],
+    )
+
+    assert summary.projected_balance[card.currency] == pytest.approx(-200.0)
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == pytest.approx(0.0)
+    assert totals["endingBalance"] == pytest.approx(-400.0)
+    assert report.meta.held_installments is None
+    assert history.current[-1].balance == pytest.approx(-400.0)

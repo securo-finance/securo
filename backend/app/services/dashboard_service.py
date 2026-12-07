@@ -1575,7 +1575,7 @@ def _held_by_provider_balance(tx: Transaction) -> bool:
         and _holds_future_installments(tx.account)
         and tx.installment_purchase_date is not None
         and tx.date > app_today()
-        and tx.source != "opening_balance"
+        and tx.source == "sync"
     )
 
 
@@ -1588,7 +1588,7 @@ def _held_by_provider_balance_expr():
         Account.credit_limit.is_not(None),
         Transaction.installment_purchase_date.is_not(None),
         Transaction.date > app_today(),
-        Transaction.source != "opening_balance",
+        Transaction.source == "sync",
     )
 
 

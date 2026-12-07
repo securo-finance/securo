@@ -2636,7 +2636,7 @@
     "change": "Зміна",
     "inflowOutflow": "Надходження vs Списання",
     "startingBalance": "Початковий баланс",
-    "startingBalanceHeld": "Без {{amount}} ще не виставлених платежів за карткою",
+    "startingBalanceHeld": "Без {{amount}} у ще не виставлених частинах розстрочки за карткою",
     "endingBalance": "Прогнозований баланс",
     "runwayNegativeOn": "Баланс стане від'ємним {{date}}",
     "runwayAlreadyNegative": "Уже від’ємний",

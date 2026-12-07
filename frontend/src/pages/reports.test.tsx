@@ -494,9 +494,33 @@ describe('Reports page, cash-flow starting balance', () => {
   it('says how much of the card installments still to be billed it leaves out', async () => {
     await openCashFlow(1400)
 
-    expect(screen.getByTestId('cash-flow-held-installments')).toHaveTextContent(
-      t('reports.startingBalanceHeld', { amount: '$1,400.00' }),
-    )
+    const hint = screen.getByTestId('cash-flow-held-installments')
+    expect(hint).toHaveTextContent(t('reports.startingBalanceHeld', { amount: '$1,400.00' }))
+  })
+
+  it.each([
+    [0, '$0.00'],
+    [-600, '-$600.00'],
+  ])('keeps the note when the start is %d', async (start, shown) => {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlow.mockResolvedValue({
+      ...report,
+      summary: {
+        ...report.summary,
+        breakdowns: [
+          { key: 'startingBalance', label: 'Starting Balance', value: start, color: '#6366F1' },
+        ],
+      },
+      meta: { ...report.meta, held_installments: 400 },
+    })
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+
+    const hint = await screen.findByTestId('cash-flow-held-installments')
+    expect(hint).toHaveTextContent('$400.00')
+    expect(hint.parentElement).toHaveTextContent(shown)
+    expect(screen.getByText(t('reports.startingBalance'))).toBeInTheDocument()
   })
 
   it('masks the amount in privacy mode', async () => {
