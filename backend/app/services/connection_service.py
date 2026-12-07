@@ -3476,7 +3476,10 @@ async def _reread_stored_rows(
                 user_currency=user_currency,
                 account_type=account.type,
             )
-        transaction.raw_data = {**raw, ACCOUNT_READ_KEY: True}
+        # The correction may have written its own keys (the synced payee):
+        # stamp the row as it stands now.
+        current = transaction.raw_data if isinstance(transaction.raw_data, dict) else raw
+        transaction.raw_data = {**current, ACCOUNT_READ_KEY: True}
 
 
 async def _refresh_payee(
@@ -3713,7 +3716,10 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 #: Keys Securo writes into `raw_data` itself. They are not the provider's,
 #: so payload comparisons leave them out.
 _SECURO_RAW_KEYS = frozenset(
-    {ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY, SYNC_PAYEE_KEY, USER_EDITED_KEY}
+    {
+        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY,
+        SYNC_PAYEE_KEY, USER_EDITED_KEY,
+    }
 )
 
 
@@ -6283,6 +6289,17 @@ async def _sync_connection(
                 session, user_id, account, provider, credentials
             )
 
+            # Stored rows first: a pending row an older parser read the other
+            # way round must match the posted entry that settles it below.
+            await _reread_stored_rows(
+                session,
+                provider,
+                account,
+                payee_source=payee_source,
+                account_currency=acc_data.currency or user_currency,
+                user_currency=user_currency,
+            )
+
             # Fetch and sync transactions. The 14-day rewind is on Pluggy's
             # `createdAt` (when their row was inserted), so it picks up rows
             # Pluggy ingested late but backdated. A row keeps its `createdAt`
@@ -6746,15 +6763,6 @@ async def _sync_connection(
                     session, user_id, transaction, converted,
                     txn_data.amount_in_account_currency,
                 )
-
-            await _reread_stored_rows(
-                session,
-                provider,
-                account,
-                payee_source=payee_source,
-                account_currency=acc_data.currency or user_currency,
-                user_currency=user_currency,
-            )
 
             # Re-read by date the pending rows the listing above no longer returns.
             # The first sync lists everything, so it never needs this.

@@ -24,10 +24,13 @@ from app.providers.base import ACCOUNT_READ_KEY, AccountData, TransactionData
 from app.providers.pluggy import PluggyProvider
 from app.services import dashboard_service
 from app.services.connection_service import (
+    SYNC_PAYEE_KEY,
     _for_account,
     _refresh_provider_values,
+    _reread_stored_rows,
     sync_connection,
 )
+from app.services.payee_service import get_or_create_payee
 
 CARD_EXT_ID = "card-1"
 
@@ -493,3 +496,62 @@ async def test_sync_leaves_bank_rows_unstamped(
     row = await _row(session, "bank")
     assert row.type == "credit"
     assert ACCOUNT_READ_KEY not in (row.raw_data or {})
+
+
+@pytest.mark.asyncio
+async def test_sync_matches_a_pending_card_row_posted_under_a_new_id(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The stored row is re-read before the listing, so its posted twin finds it."""
+    conn, account = await _card_connection(session, test_user, test_workspace)
+    account_id = account.id
+    today = datetime.now(timezone.utc).date()
+    stamp = f"{today.isoformat()}T00:00:00.000Z"
+    pending = _raw("hold", 55.90, "CREDIT", date=stamp, status="PENDING")
+    row = await _stored(session, test_user, account, pending, txn_type="credit")
+    row.status = "pending"
+    row.date = today
+    await session.commit()
+    posted = _raw("booked", 55.90, "CREDIT", date=stamp, status="POSTED")
+
+    await _sync(session, conn, test_workspace, test_user, _SandboxPluggy([posted]))
+
+    rows = (await session.execute(
+        select(Transaction).where(
+            Transaction.account_id == account_id, Transaction.external_id.is_not(None)
+        )
+    )).scalars().all()
+    assert [(t.external_id, t.status, t.type) for t in rows] == [("booked", "posted", "debit")]
+
+
+@pytest.mark.asyncio
+async def test_reread_keeps_the_synced_payee_record_it_moves(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The stamp goes on the row as the correction left it, payee record included."""
+    _, account = await _card_connection(session, test_user, test_workspace)
+    owner = await get_or_create_payee(
+        session, test_user.id, "Owner", workspace_id=test_workspace.id
+    )
+    raw = {
+        **_raw(
+            "p6", 55.90, "CREDIT", description="PIX ENVIADO",
+            paymentData={"payer": {"name": "Owner"}, "receiver": {"name": "Shop"}},
+        ),
+        SYNC_PAYEE_KEY: str(owner.id),
+    }
+    row = await _stored(session, test_user, account, raw, txn_type="credit")
+    row.payee = "Owner"
+    row.payee_id = owner.id
+
+    await _reread_stored_rows(
+        session, PluggyProvider(), account,
+        payee_source="auto", account_currency="BRL", user_currency="BRL",
+    )
+
+    assert row.type == "debit"
+    assert row.payee == "Shop"
+    assert row.payee_id is not None and row.payee_id != owner.id
+    stored = row.raw_data or {}
+    assert stored[SYNC_PAYEE_KEY] == str(row.payee_id)
+    assert stored[ACCOUNT_READ_KEY] is True
