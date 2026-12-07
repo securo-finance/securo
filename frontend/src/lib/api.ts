@@ -257,7 +257,13 @@ export const workspaces = {
     id: string,
     payload: Partial<
       Pick<Workspace, 'name' | 'icon' | 'color' | 'default_currency' | 'locale'>
-    > & { tax_jurisdiction?: string | null; timezone?: string | null },
+    > & {
+      tax_jurisdiction?: string | null
+      timezone?: string | null
+      financial_month_mode?: Workspace['financial_month_mode']
+      financial_month_day?: number | null
+      financial_month_shift_to_banking_day?: boolean | null
+    },
   ): Promise<Workspace> => {
     const { data } = await api.patch(`/workspaces/${id}`, payload)
     return data
