@@ -990,6 +990,29 @@ async def test_undoing_an_import_keeps_another_imports_record_whose_charges_stop
     assert (record.description, record.import_log_id) == ("Academia Forte", a_id)
 
 
+async def test_undoing_an_import_keeps_a_semiannual_record_with_a_quarterly_run_inside(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """Charges 880, 700, 344, 252 and 160 days ago make a semiannual record;
+    its last three alone read as quarterly once recency is lifted, and
+    undoing an unrelated import still finds the semiannual pattern."""
+    account = await _account(session, test_user, test_workspace)
+    a, b = _logs(session, test_user, test_workspace, account, "a.csv", "b.csv")
+    await session.commit()
+    a_id, b_id = a.id, b.id
+    today = app_today()
+    dates = [today - timedelta(days=days) for days in (880, 700, 344, 252, 160)]
+    await _charges(session, account, "Seguro Auto", ["600.00"] * 5, dates, import_id=a_id)
+    await _run(session, test_workspace, [account], "import", a_id)
+    [record] = await _records(session, test_workspace)
+    assert record.frequency == "semiannual"
+    await _charges(session, account, "Padaria Central", ["12.00"], [today], import_id=b_id)
+
+    assert (await client.delete(f"/api/import-logs/{b_id}", headers=auth_headers)).status_code == 204
+
+    assert [row.description for row in await _records(session, test_workspace)] == ["Seguro Auto"]
+
+
 async def test_undoing_an_import_values_another_currency_at_its_charges_dates(
     session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
 ):

@@ -375,7 +375,14 @@ async def _auto_patterns(
                 still_running=still_running,
             )
         ).items
-        seen = {(pattern_key(item.merchant_name), item.direction) for item in found}
+        # Making records, the year's pattern wins over the longer read's. Checking
+        # them, both stay: with no recency limit the year can show a quarterly
+        # run inside a semiannual bill, and the record is the semiannual one.
+        def _key(item: DetectedRecurringItem) -> tuple:
+            key = (pattern_key(item.merchant_name), item.direction)
+            return key if still_running else (*key, item.cadence)
+
+        seen = {_key(item) for item in found}
         longer = await detector.detect_recurring_patterns(
             session,
             workspace_id,
@@ -389,7 +396,7 @@ async def _auto_patterns(
         for item in longer.items:
             if item.cadence not in detector.AUTO_CREATE_LONG_CADENCES:
                 continue
-            if (pattern_key(item.merchant_name), item.direction) in seen:
+            if _key(item) in seen:
                 continue
             found.append(item)
         items.extend(found)
