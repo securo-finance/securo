@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.models.transaction import Transaction
-from app.services import dashboard_service
+from app.services import budget_service, dashboard_service
 from tests.test_net_worth_future_installments import _card, _charge
 
 
@@ -186,3 +186,41 @@ async def test_balance_history_takes_a_held_installment_on_its_day_within_the_sp
         on = date(2026, 9, 21) + timedelta(days=day - 1)
         snapshot = await dashboard_service._balance_at(session, test_workspace.id, on)
         assert balance == pytest.approx(snapshot), on
+
+
+@pytest.mark.asyncio
+async def test_budget_suggestions_and_rollover_use_financial_months(
+    client, auth_headers, session, test_user, test_workspace, test_account, test_categories,
+    monkeypatch,
+):
+    monkeypatch.setattr(budget_service, "app_today", lambda: date(2026, 10, 25))
+    cat = test_categories[0].id
+    await _spend(session, test_user, test_account, "2026-08-21", "10.00", cat)  # key 2026-09
+    await _spend(session, test_user, test_account, "2026-09-20", "20.00", cat)  # key 2026-09
+    await _spend(session, test_user, test_account, "2026-09-21", "60.00", cat)  # key 2026-10
+    await _day21(client, auth_headers, test_workspace)
+
+    # November (21 Oct - 20 Nov) is current; September and October are finished.
+    resp = await client.get(
+        "/api/budgets/suggestions",
+        params={"month": "2026-11-01", "months": 2},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["months_analyzed"] == 2
+    row = next(r for r in body["suggestions"] if r["category_id"] == str(cat))
+    assert Decimal(row["total_spent"]) == Decimal("90.00")
+    assert row["months_with_data"] == 2
+
+    resp = await client.post(
+        "/api/budgets",
+        headers=auth_headers,
+        json={"category_id": str(cat), "amount": "100.00", "month": "2026-10-01"},
+    )
+    assert resp.status_code == 201, resp.text
+    resp = await client.get(
+        "/api/budgets/rollover-summary", params={"month": "2026-10-01"}, headers=auth_headers
+    )
+    assert resp.status_code == 200, resp.text
+    assert Decimal(resp.json()["total_spent"]) == Decimal("60.00")
