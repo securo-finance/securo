@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
-import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
+import { shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { daysBetween } from '@/lib/financial-month'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -175,9 +177,10 @@ export default function DashboardPage() {
     const base = t(`dashboard.${key}`)
     return displayName ? `${base}, ${displayName}` : base
   })()
+  const financialMonth = useFinancialMonth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    return parseMonthFromParams(searchParams) ?? currentMonth()
+    return parseMonthFromParams(searchParams) ?? financialMonth.currentKey
   })
   const [drillDown, setDrillDown] = useState<DrillDownFilter | null>(null)
   // Transactions section view, mirroring the transactions page: the choice
@@ -203,11 +206,11 @@ export default function DashboardPage() {
     if (parsedMonth) {
       setSelectedMonth(parsedMonth)
     } else if (!isInitial) {
-      setSelectedMonth(currentMonth())
+      setSelectedMonth(financialMonth.currentKey)
     }
     setTxViewMode(searchParams.get('view') === 'calendar' ? 'calendar' : 'list')
     setCalendarSelectedDate(searchParams.get('day') ?? '')
-  }, [searchParams])
+  }, [searchParams, financialMonth.currentKey])
 
   // Sync selectedMonth and the transactions view back to URL
   useEffect(() => {
@@ -248,8 +251,11 @@ export default function DashboardPage() {
   const dateFnsLocale = resolveDateFnsLocale(i18n.resolvedLanguage ?? i18n.language)
   const { from: monthStart, to: monthEnd } = monthRange(selectedMonth)
   const monthParam = monthStart
+  // What the cards and drill-downs cover: the financial month (ADR 0086). The
+  // list and chart below still read the calendar month until they follow it.
+  const { from: spanStart, to: spanEnd } = financialMonth.range(selectedMonth)
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
-  const monthLabelStr = monthLabel(selectedMonth, uiLocale)
+  const monthLabelStr = financialMonth.label(selectedMonth, uiLocale)
 
   const handleMonthChange = (newMonth: string) => {
     setSelectedMonth(newMonth)
@@ -685,7 +691,7 @@ export default function DashboardPage() {
     : summary
       ? (summary.investment_accounts_primary
         ?? Object.values(summary.investment_accounts ?? {}).reduce((a, b) => a + Number(b), 0))
-      : (selectedMonth === currentMonth() ? investmentAccountsFromList : 0)
+      : (selectedMonth === financialMonth.currentKey ? investmentAccountsFromList : 0)
 
   // Available balance: checking/savings/wallet — spendable / near-liquid cash.
   // Investment brokerage accounts are excluded (issue #959); they show under
@@ -732,9 +738,10 @@ export default function DashboardPage() {
   const projectedIncome = Number(summary?.projected_income_primary ?? summary?.projected_income ?? income)
   const projectedExpenses = Number(summary?.projected_expenses_primary ?? summary?.projected_expenses ?? expenses)
   const savingsRate = income > 0 ? ((income - expenses) / income) * 100 : 0
-  const isCurrentMonth = selectedMonth === currentMonth()
-  const daysElapsed = isCurrentMonth ? new Date().getDate() : monthLastDay(selectedMonth)
-  const daysInMonth = monthLastDay(selectedMonth)
+  const isCurrentMonth = selectedMonth === financialMonth.currentKey
+  const spanDays = daysBetween(spanStart, spanEnd) + 1
+  const daysElapsed = isCurrentMonth ? daysBetween(spanStart, financialMonth.today) + 1 : spanDays
+  const daysInMonth = spanDays
   const projectedSpend = expenses > 0 && isCurrentMonth && daysElapsed > 0
     ? (expenses / daysElapsed) * daysInMonth
     : null
@@ -1046,8 +1053,8 @@ export default function DashboardPage() {
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
               type: 'credit',
-              from: monthStart,
-              to: monthEnd,
+              from: spanStart,
+              to: spanEnd,
               // The card counts only the user's share of a split; the
               // drill-down drops that while a collection scopes the view.
               ownShare: true,
@@ -1078,8 +1085,8 @@ export default function DashboardPage() {
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
               type: 'debit',
-              from: monthStart,
-              to: monthEnd,
+              from: spanStart,
+              to: spanEnd,
               ownShare: true,
             })}
           >
@@ -1278,8 +1285,8 @@ export default function DashboardPage() {
                         title: t('dashboard.drillDownCategory', { category: item.category_name, month: monthLabelStr }),
                         category_id: item.category_id,
                         type: 'debit',
-                        from: monthStart,
-                        to: monthEnd,
+                        from: spanStart,
+                        to: spanEnd,
                         // The category total counts only the user's share of
                         // a split, as the Expenses card does.
                         ownShare: true,
@@ -2018,7 +2025,7 @@ export default function DashboardPage() {
       {/* Header */}
       <PageHeader
         section={greeting}
-        title={monthLabel(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
+        title={financialMonth.label(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
         action={
           <div className="flex items-center gap-1">
             <button
@@ -2032,7 +2039,7 @@ export default function DashboardPage() {
                   className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-[180px]"
                 >
                   <CalendarIcon className="size-3.5 text-muted-foreground" />
-                  {monthLabel(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
+                  {financialMonth.label(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
                 </button>
               </PopoverTrigger>
               <PopoverContent align="center" className="w-auto p-0">
