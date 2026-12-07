@@ -83,6 +83,34 @@ def test_card_refund_with_a_negative_amount_stays_a_credit():
     assert txn.type == "credit"
 
 
+def test_sandbox_card_purchase_with_negative_amount_reads_as_a_credit():
+    """The Pluggy Bank sandbox card sends purchases as CREDIT with a negative
+    amount (homolog, #2330: SMART FIT, -89.9, operationType null). Under both
+    of Pluggy's documented rules that is an inflow, so no type/sign rule can
+    read it as a charge; this pins the behavior so it stays explicit."""
+    txn = _read(
+        _raw("sf", -89.9, "CREDIT", description="SMART FIT ACADEMIA", operationType=None),
+        "credit_card",
+    )
+    assert txn.type == "credit"
+    assert txn.previous_type is None
+
+
+@pytest.mark.parametrize(
+    ("pluggy_type", "amount"), [("LATE_PAYMENT_FEE", 500), ("IOF", 100)]
+)
+def test_card_fee_with_an_unknown_type_reads_by_the_card_sign(pluggy_type, amount):
+    """A type other than DEBIT/CREDIT used to fall back to the bank sign
+    (positive -> credit); on a card a positive amount is a charge."""
+    txn = _read(_raw("fee", amount, pluggy_type), "credit_card")
+    assert txn.type == "debit"
+
+
+@pytest.mark.parametrize(("amount", "expected"), [(-30, "credit"), (0, "credit")])
+def test_card_without_type_reads_by_the_card_sign(amount, expected):
+    assert _read(_raw("nt", amount, None), "credit_card").type == expected
+
+
 @pytest.mark.parametrize(
     ("pluggy_type", "expected"), [("DEBIT", "debit"), ("CREDIT", "credit")]
 )
