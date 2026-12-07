@@ -484,6 +484,13 @@ async def test_the_thresholds_live_next_to_the_detector():
     assert not detector.meets_auto_create_thresholds(
         CadenceEnum.MONTHLY, 30.4375, monthly, [Decimal("100")] * 4, today + timedelta(days=60)
     )
+    # Checking a record that exists, an old last charge is no reason to drop it.
+    assert detector.meets_auto_create_thresholds(
+        CadenceEnum.MONTHLY, 30.4375, monthly, [Decimal("100")] * 4, today + timedelta(days=60), still_running=False
+    )
+    assert not detector.meets_auto_create_thresholds(
+        CadenceEnum.MONTHLY, 30.4375, monthly[-2:], [Decimal("100")] * 2, today, still_running=False
+    )
     assert not detector.meets_auto_create_thresholds(
         CadenceEnum.MONTHLY, 30.4375, monthly, [Decimal("100"), Decimal("100"), Decimal("100"), Decimal("140")], today
     )
@@ -959,6 +966,28 @@ async def test_any_import_a_kept_record_needed_checks_it_again(
 
     assert (await client.delete(f"/api/import-logs/{b_id}", headers=auth_headers)).status_code == 204
     assert await _records(session, test_workspace) == []
+
+
+async def test_undoing_an_import_keeps_another_imports_record_whose_charges_stopped(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """A's monthly record whose last charge is now 70 days old is no longer
+    new-record material, but undoing B on the same account leaves it."""
+    account = await _account(session, test_user, test_workspace)
+    a, b = _logs(session, test_user, test_workspace, account, "a.csv", "b.csv")
+    await session.commit()
+    a_id, b_id = a.id, b.id
+    charges = await _charges(session, account, "Academia Forte", ["99.00"] * 4, _monthly(4), import_id=a_id)
+    await _run(session, test_workspace, [account], "import", a_id)
+    for row in charges:
+        row.date -= timedelta(days=65)
+        row.effective_date = row.date
+    await _charges(session, account, "Padaria Central", ["12.00"], [app_today()], import_id=b_id)
+
+    assert (await client.delete(f"/api/import-logs/{b_id}", headers=auth_headers)).status_code == 204
+
+    [record] = await _records(session, test_workspace)
+    assert (record.description, record.import_log_id) == ("Academia Forte", a_id)
 
 
 async def test_undoing_an_import_values_another_currency_at_its_charges_dates(

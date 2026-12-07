@@ -113,8 +113,13 @@ def meets_auto_create_thresholds(
     dates: list[date],
     amounts: list[Decimal],
     today: date,
+    *,
+    still_running: bool = True,
 ) -> bool:
-    """Whether a pattern is plain enough to become a recurring record unasked."""
+    """Whether a pattern is plain enough to become a recurring record unasked.
+
+    ``still_running=False`` drops the recency check only: an existing record
+    whose charges stopped a while ago is still the pattern it was made from."""
     if cadence not in AUTO_CREATE_CADENCES:
         return False
     if len(dates) < AUTO_CREATE_MIN_OCCURRENCES[cadence]:
@@ -122,7 +127,7 @@ def meets_auto_create_thresholds(
     gaps = [(dates[i] - dates[i - 1]).days for i in range(1, len(dates))]
     if any(gap < expected_interval * AUTO_CREATE_MIN_GAP_FRACTION for gap in gaps):
         return False
-    if (today - dates[-1]).days > expected_interval * AUTO_CREATE_MAX_CADENCES_SINCE_LAST:
+    if still_running and (today - dates[-1]).days > expected_interval * AUTO_CREATE_MAX_CADENCES_SINCE_LAST:
         return False
     return within_amount_band(amounts)
 
@@ -276,6 +281,7 @@ async def detect_recurring_patterns(
     exclude_recurring_ids: Optional[set[uuid.UUID]] = None,
     account_ids: Optional[set[uuid.UUID]] = None,
     auto_create_only: bool = False,
+    still_running: bool = True,
 ) -> RecurringDetectionResponse:
     """Scan workspace transactions and identify recurring bills, subscriptions, and regular inflows.
 
@@ -287,6 +293,8 @@ async def detect_recurring_patterns(
     ``auto_create_only`` a pattern must also pass
     ``meets_auto_create_thresholds`` (ADR 0077) on its whole charges, the
     amounts a record made from it repeats, not only their counted parts.
+    ``still_running=False`` lifts that check's recency limit, for a caller
+    asking whether an existing record still stands rather than making one.
 
     Amounts are in the workspace currency. Transactions with no FX rate are
     left out of them and their currency is reported, rather than adding
@@ -383,7 +391,7 @@ async def detect_recurring_patterns(
                     break
                 whole.append(amount)
             if len(whole) != len(sorted_txs) or not meets_auto_create_thresholds(
-                cadence, expected_interval, dates, whole, today
+                cadence, expected_interval, dates, whole, today, still_running=still_running
             ):
                 continue
 

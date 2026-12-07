@@ -347,10 +347,14 @@ async def _auto_patterns(
     workspace_id: uuid.UUID,
     account_ids: set[uuid.UUID],
     exclude_recurring_ids: Optional[set[uuid.UUID]] = None,
+    *,
+    still_running: bool = True,
 ) -> list[DetectedRecurringItem]:
     """The patterns plain enough to become records, in these accounts, each
     account read on its own: charges on two accounts never add up to one
-    pattern a record would then stand for on one of them.
+    pattern a record would then stand for on one of them. With
+    `still_running=False` a pattern whose last charge is old still counts
+    (checking records that exist, not making new ones).
 
     The detector's year of history and three charges would never admit a
     yearly bill, which shows up twice in `AUTO_CREATE_LONG_LOOKBACK_DAYS` at
@@ -368,6 +372,7 @@ async def _auto_patterns(
                 account_ids={account_id},
                 auto_create_only=True,
                 exclude_recurring_ids=exclude_recurring_ids,
+                still_running=still_running,
             )
         ).items
         seen = {(pattern_key(item.merchant_name), item.direction) for item in found}
@@ -379,6 +384,7 @@ async def _auto_patterns(
             account_ids={account_id},
             auto_create_only=True,
             exclude_recurring_ids=exclude_recurring_ids,
+            still_running=still_running,
         )
         for item in longer.items:
             if item.cadence not in detector.AUTO_CREATE_LONG_CADENCES:
@@ -628,7 +634,9 @@ async def forget_import(
     )
     if not records:
         return []
-    detected = await _auto_patterns(session, workspace_id, accounts)
+    # Charges that stopped a while ago still stand for the record they made:
+    # only what the undo took away can bring one down.
+    detected = await _auto_patterns(session, workspace_id, accounts, still_running=False)
     deleted: list[uuid.UUID] = []
     for record in records:
         support = None
