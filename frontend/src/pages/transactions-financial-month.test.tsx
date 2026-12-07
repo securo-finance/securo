@@ -1,0 +1,127 @@
+/** The month navigator follows the workspace's financial month (ADR 0086). */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+
+import TransactionsPage from '@/pages/transactions'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import { renderWithProviders, t } from '@/test/utils'
+
+const api = vi.hoisted(() => ({
+  transactions: { list: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn() },
+  categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
+  categoryGroups: { list: vi.fn() },
+  accounts: {
+    get: vi.fn(), list: vi.fn(), bills: vi.fn(), summary: vi.fn(),
+    update: vi.fn(), runningBalance: vi.fn(),
+  },
+  recurring: { list: vi.fn() },
+  payees: { list: vi.fn() },
+  admin: { accountingMode: vi.fn() },
+  groups: { get: vi.fn(), list: vi.fn() },
+  rules: { create: vi.fn() },
+  reconciliation: { suggestions: vi.fn() },
+  currencies: { list: vi.fn() },
+  settings: { attachments: vi.fn() },
+}))
+
+vi.mock('@/lib/api', () => ({
+  transactions: api.transactions,
+  categories: api.categories,
+  categoryGroups: api.categoryGroups,
+  accounts: api.accounts,
+  recurring: api.recurring,
+  payees: api.payees,
+  admin: api.admin,
+  groups: api.groups,
+  rules: api.rules,
+  reconciliation: api.reconciliation,
+  currencies: api.currencies,
+  settings: api.settings,
+}))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDateLocale: () => 'en-US',
+}))
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
+}))
+vi.mock('@/contexts/auth-context', () => ({
+  useAuth: () => ({ user: { id: 'user-1', preferences: { currency_display: 'BRL' } } }),
+}))
+vi.mock('@/contexts/workspace-context', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/contexts/workspace-context')>()
+  return { ...actual, useWorkspace: () => ({ canWrite: true, hasModule: () => true }) }
+})
+vi.mock('@/contexts/collection-filter-context', () => ({
+  useCollectionFilter: () => ({
+    collections: [], activeCollectionId: null, activeCollection: null,
+    setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,
+  }),
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  vi.setSystemTime(new Date('2026-10-25T12:00:00'))
+  api.transactions.list.mockResolvedValue({ items: [], total: 0, page: 1, limit: 50 })
+  api.categories.list.mockResolvedValue([])
+  api.categories.listIncludingHidden.mockResolvedValue([])
+  api.categoryGroups.list.mockResolvedValue([])
+  api.accounts.list.mockResolvedValue([])
+  api.recurring.list.mockResolvedValue([])
+  api.payees.list.mockResolvedValue([])
+  api.admin.accountingMode.mockResolvedValue(false)
+  api.groups.list.mockResolvedValue([])
+  api.reconciliation.suggestions.mockResolvedValue([])
+  api.currencies.list.mockResolvedValue([])
+  api.settings.attachments.mockResolvedValue(false)
+})
+
+type ContextValue = React.ContextType<typeof WorkspaceContext>
+const day21 = {
+  current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+  isLoading: false,
+} as unknown as ContextValue
+const loading = { current: null, isLoading: true } as unknown as ContextValue
+
+/** The page opened before the workspace has loaded, as on a hard reload. */
+function LateWorkspace() {
+  const [value, setValue] = useState(loading)
+  return (
+    <WorkspaceContext.Provider value={value}>
+      <button onClick={() => setValue(day21)}>load workspace</button>
+      <TransactionsPage />
+    </WorkspaceContext.Provider>
+  )
+}
+
+const lastRange = () => {
+  const { from, to } = api.transactions.list.mock.lastCall![0]
+  return { from, to }
+}
+
+describe('the transactions month under a financial month', () => {
+  it('moves the default range to the current financial month and steps by it', async () => {
+    const { user } = renderWithProviders(<LateWorkspace />, { route: '/transactions', path: '/transactions' })
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-01', to: '2026-10-31' }))
+
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' }))
+
+    await user.click(screen.getByRole('button', { name: t('transactions.monthPrevious') }))
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-09-21', to: '2026-10-20' }))
+  })
+
+  it('keeps a range the address asks for', async () => {
+    const { user } = renderWithProviders(<LateWorkspace />, {
+      route: '/transactions?from=2026-10-01&to=2026-10-31',
+      path: '/transactions',
+    })
+    await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: t('transactions.monthPrevious') })).toBeInTheDocument())
+    expect(lastRange()).toEqual({ from: '2026-10-01', to: '2026-10-31' })
+  })
+})

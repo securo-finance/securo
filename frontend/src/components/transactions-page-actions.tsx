@@ -20,6 +20,7 @@ type MonthStepperConfig = {
   locale: string
   prevLabel: string
   nextLabel: string
+  formatLabel?: (yearMonth: string, locale: string) => string
 }
 
 type ViewSwitcherConfig = TransactionsViewSwitcherProps
