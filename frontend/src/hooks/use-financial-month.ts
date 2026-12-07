@@ -16,7 +16,10 @@ import { useEffectiveTimezone } from '@/hooks/use-timezone'
 export function useFinancialMonth() {
   // Read through the context object so a tree without a workspace (a preview,
   // an isolated test) is the calendar month instead of an error.
-  const workspace = useContext(WorkspaceContext)?.current
+  const context = useContext(WorkspaceContext)
+  const workspace = context?.current
+  // Pages render before the workspace list arrives; until then the rule is unknown.
+  const ready = !context?.isLoading
   const { i18n } = useTranslation()
   const timeZone = useEffectiveTimezone()
   const mode = workspace?.financial_month_mode ?? null
@@ -34,6 +37,7 @@ export function useFinancialMonth() {
     () => ({
       rule,
       isDefault,
+      ready,
       /** Today in the workspace's calendar, `YYYY-MM-DD`. */
       today,
       /** Key of the financial month containing today. */
@@ -49,6 +53,6 @@ export function useFinancialMonth() {
           ? monthLabel(key, forLocale)
           : spanLabel(spanOfKey(rule, key), forLocale, Number(today.slice(0, 4))),
     }),
-    [rule, isDefault, today, locale],
+    [rule, isDefault, ready, today, locale],
   )
 }
