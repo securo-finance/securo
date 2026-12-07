@@ -659,3 +659,29 @@ async def test_a_buy_no_valuation_showed_counts_when_the_holding_is_sold(
 
     # 200 + 110 in, 330 out.
     assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
+
+
+@pytest.mark.asyncio
+async def test_a_buy_no_valuation_showed_counts_on_the_sale_day(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The chart ends on sell_date: the buy no valuation showed is in, like
+    the sale's 330 that left that day."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY"},
+        sell_date=day(8),
+        sell_price=Decimal("330"),
+    )
+    first = trade(asset, "buy", day(0), "10", "20")
+    second = trade(asset, "buy", day(4), "5", "22")
+    first.source = second.source = "pluggy"
+    session.add_all([first, second, close(asset, day(1), "20"), close(asset, day(5), "22")])
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(8))
+
+    assert as_pairs(points)[-1] == (day(8), pytest.approx(-20.0))

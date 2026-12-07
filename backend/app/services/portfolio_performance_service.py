@@ -1173,6 +1173,8 @@ async def _cash_flows(
             snapshot_ledger_fees[key] = snapshot_ledger_fees.get(key, Decimal("0")) + buy_fee
     snapshot_ledger_assets = [asset for asset in assets if asset.id in snapshot_ledger_trades]
     pending_at_exit: dict[uuid.UUID, float] = {}
+    # The last valuation before the holding left: its date and share count.
+    last_count: dict[uuid.UUID, tuple[date, Optional[float]]] = {}
     ledger_values = await asset_service._load_asset_native_values(
         session,
         snapshot_ledger_assets,
@@ -1193,6 +1195,8 @@ async def _cash_flows(
         if asset.sell_date is not None:
             # The valuation drops to zero the day after sell_date.
             snapshots = [point for point in snapshots if point[0] <= asset.sell_date]
+            if snapshots:
+                last_count[asset.id] = (snapshots[-1][0], snapshots[-1][2])
             snapshots.append((asset.sell_date + timedelta(days=1), 0.0, 0.0))
         ledger_flows = snapshot_ledger_flows(snapshot_ledger_trades[asset.id], snapshots)
         if asset.sell_date is not None:
@@ -1211,7 +1215,10 @@ async def _cash_flows(
             ]
         for point_date, native_flow, trade_date in ledger_flows:
             if asset.sell_date is not None and point_date > asset.sell_date:
-                # No valuation showed this trade before the holding left.
+                # No valuation showed this trade before the holding left. It
+                # leaves with the exit's own cash, on sell_date when that does.
+                if liquidate_on_sale_day:
+                    point_date = asset.sell_date
                 pending_at_exit[asset.id] = pending_at_exit.get(asset.id, 0.0) + await in_primary(
                     native_flow, asset.currency, point_date
                 )
@@ -1282,6 +1289,7 @@ async def _cash_flows(
     # provider reporting it withdrawn with no sale trade) leaves with them,
     # like a holding without a ledger, rather than vanishing as a total loss.
     held_at_sale: dict[uuid.UUID, Decimal] = {}
+    splits_to_sale: dict[uuid.UUID, list[tuple[date, Decimal, Decimal]]] = {}
     sold_by_trade: set[uuid.UUID] = set()
     trade_rows: dict[uuid.UUID, list[tuple[str, Decimal, Optional[str]]]] = {}
     for tx in tx_rows:
@@ -1296,12 +1304,29 @@ async def _cash_flows(
                     held, tx.old_units, tx.new_units,
                     legacy_precision=bool(tx.legacy_quantity_precision),
                 )
+                splits_to_sale.setdefault(asset.id, []).append(
+                    (tx.date, Decimal(str(tx.old_units)), Decimal(str(tx.new_units)))
+                )
         else:
             quantity = Decimal(str(tx.quantity))
             held += quantity if tx.kind == "buy" else -quantity
             if tx.kind == "sell":
                 sold_by_trade.add(asset.id)
         held_at_sale[asset.id] = held
+
+    def exit_with_pending_trades(asset: Asset, last_value: float) -> float:
+        """What leaves with a holding some of whose trades no valuation showed."""
+        count_date, count = last_count.get(asset.id, (None, None))
+        if count_date is not None and count is not None and count > 0:
+            # The last valuation's own price per share, for the shares the
+            # trades still hold.
+            counted = Decimal(str(count))
+            for split_date, old_units, new_units in splits_to_sale.get(asset.id, []):
+                if split_date > count_date:
+                    counted = counted * new_units / old_units
+            return last_value * float(held_at_sale[asset.id] / counted)
+        # Without a share count, the pending trades' own cash.
+        return max(last_value + pending_at_exit[asset.id], 0.0)
 
     def trend_replays_ledger(asset: Asset) -> bool:
         """Whether the trend values the holding from its trades, each on its
@@ -1353,11 +1378,15 @@ async def _cash_flows(
                 if date.fromisoformat(str(row["date"])) > asset.sell_date:
                     break
                 proceeds = float(row.get(aid, 0.0) or 0.0)
-            if asset.id in held_at_sale and not trend_replays_ledger(asset):
-                # Trades no valuation showed yet are paid on the exit day
+            if (
+                asset.id in pending_at_exit
+                and asset.id in held_at_sale
+                and not trend_replays_ledger(asset)
+            ):
+                # Some trades no valuation showed yet are paid on the exit day
                 # itself: a sale's cash already takes its shares out, a buy's
                 # shares leave with the rest.
-                proceeds = max(proceeds + pending_at_exit.get(asset.id, 0.0), 0.0)
+                proceeds = exit_with_pending_trades(asset, proceeds)
         else:
             proceeds = await in_primary(Decimal(str(sell_price)), asset.currency, asset.sell_date)
         if proceeds > 0:
