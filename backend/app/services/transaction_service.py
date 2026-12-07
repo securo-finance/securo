@@ -3214,7 +3214,7 @@ async def bulk_update_category(
     """Set one category on these transactions.
 
     `only_uncategorized` is for a category nobody typed (ADR 0076): it writes
-    only rows still without a category and not a transfer leg, checked in
+    only rows still without a category, not a transfer leg and not ignored, checked in
     the update itself, so a person's choice made meanwhile is never replaced.
     `commit=False` leaves the transaction open for a caller that writes more
     with it.
@@ -3229,7 +3229,11 @@ async def bulk_update_category(
         Transaction.has_category_lines.is_(False),
     ]
     if only_uncategorized:
-        target += [Transaction.category_id.is_(None), Transaction.transfer_pair_id.is_(None)]
+        target += [
+            Transaction.category_id.is_(None),
+            Transaction.transfer_pair_id.is_(None),
+            Transaction.is_ignored.is_(False),
+        ]
     # A category change can alter whether an allocated bank payment contributes
     # to balances, either by entering or leaving an ignored category.
     await session.execute(

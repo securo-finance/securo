@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -353,6 +353,11 @@ async def _managed_setup(session: AsyncSession, workspace_id: uuid.UUID):
     from app.models.workspace import Workspace
 
     mode = get_settings().managed_category_fallback
+    # Held active before anything is written, so a suspended workspace takes
+    # not even its settings row (ADR 0052).
+    if not await _held(session, workspace_id):
+        await session.rollback()
+        return None, None
     row = await get_settings_row(session, workspace_id)
     if row is None:
         row = CategoryFallbackSettings(workspace_id=workspace_id, enabled_at=datetime.now(timezone.utc), mode=mode)
@@ -364,6 +369,8 @@ async def _managed_setup(session: AsyncSession, workspace_id: uuid.UUID):
         row.mode = mode
         if row.enabled_at is None:
             row.enabled_at = datetime.now(timezone.utc)
+        await session.commit()
+    else:
         await session.commit()
     workspace = await session.get(Workspace, workspace_id)
     if workspace is None:
@@ -430,7 +437,9 @@ class _Cat:
     name: str
 
 
-async def _refusal(session: AsyncSession, workspace_id: uuid.UUID, answerer: _Answerer) -> Optional[str]:
+async def _refusal(
+    session: AsyncSession, workspace_id: uuid.UUID, answerer: _Answerer, mode: Optional[str] = None
+) -> Optional[str]:
     """Why this run must not send or write anything more, checked before each step.
 
     The fallback turned off or pointed at another agent, the rules module
@@ -448,12 +457,21 @@ async def _refusal(session: AsyncSession, workspace_id: uuid.UUID, answerer: _An
     workspace = await session.get(Workspace, workspace_id, populate_existing=True)
     if workspace is None or ModuleId.RULES.value not in resolve_modules(workspace):
         return "the rules module is off"
-    if not _managed():
-        current = await session.scalar(
-            select(CategoryFallbackSettings.agent_id).where(CategoryFallbackSettings.workspace_id == workspace_id)
-        )
-        if current is None or current != answerer.agent_id:
+    if _managed():
+        if mode is not None and get_settings().managed_category_fallback != mode:
+            return "the mode was changed"
+    else:
+        current = (
+            await session.execute(
+                select(CategoryFallbackSettings.agent_id, CategoryFallbackSettings.mode).where(
+                    CategoryFallbackSettings.workspace_id == workspace_id
+                )
+            )
+        ).first()
+        if current is None or current.agent_id is None or current.agent_id != answerer.agent_id:
             return "the agent was changed or removed"
+        if mode is not None and current.mode != mode:
+            return "the mode was changed"
     return await _creator_refusal(session, workspace_id, answerer.user_id)
 
 
@@ -483,6 +501,8 @@ async def run(
     answerer: Optional[_Answerer]
     if _managed():
         settings, answerer = await _managed_setup(session, workspace_id)
+        if settings is None:
+            return RunResult(status="cannot_run", error="the workspace is suspended")
     else:
         settings = await get_settings_row(session, workspace_id)
         if settings is None or settings.agent_id is None:
@@ -526,14 +546,19 @@ async def run(
     result = RunResult(status="done")
 
     for start in range(0, len(rows), BATCH_SIZE):
-        batch = rows[start : start + BATCH_SIZE]
         if start:
-            refusal = await _refusal(session, workspace_id, answerer)
+            refusal = await _refusal(session, workspace_id, answerer, mode)
             if refusal:
                 result.status, result.error = "stopped", refusal
                 break
-        if heartbeat is not None:
-            await heartbeat()
+        # Rows that changed since they were read (categorized, paired as a
+        # transfer, ignored, split) never go out.
+        batch = await _still_candidates(session, workspace_id, rows[start : start + BATCH_SIZE])
+        if not batch:
+            continue
+        if heartbeat is not None and not await heartbeat():
+            result.status, result.error = "stopped", "another run took over"
+            break
         try:
             started = datetime.now(timezone.utc)
             answer = await provider.chat(_messages(categories, batch, answerer.guidance), model=model, temperature=0.0)
@@ -561,34 +586,33 @@ async def run(
             logger.exception("category fallback: could not record usage")
             await session.rollback()
         # Whatever changed while the model was answering decides what is kept.
-        refusal = await _refusal(session, workspace_id, answerer)
+        refusal = await _refusal(session, workspace_id, answerer, mode)
         if refusal:
             await session.rollback()
             result.status, result.error = "stopped", refusal
             break
         parsed = parse_answer(answer.content, len(categories), len(batch))
-        to_apply: dict[uuid.UUID, list[uuid.UUID]] = {}
-        now = datetime.now(timezone.utc)
+        to_apply: dict[uuid.UUID, list[tuple[uuid.UUID, Optional[int]]]] = {}
         for i, row in enumerate(batch, start=1):
             cat_n, confidence = parsed.get(i, (None, None))
             category = categories[cat_n - 1] if cat_n else None
-            status = "none" if category is None else ("applied" if mode == "apply" else "pending")
+            result.read += 1
+            if category is not None and mode == "apply":
+                # Written by `_apply`, with the category, or not at all.
+                to_apply.setdefault(category.id, []).append((row.id, confidence))
+                continue
             session.add(
                 CategorySuggestion(
                     workspace_id=workspace_id,
                     transaction_id=row.id,
                     category_id=category.id if category else None,
                     confidence=confidence,
-                    status=status,
+                    status="none" if category is None else "pending",
                     agent_id=answerer.agent_id,
-                    decided_at=now if status == "applied" else None,
                 )
             )
-            result.read += 1
             if category is None:
                 result.unanswered += 1
-            elif mode == "apply":
-                to_apply.setdefault(category.id, []).append(row.id)
             else:
                 result.suggested += 1
         if not await _held(session, workspace_id):
@@ -596,8 +620,8 @@ async def run(
             result.status, result.error = "stopped", "the workspace is suspended"
             break
         await session.commit()
-        for category_id, ids in to_apply.items():
-            result.applied += await _apply(session, workspace_id, ids, category_id)
+        for category_id, answers in to_apply.items():
+            result.applied += await _apply(session, workspace_id, answers, category_id, answerer.agent_id)
 
     if result.suggested:
         await _notify(session, workspace_id)
@@ -619,37 +643,68 @@ def _messages(categories: list[_Cat], rows: list[_Row], guidance: str):
     ]
 
 
-async def _apply(
-    session: AsyncSession, workspace_id: uuid.UUID, ids: list[uuid.UUID], category_id: uuid.UUID
-) -> int:
-    """Set the agent's category, in apply mode, on the rows still open for it.
+async def _still_candidates(session: AsyncSession, workspace_id: uuid.UUID, rows: list[_Row]) -> list[_Row]:
+    """The rows of this batch the agent may still read, in their order."""
+    ids = {
+        row_id
+        for row_id in (
+            await session.execute(
+                _candidates_query(workspace_id)
+                .with_only_columns(Transaction.id)
+                .where(Transaction.id.in_([r.id for r in rows]))
+            )
+        ).scalars()
+    }
+    return [r for r in rows if r.id in ids]
 
-    One category at a time, committed on its own. If it cannot be written
-    (the category was deleted meanwhile), its answers are dropped so the
-    rows are read again by a later run instead of being skipped for good.
+
+async def _apply(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    answers: list[tuple[uuid.UUID, Optional[int]]],
+    category_id: uuid.UUID,
+    agent_id: Optional[uuid.UUID],
+) -> int:
+    """Set the agent's category, in apply mode, with its record, in one commit.
+
+    Only rows still open for it are written, and only those get an `applied`
+    record. If nothing can be written (the category deleted meanwhile, the
+    workspace suspended), nothing is kept and a later run reads them again.
     """
     from app.services.transaction_service import bulk_update_category
 
+    ids = [transaction_id for transaction_id, _ in answers]
     try:
+        await bulk_update_category(session, workspace_id, ids, category_id, only_uncategorized=True, commit=False)
+        written = set(
+            (
+                await session.execute(
+                    select(Transaction.id).where(Transaction.id.in_(ids), Transaction.category_id == category_id)
+                )
+            ).scalars()
+        )
+        now = datetime.now(timezone.utc)
+        for transaction_id, confidence in answers:
+            if transaction_id in written:
+                session.add(
+                    CategorySuggestion(
+                        workspace_id=workspace_id,
+                        transaction_id=transaction_id,
+                        category_id=category_id,
+                        confidence=confidence,
+                        status="applied",
+                        agent_id=agent_id,
+                        decided_at=now,
+                    )
+                )
         if not await _held(session, workspace_id):
             await session.rollback()
             return 0
-        changed = await bulk_update_category(
-            session, workspace_id, ids, category_id, only_uncategorized=True, commit=False
-        )
         await session.commit()
-        return changed
+        return len(written)
     except Exception:
         await session.rollback()
         logger.warning("category fallback: could not apply a category in workspace %s", workspace_id)
-        await session.execute(
-            delete(CategorySuggestion).where(
-                CategorySuggestion.workspace_id == workspace_id,
-                CategorySuggestion.transaction_id.in_(ids),
-                CategorySuggestion.status == "applied",
-            )
-        )
-        await session.commit()
         return 0
 
 
@@ -764,11 +819,31 @@ async def accept(
     by_category: dict[uuid.UUID, list[uuid.UUID]] = {}
     for transaction_id, category_id in claimed:
         by_category.setdefault(category_id, []).append(transaction_id)
-    changed = 0
+    accepted_ids: list[uuid.UUID] = []
     try:
         for category_id, ids in by_category.items():
-            changed += await bulk_update_category(
+            await bulk_update_category(
                 session, workspace_id, ids, category_id, only_uncategorized=True, commit=False
+            )
+            accepted_ids += list(
+                (
+                    await session.execute(
+                        select(Transaction.id).where(Transaction.id.in_(ids), Transaction.category_id == category_id)
+                    )
+                ).scalars()
+            )
+        # A row that changed between the claim and the write keeps its
+        # suggestion undecided; it is not counted, and teaches no rule.
+        skipped = [transaction_id for transaction_id, _ in claimed if transaction_id not in set(accepted_ids)]
+        if skipped:
+            await session.execute(
+                update(CategorySuggestion)
+                .where(
+                    CategorySuggestion.workspace_id == workspace_id,
+                    CategorySuggestion.transaction_id.in_(skipped),
+                )
+                .values(status="pending", decided_at=None)
+                .execution_options(synchronize_session=False)
             )
         if not await _held(session, workspace_id):
             raise ValueError("This workspace is suspended")
@@ -776,7 +851,7 @@ async def accept(
         await session.rollback()
         raise
     await session.commit()
-    accepted_ids = [transaction_id for transaction_id, _ in claimed]
+    changed = len(accepted_ids)
     if accepted_ids:
         await _notify(session, workspace_id)
     return changed, await _rule_hints(session, workspace_id, accepted_ids)

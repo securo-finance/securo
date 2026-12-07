@@ -92,8 +92,9 @@ async def _categorize(workspace_id: uuid.UUID, backfill: bool) -> dict:
         await client.aclose()
         return {"status": "busy"}
 
-    async def renew() -> None:
-        await client.eval(_RENEW, 1, key, token, _LEASE_SECONDS)
+    async def renew() -> bool:
+        """False once another run holds the lease: this one must stop."""
+        return bool(await client.eval(_RENEW, 1, key, token, _LEASE_SECONDS))
 
     engine, maker = _engine_and_maker()
     try:

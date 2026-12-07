@@ -116,7 +116,10 @@ describe('CategoryFallbackRow choices', () => {
     })
     renderWithProviders(<CategoryFallbackRow canWrite />)
     fireEvent.click(await screen.findByText(t('categoryFallback.askAgent')))
+    // Give a write every chance to start before saying it never did.
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(api.categoryFallback.update).not.toHaveBeenCalled()
+    expect(screen.getByLabelText(t('categoryFallback.agent'))).toHaveValue('a2')
   })
 
   it('shows the mode of another member\'s agent without offering to change it', async () => {

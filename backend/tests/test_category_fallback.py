@@ -49,8 +49,8 @@ async def _tx(session, account, description, **over) -> Transaction:
         description=description,
         amount=Decimal(over.pop("amount", "-12.50")),
         currency="USD",
-        date=date(2026, 12, 1),
-        effective_date=date(2026, 12, 1),
+        date=over.get("date", date(2026, 12, 1)),
+        effective_date=over.pop("date", date(2026, 12, 1)),
         type=over.pop("type", "debit"),
         source=over.pop("source", "manual"),
         **over,
@@ -611,10 +611,82 @@ def test_older_ones_wait_for_a_running_pass_and_a_scheduled_one_skips(monkeypatc
 
     later: list[tuple] = []
     monkeypatch.setattr(tasks, "_categorize", busy)
-    monkeypatch.setattr(tasks.categorize_workspace, "apply_async", lambda args, countdown: later.append(args))
+    monkeypatch.setattr(
+        tasks.categorize_workspace, "apply_async", lambda args, countdown: later.append((args, countdown))
+    )
     workspace = str(uuid.uuid4())
     assert tasks.categorize_workspace(workspace, True) == {"status": "retrying"}
-    assert later == [(workspace, True, 1)]
+    # It waits for the running pass instead of spending its retries at once.
+    assert later == [((workspace, True, 1), tasks._BUSY_RETRY_SECONDS)] and tasks._BUSY_RETRY_SECONDS > 0
     assert tasks.categorize_workspace(workspace, False) == {"status": "busy"}
     assert tasks.categorize_workspace(workspace, True, tasks._BUSY_RETRIES) == {"status": "busy"}
-    assert later == [(workspace, True, 1)]
+    assert len(later) == 1
+
+
+async def test_a_run_stops_when_the_mode_changes_between_batches(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    await _categories(session, test_workspace, test_user)
+    for i in range(3):
+        await _tx(session, test_account, f"SHOP {i}")
+    await _settings(session, test_workspace, test_agent, mode="apply")
+    workspace_id = test_workspace.id
+    monkeypatch.setattr(fallback, "BATCH_SIZE", 2)
+
+    class SwitchesToSuggest(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            await session.execute(
+                update(CategoryFallbackSettings)
+                .where(CategoryFallbackSettings.workspace_id == workspace_id)
+                .values(mode="suggest")
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    provider = SwitchesToSuggest([_answer([{"t": 1, "c": 1}, {"t": 2, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, workspace_id, backfill=True)
+    # Nothing is applied without review once the person asked for review.
+    assert result.status == "stopped" and result.applied == 0
+    assert (await session.execute(select(CategorySuggestion))).first() is None
+
+
+async def test_a_row_ignored_during_a_run_is_not_sent_in_a_later_batch(
+    session, test_user, test_workspace, test_account, test_agent, monkeypatch
+):
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "FIRST", date=date(2026, 12, 3))
+    later = await _tx(session, test_account, "IGNORED MEANWHILE", date=date(2026, 12, 1))
+    await _settings(session, test_workspace, test_agent)
+    workspace_id, later_id = test_workspace.id, later.id
+    monkeypatch.setattr(fallback, "BATCH_SIZE", 1)
+
+    class IgnoresTheSecond(_ScriptedProvider):
+        async def chat(self, messages, **kwargs):
+            await session.execute(
+                update(Transaction).where(Transaction.id == later_id).values(is_ignored=True)
+            )
+            await session.commit()
+            return await super().chat(messages, **kwargs)
+
+    provider = IgnoresTheSecond([_answer([{"t": 1, "c": 1}])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, workspace_id, backfill=True)
+    assert result.read == 1 and len(provider.requests) == 1
+    assert "IGNORED MEANWHILE" not in provider.requests[0][1].content
+
+
+async def test_a_run_stops_when_its_lease_is_lost(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    await _categories(session, test_workspace, test_user)
+    await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent)
+
+    async def lost() -> bool:
+        return False
+
+    provider = _ScriptedProvider([])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True, heartbeat=lost)
+    assert result.status == "stopped" and provider.requests == []
