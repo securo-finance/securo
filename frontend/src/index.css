@@ -170,6 +170,20 @@
   h1, h2, h3 {
     letter-spacing: -0.035em;
   }
+  /* The page scrolls on the document and its content is centred. Without a
+     reserved gutter, a page short enough to lose its scrollbar (a report tab
+     while it loads, or a short one) sits half a scrollbar to the right of the
+     others, and jumps back when the scrollbar returns. */
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
+/* With the gutter reserved, the margin Radix adds to the body to stand in for
+   the scrollbar it hides while a dialog is open would reserve that space
+   twice and squeeze the page. Unlayered and more specific than Radix's rule. */
+html body[data-scroll-locked] {
+  margin-right: 0 !important;
 }
 
 /* Installed PWA: there is no browser chrome to refresh from, so a rubber-band
