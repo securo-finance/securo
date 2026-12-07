@@ -1758,7 +1758,11 @@
     "deleted": "周期性交易已删除",
     "confirmDeleteTitle": "删除周期性交易？",
     "generated": "已生成 {{count}} 笔交易",
-    "generatePending": "生成待入账交易",
+    "detected": "已识别",
+    "detectedFilter": "正在显示从您的交易中发现的周期项目",
+    "detectedEmpty": "没有已识别的周期项目",
+    "showAll": "显示全部",
+    "generatePending":"生成待入账交易",
     "autoGenerate": "自动生成交易",
     "autoGenerateHelp": "每次账单到期时自动创建一笔交易。关闭后将等待真实扣款（例如通过银行同步），在此之前仅显示为即将到期。",
     "fxEstimate": "基于最新汇率（{{rate}}）估算，最终金额可能会有变动。",
@@ -5189,6 +5193,10 @@
         "label": "账户关闭",
         "hint": "您的账户关闭日期已设定或更改。"
       },
+      "recurring_detected": {
+        "label": "已识别的周期项目",
+        "hint": "根据您交易中的规律创建了周期项目。"
+      },
       "agent_routine": {
         "label": "例行任务",
         "hint": "智能体的例行任务报告了一些内容。"
@@ -5204,6 +5212,13 @@
       "batch": "{{actor}} 添加了 {{number}} 笔共享支出",
       "share": "你在 {{group}} 中的份额：{{amount}}",
       "paid": "{{actor}} 记录了一笔付款"
+    },
+    "detected": {
+      "assistant_one": "您的助手在交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "assistant_other": "您的助手在交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "neutral_one": "我们在您的交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "neutral_other": "我们在您的交易中发现了规律，并创建了 {{count}} 个周期项目。",
+      "detail": "如果其中有不是真正周期性的项目，您可以将其删除。"
     },
     "routine": {
       "detail": "例行任务：{{name}}"

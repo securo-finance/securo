@@ -126,6 +126,8 @@ async def update_recurring_transaction(
         recurring = await recurring_transaction_service.update_recurring_transaction(
             session, recurring_id, ctx.workspace.id, data
         )
+    except recurring_transaction_service.RecurringConflictError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except (MoneyOutOfRange, UnsupportedCurrency) as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except ValueError as e:

@@ -1759,7 +1759,11 @@
     "updated": "Terugkerende transactie bijgewerkt",
     "deleted": "Terugkerende transactie verwijderd",
     "generated": "{{count}} transacties gegenereerd",
-    "generatePending": "In behandeling genereren",
+    "detected": "Gedetecteerd",
+    "detectedFilter": "Terugkerende posten gevonden in je transacties",
+    "detectedEmpty": "Geen gedetecteerde terugkerende posten",
+    "showAll": "Alles tonen",
+    "generatePending":"In behandeling genereren",
     "autoGenerate": "Transacties automatisch genereren",
     "autoGenerateHelp": "Maak een transactie aan elke keer dat deze rekening moet worden betaald. Schakel uit om te wachten op de werkelijke afschrijving (bijvoorbeeld via banksynchronisatie) en toon deze tot die tijd alleen als aankomend.",
     "fxEstimate": "Schatting gebaseerd op de laatste wisselkoers ({{rate}}). Het eindbedrag kan veranderen.",
@@ -5191,6 +5195,10 @@
         "label": "Account sluiten",
         "hint": "De dag waarop je account sluit is vastgesteld of gewijzigd."
       },
+      "recurring_detected": {
+        "label": "Gedetecteerde terugkerende posten",
+        "hint": "Er zijn terugkerende posten gemaakt op basis van patronen in je transacties."
+      },
       "agent_routine": {
         "label": "Routines",
         "hint": "De routine van een agent meldde iets."
@@ -5206,6 +5214,13 @@
       "batch": "{{actor}} heeft gedeelde uitgaven toegevoegd: {{number}}",
       "share": "Jouw deel in {{group}}: {{amount}}",
       "paid": "{{actor}} heeft een betaling vastgelegd"
+    },
+    "detected": {
+      "assistant_one": "Je assistent vond patronen in je transacties en maakte {{count}} terugkerende post aan.",
+      "assistant_other": "Je assistent vond patronen in je transacties en maakte {{count}} terugkerende posten aan.",
+      "neutral_one": "We vonden patronen in je transacties en maakten {{count}} terugkerende post aan.",
+      "neutral_other": "We vonden patronen in je transacties en maakten {{count}} terugkerende posten aan.",
+      "detail": "Is er een niet echt terugkerend, dan kun je die verwijderen."
     },
     "routine": {
       "detail": "Routine: {{name}}"

@@ -1840,7 +1840,11 @@
     "generated_few": "{{count}} transakcie vygenerované",
     "generated_many": "{{count}} transakcie vygenerované",
     "generated_other": "{{count}} transakcií vygenerovaných",
-    "generatePending": "Vygenerovať čakajúce",
+    "detected": "Rozpoznané",
+    "detectedFilter": "Zobrazujú sa opakované položky nájdené vo vašich transakciách",
+    "detectedEmpty": "Žiadne rozpoznané opakované položky",
+    "showAll": "Zobraziť všetko",
+    "generatePending":"Vygenerovať čakajúce",
     "autoGenerate": "Generovať transakcie automaticky",
     "autoGenerateHelp": "Vytvorí transakciu vždy, keď je táto platba splatná. Vypni, ak chceš počkať na skutočnú platbu (napr. zo synchronizácie banky) a dovtedy ju zobrazovať len ako nadchádzajúcu.",
     "fxEstimate": "Odhad podľa posledného výmenného kurzu ({{rate}}). Konečná suma sa môže zmeniť.",
@@ -5385,6 +5389,10 @@
         "label": "Uzavretie účtu",
         "hint": "Deň uzavretia vášho účtu bol stanovený alebo zmenený."
       },
+      "recurring_detected": {
+        "label": "Rozpoznané opakované položky",
+        "hint": "Z opakujúcich sa vzorov vo vašich transakciách sa vytvorili opakované položky."
+      },
       "agent_routine": {
         "label": "Rutiny",
         "hint": "Rutina agenta niečo oznámila."
@@ -5400,6 +5408,17 @@
       "batch": "{{actor}}: pridané zdieľané výdavky: {{number}}",
       "share": "Váš podiel v skupine {{group}}: {{amount}}",
       "paid": "{{actor}}: zaznamenaná platba"
+    },
+    "detected": {
+      "assistant_one": "Váš asistent našiel vo vašich transakciách vzory a vytvoril {{count}} opakovanú položku.",
+      "assistant_few": "Váš asistent našiel vo vašich transakciách vzory a vytvoril {{count}} opakované položky.",
+      "assistant_many": "Váš asistent našiel vo vašich transakciách vzory a vytvoril {{count}} opakovanej položky.",
+      "assistant_other": "Váš asistent našiel vo vašich transakciách vzory a vytvoril {{count}} opakovaných položiek.",
+      "neutral_one": "Našli sme vo vašich transakciách vzory a vytvorili {{count}} opakovanú položku.",
+      "neutral_few": "Našli sme vo vašich transakciách vzory a vytvorili {{count}} opakované položky.",
+      "neutral_many": "Našli sme vo vašich transakciách vzory a vytvorili {{count}} opakovanej položky.",
+      "neutral_other": "Našli sme vo vašich transakciách vzory a vytvorili {{count}} opakovaných položiek.",
+      "detail": "Ak niektorá z nich v skutočnosti nie je opakovaná, môžete ju odstrániť."
     },
     "routine": {
       "detail": "Rutina: {{name}}"

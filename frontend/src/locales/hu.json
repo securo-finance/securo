@@ -1758,7 +1758,11 @@
     "deleted": "Ismétlődő tranzakció törölve",
     "confirmDeleteTitle": "Törlöd az ismétlődő tranzakciót?",
     "generated": "{{count}} tranzakció létrehozva",
-    "generatePending": "Esedékesek létrehozása",
+    "detected": "Felismert",
+    "detectedFilter": "A tranzakcióidban talált ismétlődő tételek",
+    "detectedEmpty": "Nincsenek felismert ismétlődő tételek",
+    "showAll": "Összes mutatása",
+    "generatePending":"Esedékesek létrehozása",
     "autoGenerate": "Tranzakciók automatikus létrehozása",
     "autoGenerateHelp": "Minden esedékességkor létrejön egy tranzakció. Kapcsold ki, ha inkább megvárnád a tényleges terhelést (pl. banki szinkronizálásból) – addig csak közelgő tételként jelenik meg.",
     "fxEstimate": "Becslés a legutóbbi árfolyam ({{rate}}) alapján. A végleges összeg eltérhet.",
@@ -5189,6 +5193,10 @@
         "label": "Fiók megszüntetése",
         "hint": "A fiókja megszűnésének napját beállították vagy módosították."
       },
+      "recurring_detected": {
+        "label": "Felismert ismétlődő tételek",
+        "hint": "A tranzakcióid mintái alapján ismétlődő tételek jöttek létre."
+      },
       "agent_routine": {
         "label": "Rutinok",
         "hint": "Egy ügynök rutinja jelentett valamit."
@@ -5204,6 +5212,13 @@
       "batch": "{{actor}} közös kiadásokat adott hozzá: {{number}}",
       "share": "A te részed itt: {{group}}: {{amount}}",
       "paid": "{{actor}} fizetést rögzített"
+    },
+    "detected": {
+      "assistant_one": "Az asszisztensed mintákat talált a tranzakcióidban, és létrehozott {{count}} ismétlődő tételt.",
+      "assistant_other": "Az asszisztensed mintákat talált a tranzakcióidban, és létrehozott {{count}} ismétlődő tételt.",
+      "neutral_one": "Mintákat találtunk a tranzakcióidban, és létrehoztunk {{count}} ismétlődő tételt.",
+      "neutral_other": "Mintákat találtunk a tranzakcióidban, és létrehoztunk {{count}} ismétlődő tételt.",
+      "detail": "Ha valamelyik nem igazán ismétlődő, törölheted."
     },
     "routine": {
       "detail": "Rutin: {{name}}"

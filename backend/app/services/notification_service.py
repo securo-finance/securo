@@ -59,9 +59,15 @@ GROUP_SETTLEMENT: NotificationKind = "group_settlement"
 QUOTA_EXCESS: NotificationKind = "quota_excess"
 ACCOUNT_CLOSING: NotificationKind = "account_closing"
 AGENT_ROUTINE: NotificationKind = "agent_routine"
+RECURRING_DETECTED: NotificationKind = "recurring_detected"
 
 #: Kinds that only inform: told once, where it happens, and done once read.
-_EVENTS: tuple[NotificationKind, ...] = (GROUP_EXPENSE, GROUP_SETTLEMENT, AGENT_ROUTINE)
+_EVENTS: tuple[NotificationKind, ...] = (
+    GROUP_EXPENSE,
+    GROUP_SETTLEMENT,
+    AGENT_ROUTINE,
+    RECURRING_DETECTED,
+)
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,9 @@ _KINDS: dict[NotificationKind, _Kind] = {
     ACCOUNT_CLOSING: _Kind(writers=False, managed=True),
     # A routine's report goes to whoever set it up (ADR 0070).
     AGENT_ROUTINE: _Kind(agents=True),
+    # Recurring records created from patterns in new transactions (ADR 0077):
+    # whoever can delete one that isn't really recurring.
+    RECURRING_DETECTED: _Kind(ModuleId.RECURRING),
 }
 
 #: Failures only the person can end; the others may pass on their own, so they
@@ -284,6 +293,51 @@ async def routine_reported(
         created_at=_now(),
     )
     await _raise(session, row, _now())
+
+
+# --- Detected recurring records (ADR 0077) ----------------------------------
+
+
+async def recurring_detected(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    run_id: uuid.UUID,
+    recurring_ids: list[uuid.UUID],
+    trigger: str,
+) -> int:
+    """A detection run created recurring records: tell who can delete them.
+
+    One per run that created at least one, none otherwise. `assistant` lets
+    the client choose its wording: the assistant found them when the agents
+    module is on. Does not commit; returns how many people were told."""
+    from app.agents.config import get_agent_settings
+
+    if not recurring_ids:
+        return 0
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None or not _has(workspace, RECURRING_DETECTED):
+        return 0
+    data = {
+        "count": len(recurring_ids),
+        "recurring_ids": [str(value) for value in recurring_ids],
+        "trigger": trigger,
+        "assistant": bool(get_agent_settings().enabled),
+    }
+    now = _now()
+    told = 0
+    for user_id in await _recipients(session, workspace_id, RECURRING_DETECTED):
+        row = Notification(
+            workspace_id=workspace_id,
+            user_id=user_id,
+            kind=RECURRING_DETECTED,
+            dedup_key=f"recurring_detected:{run_id}",
+            data=data,
+            created_at=now,
+        )
+        await _raise(session, row, now)
+        told += 1
+    return told
 
 
 # --- Reconciling ------------------------------------------------------------

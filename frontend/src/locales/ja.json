@@ -1758,6 +1758,10 @@
     "deleted": "定期取引を削除しました",
     "confirmDeleteTitle": "定期取引を削除しますか?",
     "generated": "{{count}}件の取引を生成しました",
+    "detected": "検出",
+    "detectedFilter": "取引から見つかった定期項目を表示しています",
+    "detectedEmpty": "検出された定期項目はありません",
+    "showAll": "すべて表示",
     "generatePending": "保留中を生成",
     "autoGenerate": "取引を自動生成",
     "autoGenerateHelp": "この支払いの期日が来るたびに取引を作成します。オフにすると、実際の請求(銀行同期など)を待ち、それまでは予定として表示するだけになります。",
@@ -5189,6 +5193,10 @@
         "label": "アカウントの閉鎖",
         "hint": "アカウントが閉鎖される日が設定または変更されました。"
       },
+      "recurring_detected": {
+        "label": "検出された定期項目",
+        "hint": "取引のパターンから定期項目が作成されました。"
+      },
       "agent_routine": {
         "label": "ルーティン",
         "hint": "エージェントのルーティンが報告しました。"
@@ -5204,6 +5212,13 @@
       "batch": "{{actor}}が共有支出を追加しました：{{number}}件",
       "share": "{{group}}でのあなたの負担：{{amount}}",
       "paid": "{{actor}}が支払いを記録しました"
+    },
+    "detected": {
+      "assistant_one": "アシスタントが取引のパターンを見つけ、定期項目を{{count}}件作成しました。",
+      "assistant_other": "アシスタントが取引のパターンを見つけ、定期項目を{{count}}件作成しました。",
+      "neutral_one": "取引のパターンが見つかり、定期項目を{{count}}件作成しました。",
+      "neutral_other": "取引のパターンが見つかり、定期項目を{{count}}件作成しました。",
+      "detail": "実際には定期的でないものがあれば、削除できます。"
     },
     "routine": {
       "detail": "ルーティン: {{name}}"

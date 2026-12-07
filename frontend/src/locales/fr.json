@@ -1764,7 +1764,11 @@
     "deleted": "Transaction récurrente supprimée",
     "confirmDeleteTitle": "Supprimer la transaction récurrente ?",
     "generated": "{{count}} transactions générées",
-    "generatePending": "Générer les transactions en attente",
+    "detected": "Détectée",
+    "detectedFilter": "Affichage des récurrences trouvées dans vos transactions",
+    "detectedEmpty": "Aucune récurrence détectée",
+    "showAll": "Tout afficher",
+    "generatePending":"Générer les transactions en attente",
     "autoGenerate": "Générer les transactions automatiquement",
     "autoGenerateHelp": "Créer une transaction à chaque échéance de cette facture. Désactivez pour attendre le prélèvement réel (ex. via la synchronisation bancaire) et l'afficher uniquement comme à venir jusque-là.",
     "fxEstimate": "Estimation basée sur le dernier taux de change ({{rate}}). Le montant final peut varier.",
@@ -5204,6 +5208,10 @@
         "label": "Fermeture du compte",
         "hint": "Le jour de fermeture de votre compte a été fixé ou modifié."
       },
+      "recurring_detected": {
+        "label": "Récurrences détectées",
+        "hint": "Des récurrences ont été créées à partir de motifs dans vos transactions."
+      },
       "agent_routine": {
         "label": "Routines",
         "hint": "La routine d'un agent a rapporté quelque chose."
@@ -5219,6 +5227,15 @@
       "batch": "{{actor}} a ajouté des dépenses partagées : {{number}}",
       "share": "Votre part dans {{group}} : {{amount}}",
       "paid": "{{actor}} a enregistré un paiement"
+    },
+    "detected": {
+      "assistant_one": "Votre assistant a trouvé des motifs dans vos transactions et a créé {{count}} récurrence.",
+      "assistant_many": "Votre assistant a trouvé des motifs dans vos transactions et a créé {{count}} récurrences.",
+      "assistant_other": "Votre assistant a trouvé des motifs dans vos transactions et a créé {{count}} récurrences.",
+      "neutral_one": "Nous avons trouvé des motifs dans vos transactions et créé {{count}} récurrence.",
+      "neutral_many": "Nous avons trouvé des motifs dans vos transactions et créé {{count}} récurrences.",
+      "neutral_other": "Nous avons trouvé des motifs dans vos transactions et créé {{count}} récurrences.",
+      "detail": "Si l'une d'elles n'est pas vraiment récurrente, vous pouvez la supprimer."
     },
     "routine": {
       "detail": "Routine : {{name}}"
