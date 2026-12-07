@@ -2461,9 +2461,36 @@ async def _netting_effects_by_date(
         select(Transaction.id, curve_date.label("curve_date"))
         .join(Account, Transaction.account_id == Account.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
-        .where(*filters, on_a_live_link(workspace_id))
+        .where(*filters, ~_held_installment_clause(), on_a_live_link(workspace_id))
     )
     in_curve: dict[uuid.UUID, date] = {tx_id: day for tx_id, day in result.all()}
+    # An installment a provider balance holds is in the curve from the day of
+    # its purchase, pending or posted (``_installment_purchase_effects_by_date``),
+    # so its share moves there too.
+    today = app_today()
+    held = await session.execute(
+        select(
+            Transaction.id, Transaction.date,
+            Transaction.installment_purchase_date, Transaction.installment_number,
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            *_balance_eligibility_filters(workspace_id, account_ids),
+            _held_installment_clause(),
+            on_a_live_link(workspace_id),
+        )
+    )
+    for tx_id, row_date, purchase_date, number in held.all():
+        purchased = _installment_purchased_on(row_date, purchase_date, number, today)
+        if month_starts is not None:
+            inside = any(
+                m.replace(day=1) <= purchased < _month_range(m)[1] for m in month_starts
+            )
+        else:
+            inside = start <= purchased < end
+        if inside:
+            in_curve[tx_id] = purchased
     if not in_curve:
         return {}
     pairs = await live_allocations_for(session, in_curve, workspace_id)
@@ -3008,7 +3035,8 @@ async def get_balance_history(
                 if tx.is_ignored or (tx.category and tx.category.is_ignored):
                     continue
                 if _is_held_installment(tx):
-                    # The starting balance holds it since its purchase.
+                    # The starting balance holds it since its purchase, and
+                    # the netting before the month its share (#2280).
                     continue
                 if (
                     tx.account
@@ -3045,7 +3073,8 @@ async def get_balance_history(
             if tx.is_ignored or (tx.category and tx.category.is_ignored):
                 continue
             if _is_held_installment(tx):
-                # Counted from its purchase by the start or the purchase effects.
+                # Counted from its purchase by the start or the purchase
+                # effects, its share by the netting effects (#2280).
                 continue
             amount = _signed_transaction_amount(tx) * forecast_shares.get(tx.id, 1.0)
             if (

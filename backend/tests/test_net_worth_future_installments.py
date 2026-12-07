@@ -814,3 +814,77 @@ async def test_accrual_due_month_counts_a_held_installment_once(
 
     assert history.opening_balance == pytest.approx(-200.0)
     assert all(point.balance == pytest.approx(-200.0) for point in history.current)
+
+
+async def _reimbursed_held_installment(session, user, workspace) -> None:
+    """A card owing 200: one pending installment of 200, bought 40 days ago
+    and billed yesterday, linked as the anchor of a 100 payback that reached a
+    checking account holding 1300 before it."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    today = date.today()
+    card = await _card(session, user, workspace, balance="200", credit_limit="5000")
+    purchase = await _charge(
+        session, card, 200, today - timedelta(days=1),
+        purchased=today - timedelta(days=40), number=1,
+    )
+    checking = Account(
+        id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id, name="Checking",
+        type="checking", balance=Decimal("0"), currency=card.currency,
+    )
+    session.add(checking)
+    await session.flush()
+
+    def row(amount: str, on: date, type_: str) -> Transaction:
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+            account_id=checking.id, description="Row", amount=Decimal(amount),
+            currency=checking.currency, date=on, type=type_, source="manual",
+            status="posted", created_at=datetime.now(timezone.utc),
+        )
+        session.add(tx)
+        return tx
+
+    row("1300", today - timedelta(days=200), "credit")
+    payback = row("100", today - timedelta(days=1), "credit")
+    await session.flush()
+    await reimbursement_service.replace_allocations(
+        session, purchase,
+        [ReimbursementAllocationInput(counterpart_id=payback.id, amount=Decimal("100"))],
+    )
+    await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_reimbursed_held_installment_is_netted_by_its_share(
+    session, test_user, test_workspace
+):
+    """Netting takes the payback off and gives the held installment back the
+    part it paid, so a settled link leaves the netted curve on the real
+    balance (1400 - 200): this month today, and the next month's opening."""
+    await _reimbursed_held_installment(session, test_user, test_workspace)
+    today = date.today()
+    this_month = today.replace(day=1)
+    next_month = (this_month + timedelta(days=32)).replace(day=1)
+
+    real = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=this_month,
+        comparison_months=[_previous_month(this_month)], netting=False,
+    )
+    netted = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=this_month,
+        comparison_months=[_previous_month(this_month)],
+    )
+    assert netted.netted
+    real_today = {p.day: p.balance for p in real.current}[today.day]
+    netted_today = {p.day: p.balance for p in netted.current}[today.day]
+    assert real_today == pytest.approx(1200.0)
+    assert netted_today == pytest.approx(1200.0)
+
+    upcoming = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=next_month,
+        comparison_months=[this_month],
+    )
+    assert upcoming.netted
+    assert upcoming.opening_balance == pytest.approx(1200.0)
