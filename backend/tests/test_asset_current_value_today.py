@@ -126,3 +126,56 @@ async def test_live_asset_totals_leave_out_a_future_valuation(
     totals, _ = await get_asset_values_at(session, test_workspace.id, by_workspace=True)
 
     assert totals == {"BRL": 1000.0}
+
+
+@pytest.mark.asyncio
+async def test_growth_rule_keeps_accruing_past_a_future_valuation(
+    session: AsyncSession, test_user: User, test_workspace: Workspace
+):
+    """A valuation typed ahead of time does not stop the rule: it grows from
+    the value the asset has today until that valuation's own day arrives."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, patch
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import select
+
+    from app.tasks import asset_tasks
+
+    today = app_today()
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Growing", type="investment", currency="BRL",
+        valuation_method="growth_rule", growth_type="absolute",
+        growth_rate=Decimal("1"), growth_frequency="daily",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all([
+        AssetValue(
+            id=uuid.uuid4(), asset_id=asset.id, workspace_id=test_workspace.id,
+            amount=Decimal("100"), date=today - timedelta(days=3), source="manual",
+        ),
+        AssetValue(
+            id=uuid.uuid4(), asset_id=asset.id, workspace_id=test_workspace.id,
+            amount=Decimal("5000"), date=today + timedelta(days=30), source="manual",
+        ),
+    ])
+    await session.commit()
+
+    @asynccontextmanager
+    async def _session():
+        yield session
+
+    with patch.object(asset_tasks, "_make_session_maker", return_value=(AsyncMock(), _session)), \
+         patch.object(asset_tasks, "get_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_tasks, "get_workspace_timezone", new=AsyncMock(return_value=ZoneInfo("UTC"))), \
+         patch.object(asset_tasks, "today_in", return_value=today):
+        assert await asset_tasks._apply_growth_rules() == 3
+
+    rows = (await session.execute(
+        select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.source == "rule")
+        .order_by(AssetValue.date)
+    )).scalars().all()
+    assert [r.date for r in rows] == [today - timedelta(days=i) for i in (2, 1, 0)]
+    assert [r.amount for r in rows] == [Decimal("101"), Decimal("102"), Decimal("103")]
