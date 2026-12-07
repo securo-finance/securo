@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Optional
 
 import pytest
+from sqlalchemy import select
 
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
@@ -516,3 +517,210 @@ async def test_a_series_entered_by_hand_on_a_connected_card_is_not_held(
 
     assert before == pytest.approx(0.0)
     assert effects == {}
+
+
+async def _card_with_an_old_series(session, user, workspace) -> tuple[Account, date]:
+    """A 3x200 purchase made 60 days ago on a card owing 600: the first
+    installment billed that day, the second 30 days ago, the third ahead."""
+    today = date.today()
+    purchased = today - timedelta(days=60)
+    card = await _card(session, user, workspace, balance="600", credit_limit="5000")
+    await _charge(session, card, 200, purchased, purchased=purchased, number=1, status="posted")
+    await _charge(
+        session, card, 200, today - timedelta(days=30), purchased=purchased, number=2,
+        status="posted",
+    )
+    await _charge(session, card, 200, today + timedelta(days=30), purchased=purchased, number=3)
+    return card, purchased
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_pending", [False, True])
+async def test_an_old_purchase_billed_after_the_snapshot_stays_in_it(
+    session, test_user, test_workspace, include_pending
+):
+    """The provider balance held the whole series from the day of the
+    purchase, so an installment billed after a snapshot is not taken back off
+    it: the debt does not move on the day the installment is billed."""
+    card, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
+    today = date.today()
+    expected = {
+        purchased - timedelta(days=1): 0.0,
+        purchased: -600.0,
+        today - timedelta(days=45): -600.0,
+        today - timedelta(days=31): -600.0,
+        today - timedelta(days=30): -600.0,
+        today - timedelta(days=1): -600.0,
+        today: -600.0,
+    }
+
+    batched = await _account_balances_at(
+        session, [card], list(expected), include_pending=include_pending
+    )
+    for cutoff, value in expected.items():
+        single = await _account_balance_at(
+            session, card, cutoff, include_pending=include_pending
+        )
+        totals = await _total_balance_by_currency(
+            session, test_workspace.id, cutoff, include_pending=include_pending
+        )
+        assert single == pytest.approx(value), cutoff
+        assert batched[(card.id, cutoff)] == pytest.approx(value), cutoff
+        assert totals[card.currency] == pytest.approx(value), cutoff
+
+
+@pytest.mark.asyncio
+async def test_a_pending_installment_of_an_old_purchase_stays_in_a_past_snapshot(
+    session, test_user, test_workspace
+):
+    """Pending or posted, the provider balance holds the installment, so a
+    posted-only snapshot after the purchase keeps it too."""
+    today = date.today()
+    purchased = today - timedelta(days=60)
+    card = await _card(session, test_user, test_workspace, balance="400", credit_limit="5000")
+    await _charge(session, card, 200, purchased, purchased=purchased, number=1, status="posted")
+    await _charge(session, card, 200, today - timedelta(days=2), purchased=purchased, number=2)
+
+    for cutoff in (today - timedelta(days=45), today - timedelta(days=1)):
+        assert await _account_balance_at(session, card, cutoff) == pytest.approx(-400.0)
+        batched = await _account_balances_at(session, [card], [cutoff])
+        assert batched[(card.id, cutoff)] == pytest.approx(-400.0)
+        totals = await _total_balance_by_currency(session, test_workspace.id, cutoff)
+        assert totals[card.currency] == pytest.approx(-400.0)
+
+
+@pytest.mark.asyncio
+async def test_curves_follow_the_snapshots_through_an_old_series(
+    session, test_user, test_workspace
+):
+    """The balance curve and the calendar walk the rows from a snapshot. An
+    installment of an old purchase billed inside them moves neither, so
+    every day lands on that day's snapshot."""
+    _, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
+    today = date.today()
+    month = (today - timedelta(days=30)).replace(day=1)
+
+    history = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=month,
+        comparison_months=[_previous_month(month)],
+    )
+    for point in history.current:
+        day = month.replace(day=point.day)
+        if day > today:
+            break
+        assert point.balance == pytest.approx(
+            await _balance_at(session, test_workspace.id, day)
+        ), day
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=month
+    )
+    for day in calendar.days:
+        if day.date > today:
+            break
+        assert day.ending_balance == pytest.approx(
+            await _balance_at(session, test_workspace.id, day.date, include_pending=True)
+        ), day.date
+
+
+@pytest.mark.asyncio
+async def test_purchase_effects_move_an_old_installment_to_its_purchase(
+    session, test_user, test_workspace
+):
+    """The walk takes a billed installment off its own day and puts it on the
+    purchase's, so the curve's day-to-day change matches the snapshots."""
+    _, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
+    billed = date.today() - timedelta(days=30)
+
+    effects = await _installment_purchase_effects_by_date(
+        session, test_workspace.id, purchased, date.today() + timedelta(days=1),
+    )
+
+    assert effects == {
+        purchased: pytest.approx(-400.0),
+        billed: pytest.approx(200.0),
+    }
+
+
+@pytest.mark.asyncio
+async def test_card_scenario_from_the_report(session, test_user, test_workspace, monkeypatch):
+    """The card of the report, as of 06/12: provider debt 7,300 with series
+    A (15/09, 10x300), F (31/10, 4x100), B (20/11, 6x500) and E (05/11,
+    3x200, each row carrying its own date) synced, C (4x250) entered by hand
+    and D (3x100) ignored. On 31/10 only B and E were not debt yet, and the
+    debt does not move when A and F bill on 15/11 and 30/11."""
+    import app.services.dashboard_service as dashboard_service
+    from app.services.loan_schedule import add_months
+
+    today = date(2026, 12, 6)
+    monkeypatch.setattr(dashboard_service, "app_today", lambda: today)
+    card = await _card(session, test_user, test_workspace, balance="7300", credit_limit="20000")
+
+    async def series(amount, first: date, count: int, *, own_date=False, **kwargs):
+        for number in range(1, count + 1):
+            on = add_months(first, number - 1)
+            await _charge(
+                session, card, amount, on,
+                purchased=on if own_date else first, number=number,
+                status="posted" if on <= today else "pending", **kwargs,
+            )
+
+    await series(300, date(2026, 9, 15), 10)
+    await series(100, date(2026, 10, 31), 4)
+    await series(500, date(2026, 11, 20), 6)
+    await series(200, date(2026, 11, 5), 3, own_date=True)
+    await series(250, date(2026, 10, 10), 4, source="manual")
+    await series(100, date(2026, 10, 12), 3, ignored=True)
+
+    cutoffs = [
+        date(2026, 10, 31),
+        date(2026, 11, 14), date(2026, 11, 15),
+        date(2026, 11, 29), date(2026, 11, 30),
+    ]
+    batched = await _account_balances_at(session, [card], cutoffs)
+    for cutoff in cutoffs:
+        assert batched[(card.id, cutoff)] == pytest.approx(
+            await _account_balance_at(session, card, cutoff)
+        ), cutoff
+    assert batched[(card.id, date(2026, 10, 31))] == pytest.approx(-3450.0)
+    assert batched[(card.id, date(2026, 11, 15))] == pytest.approx(
+        batched[(card.id, date(2026, 11, 14))]
+    )
+    assert batched[(card.id, date(2026, 11, 30))] == pytest.approx(
+        batched[(card.id, date(2026, 11, 29))]
+    )
+
+
+@pytest.mark.asyncio
+async def test_accrual_curve_follows_the_snapshots_through_an_old_series(
+    session, test_user, test_workspace
+):
+    """In accrual mode a card row lands on its bill's due date, but an
+    installment the provider balance holds was debt from its purchase: the
+    curve neither moves on the bill date nor shifts the month's opening."""
+    from app.services import admin_service
+    from app.services.dashboard_service import _accrual_straddle_adjustment
+
+    await admin_service.set_app_setting(session, "credit_card_accounting_mode", "accrual")
+    card, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
+    today = date.today()
+    rows = (await session.execute(
+        select(Transaction).where(Transaction.account_id == card.id)
+    )).scalars().all()
+    for row in rows:
+        row.effective_date = row.date + timedelta(days=10)
+    await session.commit()
+    month = (today - timedelta(days=30)).replace(day=1)
+
+    history = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=month,
+        comparison_months=[_previous_month(month)],
+    )
+    for point in history.current:
+        day = month.replace(day=point.day)
+        if day > today:
+            break
+        expected = await _balance_at(session, test_workspace.id, day)
+        expected += await _accrual_straddle_adjustment(session, test_workspace.id, day)
+        assert expected == pytest.approx(-600.0 if day >= purchased else 0.0), day
+        assert point.balance == pytest.approx(expected), day
