@@ -279,3 +279,48 @@ describe('clampPeriodWindow', () => {
     expect(clampPeriodWindow(twoYears)).toEqual({ from: '2025-03-30', to: '2027-03-31' })
   })
 })
+
+describe('period windows under a financial month (day 21)', () => {
+  const rule = { mode: 'fixed_day' as const, day: 21, shiftToBankingDay: false }
+  const today = '2026-10-25' // financial month 2026-11 (21 Oct - 20 Nov)
+
+  it('reads this and last month as financial months', () => {
+    expect(periodWindow({ kind: 'month', anchorDelta: 0 }, today, 0, undefined, rule)).toEqual({
+      from: '2026-10-21',
+      to: today,
+    })
+    expect(periodWindow({ kind: 'month', anchorDelta: -1 }, today, 0, undefined, rule)).toEqual({
+      from: '2026-09-21',
+      to: '2026-10-20',
+    })
+  })
+
+  it('snaps rolling presets to a month start and steps them without overlap', () => {
+    expect(rollingStart(today, 6, rule)).toBe('2026-04-21')
+    expect(periodWindow({ kind: 'rolling', months: 6 }, today, -1, undefined, rule)).toEqual({
+      from: '2025-09-21',
+      to: '2026-04-20',
+    })
+  })
+
+  it('takes the financial year as twelve months keyed from its start', () => {
+    expect(explicitWindow({ kind: 'ytd', fyStartMonth: 4 }, today, 0, undefined, rule)).toEqual({
+      from: '2026-03-21',
+      to: today,
+    })
+    expect(periodWindow({ kind: 'ytd' }, today, -1, undefined, rule)).toEqual({
+      from: '2024-12-21',
+      to: '2025-12-20',
+    })
+  })
+
+  it('steps a custom range by months only when it lines up with them', () => {
+    const aligned = { from: '2026-08-21', to: '2026-10-20' }
+    expect(alignedSpanMonths(aligned, rule)).toBe(2)
+    expect(periodWindow({ kind: 'custom' }, today, -1, aligned, rule)).toEqual({
+      from: '2026-06-21',
+      to: '2026-08-20',
+    })
+    expect(alignedSpanMonths({ from: '2026-08-01', to: '2026-08-31' }, rule)).toBeNull()
+  })
+})
