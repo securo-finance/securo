@@ -27,7 +27,7 @@ from app.schemas.account import (
     AccountUpdate,
     CreditCardBillRead,
 )
-from app.services import account_service
+from app.services import account_service, financial_month
 from app.services.fx_rate_service import _resolve_rate
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -156,10 +156,11 @@ async def get_account_running_balance(
 ):
     """Daily account balance on immutable bank dates (#1202).
 
-    Missing bounds default like the summary's: month start to today.
+    Missing bounds default like the summary's: financial month start to today.
     """
     today = app_today()
-    date_from = date_from or today.replace(day=1)
+    if date_from is None:
+        date_from, _ = await financial_month.month_range(session, ctx.workspace.id, None, today)
     date_to = date_to or today
     if date_to < date_from:
         raise HTTPException(status_code=422, detail="to must be on or after from")
