@@ -1,0 +1,37 @@
+"""Undoing a statement import (`DELETE /api/import-logs/{id}`)."""
+import uuid
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.import_log import ImportLog
+from app.models.transaction import Transaction
+from app.models.transaction_attachment import TransactionAttachment
+from app.services import recurring_detection_service
+
+
+async def undo_transaction_import(
+    session: AsyncSession, workspace_id: uuid.UUID, log: ImportLog
+) -> None:
+    """Delete what a statement import wrote: its transactions, their
+    attachments, the detected recurring records only it supports (ADR 0076),
+    and the log itself. Commits."""
+    from app.services.attachment_service import cleanup_attachment_files
+
+    log_id = log.id
+    tx_ids = list(
+        (await session.scalars(select(Transaction.id).where(Transaction.import_id == log_id))).all()
+    )
+    # Clean up attachment files before deleting transactions
+    await cleanup_attachment_files(session, tx_ids)
+    # Also delete attachment DB records (raw SQL delete bypasses ORM cascade)
+    if tx_ids:
+        await session.execute(
+            delete(TransactionAttachment).where(TransactionAttachment.transaction_id.in_(tx_ids))
+        )
+    await session.execute(delete(Transaction).where(Transaction.import_id == log_id))
+    # Read once the import's rows are gone: a record is kept when the rest
+    # of the transactions still show its pattern.
+    await recurring_detection_service.forget_import(session, workspace_id, log_id)
+    await session.delete(log)
+    await session.commit()

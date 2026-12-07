@@ -1758,7 +1758,11 @@
     "deleted": "Recurring transaction deleted",
     "confirmDeleteTitle": "Delete recurring transaction?",
     "generated": "{{count}} transactions generated",
-    "generatePending": "Generate Pending",
+    "detected": "Detected",
+    "detectedFilter": "Showing the recurring items found in your transactions",
+    "detectedEmpty": "No detected recurring items",
+    "showAll": "Show all",
+    "generatePending":"Generate Pending",
     "autoGenerate": "Generate transactions automatically",
     "autoGenerateHelp": "Create a transaction each time this bill is due. Turn off to wait for the real charge (e.g. from bank sync) and only show it as upcoming until then.",
     "fxEstimate": "Estimate based on latest exchange rate ({{rate}}). Final amount may change.",
@@ -5148,6 +5152,10 @@
         "label": "Account closing",
         "hint": "The day your account closes on was set or changed."
       },
+      "recurring_detected": {
+        "label": "Detected recurring",
+        "hint": "Recurring items were created from patterns in your transactions."
+      },
       "agent_routine": {
         "label": "Routines",
         "hint": "An agent's routine reported something."
@@ -5159,6 +5167,13 @@
       "batch": "{{actor}} added shared expenses: {{number}}",
       "share": "Your share in {{group}}: {{amount}}",
       "paid": "{{actor}} recorded a payment"
+    },
+    "detected": {
+      "assistant_one": "Your assistant found patterns in your transactions and created 1 recurring item.",
+      "assistant_other": "Your assistant found patterns in your transactions and created {{count}} recurring items.",
+      "neutral_one": "We found patterns in your transactions and created 1 recurring item.",
+      "neutral_other": "We found patterns in your transactions and created {{count}} recurring items.",
+      "detail": "If any of them isn't really recurring, you can delete it."
     },
     "routine": {
       "detail": "Routine: {{name}}"

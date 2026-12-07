@@ -76,6 +76,7 @@ from app.services import oauth_state
 from app.services import admin_service
 from app.services import quota_service
 from app.services import category_line_service, notification_service, reconciliation_service, recurring_match_service
+from app.services import recurring_detection_service
 from app.services.text_similarity import normalize_words, token_overlap
 from app.services.account_service import (
     LIABILITY_ACCOUNT_TYPES,
@@ -2607,7 +2608,7 @@ async def handle_oauth_callback(
             account.balance = _new_account_balance(
                 provider_name, acc_data, auto_invested_deducted
             )
-        await _run_first_import(
+        new_tx_ids = await _run_first_import(
             session,
             connection=connection,
             accounts=synced_accounts,
@@ -2620,7 +2621,13 @@ async def handle_oauth_callback(
             holdings=holdings,
         )
         connection.last_sync_at = datetime.now(timezone.utc)
+        landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
+        # The connection's first sync: the detection runs in full (ADR 0076).
+        if landed_account_ids:
+            recurring_detection_service.queue_detection(
+                workspace_id, landed_account_ids, "first_sync"
+            )
     except Exception as exc:
         # The first import is one unit: undo whatever it half-imported, keep
         # the connection and its accounts, and leave it errored so the retry
@@ -2702,8 +2709,9 @@ async def _run_first_import(
     user_currency: str,
     use_provider_cats: bool,
     holdings: Optional[list[HoldingData]],
-) -> None:
-    """Read the first history of a newly authorized connection.
+) -> list[uuid.UUID]:
+    """Read the first history of a newly authorized connection, and return
+    the ids of the transactions it wrote.
 
     Runs inside the OAuth callback's request on purpose: the provider treats
     these reads as user-present, which is what its PSU headers and the wider
@@ -2941,6 +2949,19 @@ async def _run_first_import(
         await _sync_holdings(
             session, user_id, connection, credentials, holdings
         )
+    return new_tx_ids
+
+
+async def _accounts_of(
+    session: AsyncSession, transaction_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The accounts these new transactions landed on (ones since removed drop out)."""
+    if not transaction_ids:
+        return set()
+    rows = await session.scalars(
+        select(Transaction.account_id).where(Transaction.id.in_(transaction_ids)).distinct()
+    )
+    return {account_id for account_id in rows.all() if account_id is not None}
 
 
 def _normalized_account_name(name: str | None) -> str:
@@ -5857,6 +5878,9 @@ async def _sync_connection(
             connection.user_id,
         )
     user_id = connection.user_id
+    # Read under the lock: a connection that never synced is reading its
+    # whole history now, which the recurring detection runs in full.
+    first_sync = connection.last_sync_at is None
 
     conn_settings = connection.settings or {}
     payee_source = conn_settings.get("payee_source", "auto")
@@ -6947,7 +6971,13 @@ async def _sync_connection(
                 len(rate_limited_accounts),
                 retry_after,
             )
+        landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
+        # After the commit, so the run reads what this sync wrote (ADR 0076).
+        if landed_account_ids:
+            recurring_detection_service.queue_detection(
+                workspace_id, landed_account_ids, "first_sync" if first_sync else "sync"
+            )
         await session.refresh(connection)
         return connection, merged_count, sync_outcome
 

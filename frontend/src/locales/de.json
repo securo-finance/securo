@@ -1759,7 +1759,11 @@
     "deleted": "Wiederkehrende Transaktion gelöscht",
     "confirmDeleteTitle": "Wiederkehrende Transaktion löschen?",
     "generated": "{{count}} Transaktionen erstellt",
-    "generatePending": "Ausstehende erstellen",
+    "detected": "Erkannt",
+    "detectedFilter": "Wiederkehrende Einträge, die in deinen Transaktionen gefunden wurden",
+    "detectedEmpty": "Keine erkannten wiederkehrenden Einträge",
+    "showAll": "Alle anzeigen",
+    "generatePending":"Ausstehende erstellen",
     "autoGenerate": "Transaktionen automatisch erstellen",
     "autoGenerateHelp": "Erstellt bei jeder Fälligkeit dieser Rechnung eine Transaktion. Deaktivieren, um auf die tatsächliche Belastung (z. B. aus der Banksynchronisierung) zu warten und sie bis dahin nur als anstehend anzuzeigen.",
     "fxEstimate": "Schätzung basierend auf dem aktuellsten Wechselkurs ({{rate}}). Der endgültige Betrag kann abweichen.",
@@ -5149,6 +5153,10 @@
         "label": "Kontoschließung",
         "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       },
+      "recurring_detected": {
+        "label": "Erkannte wiederkehrende Einträge",
+        "hint": "Aus Mustern in deinen Transaktionen wurden wiederkehrende Einträge erstellt."
+      },
       "agent_routine": {
         "label": "Routinen",
         "hint": "Die Routine eines Agenten hat etwas berichtet."
@@ -5160,6 +5168,13 @@
       "batch": "{{actor}} hat geteilte Ausgaben hinzugefügt: {{number}}",
       "share": "Dein Anteil in {{group}}: {{amount}}",
       "paid": "{{actor}} hat eine Zahlung erfasst"
+    },
+    "detected": {
+      "assistant_one": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "assistant_other": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "neutral_one": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "neutral_other": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "detail": "Wenn einer davon nicht wirklich wiederkehrend ist, kannst du ihn löschen."
     },
     "routine": {
       "detail": "Routine: {{name}}"

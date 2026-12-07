@@ -380,6 +380,8 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "notifications": "derived from the workspace's state; recreated by the next evaluation",
     "notification_preferences": "per-user preference",
     "notification_deliveries": "messages already sent, or about to be, about this instance's state",
+    "recurring_detection_states": "when the recurring detection last ran; the next run starts it again",
+    "recurring_dismissals": "detected recurring patterns a person deleted; at worst one is detected again and deleted once more",
 }
 
 
@@ -1381,6 +1383,10 @@ def _prepare_model_data(
         elif value is not None and (table_name, key) in id_maps.groupings:
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
+            rewritten = None
+        elif key == "import_log_id" and model is RecurringTransaction:
+            # Import logs are restored after recurring records; the link only
+            # serves undoing that import, which a restored copy does not do.
             rewritten = None
         elif key == "share_token":
             rewritten = None
