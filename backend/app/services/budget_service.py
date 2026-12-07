@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
@@ -23,6 +23,7 @@ from app.schemas.budget import (
     BudgetUpdate,
     BudgetVsActual,
 )
+from app.services import financial_month
 from app.services.viewer_currency import viewer_currency
 from app.services._query_filters import (
     counts_as_user_pnl,
@@ -325,21 +326,14 @@ async def get_budget_vs_actual(
     user_id: uuid.UUID,
     month: Optional[date] = None,
 ) -> list[BudgetVsActual]:
-    if not month:
-        month = app_today().replace(day=1)
-
-    month_start = month.replace(day=1)
-    if month.month == 12:
-        month_end = month.replace(year=month.year + 1, month=1, day=1)
-    else:
-        month_end = month.replace(month=month.month + 1, day=1)
-
-    # Previous month range
-    if month_start.month == 1:
-        prev_month_start = month_start.replace(year=month_start.year - 1, month=12)
-    else:
-        prev_month_start = month_start.replace(month=month_start.month - 1)
-    prev_month_end = month_start
+    rule = await financial_month.load_rule(session, workspace_id)
+    span = financial_month.resolve(rule, month or None, app_today())
+    # The budget rows are stored under the key's first day; the money is read
+    # over the span (ADR 0086). Under the default rule they are the same month.
+    budget_month = financial_month.key_date(span)
+    month_start, month_end = span.start, span.end + timedelta(days=1)
+    prev = financial_month.span_of_key(rule, financial_month.shift_key(span.key, -1))
+    prev_month_start, prev_month_end = prev.start, prev.end + timedelta(days=1)
 
     # Get all categories for this workspace with their groups
     cats_result = await session.execute(
@@ -353,7 +347,7 @@ async def get_budget_vs_actual(
         return []
 
     # Get budgets for this month (with recurring resolution)
-    budget_map = await _build_budget_map(session, workspace_id, month_start)
+    budget_map = await _build_budget_map(session, workspace_id, budget_month)
 
     # Viewer's primary currency for FX conversion + reporting mode
     primary_currency = await _primary_currency(session, user_id)
