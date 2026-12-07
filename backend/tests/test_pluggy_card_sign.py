@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.transaction import Transaction
-from app.providers.base import AccountData, TransactionData
+from app.providers.base import ACCOUNT_READ_KEY, AccountData, TransactionData
 from app.providers.pluggy import PluggyProvider
 from app.services import dashboard_service
 from app.services.connection_service import (
@@ -144,7 +144,8 @@ def test_listing_without_account_keeps_the_old_reading():
 
 def test_disagreements_are_logged_once_per_account_as_a_count(caplog):
     provider = PluggyProvider()
-    account = Account(id=uuid.uuid4(), type="credit_card")
+    # A fixed id: a random one may hold "55" and fail the check below.
+    account = Account(id=uuid.UUID("00000000-0000-4000-8000-000000000001"), type="credit_card")
     listed = [
         provider._parse_transaction(_raw("p1", 55.90, "CREDIT"), "auto"),
         provider._parse_transaction(_raw("p2", 21.90, "CREDIT"), "auto"),
@@ -236,6 +237,54 @@ async def test_bank_row_is_not_retyped_on_resync(
     assert row.type == "credit"
 
 
+@pytest.mark.asyncio
+async def test_card_row_stored_by_the_sign_keeps_a_type_the_user_set(
+    session: AsyncSession, test_user, test_account
+):
+    """The user made a sign-read purchase a credit: the older reading is no excuse."""
+    raw = {**_raw("p3", 55.90, "CREDIT"), ACCOUNT_READ_KEY: True}
+    row = await _stored(session, test_user, test_account, raw, txn_type="credit")
+
+    await _resync(session, row, raw, "credit_card")
+
+    assert row.type == "credit"
+
+
+@pytest.mark.asyncio
+async def test_card_row_stored_as_credit_takes_the_receiver_as_payee(
+    session: AsyncSession, test_user, test_account
+):
+    """Read as a credit, the payload named the payer; as a charge, the receiver."""
+    raw = _raw(
+        "p4", 55.90, "CREDIT", description="PIX ENVIADO",
+        paymentData={"payer": {"name": "Owner"}, "receiver": {"name": "Shop"}},
+    )
+    row = await _stored(session, test_user, test_account, raw, txn_type="credit")
+    row.payee = "Owner"
+
+    await _resync(session, row, raw, "credit_card")
+
+    assert row.type == "debit"
+    assert row.payee == "Shop"
+
+
+@pytest.mark.asyncio
+async def test_card_row_stored_as_credit_keeps_a_payee_the_user_named(
+    session: AsyncSession, test_user, test_account
+):
+    raw = _raw(
+        "p5", 55.90, "CREDIT", description="PIX ENVIADO",
+        paymentData={"payer": {"name": "Owner"}, "receiver": {"name": "Shop"}},
+    )
+    row = await _stored(session, test_user, test_account, raw, txn_type="credit")
+    row.payee = "Gym"
+
+    await _resync(session, row, raw, "credit_card")
+
+    assert row.type == "debit"
+    assert row.payee == "Gym"
+
+
 # --- full sync --------------------------------------------------------------
 
 
@@ -247,6 +296,7 @@ class _SandboxPluggy(PluggyProvider):
     def __init__(self, listed: list[dict]):
         super().__init__()
         self._listed = listed
+        self._by_date: list[dict] = []
 
     async def refresh_credentials(self, credentials: dict) -> dict:
         return credentials
@@ -275,7 +325,17 @@ class _SandboxPluggy(PluggyProvider):
         return [self._parse_transaction(raw, payee_source) for raw in self._listed]
 
     async def get_transactions_by_date(self, credentials, account_external_id, date_from, payee_source="auto"):
-        return []
+        return [self._parse_transaction(raw, payee_source) for raw in self._by_date]
+
+
+class _RereadingPluggy(_SandboxPluggy):
+    """Lists nothing new; the re-read by date returns the given entries."""
+
+    rereads_by_date = True
+
+    def __init__(self, listed: list[dict], by_date: list[dict]):
+        super().__init__(listed)
+        self._by_date = by_date
 
 
 async def _card_connection(session, user, workspace):
@@ -361,3 +421,75 @@ async def test_dashboard_income_leaves_out_a_synced_card_purchase(
     )
 
     assert summary.monthly_income == pytest.approx(0)
+
+
+async def _row(session, external_id: str) -> Transaction:
+    return (await session.execute(
+        select(Transaction).where(Transaction.external_id == external_id)
+    )).scalar_one()
+
+
+@pytest.mark.asyncio
+async def test_sync_corrects_a_card_row_the_listing_no_longer_returns(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The incremental listing skips old entries; the stored payload is re-read once."""
+    conn, account = await _card_connection(session, test_user, test_workspace)
+    old = _raw("old", 55.90, "CREDIT", date="2026-10-01T00:00:00.000Z")
+    hidden = _raw("hidden", 21.90, "CREDIT", date="2026-10-02T00:00:00.000Z")
+    await _stored(session, test_user, account, old, txn_type="credit")
+    (await _stored(session, test_user, account, hidden, txn_type="credit")).is_ignored = True
+    await session.commit()
+
+    await _sync(session, conn, test_workspace, test_user, _SandboxPluggy([]))
+
+    row = await _row(session, "old")
+    assert row.type == "debit"
+    assert (row.raw_data or {}).get(ACCOUNT_READ_KEY) is True
+    assert (await _row(session, "hidden")).type == "credit"
+
+    # Read once: a type the user sets afterwards survives the next sync.
+    row.type = "credit"
+    await session.commit()
+    await _sync(session, conn, test_workspace, test_user, _SandboxPluggy([]))
+
+    assert (await _row(session, "old")).type == "credit"
+
+
+@pytest.mark.asyncio
+async def test_sync_corrects_a_pending_card_row_promoted_by_the_reread(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A pending row stored as a credit settles through the re-read by date."""
+    conn, account = await _card_connection(session, test_user, test_workspace)
+    today = datetime.now(timezone.utc).date()
+    stamp = f"{today.isoformat()}T00:00:00.000Z"
+    pending = _raw("pend", 55.90, "CREDIT", date=stamp, status="PENDING")
+    row = await _stored(session, test_user, account, pending, txn_type="credit")
+    row.status = "pending"
+    row.date = today
+    await session.commit()
+    posted = _raw("pend", 55.90, "CREDIT", date=stamp, status="POSTED")
+
+    await _sync(session, conn, test_workspace, test_user, _RereadingPluggy([], [posted]))
+
+    row = await _row(session, "pend")
+    assert row.status == "posted"
+    assert row.type == "debit"
+
+
+@pytest.mark.asyncio
+async def test_sync_leaves_bank_rows_unstamped(
+    session: AsyncSession, test_user, test_workspace
+):
+    conn, account = await _card_connection(session, test_user, test_workspace)
+    account.type = "checking"
+    raw = _raw("bank", 55.90, "CREDIT", date="2026-10-01T00:00:00.000Z")
+    await _stored(session, test_user, account, raw, txn_type="credit")
+    await session.commit()
+
+    await _sync(session, conn, test_workspace, test_user, _SandboxPluggy([]))
+
+    row = await _row(session, "bank")
+    assert row.type == "credit"
+    assert ACCOUNT_READ_KEY not in (row.raw_data or {})

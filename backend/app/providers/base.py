@@ -144,6 +144,12 @@ class AccountData:
     balance_published: Optional[bool] = None
 
 
+#: Key a provider's `for_account` stamps in an entry's ``raw_data`` once it read
+#: it knowing its account. A stored row without it was synced by an older
+#: parser, so it may still hold that parser's reading (#2330).
+ACCOUNT_READ_KEY = "securo_account_read"
+
+
 @dataclass
 class TransactionData:
     external_id: str
@@ -515,9 +521,21 @@ class BankProvider(ABC):
         The listing does not say which kind of account an entry comes from,
         and some providers' direction depends on it (Pluggy's card sign,
         #2330). The sync layer calls this on every entry, listed or rebuilt
-        from ``raw_data``; the default returns it unchanged.
+        from ``raw_data``; the default returns it unchanged. A provider that
+        reads an account's entries differently stamps `ACCOUNT_READ_KEY` in
+        the entry's ``raw_data`` and says so in `reads_by_account`.
         """
         return txn
+
+    def reads_by_account(self, account_type: str) -> bool:
+        """Whether `for_account` may read this kind of account's entries
+        differently from the listing.
+
+        When it does, the sync re-reads once, from ``raw_data``, every stored
+        row of such an account that lacks `ACCOUNT_READ_KEY`: rows the
+        incremental listing no longer returns hold the older reading too.
+        """
+        return False
 
     @abstractmethod
     async def refresh_credentials(self, credentials: dict) -> dict:

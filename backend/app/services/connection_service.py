@@ -61,6 +61,7 @@ from app.providers.enable_banking import (
     strip_sepa_prefix,
 )
 from app.providers.base import (
+    ACCOUNT_READ_KEY,
     AccountData,
     BankProvider,
     HoldingData,
@@ -3375,6 +3376,7 @@ async def _refresh_provider_values(
     )
     if previous is None:
         return
+    as_listed = previous
     if account_type is not None:
         previous = provider.for_account(previous, account_type, payee_source)
 
@@ -3408,15 +3410,73 @@ async def _refresh_provider_values(
     # A row synced by an older parser holds the name that parser gave for
     # the same payload; it is still the provider's, not the user's.
     previous_payee = previous.payee
+    previous_tax_id = (previous.payee_tax_id_kind, previous.payee_tax_id_value)
     if transaction.payee in previous.previous_payee_aliases:
         previous_payee = transaction.payee
+    elif previous.previous_type is not None and transaction.payee == as_listed.payee:
+        # Read the other way round, the same payload names the other party
+        # (the payer of a card charge once read as a credit, #2330).
+        previous_payee = as_listed.payee
+        previous_tax_id = (as_listed.payee_tax_id_kind, as_listed.payee_tax_id_value)
     await _refresh_payee(
         session,
         transaction,
         previous_payee,
         txn_data,
-        previous_tax_id=(previous.payee_tax_id_kind, previous.payee_tax_id_value),
+        previous_tax_id=previous_tax_id,
     )
+
+
+async def _reread_stored_rows(
+    session: AsyncSession,
+    provider,
+    account: Account,
+    *,
+    payee_source: str,
+    account_currency: str,
+    user_currency: str,
+) -> None:
+    """Re-read once the account's synced rows its provider never read by account.
+
+    The incremental listing only returns recent entries, so a row an older
+    parser stored months ago would keep that parser's reading for good
+    (Pluggy's card sign, #2330). Each stored row without `ACCOUNT_READ_KEY`
+    is rebuilt from its ``raw_data`` and goes through the same correction
+    as a listed one; then it is stamped, so later syncs skip it. Rows the
+    user hid stay as they are.
+    """
+    if not isinstance(provider, BankProvider) or not provider.reads_by_account(account.type):
+        return
+    rows = (
+        await session.execute(
+            select(Transaction).where(
+                Transaction.account_id == account.id,
+                Transaction.source == "sync",
+                Transaction.is_ignored.is_(False),
+                Transaction.raw_data.is_not(None),
+                Transaction.raw_data[ACCOUNT_READ_KEY].as_string().is_(None),
+            )
+        )
+    ).scalars().all()
+    for transaction in rows:
+        raw = transaction.raw_data
+        if not isinstance(raw, dict):
+            continue
+        stored = provider.parse_raw_transaction(raw, payee_source)
+        read = provider.for_account(stored, account.type, payee_source) if stored else None
+        # Only a payload the account reads another way can need a correction.
+        if read is not None and read.previous_type is not None:
+            await _refresh_provider_values(
+                session,
+                provider,
+                transaction,
+                read,
+                payee_source=payee_source,
+                account_currency=account_currency,
+                user_currency=user_currency,
+                account_type=account.type,
+            )
+        transaction.raw_data = {**raw, ACCOUNT_READ_KEY: True}
 
 
 async def _refresh_payee(
@@ -6686,6 +6746,15 @@ async def _sync_connection(
                     session, user_id, transaction, converted,
                     txn_data.amount_in_account_currency,
                 )
+
+            await _reread_stored_rows(
+                session,
+                provider,
+                account,
+                payee_source=payee_source,
+                account_currency=acc_data.currency or user_currency,
+                user_currency=user_currency,
+            )
 
             # Re-read by date the pending rows the listing above no longer returns.
             # The first sync lists everything, so it never needs this.

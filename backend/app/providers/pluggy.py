@@ -1,5 +1,6 @@
 import asyncio
 import calendar
+import dataclasses
 import hashlib
 import json
 import logging
@@ -14,6 +15,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.providers.base import (
+    ACCOUNT_READ_KEY,
     AccountData,
     BankProvider,
     BillData,
@@ -1583,7 +1585,13 @@ class PluggyProvider(BankProvider):
             payee_tax_id_kind=choice.tax_id_kind,
             payee_tax_id_value=choice.tax_id_value,
             previous_payee_aliases=choice.legacy_aliases,
-            previous_type=legacy_type if legacy_type != txn_type else None,
+            # A payload stamped by `for_account` was stored by this parser:
+            # its row never held the older reading.
+            previous_type=(
+                legacy_type
+                if legacy_type != txn_type and not txn.get(ACCOUNT_READ_KEY)
+                else None
+            ),
             raw_data=txn,
             installment_number=inst_number if isinstance(inst_number, int) else None,
             total_installments=inst_total if isinstance(inst_total, int) else None,
@@ -1618,17 +1626,25 @@ class PluggyProvider(BankProvider):
         is a charge and a negative one a payment or credit, whatever ``type``
         says. The listing doesn't know the account, so it reads ``type``
         first; here the entry is parsed again once the account is known.
-        Bank accounts keep the listing's reading.
+        Bank accounts keep the listing's reading. A card entry's payload is
+        stamped with `ACCOUNT_READ_KEY`: the row it lands on was read by the
+        sign, so a type the user gives it later is theirs, even one that
+        matches the older reading.
         """
         raw = txn.raw_data
-        if account_type != "credit_card" or not isinstance(raw, dict):
+        if not self.reads_by_account(account_type) or not isinstance(raw, dict):
             return txn
-        if _direction(raw, account_type) == txn.type:
-            return txn
-        try:
-            return PluggyProvider._parse_transaction(raw, payee_source, account_type)
-        except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
-            return txn
+        read = txn
+        if _direction(raw, account_type) != txn.type:
+            try:
+                read = PluggyProvider._parse_transaction(raw, payee_source, account_type)
+            except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
+                return txn
+        return dataclasses.replace(read, raw_data={**raw, ACCOUNT_READ_KEY: True})
+
+    def reads_by_account(self, account_type: str) -> bool:
+        """Card entries are read by their sign (#2330); bank ones as listed."""
+        return account_type == "credit_card"
 
     @staticmethod
     def _extract_payee(txn: dict, txn_type: str, payee_source: str = "auto") -> Optional[str]:
