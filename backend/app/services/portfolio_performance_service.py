@@ -1194,9 +1194,22 @@ async def _cash_flows(
             # The valuation drops to zero the day after sell_date.
             snapshots = [point for point in snapshots if point[0] <= asset.sell_date]
             snapshots.append((asset.sell_date + timedelta(days=1), 0.0, 0.0))
-        for point_date, native_flow, trade_date in snapshot_ledger_flows(
-            snapshot_ledger_trades[asset.id], snapshots
-        ):
+        ledger_flows = snapshot_ledger_flows(snapshot_ledger_trades[asset.id], snapshots)
+        if asset.sell_date is not None:
+            # The holding is gone the day after sell_date, so a trade no
+            # valuation ever showed (a buy the provider never counted) is
+            # settled then too, rather than left out.
+            exit_day = asset.sell_date + timedelta(days=1)
+            settled = {trade_date for _, _, trade_date in ledger_flows}
+            unsettled: dict[date, Decimal] = {}
+            for trade_date, _, native_flow in snapshot_ledger_trades[asset.id]:
+                if trade_date not in settled and trade_date <= asset.sell_date:
+                    unsettled[trade_date] = unsettled.get(trade_date, Decimal("0")) + native_flow
+            ledger_flows += [
+                (exit_day, native_flow, trade_date)
+                for trade_date, native_flow in sorted(unsettled.items())
+            ]
+        for point_date, native_flow, trade_date in ledger_flows:
             if asset.sell_date is not None and point_date > asset.sell_date:
                 # No valuation showed this trade before the holding left.
                 pending_at_exit[asset.id] = pending_at_exit.get(asset.id, 0.0) + await in_primary(

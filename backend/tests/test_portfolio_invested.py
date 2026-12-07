@@ -632,3 +632,30 @@ async def test_a_write_off_after_a_partial_sale_takes_nothing_more_out(
     points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
 
     assert as_pairs(points)[-1][1] == pytest.approx(90.0)
+
+
+@pytest.mark.asyncio
+async def test_a_buy_no_valuation_showed_counts_when_the_holding_is_sold(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The connection's valuations never showed a second buy of 5, then the
+    whole holding was sold for 330: both buys went in, the 330 came out."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY"},
+        sell_date=day(8),
+        sell_price=Decimal("330"),
+    )
+    first = trade(asset, "buy", day(0), "10", "20")
+    second = trade(asset, "buy", day(4), "5", "22")
+    first.source = second.source = "pluggy"
+    session.add_all([first, second, close(asset, day(1), "20"), close(asset, day(5), "22")])
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
+
+    # 200 + 110 in, 330 out.
+    assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
