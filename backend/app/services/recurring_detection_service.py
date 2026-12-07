@@ -37,7 +37,7 @@ from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.schemas.forecast import CadenceEnum, DetectedRecurringItem, FlowDirectionEnum
 from app.services import notification_service, recurring_detector_service
-from app.services.fx_rate_service import stamp_primary_amount
+from app.services.fx_rate_service import convert_or_none, stamp_primary_amount
 from app.services.module_service import ModuleId, resolve_modules
 from app.services.workspace_status_service import hold_active, is_suspended
 
@@ -315,7 +315,13 @@ async def detect_and_create_recurring(
 
     eligible = await _eligible_accounts(session, workspace_id, sorted(accounts))
     if eligible:
-        run.created_ids = await _create_from_patterns(session, workspace_id, eligible, import_log_id)
+        # An import's log claims only what this run finds on the import's own
+        # accounts: accounts a sync left waiting are read here too, and
+        # undoing the import must never take their records.
+        imported = set(account_ids) if import_log_id is not None else set()
+        run.created_ids = await _create_from_patterns(
+            session, workspace_id, eligible, import_log_id, imported
+        )
     if run.created_ids:
         try:
             async with session.begin_nested():
@@ -348,7 +354,9 @@ async def _auto_patterns(
     account_ids: set[uuid.UUID],
     exclude_recurring_ids: Optional[set[uuid.UUID]] = None,
 ) -> list[DetectedRecurringItem]:
-    """The patterns plain enough to become records, in these accounts.
+    """The patterns plain enough to become records, in these accounts, each
+    account read on its own: charges on two accounts never add up to one
+    pattern a record would then stand for on one of them.
 
     The detector's year of history and three charges would never admit a
     yearly bill, which shows up twice in `AUTO_CREATE_LONG_LOOKBACK_DAYS` at
@@ -356,32 +364,35 @@ async def _auto_patterns(
     cadences only; the others keep the year, where a pause or an old price
     long ago does not blur a monthly bill."""
     detector = recurring_detector_service
-    items = (
-        await detector.detect_recurring_patterns(
+    items: list[DetectedRecurringItem] = []
+    for account_id in sorted(account_ids):
+        found = (
+            await detector.detect_recurring_patterns(
+                session,
+                workspace_id,
+                min_occurrences=2,
+                account_ids={account_id},
+                auto_create_only=True,
+                exclude_recurring_ids=exclude_recurring_ids,
+            )
+        ).items
+        seen = {(pattern_key(item.merchant_name), item.direction) for item in found}
+        longer = await detector.detect_recurring_patterns(
             session,
             workspace_id,
             min_occurrences=2,
-            account_ids=account_ids,
+            lookback_days=detector.AUTO_CREATE_LONG_LOOKBACK_DAYS,
+            account_ids={account_id},
             auto_create_only=True,
             exclude_recurring_ids=exclude_recurring_ids,
         )
-    ).items
-    seen = {(pattern_key(item.merchant_name), item.direction) for item in items}
-    longer = await detector.detect_recurring_patterns(
-        session,
-        workspace_id,
-        min_occurrences=2,
-        lookback_days=detector.AUTO_CREATE_LONG_LOOKBACK_DAYS,
-        account_ids=account_ids,
-        auto_create_only=True,
-        exclude_recurring_ids=exclude_recurring_ids,
-    )
-    for item in longer.items:
-        if item.cadence not in detector.AUTO_CREATE_LONG_CADENCES:
-            continue
-        if (pattern_key(item.merchant_name), item.direction) in seen:
-            continue
-        items.append(item)
+        for item in longer.items:
+            if item.cadence not in detector.AUTO_CREATE_LONG_CADENCES:
+                continue
+            if (pattern_key(item.merchant_name), item.direction) in seen:
+                continue
+            found.append(item)
+        items.extend(found)
     return items
 
 
@@ -390,6 +401,7 @@ async def _create_from_patterns(
     workspace_id: uuid.UUID,
     account_ids: set[uuid.UUID],
     import_log_id: Optional[uuid.UUID],
+    imported_accounts: set[uuid.UUID],
 ) -> list[uuid.UUID]:
     existing = list(
         (
@@ -433,7 +445,7 @@ async def _create_from_patterns(
             continue
         record = await _insert(
             session, workspace_id, item, key, record_type, frequency, amount, currency,
-            user_id, import_log_id,
+            user_id, import_log_id if item.account_id in imported_accounts else None,
         )
         if record is not None:
             existing.append(record)
@@ -527,7 +539,9 @@ async def _supports(
 ) -> bool:
     """Whether a pattern found in the transactions is the one a record stands
     for: the same merchant, direction, account and cadence, and an amount in
-    the same band."""
+    the same band. A pattern in another currency is compared in the record's,
+    at a stored rate; with none, it holds nothing (the next run makes the
+    record again if the pattern deserves one)."""
     if item.account_id != record.account_id:
         return False
     frequency = CADENCE_TO_FREQUENCY.get(item.cadence)
@@ -537,6 +551,13 @@ async def _supports(
     if terms is None:
         return False
     amount, currency, _ = terms
+    if currency != record.currency:
+        converted, _rate = await convert_or_none(
+            session, amount, currency, record.currency, allow_fetch=False
+        )
+        if converted is None:
+            return False
+        amount, currency = converted, record.currency
     return matches_record(
         record, pattern_key(item.merchant_name), _record_type(item.direction), frequency, amount, currency
     )

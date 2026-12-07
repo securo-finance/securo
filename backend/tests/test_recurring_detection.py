@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_clock import app_today
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
+from app.models.fx_rate import FxRate
 from app.models.import_log import ImportLog
 from app.models.notification import Notification, NotificationPreference
 from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
@@ -67,6 +68,8 @@ async def _charges(
     *,
     type: str = "debit",
     import_id: uuid.UUID | None = None,
+    currency: str = "BRL",
+    rate: str = "1",
 ) -> list[Transaction]:
     rows = []
     for amount, when in zip(amounts, dates, strict=True):
@@ -78,8 +81,8 @@ async def _charges(
             description=payee.upper(),
             payee=payee,
             amount=Decimal(amount),
-            amount_primary=Decimal(amount),
-            currency="BRL",
+            amount_primary=Decimal(amount) * Decimal(rate),
+            currency=currency,
             date=when,
             effective_date=when,
             type=type,
@@ -863,6 +866,94 @@ async def test_undoing_an_import_keeps_nothing_for_the_same_merchant_on_another_
     response = await client.delete(f"/api/import-logs/{log.id}", headers=auth_headers)
 
     assert response.status_code == 204
+    assert await _records(session, test_workspace) == []
+
+
+@pytest.mark.parametrize(("usd_amount", "kept"), [("1000.00", False), ("20.00", True)])
+async def test_undoing_an_import_compares_another_currency_in_the_records_currency(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace, usd_amount, kept
+):
+    """A monthly pattern in another currency at the same merchant holds a
+    record the import made only when its amount, converted, is in the band:
+    1,000 USD (5,000 BRL) does not hold a 100 BRL record, 20 USD does."""
+    session.add(
+        FxRate(base_currency="USD", quote_currency="BRL", date=app_today(), rate=Decimal("5"), source="test")
+    )
+    account = await _account(session, test_user, test_workspace)
+    log = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        filename="statement.csv", format="csv", transaction_count=4,
+    )
+    session.add(log)
+    await session.commit()
+    await _charges(session, account, "Academia Forte", ["100.00"] * 4, _monthly(4), import_id=log.id)
+    await _run(session, test_workspace, [account], "import", log.id)
+    [record] = await _records(session, test_workspace)
+    assert (record.amount, record.currency) == (Decimal("100.00"), "BRL")
+    await _charges(
+        session, account, "Academia Forte", [usd_amount] * 4, _monthly(4, latest_days_ago=3),
+        currency="USD", rate="5",
+    )
+
+    response = await client.delete(f"/api/import-logs/{log.id}", headers=auth_headers)
+
+    assert response.status_code == 204
+    records = await _records(session, test_workspace)
+    assert [(row.id, row.import_log_id) for row in records] == ([(record.id, None)] if kept else [])
+
+
+async def test_an_import_run_ties_only_its_own_accounts_records_to_its_log(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """A sync left another account waiting when an import runs: the import's
+    run reads it too, but what it finds there is not the import's, so undoing
+    the import never takes it."""
+    imported = await _account(session, test_user, test_workspace)
+    synced = await _account(session, test_user, test_workspace, name="Savings")
+    await _streaming(session, synced)
+    assert (await _run(session, test_workspace, [imported], "sync")).ran
+    assert (await _run(session, test_workspace, [synced], "sync")).skipped == "debounced"
+    log = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=imported.id,
+        filename="statement.csv", format="csv", transaction_count=4,
+    )
+    session.add(log)
+    await session.commit()
+    await _charges(session, imported, "Academia Forte", ["99.00"] * 4, _monthly(4), import_id=log.id)
+
+    await _run(session, test_workspace, [imported], "import", log.id)
+
+    records = await _records(session, test_workspace)
+    assert [(row.description, row.account_id, row.import_log_id) for row in records] == [
+        ("Academia Forte", imported.id, log.id), ("Streaming Plus", synced.id, None),
+    ]
+    streaming_id = records[1].id
+
+    # The streaming charges go quiet (stale), so nothing outside the import
+    # would hold its record any more.
+    with patch.object(recurring_detection_service, "_auto_patterns", AsyncMock(return_value=[])):
+        response = await client.delete(f"/api/import-logs/{log.id}", headers=auth_headers)
+
+    assert response.status_code == 204
+    assert [row.id for row in await _records(session, test_workspace)] == [streaming_id]
+
+
+async def test_charges_on_two_accounts_do_not_add_up_to_one_pattern(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Two charges on one account two months apart and one on another in
+    between are no monthly bill on either."""
+    first = await _account(session, test_user, test_workspace)
+    second = await _account(session, test_user, test_workspace, name="Savings")
+    today = app_today()
+    await _charges(
+        session, first, "Streaming Plus", ["39.90"] * 2, [today - timedelta(days=65), today - timedelta(days=5)]
+    )
+    await _charges(session, second, "Streaming Plus", ["39.90"], [today - timedelta(days=35)])
+
+    run = await _run(session, test_workspace, [first, second])
+
+    assert run.ran and run.created_ids == []
     assert await _records(session, test_workspace) == []
 
 
