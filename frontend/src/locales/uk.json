@@ -1738,7 +1738,18 @@
     "notFound": "Ця ціль більше не існує.",
     "linkedAccountNotFound": "Пов'язаний рахунок не знайдено.",
     "linkedAssetNotFound": "Пов'язаний актив не знайдено.",
-    "linkedWalletNotFound": "Пов'язаний гаманець не знайдено."
+    "linkedWalletNotFound": "Пов'язаний гаманець не знайдено.",
+    "debtPayoff": "Погашення боргу",
+    "remainingDebt": "Залишок боргу: {{amount}}",
+    "remainingToTarget": "До цілі: {{amount}}",
+    "debtPaidOff": "Погашено",
+    "debtTargetReached": "Ціль досягнута",
+    "paidOffProgress": "Погашено {{paid}} / {{total}}",
+    "targetAmountHint": "Вкажіть 0, щоб відстежувати погашення від’ємного балансу.",
+    "initialAmount": "Початковий баланс",
+    "initialAmountHint": "Початковий від’ємний баланс (наприклад, -10000). Залиште порожнім, щоб використати поточний баланс.",
+    "initialAmountEditHint": "Початковий від’ємний баланс (наприклад, -10000). Залиште порожнім, щоб зберегти наявний початковий баланс.",
+    "invalidTargetAmount": "Цільова сума має бути більшою за нуль або більшою за від’ємний початковий баланс для цілей погашення боргу."
   },
   "recurring": {
     "makeFromTransaction": "Нова регулярна операція з цієї операції",
@@ -2454,6 +2465,10 @@
     "sourceRule": "Правило",
     "sourceSync": "Синхронізація",
     "sourcePurchase": "Купівля",
+    "valueHistoryBought": "Куплено на {{amount}}",
+    "valueHistorySold": "Продано на {{amount}}",
+    "valueHistoryTradesFailed": "Не вдалося завантажити угоди цього активу, тому історію його вартості не можна показати.",
+    "sourceSale": "Продаж",
     "valueAdded": "Вартість додано",
     "valueDeleted": "Вартість видалено",
     "valueTooLarge": "{{field}}: завелике значення. Максимум {{max}}.",
@@ -3747,7 +3762,11 @@
         "create_routine": "Нова рутина",
         "update_routine": "Змінити рутину",
         "delete_routine": "Видалити рутину",
-        "run_routine": "Запустити рутину зараз"
+        "run_routine": "Запустити рутину зараз",
+        "create_asset": "Додати актив",
+        "update_asset": "Оновити актив",
+        "archive_assets": "Архівувати активи",
+        "asset_purchase_backfill": "Заповнити історію купівлі активу"
       },
       "summary": {
         "categorize": "{{count}} транзакцій → {{category}}",
@@ -3777,14 +3796,25 @@
         "createRoutine": "Рутина «{{name}}»: {{when}}. {{instructions}}",
         "updateRoutine": "Рутина «{{name}}»: {{changes}}",
         "deleteRoutine": "Видалити рутину «{{name}}» та її звіти",
-        "runRoutine": "Запустити «{{name}}» зараз; звіт прийде сповіщенням"
+        "runRoutine": "Запустити «{{name}}» зараз; звіт прийде сповіщенням",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Архівувати {{count}} актив(ів): {{names}}",
+        "unarchiveAssets": "Відновити {{count}} актив(ів): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "купівля {{amount}} від {{date}}",
+        "assetBackfillValues": "{{count}} знімок(ів) вартості",
+        "regenerateGrowth": "перерахувати історію зростання"
       },
       "routineChange": {
         "pause": "призупинити",
         "resume": "знову ввімкнути",
         "name": "перейменувати на «{{name}}»",
         "instructions": "нові інструкції: {{instructions}}"
-      }
+      },
+      "stale": "застаріло",
+      "staleTargets": "{{count}} цільових активів більше не існують — запросіть нову пропозицію",
+      "staleTargetsPartial": "Оновлено активів: {{updated}}, але {{missing}} цільових активів більше не існують — запросіть нову пропозицію"
     },
     "conversation": {
       "rename": "Перейменувати",

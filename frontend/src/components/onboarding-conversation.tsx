@@ -415,6 +415,7 @@ export function OnboardingConversation({ onLeaving, onDone }: Props) {
         branch,
         notes,
         source,
+        numbers: destination,
         ...(audience === 'business' && !startsInBusiness ? { business_name: businessName } : {}),
       })
       // Whether the assistant speaks last is the workspace it ends in's

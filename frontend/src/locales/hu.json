@@ -1715,7 +1715,18 @@
     "notFound": "Ez a cél már nem létezik.",
     "linkedAccountNotFound": "A kapcsolt számla nem található.",
     "linkedAssetNotFound": "A kapcsolt eszköz nem található.",
-    "linkedWalletNotFound": "A kapcsolt tárca nem található."
+    "linkedWalletNotFound": "A kapcsolt tárca nem található.",
+    "debtPayoff": "Adósságtörlesztés",
+    "remainingDebt": "{{amount}} fennmaradó tartozás",
+    "remainingToTarget": "Még {{amount}} a célig",
+    "debtPaidOff": "Kifizetve",
+    "debtTargetReached": "Cél elérve",
+    "paidOffProgress": "{{paid}} / {{total}} törlesztve",
+    "targetAmountHint": "Írj be 0-t egy negatív egyenlegű tartozás törlesztésének követéséhez.",
+    "initialAmount": "Kezdő egyenleg",
+    "initialAmountHint": "Eredeti negatív egyenleg (pl. -10000). Hagyd üresen a jelenlegi egyenleg használatához.",
+    "initialAmountEditHint": "Eredeti negatív egyenleg (pl. -10000). Hagyd üresen a meglévő kezdő egyenleg megtartásához.",
+    "invalidTargetAmount": "A célösszegnek nullánál nagyobbnak kell lennie, vagy adósságtörlesztési célnál nagyobbnak egy negatív kezdő egyenlegnél."
   },
   "recurring": {
     "makeFromTransaction": "Új ismétlődő tranzakció ebből a tranzakcióból",
@@ -2417,6 +2428,10 @@
     "sourceRule": "Szabály",
     "sourceSync": "Szinkronizálás",
     "sourcePurchase": "Vásárlás",
+    "valueHistoryBought": "{{amount}} vétel",
+    "valueHistorySold": "{{amount}} eladás",
+    "valueHistoryTradesFailed": "Nem sikerült betölteni az eszköz ügyleteit, ezért az értéktörténete nem jeleníthető meg.",
+    "sourceSale": "Eladás",
     "valueAdded": "Érték hozzáadva",
     "valueDeleted": "Érték törölve",
     "valueTooLarge": "{{field}}: az érték túl nagy. A legnagyobb megengedett érték {{max}}.",
@@ -3696,7 +3711,11 @@
         "create_routine": "Új rutin",
         "update_routine": "Rutin módosítása",
         "delete_routine": "Rutin eltávolítása",
-        "run_routine": "Rutin futtatása most"
+        "run_routine": "Rutin futtatása most",
+        "create_asset": "Eszköz hozzáadása",
+        "update_asset": "Eszköz frissítése",
+        "archive_assets": "Eszközök archiválása",
+        "asset_purchase_backfill": "Eszköz vásárlási előzményeinek pótlása"
       },
       "summary": {
         "categorize": "{{count}} tranzakció → {{category}}",
@@ -3726,14 +3745,25 @@
         "createRoutine": "„{{name}}” rutin: {{when}}. {{instructions}}",
         "updateRoutine": "„{{name}}” rutin: {{changes}}",
         "deleteRoutine": "A(z) „{{name}}” rutin és jelentései eltávolítása",
-        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik"
+        "runRoutine": "„{{name}}” futtatása most; a jelentés értesítésként érkezik",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} eszköz archiválása: {{names}}",
+        "unarchiveAssets": "{{count}} eszköz visszaállítása: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "vásárlás {{amount}} ekkor: {{date}}",
+        "assetBackfillValues": "{{count}} értékrögzítés",
+        "regenerateGrowth": "növekedési előzmények újragenerálása"
       },
       "routineChange": {
         "pause": "szüneteltetés",
         "resume": "újra bekapcsolás",
         "name": "átnevezés erre: „{{name}}”",
         "instructions": "új utasítások: {{instructions}}"
-      }
+      },
+      "stale": "elavult",
+      "staleTargets": "{{count}} céleszköz már nem létezik — kérjen új javaslatot",
+      "staleTargetsPartial": "{{updated}} eszköz frissítve, de {{missing}} céleszköz már nem létezik — kérjen új javaslatot"
     },
     "conversation": {
       "rename": "Átnevezés",

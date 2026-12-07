@@ -39,13 +39,16 @@ class CategoryCreate(CategoryBase):
 
 
 class CategoryUpdate(BaseModel):
-    name: Optional[str] = None
-    icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
-    color: Optional[HexColor] = None
+    # Only `group_id` may be cleared. The other columns are NOT NULL, so their
+    # types leave out None: an explicit null is a 422 here instead of a 500 at
+    # commit. Updates use exclude_unset, so the defaults are never written.
+    name: str = ""
+    icon: str = Field("circle-help", max_length=ICON_MAX_LENGTH)
+    color: HexColor = "#6B7280"
     group_id: Optional[uuid.UUID] = None
-    treat_as_transfer: Optional[bool] = None
-    is_ignored: Optional[bool] = None
-    is_hidden: Optional[bool] = None
+    treat_as_transfer: bool = False
+    is_ignored: bool = False
+    is_hidden: bool = False
 
 
 class CategoryRead(CategoryBase):

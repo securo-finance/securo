@@ -1,0 +1,42 @@
+# Interface conventions
+
+How Securo's screens behave, for anyone changing the frontend. This is a living guide (ADR 0075): when a pull request changes one of these conventions, it updates this file in the same pull request. Colours, fonts and radii come from the theme tokens in `frontend/src/index.css` and `frontend/src/lib/themes.ts`; the components are in `frontend/src/components/ui/`.
+
+## Hints
+
+- **A control's explanation is a styled hint, never the native `title`.** The native one shows after about a second, in the operating system's style, and never on touch. Wrap the control in `Hint` from `frontend/src/components/ui/tooltip.tsx`: `<Hint label={t('...')}>{control}</Hint>`. It also works around a Radix trigger rendered `asChild`, such as a popover's.
+- **An icon-only control keeps its own `aria-label`.** The hint is the visible part of the same name, not a replacement for it.
+- **A control whose text can hide keeps its hint at every width.** This covers a label shown only from `sm` up, and a collapsed sidebar. With the text gone, the hint is what still names the control.
+- **An abbreviated label names itself in full** in its hint (`3M` → "Last 3 months", `W` → "Weekly"), worded for the screen it is on. On a forward-looking screen, `3M` means the coming months.
+- **One look for every tooltip.** `TooltipContent` uses the chart tooltips' surface: card background, thin border, 0.75rem corners, a soft shadow, 12px text, no arrow. A screen does not restyle it, and its contents assume that surface (no classes drawn for a dark block).
+- **One timing.** `TooltipProvider` is mounted once in `frontend/src/App.tsx`. It waits 400 ms before the first hint, with a 300 ms skip window so neighbours open at once. The enter animation keys on `delayed-open` / `instant-open`, which is how Radix marks an open tooltip.
+- **No `cursor-help`.** A "?" icon is a hint trigger like any other: it lights up on hover and shows its hint. The pointer stays as it is.
+- Hints do not show on touch. A control that needs more than its icon on a phone needs a visible label there.
+
+## Contrast
+
+- **A control holds 3:1 against what surrounds it** (WCAG 1.4.11, non-text contrast). This applies to its boundary, and to the parts that show its state: a switch's track and knob, a checkbox's box, a selected segment.
+- **Check it in both themes against the tokens, not by eye.** A pull request that claims a contrast gives the computed ratio for each theme. Light-theme pairs that fail for controls:
+
+  | Pair | Ratio |
+  |------|-------|
+  | `--muted` on `--card` | 1.10:1 |
+  | `--input` / `--border` on `--card` | 1.19:1 |
+
+  These pass:
+
+  | Pair | Light | Dark |
+  |------|-------|------|
+  | `--muted-foreground` on `--card` | 4.76:1 | 5.53:1 |
+  | `--primary` on `--card` | 4.47:1 | 5.98:1 |
+
+- Text follows WCAG's text contrast (4.5:1 for body text).
+
+## Hover and states
+
+- **Hover reads apart from the active state.** Hovering a control changes it visibly, and differently from how it looks when on or selected. A selected segment that only "gets more selected" on hover is not a hover state.
+- **A disabled control looks disabled and does not react to hover.**
+
+## Keeping this current
+
+Add a section when a pull request settles a new convention: a component's sizes, an icon button's hover, a switch's colours. Remove a line when the code stops doing it. A convention that a test or lint rule enforces names that test or rule here.
