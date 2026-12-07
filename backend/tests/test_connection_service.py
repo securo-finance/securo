@@ -30,7 +30,11 @@ from app.providers.base import (
     ReservedBalanceData,
     TransactionData,
 )
-from app.providers.enable_banking import EnableBankingProvider
+from app.providers.enable_banking import (
+    EnableBankingProvider,
+    _repeat_external_id,
+    _txn_fingerprint,
+)
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
     _find_existing_connected_account,
@@ -771,6 +775,130 @@ async def test_handle_oauth_callback_reuses_the_connection_holding_the_same_acco
     assert [c.id for c in connections] == [conn.id]
     rows = (await session.execute(select(Account).order_by(Account.name))).scalars().all()
     assert [a.id for a in rows] == [checking.id, retired.id]
+
+
+@pytest.mark.asyncio
+async def test_rebind_rekeys_fingerprinted_entries_to_the_new_uid(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2193: a reauthorised account keeps matching its entries without a reference.
+
+    Such an entry is keyed by a fingerprint of the account uid, and the uid
+    changes on every reauthorisation. Unless the held rows move to the new
+    uid's id, the first sync after the reconnect inserts them all again.
+    """
+    conn = await _make_connection(session, test_user.id, "Trade Republic")
+    conn.provider = "enable_banking"
+    conn.workspace_id = test_workspace.id
+    account = _linked_account(
+        session, test_user.id, test_workspace.id, conn, "uid-old", "hash-checking",
+    )
+    no_ref = {
+        "booking_date": "2026-11-20",
+        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+        "credit_debit_indicator": "DBIT",
+        "remittance_information": ["Coffee"],
+    }
+    with_ref = {**no_ref, "entry_reference": "ref-1"}
+    rows = []
+    for raw, external_id in (
+        (no_ref, _txn_fingerprint("uid-old", no_ref)), (with_ref, "ref-1-id"),
+    ):
+        tx = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+            external_id=external_id, description="Coffee", amount=Decimal("12.50"),
+            date=date(2026, 11, 20), effective_date=date(2026, 11, 20),
+            type="debit", source="sync", status="posted", raw_data=raw,
+        )
+        session.add(tx)
+        rows.append(tx)
+    await session.commit()
+
+    found = await _find_existing_connected_account(
+        session, conn,
+        AccountData(
+            external_id="uid-new", name="Giro", type="checking",
+            balance=Decimal("0"), currency="EUR", stable_external_id="hash-checking",
+        ),
+        None, {"uid-new"},
+    )
+
+    assert found is not None and found.id == account.id
+    assert rows[0].external_id == _txn_fingerprint("uid-new", no_ref)
+    assert rows[1].external_id == "ref-1-id"
+
+
+@pytest.mark.asyncio
+async def test_first_sync_after_reauth_keeps_an_identical_pair(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2193: two identical same-day entries keep their rows after a reauth.
+
+    The second of the pair is stored under a repeat of the old uid's
+    fingerprint. It has to move to the same repeat of the new one, or the
+    first sync after the reconnect inserts it again.
+    """
+    raw = {
+        "entry_reference": None, "status": "BOOK", "credit_debit_indicator": "DBIT",
+        "booking_date": "2026-11-20",
+        "transaction_amount": {"amount": "12.50", "currency": "EUR"},
+    }
+    conn = BankConnection(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        provider="enable_banking", external_id="sess-new",
+        institution_name="Trade Republic", credentials={"token": "fake"},
+        status="active",
+    )
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="uid-old", stable_external_id="hash-1",
+        name="Giro", type="checking", balance=Decimal("0"), currency="EUR",
+    )
+    old_id = _txn_fingerprint("uid-old", raw)
+    held = [
+        Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, account_id=account.id,
+            external_id=external_id, description="Transaction",
+            amount=Decimal("12.50"), currency="EUR", date=date(2026, 11, 20),
+            effective_date=date(2026, 11, 20), type="debit", source="sync",
+            status="posted", raw_data=raw, notes=notes,
+        )
+        for external_id, notes in (
+            (old_id, "first"), (_repeat_external_id(old_id, 1), "second"),
+        )
+    ]
+    session.add_all([conn, account, *held])
+    await session.commit()
+    account_id = account.id
+    expected = sorted((tx.id, tx.notes) for tx in held)
+
+    new_id = _txn_fingerprint("uid-new", raw)
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "fake"})
+    provider.get_accounts = AsyncMock(return_value=[AccountData(
+        external_id="uid-new", name="Giro", type="checking",
+        balance=Decimal("-25.00"), currency="EUR", stable_external_id="hash-1",
+    )])
+    provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id=external_id, description="Transaction",
+            amount=Decimal("12.50"), date=date(2026, 11, 20), type="debit",
+            currency="EUR", status="posted", raw_data=raw,
+        )
+        for external_id in (new_id, _repeat_external_id(new_id, 1))
+    ])
+    with (
+        patch("app.services.connection_service.get_provider", return_value=provider),
+        patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+        patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+        patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock),
+    ):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = (await session.execute(
+        select(Transaction).where(Transaction.account_id == account_id)
+    )).scalars().all()
+    assert sorted((r.id, r.notes) for r in rows) == expected
 
 
 @pytest.mark.asyncio
