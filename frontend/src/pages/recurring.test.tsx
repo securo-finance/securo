@@ -29,7 +29,13 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/lib/api', () => api)
 vi.mock('@/components/card-recurring-section', () => ({ CardRecurringSection: () => null }))
-vi.mock('@/components/recurring-month-summary', () => ({ RecurringMonthSummary: () => null }))
+const summaryProps = vi.hoisted(() => [] as Array<{ source?: string }>)
+vi.mock('@/components/recurring-month-summary', () => ({
+  RecurringMonthSummary: (props: { source?: string }) => {
+    summaryProps.push(props)
+    return null
+  },
+}))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
@@ -85,6 +91,7 @@ function row(description: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  summaryProps.length = 0
   api.categories.list.mockResolvedValue([])
   api.categories.listIncludingHidden.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
@@ -111,10 +118,14 @@ describe('Detected recurring records', () => {
     expect(screen.queryByText('Rent')).not.toBeInTheDocument()
     expect(screen.getByText(t('recurring.detectedFilter'))).toBeInTheDocument()
 
+    // The month totals above the list follow the same filter (#900).
+    expect(summaryProps.at(-1)?.source).toBe('detected')
+
     await user.click(screen.getByRole('button', { name: t('recurring.showAll') }))
 
     expect(await screen.findByText('Rent')).toBeInTheDocument()
     expect(screen.queryByTestId('recurring-detected-filter')).not.toBeInTheDocument()
+    expect(summaryProps.at(-1)?.source).toBeUndefined()
   })
 
   it('says so when nothing was detected', async () => {

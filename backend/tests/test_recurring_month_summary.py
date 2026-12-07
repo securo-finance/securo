@@ -546,6 +546,49 @@ async def test_summary_route(client, auth_headers, test_account, session, test_u
 
 
 @pytest.mark.asyncio
+async def test_summary_route_counts_only_detected_with_source(
+    client, auth_headers, test_account, session, test_user, test_workspace,
+):
+    """``?source=detected`` sums what the notification's filtered list shows (#900)."""
+    _recurring(session, test_user, test_workspace, test_account,
+               "Salary", "3000", "credit", "monthly", date(2026, 1, 5))
+    _recurring(session, test_user, test_workspace, test_account,
+               "NETFLIX.COM", "55.89", "debit", "monthly", date(2026, 1, 10))
+    _recurring(session, test_user, test_workspace, test_account,
+               "Gym", "120.50", "debit", "monthly", date(2026, 1, 12), source="detected")
+    _recurring(session, test_user, test_workspace, test_account,
+               "Refund", "20", "credit", "monthly", date(2026, 1, 15), source="detected")
+    await session.commit()
+
+    everything = await client.get(
+        "/api/recurring-transactions/summary", params={"month": "2026-12-01"},
+        headers=auth_headers,
+    )
+    assert Decimal(everything.json()["expenses"]) == Decimal("176.39")
+
+    resp = await client.get(
+        "/api/recurring-transactions/summary",
+        params={"month": "2026-12-01", "source": "detected"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert Decimal(data["income"]) == Decimal("20")
+    assert Decimal(data["expenses"]) == Decimal("120.50")
+    assert Decimal(data["net"]) == Decimal("-100.50")
+
+
+@pytest.mark.asyncio
+async def test_summary_route_rejects_an_unknown_source(client, auth_headers):
+    resp = await client.get(
+        "/api/recurring-transactions/summary",
+        params={"month": "2026-12-01", "source": "manual"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("month", ["9999-12-01", "9998-12-01", "0002-01-01"])
 async def test_summary_route_rejects_a_month_out_of_range(
     client, auth_headers, session, test_user, test_workspace, test_account, month,

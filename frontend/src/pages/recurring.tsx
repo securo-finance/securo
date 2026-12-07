@@ -314,7 +314,9 @@ function RecurringTab() {
             ) : undefined
           }
         />
-        {recurringList && recurringList.length > 0 && <RecurringMonthSummary />}
+        {recurringList && recurringList.length > 0 && (
+          <RecurringMonthSummary source={onlyDetected ? 'detected' : undefined} />
+        )}
         {onlyDetected && (
           <div
             className="px-4 sm:px-5 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
