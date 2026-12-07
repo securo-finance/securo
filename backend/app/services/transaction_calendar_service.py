@@ -26,6 +26,7 @@ from app.services.dashboard_service import (
     _daily_balance_deltas_by_date,
     _get_forecast_transactions,
     _installment_purchase_effects_by_date,
+    _is_held_installment,
 )
 from app.services._query_filters import reporting_date_col, reporting_date_value
 from app.services.admin_service import get_credit_card_accounting_mode
@@ -116,6 +117,9 @@ async def get_transaction_calendar(
         )
         for tx in before_grid_rows:
             if tx.is_ignored or (tx.category and tx.category.is_ignored):
+                continue
+            if _is_held_installment(tx):
+                # Today's provider balance already holds it.
                 continue
             start_balance += await _signed_balance_delta_primary(
                 session, tx, primary_currency
@@ -224,8 +228,10 @@ async def get_transaction_calendar(
 
         # Forecast rows are excluded from actual deltas but included in the
         # projected walk. The seed already contains forecast rows before the
-        # grid; rows inside the grid are applied here.
-        if not ignored:
+        # grid; rows inside the grid are applied here. An installment a
+        # provider balance holds is in the seed or the purchase effects from
+        # the day of its purchase (#2280), so it stays a calendar item only.
+        if not ignored and not _is_held_installment(tx):
             forecast_deltas[tx.date] = forecast_deltas.get(tx.date, 0.0) + await _signed_balance_delta_primary(
                 session, tx, primary_currency
             )

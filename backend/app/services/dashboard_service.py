@@ -1582,6 +1582,20 @@ def _held_installment_clause():
     )
 
 
+def _is_held_installment(tx: Transaction) -> bool:
+    """``_held_installment_clause`` for a loaded row (its ``account`` loaded).
+
+    Such a row is in a walk's starting point or purchase effects from the day
+    of its purchase, so a forecast that adds rows on their own date skips it
+    in the balance, while still listing it."""
+    return bool(
+        tx.account is not None
+        and _holds_future_installments(tx.account)
+        and tx.source == "sync"
+        and tx.installment_purchase_date is not None
+    )
+
+
 def _installment_purchased_on(
     row_date: date, purchase_date: date, number: Optional[int], today: date
 ) -> date:
@@ -2993,6 +3007,9 @@ async def get_balance_history(
             for tx in carried_forecasts:
                 if tx.is_ignored or (tx.category and tx.category.is_ignored):
                     continue
+                if _is_held_installment(tx):
+                    # The starting balance holds it since its purchase.
+                    continue
                 if (
                     tx.account
                     and tx.account.connection_id
@@ -3026,6 +3043,9 @@ async def get_balance_history(
         forecast_shares = await forecast_netting_shares(forecast_transactions) if netted else {}
         for tx in forecast_transactions:
             if tx.is_ignored or (tx.category and tx.category.is_ignored):
+                continue
+            if _is_held_installment(tx):
+                # Counted from its purchase by the start or the purchase effects.
                 continue
             amount = _signed_transaction_amount(tx) * forecast_shares.get(tx.id, 1.0)
             if (

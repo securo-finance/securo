@@ -520,18 +520,27 @@ async def test_a_series_entered_by_hand_on_a_connected_card_is_not_held(
 
 
 async def _card_with_an_old_series(session, user, workspace) -> tuple[Account, date]:
-    """A 3x200 purchase made 60 days ago on a card owing 600: the first
-    installment billed that day, the second 30 days ago, the third ahead."""
-    today = date.today()
-    purchased = today - timedelta(days=60)
+    """A 3x200 purchase made 50 days ago on a card owing 600, billed a
+    calendar month apart as providers send them: the first installment that
+    day, the second about three weeks ago, the third ahead. Returns the card
+    and the purchase date; ``_second_billing`` gives the second's date."""
+    from app.services.loan_schedule import add_months
+
+    purchased = date.today() - timedelta(days=50)
     card = await _card(session, user, workspace, balance="600", credit_limit="5000")
-    await _charge(session, card, 200, purchased, purchased=purchased, number=1, status="posted")
-    await _charge(
-        session, card, 200, today - timedelta(days=30), purchased=purchased, number=2,
-        status="posted",
-    )
-    await _charge(session, card, 200, today + timedelta(days=30), purchased=purchased, number=3)
+    for number in (1, 2, 3):
+        on = add_months(purchased, number - 1)
+        await _charge(
+            session, card, 200, on, purchased=purchased, number=number,
+            status="posted" if on <= date.today() else "pending",
+        )
     return card, purchased
+
+
+def _second_billing(purchased: date) -> date:
+    from app.services.loan_schedule import add_months
+
+    return add_months(purchased, 1)
 
 
 @pytest.mark.asyncio
@@ -544,12 +553,13 @@ async def test_an_old_purchase_billed_after_the_snapshot_stays_in_it(
     it: the debt does not move on the day the installment is billed."""
     card, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
     today = date.today()
+    billed = _second_billing(purchased)
     expected = {
         purchased - timedelta(days=1): 0.0,
         purchased: -600.0,
-        today - timedelta(days=45): -600.0,
-        today - timedelta(days=31): -600.0,
-        today - timedelta(days=30): -600.0,
+        purchased + timedelta(days=5): -600.0,
+        billed - timedelta(days=1): -600.0,
+        billed: -600.0,
         today - timedelta(days=1): -600.0,
         today: -600.0,
     }
@@ -598,7 +608,7 @@ async def test_curves_follow_the_snapshots_through_an_old_series(
     every day lands on that day's snapshot."""
     _, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
     today = date.today()
-    month = (today - timedelta(days=30)).replace(day=1)
+    month = _second_billing(purchased).replace(day=1)
 
     history = await get_balance_history(
         session, test_workspace.id, test_user.id, month=month,
@@ -630,7 +640,7 @@ async def test_purchase_effects_move_an_old_installment_to_its_purchase(
     """The walk takes a billed installment off its own day and puts it on the
     purchase's, so the curve's day-to-day change matches the snapshots."""
     _, purchased = await _card_with_an_old_series(session, test_user, test_workspace)
-    billed = date.today() - timedelta(days=30)
+    billed = _second_billing(purchased)
 
     effects = await _installment_purchase_effects_by_date(
         session, test_workspace.id, purchased, date.today() + timedelta(days=1),
@@ -710,7 +720,7 @@ async def test_accrual_curve_follows_the_snapshots_through_an_old_series(
     for row in rows:
         row.effective_date = row.date + timedelta(days=10)
     await session.commit()
-    month = (today - timedelta(days=30)).replace(day=1)
+    month = _second_billing(purchased).replace(day=1)
 
     history = await get_balance_history(
         session, test_workspace.id, test_user.id, month=month,
@@ -724,3 +734,83 @@ async def test_accrual_curve_follows_the_snapshots_through_an_old_series(
         expected += await _accrual_straddle_adjustment(session, test_workspace.id, day)
         assert expected == pytest.approx(-600.0 if day >= purchased else 0.0), day
         assert point.balance == pytest.approx(expected), day
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bought_days_ago", [2, 80])
+async def test_calendar_counts_a_pending_held_installment_once(
+    session, test_user, test_workspace, bought_days_ago
+):
+    """The calendar's seed holds a pending installment from its purchase, so
+    the forecast walk lists it on its date without adding it to the balance
+    again: a card owing 200 ends today at -200, not -400."""
+    today = date.today()
+    purchased = today - timedelta(days=bought_days_ago)
+    card = await _card(session, test_user, test_workspace, balance="200", credit_limit="5000")
+    row = await _charge(
+        session, card, 200, today - timedelta(days=1), purchased=purchased, number=1,
+    )
+
+    calendar = await get_transaction_calendar(
+        session, test_workspace.id, test_user.id, month=today.replace(day=1)
+    )
+
+    by_date = {day.date: day for day in calendar.days}
+    assert by_date[today].ending_balance == pytest.approx(-200.0)
+    if row.date in by_date:
+        # Still listed on its own day, as a projected item.
+        assert [item.kind for item in by_date[row.date].items] == ["projected"]
+
+
+async def _accrual_card_with_a_held_installment(session, user, workspace) -> date:
+    """A card owing 200 in accrual mode: one posted installment billed 20 days
+    ago, bought 50 days ago, due early next month. Returns its due date."""
+    from app.services import admin_service
+
+    await admin_service.set_app_setting(session, "credit_card_accounting_mode", "accrual")
+    today = date.today()
+    card = await _card(session, user, workspace, balance="200", credit_limit="5000")
+    row = await _charge(
+        session, card, 200, today - timedelta(days=20),
+        purchased=today - timedelta(days=50), number=1, status="posted",
+    )
+    due = (today.replace(day=1) + timedelta(days=32)).replace(day=5)
+    row.effective_date = due
+    await session.commit()
+    return due
+
+
+@pytest.mark.asyncio
+async def test_accrual_future_month_counts_a_held_installment_once(
+    session, test_user, test_workspace
+):
+    """A future month opens from today's provider balance, which holds the
+    installment: the forecast rows carried into it do not add it again."""
+    due = await _accrual_card_with_a_held_installment(session, test_user, test_workspace)
+    month = (due.replace(day=1) + timedelta(days=32)).replace(day=1)
+
+    history = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=month,
+        comparison_months=[_previous_month(month)],
+    )
+
+    assert history.opening_balance == pytest.approx(-200.0)
+    assert all(point.balance == pytest.approx(-200.0) for point in history.current)
+
+
+@pytest.mark.asyncio
+async def test_accrual_due_month_counts_a_held_installment_once(
+    session, test_user, test_workspace
+):
+    """In the month the bill is due, the in-month forecast does not add the
+    held installment on its due date either: the debt stays at 200."""
+    due = await _accrual_card_with_a_held_installment(session, test_user, test_workspace)
+    month = due.replace(day=1)
+
+    history = await get_balance_history(
+        session, test_workspace.id, test_user.id, month=month,
+        comparison_months=[_previous_month(month)],
+    )
+
+    assert history.opening_balance == pytest.approx(-200.0)
+    assert all(point.balance == pytest.approx(-200.0) for point in history.current)
