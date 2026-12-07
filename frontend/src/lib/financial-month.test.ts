@@ -4,6 +4,7 @@ import {
   DEFAULT_RULE,
   addDays,
   calendarWindow,
+  daysBetween,
   localTable,
   monthOf,
   monthsBetween,
@@ -164,5 +165,13 @@ describe('ruleFor', () => {
     expect(needsServer(DEFAULT_RULE)).toBe(false)
     expect(needsServer({ ...DEFAULT_RULE, day: 21 })).toBe(false)
     expect(needsServer({ ...DEFAULT_RULE, shiftToBankingDay: true })).toBe(true)
+  })
+})
+
+describe('daysBetween', () => {
+  it('counts whole days across month ends and DST', () => {
+    expect(daysBetween('2026-09-21', '2026-10-20')).toBe(29)
+    expect(daysBetween('2026-03-01', '2026-11-01')).toBe(245)
+    expect(daysBetween('2026-09-02', '2026-09-01')).toBe(-1)
   })
 })
