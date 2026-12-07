@@ -23,6 +23,7 @@ from app.models.category import Category
 from app.models.fx_rate import FxRate
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
+from app.models.transaction_category_line import TransactionCategoryLine
 from app.services.dashboard_service import get_balance_history, get_summary
 from app.services.loan_schedule import add_months
 from app.services.report_service import get_cash_flow_report
@@ -223,11 +224,13 @@ async def test_cash_flow_takes_a_foreign_cards_installments_out_at_the_walks_rat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["pending", "posted"])
+@pytest.mark.parametrize("months", [6, 1])
 async def test_cash_flow_keeps_installments_the_walk_skips_in_the_start(
-    session, test_user, test_workspace, status
+    session, test_user, test_workspace, status, months
 ):
     """Installments in a category treated as a transfer never enter the walk,
-    so they stay in the starting balance."""
+    so they stay in the starting balance, inside the chart or past its end
+    (a one-month chart ends before the second one)."""
     category = Category(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
         name="Transfer", icon="x", color="#000000", treat_as_transfer=True,
@@ -242,12 +245,13 @@ async def test_cash_flow_keeps_installments_the_walk_skips_in_the_start(
     await session.commit()
 
     report = await get_cash_flow_report(
-        session, test_workspace.id, test_user.id, 6, "monthly", card.currency
+        session, test_workspace.id, test_user.id, months, "monthly", card.currency
     )
 
     totals = {b.key: b.value for b in report.summary.breakdowns}
     assert totals["startingBalance"] == pytest.approx(-400.0)
     assert totals["endingBalance"] == pytest.approx(-400.0)
+    assert report.meta.held_installments is None
 
 
 @pytest.mark.asyncio
@@ -559,3 +563,71 @@ async def test_a_series_entered_by_hand_on_a_connected_card_still_moves_the_fore
     assert totals["endingBalance"] == pytest.approx(-400.0)
     assert report.meta.held_installments is None
     assert history.current[-1].balance == pytest.approx(-400.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "posted"])
+@pytest.mark.parametrize("months", [6, 1])
+async def test_cash_flow_takes_out_only_the_counted_lines_of_a_split_installment(
+    session, test_user, test_workspace, status, months
+):
+    """Each installment of 200 is split 150 to a category treated as a
+    transfer and 50 to spending. The walk applies 50 of each, so only 50 of
+    each leaves the start, inside the chart or past its end."""
+    transfer = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Transfer", icon="x", color="#000000", treat_as_transfer=True,
+    )
+    spend = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Spend", icon="x", color="#000000",
+    )
+    session.add_all([transfer, spend])
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card, status=status)
+    for tx in (await session.execute(
+        select(Transaction).where(Transaction.account_id == card.id)
+    )).scalars():
+        tx.has_category_lines, tx.category_id = True, None
+        session.add_all([
+            TransactionCategoryLine(
+                id=uuid.uuid4(), transaction_id=tx.id, category_id=transfer.id,
+                amount=Decimal("150"), position=0,
+            ),
+            TransactionCategoryLine(
+                id=uuid.uuid4(), transaction_id=tx.id, category_id=spend.id,
+                amount=Decimal("50"), position=1,
+            ),
+        ])
+    await session.commit()
+    workspace_id, user_id, currency = test_workspace.id, test_user.id, card.currency
+    session.expire_all()
+
+    report = await get_cash_flow_report(session, workspace_id, user_id, months, "monthly", currency)
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == pytest.approx(-300.0)
+    assert totals["endingBalance"] == pytest.approx(-400.0 if months == 6 else -350.0)
+    assert report.meta.held_installments == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("months", [6, 1])
+async def test_cash_flow_keeps_installments_left_out_of_pnl_in_the_start(
+    session, test_user, test_workspace, months
+):
+    card = await _card(session, test_user, test_workspace, credit_limit="5000")
+    await _installments(session, card)
+    await session.execute(
+        update(Transaction).where(Transaction.account_id == card.id)
+        .values(exclude_from_pnl=True)
+    )
+    await session.commit()
+
+    report = await get_cash_flow_report(
+        session, test_workspace.id, test_user.id, months, "monthly", card.currency
+    )
+
+    totals = {b.key: b.value for b in report.summary.breakdowns}
+    assert totals["startingBalance"] == pytest.approx(-400.0)
+    assert report.meta.held_installments is None

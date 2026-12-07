@@ -1881,6 +1881,11 @@ async def get_cash_flow_report(
     for ccy, unbilled in (await _unbilled_installments_by_currency(
         session, await _get_open_accounts(session, workspace_id, account_ids),
         after=end, after_col=forecast_balance_date_col,
+        # Only the rows the walk would apply, were the chart longer: one in a
+        # category treated as a transfer never leaves on its date, so it stays
+        # in the start, as it does inside the chart, and a split row leaves
+        # only with its counted lines.
+        pnl_parts=True,
     )).items():
         held_out += await _to_primary(Decimal(str(unbilled)), ccy)
     current_balance -= held_out
