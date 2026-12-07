@@ -5263,15 +5263,24 @@ async def _reconcile_replaced_hold_with_existing_posted(
         )
     )
 
-    if pending_tx.payee_id is not None and (
-        existing_tx.payee_id is None
-        or (pending_payee_is_user and not existing_category_is_user)
+    existing_payee_is_user = bool(
+        existing_raw.get(ADOPTED_MANUAL_KEY)
+        or (
+            SYNC_PAYEE_KEY in existing_raw
+            and _differs_from_sync(existing_raw, SYNC_PAYEE_KEY, existing_tx.payee_id)
+        )
+    )
+
+    if (
+        pending_tx.payee_id is not None
+        and not existing_payee_is_user
+        and (existing_tx.payee_id is None or pending_payee_is_user)
     ):
         existing_tx.payee_id = pending_tx.payee_id
     if (
         pending_tx.has_category_lines
         and not existing_tx.has_category_lines
-        and (existing_tx.category_id is None or not existing_category_is_user)
+        and not existing_category_is_user
     ):
         existing_tx.category_id = None
         await session.execute(
@@ -5307,9 +5316,10 @@ async def _reconcile_replaced_hold_with_existing_posted(
                 await session.flush()
     elif (
         not existing_tx.has_category_lines
+        and not existing_category_is_user
         and (
             (pending_tx.category_id is not None and existing_tx.category_id is None)
-            or (pending_category_is_user and not existing_category_is_user)
+            or pending_category_is_user
         )
     ):
         existing_tx.category_id = pending_tx.category_id

@@ -2533,3 +2533,199 @@ async def test_plaid_per_account_incomplete_holdings_retains_cad_asset_and_syncs
         .all()
     )
     assert len(vti_trades) == 2
+
+
+@pytest.mark.asyncio
+async def test_replaced_hold_merge_preserves_user_cleared_posted_category_and_splits(
+    session: AsyncSession, test_user, test_workspace
+):
+    """If the user explicitly cleared a posted transaction's category, merging a
+    pending hold (with either a single category or split category lines) must
+    preserve `category_id=None` and `has_category_lines=False`."""
+    from app.services.connection_service import SYNC_CATEGORY_KEY
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-cleared-cat",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("100.00"),
+    )
+    cat_a = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Food",
+        icon="utensils",
+        color="#FF5500",
+    )
+    cat_b = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Drinks",
+        icon="coffee",
+        color="#00AAFF",
+    )
+    session.add_all([acc, cat_a, cat_b])
+    await session.flush()
+
+    # Case 1: Hold has single category, posted row had category cleared by user (USER_EDITED_KEY).
+    hold_single = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="hold-single-1",
+        description="Shop 1",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_a.id,
+        raw_data={USER_EDITED_KEY: True},
+    )
+    posted_single = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="posted-single-1",
+        description="Shop 1",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=None,
+        raw_data={USER_EDITED_KEY: True},
+    )
+
+    # Case 2: Hold has split category lines, posted row had sync category cleared by user (SYNC_CATEGORY_KEY differs).
+    hold_split = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="hold-split-clr",
+        description="Shop 2",
+        amount=Decimal("30.00"),
+        currency="USD",
+        date=date(2026, 11, 3),
+        effective_date=date(2026, 11, 3),
+        type="debit",
+        source="sync",
+        status="pending",
+        has_category_lines=True,
+    )
+    posted_split = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="posted-split-clr",
+        description="Shop 2",
+        amount=Decimal("30.00"),
+        currency="USD",
+        date=date(2026, 11, 4),
+        effective_date=date(2026, 11, 4),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=None,
+        has_category_lines=False,
+        raw_data={SYNC_CATEGORY_KEY: str(cat_a.id)},
+    )
+    session.add_all([hold_single, posted_single, hold_split, posted_split])
+    await session.flush()
+    session.add_all(
+        [
+            TransactionCategoryLine(
+                workspace_id=test_workspace.id,
+                transaction_id=hold_split.id,
+                category_id=cat_a.id,
+                amount=Decimal("18.00"),
+                position=0,
+            ),
+            TransactionCategoryLine(
+                workspace_id=test_workspace.id,
+                transaction_id=hold_split.id,
+                category_id=cat_b.id,
+                amount=Decimal("12.00"),
+                position=1,
+            ),
+        ]
+    )
+    await session.commit()
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-cleared-cat",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "100.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-single-1",
+                            "replaces_external_id": "hold-single-1",
+                            "description": "Shop 1",
+                            "amount": "20.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-split-clr",
+                            "replaces_external_id": "hold-split-clr",
+                            "description": "Shop 2",
+                            "amount": "30.00",
+                            "date": "2026-11-04",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    p_single = await session.get(Transaction, posted_single.id)
+    assert p_single is not None
+    assert p_single.category_id is None
+    assert p_single.has_category_lines is False
+
+    p_split = await session.get(Transaction, posted_split.id)
+    assert p_split is not None
+    assert p_split.category_id is None
+    assert p_split.has_category_lines is False
+    split_lines = list(
+        (
+            await session.execute(
+                select(TransactionCategoryLine).where(
+                    TransactionCategoryLine.transaction_id == posted_split.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert split_lines == []
