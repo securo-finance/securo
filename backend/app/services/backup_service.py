@@ -1387,11 +1387,21 @@ def _prepare_model_data(
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
         elif key == "import_log_id" and model is RecurringTransaction:
-            # The restored import log, which comes first in RESTORE_ORDER, so
-            # undoing it still takes back the detected records only it
-            # supports (ADR 0077); none when that log is not in the backup.
+            # The restored import log, which comes first in RESTORE_ORDER, or
+            # the target workspace's own log when a configuration-only restore
+            # leaves the logs in place, so undoing it still takes back the
+            # detected records only it supports (ADR 0077); none otherwise.
             rewritten = (
-                id_maps.by_table.get("import_logs", {}).get(str(value)) if value is not None else None
+                _rewrite_workspace_reference(
+                    model,
+                    column,
+                    value,
+                    target_table="import_logs",
+                    id_maps=id_maps,
+                    owned_reference_ids=owned_reference_ids,
+                )
+                if value is not None
+                else None
             )
         elif key == "share_token":
             rewritten = None

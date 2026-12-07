@@ -590,15 +590,34 @@ async def forget_import(
     detected = await _auto_patterns(session, workspace_id, accounts) if accounts else []
     deleted: list[uuid.UUID] = []
     for record in records:
-        still_shown = False
+        support = None
         for item in detected:
             if await _supports(session, record, item):
-                still_shown = True
+                support = item
                 break
-        if still_shown:
-            record.import_log_id = None
+        if support is not None:
+            record.import_log_id = await _latest_import(session, support, import_log_id)
             continue
         deleted.append(record.id)
         await session.delete(record)
     await session.flush()
     return deleted
+
+
+async def _latest_import(
+    session: AsyncSession, item: DetectedRecurringItem, undone: uuid.UUID
+) -> Optional[uuid.UUID]:
+    """The import a kept record now leans on: the latest of the pattern's
+    recent charges that came from another import, so undoing that import
+    checks the record again. None when they came from no import."""
+    row = await session.execute(
+        select(Transaction.import_id)
+        .where(
+            Transaction.id.in_(item.sample_transaction_ids),
+            Transaction.import_id.is_not(None),
+            Transaction.import_id != undone,
+        )
+        .order_by(Transaction.date.desc())
+        .limit(1)
+    )
+    return row.scalar_one_or_none()

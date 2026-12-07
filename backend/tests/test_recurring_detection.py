@@ -869,7 +869,38 @@ async def test_undoing_an_import_keeps_nothing_for_the_same_merchant_on_another_
     assert await _records(session, test_workspace) == []
 
 
-@pytest.mark.parametrize(("usd_amount", "kept"), [("1000.00", False), ("20.00", True)])
+async def test_a_record_two_imports_hold_goes_with_the_second_undo(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """Undoing the first import keeps a record the second one still holds
+    and ties it to that one, so undoing the second takes it back."""
+    account = await _account(session, test_user, test_workspace)
+    first, second = (
+        ImportLog(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+            filename=name, format="csv", transaction_count=3,
+        )
+        for name in ("old.csv", "new.csv")
+    )
+    session.add_all([first, second])
+    await session.commit()
+    first_id, second_id = first.id, second.id
+    dates = _monthly(6, latest_days_ago=2)
+    await _charges(session, account, "Streaming Plus", ["39.90"] * 3, dates[3:], import_id=second_id)
+    await _charges(session, account, "Streaming Plus", ["39.90"] * 3, dates[:3], import_id=first_id)
+    await _run(session, test_workspace, [account], "import", first_id)
+    [record] = await _records(session, test_workspace)
+    assert record.import_log_id == first_id
+
+    assert (await client.delete(f"/api/import-logs/{first_id}", headers=auth_headers)).status_code == 204
+    [record] = await _records(session, test_workspace)
+    assert record.import_log_id == second_id
+
+    assert (await client.delete(f"/api/import-logs/{second_id}", headers=auth_headers)).status_code == 204
+    assert await _records(session, test_workspace) == []
+
+
+@pytest.mark.parametrize(("usd_amount", "kept"),[("1000.00", False), ("20.00", True)])
 async def test_undoing_an_import_compares_another_currency_in_the_records_currency(
     session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace, usd_amount, kept
 ):
@@ -1096,3 +1127,40 @@ async def test_a_restored_detected_record_keeps_its_import(
     restored_log = await session.scalar(select(ImportLog).where(ImportLog.workspace_id == restored_id))
     assert restored_log is not None and restored_log.id != log_id
     assert (record.source, record.import_log_id) == ("detected", restored_log.id)
+
+
+async def test_a_configuration_restore_keeps_the_link_to_a_live_import(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace, tmp_path, monkeypatch
+):
+    """Restoring only the configuration into the same workspace leaves its
+    import logs in place, so a detected record keeps pointing at its log and
+    undoing that import still takes it back."""
+    from app.services import backup_service
+
+    monkeypatch.setattr(backup_service, "BACKUP_STORAGE_PATH", tmp_path)
+    account = await _account(session, test_user, test_workspace)
+    log = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        filename="statement.csv", format="csv", transaction_count=4,
+    )
+    session.add(log)
+    await session.commit()
+    log_id = log.id
+    await _charges(session, account, "Academia Forte", ["99.00"] * 4, _monthly(4), import_id=log_id)
+    await _run(session, test_workspace, [account], "import", log_id)
+
+    backup = await client.post("/api/backups/run", json={"content": "configuration"}, headers=auth_headers)
+    assert backup.status_code == 200, backup.text
+    restored = await client.post(
+        f"/api/backups/{backup.json()['id']}/restore",
+        json={"content": "configuration", "mode": "current_workspace", "confirmation": "RESTORE"},
+        headers=auth_headers,
+    )
+    assert restored.status_code == 200, restored.text
+
+    [record] = await _records(session, test_workspace)
+    assert (record.source, record.import_log_id) == ("detected", log_id)
+
+    response = await client.delete(f"/api/import-logs/{log_id}", headers=auth_headers)
+    assert response.status_code == 204
+    assert await _records(session, test_workspace) == []
