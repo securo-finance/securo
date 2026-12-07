@@ -35,6 +35,17 @@ describe('financial month form', () => {
     })
   })
 
+  it('sends a working day mode with its calendar and no day or shift', () => {
+    expect(
+      payloadFromForm({ mode: 'last_working_day', day: 21, shiftToBankingDay: true, holidayCalendar: 'BR-SP' }),
+    ).toEqual({
+      financial_month_mode: 'last_working_day',
+      financial_month_day: null,
+      financial_month_shift_to_banking_day: null,
+      financial_month_holiday_calendar: 'BR-SP',
+    })
+  })
+
   it('drops the holiday calendar when nothing shifts, so no setting is left doing nothing', () => {
     expect(
       payloadFromForm({ mode: 'fixed_day', day: 21, shiftToBankingDay: false, holidayCalendar: 'FI' })
@@ -99,6 +110,19 @@ describe('FinancialMonthSettings', () => {
       2000,
       2036,
     )
+  })
+
+  it('offers the holiday calendars for the last working day, which has no shift to switch on', () => {
+    api.holidayCalendars.mockResolvedValue([])
+    api.window.mockResolvedValue({ first_key: '2026-01', starts: ['2025-12-31', '2026-01-30'] })
+    renderWithProviders(
+      <FinancialMonthSettings
+        value={{ mode: 'last_working_day', day: 1, shiftToBankingDay: false, holidayCalendar: null }}
+        onChange={vi.fn()}
+        today="2026-01-10"
+      />,
+    )
+    expect(screen.getByLabelText('Holidays')).toBeTruthy()
   })
 
   it('hides the calendar picker while nothing shifts', () => {

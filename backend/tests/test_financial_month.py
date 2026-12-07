@@ -84,3 +84,13 @@ def test_window_starts_gives_every_span():
     assert starts[-1] == months[-1].end + timedelta(days=1)
     # Keys count up from the first, so the client needs no list of them.
     assert [fm.shift_key(first_key, i) for i in range(len(months))] == [m.key for m in months]
+
+
+def test_rule_for_working_day_modes_keeps_only_the_calendar():
+    last = SimpleNamespace(
+        financial_month_mode="last_working_day",
+        financial_month_day=None,
+        financial_month_shift_to_banking_day=None,
+        financial_month_holiday_calendar="US",
+    )
+    assert fm.rule_for(last) == fm.FinancialMonthRule("last_working_day", holiday_calendar="US")

@@ -49,12 +49,34 @@ async def test_owner_sets_and_clears_rule(client: AsyncClient, auth_headers, tes
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["first_working_day", "last_working_day"])
+async def test_working_day_mode_drops_day_and_shift(
+    client: AsyncClient, auth_headers, test_workspace, mode
+):
+    resp = await client.patch(
+        f"/api/workspaces/{test_workspace.id}",
+        headers=auth_headers,
+        json={
+            "financial_month_mode": mode,
+            "financial_month_day": 25,
+            "financial_month_shift_to_banking_day": True,
+            "financial_month_holiday_calendar": "FI",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["financial_month_mode"] == mode
+    assert body["financial_month_day"] is None
+    assert body["financial_month_shift_to_banking_day"] is None
+    # The calendar is what a working day mode needs.
+    assert body["financial_month_holiday_calendar"] == "FI"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "payload",
     [
         {"financial_month_mode": "weekly"},
-        # Not offered yet; the working-day modes follow (ADR 0086).
-        {"financial_month_mode": "last_working_day"},
         {"financial_month_mode": "fixed_day", "financial_month_day": 0},
         {"financial_month_mode": "fixed_day", "financial_month_day": 32},
         {"financial_month_holiday_calendar": "ZZ"},

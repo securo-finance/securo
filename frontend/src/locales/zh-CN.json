@@ -54,6 +54,8 @@
     "financialMonthHint": "此工作区将资金按月汇总的方式。交易保留原有日期，仅汇总方式改变，并适用于全部历史。",
     "financialMonthModeCalendar": "自然月",
     "financialMonthModeFixed": "固定日期",
+    "financialMonthModeFirstWorking": "第一个工作日",
+    "financialMonthModeLastWorking": "最后一个工作日",
     "financialMonthDay": "起始日",
     "financialMonthShift": "若遇周末或节假日，则提前到前一个银行工作日",
     "financialMonthPreview": "当前及之后两个月",

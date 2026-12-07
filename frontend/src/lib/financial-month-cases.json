@@ -8,7 +8,11 @@
     "day30": { "mode": "fixed_day", "day": 30, "shift_to_banking_day": false },
     "day1_shift": { "mode": "fixed_day", "day": 1, "shift_to_banking_day": true },
     "day25_shift_fi": { "mode": "fixed_day", "day": 25, "shift_to_banking_day": true, "holiday_calendar": "FI" },
-    "day1_shift_fi": { "mode": "fixed_day", "day": 1, "shift_to_banking_day": true, "holiday_calendar": "FI" }
+    "day1_shift_fi": { "mode": "fixed_day", "day": 1, "shift_to_banking_day": true, "holiday_calendar": "FI" },
+    "first_working": { "mode": "first_working_day", "day": 1, "shift_to_banking_day": false },
+    "last_working": { "mode": "last_working_day", "day": 1, "shift_to_banking_day": false },
+    "first_working_fi": { "mode": "first_working_day", "day": 1, "shift_to_banking_day": false, "holiday_calendar": "FI" },
+    "last_working_us": { "mode": "last_working_day", "day": 1, "shift_to_banking_day": false, "holiday_calendar": "US" }
   },
   "month_of": [
     { "rule": "default", "date": "2026-02-15", "key": "2026-02", "start": "2026-02-01", "end": "2026-02-28" },
@@ -26,7 +30,17 @@
     { "rule": "day25_shift_fi", "date": "2026-12-22", "key": "2026-12", "start": "2026-11-25", "end": "2026-12-22" },
     { "rule": "day25_shift_fi", "date": "2026-12-23", "key": "2027-01", "start": "2026-12-23", "end": "2027-01-24" },
     { "rule": "day1_shift_fi", "date": "2026-12-30", "key": "2026-12", "start": "2026-12-01", "end": "2026-12-30" },
-    { "rule": "day1_shift_fi", "date": "2026-12-31", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-31" }
+    { "rule": "day1_shift_fi", "date": "2026-12-31", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-31" },
+    { "rule": "first_working", "date": "2026-08-02", "key": "2026-07", "start": "2026-07-01", "end": "2026-08-02" },
+    { "rule": "first_working", "date": "2026-08-03", "key": "2026-08", "start": "2026-08-03", "end": "2026-08-31" },
+    { "rule": "last_working", "date": "2026-10-15", "key": "2026-10", "start": "2026-09-30", "end": "2026-10-29" },
+    { "rule": "last_working", "date": "2026-10-30", "key": "2026-11", "start": "2026-10-30", "end": "2026-11-29" },
+    { "rule": "last_working", "date": "2026-12-31", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-28" },
+    { "rule": "first_working", "date": "2026-05-01", "key": "2026-05", "start": "2026-05-01", "end": "2026-05-31" },
+    { "rule": "first_working_fi", "date": "2026-05-03", "key": "2026-04", "start": "2026-04-01", "end": "2026-05-03" },
+    { "rule": "first_working_fi", "date": "2026-05-04", "key": "2026-05", "start": "2026-05-04", "end": "2026-05-31" },
+    { "rule": "last_working_us", "date": "2027-05-27", "key": "2027-05", "start": "2027-04-30", "end": "2027-05-27" },
+    { "rule": "last_working_us", "date": "2027-05-28", "key": "2027-06", "start": "2027-05-28", "end": "2027-06-29" }
   ],
   "span_of_key": [
     { "rule": "default", "key": "2026-12", "start": "2026-12-01", "end": "2026-12-31" },
@@ -34,7 +48,10 @@
     { "rule": "day21", "key": "2026-01", "start": "2025-12-21", "end": "2026-01-20" },
     { "rule": "day25_shift", "key": "2026-11", "start": "2026-10-23", "end": "2026-11-24" },
     { "rule": "day25_shift_fi", "key": "2027-01", "start": "2026-12-23", "end": "2027-01-24" },
-    { "rule": "day1_shift_fi", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-31" }
+    { "rule": "day1_shift_fi", "key": "2027-01", "start": "2026-12-31", "end": "2027-01-31" },
+    { "rule": "last_working", "key": "2026-11", "start": "2026-10-30", "end": "2026-11-29" },
+    { "rule": "last_working_us", "key": "2027-06", "start": "2027-05-28", "end": "2027-06-29" },
+    { "rule": "first_working_fi", "key": "2026-05", "start": "2026-05-04", "end": "2026-05-31" }
   ],
   "months_between": [
     { "rule": "day21", "from": "2026-09-01", "to": "2026-10-25", "keys": ["2026-09", "2026-10", "2026-11"] },

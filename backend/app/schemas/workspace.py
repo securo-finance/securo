@@ -78,7 +78,9 @@ class WorkspaceUpdate(BaseModel):
     timezone: Optional[str] = Field(default=None, max_length=64)
     # The financial month rule (ADR 0086). Sending all three as null restores
     # the calendar month.
-    financial_month_mode: Optional[Literal["fixed_day"]] = None
+    financial_month_mode: Optional[
+        Literal["fixed_day", "first_working_day", "last_working_day"]
+    ] = None
     financial_month_day: Optional[int] = Field(default=None, ge=1, le=31)
     financial_month_shift_to_banking_day: Optional[bool] = None
     # A country or country-subdivision code (`FI`, `BR-SP`) whose public holidays

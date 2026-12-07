@@ -54,6 +54,8 @@
     "financialMonthHint": "Cómo este espacio agrupa el dinero en meses. Las transacciones conservan sus fechas; solo cambia la agrupación, y se aplica a todo el historial.",
     "financialMonthModeCalendar": "Mes calendario",
     "financialMonthModeFixed": "Un día fijo",
+    "financialMonthModeFirstWorking": "Primer día hábil",
+    "financialMonthModeLastWorking": "Último día hábil",
     "financialMonthDay": "Empieza el día",
     "financialMonthShift": "Adelantar al día hábil bancario anterior si cae en fin de semana o festivo",
     "financialMonthPreview": "Mes actual y los dos siguientes",

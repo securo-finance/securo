@@ -54,6 +54,8 @@
     "financialMonthHint": "Jak ta przestrzeń grupuje pieniądze w miesiące. Transakcje zachowują swoje daty; zmienia się tylko grupowanie, dla całej historii.",
     "financialMonthModeCalendar": "Miesiąc kalendarzowy",
     "financialMonthModeFixed": "Stały dzień",
+    "financialMonthModeFirstWorking": "Pierwszy dzień roboczy",
+    "financialMonthModeLastWorking": "Ostatni dzień roboczy",
     "financialMonthDay": "Zaczyna się w dniu",
     "financialMonthShift": "Przesuń na poprzedni dzień roboczy banku, jeśli wypada w weekend lub święto",
     "financialMonthPreview": "Bieżący i dwa kolejne miesiące",

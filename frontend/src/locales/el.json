@@ -54,6 +54,8 @@
     "financialMonthHint": "Πώς αυτός ο χώρος ομαδοποιεί τα χρήματα σε μήνες. Οι συναλλαγές κρατούν τις ημερομηνίες τους· αλλάζει μόνο η ομαδοποίηση, για όλο το ιστορικό.",
     "financialMonthModeCalendar": "Ημερολογιακός μήνας",
     "financialMonthModeFixed": "Σταθερή ημέρα",
+    "financialMonthModeFirstWorking": "Πρώτη εργάσιμη ημέρα",
+    "financialMonthModeLastWorking": "Τελευταία εργάσιμη ημέρα",
     "financialMonthDay": "Ξεκινά την ημέρα",
     "financialMonthShift": "Μετακίνηση στην προηγούμενη τραπεζική εργάσιμη, αν πέφτει σε Σαββατοκύριακο ή αργία",
     "financialMonthPreview": "Τρέχων και οι επόμενοι δύο μήνες",

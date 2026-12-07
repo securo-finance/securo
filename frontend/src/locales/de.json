@@ -54,6 +54,8 @@
     "financialMonthHint": "Wie dieser Arbeitsbereich Geld zu Monaten zusammenfasst. Buchungen behalten ihr Datum; nur die Gruppierung ändert sich, und zwar für den gesamten Verlauf.",
     "financialMonthModeCalendar": "Kalendermonat",
     "financialMonthModeFixed": "Ein fester Tag",
+    "financialMonthModeFirstWorking": "Erster Arbeitstag",
+    "financialMonthModeLastWorking": "Letzter Arbeitstag",
     "financialMonthDay": "Beginnt am Tag",
     "financialMonthShift": "Auf den vorherigen Bankarbeitstag vorziehen, wenn er auf ein Wochenende oder einen Feiertag fällt",
     "financialMonthPreview": "Aktueller und die nächsten zwei Monate",

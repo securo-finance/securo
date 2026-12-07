@@ -54,6 +54,8 @@
     "financialMonthHint": "Як цей робочий простір групує гроші за місяцями. Транзакції зберігають свої дати; змінюється лише групування, для всієї історії.",
     "financialMonthModeCalendar": "Календарний місяць",
     "financialMonthModeFixed": "Фіксований день",
+    "financialMonthModeFirstWorking": "Перший робочий день",
+    "financialMonthModeLastWorking": "Останній робочий день",
     "financialMonthDay": "Починається в день",
     "financialMonthShift": "Зсувати на попередній банківський день, якщо він припадає на вихідний або свято",
     "financialMonthPreview": "Поточний і два наступні місяці",

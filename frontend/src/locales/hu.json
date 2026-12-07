@@ -54,6 +54,8 @@
     "financialMonthHint": "Hogyan csoportosítja ez a munkaterület a pénzt hónapokba. A tranzakciók megtartják dátumukat; csak a csoportosítás változik, a teljes előzményre.",
     "financialMonthModeCalendar": "Naptári hónap",
     "financialMonthModeFixed": "Fix nap",
+    "financialMonthModeFirstWorking": "Első munkanap",
+    "financialMonthModeLastWorking": "Utolsó munkanap",
     "financialMonthDay": "Kezdőnap",
     "financialMonthShift": "Az előző banki munkanapra előrehozni, ha hétvégére vagy ünnepnapra esik",
     "financialMonthPreview": "Aktuális és a következő két hónap",

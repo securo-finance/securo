@@ -54,6 +54,8 @@
     "financialMonthHint": "La façon dont cet espace regroupe l'argent par mois. Les transactions gardent leurs dates ; seul le regroupement change, pour tout l'historique.",
     "financialMonthModeCalendar": "Mois civil",
     "financialMonthModeFixed": "Un jour fixe",
+    "financialMonthModeFirstWorking": "Premier jour ouvré",
+    "financialMonthModeLastWorking": "Dernier jour ouvré",
     "financialMonthDay": "Commence le jour",
     "financialMonthShift": "Reculer au jour bancaire ouvré précédent s'il tombe un week-end ou un jour férié",
     "financialMonthPreview": "Mois en cours et les deux suivants",

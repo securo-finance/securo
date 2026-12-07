@@ -180,7 +180,7 @@ export interface Workspace {
    *  application timezone. */
   timezone: string | null
   /** The financial month rule (ADR 0086). All four null is the calendar month. */
-  financial_month_mode: 'fixed_day' | null
+  financial_month_mode: 'fixed_day' | 'first_working_day' | 'last_working_day' | null
   financial_month_day: number | null
   financial_month_shift_to_banking_day: boolean | null
   /** A country or subdivision (`FI`, `BR-SP`) whose holidays a shifted start avoids; null is weekends only. */

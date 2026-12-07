@@ -112,7 +112,9 @@
     "financialMonthModeCalendar": "曆月",
     "financialMonthModeFixed": "固定日期",
     "financialMonthDay": "起始日",
-    "financialMonthPreview": "目前及之後兩個月"
+    "financialMonthPreview": "目前及之後兩個月",
+    "financialMonthModeFirstWorking": "每月第一個工作日",
+    "financialMonthModeLastWorking": "每月最後一個工作日"
   },
   "app": {
     "name": "Securo",

@@ -47,7 +47,7 @@ def _window(rule: fm.FinancialMonthRule, first_year: int, last_year: int) -> Fin
 @router.get("", response_model=FinancialMonthsRead)
 async def list_financial_months(
     response: Response,
-    mode: Literal["fixed_day"] = "fixed_day",
+    mode: Literal["fixed_day", "first_working_day", "last_working_day"] = "fixed_day",
     day: Annotated[int, Query(ge=1, le=31)] = 1,
     shift_to_banking_day: bool = False,
     holiday_calendar: Optional[str] = None,

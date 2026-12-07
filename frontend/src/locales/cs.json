@@ -54,6 +54,8 @@
     "financialMonthHint": "Jak tento prostor seskupuje peníze do měsíců. Transakce si ponechají svá data; mění se jen seskupení, a to pro celou historii.",
     "financialMonthModeCalendar": "Kalendářní měsíc",
     "financialMonthModeFixed": "Pevný den",
+    "financialMonthModeFirstWorking": "První pracovní den",
+    "financialMonthModeLastWorking": "Poslední pracovní den",
     "financialMonthDay": "Začíná v den",
     "financialMonthShift": "Posunout na předchozí bankovní den, pokud připadne na víkend nebo svátek",
     "financialMonthPreview": "Aktuální a dva následující měsíce",

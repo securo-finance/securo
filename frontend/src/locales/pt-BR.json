@@ -54,6 +54,8 @@
     "financialMonthHint": "Como este workspace agrupa o dinheiro em meses. As transações mantêm suas datas; só o agrupamento muda, e vale para todo o histórico.",
     "financialMonthModeCalendar": "Mês do calendário",
     "financialMonthModeFixed": "Um dia fixo",
+    "financialMonthModeFirstWorking": "Primeiro dia útil",
+    "financialMonthModeLastWorking": "Último dia útil",
     "financialMonthDay": "Começa no dia",
     "financialMonthShift": "Voltar para o dia útil bancário anterior se cair no fim de semana ou em feriado",
     "financialMonthPreview": "Mês atual e os dois seguintes",

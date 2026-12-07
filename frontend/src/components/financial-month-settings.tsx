@@ -44,6 +44,8 @@ export function FinancialMonthSettings({ value, onChange, today, disabled }: Pro
           <SelectContent>
             <SelectItem value="calendar">{t('workspace.financialMonthModeCalendar')}</SelectItem>
             <SelectItem value="fixed_day">{t('workspace.financialMonthModeFixed')}</SelectItem>
+            <SelectItem value="first_working_day">{t('workspace.financialMonthModeFirstWorking')}</SelectItem>
+            <SelectItem value="last_working_day">{t('workspace.financialMonthModeLastWorking')}</SelectItem>
           </SelectContent>
         </Select>
         {value.mode === 'fixed_day' && (
@@ -78,7 +80,7 @@ export function FinancialMonthSettings({ value, onChange, today, disabled }: Pro
           </>
         )}
       </div>
-      {value.mode === 'fixed_day' && value.shiftToBankingDay && (
+      {value.mode !== 'calendar' && (value.mode !== 'fixed_day' || value.shiftToBankingDay) && (
         <HolidayCalendarPicker
           idPrefix="ws-financial-month-holidays"
           value={value.holidayCalendar}

@@ -18,15 +18,15 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from types import SimpleNamespace
-from typing import Any, Literal, Optional, Protocol
+from typing import Any, Literal, Optional, Protocol, cast
 
 from sqlalchemy import ColumnElement, and_, case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.workspace import Workspace
-from app.services.business_days import previous_banking_day
+from app.services.business_days import next_banking_day, previous_banking_day
 
-Mode = Literal["fixed_day"]
+Mode = Literal["fixed_day", "first_working_day", "last_working_day"]
 
 
 @dataclass(frozen=True)
@@ -60,14 +60,17 @@ class _HasRule(Protocol):
 
 def rule_for(workspace: _HasRule) -> FinancialMonthRule:
     """The rule stored on a workspace; null columns mean the calendar month."""
-    if workspace.financial_month_mode is None:
+    mode = workspace.financial_month_mode
+    if mode is None:
         return DEFAULT_RULE
-    return FinancialMonthRule(
-        "fixed_day",
-        workspace.financial_month_day or 1,
-        bool(workspace.financial_month_shift_to_banking_day),
-        workspace.financial_month_holiday_calendar,
-    )
+    if mode == "fixed_day":
+        return FinancialMonthRule(
+            "fixed_day",
+            workspace.financial_month_day or 1,
+            bool(workspace.financial_month_shift_to_banking_day),
+            workspace.financial_month_holiday_calendar,
+        )
+    return FinancialMonthRule(cast(Mode, mode), holiday_calendar=workspace.financial_month_holiday_calendar)
 
 
 def _add_months(year: int, month: int, delta: int) -> tuple[int, int]:
@@ -92,15 +95,24 @@ def _back_to_banking_day(rule: FinancialMonthRule, d: date) -> date:
 def _starts_in_next_key_month(rule: FinancialMonthRule) -> bool:
     """Whether a financial month starting in calendar month M is keyed M + 1.
 
-    Decided by the configured day, never the shifted date, so a shift
+    Decided by the configured rule, never the shifted date, so a shift
     cannot change a key.
     """
+    if rule.mode == "last_working_day":
+        return True
+    if rule.mode == "first_working_day":
+        return False
     return rule.day >= 16
 
 
 def _start_in(rule: FinancialMonthRule, year: int, month: int) -> date:
     """The start of the financial month that begins in calendar month M."""
-    d = date(year, month, min(rule.day, calendar.monthrange(year, month)[1]))
+    last = calendar.monthrange(year, month)[1]
+    if rule.mode == "first_working_day":
+        return next_banking_day(date(year, month, 1), rule.holiday_calendar)
+    if rule.mode == "last_working_day":
+        return previous_banking_day(date(year, month, last), rule.holiday_calendar)
+    d = date(year, month, min(rule.day, last))
     return _back_to_banking_day(rule, d) if rule.shift_to_banking_day else d
 
 

@@ -54,6 +54,8 @@
     "financialMonthHint": "このワークスペースがお金を月ごとにまとめる方法です。取引の日付は変わらず、集計の区切りだけが変わり、すべての履歴に適用されます。",
     "financialMonthModeCalendar": "暦の月",
     "financialMonthModeFixed": "固定日",
+    "financialMonthModeFirstWorking": "最初の営業日",
+    "financialMonthModeLastWorking": "最後の営業日",
     "financialMonthDay": "開始日",
     "financialMonthShift": "週末または祝日にあたる場合は、前の銀行営業日にする",
     "financialMonthPreview": "今月と次の2か月",

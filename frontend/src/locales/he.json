@@ -54,6 +54,8 @@
     "financialMonthHint": "כיצד מרחב עבודה זה מקבץ כסף לחודשים. לעסקאות נשמרים התאריכים; רק הקיבוץ משתנה, והוא חל על כל ההיסטוריה.",
     "financialMonthModeCalendar": "חודש קלנדרי",
     "financialMonthModeFixed": "יום קבוע",
+    "financialMonthModeFirstWorking": "יום העבודה הראשון",
+    "financialMonthModeLastWorking": "יום העבודה האחרון",
     "financialMonthDay": "מתחיל ביום",
     "financialMonthShift": "להקדים ליום העסקים הקודם בבנק אם הוא חל בסוף שבוע או בחג",
     "financialMonthPreview": "החודש הנוכחי ושני הבאים",
