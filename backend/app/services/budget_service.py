@@ -658,24 +658,27 @@ async def get_budget_suggestions(
     accounting mode, split offsets, shared workspace shares, primary
     currency).
     """
-    if not month:
-        month = app_today().replace(day=1)
-    target = month.replace(day=1)
-    months = max(1, min(int(months), 24))
     today = app_today()
+    rule = await financial_month.load_rule(session, workspace_id)
+    target = financial_month.key_date(financial_month.resolve(rule, month or None, today))
+    months = max(1, min(int(months), 24))
 
+    def span_of(key_day: date) -> financial_month.FinancialMonth:
+        return financial_month.span_of_key(rule, f"{key_day.year:04d}-{key_day.month:02d}")
+
+    # `analyzed` holds keys, as `Budget.month` does; only finished months count.
     analyzed = [
         _add_months(target, -offset)
         for offset in range(1, months + 1)
-        if _add_months(_add_months(target, -offset), 1) <= today
+        if span_of(_add_months(target, -offset)).end < today
     ]
     if not analyzed:
         return BudgetSuggestionResponse(
             month=target, months_requested=months, months_analyzed=0, suggestions=[]
         )
 
-    window_start = min(analyzed)
-    window_end = _add_months(max(analyzed), 1)
+    window_start = span_of(min(analyzed)).start
+    window_end = span_of(max(analyzed)).end + timedelta(days=1)
 
     primary_currency = await _primary_currency(session, user_id)
     viewer = await viewer_currency(session, primary_currency)
@@ -726,9 +729,9 @@ async def get_budget_suggestions(
         .where(*window_filters)
         .group_by(line_category_id(), report_date)
     )
-    monthly_net: dict[tuple[str, date], Decimal] = {}
+    monthly_net: dict[tuple[str, str], Decimal] = {}
     for cat_uuid, d, net in daily_result.all():
-        key = (str(cat_uuid), d.replace(day=1))
+        key = (str(cat_uuid), financial_month.month_of(rule, d).key)
         monthly_net[key] = monthly_net.get(key, Decimal("0")) + (net or Decimal("0"))
 
     own_offset = await owner_split_offset_by_category(
@@ -789,14 +792,13 @@ async def get_budget_suggestions(
                 continue
             cat_id = str(mapped_cat.id)
             total_by_cat[cat_id] = total_by_cat.get(cat_id, Decimal("0")) + expense
-            month_start = d.replace(day=1)
-            key = (cat_id, month_start)
+            key = (cat_id, financial_month.month_of(rule, d).key)
             monthly_net[key] = monthly_net.get(key, Decimal("0")) + expense
 
     months_with_data: dict[str, set] = {}
-    for (cat_id, month_start), net in monthly_net.items():
+    for (cat_id, month_key), net in monthly_net.items():
         if net > 0:
-            months_with_data.setdefault(cat_id, set()).add(month_start)
+            months_with_data.setdefault(cat_id, set()).add(month_key)
 
     budget_map = await _build_budget_map(session, workspace_id, target)
     divisor = Decimal(len(analyzed))
