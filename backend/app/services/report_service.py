@@ -46,7 +46,7 @@ from app.services.asset_service import (
     _load_asset_native_values,
     held_on,
 )
-from app.services.fx_rate_service import convert
+from app.services.fx_rate_service import DatedRateBook
 from app.schemas.report import (
     CategoryTrendItem,
     ReportBreakdown,
@@ -147,6 +147,7 @@ async def _net_worth_at(
     accounts: Optional[list[Account]] = None,
     assets: Optional[tuple[list[Asset], dict[str, list[tuple[date, float]]]]] = None,
     balances: Optional[dict[tuple[uuid.UUID, date], float]] = None,
+    rates: Optional[DatedRateBook] = None,
 ) -> ReportDataPoint:
     """Compute a single net worth snapshot at a given date, converted to primary currency.
 
@@ -168,7 +169,14 @@ async def _net_worth_at(
     cutoff, so a twelve-point report does not repeat every account's sum once
     per point (issue #584). A pair missing from it falls back to the
     single-account read.
+
+    ``rates`` is the same for the exchange rates: one book for the whole trend
+    reads each currency's series once, where a conversion per account and per
+    asset at every point used to read ``fx_rates`` again each time, which made
+    a daily year take tens of seconds (issue #866).
     """
+    if rates is None:
+        rates = DatedRateBook(session)
     if accounts is None:
         accounts = await _get_open_accounts(session, workspace_id, account_ids, closed_after=cutoff)
     # Same set the dashboard summary counts for this date (_open_on).
@@ -210,8 +218,8 @@ async def _net_worth_at(
             )
             bal -= current_shared * (len(group) - 1)
         label = " + ".join(get_account_name(member) for member in group)
-        converted, _ = await convert(
-            session, Decimal(str(abs(bal))), account.currency, primary_currency, cutoff
+        converted, _ = await rates.convert(
+            Decimal(str(abs(bal))), account.currency, primary_currency, cutoff
         )
         converted_val = float(converted)
         # The sign decides the bucket, for every account type: a card or loan
@@ -256,8 +264,8 @@ async def _net_worth_at(
             continue
         amount = _fill_forward_at(asset, asset_values[str(asset.id)], cutoff) or 0.0
         if amount > 0:
-            converted, _ = await convert(
-                session, Decimal(str(amount)), asset.currency, primary_currency, cutoff,
+            converted, _ = await rates.convert(
+                Decimal(str(amount)), asset.currency, primary_currency, cutoff,
                 decimals=ASSET_PRICE_DECIMALS,
             )
             converted_val = round(float(converted), 2)
@@ -422,12 +430,15 @@ async def get_net_worth_report(
         session, accounts, sorted({*points, start, app_today()}),
     )
 
+    # One rate book for every snapshot (issue #866).
+    rates = DatedRateBook(session)
+
     # Compute snapshot at each date point
     trend: list[ReportDataPoint] = []
     for point in points:
         dp = await _net_worth_at(
             session, workspace_id, point, primary_currency, account_ids, asset_group_ids,
-            accounts=accounts, assets=assets, balances=balances,
+            accounts=accounts, assets=assets, balances=balances, rates=rates,
         )
         dp.date = _format_date_label(point, interval)
         dp.change = round(dp.value - trend[-1].value, 2) if trend else None
@@ -446,7 +457,7 @@ async def get_net_worth_report(
     else:
         baseline = await _net_worth_at(
             session, workspace_id, start, primary_currency, account_ids, asset_group_ids,
-            accounts=accounts, assets=assets, balances=balances,
+            accounts=accounts, assets=assets, balances=balances, rates=rates,
         )
     previous = baseline if trend else current
 

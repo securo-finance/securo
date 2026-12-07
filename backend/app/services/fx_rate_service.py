@@ -616,6 +616,9 @@ class DatedRateBook:
         self._rates: dict[tuple[str, str, date], Decimal] = {}
         self._warned: set[tuple[str, str]] = set()
         self._fetch_exhausted = False
+        # Read once: a daily trend asks for a rate per row and per day, and
+        # reading the clock (and its time zone) each time added up (#866).
+        self._today = app_today()
 
     async def _load(self, currency: str) -> tuple[list[date], list[Decimal]]:
         series = self._series.get(currency)
@@ -677,7 +680,7 @@ class DatedRateBook:
         source, quote = _code(from_currency), _code(to_currency)
         if source == quote:
             return Decimal("1")
-        target = min(target_date, app_today())
+        target = min(target_date, self._today)
         key = (source, quote, target)
         cached = self._rates.get(key)
         if cached is not None:

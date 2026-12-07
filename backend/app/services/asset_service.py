@@ -1,4 +1,6 @@
 import logging
+from bisect import bisect_right
+from operator import itemgetter
 import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, timezone, timedelta
@@ -780,12 +782,10 @@ def _fill_forward_at(
     to purchase_price when purchase_date is None (asset predates any known
     date) and no value history is available for the requested date.
     """
-    result = None
-    for d, v in sorted_vals:
-        if d <= as_of:
-            result = v
-        else:
-            break
+    # Binary search: a daily report reads every holding once per day, and a
+    # scan of a long series each time added up to seconds (issue #866).
+    i = bisect_right(sorted_vals, as_of, key=itemgetter(0))
+    result = sorted_vals[i - 1][1] if i else None
     if result is None and asset.purchase_price is not None and asset.purchase_date is None:
         result = float(asset.purchase_price)
     return result
