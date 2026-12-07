@@ -14,12 +14,16 @@ fields null) the key is the calendar month and the span is that month.
 from __future__ import annotations
 
 import calendar
+import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
+from types import SimpleNamespace
 from typing import Any, Literal, Optional, Protocol
 
-from sqlalchemy import ColumnElement, and_, case, func, literal
+from sqlalchemy import ColumnElement, and_, case, func, literal, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.workspace import Workspace
 from app.services.business_days import previous_banking_day
 
 Mode = Literal["fixed_day"]
@@ -183,3 +187,63 @@ def window_starts(rule: FinancialMonthRule, first_year: int, last_year: int) -> 
     """
     months = months_between(rule, date(first_year, 1, 1), date(last_year, 12, 31))
     return months[0].key, [m.start for m in months] + [months[-1].end + timedelta(days=1)]
+
+
+# --- Reading the rule for a workspace -------------------------------------
+# Kept here, below the pure arithmetic, so services need one import.
+
+
+async def load_rule(session: AsyncSession, workspace_id: uuid.UUID) -> FinancialMonthRule:
+    """The rule of a workspace; the calendar month when none is set."""
+    row = (
+        await session.execute(
+            select(
+                Workspace.financial_month_mode,
+                Workspace.financial_month_day,
+                Workspace.financial_month_shift_to_banking_day,
+                Workspace.financial_month_holiday_calendar,
+            ).where(Workspace.id == workspace_id)
+        )
+    ).one_or_none()
+    if row is None:
+        return DEFAULT_RULE
+    return rule_for(
+        SimpleNamespace(
+            financial_month_mode=row[0],
+            financial_month_day=row[1],
+            financial_month_shift_to_banking_day=row[2],
+            financial_month_holiday_calendar=row[3],
+        )
+    )
+
+
+def resolve(rule: FinancialMonthRule, month: Optional[date], today: date) -> FinancialMonth:
+    """The financial month with `month`'s key, or the one containing `today`."""
+    if month is None:
+        return month_of(rule, today)
+    return span_of_key(rule, _key(month.year, month.month))
+
+
+async def span_for(
+    session: AsyncSession, workspace_id: uuid.UUID, month: Optional[date], today: date
+) -> FinancialMonth:
+    """The financial month with `month`'s key, or the one containing `today`.
+
+    `month` is any date in the key's calendar month (the API's `month`
+    parameter). Under the default rule this is exactly the calendar month.
+    """
+    return resolve(await load_rule(session, workspace_id), month, today)
+
+
+def key_date(span: FinancialMonth) -> date:
+    """The first of the key's calendar month: how `Budget.month` stores a key."""
+    year, month = _parse_key(span.key)
+    return date(year, month, 1)
+
+
+async def month_range(
+    session: AsyncSession, workspace_id: uuid.UUID, month: Optional[date], today: date
+) -> tuple[date, date]:
+    """(start, end) of that financial month, end exclusive."""
+    span = await span_for(session, workspace_id, month, today)
+    return span.start, span.end + timedelta(days=1)

@@ -39,7 +39,7 @@ from app.services._query_filters import (
     viewer_shared_pnl,
     viewer_shared_spending_by_category,
 )
-from app.services import invoice_forecast_service
+from app.services import financial_month, invoice_forecast_service
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.credit_card_service import compute_effective_date
 from app.services.recurring_transaction_service import (
@@ -394,11 +394,10 @@ async def get_summary(
     account_ids: Optional[list[uuid.UUID]] = None,
     asset_group_ids: Optional[list[uuid.UUID]] = None,
 ) -> DashboardSummary:
-    if not month:
-        month = app_today().replace(day=1)
-
-    month_start, month_end = _month_range(month)
     today = app_today()
+    month_start, month_end = await financial_month.month_range(
+        session, workspace_id, month or None, today
+    )
 
     # Collection filter (issue #105): show the *raw* P&L/balances of the
     # collection's accounts, plus the assets in its wallets (asset_group_ids);
@@ -940,11 +939,10 @@ async def get_spending_by_category(
     month: Optional[date] = None,
     account_ids: Optional[list[uuid.UUID]] = None,
 ) -> list[SpendingByCategory]:
-    if not month:
-        month = app_today().replace(day=1)
-
-    month_start, month_end = _month_range(month)
     today = app_today()
+    month_start, month_end = await financial_month.month_range(
+        session, workspace_id, month or None, today
+    )
     filtered = account_ids is not None
     acct_filter = [Transaction.account_id.in_(account_ids)] if filtered else []
 
@@ -1348,9 +1346,9 @@ async def get_projected_transactions(
             raise ValueError("from_date must be before or equal to to_date")
         range_start, range_end = from_date, to_date + timedelta(days=1)
     else:
-        if not month:
-            month = app_today().replace(day=1)
-        range_start, range_end = _month_range(month)
+        range_start, range_end = await financial_month.month_range(
+            session, workspace_id, month or None, app_today()
+        )
         accounting_mode = await get_credit_card_accounting_mode(session)
 
     # Get user's primary currency for live conversion
