@@ -685,3 +685,32 @@ async def test_a_buy_no_valuation_showed_counts_on_the_sale_day(
     points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(8))
 
     assert as_pairs(points)[-1] == (day(8), pytest.approx(-20.0))
+
+
+@pytest.mark.asyncio
+async def test_a_pending_buys_fee_does_not_leave_with_the_holding(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A second buy of 5 at 22 with a fee of 10 that no valuation showed (no
+    unit prices), then the holding gone: it leaves at 220 plus the 110 of
+    shares, and the fee stays spent."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY"},
+        sell_date=day(8),
+    )
+    first = trade(asset, "buy", day(0), "10", "20")
+    second = trade(asset, "buy", day(4), "5", "22", fee="10")
+    first.source = second.source = "pluggy"
+    session.add_all(
+        [first, second, manual_value(asset, day(1), "200"), manual_value(asset, day(5), "220")]
+    )
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
+
+    # 200 + 120 in, 330 out.
+    assert as_pairs(points)[-1][1] == pytest.approx(-10.0)

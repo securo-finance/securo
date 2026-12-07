@@ -1104,6 +1104,8 @@ async def _cash_flows(
     # snapshots; their trades are aligned to those below.
     snapshot_ledger_trades: dict[uuid.UUID, list[tuple[date, Decimal, Decimal]]] = {}
     snapshot_ledger_fees: dict[tuple[uuid.UUID, date], Decimal] = {}
+    # Every fee, a sale's too, per holding and day.
+    trade_fees: dict[tuple[uuid.UUID, date], Decimal] = {}
     positions: dict[uuid.UUID, Decimal] = {}
     # Replay in ledger order: a day's split before that day's trades. Trades
     # saved together (an import) share a timestamp and have no order of
@@ -1171,6 +1173,7 @@ async def _cash_flows(
             snapshot_ledger_trades.setdefault(asset.id, []).append((tx.date, signed, native_flow))
             key = (asset.id, tx.date)
             snapshot_ledger_fees[key] = snapshot_ledger_fees.get(key, Decimal("0")) + buy_fee
+            trade_fees[key] = trade_fees.get(key, Decimal("0")) + fee
     snapshot_ledger_assets = [asset for asset in assets if asset.id in snapshot_ledger_trades]
     pending_at_exit: dict[uuid.UUID, float] = {}
     # The last valuation before the holding left: its date and share count.
@@ -1219,8 +1222,11 @@ async def _cash_flows(
                 # leaves with the exit's own cash, on sell_date when that does.
                 if liquidate_on_sale_day:
                     point_date = asset.sell_date
+                # A buy's cost and a sale's proceeds, fees aside: the
+                # shares' own value.
+                principal = native_flow - trade_fees.get((asset.id, trade_date), Decimal("0"))
                 pending_at_exit[asset.id] = pending_at_exit.get(asset.id, 0.0) + await in_primary(
-                    native_flow, asset.currency, point_date
+                    principal, asset.currency, point_date
                 )
             # A trade only a later snapshot reflects was made at the price
             # of the one before, so it is exposed to the move between them.
