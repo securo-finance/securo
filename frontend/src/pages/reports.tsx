@@ -42,7 +42,6 @@ import { CashFlowScenario } from '@/components/reports/CashFlowScenario'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
 import { loadStatementSettings, saveStatementSettings, type StatementSettings } from '@/lib/category-statement'
-import { currentMonth } from '@/lib/month-utils'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
@@ -377,7 +376,10 @@ export default function ReportsPage() {
   const [sparklinePage, setSparklinePage] = useState(0)
   const [cashFlowBaseline, setCashFlowBaseline] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
-  const [statementMonth, setStatementMonth] = useState(currentMonth)
+  const financialMonth = useFinancialMonth()
+  // Null follows the current financial month, known once the workspace loads.
+  const [chosenStatementMonth, setStatementMonth] = useState<string | null>(null)
+  const statementMonth = chosenStatementMonth ?? financialMonth.currentKey
   const [statementSettings, setStatementSettings] = useState(() => loadStatementSettings(compact ? 1 : undefined))
   const updateStatementSettings = (next: StatementSettings) => {
     setStatementSettings(next)
@@ -446,7 +448,6 @@ export default function ReportsPage() {
           : { kind: 'rolling', months: selectedRange.months }
   // Windows follow the financial month (ADR 0105). A plugin's report is not
   // given the rule, so its windows stay on the calendar.
-  const financialMonth = useFinancialMonth()
   const periodRule = isPluginReport ? CALENDAR_TABLE : financialMonth.table
   // Cash Flow is a forward projection with no period navigation: it never
   // takes a stepped window, even if an offset was carried over from another tab.
