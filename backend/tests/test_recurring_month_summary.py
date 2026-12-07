@@ -579,6 +579,40 @@ async def test_summary_route_counts_only_detected_with_source(
 
 
 @pytest.mark.asyncio
+async def test_detected_only_converts_foreign_currencies_and_leaves_manual_out(
+    session, test_user, test_workspace, test_account,
+):
+    """Detected USD, EUR and JPY convert at their own rates; the manual BRL one stays out."""
+    for quote, rate in (("BRL", "5.0"), ("EUR", "0.5"), ("JPY", "150")):
+        session.add(FxRate(
+            id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
+            date=date(2026, 10, 1), rate=Decimal(rate), source="test",
+        ))
+    _recurring(session, test_user, test_workspace, test_account,
+               "NETFLIX.COM", "55.90", "debit", "monthly", date(2026, 1, 1))
+    _recurring(session, test_user, test_workspace, test_account,
+               "SUB USD", "10", "debit", "monthly", date(2026, 1, 1),
+               currency="USD", source="detected")
+    _recurring(session, test_user, test_workspace, test_account,
+               "SUB EUR", "10", "debit", "monthly", date(2026, 1, 1),
+               currency="EUR", source="detected")
+    _recurring(session, test_user, test_workspace, test_account,
+               "SUB JPY", "3000", "debit", "monthly", date(2026, 1, 1),
+               currency="JPY", source="detected")
+    await session.commit()
+
+    detected = await get_month_summary(
+        session, test_workspace.id, date(2026, 10, 1), "BRL", source="detected",
+    )
+    # 10 USD * 5 + 10 EUR * (5 / 0.5) + 3000 JPY * (5 / 150)
+    assert detected.expenses == Decimal("250.00")
+    assert detected.unconverted_count == 0
+
+    everything = await _summary(session, test_workspace, date(2026, 10, 1))
+    assert everything.expenses == Decimal("305.90")
+
+
+@pytest.mark.asyncio
 async def test_summary_route_rejects_an_unknown_source(client, auth_headers):
     resp = await client.get(
         "/api/recurring-transactions/summary",
