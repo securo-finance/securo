@@ -2007,6 +2007,41 @@ async def test_what_a_partial_sale_leaves_exits_at_a_later_valuation_with_no_uni
 
 
 @pytest.mark.asyncio
+async def test_a_valuation_still_behind_the_sale_does_not_pay_out_the_sold_shares_again(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Half sold on Mar 5, but the Mar 8 valuation still counts all 10
+    shares: only the 5 left leave with the holding."""
+    portfolio_return = await _withdrawn_holding(
+        session, test_user, test_workspace,
+        trades=[
+            ("buy", "10", "20.00", date(2026, 3, 2)),
+            ("sell", "5", "22.00", date(2026, 3, 5)),
+        ],
+        values=[(date(2026, 3, 3), "200.00", "20.00"), (date(2026, 3, 8), "220.00", "22.00")],
+    )
+    assert portfolio_return == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_what_a_partial_sale_leaves_exits_at_a_same_day_valuation_that_shows_the_sale(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Half sold at 22 on sell_date, and that day's valuation of the other
+    half is 120: it leaves at 120, not at the sale's price."""
+    portfolio_return = await _withdrawn_holding(
+        session, test_user, test_workspace,
+        trades=[
+            ("buy", "10", "20.00", date(2026, 3, 2)),
+            ("sell", "5", "22.00", date(2026, 3, 10)),
+        ],
+        values=[(date(2026, 3, 3), "200.00", None), (date(2026, 3, 10), "120.00", None)],
+    )
+    # 200 grew to 110 taken out plus 120 left.
+    assert portfolio_return == pytest.approx(15.0)
+
+
+@pytest.mark.asyncio
 async def test_what_a_partial_sale_leaves_exits_at_its_gross_valuation(
     session: AsyncSession, test_user: User, test_workspace
 ):
