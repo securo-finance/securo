@@ -892,6 +892,25 @@ def _transfer_category(txn: dict) -> Optional[str]:
     return "Same person transfer" if payer == receiver else "Third party transfers"
 
 
+def _direction(txn: dict, account_type: Optional[str]) -> str:
+    """debit or credit for a Pluggy entry.
+
+    On a credit card account the sign is Pluggy's documented contract
+    (positive is a charge, negative a payment or credit) and ``type`` only
+    breaks a zero amount (#2330). Elsewhere ``type`` decides and the sign is
+    the fallback, as it always was.
+    """
+    amount_raw = txn.get("amount", 0) or 0
+    pluggy_type = str(txn.get("type") or "").upper()
+    if account_type == "credit_card" and amount_raw != 0:
+        return "debit" if amount_raw > 0 else "credit"
+    if pluggy_type == "DEBIT":
+        return "debit"
+    if pluggy_type == "CREDIT":
+        return "credit"
+    return "credit" if amount_raw >= 0 else "debit"
+
+
 class PluggyProvider(BankProvider):
     """Pluggy (MeuPluggy) open finance provider.
 
@@ -1468,24 +1487,20 @@ class PluggyProvider(BankProvider):
         return bills
 
     @staticmethod
-    def _parse_transaction(txn: dict, payee_source: str) -> TransactionData:
+    def _parse_transaction(
+        txn: dict, payee_source: str, account_type: Optional[str] = None
+    ) -> TransactionData:
         """One Pluggy entry as a TransactionData.
 
         The listing and `parse_raw_transaction` both go through here, so the
         snapshot a re-sync rebuilds from ``raw_data`` is exactly what the
-        listing sent for that payload.
+        listing sent for that payload. ``account_type`` is the Securo type
+        of the account the entry belongs to, when known (`for_account`).
         """
         amount_raw = txn.get("amount", 0)
         amount = Decimal(str(abs(amount_raw)))
-
-        # Use Pluggy's explicit type field when available
-        pluggy_type = str(txn.get("type") or "").upper()
-        if pluggy_type == "DEBIT":
-            txn_type = "debit"
-        elif pluggy_type == "CREDIT":
-            txn_type = "credit"
-        else:
-            txn_type = "credit" if amount_raw >= 0 else "debit"
+        txn_type = _direction(txn, account_type)
+        legacy_type = _direction(txn, None)
 
         txn_date = date.fromisoformat(txn["date"][:10])
 
@@ -1568,6 +1583,7 @@ class PluggyProvider(BankProvider):
             payee_tax_id_kind=choice.tax_id_kind,
             payee_tax_id_value=choice.tax_id_value,
             previous_payee_aliases=choice.legacy_aliases,
+            previous_type=legacy_type if legacy_type != txn_type else None,
             raw_data=txn,
             installment_number=inst_number if isinstance(inst_number, int) else None,
             total_installments=inst_total if isinstance(inst_total, int) else None,
@@ -1592,6 +1608,27 @@ class PluggyProvider(BankProvider):
             return PluggyProvider._parse_transaction(raw, payee_source)
         except (InvalidOperation, ValueError, TypeError, AttributeError):
             return None
+
+    def for_account(
+        self, txn: TransactionData, account_type: str, payee_source: str = "auto"
+    ) -> TransactionData:
+        """Re-read a card entry by its sign (#2330).
+
+        Pluggy documents that on a credit card account a positive ``amount``
+        is a charge and a negative one a payment or credit, whatever ``type``
+        says. The listing doesn't know the account, so it reads ``type``
+        first; here the entry is parsed again once the account is known.
+        Bank accounts keep the listing's reading.
+        """
+        raw = txn.raw_data
+        if account_type != "credit_card" or not isinstance(raw, dict):
+            return txn
+        if _direction(raw, account_type) == txn.type:
+            return txn
+        try:
+            return PluggyProvider._parse_transaction(raw, payee_source, account_type)
+        except (InvalidOperation, ValueError, TypeError, AttributeError, KeyError):
+            return txn
 
     @staticmethod
     def _extract_payee(txn: dict, txn_type: str, payee_source: str = "auto") -> Optional[str]:

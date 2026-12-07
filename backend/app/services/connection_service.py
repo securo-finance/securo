@@ -2720,8 +2720,10 @@ async def _run_first_import(
         )
 
         # Fetch initial transactions (since=None fetches all available history)
-        transactions_data = await provider.get_transactions(
-            credentials, acc_data.external_id, None
+        transactions_data = _for_account(
+            provider,
+            account,
+            await provider.get_transactions(credentials, acc_data.external_id, None),
         )
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         seen_external_ids: set[str] = set()
@@ -3184,6 +3186,30 @@ def _takes_twin_key(transaction: Transaction, txn_data) -> bool:
     return transaction.source == "sync" and not _is_stale_pending_twin(transaction, txn_data)
 
 
+def _for_account(
+    provider, account: Account, listed: list[TransactionData], payee_source: str = "auto",
+) -> list[TransactionData]:
+    """Let the provider read each listed entry knowing its account (#2330).
+
+    Logs once per account how many entries the account changed the direction
+    of (Pluggy's card sign against its ``type``): only the count, never
+    amounts or descriptions.
+    """
+    if not isinstance(provider, BankProvider):
+        return listed
+    read = [provider.for_account(txn, account.type, payee_source) for txn in listed]
+    overruled = sum(
+        1 for before, after in zip(listed, read) if after.type != before.type
+    )
+    if overruled:
+        logger.info(
+            "Provider type disagreed with the account's sign convention on "
+            "%d entries of account %s; the sign decided",
+            overruled, account.id,
+        )
+    return read
+
+
 def _merge_sync_metadata(
     transaction: Transaction,
     txn_data,
@@ -3322,6 +3348,7 @@ async def _refresh_provider_values(
     payee_source: str,
     account_currency: str,
     user_currency: str,
+    account_type: Optional[str] = None,
 ) -> None:
     """Take a provider's correction of a known transaction (#1398).
 
@@ -3348,13 +3375,21 @@ async def _refresh_provider_values(
     )
     if previous is None:
         return
+    if account_type is not None:
+        previous = provider.for_account(previous, account_type, payee_source)
 
     # Compare at the column's scale: a plugin may send more decimals than
     # `Numeric(15, 2)` keeps, and an unrounded side never matches (or, the
     # other way round, rewrites the amount on every sync).
     stored = (column_amount(Decimal(str(transaction.amount))), transaction.type)
     incoming = (column_amount(txn_data.amount), txn_data.type)
-    if stored == (previous.amount, previous.type) and incoming != stored:
+    # A row synced before the parser read it right (Pluggy's card sign,
+    # #2330) holds the older reading of the same payload: still the
+    # provider's, so the correction reaches it. A type the user set stays.
+    provider_gave = {(previous.amount, previous.type)}
+    if previous.previous_type is not None:
+        provider_gave.add((previous.amount, previous.previous_type))
+    if stored in provider_gave and incoming != stored:
         old_amount = transaction.amount
         transaction.type = txn_data.type
         if incoming[0] != stored[0]:
@@ -6200,8 +6235,13 @@ async def _sync_connection(
                 else None
             )
             try:
-                transactions_data = await provider.get_transactions(
-                    credentials, acc_data.external_id, since, payee_source=payee_source
+                transactions_data = _for_account(
+                    provider,
+                    account,
+                    await provider.get_transactions(
+                        credentials, acc_data.external_id, since, payee_source=payee_source
+                    ),
+                    payee_source,
                 )
             except ProviderRateLimited as exc:
                 # The provider throttled this account's transaction fetch
@@ -6309,6 +6349,7 @@ async def _sync_connection(
                         payee_source=payee_source,
                         account_currency=acc_data.currency or user_currency,
                         user_currency=user_currency,
+                        account_type=account.type,
                     )
                     _merge_sync_metadata(existing_tx, txn_data)
                     if existing_tx.status == "pending" and txn_data.status == "posted":
@@ -6659,11 +6700,16 @@ async def _sync_connection(
             reread: list[TransactionData] = []
             if unseen_pending:
                 try:
-                    reread = await provider.get_transactions_by_date(
-                        credentials,
-                        acc_data.external_id,
-                        min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK,
-                        payee_source=payee_source,
+                    reread = _for_account(
+                        provider,
+                        account,
+                        await provider.get_transactions_by_date(
+                            credentials,
+                            acc_data.external_id,
+                            min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK,
+                            payee_source=payee_source,
+                        ),
+                        payee_source,
                     )
                 except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
                     pending_catch_up_failed = True
