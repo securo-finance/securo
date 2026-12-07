@@ -3,6 +3,7 @@ import type { Asset } from '@/types'
 type ProfitAsset = Pick<
   Asset,
   | 'gain_loss'
+  | 'average_price'
   | 'purchase_price'
   | 'is_sold'
   | 'realized_gain'
@@ -28,7 +29,11 @@ export function getAssetProfit(asset: ProfitAsset) {
     }
   }
 
-  const unrealized = asset.value_count > 0 ? asset.gain_loss : null
+  const gainIsAvailable =
+    asset.value_count > 0 ||
+    asset.average_price != null ||
+    asset.total_invested != null
+  const unrealized = gainIsAvailable ? asset.gain_loss : null
   if (unrealized == null && asset.realized_gain == null) return null
 
   const amount = (unrealized ?? 0) + (asset.realized_gain ?? 0)
