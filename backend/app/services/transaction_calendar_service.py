@@ -25,6 +25,7 @@ from app.services.dashboard_service import (
     _balance_at,
     _daily_balance_deltas_by_date,
     _get_forecast_transactions,
+    _installment_purchase_effects_by_date,
 )
 from app.services._query_filters import reporting_date_col, reporting_date_value
 from app.services.admin_service import get_credit_card_accounting_mode
@@ -136,6 +137,13 @@ async def get_transaction_calendar(
         primary_currency_hint=primary_currency,
         account_ids=requested_account_ids,
     )
+    # The seed leaves out the future installments of purchases made inside
+    # the grid (#2280); they join the walk on the day of the purchase.
+    for effect_date, effect in (await _installment_purchase_effects_by_date(
+        session, workspace_id, grid_start, grid_end,
+        primary_currency_hint=primary_currency, account_ids=requested_account_ids,
+    )).items():
+        balance_deltas[effect_date] = balance_deltas.get(effect_date, 0.0) + effect
     for tx in actual_rows:
         activity_date = _activity_date(tx, date_basis, accounting_mode)
         if activity_date not in days:
