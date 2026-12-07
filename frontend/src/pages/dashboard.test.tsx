@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -1813,5 +1814,38 @@ describe('Dashboard under a financial month', () => {
     await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
       expect.objectContaining({ from: '2026-09-21', to: '2026-10-20' }),
     ))
+  })
+})
+
+describe('Dashboard opened before the workspace has loaded', () => {
+  it('moves to the current financial month once the rule arrives', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+    const value = (current: object | null, isLoading: boolean) =>
+      ({ current, isLoading, canWrite: true, hasModule: () => true }) as unknown as React.ContextType<typeof WorkspaceContext>
+    function LateWorkspace() {
+      const [loaded, setLoaded] = useState(false)
+      return (
+        <WorkspaceContext.Provider
+          value={loaded
+            ? value({ id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 }, false)
+            : value(null, true)}
+        >
+          <button onClick={() => setLoaded(true)}>load workspace</button>
+          <DashboardPage />
+          <LocationProbe />
+        </WorkspaceContext.Provider>
+      )
+    }
+    try {
+      const { user } = renderWithProviders(<LateWorkspace />)
+      expect(screen.getByTestId('location-search').textContent).not.toContain('month=')
+      await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+      await waitFor(() => expect(screen.getByTestId('location-search').textContent).toContain('month=2026-11'))
+      expect(api.dashboard.summary).toHaveBeenLastCalledWith('2026-11-01', undefined, undefined, undefined)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

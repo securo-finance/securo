@@ -179,9 +179,10 @@ export default function DashboardPage() {
   })()
   const financialMonth = useFinancialMonth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
-    return parseMonthFromParams(searchParams) ?? financialMonth.currentKey
-  })
+  // Null follows the current financial month, which is only known once the
+  // workspace has loaded.
+  const [chosenMonth, setSelectedMonth] = useState<string | null>(() => parseMonthFromParams(searchParams))
+  const selectedMonth = chosenMonth ?? financialMonth.currentKey
   const [drillDown, setDrillDown] = useState<DrillDownFilter | null>(null)
   // Transactions section view, mirroring the transactions page: the choice
   // lives in the URL so the section can be refreshed, bookmarked or shared.
@@ -206,21 +207,19 @@ export default function DashboardPage() {
     if (parsedMonth) {
       setSelectedMonth(parsedMonth)
     } else if (!isInitial) {
-      setSelectedMonth(financialMonth.currentKey)
+      setSelectedMonth(null)
     }
     setTxViewMode(searchParams.get('view') === 'calendar' ? 'calendar' : 'list')
     setCalendarSelectedDate(searchParams.get('day') ?? '')
-  }, [searchParams, financialMonth.currentKey])
+  }, [searchParams])
 
   // Sync selectedMonth and the transactions view back to URL
   useEffect(() => {
     const params = new URLSearchParams(searchParamsRef.current.toString())
-    if (selectedMonth) {
+    if (chosenMonth || financialMonth.ready) {
       params.set('month', selectedMonth)
       params.delete('from')
       params.delete('to')
-    } else {
-      params.delete('month')
     }
 
     if (txViewMode === 'calendar') {
@@ -233,7 +232,7 @@ export default function DashboardPage() {
     }
 
     setSearchParams(params, { replace: true })
-  }, [selectedMonth, txViewMode, calendarSelectedDate, setSearchParams])
+  }, [chosenMonth, selectedMonth, financialMonth.ready, txViewMode, calendarSelectedDate, setSearchParams])
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   // Snapshot of the drill-down rows for "Save & next", so rows a save removes don't shift "next".
   const [editQueue, setEditQueue] = useState<Transaction[]>([])
