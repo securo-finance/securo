@@ -237,6 +237,7 @@ export default function DashboardPage() {
     return index >= 0 ? editQueue[index + 1] ?? null : null
   }
   const [dialogOpen, setDialogOpen] = useState(false)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [createRuleOpen, setCreateRuleOpen] = useState(false)
   const [createRuleInitialData, setCreateRuleInitialData] = useState<RuleDialogInitialData | undefined>(undefined)
   const queryClient = useQueryClient()
@@ -609,12 +610,17 @@ export default function DashboardPage() {
 
   // Calendar rows carry only an id, so the full transaction is fetched before
   // the edit dialog opens (same as the transactions page).
-  const handleOpenCalendarTransaction = async (id: string) => {
+  const handleOpenCalendarTransaction = async (id: string, returnFocusTo?: HTMLButtonElement) => {
+    const request = ++openRequest.current
     try {
       const tx = await transactions.get(id)
+      if (request !== openRequest.current) return
+      editorReturnFocus.current = returnFocusTo ?? null
       setEditingTx(tx)
       setDialogOpen(true)
     } catch {
+      if (request !== openRequest.current) return
+      if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true })
       toast.error(t('common.error'))
     }
   }
@@ -2116,6 +2122,13 @@ export default function DashboardPage() {
       <TransactionDialog
         open={dialogOpen}
         onClose={closeEditDialog}
+        onCloseAutoFocus={(event) => {
+          const target = editorReturnFocus.current
+          editorReturnFocus.current = null
+          if (!target?.isConnected) return
+          event.preventDefault()
+          target.focus({ preventScroll: true })
+        }}
         transaction={editingTx}
         hasNext={!!editingTx && !!nextInQueue(editingTx.id)}
         categories={categoriesList ?? []}
