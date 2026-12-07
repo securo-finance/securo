@@ -3827,6 +3827,163 @@ async def test_import_csv_seed_keeps_recurring_split_ahead_of_csv_fallback(
 
 
 @pytest.mark.asyncio
+async def test_import_csv_split_row_evaluates_category_and_group_conditions(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """Importing a CSV row that carries its own split (`category_lines`) must
+    expose those split category IDs to both `preview_rules_for_transaction`
+    (placeholder matching) and `apply_rules_to_transaction` (new rows), while
+    still preventing `set_category` rules from replacing the split."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.schemas.transaction import ImportCategoryLine, TransactionImport
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    utilities = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Utilities", icon="zap", color="#cc8800",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    session.add_all([rent, utilities, misc])
+    await session.flush()
+
+    day = date(2025, 6, 1)
+    recurring = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+    )
+    session.add(recurring)
+    await session.flush()
+    placeholder = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        recurring_transaction_id=recurring.id,
+        description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+        currency=test_account.currency, date=day, type="debit",
+        source="recurring", status="pending",
+    )
+    session.add(placeholder)
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Ignore non-rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "ignore"}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "equals", "value": str(rent.id)}],
+            actions=[{"op": "append_notes", "value": "#rent"}],
+            priority=1,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag housing group and attempt recategorize",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)}
+            ],
+            actions=[
+                {"op": "append_notes", "value": "#housing"},
+                {"op": "set_category", "value": str(misc.id)},
+            ],
+            priority=2,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    export_split_lines = [
+        ImportCategoryLine(category_name="Rent", amount=Decimal("850.00")),
+        ImportCategoryLine(category_name="Utilities", amount=Decimal("200.00")),
+    ]
+    placeholder_split_lines = [
+        ImportCategoryLine(category_name="Rent", amount=Decimal("800.00")),
+        ImportCategoryLine(category_name="Utilities", amount=Decimal("200.00")),
+    ]
+    imported, skipped, _, import_id = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="SPLIT EXPORT ROW", amount=Decimal("1050.00"),
+                date=date(2025, 6, 10), type="debit", category_lines=export_split_lines,
+            ),
+            TransactionImport(
+                description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+                external_id="csv-housing-june",
+                date=day, type="debit", category_lines=placeholder_split_lines,
+            ),
+        ],
+        "csv",
+        detected_format="csv",
+    )
+    assert (imported, skipped) == (2, 0)
+
+    rows = {
+        tx.description: tx
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    assert rows["MONTHLY HOUSING"].id == placeholder.id
+    expected_rent = {
+        "SPLIT EXPORT ROW": Decimal("850.00"),
+        "MONTHLY HOUSING": Decimal("800.00"),
+    }
+    for desc, rent_amount in expected_rent.items():
+        tx = rows[desc]
+        assert tx.is_ignored is False
+        assert tx.has_category_lines is True
+        assert tx.category_id is None
+        assert tx.notes is not None and "#rent" in tx.notes and "#housing" in tx.notes
+        lines = (
+            await session.scalars(
+                select(TransactionCategoryLine)
+                .where(TransactionCategoryLine.transaction_id == tx.id)
+                .order_by(TransactionCategoryLine.position)
+            )
+        ).all()
+        assert [(line.category_id, line.amount) for line in lines] == [
+            (rent.id, rent_amount),
+            (utilities.id, Decimal("200.00")),
+        ]
+
+
+@pytest.mark.asyncio
 async def test_import_posted_status_rule_applies_to_matched_recurring_placeholder(
     session: AsyncSession, test_user, test_workspace, test_account, test_categories,
 ):

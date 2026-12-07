@@ -1,6 +1,6 @@
 # backend/app/services/rule_service.py
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -902,6 +902,7 @@ async def preview_rules_for_transaction(
     skip_description: bool = False,
     skip_payee: bool = False,
     seed_category_id: uuid.UUID | None = None,
+    split_category_ids: Collection[uuid.UUID] | None = None,
     workspace_rules: "WorkspaceRules | None" = None,
 ) -> Transaction:
     """Apply active rules to a detached preview and return it without persistence."""
@@ -914,6 +915,7 @@ async def preview_rules_for_transaction(
         skip_description=skip_description,
         skip_payee=skip_payee,
         seed_category_id=seed_category_id,
+        split_category_ids=split_category_ids,
         workspace_rules=workspace_rules,
     )
     return preview
@@ -1172,6 +1174,7 @@ async def apply_rules_to_transaction(
     skip_description: bool = False,
     skip_payee: bool = False,
     seed_category_id: uuid.UUID | None = None,
+    split_category_ids: Collection[uuid.UUID] | None = None,
     workspace_rules: WorkspaceRules | None = None,
 ) -> None:
     """Apply all active rules to a transaction, modifying it in-place. Commits nothing.
@@ -1214,12 +1217,16 @@ async def apply_rules_to_transaction(
             needed=_rules_use_condition_fields(rules, {"category_group_id"}),
         )
 
-    split_cats = await _get_split_category_ids(
-        session,
-        workspace_id,
-        [transaction],
-        needed=_rules_use_condition_fields(rules, _CATEGORY_CONDITION_FIELDS),
-    )
+    if split_category_ids is not None:
+        tx_split_categories: Collection[uuid.UUID] | None = split_category_ids
+    else:
+        split_cats = await _get_split_category_ids(
+            session,
+            workspace_id,
+            [transaction],
+            needed=_rules_use_condition_fields(rules, _CATEGORY_CONDITION_FIELDS),
+        )
+        tx_split_categories = split_cats.get(transaction.id) if transaction.id else None
 
     # A row split across categories is categorized: its lines hold the
     # categories and its own category_id stays null. When `seed_category_id`
@@ -1232,19 +1239,20 @@ async def apply_rules_to_transaction(
         seed_category_id is not None
         and transaction.category_id is None
         and not transaction.has_category_lines
+        and not tx_split_categories
     )
     if used_seed:
         transaction.category_id = seed_category_id
     category_set = (
         (transaction.category_id is not None and not used_seed)
         or transaction.has_category_lines
+        or bool(tx_split_categories)
         or skip_category_rules
     )
     transfer_unsafe_categories = await get_transfer_unsafe_category_ids(
         session, getattr(transaction, "workspace_id", None), [transaction]
     )
 
-    tx_split_categories = split_cats.get(transaction.id) if transaction.id else None
     rule_assigned_category = False
     try:
         for rule in rules:

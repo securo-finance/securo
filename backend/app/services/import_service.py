@@ -1828,6 +1828,11 @@ async def import_transactions(
                 import_payee_id = payee_ids[import_payee_raw] = import_payee_entity.id
 
         split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
+        split_category_ids = (
+            frozenset(line.category_id for line in split_payload.lines)
+            if split_payload is not None
+            else None
+        )
         user_category_id = txn_data.category_id
         suggested_category_id = txn_data.suggested_category_id
         csv_category_id = (
@@ -1882,6 +1887,7 @@ async def import_transactions(
             incoming,
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
             seed_category_id=seed_csv_category_id,
+            split_category_ids=split_category_ids,
             workspace_rules=workspace_rules,
         )
         if preview.category_id is None and not txn_data.force_uncategorized:
@@ -2038,6 +2044,7 @@ async def import_transactions(
             # never categorize a split row.
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
             seed_category_id=seed_csv_category_id,
+            split_category_ids=split_category_ids,
             workspace_rules=workspace_rules,
         )
         if split_payload is not None:
