@@ -1793,3 +1793,25 @@ it('uses remaining-to-target instead of remaining-debt for an in-progress negati
     screen.getByText(t('goals.remainingDebt', { amount: formatCurrency(4000, 'EUR', 'en-US') })),
   ).toBeInTheDocument()
 })
+
+describe('Dashboard under a financial month', () => {
+  it('asks for the month by key and lists the rows of its span', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-10' },
+    )
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.summary.mock.calls[0][0]).toBe('2026-10-01')
+    await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
+      expect.objectContaining({ from: '2026-09-21', to: '2026-10-20' }),
+    ))
+  })
+})
