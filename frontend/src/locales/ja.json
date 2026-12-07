@@ -1705,7 +1705,18 @@
     "notFound": "この目標はもう存在しません。",
     "linkedAccountNotFound": "リンクされた口座が見つかりません。",
     "linkedAssetNotFound": "リンクされた資産が見つかりません。",
-    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。"
+    "linkedWalletNotFound": "リンクされたウォレットが見つかりません。",
+    "debtPayoff": "返済目標",
+    "remainingDebt": "残債 {{amount}}",
+    "remainingToTarget": "目標まで {{amount}}",
+    "debtPaidOff": "完済",
+    "debtTargetReached": "目標達成",
+    "paidOffProgress": "{{paid}} / {{total}} 返済済み",
+    "targetAmountHint": "マイナス残高の返済を追跡するには 0 を入力してください。",
+    "initialAmount": "開始残高",
+    "initialAmountHint": "元のマイナス残高（例: -10000）。空欄にすると現在の残高が使用されます。",
+    "initialAmountEditHint": "元のマイナス残高（例: -10000）。空欄にすると既存の開始残高が維持されます。",
+    "invalidTargetAmount": "目標金額は0より大きくするか、返済目標の場合はマイナスの開始残高より大きくする必要があります。"
   },
   "recurring": {
     "makeFromTransaction": "この取引から定期取引を作成",
@@ -2405,6 +2416,10 @@
     "sourceRule": "ルール",
     "sourceSync": "同期",
     "sourcePurchase": "取得",
+    "valueHistoryBought": "{{amount}} 購入",
+    "valueHistorySold": "{{amount}} 売却",
+    "valueHistoryTradesFailed": "この資産の取引を読み込めなかったため、評価額の履歴を表示できません。",
+    "sourceSale": "売却",
     "valueAdded": "価値を追加しました",
     "valueDeleted": "価値を削除しました",
     "valueTooLarge": "{{field}}が大きすぎます。上限は{{max}}です。",
@@ -3686,7 +3701,11 @@
         "create_routine": "新しいルーティン",
         "update_routine": "ルーティンを変更",
         "delete_routine": "ルーティンを削除",
-        "run_routine": "ルーティンを今すぐ実行"
+        "run_routine": "ルーティンを今すぐ実行",
+        "create_asset": "資産を追加",
+        "update_asset": "資産を更新",
+        "archive_assets": "資産をアーカイブ",
+        "asset_purchase_backfill": "資産の購入履歴を補完"
       },
       "summary": {
         "categorize": "{{count}}件の取引 → {{category}}",
@@ -3716,14 +3735,25 @@
         "createRoutine": "ルーティン「{{name}}」: {{when}}。{{instructions}}",
         "updateRoutine": "ルーティン「{{name}}」: {{changes}}",
         "deleteRoutine": "ルーティン「{{name}}」と過去のレポートを削除",
-        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます"
+        "runRoutine": "「{{name}}」を今すぐ実行。レポートは通知で届きます",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}}件の資産をアーカイブ: {{names}}",
+        "unarchiveAssets": "{{count}}件の資産を復元: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "{{date}}に{{amount}}で購入",
+        "assetBackfillValues": "{{count}}件の評価履歴",
+        "regenerateGrowth": "成長履歴を再生成"
       },
       "routineChange": {
         "pause": "一時停止",
         "resume": "再開",
         "name": "名前を「{{name}}」に変更",
         "instructions": "新しい指示: {{instructions}}"
-      }
+      },
+      "stale": "期限切れ",
+      "staleTargets": "{{count}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください",
+      "staleTargetsPartial": "{{updated}} 件の資産を更新しましたが、{{missing}} 件の対象資産はすでに存在しません — 新しい提案を依頼してください"
     },
     "conversation": {
       "rename": "名前を変更",

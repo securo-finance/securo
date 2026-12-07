@@ -62,6 +62,7 @@ from app.providers.enable_banking import (
     dated_by_booking_only,
     entry_date,
     is_account_txn_id,
+    rekeyed_txn_id,
     strip_sepa_prefix,
 )
 from app.providers.base import (
@@ -3136,6 +3137,39 @@ def _normalized_account_name(name: str | None) -> str:
     return " ".join((name or "").casefold().split())
 
 
+
+async def _rebind_account(
+    session: AsyncSession,
+    connection: BankConnection,
+    account: Account,
+    new_external_id: str,
+) -> None:
+    """Point `account` at the provider's new id for it.
+
+    An Enable Banking entry without a reference is keyed by a fingerprint of
+    the account uid (#2193). Move the held rows to the id the new uid gives
+    them, or the first sync after the reauthorisation inserts each one again
+    and the categories and notes on the held rows are left on the duplicates'
+    twins. A row whose new id another held row already carries keeps its id.
+    """
+    old_uid = account.external_id
+    account.external_id = new_external_id
+    if connection.provider != "enable_banking" or not old_uid or old_uid == new_external_id:
+        return
+    held = (await session.execute(
+        select(Transaction).where(
+            Transaction.account_id == account.id,
+            Transaction.external_id.is_not(None),
+        )
+    )).scalars().all()
+    taken = {tx.external_id for tx in held}
+    for tx in held:
+        new_id = rekeyed_txn_id(old_uid, new_external_id, tx.external_id, tx.raw_data)
+        if new_id is None or new_id in taken:
+            continue
+        taken.add(new_id)
+        tx.external_id = new_id
+
 async def _find_existing_connected_account(
     session: AsyncSession,
     connection: BankConnection,
@@ -3182,7 +3216,7 @@ async def _find_existing_connected_account(
         if len(stable_rows) > 1:
             return None
         if len(stable_rows) == 1:
-            stable_rows[0].external_id = acc_data.external_id
+            await _rebind_account(session, connection, stable_rows[0], acc_data.external_id)
             return stable_rows[0]
 
     # Last resort for rows that predate `stable_external_id` (added by migration
@@ -3205,7 +3239,7 @@ async def _find_existing_connected_account(
             row for row in masked_rows if row.external_id not in incoming_external_ids
         ]
         if len(masked_rows) == 1:
-            masked_rows[0].external_id = acc_data.external_id
+            await _rebind_account(session, connection, masked_rows[0], acc_data.external_id)
             return masked_rows[0]
 
     if connection.provider != "simplefin":

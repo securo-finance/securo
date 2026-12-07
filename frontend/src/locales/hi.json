@@ -1705,7 +1705,18 @@
     "notFound": "यह लक्ष्य अब मौजूद नहीं है।",
     "linkedAccountNotFound": "जुड़ा हुआ खाता नहीं मिला।",
     "linkedAssetNotFound": "जुड़ी हुई संपत्ति नहीं मिली।",
-    "linkedWalletNotFound": "जुड़ा हुआ वॉलेट नहीं मिला।"
+    "linkedWalletNotFound": "जुड़ा हुआ वॉलेट नहीं मिला।",
+    "debtPayoff": "कर्ज़ चुकौती",
+    "remainingDebt": "{{amount}} शेष कर्ज़",
+    "remainingToTarget": "लक्ष्य तक {{amount}} शेष",
+    "debtPaidOff": "चुकता हो गया",
+    "debtTargetReached": "लक्ष्य हासिल हुआ",
+    "paidOffProgress": "{{paid}} / {{total}} चुकाया गया",
+    "targetAmountHint": "नकारात्मक शेष वाले कर्ज़ को चुकाने के लिए 0 दर्ज करें।",
+    "initialAmount": "प्रारंभिक शेष",
+    "initialAmountHint": "मूल नकारात्मक शेष (जैसे -10000)। वर्तमान शेष उपयोग करने के लिए खाली छोड़ें।",
+    "initialAmountEditHint": "मूल नकारात्मक शेष (जैसे -10000)। मौजूदा प्रारंभिक शेष बनाए रखने के लिए खाली छोड़ें।",
+    "invalidTargetAmount": "लक्ष्य राशि शून्य से अधिक होनी चाहिए, या कर्ज़ चुकौती लक्ष्यों के लिए नकारात्मक प्रारंभिक शेष से अधिक होनी चाहिए।"
   },
   "recurring": {
     "makeFromTransaction": "इस लेन-देन से नई आवर्ती",
@@ -2405,6 +2416,10 @@
     "sourceRule": "नियम",
     "sourceSync": "सिंक",
     "sourcePurchase": "खरीद",
+    "valueHistoryBought": "{{amount}} की खरीद",
+    "valueHistorySold": "{{amount}} की बिक्री",
+    "valueHistoryTradesFailed": "इस होल्डिंग के ट्रेड लोड नहीं हो सके, इसलिए इसका मूल्य इतिहास नहीं दिखाया जा सकता।",
+    "sourceSale": "बिक्री",
     "valueAdded": "मूल्य जोड़ा गया",
     "valueDeleted": "मूल्य हटाया गया",
     "valueTooLarge": "{{field}} बहुत बड़ा है। अधिकतम {{max}} हो सकता है।",
@@ -3686,7 +3701,11 @@
         "create_routine": "नया रूटीन",
         "update_routine": "रूटीन बदलें",
         "delete_routine": "रूटीन हटाएँ",
-        "run_routine": "रूटीन अभी चलाएँ"
+        "run_routine": "रूटीन अभी चलाएँ",
+        "create_asset": "संपत्ति जोड़ें",
+        "update_asset": "संपत्ति अपडेट करें",
+        "archive_assets": "संपत्तियाँ संग्रहीत करें",
+        "asset_purchase_backfill": "संपत्ति खरीद इतिहास भरें"
       },
       "summary": {
         "categorize": "{{count}} लेन-देन → {{category}}",
@@ -3716,14 +3735,25 @@
         "createRoutine": "रूटीन \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "रूटीन \"{{name}}\": {{changes}}",
         "deleteRoutine": "रूटीन \"{{name}}\" और उसकी रिपोर्टें हटाएँ",
-        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी"
+        "runRoutine": "\"{{name}}\" अभी चलाएँ; रिपोर्ट सूचना के रूप में आएगी",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "{{count}} संपत्ति(याँ) संग्रहीत करें: {{names}}",
+        "unarchiveAssets": "{{count}} संपत्ति(याँ) पुनर्स्थापित करें: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "{{date}} को {{amount}} की खरीद",
+        "assetBackfillValues": "{{count}} मूल्य स्नैपशॉट",
+        "regenerateGrowth": "वृद्धि इतिहास पुनः बनाएँ"
       },
       "routineChange": {
         "pause": "रोकें",
         "resume": "फिर से चालू करें",
         "name": "नाम बदलकर \"{{name}}\"",
         "instructions": "नए निर्देश: {{instructions}}"
-      }
+      },
+      "stale": "पुराना",
+      "staleTargets": "{{count}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें",
+      "staleTargetsPartial": "{{updated}} संपत्ति(यां) अपडेट की गईं, लेकिन {{missing}} लक्ष्य संपत्ति(यां) अब मौजूद नहीं हैं — नया प्रस्ताव मांगें"
     },
     "conversation": {
       "rename": "नाम बदलें",

@@ -1705,7 +1705,18 @@
     "notFound": "This goal no longer exists.",
     "linkedAccountNotFound": "The linked account was not found.",
     "linkedAssetNotFound": "The linked asset was not found.",
-    "linkedWalletNotFound": "The linked wallet was not found."
+    "linkedWalletNotFound": "The linked wallet was not found.",
+    "debtPayoff": "Debt payoff",
+    "remainingDebt": "{{amount}} remaining debt",
+    "remainingToTarget": "{{amount}} to target",
+    "debtPaidOff": "Paid off",
+    "debtTargetReached": "Target reached",
+    "paidOffProgress": "{{paid}} / {{total}} paid",
+    "targetAmountHint": "Use 0 to track paying off a negative-balance debt.",
+    "initialAmount": "Starting Balance",
+    "initialAmountHint": "Original negative balance (e.g. -10000). Leave blank to use the current balance.",
+    "initialAmountEditHint": "Original negative balance (e.g. -10000). Leave blank to keep the existing starting balance.",
+    "invalidTargetAmount": "Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals."
   },
   "recurring": {
     "makeFromTransaction": "New recurring from this transaction",
@@ -2405,6 +2416,10 @@
     "sourceRule": "Rule",
     "sourceSync": "Sync",
     "sourcePurchase": "Purchase",
+    "valueHistoryBought": "{{amount}} bought",
+    "valueHistorySold": "{{amount}} sold",
+    "valueHistoryTradesFailed": "Could not load this holding's trades, so its value history can't be shown.",
+    "sourceSale": "Sale",
     "valueAdded": "Value added",
     "valueDeleted": "Value deleted",
     "valueTooLarge": "{{field}} is too large. The most it can be is {{max}}.",
@@ -3686,7 +3701,11 @@
         "create_routine": "New routine",
         "update_routine": "Change routine",
         "delete_routine": "Remove routine",
-        "run_routine": "Run routine now"
+        "run_routine": "Run routine now",
+        "create_asset": "Add asset",
+        "update_asset": "Update asset",
+        "archive_assets": "Archive assets",
+        "asset_purchase_backfill": "Backfill asset purchase history"
       },
       "summary": {
         "categorize": "{{count}} transaction(s) → {{category}}",
@@ -3716,14 +3735,25 @@
         "createRoutine": "Routine \"{{name}}\": {{when}}. {{instructions}}",
         "updateRoutine": "Routine \"{{name}}\": {{changes}}",
         "deleteRoutine": "Remove the routine \"{{name}}\" and its past reports",
-        "runRoutine": "Run \"{{name}}\" now; its report arrives as a notification"
+        "runRoutine": "Run \"{{name}}\" now; its report arrives as a notification",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archive {{count}} asset(s): {{names}}",
+        "unarchiveAssets": "Restore {{count}} asset(s): {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "purchase {{amount}} on {{date}}",
+        "assetBackfillValues": "{{count}} value snapshot(s)",
+        "regenerateGrowth": "regenerate growth history"
       },
       "routineChange": {
         "pause": "pause it",
         "resume": "switch it back on",
         "name": "rename to \"{{name}}\"",
         "instructions": "new instructions: {{instructions}}"
-      }
+      },
+      "stale": "stale",
+      "staleTargets": "{{count}} target asset(s) no longer exist — ask for a new proposal",
+      "staleTargetsPartial": "{{updated}} asset(s) updated, but {{missing}} target asset(s) no longer exist — ask for a new proposal"
     },
     "conversation": {
       "rename": "Rename",

@@ -93,6 +93,18 @@ async def test_keeps_the_answers_on_the_workspace(client, session, test_workspac
     assert record["branch"] == {"months": "6"}
     assert record["source"] == "chips"
     assert record["skipped"] is False
+    assert "numbers" not in record
+
+
+@pytest.mark.asyncio
+async def test_keeps_where_the_numbers_come_from(client, session, test_workspace, auth_headers):
+    r = await client.post(
+        URL, headers=auth_headers, json={"audience": "personal", "intents": [], "numbers": "accounts"}
+    )
+
+    assert r.status_code == 200, r.text
+    await session.refresh(test_workspace)
+    assert test_workspace.onboarding["numbers"] == "accounts"
 
 
 @pytest.mark.parametrize(
@@ -103,6 +115,7 @@ async def test_keeps_the_answers_on_the_workspace(client, session, test_workspac
         ({"audience": "personal", "intents": ["reserve"], "branch": {"months": "48"}}, "unknown_answer"),
         # The follow-up belongs to the first intent only.
         ({"audience": "personal", "intents": ["reserve", "dream"], "branch": {"what": "trip"}}, "unknown_answer"),
+        ({"audience": "personal", "intents": [], "numbers": "spreadsheet"}, "unknown_answer"),
     ],
 )
 @pytest.mark.asyncio

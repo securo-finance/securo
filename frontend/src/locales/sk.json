@@ -1783,7 +1783,18 @@
     "notFound": "Tento cieľ už neexistuje.",
     "linkedAccountNotFound": "Prepojený účet sa nenašiel.",
     "linkedAssetNotFound": "Prepojené aktívum sa nenašlo.",
-    "linkedWalletNotFound": "Prepojená peňaženka sa nenašla."
+    "linkedWalletNotFound": "Prepojená peňaženka sa nenašla.",
+    "debtPayoff": "Splatenie dlhu",
+    "remainingDebt": "Zostávajúci dlh {{amount}}",
+    "remainingToTarget": "Do cieľa zostáva {{amount}}",
+    "debtPaidOff": "Splatené",
+    "debtTargetReached": "Cieľ dosiahnutý",
+    "paidOffProgress": "Splatené {{paid}} / {{total}}",
+    "targetAmountHint": "Zadaj 0 na sledovanie splatenia záporného zostatku.",
+    "initialAmount": "Počiatočný zostatok",
+    "initialAmountHint": "Pôvodný záporný zostatok (napr. -10000). Nechaj prázdne na použitie aktuálneho zostatku.",
+    "initialAmountEditHint": "Pôvodný záporný zostatok (napr. -10000). Nechaj prázdne na zachovanie existujúceho počiatočného zostatku.",
+    "invalidTargetAmount": "Cieľová suma musí byť väčšia ako nula alebo väčšia ako záporný počiatočný zostatok pri cieľoch splatenia dlhu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakcia z tejto transakcie",
@@ -2539,6 +2550,10 @@
     "sourceRule": "Pravidlo",
     "sourceSync": "Synchronizácia",
     "sourcePurchase": "Nákup",
+    "valueHistoryBought": "Nakúpené za {{amount}}",
+    "valueHistorySold": "Predané za {{amount}}",
+    "valueHistoryTradesFailed": "Obchody tohto aktíva sa nepodarilo načítať, preto nie je možné zobraziť históriu jeho hodnoty.",
+    "sourceSale": "Predaj",
     "valueAdded": "Hodnota pridaná",
     "valueDeleted": "Hodnota vymazaná",
     "valueTooLarge": "{{field}}: hodnota je príliš vysoká. Maximum je {{max}}.",
@@ -3856,7 +3871,11 @@
         "create_routine": "Nová rutina",
         "update_routine": "Zmeniť rutinu",
         "delete_routine": "Odobrať rutinu",
-        "run_routine": "Spustiť rutinu hneď"
+        "run_routine": "Spustiť rutinu hneď",
+        "create_asset": "Pridať aktívum",
+        "update_asset": "Aktualizovať aktívum",
+        "archive_assets": "Archivovať aktíva",
+        "asset_purchase_backfill": "Doplniť históriu nákupu aktíva"
       },
       "summary": {
         "categorize": "{{count}} transakcií → {{category}}",
@@ -3890,14 +3909,25 @@
         "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
         "updateRoutine": "Rutina „{{name}}“: {{changes}}",
         "deleteRoutine": "Odobrať rutinu „{{name}}“ aj s jej správami",
-        "runRoutine": "Spustiť „{{name}}“ hneď; správa príde ako upozornenie"
+        "runRoutine": "Spustiť „{{name}}“ hneď; správa príde ako upozornenie",
+        "createAsset": "{{name}} · {{type}} · {{amount}}",
+        "updateAsset": "{{name}} → {{changes}}",
+        "archiveAssets": "Archivovať {{count}} aktívum/aktív: {{names}}",
+        "unarchiveAssets": "Obnoviť {{count}} aktívum/aktív: {{names}}",
+        "assetPurchaseBackfill": "{{name}}: {{details}}",
+        "assetBackfillPurchase": "nákup {{amount}} dňa {{date}}",
+        "assetBackfillValues": "{{count}} záznam(ov) hodnoty",
+        "regenerateGrowth": "znova vygenerovať históriu rastu"
       },
       "routineChange": {
         "pause": "pozastaviť",
         "resume": "znova zapnúť",
         "name": "premenovať na „{{name}}“",
         "instructions": "nové pokyny: {{instructions}}"
-      }
+      },
+      "stale": "zastarané",
+      "staleTargets": "{{count}} cieľových aktív už neexistuje — požiadajte o nový návrh",
+      "staleTargetsPartial": "Aktualizovaných aktív: {{updated}}, ale {{missing}} cieľových aktív už neexistuje — požiadajte o nový návrh"
     },
     "conversation": {
       "rename": "Premenovať",

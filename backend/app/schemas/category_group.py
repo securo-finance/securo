@@ -1,5 +1,4 @@
 import uuid
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,11 +17,14 @@ class CategoryGroupCreate(CategoryGroupBase):
 
 
 class CategoryGroupUpdate(BaseModel):
-    name: Optional[str] = None
-    icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
-    color: Optional[HexColor] = None
-    position: Optional[int] = None
-    is_hidden: Optional[bool] = None
+    # Every column here is NOT NULL, so the types leave out None: an explicit
+    # null is a 422 instead of a 500 at commit. Updates use exclude_unset, so
+    # the defaults are never written.
+    name: str = ""
+    icon: str = Field("folder", max_length=ICON_MAX_LENGTH)
+    color: HexColor = "#6B7280"
+    position: int = 0
+    is_hidden: bool = False
 
 
 class CategoryGroupRead(CategoryGroupBase):
