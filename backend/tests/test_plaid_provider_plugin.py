@@ -1960,24 +1960,28 @@ def test_plaid_http_requester_blocks_redirects_oversized_responses_bad_urls_and_
         def __exit__(self, *args):
             return False
 
-    # 3. 307 redirect through the REAL opener from `_build_opener` (stubbing
+    # 3. 302 (which Python's default HTTPRedirectHandler would follow as GET)
+    #    and 307 redirects through the REAL opener from `_build_opener` (stubbing
     #    only the HTTPS transport) must raise without sending a second request.
     import urllib.response
 
-    sent_redirect_urls: list[str] = []
+    for redirect_code, redirect_reason in ((302, "Found"), (307, "Temporary Redirect")):
+        sent_redirect_urls: list[str] = []
 
-    def fake_https_open(self, req):
-        sent_redirect_urls.append(req.full_url)
-        hdrs = email.message.Message()
-        hdrs["Location"] = "https://sandbox.plaid.com/redirect-target"
-        resp = urllib.response.addinfourl(io.BytesIO(b""), hdrs, req.full_url, code=307)
-        setattr(resp, "msg", "Temporary Redirect")
-        return resp
+        def fake_https_open(self, req, _code=redirect_code, _reason=redirect_reason):
+            sent_redirect_urls.append(req.full_url)
+            hdrs = email.message.Message()
+            hdrs["Location"] = "https://sandbox.plaid.com/redirect-target"
+            resp = urllib.response.addinfourl(io.BytesIO(b""), hdrs, req.full_url, code=_code)
+            setattr(resp, "msg", _reason)
+            return resp
 
-    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_https_open)
-    with pytest.raises(RuntimeError, match="HTTP 307 redirect"):
-        mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"})
-    assert sent_redirect_urls == ["https://sandbox.plaid.com/accounts/get"]
+        monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_https_open)
+        with pytest.raises(RuntimeError, match=f"HTTP {redirect_code} redirect"):
+            mod._default_requester(
+                "https://sandbox.plaid.com/accounts/get", {"secret": "super-secret-value"}
+            )
+        assert sent_redirect_urls == ["https://sandbox.plaid.com/accounts/get"]
 
     # 4. Oversized response body raises size-limit RuntimeError without full read.
     monkeypatch.setattr(mod, "MAX_RESPONSE_BYTES", 32)

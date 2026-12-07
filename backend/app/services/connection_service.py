@@ -5021,13 +5021,47 @@ async def _reconcile_replaced_hold_with_existing_posted(
                 type_flipped_tx_ids.append(existing_tx.id)
             else:
                 await _unlink_same_direction_settled_transfers(session, [existing_tx.id])
-    if pending_tx.payee_id is not None and existing_tx.payee_id is None:
+    pending_raw = pending_tx.raw_data if isinstance(pending_tx.raw_data, dict) else {}
+    existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
+    pending_category_is_user = bool(
+        pending_raw.get(ADOPTED_MANUAL_KEY)
+        or (
+            SYNC_CATEGORY_KEY in pending_raw
+            and _differs_from_sync(pending_raw, SYNC_CATEGORY_KEY, pending_tx.category_id)
+        )
+        or (
+            pending_raw.get(USER_EDITED_KEY)
+            and SYNC_CATEGORY_KEY not in pending_raw
+            and pending_tx.category_id is not None
+        )
+    )
+    existing_category_is_user = bool(
+        existing_raw.get(ADOPTED_MANUAL_KEY)
+        or existing_raw.get(USER_EDITED_KEY)
+        or (
+            SYNC_CATEGORY_KEY in existing_raw
+            and _differs_from_sync(existing_raw, SYNC_CATEGORY_KEY, existing_tx.category_id)
+        )
+    )
+    pending_payee_is_user = bool(
+        pending_raw.get(ADOPTED_MANUAL_KEY)
+        or (
+            SYNC_PAYEE_KEY in pending_raw
+            and _differs_from_sync(pending_raw, SYNC_PAYEE_KEY, pending_tx.payee_id)
+        )
+    )
+
+    if pending_tx.payee_id is not None and (
+        existing_tx.payee_id is None
+        or (pending_payee_is_user and not existing_category_is_user)
+    ):
         existing_tx.payee_id = pending_tx.payee_id
     if (
         pending_tx.has_category_lines
         and not existing_tx.has_category_lines
-        and existing_tx.category_id is None
+        and (existing_tx.category_id is None or not existing_category_is_user)
     ):
+        existing_tx.category_id = None
         await session.execute(
             update(TransactionCategoryLine)
             .where(TransactionCategoryLine.transaction_id == pending_tx.id)
@@ -5055,13 +5089,15 @@ async def _reconcile_replaced_hold_with_existing_posted(
                 existing_tx.has_category_lines = False
                 await session.flush()
     elif (
-        pending_tx.category_id is not None
-        and not existing_tx.has_category_lines
-        and existing_tx.category_id is None
+        not existing_tx.has_category_lines
+        and (
+            (pending_tx.category_id is not None and existing_tx.category_id is None)
+            or (pending_category_is_user and not existing_category_is_user)
+        )
     ):
         existing_tx.category_id = pending_tx.category_id
 
-    if isinstance(pending_tx.raw_data, dict) and pending_tx.raw_data.get(USER_EDITED_KEY):
+    if pending_raw.get(USER_EDITED_KEY) or pending_category_is_user or pending_payee_is_user:
         existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
         existing_tx.raw_data = {**existing_raw, USER_EDITED_KEY: True}
 

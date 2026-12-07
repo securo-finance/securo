@@ -467,7 +467,43 @@ async def test_cross_workspace_disconnect_hold_defers_runner_commit_removal(
     finally:
         await service._release_disconnect_hold("acme/plaid", v1, hold_token)
 
-    # Once Workspace B finishes and releases its hold, V1 is cleanly removed.
+    # Once Workspace B finishes and releases its hold, V1 is cleanly removed
+    # when Redis is healthy; if Redis errors, `_has_pending_disconnect_hold`
+    # fails closed and defers runner cleanup.
+    async def broken_redis():
+        raise RuntimeError("redis unreachable")
+
+    monkeypatch.setattr(service.redis_store, "get_redis", broken_redis)
+    assert await service._has_pending_disconnect_hold("acme/plaid", v1) is True
+    await service._release_code(session, "acme/plaid", v1)
+    assert removed_commits == []
+    monkeypatch.undo()
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    monkeypatch.setattr(runner, "RunnerClient", FakeRunnerClient)
+    monkeypatch.setattr(service.logos, "release", AsyncMock())
+
+    # Sequential multi-target notifications invoke `on_each` to renew holds.
+    renewals: list[int] = []
+    targets = [
+        connections.DisconnectTarget(
+            plugin_id="acme/plaid",
+            connection_id=uuid.uuid4(),
+            commit=v1,
+            config={},
+            secrets={},
+            state={},
+            securo={},
+        )
+        for _ in range(2)
+    ]
+    monkeypatch.setattr(connections, "_notify_disconnect_target", AsyncMock())
+
+    async def on_each():
+        renewals.append(1)
+
+    await connections.notify_disconnect_targets(targets, on_each=on_each)
+    assert len(renewals) == 2
+
     await service._release_code(session, "acme/plaid", v1)
     assert removed_commits == [("acme/plaid", v1)]
 
@@ -846,10 +882,42 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
         icon="utensils",
         color="#FF6600",
     )
-    session.add(cat)
+    rule_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Auto Rule Cat",
+        icon="tag",
+        color="#336699",
+    )
+    posted_user_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Posted User Pick",
+        icon="check",
+        color="#008844",
+    )
+    session.add_all([cat, rule_cat, posted_user_cat])
+    await session.flush()
+    # Automatic rule assigns `rule_cat` to the posted row on Sync 1 so we prove
+    # reconciliation overwrites an automatic posted category with the pending
+    # hold's user-selected category instead of dropping user work.
+    session.add(
+        Rule(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name="Auto categorize posted Bistro",
+            conditions_op="and",
+            conditions=[{"field": "description", "op": "contains", "value": "Bistro Final"}],
+            actions=[{"op": "set_category", "value": str(rule_cat.id)}],
+            priority=0,
+            is_active=True,
+        )
+    )
     await session.commit()
 
-    # Sync 1: hold ($20) and posted ($24, no replaces_external_id yet) both land.
+    # Sync 1: two pairs land without `replaces_external_id` yet.
     p1 = _provider(
         {
             "contract": 1,
@@ -858,7 +926,7 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
                     "external_id": "acc-merge",
                     "name": "Card",
                     "type": "credit_card",
-                    "balance": "24.00",
+                    "balance": "54.00",
                     "currency": "USD",
                     "incremental": True,
                     "transactions": [
@@ -878,6 +946,22 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
                             "type": "debit",
                             "status": "posted",
                         },
+                        {
+                            "external_id": "hold-30",
+                            "description": "Cafe Auth",
+                            "amount": "30.00",
+                            "date": "2026-11-14",
+                            "type": "debit",
+                            "status": "pending",
+                        },
+                        {
+                            "external_id": "post-30",
+                            "description": "Cafe Final",
+                            "amount": "30.00",
+                            "date": "2026-11-15",
+                            "type": "debit",
+                            "status": "posted",
+                        },
                     ],
                 }
             ],
@@ -886,6 +970,10 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
     await connection_service.sync_connection(
         session, bank.id, test_workspace.id, test_user.id, provider=p1
     )
+    post_24_before = (
+        await session.execute(select(Transaction).where(Transaction.external_id == "post-24"))
+    ).scalar_one()
+    assert post_24_before.category_id == rule_cat.id
     hold_tx = (
         await session.execute(select(Transaction).where(Transaction.external_id == "hold-20"))
     ).scalar_one()
@@ -896,8 +984,30 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
         test_user.id,
         TransactionUpdate(category_id=cat.id, notes="team lunch", description="My Bistro"),
     )
+    # On the second pair, the user edited BOTH hold and posted row; the posted
+    # row's own explicit user category must stay intact.
+    hold_30 = (
+        await session.execute(select(Transaction).where(Transaction.external_id == "hold-30"))
+    ).scalar_one()
+    post_30 = (
+        await session.execute(select(Transaction).where(Transaction.external_id == "post-30"))
+    ).scalar_one()
+    await transaction_service.update_transaction(
+        session,
+        hold_30.id,
+        test_workspace.id,
+        test_user.id,
+        TransactionUpdate(category_id=cat.id),
+    )
+    await transaction_service.update_transaction(
+        session,
+        post_30.id,
+        test_workspace.id,
+        test_user.id,
+        TransactionUpdate(category_id=posted_user_cat.id),
+    )
 
-    # Sync 2: posted row arrives with `replaces_external_id` and removal of `hold-20`.
+    # Sync 2: posted rows arrive with `replaces_external_id` and hold removals.
     p2 = _provider(
         {
             "contract": 1,
@@ -906,7 +1016,7 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
                     "external_id": "acc-merge",
                     "name": "Card",
                     "type": "credit_card",
-                    "balance": "24.00",
+                    "balance": "54.00",
                     "currency": "USD",
                     "incremental": True,
                     "transactions": [
@@ -918,9 +1028,18 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
                             "date": "2026-11-15",
                             "type": "debit",
                             "status": "posted",
-                        }
+                        },
+                        {
+                            "external_id": "post-30",
+                            "replaces_external_id": "hold-30",
+                            "description": "Cafe Final",
+                            "amount": "30.00",
+                            "date": "2026-11-15",
+                            "type": "debit",
+                            "status": "posted",
+                        },
                     ],
-                    "removed_transaction_ids": ["hold-20"],
+                    "removed_transaction_ids": ["hold-20", "hold-30"],
                 }
             ],
         }
@@ -929,20 +1048,23 @@ async def test_named_replacement_reconciles_when_posted_id_already_exists(
         session, bank.id, test_workspace.id, test_user.id, provider=p2
     )
 
-    rows = (
-        await session.execute(
-            select(Transaction).where(
-                Transaction.workspace_id == test_workspace.id,
-                Transaction.source == "sync",
+    rows = {
+        r.external_id: r
+        for r in (
+            await session.execute(
+                select(Transaction).where(
+                    Transaction.workspace_id == test_workspace.id,
+                    Transaction.source == "sync",
+                )
             )
-        )
-    ).scalars().all()
-    assert len(rows) == 1
-    assert rows[0].external_id == "post-24"
-    assert rows[0].amount == Decimal("24.00")
-    assert rows[0].category_id == cat.id
-    assert rows[0].notes == "team lunch"
-    assert rows[0].description == "My Bistro"
+        ).scalars().all()
+    }
+    assert set(rows) == {"post-24", "post-30"}
+    assert rows["post-24"].amount == Decimal("24.00")
+    assert rows["post-24"].category_id == cat.id
+    assert rows["post-24"].notes == "team lunch"
+    assert rows["post-24"].description == "My Bistro"
+    assert rows["post-30"].category_id == posted_user_cat.id
 
 
 @pytest.mark.asyncio
@@ -1268,18 +1390,21 @@ def test_plaid_malformed_holdings_null_omits_snapshot_and_real_opener_blocks_red
     empty_reply = mod.PlaidPlugin(requester=_make_requester([])).sync({"state": {}}, ctx)
     assert empty_reply["data"]["holdings"] == []
 
-    # Real opener redirect check (stubbing only HTTPSHandler.https_open).
-    sent_urls: list[str] = []
+    # Real opener redirect check (stubbing only HTTPSHandler.https_open):
+    # 302 (which Python's default HTTPRedirectHandler would follow as GET) and
+    # 307 must both raise without issuing a second request.
+    for redirect_code, redirect_reason in ((302, "Found"), (307, "Temporary Redirect")):
+        sent_urls: list[str] = []
 
-    def fake_https_open(self, req):
-        sent_urls.append(req.full_url)
-        hdrs = email.message.Message()
-        hdrs["Location"] = "https://sandbox.plaid.com/redirected"
-        resp = urllib.response.addinfourl(io.BytesIO(b""), hdrs, req.full_url, code=307)
-        setattr(resp, "msg", "Temporary Redirect")
-        return resp
+        def fake_https_open(self, req, _code=redirect_code, _reason=redirect_reason):
+            sent_urls.append(req.full_url)
+            hdrs = email.message.Message()
+            hdrs["Location"] = "https://sandbox.plaid.com/redirected"
+            resp = urllib.response.addinfourl(io.BytesIO(b""), hdrs, req.full_url, code=_code)
+            setattr(resp, "msg", _reason)
+            return resp
 
-    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_https_open)
-    with pytest.raises(RuntimeError, match="HTTP 307 redirect"):
-        mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "s"})
-    assert sent_urls == ["https://sandbox.plaid.com/accounts/get"]
+        monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_https_open)
+        with pytest.raises(RuntimeError, match=f"HTTP {redirect_code} redirect"):
+            mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "s"})
+        assert sent_urls == ["https://sandbox.plaid.com/accounts/get"]

@@ -28,7 +28,7 @@ import hashlib
 import logging
 import secrets as secrets_module
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -1519,9 +1519,15 @@ async def _notify_disconnect_target(target: DisconnectTarget) -> None:
         )
 
 
-async def notify_disconnect_targets(targets: Sequence[DisconnectTarget]) -> None:
+async def notify_disconnect_targets(
+    targets: Sequence[DisconnectTarget],
+    *,
+    on_each: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     """Run captured post-commit disconnect hooks sequentially and best-effort."""
     for target in targets:
+        if on_each is not None:
+            await on_each()
         await _notify_disconnect_target(target)
 
 

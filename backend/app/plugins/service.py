@@ -78,6 +78,20 @@ async def _release_disconnect_hold(plugin_id: str, commit: str, token: str) -> N
         logger.debug("Couldn't release Redis disconnect hold for %s@%s", plugin_id, commit)
 
 
+async def _renew_disconnect_holds(holds: Sequence[tuple[str, str, str]]) -> None:
+    if not holds:
+        return
+    try:
+        redis = await redis_store.get_redis()
+        for plugin_id, commit, token in holds:
+            set_key = _disconnect_holds_set_key(plugin_id, commit)
+            await redis.set(_disconnect_hold_token_key(token), "1", ex=_DISCONNECT_HOLD_TTL_SECONDS)
+            await redis.sadd(set_key, token)
+            await redis.expire(set_key, _DISCONNECT_HOLD_TTL_SECONDS)
+    except Exception:  # noqa: BLE001 - local hold still protects this worker
+        logger.debug("Couldn't renew Redis disconnect holds")
+
+
 async def _has_pending_disconnect_hold(plugin_id: str, commit: str) -> bool:
     if _LOCAL_DISCONNECT_HOLDS.get((plugin_id, commit), 0) > 0:
         return True
@@ -92,8 +106,13 @@ async def _has_pending_disconnect_hold(plugin_id: str, commit: str) -> bool:
             if await redis.get(_disconnect_hold_token_key(token)):
                 return True
             await redis.srem(set_key, token)
-    except Exception:  # noqa: BLE001
-        logger.debug("Couldn't check Redis disconnect holds for %s@%s", plugin_id, commit)
+    except Exception:  # noqa: BLE001 - fail closed so we never delete a commit mid-disconnect
+        logger.warning(
+            "Couldn't check Redis disconnect holds for %s@%s; deferring runner cleanup",
+            plugin_id,
+            commit,
+        )
+        return True
     return False
 
 Action = Literal["install", "update", "remove"]
@@ -577,7 +596,10 @@ async def apply(
     # BEFORE releasing our hold and that commit from the runner (ADR 0058).
     try:
         if pending_disconnects:
-            await connections.notify_disconnect_targets(pending_disconnects)
+            await connections.notify_disconnect_targets(
+                pending_disconnects,
+                on_each=lambda: _renew_disconnect_holds(disconnect_holds),
+            )
     finally:
         for held_plugin, held_commit, hold_token in disconnect_holds:
             await _release_disconnect_hold(held_plugin, held_commit, hold_token)
