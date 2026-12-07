@@ -99,7 +99,21 @@ def test_the_last_month_of_all_skips_the_start_it_cannot_look_ahead_to():
     assert (got.key, got.start, got.end) == ("9999-12", date(9999, 11, 21), date(9999, 12, 20))
 
 
-@pytest.mark.parametrize("day, d", [(21, date(1, 1, 1)), (21, date(9999, 12, 25))])
-def test_a_date_whose_month_leaves_the_dates_there_are_is_out_of_range(day, d):
+@pytest.mark.parametrize("mode, d", [
+    ("fixed_day", date(1, 1, 1)),
+    ("fixed_day", date(9999, 12, 25)),
+    ("last_working_day", date(1, 1, 1)),
+])
+def test_a_date_whose_month_leaves_the_dates_there_are_is_out_of_range(mode, d):
     with pytest.raises(fm.MonthOutOfRange):
-        fm.month_of(fm.FinancialMonthRule("fixed_day", day), d)
+        fm.month_of(fm.FinancialMonthRule(mode, 21), d)
+
+
+def test_rule_for_working_day_modes_keeps_only_the_calendar():
+    last = SimpleNamespace(
+        financial_month_mode="last_working_day",
+        financial_month_day=None,
+        financial_month_shift_to_banking_day=None,
+        financial_month_holiday_calendar="US",
+    )
+    assert fm.rule_for(last) == fm.FinancialMonthRule("last_working_day", holiday_calendar="US")

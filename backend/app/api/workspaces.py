@@ -189,6 +189,11 @@ async def update_workspace(
             updates.update(dict.fromkeys(rule_parts, None))
     for key, value in updates.items():
         setattr(workspace, key, value)
+    # A day and a shift only mean something for `fixed_day`; a working day mode
+    # never keeps them, and keeps the holiday calendar (ADR 0094).
+    if workspace.financial_month_mode in ("first_working_day", "last_working_day"):
+        workspace.financial_month_day = None
+        workspace.financial_month_shift_to_banking_day = None
     # Changing the workspace currency follows through to the acting
     # owner's display currency, so the whole app re-renders in the new
     # currency (display is driven by user.currency_display, not the

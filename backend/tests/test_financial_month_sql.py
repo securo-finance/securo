@@ -26,10 +26,20 @@ def test_default_rule_takes_a_window_to_the_last_year_of_dates():
     assert "to_char" in str(got.compile(dialect=postgresql.dialect()))
 
 
-@pytest.mark.parametrize("shift", [False, True])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        fm.FinancialMonthRule("fixed_day", 25, False),
+        fm.FinancialMonthRule("fixed_day", 25, True),
+        fm.FinancialMonthRule("first_working_day"),
+        fm.FinancialMonthRule("last_working_day"),
+        fm.FinancialMonthRule("first_working_day", holiday_calendar="FI"),
+        fm.FinancialMonthRule("fixed_day", 25, True, "FI"),
+    ],
+    ids=lambda r: f"{r.mode}-shift{r.shift_to_banking_day}-{r.holiday_calendar}",
+)
 @pytest.mark.asyncio
-async def test_case_keys_match_the_helper(session, shift):
-    rule = fm.FinancialMonthRule("fixed_day", 25, shift)
+async def test_case_keys_match_the_helper(session, rule):
     days = [FIRST + timedelta(days=n) for n in range((LAST - FIRST).days + 1)]
     connection = await session.connection()
     await connection.run_sync(ROWS.drop, checkfirst=True)
