@@ -2459,6 +2459,8 @@ async def test_replaces_external_id_reserves_pending_hold_against_earlier_posted
     await session.commit()
 
     # Order matters: the $20 unrelated posted entry arrives BEFORE the $24 named settlement.
+    # Keep the feed non-incremental so Path 2 status-twin matching stays enabled and
+    # would steal `hold-bistro` if `reserved_external_ids` were missing.
     delta = payload_data(
         transactions=[
             {
@@ -2481,8 +2483,6 @@ async def test_replaces_external_id_reserves_pending_hold_against_earlier_posted
         ],
         holdings=None,
     )
-    delta["accounts"][0]["incremental"] = True
-    delta["accounts"][0]["removed_transaction_ids"] = ["hold-bistro"]
     await _pipeline(session, bank_connection, delta, test_user)
 
     after = {r.external_id: r for r in await _rows(session, Transaction, account_id=account_id)}

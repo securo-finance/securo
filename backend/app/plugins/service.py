@@ -8,6 +8,7 @@ the catalog unreachable.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import uuid
@@ -52,14 +53,41 @@ async def _acquire_disconnect_hold(plugin_id: str, commit: str) -> str:
     key = (plugin_id, commit)
     token = uuid.uuid4().hex
     _LOCAL_DISCONNECT_HOLDS[key] = _LOCAL_DISCONNECT_HOLDS.get(key, 0) + 1
+    redis: Any = None
+    set_key = _disconnect_holds_set_key(plugin_id, commit)
+    token_key = _disconnect_hold_token_key(token)
     try:
         redis = await redis_store.get_redis()
-        set_key = _disconnect_holds_set_key(plugin_id, commit)
-        await redis.set(_disconnect_hold_token_key(token), "1", ex=_DISCONNECT_HOLD_TTL_SECONDS)
+        await redis.set(token_key, "1", ex=_DISCONNECT_HOLD_TTL_SECONDS)
         await redis.sadd(set_key, token)
         await redis.expire(set_key, _DISCONNECT_HOLD_TTL_SECONDS)
-    except Exception:  # noqa: BLE001 - local hold still protects this worker
-        logger.debug("Couldn't record Redis disconnect hold for %s@%s", plugin_id, commit)
+    except BaseException as exc:
+        remaining = _LOCAL_DISCONNECT_HOLDS.get(key, 0) - 1
+        if remaining <= 0:
+            _LOCAL_DISCONNECT_HOLDS.pop(key, None)
+        else:
+            _LOCAL_DISCONNECT_HOLDS[key] = remaining
+        if redis is not None and not isinstance(exc, asyncio.CancelledError):
+            try:
+                await redis.delete(token_key)
+                await redis.srem(set_key, token)
+            except Exception:  # noqa: BLE001 - TTL cleans up any partial Redis entry
+                logger.debug(
+                    "Couldn't clean up partial Redis disconnect hold for %s@%s",
+                    plugin_id,
+                    commit,
+                )
+        if isinstance(exc, Exception):
+            logger.warning(
+                "Couldn't record Redis disconnect hold for %s@%s; aborting commit",
+                plugin_id,
+                commit,
+                exc_info=True,
+            )
+            raise PluginUnavailable(
+                "couldn't coordinate plugin disconnect; try again"
+            ) from exc
+        raise
     return token
 
 
@@ -585,13 +613,20 @@ async def apply(
         for held_plugin, held_commit, hold_token in disconnect_holds:
             await _release_disconnect_hold(held_plugin, held_commit, hold_token)
         disconnect_holds.clear()
+        await session.rollback()
         if installed_now and target_commit is not None:
-            await session.rollback()
             await _release_code(session, plugin_id, target_commit)
         raise
     finally:
         for lock in held_locks:
-            await connections.release_lock(lock)
+            try:
+                await connections.release_lock(lock)
+            except Exception:  # noqa: BLE001 - lock has TTL; never skip disconnect hooks or hold cleanup
+                logger.warning(
+                    "Couldn't release plugin sync lock %s after apply",
+                    lock,
+                    exc_info=True,
+                )
     # Run post-commit remote disconnect hooks using the previous plugin commit
     # BEFORE releasing our hold and that commit from the runner (ADR 0058).
     try:

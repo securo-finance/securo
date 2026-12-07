@@ -1198,7 +1198,36 @@ async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace
 async def close_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await get_account(session, account_id, workspace_id)
+    # Coordinate with `reopen_account` and plugin sync's replay checkpoint commits
+    # in strict BankConnection -> Account lock order so closing a reopened account
+    # moves any pending replay entry back into closed-account storage without racing.
+    conn_id = await session.scalar(
+        select(Account.connection_id).where(
+            Account.id == account_id,
+            Account.workspace_id == workspace_id,
+        )
+    )
+    bank = None
+    if conn_id is not None:
+        from app.models.bank_connection import BankConnection
+
+        bank = (
+            await session.execute(
+                select(BankConnection)
+                .where(BankConnection.id == conn_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    account = (
+        await session.execute(
+            select(Account)
+            .where(Account.id == account_id, Account.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if not account:
         return None
     if account.is_closed:
@@ -1206,6 +1235,24 @@ async def close_account(
 
     account.is_closed = True
     account.closed_at = datetime.now(timezone.utc)
+
+    if account.connection_id is not None and account.external_id:
+        from app.models.bank_connection import BankConnection
+        from app.plugins.provider import defer_pending_replay_accounts
+
+        if bank is None or bank.id != account.connection_id:
+            bank = (
+                await session.execute(
+                    select(BankConnection)
+                    .where(BankConnection.id == account.connection_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one_or_none()
+        if bank is not None and isinstance(bank.settings, dict):
+            new_settings = dict(bank.settings)
+            if defer_pending_replay_accounts(new_settings, [account.external_id]):
+                bank.settings = new_settings
 
     # Keep `connection_id` intact for connected accounts so the sync loop in
     # connection_service can find the account by (connection_id, external_id)
@@ -1267,7 +1314,7 @@ async def reopen_account(
         from app.models.bank_connection import BankConnection
         from app.plugins.provider import (
             CLOSED_ACCOUNT_REPLAY_STATES_KEY,
-            PENDING_REPLAY_STATE_KEY,
+            queue_pending_replay_state,
         )
 
         if bank is None or bank.id != account.connection_id:
@@ -1292,31 +1339,12 @@ async def reopen_account(
                 else:
                     new_settings.pop(CLOSED_ACCOUNT_REPLAY_STATES_KEY, None)
                 if isinstance(saved_entry, dict) and isinstance(saved_entry.get("state"), dict):
-                    existing_pending = new_settings.get(PENDING_REPLAY_STATE_KEY)
-                    saved_seq = int(saved_entry.get("seq", 0))
-                    existing_accounts: list[str] = []
-                    if isinstance(existing_pending, dict) and isinstance(
-                        existing_pending.get("accounts"), list
-                    ):
-                        existing_accounts = [
-                            str(a) for a in existing_pending["accounts"] if isinstance(a, str)
-                        ]
-                    merged_accounts = list(dict.fromkeys([*existing_accounts, account.external_id]))
-                    if (
-                        not isinstance(existing_pending, dict)
-                        or not isinstance(existing_pending.get("state"), dict)
-                        or saved_seq < int(existing_pending.get("seq", 0))
-                    ):
-                        new_settings[PENDING_REPLAY_STATE_KEY] = {
-                            "seq": saved_seq,
-                            "state": dict(saved_entry["state"]),
-                            "accounts": merged_accounts,
-                        }
-                    else:
-                        new_settings[PENDING_REPLAY_STATE_KEY] = {
-                            **existing_pending,
-                            "accounts": merged_accounts,
-                        }
+                    queue_pending_replay_state(
+                        new_settings,
+                        seq=int(saved_entry.get("seq", 0)),
+                        checkpoint_state=dict(saved_entry["state"]),
+                        account_external_ids=[account.external_id],
+                    )
                 bank.settings = new_settings
 
     await session.commit()

@@ -32,7 +32,7 @@ from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
-from app.plugins import connections, runner, vault
+from app.plugins import connections, index, runner, vault
 from app.plugins.manifest import parse_manifest
 from app.services import account_service
 from tests import test_code_plugins as code_plugins
@@ -70,8 +70,11 @@ def _archive() -> bytes:
 
 
 @pytest.fixture
-def plaid_catalog(catalog):
-    catalog.manifests[V1] = {**_manifest(), "id": PLUGIN, "repository": REPO}
+def plaid_catalog(catalog, monkeypatch):
+    manifest = {**_manifest(), "id": PLUGIN, "repository": REPO}
+    if not index.is_compatible(manifest["min_securo_version"]):
+        monkeypatch.setattr(index, "securo_version", lambda: manifest["min_securo_version"])
+    catalog.manifests[V1] = manifest
     catalog.archives[V1] = _archive()
     return catalog
 
@@ -1820,11 +1823,20 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
     assert res_avail_omitted["data"]["accounts"][0]["balance"] == "250.00"
     assert "auto_invested_balance" not in res_avail_omitted["data"]["accounts"][0]
 
-    # 2. CAD brokerage account holding USD stock -> treated as incomplete snapshot
-    #    end-to-end so gross CAD balance is stored without double-counting USD asset.
+    # 2. CAD brokerage account holding a USD stock -> treated as incomplete ONLY
+    #    for `acc-cad`: first sync stores a complete CAD ETF on `acc-cad` plus a
+    #    USD ETF + trade on sibling `acc-usd`; second sync introduces a USD stock
+    #    on `acc-cad` while updating `acc-usd`'s holding and trade. `acc-cad` must
+    #    retain its stored CAD asset and deduct its stored value from CAD cash,
+    #    while `acc-usd` keeps syncing its holdings and trades normally.
     class _CrossCurrencyAndNullCurrentPlaid(FakePlaidServer):
+        def __init__(self, plugin_mod: ModuleType) -> None:
+            super().__init__(plugin_mod)
+            self.phase = 1
+
         def __call__(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
             if url.endswith("/accounts/get"):
+                usd_current = 2000.0 if self.phase == 1 else 2100.0
                 return {
                     "item": {"item_id": "item-1", "institution_id": "ins_1"},
                     "accounts": [
@@ -1836,6 +1848,13 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
                             "balances": {"current": 1400.0, "available": None, "iso_currency_code": "CAD"},
                         },
                         {
+                            "account_id": "acc-usd",
+                            "name": "USD Brokerage",
+                            "type": "investment",
+                            "subtype": "brokerage",
+                            "balances": {"current": usd_current, "available": None, "iso_currency_code": "USD"},
+                        },
+                        {
                             "account_id": "acc-avail",
                             "name": "Cash-Only Avail Brokerage",
                             "type": "investment",
@@ -1845,22 +1864,94 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
                     ],
                 }
             if url.endswith("/investments/holdings/get"):
+                if self.phase == 1:
+                    return {
+                        "securities": [
+                            {"security_id": "sec-xiu", "name": "iShares S&P/TSX 60", "ticker_symbol": "XIU", "type": "etf"},
+                            {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
+                        ],
+                        "holdings": [
+                            {
+                                "account_id": "acc-cad",
+                                "security_id": "sec-xiu",
+                                "quantity": 30,
+                                "institution_price": 30.0,
+                                "institution_value": 900.0,
+                                "iso_currency_code": "CAD",
+                            },
+                            {
+                                "account_id": "acc-usd",
+                                "security_id": "sec-vti",
+                                "quantity": 6,
+                                "institution_price": 250.0,
+                                "institution_value": 1500.0,
+                                "iso_currency_code": "USD",
+                            },
+                        ],
+                    }
                 return {
                     "securities": [
-                        {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"}
+                        {"security_id": "sec-xiu", "name": "iShares S&P/TSX 60", "ticker_symbol": "XIU", "type": "etf"},
+                        {"security_id": "sec-aapl", "name": "Apple", "ticker_symbol": "AAPL", "type": "equity"},
+                        {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
                     ],
                     "holdings": [
                         {
                             "account_id": "acc-cad",
-                            "security_id": "sec-vti",
-                            "quantity": 4,
-                            "institution_value": 1000.0,
+                            "security_id": "sec-xiu",
+                            "quantity": 30,
+                            "institution_price": 30.0,
+                            "institution_value": 900.0,
+                            "iso_currency_code": "CAD",
+                        },
+                        {
+                            "account_id": "acc-cad",
+                            "security_id": "sec-aapl",
+                            "quantity": 2,
+                            "institution_price": 200.0,
+                            "institution_value": 400.0,
                             "iso_currency_code": "USD",
-                        }
+                        },
+                        {
+                            "account_id": "acc-usd",
+                            "security_id": "sec-vti",
+                            "quantity": 6.4,
+                            "institution_price": 250.0,
+                            "institution_value": 1600.0,
+                            "iso_currency_code": "USD",
+                        },
                     ],
                 }
             if url.endswith("/investments/transactions/get"):
-                return {"investment_transactions": [], "total_investment_transactions": 0}
+                txns = [
+                    {
+                        "investment_transaction_id": "inv-vti-1",
+                        "account_id": "acc-usd",
+                        "security_id": "sec-vti",
+                        "date": "2026-11-01",
+                        "type": "buy",
+                        "quantity": 6,
+                        "price": 250.0,
+                        "fees": 0.0,
+                    }
+                ]
+                if self.phase >= 2:
+                    txns.append(
+                        {
+                            "investment_transaction_id": "inv-vti-2",
+                            "account_id": "acc-usd",
+                            "security_id": "sec-vti",
+                            "date": "2026-11-10",
+                            "type": "buy",
+                            "quantity": 0.4,
+                            "price": 250.0,
+                            "fees": 0.0,
+                        }
+                    )
+                return {
+                    "investment_transactions": txns,
+                    "total_investment_transactions": len(txns),
+                }
             return super().__call__(url, payload)
 
     fake = _CrossCurrencyAndNullCurrentPlaid(mod)
@@ -1888,12 +1979,32 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
     await connections.finish_oauth(
         session, workspace_id=workspace_id, user_id=user_id, code=None, state=state, params={"status": "success"}
     )
+
+    # Sync 1: complete CAD and USD snapshots store both positions and deduct each from cash.
     await connections.sync(session, connection)
     bank = await _bank(session, connection)
-    accts = {a.external_id: a for a in await _rows(session, Account, connection_id=bank.id)}
-    assert accts["acc-cad"].balance == Decimal("1400.00")
-    assert accts["acc-avail"].balance == Decimal("250.00")
-    assert await _rows(session, Asset, connection_id=bank.id) == []
+    accts_p1 = {a.external_id: a for a in await _rows(session, Account, connection_id=bank.id)}
+    assert accts_p1["acc-cad"].balance == Decimal("500.00")
+    assert accts_p1["acc-usd"].balance == Decimal("500.00")
+    assert accts_p1["acc-avail"].balance == Decimal("250.00")
+    assets_p1 = {a.ticker: a for a in await _rows(session, Asset, connection_id=bank.id)}
+    assert set(assets_p1) == {"XIU", "VTI"}
+    assert all(not a.is_archived for a in assets_p1.values())
+
+    # Sync 2: acc-cad adds a USD position (cross-currency fallback) while acc-usd updates VTI + adds a trade.
+    fake.phase = 2
+    await connections.sync(session, connection)
+    accts_p2 = {a.external_id: a for a in await _rows(session, Account, connection_id=bank.id)}
+    assert accts_p2["acc-cad"].balance == Decimal("500.00")
+    assert accts_p2["acc-usd"].balance == Decimal("500.00")
+    assert accts_p2["acc-avail"].balance == Decimal("250.00")
+    assets_p2 = {a.ticker: a for a in await _rows(session, Asset, connection_id=bank.id)}
+    assert set(assets_p2) == {"XIU", "VTI"}
+    assert assets_p2["XIU"].is_archived is False
+    assert assets_p2["VTI"].is_archived is False
+    assert assets_p2["VTI"].units == Decimal("6.4")
+    vti_trades = await _rows(session, AssetTransaction, asset_id=assets_p2["VTI"].id)
+    assert len(vti_trades) == 2
 
 
 def test_plaid_http_requester_blocks_redirects_oversized_responses_bad_urls_and_redacts_secrets(

@@ -52,7 +52,10 @@ from app.plugins.provider import (
     CLOSED_ACCOUNT_REPLAY_STATES_KEY,
     PENDING_REPLAY_STATE_KEY,
     PluginPayloadProvider,
+    complete_pending_replay_accounts,
+    defer_pending_replay_accounts,
     provider_name,
+    queue_pending_replay_state,
 )
 from app.services import access_token_service, notification_service, oauth_state, quota_service
 
@@ -868,26 +871,12 @@ def _queue_pending_replay_entry(
 ) -> None:
     """Merge a pending replay checkpoint into `settings[PENDING_REPLAY_STATE_KEY]`,
     always retaining the earliest `(seq, state)` and the union of accounts."""
-    existing_pending = settings.get(PENDING_REPLAY_STATE_KEY)
-    existing_accounts: list[str] = []
-    if isinstance(existing_pending, dict) and isinstance(existing_pending.get("accounts"), list):
-        existing_accounts = [str(a) for a in existing_pending["accounts"] if isinstance(a, str)]
-    merged_accounts = list(dict.fromkeys([*existing_accounts, *account_external_ids]))
-    if (
-        not isinstance(existing_pending, dict)
-        or not isinstance(existing_pending.get("state"), dict)
-        or seq < int(existing_pending.get("seq", 0))
-    ):
-        settings[PENDING_REPLAY_STATE_KEY] = {
-            "seq": seq,
-            "state": copy.deepcopy(checkpoint_state),
-            "accounts": merged_accounts,
-        }
-    else:
-        settings[PENDING_REPLAY_STATE_KEY] = {
-            **existing_pending,
-            "accounts": merged_accounts,
-        }
+    queue_pending_replay_state(
+        settings,
+        seq=seq,
+        checkpoint_state=checkpoint_state,
+        account_external_ids=account_external_ids,
+    )
 
 
 async def sync(session: AsyncSession, connection: PluginConnection) -> PluginConnection:
@@ -1099,28 +1088,34 @@ async def _write_payload(
                 and payload is not None
                 and new_settings.get(PENDING_REPLAY_STATE_KEY) == consumed_pending_replay
             ):
-                pending_accounts = (
-                    [
+                complete_pending_replay_accounts(new_settings, processed_transaction_accounts)
+                remaining_pending = new_settings.get(PENDING_REPLAY_STATE_KEY)
+                if isinstance(remaining_pending, dict) and isinstance(
+                    remaining_pending.get("accounts"), list
+                ):
+                    rem_ids = [
                         str(a)
-                        for a in consumed_pending_replay["accounts"]
-                        if isinstance(a, str)
+                        for a in remaining_pending["accounts"]
+                        if isinstance(a, str) and a
                     ]
-                    if isinstance(consumed_pending_replay.get("accounts"), list)
-                    else []
-                )
-                if pending_accounts:
-                    remaining_accounts = [
-                        a for a in pending_accounts if a not in processed_transaction_accounts
-                    ]
-                    if remaining_accounts:
-                        new_settings[PENDING_REPLAY_STATE_KEY] = {
-                            **consumed_pending_replay,
-                            "accounts": remaining_accounts,
-                        }
-                    else:
-                        new_settings.pop(PENDING_REPLAY_STATE_KEY, None)
-                elif processed_transaction_accounts:
-                    new_settings.pop(PENDING_REPLAY_STATE_KEY, None)
+                    if rem_ids:
+                        closed_rem = list(
+                            (
+                                await session.execute(
+                                    select(Account.external_id).where(
+                                        Account.connection_id == bank.id,
+                                        Account.external_id.in_(sorted(set(rem_ids))),
+                                        Account.is_closed.is_(True),
+                                    )
+                                )
+                            )
+                            .scalars()
+                            .all()
+                        )
+                        if closed_rem:
+                            defer_pending_replay_accounts(
+                                new_settings, [ext for ext in closed_rem if ext]
+                            )
             if skipped_closed_incremental:
                 acc_rows = (
                     await session.execute(

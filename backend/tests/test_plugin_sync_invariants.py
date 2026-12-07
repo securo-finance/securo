@@ -1408,3 +1408,1128 @@ def test_plaid_malformed_holdings_null_omits_snapshot_and_real_opener_blocks_red
         with pytest.raises(RuntimeError, match=f"HTTP {redirect_code} redirect"):
             mod._default_requester("https://sandbox.plaid.com/accounts/get", {"secret": "s"})
         assert sent_urls == ["https://sandbox.plaid.com/accounts/get"]
+
+
+@pytest.mark.asyncio
+async def test_closing_reopened_account_moves_pending_replay_back_to_closed_storage(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    """Closing a reopened account must remove it from `PENDING_REPLAY_STATE_KEY`
+    and preserve its earliest checkpoint in `CLOSED_ACCOUNT_REPLAY_STATES_KEY`
+    so open accounts do not keep rewinding while it stays closed."""
+    bank, pconn = await _make_plugin_bank(session, test_user, test_workspace)
+    pconn.state = {"transactions_cursor": "c5"}
+    acc_open = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-open",
+        name="Open Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("100.00"),
+    )
+    acc_a = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-a",
+        name="Account A",
+        type="checking",
+        currency="USD",
+        balance=Decimal("200.00"),
+        is_closed=True,
+        closed_at=datetime.now(timezone.utc),
+    )
+    acc_b = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-b",
+        name="Account B",
+        type="checking",
+        currency="USD",
+        balance=Decimal("300.00"),
+        is_closed=True,
+        closed_at=datetime.now(timezone.utc),
+    )
+    session.add_all([acc_open, acc_a, acc_b])
+    bank.settings = {
+        CLOSED_ACCOUNT_REPLAY_STATES_KEY: {
+            "acc-a": {"seq": 1, "state": {"transactions_cursor": "c1"}},
+            "acc-b": {"seq": 2, "state": {"transactions_cursor": "c2"}},
+        }
+    }
+    await session.commit()
+
+    # Reopen both A (seq 1) and B (seq 2): pending replay starts at earliest (c1).
+    await account_service.reopen_account(session, acc_a.id, test_workspace.id)
+    await account_service.reopen_account(session, acc_b.id, test_workspace.id)
+    await session.refresh(bank)
+    settings_after_reopen = bank.settings or {}
+    assert settings_after_reopen[PENDING_REPLAY_STATE_KEY]["state"] == {"transactions_cursor": "c1"}
+    assert settings_after_reopen[PENDING_REPLAY_STATE_KEY]["accounts"] == ["acc-a", "acc-b"]
+
+    # Re-close A before any sync runs: A moves back to closed storage at seq 1 (c1),
+    # and pending replay advances to B's checkpoint (seq 2, c2) instead of rewinding to c1.
+    await account_service.close_account(session, acc_a.id, test_workspace.id)
+    await session.refresh(bank)
+    settings_after_close_a = bank.settings or {}
+    assert settings_after_close_a[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-a"] == {
+        "seq": 1,
+        "state": {"transactions_cursor": "c1"},
+    }
+    assert settings_after_close_a[PENDING_REPLAY_STATE_KEY]["accounts"] == ["acc-b"]
+    assert settings_after_close_a[PENDING_REPLAY_STATE_KEY]["state"] == {"transactions_cursor": "c2"}
+
+    # Re-close B too: PENDING_REPLAY_STATE_KEY is cleared completely so open accounts
+    # sync from live cursor c5 without rewinding.
+    await account_service.close_account(session, acc_b.id, test_workspace.id)
+    await session.refresh(bank)
+    settings_after_close_b = bank.settings or {}
+    assert PENDING_REPLAY_STATE_KEY not in settings_after_close_b
+    assert settings_after_close_b[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-a"]["state"] == {
+        "transactions_cursor": "c1"
+    }
+    assert settings_after_close_b[CLOSED_ACCOUNT_REPLAY_STATES_KEY]["acc-b"]["state"] == {
+        "transactions_cursor": "c2"
+    }
+
+    seen_cursors: list[str | None] = []
+
+    async def fake_call(_session, _conn, _method, params, _record):
+        seen_cursors.append(params["state"].get("transactions_cursor"))
+        return (
+            {
+                "state": {"transactions_cursor": "c6"},
+                "data": {
+                    "contract": 1,
+                    "accounts": [
+                        {
+                            "external_id": "acc-open",
+                            "name": "Open Checking",
+                            "type": "checking",
+                            "balance": "100.00",
+                            "currency": "USD",
+                            "incremental": True,
+                            "transactions": [],
+                        }
+                    ],
+                },
+            },
+            {"access_token": "tok-initial"},
+        )
+
+    monkeypatch.setattr(connections, "_call", fake_call)
+    monkeypatch.setattr(connections.logos, "urls", AsyncMock(return_value={}))
+    await connections.sync(session, pconn)
+    assert seen_cursors == ["c5"]
+
+
+@pytest.mark.asyncio
+async def test_sync_connection_backoff_clear_preserves_concurrent_reopen_replay(
+    session: AsyncSession, test_user, test_workspace
+):
+    """`get_connection(..., for_update=True)` must refresh `bank.settings` with
+    `populate_existing=True` so clearing `SYNC_BACKOFF_KEY` after a successful
+    plugin sync cannot overwrite a `PENDING_REPLAY_STATE_KEY` committed by a
+    concurrent `reopen_account` while the plugin call was running."""
+    from app.services.connection_service import SYNC_BACKOFF_KEY
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    bank.settings = {
+        SYNC_BACKOFF_KEY: {"failures": 2, "next_retry_at": "2026-11-01T00:00:00+00:00"},
+        CLOSED_ACCOUNT_REPLAY_STATES_KEY: {
+            "acc-reopen": {"seq": 1, "state": {"transactions_cursor": "c1"}}
+        },
+    }
+    await session.commit()
+    # Keep stale `bank` loaded in session identity map (expire_on_commit=False).
+    assert SYNC_BACKOFF_KEY in (bank.settings or {})
+
+    # Simulate another request committing `reopen_account` directly in DB while
+    # this session still holds the stale `BankConnection` instance.
+    concurrent_settings = {
+        SYNC_BACKOFF_KEY: {"failures": 2, "next_retry_at": "2026-11-01T00:00:00+00:00"},
+        PENDING_REPLAY_STATE_KEY: {
+            "seq": 1,
+            "state": {"transactions_cursor": "c1"},
+            "accounts": ["acc-reopen"],
+        },
+    }
+    await session.execute(
+        sa_update(BankConnection)
+        .where(BankConnection.id == bank.id)
+        .values(settings=concurrent_settings)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    # Session's cached `bank.settings` is STILL stale before `sync_connection`.
+    assert PENDING_REPLAY_STATE_KEY not in (bank.settings or {})
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-open",
+                    "name": "Open Checking",
+                    "type": "checking",
+                    "balance": "100.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+    await session.refresh(bank)
+    final_settings = bank.settings or {}
+    assert SYNC_BACKOFF_KEY not in final_settings
+    assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in final_settings
+    assert final_settings[PENDING_REPLAY_STATE_KEY]["accounts"] == ["acc-reopen"]
+    assert final_settings[PENDING_REPLAY_STATE_KEY]["state"] == {"transactions_cursor": "c1"}
+
+
+@pytest.mark.asyncio
+async def test_disconnect_hold_unwind_on_cancel_redis_abort_and_lock_release_error(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    """1. Cancelling `_acquire_disconnect_hold` unwinds `_LOCAL_DISCONNECT_HOLDS`.
+    2. A Redis failure in `_acquire_disconnect_hold` aborts `service.apply` before commit.
+    3. A Redis failure in `connections.release_lock` after commit still runs disconnect hooks
+       and releases `_LOCAL_DISCONNECT_HOLDS`."""
+    import asyncio
+    from app.core import redis as redis_store
+
+    # 1. CancelledError unwinds local hold count cleanly.
+    class _CancellingRedis:
+        async def set(self, *_a, **_kw):
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(redis_store, "get_redis", AsyncMock(return_value=_CancellingRedis()))
+    with pytest.raises(asyncio.CancelledError):
+        await service._acquire_disconnect_hold("acme/cancel", "a" * 40)
+    assert ("acme/cancel", "a" * 40) not in service._LOCAL_DISCONNECT_HOLDS
+
+    # 2. Redis error in `_acquire_disconnect_hold` aborts `service.apply` remove before commit.
+    workspace_id, user_id = test_workspace.id, test_user.id
+    _, pconn = await _make_plugin_bank(session, test_user, test_workspace, plugin_id="acme/holdfail")
+    pconn_id = pconn.id
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    monkeypatch.setattr(connections, "_acquire", AsyncMock(return_value=True))
+    monkeypatch.setattr(connections, "_release", AsyncMock(return_value=None))
+
+    class _FailingSetRedis:
+        async def set(self, *_a, **_kw):
+            raise RuntimeError("redis down")
+
+    monkeypatch.setattr(redis_store, "get_redis", AsyncMock(return_value=_FailingSetRedis()))
+    remove_plan = await service.plan(
+        session, workspace_id, "acme/holdfail", "remove", lang="en"
+    )
+    with pytest.raises(service.PluginUnavailable, match="coordinate plugin disconnect"):
+        await service.apply(
+            session,
+            workspace_id,
+            user_id,
+            "acme/holdfail",
+            "remove",
+            commit=remove_plan.commit,
+            token=remove_plan.sync.token,
+            lang="en",
+            is_owner=True,
+        )
+    assert ("acme/holdfail", "1" * 40) not in service._LOCAL_DISCONNECT_HOLDS
+    assert await session.get(PluginConnection, pconn_id) is not None
+
+    # 3. Redis DELETE failure in `release_lock` after commit does not skip disconnect or hold release.
+    class _WorkingHoldRedis:
+        def __init__(self) -> None:
+            self.kv: dict[str, str] = {}
+            self.sets: dict[str, set[str]] = {}
+
+        async def set(self, k: str, v: str, ex: int | None = None):
+            self.kv[k] = v
+
+        async def sadd(self, k: str, member: str):
+            self.sets.setdefault(k, set()).add(member)
+
+        async def expire(self, _k: str, _ttl: int):
+            return True
+
+        async def delete(self, k: str):
+            self.kv.pop(k, None)
+
+        async def srem(self, k: str, member: str):
+            self.sets.get(k, set()).discard(member)
+
+        async def smembers(self, k: str):
+            return set(self.sets.get(k, set()))
+
+        async def get(self, k: str):
+            return self.kv.get(k)
+
+    hold_redis = _WorkingHoldRedis()
+    monkeypatch.setattr(redis_store, "get_redis", AsyncMock(return_value=hold_redis))
+
+    async def failing_release_lock(_lock: str) -> None:
+        raise RuntimeError("redis delete failed")
+
+    disconnect_calls: list[str] = []
+
+    async def fake_notify(targets, *, on_each=None):
+        disconnect_calls.extend(t.plugin_id for t in targets)
+        if on_each is not None:
+            await on_each()
+
+    monkeypatch.setattr(connections, "release_lock", failing_release_lock)
+    monkeypatch.setattr(connections, "notify_disconnect_targets", fake_notify)
+    monkeypatch.setattr(service, "_release_code", AsyncMock(return_value=None))
+
+    remove_plan2 = await service.plan(
+        session, workspace_id, "acme/holdfail", "remove", lang="en"
+    )
+    await service.apply(
+        session,
+        workspace_id,
+        user_id,
+        "acme/holdfail",
+        "remove",
+        commit=remove_plan2.commit,
+        token=remove_plan2.sync.token,
+        lang="en",
+        is_owner=True,
+    )
+    assert disconnect_calls == ["acme/holdfail"]
+    assert ("acme/holdfail", "1" * 40) not in service._LOCAL_DISCONNECT_HOLDS
+    assert await session.get(PluginConnection, pconn_id) is None
+
+
+@pytest.mark.asyncio
+async def test_replaced_hold_merge_applies_bill_override_and_preserves_moved_category_lines(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When `_reconcile_replaced_hold_with_existing_posted` merges a pending hold
+    into an existing posted row of the SAME amount and type:
+    1. Adopting `effective_bill_date` recomputes `effective_date` and links `bill_id`.
+    2. Moving `category_lines` preserves every line row after `pending_tx` is deleted
+       even when `pending_tx.category_lines` was eagerly loaded (`selectin`)."""
+    from app.models.credit_card_bill import CreditCardBill
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    card = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-cc-1",
+        name="Rewards Card",
+        type="credit_card",
+        currency="USD",
+        balance=Decimal("-20.00"),
+        statement_close_day=15,
+        payment_due_day=25,
+    )
+    session.add(card)
+    await session.flush()
+
+    nov_bill = CreditCardBill(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="bill-nov",
+        due_date=date(2026, 11, 25),
+        total_amount=Decimal("20.00"),
+        currency="USD",
+    )
+    dec_bill = CreditCardBill(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="bill-dec",
+        due_date=date(2026, 12, 25),
+        total_amount=Decimal("20.00"),
+        currency="USD",
+    )
+    cat_food = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Food",
+        icon="utensils",
+        color="#FF5500",
+    )
+    cat_drinks = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Drinks",
+        icon="coffee",
+        color="#00AAFF",
+    )
+    session.add_all([nov_bill, dec_bill, cat_food, cat_drinks])
+    await session.flush()
+
+    hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="hold-split-1",
+        description="Bistro Hold",
+        original_description="Bistro Hold",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 10),
+        effective_date=date(2026, 12, 25),
+        effective_bill_date=date(2026, 12, 25),
+        bill_id=dec_bill.id,
+        type="debit",
+        source="sync",
+        status="pending",
+        has_category_lines=True,
+    )
+    posted = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=card.id,
+        external_id="posted-split-1",
+        description="Bistro Posted",
+        original_description="Bistro Posted",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 11),
+        effective_date=date(2026, 11, 25),
+        bill_id=nov_bill.id,
+        type="debit",
+        source="sync",
+        status="posted",
+        has_category_lines=False,
+    )
+    session.add_all([hold, posted])
+    await session.flush()
+    session.add_all(
+        [
+            TransactionCategoryLine(
+                workspace_id=test_workspace.id,
+                transaction_id=hold.id,
+                category_id=cat_food.id,
+                amount=Decimal("12.00"),
+                position=0,
+            ),
+            TransactionCategoryLine(
+                workspace_id=test_workspace.id,
+                transaction_id=hold.id,
+                category_id=cat_drinks.id,
+                amount=Decimal("8.00"),
+                position=1,
+            ),
+        ]
+    )
+    await session.commit()
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-cc-1",
+                    "name": "Rewards Card",
+                    "type": "credit_card",
+                    "balance": "20.00",
+                    "currency": "USD",
+                    "statement_close_day": 15,
+                    "payment_due_day": 25,
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-split-1",
+                            "replaces_external_id": "hold-split-1",
+                            "description": "Bistro Posted",
+                            "amount": "20.00",
+                            "date": "2026-11-11",
+                            "type": "debit",
+                            "status": "posted",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    assert await session.get(Transaction, hold.id) is None
+    surviving = await session.get(Transaction, posted.id)
+    assert surviving is not None
+    assert surviving.effective_bill_date == date(2026, 12, 25)
+    assert surviving.effective_date == date(2026, 12, 25)
+    assert surviving.bill_id == dec_bill.id
+    assert surviving.has_category_lines is True
+    lines = list(
+        (
+            await session.execute(
+                select(TransactionCategoryLine)
+                .where(TransactionCategoryLine.transaction_id == posted.id)
+                .order_by(TransactionCategoryLine.position)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [(line.category_id, line.amount) for line in lines] == [
+        (cat_food.id, Decimal("12.00")),
+        (cat_drinks.id, Decimal("8.00")),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_replaced_hold_merge_aborts_on_incompatible_reimbursement_roles(
+    session: AsyncSession, test_user, test_workspace
+):
+    """If debit A takes credit hold H as a reimbursement (`A -> H`) and existing
+    credit posting P already has a reimbursement from debit B (`P -> B`), merging
+    H into P would create a forbidden `A -> P -> B` chain. Leave H and both links
+    intact instead of silently deleting the user's link."""
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-reimb-role",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("100.00"),
+    )
+    session.add(acc)
+    await session.flush()
+
+    tx_a = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="debit-a",
+        description="Expense A",
+        amount=Decimal("50.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="posted",
+    )
+    tx_b = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="debit-b",
+        description="Clawback B",
+        amount=Decimal("50.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="debit",
+        source="sync",
+        status="posted",
+    )
+    tx_hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="credit-hold-h",
+        description="Refund Hold",
+        amount=Decimal("50.00"),
+        currency="USD",
+        date=date(2026, 11, 3),
+        effective_date=date(2026, 11, 3),
+        type="credit",
+        source="sync",
+        status="pending",
+    )
+    tx_posted = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="credit-posted-p",
+        description="Refund Posted",
+        amount=Decimal("50.00"),
+        currency="USD",
+        date=date(2026, 11, 4),
+        effective_date=date(2026, 11, 4),
+        type="credit",
+        source="sync",
+        status="posted",
+    )
+    session.add_all([tx_a, tx_b, tx_hold, tx_posted])
+    await session.flush()
+    session.add_all(
+        [
+            ReimbursementAllocation(
+                workspace_id=test_workspace.id,
+                anchor_id=tx_a.id,
+                counterpart_id=tx_hold.id,
+                amount=Decimal("50.00"),
+            ),
+            ReimbursementAllocation(
+                workspace_id=test_workspace.id,
+                anchor_id=tx_posted.id,
+                counterpart_id=tx_b.id,
+                amount=Decimal("50.00"),
+            ),
+        ]
+    )
+    await session.commit()
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-reimb-role",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "100.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "credit-posted-p",
+                            "replaces_external_id": "credit-hold-h",
+                            "description": "Refund Posted",
+                            "amount": "50.00",
+                            "date": "2026-11-04",
+                            "type": "credit",
+                            "status": "posted",
+                        }
+                    ],
+                    "removed_transaction_ids": ["credit-hold-h"],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    assert await session.get(Transaction, tx_hold.id) is not None
+    assert await session.get(Transaction, tx_posted.id) is not None
+    pairs = {
+        (row.anchor_id, row.counterpart_id)
+        for row in (await session.execute(select(ReimbursementAllocation))).scalars().all()
+    }
+    assert pairs == {(tx_a.id, tx_hold.id), (tx_posted.id, tx_b.id)}
+
+
+@pytest.mark.asyncio
+async def test_reimbursement_caps_run_after_same_sync_direction_flips(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Both `_reconcile_replaced_hold_with_existing_posted` (same-direction merge)
+    and `_settle_replaced_pending` (same-direction amount drop) must remove
+    invalidated reimbursement links from direction flips BEFORE capping remaining
+    valid allocations."""
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-reimb-cap",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("500.00"),
+    )
+    session.add(acc)
+    await session.flush()
+
+    t0 = datetime(2026, 11, 1, 10, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 11, 1, 11, 0, tzinfo=timezone.utc)
+
+    # Scenario A: merge hold H1 ($40 link to debit B1) into existing posted P1 ($60, older $60 link to debit A1),
+    # while A1 flips from debit to credit later in the same sync.
+    a1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="a1-hold",
+        description="A1",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="pending",
+    )
+    b1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="b1-posted",
+        description="B1",
+        amount=Decimal("40.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="posted",
+    )
+    h1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="h1-hold",
+        description="H1",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="credit",
+        source="sync",
+        status="pending",
+    )
+    p1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="p1-posted",
+        description="P1",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="credit",
+        source="sync",
+        status="posted",
+    )
+
+    # Scenario B: $100 credit hold H2 has older $60 link to debit A2 and newer $40 link to debit B2.
+    # H2 posts at $60 (same direction) while A2 flips to credit later in the same sync.
+    a2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="a2-hold",
+        description="A2",
+        amount=Decimal("60.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="pending",
+    )
+    b2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="b2-posted",
+        description="B2",
+        amount=Decimal("40.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="posted",
+    )
+    h2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=acc.id,
+        external_id="h2-hold",
+        description="H2",
+        amount=Decimal("100.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="credit",
+        source="sync",
+        status="pending",
+    )
+    session.add_all([a1, b1, h1, p1, a2, b2, h2])
+    await session.flush()
+    session.add_all(
+        [
+            ReimbursementAllocation(
+                workspace_id=test_workspace.id,
+                anchor_id=a1.id,
+                counterpart_id=p1.id,
+                amount=Decimal("60.00"),
+                created_at=t0,
+            ),
+            ReimbursementAllocation(
+                workspace_id=test_workspace.id,
+                anchor_id=b1.id,
+                counterpart_id=h1.id,
+                amount=Decimal("40.00"),
+                created_at=t1,
+            ),
+            ReimbursementAllocation(
+                workspace_id=test_workspace.id,
+                anchor_id=a2.id,
+                counterpart_id=h2.id,
+                amount=Decimal("60.00"),
+                created_at=t0,
+            ),
+            ReimbursementAllocation(
+                workspace_id=test_workspace.id,
+                anchor_id=b2.id,
+                counterpart_id=h2.id,
+                amount=Decimal("40.00"),
+                created_at=t1,
+            ),
+        ]
+    )
+    await session.commit()
+
+    # Process P1 and H2 BEFORE A1 and A2 flip direction in the same sync!
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-reimb-cap",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "500.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "p1-posted",
+                            "replaces_external_id": "h1-hold",
+                            "description": "P1",
+                            "amount": "60.00",
+                            "date": "2026-11-02",
+                            "type": "credit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "h2-posted",
+                            "replaces_external_id": "h2-hold",
+                            "description": "H2",
+                            "amount": "60.00",
+                            "date": "2026-11-02",
+                            "type": "credit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "a1-posted",
+                            "replaces_external_id": "a1-hold",
+                            "description": "A1 flipped",
+                            "amount": "60.00",
+                            "date": "2026-11-02",
+                            "type": "credit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "a2-posted",
+                            "replaces_external_id": "a2-hold",
+                            "description": "A2 flipped",
+                            "amount": "60.00",
+                            "date": "2026-11-02",
+                            "type": "credit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    allocs = {
+        (row.anchor_id, row.counterpart_id): row.amount
+        for row in (await session.execute(select(ReimbursementAllocation))).scalars().all()
+    }
+    assert allocs == {
+        (b1.id, p1.id): Decimal("40.00"),
+        (b2.id, h2.id): Decimal("40.00"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_plaid_per_account_incomplete_holdings_retains_cad_asset_and_syncs_sibling_usd(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When one brokerage account on an Item holds a cross-currency security,
+    Plaid marks only that account `holdings_incomplete=True` so:
+    1. Securo retains its stored CAD asset (even if moved into a custom wallet)
+       and deducts its stored CAD value from the account's gross balance.
+    2. Sibling complete brokerages on the same Item keep syncing holdings & trades.
+    3. `parse_payload` rejects mixing `holdings_incomplete=True` with holdings for that account."""
+    from app.models.asset import Asset
+    from app.models.asset_group import AssetGroup
+    from app.models.asset_transaction import AssetTransaction
+    from app.plugins.contract import PayloadError
+
+    with pytest.raises(PayloadError, match="holdings_incomplete"):
+        parse_payload(
+            {
+                "contract": 1,
+                "accounts": [
+                    {
+                        "external_id": "acc-cad",
+                        "name": "CAD Brokerage",
+                        "type": "investment",
+                        "balance": "1400.00",
+                        "currency": "CAD",
+                        "holdings_incomplete": True,
+                    }
+                ],
+                "holdings": [
+                    {
+                        "external_id": "acc-cad:sec-1",
+                        "name": "XIU",
+                        "currency": "CAD",
+                        "current_value": "900.00",
+                        "account_external_id": "acc-cad",
+                    }
+                ],
+            },
+            ["accounts", "holdings"],
+            {},
+            set(),
+        )
+
+    mod = _load_plaid_module()
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    ctx = type(
+        "Ctx",
+        (),
+        {
+            "config": {
+                "client_id": "cid",
+                "environment": "sandbox",
+                "enable_investments": "true",
+            },
+            "secrets": {"secret": "sec", "access_token": "access-sandbox-1"},
+        },
+    )()
+
+    phase = {"n": 1}
+
+    def fake_plaid(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "item": {"institution_id": "ins_1"},
+                "accounts": [
+                    {
+                        "account_id": "acc-cad",
+                        "name": "CAD Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 1400.0, "available": None, "iso_currency_code": "CAD"},
+                    },
+                    {
+                        "account_id": "acc-usd",
+                        "name": "USD Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {
+                            "current": 2000.0 if phase["n"] == 1 else 2100.0,
+                            "available": None,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                ],
+            }
+        if url.endswith("/institutions/get_by_id"):
+            return {"institution": {"name": "Dual Broker"}}
+        if url.endswith("/investments/holdings/get"):
+            if phase["n"] == 1:
+                return {
+                    "securities": [
+                        {"security_id": "sec-xiu", "name": "XIU", "ticker_symbol": "XIU", "type": "etf"},
+                        {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
+                    ],
+                    "holdings": [
+                        {
+                            "account_id": "acc-cad",
+                            "security_id": "sec-xiu",
+                            "quantity": 30,
+                            "institution_price": 30.0,
+                            "institution_value": 900.0,
+                            "iso_currency_code": "CAD",
+                        },
+                        {
+                            "account_id": "acc-usd",
+                            "security_id": "sec-vti",
+                            "quantity": 6,
+                            "institution_price": 250.0,
+                            "institution_value": 1500.0,
+                            "iso_currency_code": "USD",
+                        },
+                    ],
+                }
+            return {
+                "securities": [
+                    {"security_id": "sec-xiu", "name": "XIU", "ticker_symbol": "XIU", "type": "etf"},
+                    {"security_id": "sec-aapl", "name": "AAPL", "ticker_symbol": "AAPL", "type": "equity"},
+                    {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
+                ],
+                "holdings": [
+                    {
+                        "account_id": "acc-cad",
+                        "security_id": "sec-xiu",
+                        "quantity": 30,
+                        "institution_price": 30.0,
+                        "institution_value": 900.0,
+                        "iso_currency_code": "CAD",
+                    },
+                    {
+                        "account_id": "acc-cad",
+                        "security_id": "sec-aapl",
+                        "quantity": 2,
+                        "institution_price": 200.0,
+                        "institution_value": 400.0,
+                        "iso_currency_code": "USD",
+                    },
+                    {
+                        "account_id": "acc-usd",
+                        "security_id": "sec-vti",
+                        "quantity": 6.4,
+                        "institution_price": 250.0,
+                        "institution_value": 1600.0,
+                        "iso_currency_code": "USD",
+                    },
+                ],
+            }
+        if url.endswith("/investments/transactions/get"):
+            txns = [
+                {
+                    "investment_transaction_id": "inv-vti-1",
+                    "account_id": "acc-usd",
+                    "security_id": "sec-vti",
+                    "date": "2026-11-01",
+                    "type": "buy",
+                    "quantity": 6,
+                    "price": 250.0,
+                    "fees": 0.0,
+                }
+            ]
+            if phase["n"] >= 2:
+                txns.append(
+                    {
+                        "investment_transaction_id": "inv-vti-2",
+                        "account_id": "acc-usd",
+                        "security_id": "sec-vti",
+                        "date": "2026-11-10",
+                        "type": "buy",
+                        "quantity": 0.4,
+                        "price": 250.0,
+                        "fees": 0.0,
+                    }
+                )
+            return {"investment_transactions": txns, "total_investment_transactions": len(txns)}
+        raise AssertionError(url)
+
+    def _plaid_provider(reply_data: dict[str, Any]) -> PluginPayloadProvider:
+        payload = parse_payload(
+            reply_data, ["accounts", "transactions", "bills", "holdings", "trades"], {}, set()
+        )
+        assert payload is not None
+        return PluginPayloadProvider(provider_name("acme/plaid"), payload, {}, scope=bank.external_id)
+
+    # Sync 1: complete holdings for both accounts.
+    r1 = mod.PlaidPlugin(requester=fake_plaid).sync({"state": {}}, ctx)
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=_plaid_provider(r1["data"])
+    )
+    accts_1 = {
+        a.external_id: a
+        for a in (
+            await session.execute(select(Account).where(Account.connection_id == bank.id))
+        ).scalars().all()
+    }
+    assert accts_1["acc-cad"].balance == Decimal("500.00")
+    assert accts_1["acc-usd"].balance == Decimal("500.00")
+
+    # Move XIU into a custom manual wallet to verify metadata marker still protects it.
+    custom_wallet = AssetGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="My Canadian ETFs",
+        source="manual",
+    )
+    session.add(custom_wallet)
+    await session.flush()
+    xiu = (
+        await session.execute(
+            select(Asset).where(Asset.connection_id == bank.id, Asset.ticker == "XIU")
+        )
+    ).scalar_one()
+    xiu.group_id = custom_wallet.id
+    await session.commit()
+
+    # Sync 2: acc-cad gets a USD stock while acc-usd updates VTI + adds a trade.
+    phase["n"] = 2
+    r2 = mod.PlaidPlugin(requester=fake_plaid).sync({"state": r1["state"]}, ctx)
+    by_ext = {a["external_id"]: a for a in r2["data"]["accounts"]}
+    assert by_ext["acc-cad"].get("holdings_incomplete") is True
+    assert by_ext["acc-cad"]["auto_invested_balance"] == "1400.00"
+    assert not by_ext["acc-usd"].get("holdings_incomplete")
+    assert [h["ticker"] for h in r2["data"]["holdings"]] == ["VTI"]
+
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=_plaid_provider(r2["data"])
+    )
+    accts_2 = {
+        a.external_id: a
+        for a in (
+            await session.execute(select(Account).where(Account.connection_id == bank.id))
+        ).scalars().all()
+    }
+    assert accts_2["acc-cad"].balance == Decimal("500.00")
+    assert accts_2["acc-usd"].balance == Decimal("500.00")
+    assets_2 = {
+        a.ticker: a
+        for a in (
+            await session.execute(select(Asset).where(Asset.connection_id == bank.id))
+        ).scalars().all()
+    }
+    assert set(assets_2) == {"XIU", "VTI"}
+    assert assets_2["XIU"].is_archived is False
+    assert assets_2["VTI"].is_archived is False
+    assert assets_2["VTI"].units == Decimal("6.4")
+    vti_trades = list(
+        (
+            await session.execute(
+                select(AssetTransaction).where(AssetTransaction.asset_id == assets_2["VTI"].id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(vti_trades) == 2

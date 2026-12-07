@@ -1587,16 +1587,23 @@ async def test_create_with_oauth_rollback_skips_disconnect_hook(
     session: AsyncSession, ids, states, sync_locks, monkeypatch
 ):
     """When `start_oauth` fails during `create_with_oauth`, rolling back the
-    brand-new connection must NOT invoke the plugin's `disconnect` hook."""
+    brand-new connection must NOT invoke the plugin's `disconnect` hook even
+    when the integration has a plugin-visible secret."""
     workspace_id, user_id = ids
+    manifest = copy.deepcopy(MANIFEST)
+    for integration in manifest["contributes"]["integrations"]:
+        if integration["key"] == "signin":
+            integration["fields"].append(
+                {"key": "client_secret", "label": "Client Secret", "secret": True}
+            )
     session.add(
         WorkspacePlugin(
             workspace_id=workspace_id,
             plugin_id=PLUGIN,
-            name=MANIFEST["name"],
-            version=MANIFEST["version"],
+            name=manifest["name"],
+            version=manifest["version"],
             commit=V1,
-            manifest=copy.deepcopy(MANIFEST),
+            manifest=manifest,
         )
     )
     await session.commit()
@@ -1604,13 +1611,20 @@ async def test_create_with_oauth_rollback_skips_disconnect_hook(
     monkeypatch.setattr(runner, "configured", lambda: True)
     methods: list[str] = []
 
-    async def fake_call(_session, _conn, method, _params, _record=None, **_kw):
-        methods.append(method)
-        if method == "oauth_url":
-            raise runner.PluginCallFailed("RuntimeError", "hosted link failed")
-        raise AssertionError(f"unexpected call to {method}")
+    class TrackingRunnerClient:
+        async def __aenter__(self):
+            return self
 
-    monkeypatch.setattr(connections, "_call", fake_call)
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, _plugin_id, method, _params, **_kwargs):
+            methods.append(method)
+            if method == "oauth_url":
+                raise runner.PluginCallFailed("RuntimeError", "hosted link failed")
+            raise AssertionError(f"unexpected call to {method}")
+
+    monkeypatch.setattr(runner, "RunnerClient", TrackingRunnerClient)
 
     with pytest.raises(runner.PluginCallFailed, match="hosted link failed"):
         await connections.create_with_oauth(
@@ -1621,7 +1635,7 @@ async def test_create_with_oauth_rollback_skips_disconnect_hook(
             plugin_id=PLUGIN,
             integration_key="signin",
             name="FailedOAuth",
-            values={"client": "c1"},
+            values={"client": "c1", "client_secret": "shh-secret"},
             lang="en",
         )
 

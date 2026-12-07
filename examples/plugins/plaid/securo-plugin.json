@@ -8,7 +8,7 @@
   "version": "1.0.0",
   "repository": "https://github.com/your-name/securo-plaid",
   "license": "AGPL-3.0-only",
-  "min_securo_version": "0.23.0",
+  "min_securo_version": "0.26.0",
   "runtime": {
     "entrypoint": "plaid_plugin:plugin"
   },

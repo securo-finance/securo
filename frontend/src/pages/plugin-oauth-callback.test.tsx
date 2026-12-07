@@ -173,6 +173,18 @@ describe('PluginOAuthCallbackPage', () => {
     await user.click(retryButton)
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
     expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2)
+    expect(api.plugins.oauthCallback).toHaveBeenNthCalledWith(
+      1,
+      null,
+      'state-busy-1',
+      { status: 'success', link_session_id: 'ls-busy' },
+    )
+    expect(api.plugins.oauthCallback).toHaveBeenNthCalledWith(
+      2,
+      null,
+      'state-busy-1',
+      { status: 'success', link_session_id: 'ls-busy' },
+    )
     expect(peekPluginOAuthState()).toBeNull()
   })
 
@@ -245,5 +257,148 @@ describe('PluginOAuthCallbackPage', () => {
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
     expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2)
     expect(peekPluginOAuthState()).toBeNull()
+  })
+
+  it('does not offer Retry on a lost response (no HTTP status) because server state may be spent', async () => {
+    rememberPluginOAuthState('state-network-lost')
+    const networkErr = new axios.AxiosError('Network Error', 'ERR_NETWORK')
+    api.plugins.oauthCallback.mockRejectedValueOnce(networkErr)
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-net' },
+    )
+
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: t('common.retry') })).not.toBeInTheDocument()
+    expect(peekPluginOAuthState()).toBeNull()
+  })
+
+  it('delivers an in-flight 409 Retry outcome to a remounted page without sending a duplicate request', async () => {
+    rememberPluginOAuthState('state-inflight-remount')
+    let rejectFirst!: (reason?: unknown) => void
+    const firstPromise = new Promise<never>((_resolve, reject) => {
+      rejectFirst = reject
+    })
+    api.plugins.oauthCallback
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce({
+        id: 'c-inflight',
+        plugin_id: 'your-name/plaid',
+        integration: 'plaid',
+        name: 'Plaid',
+        status: 'pending',
+      })
+
+    const route = '/plugins/oauth/callback?status=success&link_session_id=ls-inflight'
+    const first = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route },
+    )
+
+    await waitFor(() => expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1))
+    // User leaves while the first request is still in flight, then returns before it settles.
+    first.unmount()
+
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route },
+    )
+
+    // Still only one request sent while attached to the in-flight promise.
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+
+    const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: {} as never,
+      data: { detail: 'this connection is syncing right now; try again in a moment' },
+    })
+    await act(async () => {
+      rejectFirst(busyError)
+    })
+
+    const retryButton = await screen.findByRole('button', { name: t('common.retry') })
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+    expect(peekPluginOAuthState()).toBe('state-inflight-remount')
+
+    await user.click(retryButton)
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2)
+    expect(api.plugins.oauthCallback).toHaveBeenNthCalledWith(
+      2,
+      null,
+      'state-inflight-remount',
+      { status: 'success', link_session_id: 'ls-inflight' },
+    )
+    expect(peekPluginOAuthState()).toBeNull()
+  })
+
+  it('does not clear a newer hosted sign-in state when an older callback fails or errors', async () => {
+    rememberPluginOAuthState('state-newer-B')
+    const expiredError = new axios.AxiosError('Unprocessable', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 422,
+      statusText: 'Unprocessable Content',
+      headers: {},
+      config: {} as never,
+      data: { detail: "this sign-in link expired or wasn't started here; try again" },
+    })
+    api.plugins.oauthCallback.mockRejectedValueOnce(expiredError)
+
+    const expiredVisit = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?code=old&state=state-older-A' },
+    )
+
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBe('state-newer-B')
+    expiredVisit.unmount()
+
+    // Provider error on older URL state also leaves state-newer-B untouched.
+    const errorVisit = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?error=access_denied&state=state-older-A' },
+    )
+
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBe('state-newer-B')
+    errorVisit.unmount()
+
+    // Cancelling a 409 retry prompt for state A also leaves state-newer-B untouched.
+    const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: {} as never,
+      data: { detail: 'busy' },
+    })
+    api.plugins.oauthCallback.mockRejectedValueOnce(busyError)
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?code=old&state=state-older-A' },
+    )
+    const cancelButton = await screen.findByRole('button', { name: t('common.cancel') })
+    await user.click(cancelButton)
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBe('state-newer-B')
   })
 })

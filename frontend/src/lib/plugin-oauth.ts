@@ -59,3 +59,15 @@ export function clearPluginOAuthState(): void {
     // Ignore unavailable storage.
   }
 }
+
+/**
+ * Clear saved hosted-flow state only if sessionStorage still holds the state
+ * owned by this callback attempt, so revisiting an older expired callback URL
+ * cannot wipe a newer sign-in attempt's saved state.
+ */
+export function clearPluginOAuthStateIfMatches(expectedState: string | null | undefined): void {
+  if (!expectedState) return
+  if (peekPluginOAuthState() === expectedState) {
+    clearPluginOAuthState()
+  }
+}

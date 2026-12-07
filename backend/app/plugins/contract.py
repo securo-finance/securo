@@ -303,6 +303,8 @@ class Account(_Model):
     loan_amortization: LoanAmortization | None = None
     incremental: bool = False
     """Whether `transactions` is an incremental delta (cursor-based feed) rather than a date-window snapshot."""
+    holdings_incomplete: bool = False
+    """Whether this account's holdings were omitted from an otherwise authoritative `holdings` snapshot (ADR 0058)."""
     transactions: list[Transaction] | None = None
     removed_transaction_ids: list[ExternalId] | None = None
     """External IDs of transactions explicitly removed by the provider since the last cursor (ADR 0058)."""
@@ -348,6 +350,7 @@ class Account(_Model):
                     "reserved_balances",
                     "institution_logo",
                     "incremental",
+                    "holdings_incomplete",
                     "removed_transaction_ids",
                 }
             )
@@ -416,6 +419,19 @@ class Payload(_Model):
         holdings = self.holdings or []
         _check_unique("accounts", accounts)
         _check_unique("holdings", holdings)
+        incomplete_holding_accounts = {
+            a.external_id for a in accounts if a.holdings_incomplete
+        }
+        if incomplete_holding_accounts and holdings:
+            overlap = {
+                h.account_external_id
+                for h in holdings
+                if h.account_external_id in incomplete_holding_accounts
+            }
+            if overlap:
+                raise ValueError(
+                    "holdings cannot include entries for accounts marked holdings_incomplete"
+                )
         counts = {
             "accounts": (len(accounts), MAX_ACCOUNTS),
             "transactions": (sum(len(a.transactions or []) for a in accounts), MAX_TRANSACTIONS),
@@ -449,6 +465,8 @@ class Payload(_Model):
                     found.add("transactions")
                 if account.bills is not None:
                     found.add("bills")
+                if account.holdings_incomplete:
+                    found.add("holdings")
         if self.holdings is not None:
             found.add("holdings")
             if any(h.trades is not None for h in self.holdings):

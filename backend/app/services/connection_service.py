@@ -2,7 +2,7 @@ import hashlib
 import logging
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
@@ -131,6 +131,7 @@ LOCAL_IMPORT_SOURCES = {"import", "csv", "ofx", "qif", "camt"}
 settings = get_settings()
 
 _PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
+_HOLDING_ACCOUNT_METADATA_KEY = "_securo_account_external_id"
 
 
 async def _remember_linked_card(
@@ -644,40 +645,96 @@ async def _counted_holdings(
     connection: BankConnection,
     holdings: Optional[list[HoldingData]],
     accounts_data: list[AccountData],
+    *,
+    incomplete_holdings_account_ids: Collection[str] = (),
 ) -> list[_CountedHolding]:
     """Holdings this sync leaves counted in net worth, with their owners.
 
     A fetched payload decides on its own: withdrawn positions are not
     counted, and neither are positions whose stored asset the user sold or
     archived, since the assets sync keeps that state. Without a payload
-    (asset sync disabled, or the fetch failed) the assets sync does not run
-    and whatever it stored last stays in place, so the answer comes from
-    the database: every live (not archived, not sold) asset this
-    connection's holdings sync owns, at its latest stored value. Its owner
-    is read back from the per-account wallet the sync put it in; any other
-    wallet means unattributed.
+    (asset sync disabled, or the fetch failed) — or for accounts explicitly
+    marked `holdings_incomplete` — the assets sync keeps whatever it stored
+    last for those accounts, so their answer comes from the database: every
+    live (not archived, not sold) asset this connection's holdings sync owns,
+    at its latest stored value. Its owner is read back from the per-account
+    wallet the sync put it in (or the account marker stamped in metadata);
+    any other wallet means unattributed.
     """
+    incomplete_set = {acc_id for acc_id in incomplete_holdings_account_ids if acc_id}
     if holdings is not None:
-        live = [h for h in holdings if not h.is_withdrawn]
-        if not live:
-            return []
-        existing_by_external = {
-            asset.external_id: asset
-            for asset in (
-                await session.scalars(
-                    select(Asset).where(
-                        Asset.workspace_id == connection.workspace_id,
-                        Asset.source == connection.provider,
-                        Asset.external_id.in_([h.external_id for h in live]),
+        counted: list[_CountedHolding] = []
+        live = [
+            h
+            for h in holdings
+            if not h.is_withdrawn and h.account_external_id not in incomplete_set
+        ]
+        if live:
+            existing_by_external = {
+                asset.external_id: asset
+                for asset in (
+                    await session.scalars(
+                        select(Asset).where(
+                            Asset.workspace_id == connection.workspace_id,
+                            Asset.source == connection.provider,
+                            Asset.external_id.in_([h.external_id for h in live]),
+                        )
+                    )
+                ).all()
+            }
+            counted.extend(
+                _CountedHolding(h.account_external_id, h.current_value, h.currency)
+                for h in live
+                if _stays_counted(existing_by_external.get(h.external_id), connection.id)
+            )
+        if not incomplete_set:
+            return counted
+        incomplete_wallets = {
+            _wallet_external_id(connection.external_id, acc_ext_id): acc_ext_id
+            for acc_ext_id in incomplete_set
+        }
+        latest_value = (
+            select(AssetValue.amount)
+            .where(AssetValue.asset_id == Asset.id)
+            .order_by(AssetValue.date.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        retained_rows = (
+            await session.execute(
+                select(
+                    AssetGroup.external_id,
+                    latest_value,
+                    Asset.currency,
+                    Asset.external_metadata,
+                )
+                .select_from(Asset)
+                .outerjoin(AssetGroup, Asset.group_id == AssetGroup.id)
+                .where(
+                    Asset.workspace_id == connection.workspace_id,
+                    Asset.source == connection.provider,
+                    Asset.connection_id == connection.id,
+                    Asset.external_id.is_not(None),
+                    Asset.is_archived.is_(False),
+                    Asset.sell_date.is_(None),
+                )
+            )
+        ).all()
+        for wallet_key, value, currency, metadata in retained_rows:
+            owner_acc = incomplete_wallets.get(wallet_key) if wallet_key else None
+            if owner_acc is None and isinstance(metadata, dict):
+                meta_acc = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
+                if isinstance(meta_acc, str) and meta_acc in incomplete_set:
+                    owner_acc = meta_acc
+            if owner_acc is not None:
+                counted.append(
+                    _CountedHolding(
+                        owner_acc,
+                        Decimal(value) if value is not None else Decimal(0),
+                        currency,
                     )
                 )
-            ).all()
-        }
-        return [
-            _CountedHolding(h.account_external_id, h.current_value, h.currency)
-            for h in live
-            if _stays_counted(existing_by_external.get(h.external_id), connection.id)
-        ]
+        return counted
 
     latest_value = (
         select(AssetValue.amount)
@@ -808,6 +865,8 @@ async def _resolve_auto_invested_deductions(
     connection: BankConnection,
     holdings: Optional[list[HoldingData]],
     accounts_data: list[AccountData],
+    *,
+    incomplete_holdings_account_ids: Collection[str] = (),
 ) -> dict[str, Decimal]:
     """Amount each account's stored balance loses to counted holdings.
 
@@ -816,7 +875,13 @@ async def _resolve_auto_invested_deductions(
     """
     if not any(acc.auto_invested_balance > 0 for acc in accounts_data):
         return {}
-    counted = await _counted_holdings(session, connection, holdings, accounts_data)
+    counted = await _counted_holdings(
+        session,
+        connection,
+        holdings,
+        accounts_data,
+        incomplete_holdings_account_ids=incomplete_holdings_account_ids,
+    )
     return _auto_invested_deductions(accounts_data, counted)
 
 
@@ -1180,6 +1245,14 @@ async def _sync_holdings(
             # date it.
             existing.name = holding.name
             withdrawn_metadata = dict(_provider_metadata(holding) or {})
+            if holding.account_external_id:
+                withdrawn_metadata[_HOLDING_ACCOUNT_METADATA_KEY] = holding.account_external_id
+            elif isinstance(existing.external_metadata, dict) and existing.external_metadata.get(
+                _HOLDING_ACCOUNT_METADATA_KEY
+            ):
+                withdrawn_metadata[_HOLDING_ACCOUNT_METADATA_KEY] = existing.external_metadata[
+                    _HOLDING_ACCOUNT_METADATA_KEY
+                ]
             if provider_sell_date is not None:
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
             existing.external_metadata = withdrawn_metadata or None
@@ -1249,9 +1322,40 @@ async def _sync_holdings(
         if asset.sell_date is None and not holding.is_withdrawn:
             await _store_todays_snapshot(session, asset, holding, today)
 
+    raw_incomplete_holdings = (
+        getattr(provider, "incomplete_holdings_account_ids", None)
+        if provider is not None
+        else None
+    )
+    incomplete_holdings_set: set[str] = (
+        {acc_id for acc_id in raw_incomplete_holdings if isinstance(acc_id, str) and acc_id}
+        if isinstance(raw_incomplete_holdings, (set, frozenset))
+        else set()
+    )
+    protected_wallet_ids: set[uuid.UUID] = set()
+    if incomplete_holdings_set:
+        protected_wallet_keys = {
+            _wallet_external_id(connection.external_id, acc_ext_id)
+            for acc_ext_id in incomplete_holdings_set
+        }
+        protected_wallet_ids = {
+            row[0] for row in sync_owned if row[1] in protected_wallet_keys
+        }
+
     for ext_id, asset in archive_candidates.items():
-        if ext_id not in seen and not asset.is_archived:
-            asset.is_archived = True
+        if ext_id in seen or asset.is_archived:
+            continue
+        if incomplete_holdings_set:
+            meta_acc = (
+                asset.external_metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
+                if isinstance(asset.external_metadata, dict)
+                else None
+            )
+            if asset.group_id in protected_wallet_ids or (
+                isinstance(meta_acc, str) and meta_acc in incomplete_holdings_set
+            ):
+                continue
+        asset.is_archived = True
 
     await _sync_holding_trades(session, source, holdings, synced_assets)
     if trade_provider is not None:
@@ -1273,7 +1377,7 @@ async def _sync_holdings(
     # silently breaking things the user built on the wallet.
     if holdings:
         await session.flush()
-        used_ids = {g.id for g in groups_by_key.values()}
+        used_ids = {g.id for g in groups_by_key.values()} | protected_wallet_ids
         for gid in sync_owned_group_ids - used_ids:
             has_assets = await session.scalar(
                 select(func.count()).select_from(Asset).where(Asset.group_id == gid)
@@ -1772,10 +1876,15 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
     A provider can send anything, including the reserved value date key, so
     the payload is never taken at its word for the markers Securo writes.
     """
+    reserved = {
+        PROVIDER_VALUE_DATE_METADATA_KEY,
+        _PROVIDER_SELL_DATE_METADATA_KEY,
+        _HOLDING_ACCOUNT_METADATA_KEY,
+    }
     return {
         key: value
         for key, value in (holding.metadata or {}).items()
-        if key != PROVIDER_VALUE_DATE_METADATA_KEY
+        if key not in reserved
     } or None
 
 
@@ -1789,6 +1898,8 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
     metadata = _provider_metadata(holding) or {}
     if holding.value_date is not None:
         metadata[PROVIDER_VALUE_DATE_METADATA_KEY] = holding.value_date.isoformat()
+    if holding.account_external_id:
+        metadata[_HOLDING_ACCOUNT_METADATA_KEY] = holding.account_external_id
     return metadata or None
 
 
@@ -2263,7 +2374,9 @@ async def get_connection(
         .options(selectinload(BankConnection.accounts))
     )
     if for_update:
-        statement = statement.with_for_update()
+        statement = statement.with_for_update().execution_options(
+            populate_existing=True
+        )
     result = await session.execute(statement)
     return result.scalar_one_or_none()
 
@@ -2543,8 +2656,18 @@ async def handle_oauth_callback(
         holdings = await _fetch_holdings(
             session, connection, connection_data.credentials, provider
         )
+    provider_incomplete_holdings = getattr(provider, "incomplete_holdings_account_ids", None)
+    incomplete_holdings_ids = (
+        provider_incomplete_holdings
+        if isinstance(provider_incomplete_holdings, (set, frozenset))
+        else ()
+    )
     auto_invested_deducted = await _resolve_auto_invested_deductions(
-        session, connection, holdings, connection_data.accounts
+        session,
+        connection,
+        holdings,
+        connection_data.accounts,
+        incomplete_holdings_account_ids=incomplete_holdings_ids,
     )
 
     institution_cache: dict[str, Institution] = {}
@@ -2728,6 +2851,7 @@ async def _run_first_import(
     """
     new_tx_ids: list[uuid.UUID] = []
     type_flipped_tx_ids: list[uuid.UUID] = []
+    reimbursement_check_tx_ids: list[uuid.UUID] = []
     known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
     unpublished_zero_cards: dict[uuid.UUID, Account] = {}
     for account, acc_data in accounts:
@@ -2777,6 +2901,7 @@ async def _run_first_import(
                 known_linked_card_numbers=known_linked_card_numbers,
                 claimed_replaced_ids=claimed_replaced_ids,
                 type_flipped_tx_ids=type_flipped_tx_ids,
+                reimbursement_check_tx_ids=reimbursement_check_tx_ids,
             )
             if replaced is not None:
                 continue
@@ -2948,8 +3073,11 @@ async def _run_first_import(
         await sync_opening_balance_for_connected_account(session, account)
 
     await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
-    await _unlink_invalid_settled_reimbursements(session, type_flipped_tx_ids)
-    await _cap_reimbursement_counterparts(session, type_flipped_tx_ids)
+    all_reimb_check_ids = list(
+        dict.fromkeys([*type_flipped_tx_ids, *reimbursement_check_tx_ids])
+    )
+    await _unlink_invalid_settled_reimbursements(session, all_reimb_check_ids)
+    await _cap_reimbursement_counterparts(session, all_reimb_check_ids)
 
     incremental = getattr(provider, "incremental_account_ids", None)
     incremental_ext_ids = incremental if isinstance(incremental, set) else set()
@@ -2995,7 +3123,7 @@ async def _run_first_import(
     # immediately after the widget closes.
     if holdings is not None:
         await _sync_holdings(
-            session, user_id, connection, credentials, holdings
+            session, user_id, connection, credentials, holdings, provider=provider
         )
 
 
@@ -4914,11 +5042,13 @@ async def _reconcile_settled_links(
     old_type: str,
     old_currency: str,
     defer_reimbursement_cap: bool = False,
+    reimbursement_check_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> None:
     """Maintain per-transaction linked-record invariants when a replaced pending
     row changes amount, currency, or type. Transfer-pair and reimbursement
-    direction checks run after the sync account loop so two legs flipping in
-    the same sync stay linked."""
+    direction checks and counterpart caps run after the sync account loop so
+    invalidated links from other legs flipping in the same sync are removed
+    before remaining valid allocations are capped."""
     amount_changed = column_amount(Decimal(str(tx.amount))) != column_amount(Decimal(str(old_amount)))
     currency_changed = (tx.currency or "").upper() != (old_currency or "").upper()
     if amount_changed:
@@ -4934,8 +5064,11 @@ async def _reconcile_settled_links(
             )
         )
         await session.flush()
-    elif amount_changed and not defer_reimbursement_cap:
-        await _cap_reimbursement_counterparts(session, [tx.id])
+    elif amount_changed:
+        if reimbursement_check_tx_ids is not None:
+            reimbursement_check_tx_ids.append(tx.id)
+        elif not defer_reimbursement_cap:
+            await _cap_reimbursement_counterparts(session, [tx.id])
     if tx.type != old_type and tx.has_category_lines:
         try:
             await category_line_service.validate_existing_lines(session, tx)
@@ -4961,6 +5094,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
     *,
     claimed_replaced_ids: Optional[set[str]] = None,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+    reimbursement_check_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> bool:
     """When a posted row already exists under `txn_data.external_id` and a later
     delta supplies `replaces_external_id` pointing at a pending hold that is
@@ -4991,12 +5125,79 @@ async def _reconcile_replaced_hold_with_existing_posted(
     ).scalars().first()
     if pending_tx is None:
         return False
-    if claimed_replaced_ids is not None:
-        claimed_replaced_ids.add(txn_data.replaces_external_id)
 
-    # Lock `existing_tx` before folding user work and child links onto it.
+    # Lock `existing_tx` before inspecting links or folding user work onto it.
     await session.flush()
     await session.refresh(existing_tx, with_for_update=True)
+
+    # Check reimbursement role compatibility BEFORE mutating either row:
+    # `reimbursement_service.replace_allocations` forbids any transaction from
+    # being both an anchor and a counterpart (`A -> P -> B`), so leave the hold
+    # intact instead of creating a forbidden chain or deleting the user's link.
+    pending_reimb_rows = list(
+        (
+            await session.execute(
+                select(ReimbursementAllocation)
+                .where(
+                    or_(
+                        ReimbursementAllocation.anchor_id == pending_tx.id,
+                        ReimbursementAllocation.counterpart_id == pending_tx.id,
+                    )
+                )
+                .order_by(
+                    ReimbursementAllocation.created_at.asc(),
+                    ReimbursementAllocation.id.asc(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    existing_reimb_pairs: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    currency_same = (existing_tx.currency or "").upper() == (pending_tx.currency or "").upper()
+    if pending_reimb_rows:
+        existing_reimb_pairs = {
+            (row[0], row[1])
+            for row in (
+                await session.execute(
+                    select(
+                        ReimbursementAllocation.anchor_id,
+                        ReimbursementAllocation.counterpart_id,
+                    ).where(
+                        or_(
+                            ReimbursementAllocation.anchor_id == existing_tx.id,
+                            ReimbursementAllocation.counterpart_id == existing_tx.id,
+                        )
+                    )
+                )
+            ).all()
+        }
+        existing_is_anchor = any(a == existing_tx.id for a, _ in existing_reimb_pairs)
+        existing_is_counterpart = any(c == existing_tx.id for _, c in existing_reimb_pairs)
+        adding_anchor_role = False
+        adding_counterpart_role = False
+        for alloc in pending_reimb_rows:
+            new_anchor = existing_tx.id if alloc.anchor_id == pending_tx.id else alloc.anchor_id
+            new_counterpart = (
+                existing_tx.id if alloc.counterpart_id == pending_tx.id else alloc.counterpart_id
+            )
+            if (
+                new_anchor == new_counterpart
+                or (new_anchor, new_counterpart) in existing_reimb_pairs
+                or (alloc.counterpart_id == pending_tx.id and not currency_same)
+            ):
+                continue
+            if new_anchor == existing_tx.id:
+                adding_anchor_role = True
+            if new_counterpart == existing_tx.id:
+                adding_counterpart_role = True
+        if (existing_is_anchor or adding_anchor_role) and (
+            existing_is_counterpart or adding_counterpart_role
+        ):
+            return False
+
+    if claimed_replaced_ids is not None:
+        claimed_replaced_ids.add(txn_data.replaces_external_id)
 
     if description_is_manual(pending_tx) and not description_is_manual(existing_tx):
         existing_tx.description = pending_tx.description
@@ -5011,6 +5212,17 @@ async def _reconcile_replaced_hold_with_existing_posted(
         existing_tx.reporting_date_override = pending_tx.reporting_date_override
     if pending_tx.effective_bill_date is not None and existing_tx.effective_bill_date is None:
         existing_tx.effective_bill_date = pending_tx.effective_bill_date
+        if account.type == "credit_card":
+            override_bill = (
+                await session.execute(
+                    select(CreditCardBill).where(
+                        CreditCardBill.account_id == account.id,
+                        CreditCardBill.due_date == existing_tx.effective_bill_date,
+                    )
+                )
+            ).scalar_one_or_none()
+            existing_tx.bill_id = override_bill.id if override_bill is not None else None
+        apply_effective_date(existing_tx, account)
     if pending_tx.recurring_transaction_id is not None and existing_tx.recurring_transaction_id is None:
         existing_tx.recurring_transaction_id = pending_tx.recurring_transaction_id
     if pending_tx.transfer_pair_id is not None and existing_tx.transfer_pair_id is None:
@@ -5070,6 +5282,11 @@ async def _reconcile_replaced_hold_with_existing_posted(
         pending_tx.has_category_lines = False
         existing_tx.has_category_lines = True
         await session.flush()
+        # Detach the eagerly loaded `category_lines` collection from `pending_tx`
+        # without calling `.clear()` (which triggers delete-orphan) so deleting
+        # `pending_tx` below does not cascade-delete the moved line rows.
+        session.expire(pending_tx, ["category_lines"])
+        session.expire(existing_tx, ["category_lines"])
         if column_amount(Decimal(str(existing_tx.amount))) != column_amount(
             Decimal(str(pending_tx.amount))
         ):
@@ -5167,41 +5384,9 @@ async def _reconcile_replaced_hold_with_existing_posted(
         await session.flush()
         await _reconcile_invoice_allocations(session, existing_tx, currency_changed=False)
 
-    # Move non-conflicting reimbursement allocations and enforce direction/cap.
-    pending_reimb_rows = list(
-        (
-            await session.execute(
-                select(ReimbursementAllocation)
-                .where(
-                    or_(
-                        ReimbursementAllocation.anchor_id == pending_tx.id,
-                        ReimbursementAllocation.counterpart_id == pending_tx.id,
-                    )
-                )
-                .order_by(ReimbursementAllocation.created_at.asc(), ReimbursementAllocation.id.asc())
-            )
-        )
-        .scalars()
-        .all()
-    )
+    # Move non-conflicting reimbursement allocations and defer direction/cap checks
+    # until all settlements in the sync have finalized their directions.
     if pending_reimb_rows:
-        existing_pairs: set[tuple[uuid.UUID, uuid.UUID]] = {
-            (row[0], row[1])
-            for row in (
-                await session.execute(
-                    select(
-                        ReimbursementAllocation.anchor_id,
-                        ReimbursementAllocation.counterpart_id,
-                    ).where(
-                        or_(
-                            ReimbursementAllocation.anchor_id == existing_tx.id,
-                            ReimbursementAllocation.counterpart_id == existing_tx.id,
-                        )
-                    )
-                )
-            ).all()
-        }
-        currency_same = (existing_tx.currency or "").upper() == (pending_tx.currency or "").upper()
         for alloc in pending_reimb_rows:
             new_anchor = existing_tx.id if alloc.anchor_id == pending_tx.id else alloc.anchor_id
             new_counterpart = (
@@ -5209,16 +5394,18 @@ async def _reconcile_replaced_hold_with_existing_posted(
             )
             if (
                 new_anchor == new_counterpart
-                or (new_anchor, new_counterpart) in existing_pairs
+                or (new_anchor, new_counterpart) in existing_reimb_pairs
                 or (alloc.counterpart_id == pending_tx.id and not currency_same)
             ):
                 await session.delete(alloc)
                 continue
             alloc.anchor_id = new_anchor
             alloc.counterpart_id = new_counterpart
-            existing_pairs.add((new_anchor, new_counterpart))
+            existing_reimb_pairs.add((new_anchor, new_counterpart))
         await session.flush()
-        if existing_tx.type != pending_tx.type and type_flipped_tx_ids is not None:
+        if reimbursement_check_tx_ids is not None:
+            reimbursement_check_tx_ids.append(existing_tx.id)
+        elif existing_tx.type != pending_tx.type and type_flipped_tx_ids is not None:
             type_flipped_tx_ids.append(existing_tx.id)
         else:
             await _unlink_invalid_settled_reimbursements(session, [existing_tx.id])
@@ -5244,6 +5431,7 @@ async def _settle_replaced_pending(
     known_linked_card_numbers: dict[uuid.UUID, set[str]],
     claimed_replaced_ids: Optional[set[str]] = None,
     type_flipped_tx_ids: Optional[list[uuid.UUID]] = None,
+    reimbursement_check_tx_ids: Optional[list[uuid.UUID]] = None,
 ) -> Optional[Transaction]:
     """Upgrade the exact pending transaction named by ``txn_data.replaces_external_id``.
 
@@ -5417,6 +5605,7 @@ async def _settle_replaced_pending(
         old_type=type_before,
         old_currency=currency_before,
         defer_reimbursement_cap=(type_flipped and type_flipped_tx_ids is not None),
+        reimbursement_check_tx_ids=reimbursement_check_tx_ids,
     )
     if type_flipped:
         if type_flipped_tx_ids is not None:
@@ -7006,6 +7195,7 @@ async def _sync_connection(
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
         type_flipped_tx_ids: list[uuid.UUID] = []
+        reimbursement_check_tx_ids: list[uuid.UUID] = []
         protected_removed_tx_ids: set[uuid.UUID] = set()
         # Accounts whose balance and whole transaction feed this run read.
         # One skipped, throttled or cut short may be missing rows (a card
@@ -7075,8 +7265,20 @@ async def _sync_connection(
         # account's rows. The check that holds is the one before the commit.
         if await is_suspended(session, workspace_id):
             raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+        provider_incomplete_holdings = getattr(
+            provider, "incomplete_holdings_account_ids", None
+        )
+        incomplete_holdings_ids = (
+            provider_incomplete_holdings
+            if isinstance(provider_incomplete_holdings, (set, frozenset))
+            else ()
+        )
         auto_invested_deducted = await _resolve_auto_invested_deductions(
-            session, connection, holdings, accounts_data
+            session,
+            connection,
+            holdings,
+            accounts_data,
+            incomplete_holdings_account_ids=incomplete_holdings_ids,
         )
         institution_cache: dict[str, Institution] = {}
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
@@ -7462,6 +7664,7 @@ async def _sync_connection(
                         txn_data,
                         claimed_replaced_ids=claimed_replaced_ids,
                         type_flipped_tx_ids=type_flipped_tx_ids,
+                        reimbursement_check_tx_ids=reimbursement_check_tx_ids,
                     ):
                         if not existing_tx.is_ignored and existing_tx.external_id:
                             promoted_txn_external_ids.setdefault(account.id, set()).add(
@@ -7494,6 +7697,7 @@ async def _sync_connection(
                     known_linked_card_numbers=known_linked_card_numbers,
                     claimed_replaced_ids=claimed_replaced_ids,
                     type_flipped_tx_ids=type_flipped_tx_ids,
+                    reimbursement_check_tx_ids=reimbursement_check_tx_ids,
                 )
                 if replaced_tx is not None:
                     if not replaced_tx.is_ignored and replaced_tx.external_id:
@@ -7937,8 +8141,11 @@ async def _sync_connection(
                 processed_tx_accounts.add(acc_data.external_id)
 
         await _unlink_same_direction_settled_transfers(session, type_flipped_tx_ids)
-        await _unlink_invalid_settled_reimbursements(session, type_flipped_tx_ids)
-        await _cap_reimbursement_counterparts(session, type_flipped_tx_ids)
+        all_reimb_check_ids = list(
+            dict.fromkeys([*type_flipped_tx_ids, *reimbursement_check_tx_ids])
+        )
+        await _unlink_invalid_settled_reimbursements(session, all_reimb_check_ids)
+        await _cap_reimbursement_counterparts(session, all_reimb_check_ids)
 
         # Every run, new rows or not: a purchase an earlier run could not
         # decide (its card or account skipped) is retried once both read.

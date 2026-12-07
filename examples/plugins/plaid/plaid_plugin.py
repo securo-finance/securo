@@ -1313,8 +1313,8 @@ class PlaidPlugin:
         context: Any,
         access_token: str,
         accounts_by_id: dict[str, dict[str, Any]],
-    ) -> tuple[list[dict[str, Any]] | None, dict[str, Decimal]]:
-        """Fetch investment holdings and trades, returning ``(holdings, auto_invested_by_account)``."""
+    ) -> tuple[list[dict[str, Any]] | None, dict[str, Decimal], set[str]]:
+        """Fetch investment holdings and trades, returning ``(holdings, auto_invested_by_account, incomplete_accounts)``."""
         try:
             resp = self._call_plaid(
                 context,
@@ -1324,10 +1324,10 @@ class PlaidPlugin:
             )
         except PlaidAPIError as exc:
             if exc.error_code == "PRODUCT_NOT_READY":
-                return None, {}
+                return None, {}, set()
             raise
         if resp is None:
-            return None, {}
+            return None, {}, set()
 
         raw_securities = resp.get("securities")
         securities: dict[str, dict[str, Any]] = {
@@ -1340,19 +1340,26 @@ class PlaidPlugin:
         holding_keys: list[tuple[str, str]] = []
         auto_invested: dict[str, Decimal] = {}
         seen_holding_ids: set[str] = set()
-        incomplete = False
+        incomplete_accounts: set[str] = set()
+        investment_account_ids = {
+            acc_id
+            for acc_id, info in accounts_by_id.items()
+            if info.get("type") == "investment"
+        }
 
         raw_holdings = resp.get("holdings")
         if not isinstance(raw_holdings, list):
             # Missing or malformed `holdings` (e.g. `holdings: null`) must omit
             # the snapshot instead of emitting `[]` and archiving live positions.
-            return None, {}
+            return None, {}, set()
         for raw in raw_holdings:
             if not isinstance(raw, dict):
                 continue
             acc_id = str(raw.get("account_id") or "").strip()[:255]
             sec_id = str(raw.get("security_id") or "").strip()
             if not acc_id or not sec_id:
+                continue
+            if acc_id in incomplete_accounts:
                 continue
             sec = securities.get(sec_id) or {}
             # Leave cash-equivalent sweep funds inside the investment account's
@@ -1364,9 +1371,10 @@ class PlaidPlugin:
             formatted_value = _units_fit(current_value, limit=_UNITS_LIMIT)
             if current_value is None or formatted_value is None:
                 # A live position without a representable valuation cannot be omitted
-                # from a full snapshot without Securo archiving the existing asset.
-                incomplete = True
-                break
+                # from that account's snapshot without Securo archiving its existing asset.
+                # Mark only this account incomplete so other brokerages on the Item still sync.
+                incomplete_accounts.add(acc_id)
+                continue
             ext_id = f"{acc_id}:{sec_id}"[:255]
             if ext_id in seen_holding_ids:
                 continue
@@ -1388,6 +1396,15 @@ class PlaidPlugin:
                     continue
             else:
                 currency = acc_currency
+
+            if current_value > 0 and currency != acc_currency:
+                # The holding is valued in a different currency from its owning
+                # account's gross balance, and the plugin has no FX access to
+                # compute an account-currency deduction without double-counting.
+                # Isolate the fallback to this account so other brokerages on the
+                # same Item keep syncing their holdings and trades.
+                incomplete_accounts.add(acc_id)
+                continue
 
             holding_name = (
                 str(sec.get("name") or "").strip()
@@ -1425,26 +1442,35 @@ class PlaidPlugin:
             if isin:
                 holding["isin"] = isin
 
-            if current_value > 0 and currency != acc_currency:
-                # The holding is valued in a different currency from its owning
-                # account's gross balance, and the plugin has no FX access to
-                # compute an account-currency deduction without double-counting.
-                incomplete = True
-                break
-            if len(holdings) >= MAX_SYNC_HOLDINGS:
-                # Publishing a truncated snapshot would archive positions beyond the cap.
-                incomplete = True
-                break
             holdings.append(holding)
             holding_keys.append((acc_id, sec_id))
             if current_value > 0 and currency == acc_currency:
                 auto_invested[acc_id] = auto_invested.get(acc_id, Decimal(0)) + current_value
 
-        if incomplete:
-            # Omit holdings so Securo retains stored positions; sync() reports
-            # each investment account's gross balance as auto_invested_balance
-            # so Securo deducts those retained holdings without double-counting.
-            return None, {}
+        if incomplete_accounts:
+            if incomplete_accounts - set(accounts_by_id):
+                # An incomplete holding belongs to an account absent from /accounts/get,
+                # so it cannot be flagged per-account; omit the Item snapshot safely.
+                return None, {}, set()
+            filtered_holdings: list[dict[str, Any]] = []
+            filtered_keys: list[tuple[str, str]] = []
+            for holding, key in zip(holdings, holding_keys, strict=True):
+                if key[0] not in incomplete_accounts:
+                    filtered_holdings.append(holding)
+                    filtered_keys.append(key)
+            holdings = filtered_holdings
+            holding_keys = filtered_keys
+            for bad_acc in incomplete_accounts:
+                auto_invested.pop(bad_acc, None)
+
+        if len(holdings) > MAX_SYNC_HOLDINGS:
+            # Publishing a truncated snapshot would archive positions beyond the cap.
+            return None, {}, set()
+
+        if incomplete_accounts and not holdings and investment_account_ids.issubset(incomplete_accounts):
+            # Every investment account on the Item has an incomplete snapshot: omit
+            # `holdings` completely so Securo retains stored positions across the Item.
+            return None, {}, set()
 
         if holdings:
             trades_by_key = self._fetch_investment_trades(
@@ -1454,7 +1480,7 @@ class PlaidPlugin:
                 for holding, key in zip(holdings, holding_keys, strict=True):
                     holding["trades"] = trades_by_key.get(key, [])
 
-        return holdings, auto_invested
+        return holdings, auto_invested, incomplete_accounts
 
     def _fetch_investment_trades(
         self,
@@ -1844,10 +1870,13 @@ class PlaidPlugin:
         # 3. Investment holdings & trades (opt-in unless investments is a primary product)
         holdings_payload: list[dict[str, Any]] | None = None
         auto_invested_by_account: dict[str, Decimal] = {}
+        incomplete_holdings_accounts: set[str] = set()
         if has_investment_accounts and want_investments:
-            holdings_payload, auto_invested_by_account = self._fetch_investments(
-                context, access_token, accounts_by_id
-            )
+            (
+                holdings_payload,
+                auto_invested_by_account,
+                incomplete_holdings_accounts,
+            ) = self._fetch_investments(context, access_token, accounts_by_id)
 
         raw_cc_balances = state.get("credit_card_balances")
         prev_cc_balances: dict[str, str] = (
@@ -1914,18 +1943,24 @@ class PlaidPlugin:
             elif acc_type == "loan":
                 entry["loan_kind"] = _map_loan_kind(raw.get("subtype"))
             elif acc_type == "investment":
+                acc_holdings_incomplete = acc_id in incomplete_holdings_accounts
+                if acc_holdings_incomplete and holdings_payload is not None:
+                    entry["holdings_incomplete"] = True
                 if current_balance is not None:
                     auto_inv = auto_invested_by_account.get(acc_id)
                     if auto_inv is not None and auto_inv > 0:
                         auto_str = _money_fit(auto_inv)
                         if auto_str is not None:
                             entry["auto_invested_balance"] = auto_str
-                    elif holdings_payload is None and current_balance > 0:
+                    elif (
+                        (holdings_payload is None or acc_holdings_incomplete)
+                        and current_balance > 0
+                    ):
                         # Plaid investment account balances include securities when `current`
                         # is present (`available` is cash only, so never deduct when `current`
-                        # is null). When the holdings snapshot is omitted (incomplete valuation,
-                        # cross-currency holding, cap, or product unavailable), cap
-                        # auto_invested_balance at `current` so Securo deducts retained live
+                        # is null). When the holdings snapshot is omitted (Item-wide or for
+                        # this account due to incomplete valuation or a cross-currency holding),
+                        # cap auto_invested_balance at `current` so Securo deducts retained live
                         # holdings without double-counting net worth or pushing cash negative.
                         auto_str = _money_fit(current_balance)
                         if auto_str is not None:

@@ -9,19 +9,32 @@ import { Button } from '@/components/ui/button'
 import { plugins as pluginsApi } from '@/lib/api'
 import { invalidateSyncedRecords } from '@/lib/invalidate-queries'
 import { pluginPath } from '@/lib/plugin-format'
-import { clearPluginOAuthState, peekPluginOAuthState } from '@/lib/plugin-oauth'
+import { clearPluginOAuthStateIfMatches, peekPluginOAuthState } from '@/lib/plugin-oauth'
+
+type CallbackConnection = Awaited<ReturnType<typeof pluginsApi.oauthCallback>>
+
+type CallbackOutcome =
+  | { ok: true; connection: CallbackConnection }
+  | { ok: false; retryable: boolean; detail: string | null }
 
 /**
- * States already sent from this page load. StrictMode mounts twice, and the
- * state is single use, so it is sent once; kept in memory rather than in
- * storage, so a reload after a crash still finishes the sign-in.
+ * In-flight callback requests keyed by OAuth state.
+ *
+ * StrictMode mounts twice and the state is single use, so a request already in
+ * flight is shared rather than duplicated; if the user leaves while a request
+ * is pending and returns before it settles, the new mount attaches to the same
+ * promise and still observes success, Retry, or failure without hanging on the
+ * spinner.
  */
-const submitted = new Set<string>()
+const inFlight = new Map<string, Promise<CallbackOutcome>>()
 
 function isRetryableCallbackError(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false
   const status = err.response?.status
-  return !err.response || status === 409 || status === 429
+  // Only offer Retry when the server guaranteed it rejected BEFORE consuming
+  // the single-use OAuth state (409 sync lock busy, 429 rate-limited). A lost
+  // response cannot tell whether the server already consumed the state.
+  return status === 409 || status === 429
 }
 
 /** Where a service sends the browser back after signing in to a plugin's integration. */
@@ -39,68 +52,75 @@ export default function PluginOAuthCallbackPage() {
   const [retryError, setRetryError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const invalidHandledRef = useRef(false)
-  const mountedRef = useRef(true)
-  const retryPendingRef = useRef<string | null>(null)
 
   useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (retryPendingRef.current) {
-        submitted.delete(retryPendingRef.current)
-        retryPendingRef.current = null
-      }
-    }
-  }, [])
-
-  useEffect(() => {
+    if (retryError) return
     if (error || !state) {
       if (invalidHandledRef.current) return
       invalidHandledRef.current = true
-      clearPluginOAuthState()
+      clearPluginOAuthStateIfMatches(state)
       toast.error(error ? t('plugins.oauth.serviceError', { message: error }) : t('plugins.oauth.missing'))
       navigate('/plugins', { replace: true })
       return
     }
-    if (submitted.has(state)) return
-    submitted.add(state)
-    const callbackParams: Record<string, string> = {}
-    for (const [key, value] of new URLSearchParams(queryString).entries()) {
-      if (key && key !== 'state' && !(code && key === 'code')) callbackParams[key] = value
-    }
-    ;(async () => {
-      try {
-        const connection = await pluginsApi.oauthCallback(code, state, callbackParams)
-        retryPendingRef.current = null
-        clearPluginOAuthState()
-        await queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
-        invalidateSyncedRecords(queryClient)
-        toast.success(t('plugins.oauth.connected', { name: connection.name }))
-        navigate(`${pluginPath(connection.plugin_id)}?tab=connections`, { replace: true })
-      } catch (err) {
-        const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null
-        const message = typeof detail === 'string' ? detail : t('plugins.oauth.failed')
-        toast.error(message)
-        if (isRetryableCallbackError(err)) {
-          // The server preserved the single-use OAuth state (e.g. sync lock busy):
-          // keep state in `submitted` and sessionStorage while the retry screen is shown
-          // so effect dep updates (like lazy locale loading) don't auto-resubmit, but
-          // release `submitted` if this component unmounts (e.g. back/forward navigation).
-          if (!mountedRef.current) {
-            submitted.delete(state)
-            return
-          }
-          retryPendingRef.current = state
-          setRetryError(message)
-          return
-        }
-        retryPendingRef.current = null
-        submitted.delete(state)
-        clearPluginOAuthState()
-        navigate('/plugins', { replace: true })
+
+    let active = true
+    let pending = inFlight.get(state)
+    if (!pending) {
+      const callbackParams: Record<string, string> = {}
+      for (const [key, value] of new URLSearchParams(queryString).entries()) {
+        if (key && key !== 'state' && !(code && key === 'code')) callbackParams[key] = value
       }
-    })()
-  }, [code, state, error, queryString, attempt, navigate, queryClient, t])
+      pending = pluginsApi
+        .oauthCallback(code, state, callbackParams)
+        .then(
+          async (connection): Promise<CallbackOutcome> => {
+            clearPluginOAuthStateIfMatches(state)
+            await queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
+            invalidateSyncedRecords(queryClient)
+            return { ok: true, connection }
+          },
+          (err): CallbackOutcome => {
+            const retryable = isRetryableCallbackError(err)
+            if (!retryable) {
+              clearPluginOAuthStateIfMatches(state)
+            }
+            return {
+              ok: false,
+              retryable,
+              detail:
+                axios.isAxiosError(err) && typeof err.response?.data?.detail === 'string'
+                  ? err.response.data.detail
+                  : null,
+            }
+          },
+        )
+        .finally(() => {
+          inFlight.delete(state)
+        })
+      inFlight.set(state, pending)
+    }
+
+    void pending.then((outcome) => {
+      if (!active) return
+      if (outcome.ok) {
+        toast.success(t('plugins.oauth.connected', { name: outcome.connection.name }))
+        navigate(`${pluginPath(outcome.connection.plugin_id)}?tab=connections`, { replace: true })
+        return
+      }
+      const message = outcome.detail ?? t('plugins.oauth.failed')
+      toast.error(message)
+      if (outcome.retryable) {
+        setRetryError(message)
+        return
+      }
+      navigate('/plugins', { replace: true })
+    })
+
+    return () => {
+      active = false
+    }
+  }, [code, state, error, queryString, retryError, attempt, navigate, queryClient, t])
 
   if (retryError) {
     return (
@@ -112,8 +132,6 @@ export default function PluginOAuthCallbackPage() {
         <div className="flex items-center gap-2">
           <Button
             onClick={() => {
-              retryPendingRef.current = null
-              if (state) submitted.delete(state)
               setRetryError(null)
               setAttempt((current) => current + 1)
             }}
@@ -123,9 +141,7 @@ export default function PluginOAuthCallbackPage() {
           <Button
             variant="ghost"
             onClick={() => {
-              retryPendingRef.current = null
-              if (state) submitted.delete(state)
-              clearPluginOAuthState()
+              clearPluginOAuthStateIfMatches(state)
               navigate('/plugins', { replace: true })
             }}
           >

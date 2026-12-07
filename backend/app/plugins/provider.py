@@ -7,9 +7,11 @@ exactly the code a native provider's do.
 """
 from __future__ import annotations
 
+import copy
+from collections.abc import Collection, Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from app.plugins.contract import SYNCED_TEXT, Payload, column_amount
 from app.providers.base import (
@@ -32,6 +34,160 @@ CLOSED_ACCOUNT_REPLAY_SEQ_KEY = "_securo_closed_account_replay_seq"
 #: `BankConnection.settings` key holding the earliest `{"seq": int, "state": dict}`
 #: queued by `account_service.reopen_account` for the next plugin sync to restore.
 PENDING_REPLAY_STATE_KEY = "_securo_pending_replay_state"
+
+
+def _normalize_pending_account_states(
+    pending: dict[str, Any],
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    raw_accounts = pending.get("accounts")
+    accounts = (
+        list(dict.fromkeys(str(a) for a in raw_accounts if isinstance(a, str) and a))
+        if isinstance(raw_accounts, list)
+        else []
+    )
+    fallback_seq = int(pending.get("seq", 0))
+    raw_fallback_state = pending.get("state")
+    fallback_state: dict[str, Any] = (
+        dict(raw_fallback_state) if isinstance(raw_fallback_state, dict) else {}
+    )
+    raw_map = pending.get("account_states")
+    account_states: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_map, dict):
+        for ext_id in accounts:
+            entry = raw_map.get(ext_id)
+            if isinstance(entry, dict) and isinstance(entry.get("state"), dict):
+                account_states[ext_id] = {
+                    "seq": int(entry.get("seq", fallback_seq)),
+                    "state": copy.deepcopy(dict(entry["state"])),
+                }
+    for ext_id in accounts:
+        if ext_id not in account_states:
+            account_states[ext_id] = {
+                "seq": fallback_seq,
+                "state": copy.deepcopy(fallback_state),
+            }
+    return accounts, account_states
+
+
+def _build_pending_replay_entry(
+    accounts: list[str],
+    account_states: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    earliest = min(
+        (account_states[ext_id] for ext_id in accounts),
+        key=lambda entry: int(entry["seq"]),
+    )
+    return {
+        "seq": int(earliest["seq"]),
+        "state": copy.deepcopy(dict(earliest["state"])),
+        "accounts": list(accounts),
+        "account_states": {
+            ext_id: {
+                "seq": int(account_states[ext_id]["seq"]),
+                "state": copy.deepcopy(dict(account_states[ext_id]["state"])),
+            }
+            for ext_id in accounts
+        },
+    }
+
+
+def queue_pending_replay_state(
+    settings: dict[str, Any],
+    *,
+    seq: int,
+    checkpoint_state: dict[str, Any],
+    account_external_ids: Sequence[str],
+) -> None:
+    """Merge a pending replay checkpoint into `settings[PENDING_REPLAY_STATE_KEY]`,
+    retaining each account's earliest `(seq, state)` and setting the top-level
+    `(seq, state)` to the earliest among all pending accounts."""
+    clean_ids = list(dict.fromkeys(str(a) for a in account_external_ids if isinstance(a, str) and a))
+    if not clean_ids:
+        return
+    existing_pending = settings.get(PENDING_REPLAY_STATE_KEY)
+    existing_accounts: list[str] = []
+    account_states: dict[str, dict[str, Any]] = {}
+    if isinstance(existing_pending, dict) and isinstance(existing_pending.get("state"), dict):
+        existing_accounts, account_states = _normalize_pending_account_states(existing_pending)
+    merged_accounts = list(dict.fromkeys([*existing_accounts, *clean_ids]))
+    for ext_id in clean_ids:
+        current = account_states.get(ext_id)
+        if current is None or seq < int(current["seq"]):
+            account_states[ext_id] = {
+                "seq": seq,
+                "state": copy.deepcopy(dict(checkpoint_state)),
+            }
+    settings[PENDING_REPLAY_STATE_KEY] = _build_pending_replay_entry(
+        merged_accounts, account_states
+    )
+
+
+def defer_pending_replay_accounts(
+    settings: dict[str, Any],
+    account_external_ids: Sequence[str],
+) -> bool:
+    """Move closed accounts out of `PENDING_REPLAY_STATE_KEY` back into
+    `CLOSED_ACCOUNT_REPLAY_STATES_KEY`, keeping each account's earliest
+    checkpoint so open accounts do not keep rewinding while it stays closed."""
+    targets = {str(a) for a in account_external_ids if isinstance(a, str) and a}
+    if not targets:
+        return False
+    pending = settings.get(PENDING_REPLAY_STATE_KEY)
+    if not isinstance(pending, dict) or not isinstance(pending.get("state"), dict):
+        return False
+    pending_accounts, account_states = _normalize_pending_account_states(pending)
+    moving = [ext_id for ext_id in pending_accounts if ext_id in targets]
+    if not moving:
+        return False
+    closed_states = (
+        copy.deepcopy(dict(settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY]))
+        if isinstance(settings.get(CLOSED_ACCOUNT_REPLAY_STATES_KEY), dict)
+        else {}
+    )
+    for ext_id in moving:
+        moved_entry = account_states[ext_id]
+        existing_closed = closed_states.get(ext_id)
+        if (
+            not isinstance(existing_closed, dict)
+            or not isinstance(existing_closed.get("state"), dict)
+            or int(moved_entry["seq"]) < int(existing_closed.get("seq", 0))
+        ):
+            closed_states[ext_id] = {
+                "seq": int(moved_entry["seq"]),
+                "state": copy.deepcopy(dict(moved_entry["state"])),
+            }
+    settings[CLOSED_ACCOUNT_REPLAY_STATES_KEY] = closed_states
+    remaining = [ext_id for ext_id in pending_accounts if ext_id not in targets]
+    if remaining:
+        settings[PENDING_REPLAY_STATE_KEY] = _build_pending_replay_entry(
+            remaining, account_states
+        )
+    else:
+        settings.pop(PENDING_REPLAY_STATE_KEY, None)
+    return True
+
+
+def complete_pending_replay_accounts(
+    settings: dict[str, Any],
+    processed_account_ids: Collection[str],
+) -> None:
+    """Drop accounts whose transaction feed just finished replaying from
+    `PENDING_REPLAY_STATE_KEY` (updating top-level seq/state if others remain)."""
+    pending = settings.get(PENDING_REPLAY_STATE_KEY)
+    if not isinstance(pending, dict) or not isinstance(pending.get("state"), dict):
+        return
+    pending_accounts, account_states = _normalize_pending_account_states(pending)
+    if not pending_accounts:
+        if processed_account_ids:
+            settings.pop(PENDING_REPLAY_STATE_KEY, None)
+        return
+    remaining = [ext_id for ext_id in pending_accounts if ext_id not in processed_account_ids]
+    if remaining:
+        settings[PENDING_REPLAY_STATE_KEY] = _build_pending_replay_entry(
+            remaining, account_states
+        )
+    else:
+        settings.pop(PENDING_REPLAY_STATE_KEY, None)
 
 
 def provider_name(plugin_id: str) -> str:
@@ -78,6 +234,13 @@ class PluginPayloadProvider(BankProvider):
         # advances, but whose absence of older IDs is not evidence of removal.
         self.incremental_account_ids: set[str] = {
             account.external_id for account in self._accounts if account.incremental
+        }
+        # Accounts whose holdings were omitted from an otherwise authoritative
+        # `holdings` snapshot (e.g. a cross-currency position). The pipeline
+        # keeps their stored assets unarchived and counts those stored assets
+        # when resolving `auto_invested_balance` deductions.
+        self.incomplete_holdings_account_ids: set[str] = {
+            account.external_id for account in self._accounts if account.holdings_incomplete
         }
         # Populated by `connection_service.sync_connection` when an incremental
         # payload carried deltas for a closed account that sync intentionally left
