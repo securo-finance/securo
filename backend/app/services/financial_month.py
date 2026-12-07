@@ -148,9 +148,16 @@ def shift_key(key: str, delta: int) -> str:
 
 
 def key_expression(
-    rule: FinancialMonthRule, date_col: Any, first: date, last: date
+    rule: FinancialMonthRule,
+    date_col: Any,
+    first: date,
+    last: date,
+    unit: Literal["month", "year"] = "month",
 ) -> ColumnElement[Any]:
     """SQL giving the financial month key of `date_col`, for grouping rows.
+
+    With `unit="year"` it gives the key's year instead, so the buckets are the
+    financial months keyed January to December.
 
     `first` and `last` bound the dates the query reads; a row outside them has
     no key. Under the default rule this is `to_char(date_col, 'YYYY-MM')`.
@@ -158,9 +165,10 @@ def key_expression(
     its values written into the SQL: PostgreSQL has to see the same expression
     in SELECT and GROUP BY, and two sets of bound parameters are not the same.
     """
+    width = 7 if unit == "month" else 4
     months = months_between(rule, first, last)
     if rule == DEFAULT_RULE or not months:
-        return func.to_char(date_col, "YYYY-MM")
+        return func.to_char(date_col, "YYYY-MM" if unit == "month" else "YYYY")
     return case(
         *(
             (
@@ -168,7 +176,7 @@ def key_expression(
                     date_col >= literal(m.start, literal_execute=True),
                     date_col <= literal(m.end, literal_execute=True),
                 ),
-                literal(m.key, literal_execute=True),
+                literal(m.key[:width], literal_execute=True),
             )
             for m in months
         )
