@@ -1621,8 +1621,10 @@ async def _future_installments(
     holds, each as (purchase date, signed amount in the account's currency).
 
     Only accounts for which ``_holds_future_installments`` is true, and only
-    rows that say which purchase they belong to: a future row without a
-    purchase date stays in every snapshot, as before (#1554). Status does not
+    rows the provider sent (``source == "sync"``) that say which purchase they
+    belong to: a future row without a purchase date stays in every snapshot,
+    as before (#1554), and a series entered by hand is not in the provider's
+    balance. Status does not
     matter, since the provider balance holds them pending or posted. Ignored
     rows and rows in an ignored category stay out, as everywhere else in a
     balance. ``after`` keeps only the rows whose ``after_col`` (their date by
@@ -1650,7 +1652,7 @@ async def _future_installments(
             Transaction.date > today,
             *later,
             Transaction.installment_purchase_date.is_not(None),
-            Transaction.source != "opening_balance",
+            Transaction.source == "sync",
             Transaction.is_ignored == False,
             or_(
                 Transaction.category_id.is_(None),
@@ -2561,7 +2563,7 @@ async def _installment_purchase_effects_by_date(
             Account.credit_limit.is_not(None),
             Transaction.date > today,
             Transaction.installment_purchase_date.is_not(None),
-            Transaction.source != "opening_balance",
+            Transaction.source == "sync",
         )
     )
 

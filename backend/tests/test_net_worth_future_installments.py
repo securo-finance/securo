@@ -56,11 +56,12 @@ async def _charge(
     status: str = "pending", ignored: bool = False,
     category_id: Optional[uuid.UUID] = None,
     currency: Optional[str] = None, amount_account: Optional[str] = None,
+    source: str = "sync",
 ) -> Transaction:
     row = Transaction(
         id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
         account_id=card.id, description="Purchase", amount=Decimal(str(amount)),
-        date=on, type="debit", source="sync", currency=currency or card.currency,
+        date=on, type="debit", source=source, currency=currency or card.currency,
         amount_account=Decimal(amount_account) if amount_account is not None else None,
         status=status, category_id=category_id,
         installment_purchase_date=purchased, installment_number=number,
@@ -490,3 +491,28 @@ async def test_a_month_end_purchase_stays_on_its_day(session, test_user, test_wo
     )
 
     assert list(effects) == [purchased]
+
+
+@pytest.mark.asyncio
+async def test_a_series_entered_by_hand_on_a_connected_card_is_not_held(
+    session, test_user, test_workspace
+):
+    """The provider's balance holds only the installments it sent. A series
+    the user entered by hand (source manual) is not in it, so a past snapshot
+    keeps it out as before and no curve applies it on its purchase day."""
+    today = date.today()
+    purchased = today - timedelta(days=5)
+    card = await _card(session, test_user, test_workspace, balance="0", credit_limit="5000")
+    for number, months_ahead in ((1, 1), (2, 2)):
+        await _charge(
+            session, card, 200, today.replace(day=1) + timedelta(days=32 * months_ahead),
+            purchased=purchased, number=number, source="manual",
+        )
+
+    before = await _account_balance_at(session, card, today - timedelta(days=10))
+    effects = await _installment_purchase_effects_by_date(
+        session, test_workspace.id, purchased - timedelta(days=1), today + timedelta(days=1),
+    )
+
+    assert before == pytest.approx(0.0)
+    assert effects == {}
