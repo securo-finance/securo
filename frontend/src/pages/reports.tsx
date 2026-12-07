@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { loadReportsRange, saveReportsRange, type ReportsRange } from '@/lib/remembered-range'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useSearchParams } from 'react-router-dom'
@@ -248,6 +248,56 @@ function storedReportsRange(tab: ReportTab): ReportsRange | null {
     ? stored.interval
     : tab.fallbackInterval
   return { ...stored, interval, ...(isCustom ? {} : { from: '', to: '' }) }
+}
+
+/**
+ * The report tabs. A click marks its tab at once and renders the report as a
+ * transition: a tab's charts take a few hundred milliseconds to render on a
+ * slower machine, and rendered inside the click they kept the old tab marked
+ * for that long, as if the click had not been taken. The marked tab lives
+ * here, so marking it renders only this list, not the whole page.
+ */
+function ReportTabList({ tabs, activeTab, onSelect }: {
+  tabs: ReportTab[]
+  activeTab: string
+  onSelect: (key: string) => void
+}) {
+  const { t } = useTranslation()
+  const [switching, startSwitch] = useTransition()
+  const [clicked, setClicked] = useState<string | null>(null)
+  const marked = switching && clicked ? clicked : activeTab
+  return (
+    <>
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          onClick={() => {
+            if (!tab.enabled) return
+            setClicked(tab.key)
+            startSwitch(() => onSelect(tab.key))
+          }}
+          disabled={!tab.enabled}
+          className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
+            marked === tab.key
+              ? 'text-foreground'
+              : tab.enabled
+                ? 'text-muted-foreground hover:text-foreground'
+                : 'text-muted-foreground/50 cursor-not-allowed'
+          }`}
+        >
+          {tab.label ?? t(tab.labelKey)}
+          {!tab.enabled && (
+            <span className="ms-1.5 text-[10px] text-muted-foreground/50">
+              {t('reports.comingSoon')}
+            </span>
+          )}
+          {marked === tab.key && (
+            <span className="absolute bottom-0 start-0 end-0 h-0.5 bg-primary rounded-full" />
+          )}
+        </button>
+      ))}
+    </>
+  )
 }
 
 export default function ReportsPage() {
@@ -1036,30 +1086,11 @@ export default function ReportsPage() {
       {/* Every report shows: tabs wrap on wider screens, and scroll by swipe on a phone. */}
       <div className="flex items-start gap-1 mb-5 border-b border-border">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
-        {shownTabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => { if (tab.enabled) { openedOnLayout.current = true; handleSelectTab(tab.key) } }}
-            disabled={!tab.enabled}
-            className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors ${
-              activeTab === tab.key
-                ? 'text-foreground'
-                : tab.enabled
-                  ? 'text-muted-foreground hover:text-foreground'
-                  : 'text-muted-foreground/50 cursor-not-allowed'
-            }`}
-          >
-            {tab.label ?? t(tab.labelKey)}
-            {!tab.enabled && (
-              <span className="ms-1.5 text-[10px] text-muted-foreground/50">
-                {t('reports.comingSoon')}
-              </span>
-            )}
-            {activeTab === tab.key && (
-              <span className="absolute bottom-0 start-0 end-0 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-        ))}
+        <ReportTabList
+          tabs={shownTabs}
+          activeTab={activeTab}
+          onSelect={(key) => { openedOnLayout.current = true; handleSelectTab(key) }}
+        />
         </div>
         <Hint label={t('library.manageReports')}>
           <Button
