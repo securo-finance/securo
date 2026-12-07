@@ -1941,6 +1941,43 @@
     "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
     "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
   },
+  "categoryFallback": {
+    "title": "Wenn keine Regel greift",
+    "hint": "Was mit einer Transaktion passiert, die keine der Regeln oben kategorisiert hat.",
+    "leaveUncategorized": "Ohne Kategorie lassen",
+    "askAgent": "Einen Agenten fragen",
+    "readOnlyAgent": "Ein Agent kategorisiert sie: {{name}}",
+    "noAgents": "Du hast noch keine Agenten.",
+    "createAgent": "Erstelle einen unter Agenten",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (von einem anderen Mitglied)",
+    "mode": "Modus",
+    "modeSuggest": "Vorschlagen",
+    "modeApply": "Anwenden",
+    "modeSuggestHint": "Der Agent schlägt eine Kategorie vor, und du nimmst sie unter „Wartet auf Sie“ an oder lehnst sie ab.",
+    "modeApplyHint": "Der Agent setzt die Kategorie selbst; du kannst sie weiterhin ändern.",
+    "privacyHint": "Er liest Beschreibung, Empfänger, Betrag und Datum über die LLM-Verbindung des Agenten.",
+    "pending": "Vorschläge zu prüfen: {{count}}",
+    "runNow": "Ältere kategorisieren · {{count}}",
+    "running": "Wird kategorisiert…",
+    "allRead": "Alle Transaktionen ohne Kategorie wurden gelesen.",
+    "runQueued": "Der Agent liest deine Transaktionen ohne Kategorie.",
+    "runError": "Der Agent konnte nicht gestartet werden.",
+    "saveError": "Speichern fehlgeschlagen.",
+    "suggestedByAgentConfidence": "Vom Agenten vorgeschlagen ({{confidence}} % sicher)",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "accepted": "Kategorien aktualisiert: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× angenommen. Eine Regel erstellen, damit der Agent nicht mehr nötig ist?",
+    "createRule": "Regel erstellen",
+    "ruleCreated": "Regel erstellt",
+    "acceptAll": "Alle annehmen ({{count}})",
+    "queueTitle": "Vom Agenten vorgeschlagene Kategorien",
+    "queueHint": "Transaktionen, die keine Regel kategorisiert hat. Der Agent hat eine Kategorie gewählt; nimm sie an oder lehne sie ab.",
+    "mayBe": "vielleicht",
+    "agentBadge": "Agent",
+    "autoHint": "Neue Transaktionen werden automatisch gelesen, innerhalb einer Minute."
+  },
   "categories": {
     "title": "Kategorien",
     "addCategory": "Kategorie hinzufügen",
@@ -5098,6 +5135,10 @@
       "title": "Zuordnungen zu prüfen: {{number}}",
       "detail": "Securo hat mögliche Zuordnungen gefunden und braucht deine Antwort."
     },
+    "categorySuggestion": {
+      "title": "Kategorien zu prüfen: {{number}}",
+      "detail": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
+    },
     "invoice": {
       "title": "{{name}}: Rechnung überfällig",
       "detail": "{{amount}}, fällig am {{date}}."
@@ -5160,6 +5201,10 @@
       "agent_routine": {
         "label": "Routinen",
         "hint": "Die Routine eines Agenten hat etwas berichtet."
+      },
+      "category_suggestions": {
+        "label": "Vom Agenten vorgeschlagene Kategorien",
+        "hint": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
       }
     },
     "group": {

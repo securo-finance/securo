@@ -170,7 +170,7 @@ function RecurringTab() {
     queryFn: recurringApi.list,
   })
 
-  // `?source=detected` (the notification's link, ADR 0076) shows only the
+  // `?source=detected` (the notification's link, ADR 0077) shows only the
   // records Securo created from patterns in the transactions.
   const [searchParams, setSearchParams] = useSearchParams()
   const onlyDetected = searchParams.get('source') === 'detected'

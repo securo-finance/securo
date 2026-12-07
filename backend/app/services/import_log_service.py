@@ -14,7 +14,7 @@ async def undo_transaction_import(
     session: AsyncSession, workspace_id: uuid.UUID, log: ImportLog
 ) -> None:
     """Delete what a statement import wrote: its transactions, their
-    attachments, the detected recurring records only it supports (ADR 0076),
+    attachments, the detected recurring records only it supports (ADR 0077),
     and the log itself. Commits."""
     from app.services.attachment_service import cleanup_attachment_files
 

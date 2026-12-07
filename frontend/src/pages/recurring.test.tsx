@@ -1,5 +1,5 @@
 /**
- * Detected recurring records on the Recurring page (ADR 0076): a "Detected"
+ * Detected recurring records on the Recurring page (ADR 0077): a "Detected"
  * label on the ones Securo created, and `?source=detected` (the
  * notification's link) showing only those.
  */

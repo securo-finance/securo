@@ -2623,7 +2623,7 @@ async def handle_oauth_callback(
         connection.last_sync_at = datetime.now(timezone.utc)
         landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
-        # The connection's first sync: the detection runs in full (ADR 0076).
+        # The connection's first sync: the detection runs in full (ADR 0077).
         if landed_account_ids:
             recurring_detection_service.queue_detection(
                 workspace_id, landed_account_ids, "first_sync"
@@ -6973,7 +6973,7 @@ async def _sync_connection(
             )
         landed_account_ids = await _accounts_of(session, new_tx_ids)
         await session.commit()
-        # After the commit, so the run reads what this sync wrote (ADR 0076).
+        # After the commit, so the run reads what this sync wrote (ADR 0077).
         if landed_account_ids:
             recurring_detection_service.queue_detection(
                 workspace_id, landed_account_ids, "first_sync" if first_sync else "sync"

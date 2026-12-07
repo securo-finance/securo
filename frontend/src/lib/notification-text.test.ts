@@ -41,7 +41,7 @@ it("tells a routine's report in the agent's words and opens it in the agent's ro
   expect(notificationTarget(item)).toBe('/agents/a1?tab=routines&run=run1')
 })
 
-describe('detected recurring records (ADR 0076)', () => {
+describe('detected recurring records (ADR 0077)', () => {
   const bundles = i18next.createInstance()
 
   beforeAll(async () => {

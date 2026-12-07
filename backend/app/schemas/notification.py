@@ -10,6 +10,7 @@ NotificationKind = Literal[
     "budget_threshold",
     "flag_overdue",
     "reconciliation_pending",
+    "category_suggestions",
     "invoice_overdue",
     "group_expense",
     "group_settlement",

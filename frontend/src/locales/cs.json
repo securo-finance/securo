@@ -2060,6 +2060,43 @@
     "activeHint": "Pravidlo je aktivní. Kliknutím ho vypnete",
     "inactiveHint": "Pravidlo je neaktivní. Kliknutím ho zapnete"
   },
+  "categoryFallback": {
+    "title": "Když žádné pravidlo neodpovídá",
+    "hint": "Co se stane s transakcí, kterou žádné z pravidel výše nezařadilo.",
+    "leaveUncategorized": "Nechat bez kategorie",
+    "askAgent": "Požádat agenta",
+    "readOnlyAgent": "Zařazuje je agent: {{name}}",
+    "noAgents": "Zatím nemáte žádné agenty.",
+    "createAgent": "Vytvořte si ho v Agentech",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (jiného člena)",
+    "mode": "Režim",
+    "modeSuggest": "Navrhovat",
+    "modeApply": "Použít",
+    "modeSuggestHint": "Agent navrhne kategorii a vy ji přijmete nebo odmítnete v kartě „Čeká na vás“.",
+    "modeApplyHint": "Agent nastaví kategorii sám; stále ji můžete změnit.",
+    "privacyHint": "Čte popis, příjemce, částku a datum přes LLM připojení agenta.",
+    "pending": "Návrhy ke kontrole: {{count}}",
+    "runNow": "Zařadit starší · {{count}}",
+    "running": "Zařazování…",
+    "allRead": "Všechny transakce bez kategorie byly přečteny.",
+    "runQueued": "Agent čte vaše transakce bez kategorie.",
+    "runError": "Agenta se nepodařilo spustit.",
+    "saveError": "Nepodařilo se uložit.",
+    "suggestedByAgentConfidence": "Navrženo agentem (jistota {{confidence}} %)",
+    "accept": "Přijmout",
+    "reject": "Odmítnout",
+    "accepted": "Aktualizované kategorie: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, přijato {{count}}×. Vytvořit pravidlo, aby agent už nebyl potřeba?",
+    "createRule": "Vytvořit pravidlo",
+    "ruleCreated": "Pravidlo vytvořeno",
+    "acceptAll": "Přijmout vše ({{count}})",
+    "queueTitle": "Kategorie navržené agentem",
+    "queueHint": "Transakce, které žádné pravidlo nezařadilo. Agent vybral kategorii; přijměte ji nebo odmítněte.",
+    "mayBe": "možná",
+    "agentBadge": "Agent",
+    "autoHint": "Nové transakce se čtou automaticky, do minuty."
+  },
   "categories": {
     "title": "Kategorie",
     "addCategory": "Přidat kategorii",
@@ -5309,6 +5346,10 @@
       "title": "Shody ke kontrole: {{number}}",
       "detail": "Securo našlo možné shody a potřebuje vaši odpověď."
     },
+    "categorySuggestion": {
+      "title": "Kategorie ke kontrole: {{number}}",
+      "detail": "Agent navrhl kategorie pro transakce, které nezachytilo žádné pravidlo."
+    },
     "invoice": {
       "title": "{{name}}: faktura po splatnosti",
       "detail": "{{amount}}, splatnost {{date}}."
@@ -5371,6 +5412,10 @@
       "agent_routine": {
         "label": "Rutiny",
         "hint": "Rutina agenta něco oznámila."
+      },
+      "category_suggestions": {
+        "label": "Kategorie navržené agentem",
+        "hint": "Agent navrhl kategorie pro transakce, které nezachytilo žádné pravidlo."
       }
     },
     "group": {

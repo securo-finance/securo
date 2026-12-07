@@ -106,7 +106,7 @@ class RecurringTransactionRead(BaseModel):
     has_category_lines: bool = False
     category_lines: list[TransactionCategoryLineRead] = []
     # "detected" when Securo created it from a pattern in the transactions
-    # (ADR 0076); null when a person made it.
+    # (ADR 0077); null when a person made it.
     source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

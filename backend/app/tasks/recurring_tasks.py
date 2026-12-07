@@ -112,13 +112,13 @@ def detect_recurring_on_new_transactions(
     import_log_id: Optional[str] = None,
 ) -> dict:
     """Celery task: create recurring records from patterns in the transactions
-    that just landed (ADR 0076). Queued after a sync or an import commits."""
+    that just landed (ADR 0077). Queued after a sync or an import commits."""
     return asyncio.run(_detect(workspace_id, account_ids, trigger, import_log_id))
 
 
 async def _queue_deferred() -> int:
     """Queue a `deferred` run for every workspace whose debounced syncs left
-    accounts waiting and whose window has passed (ADR 0076)."""
+    accounts waiting and whose window has passed (ADR 0077)."""
     from datetime import datetime, timezone
 
     from app.models.recurring_detection import RecurringDetectionState

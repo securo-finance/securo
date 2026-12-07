@@ -1,4 +1,4 @@
-"""Recurring records created from patterns when transactions land (ADR 0076).
+"""Recurring records created from patterns when transactions land (ADR 0077).
 
 A connection sync, a plugin connection's sync and a file import queue one
 detection run after they commit (`queue_detection`). The run

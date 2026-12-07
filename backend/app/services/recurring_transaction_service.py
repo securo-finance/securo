@@ -325,7 +325,7 @@ async def update_recurring_transaction(
     try:
         await session.flush()
     except IntegrityError as exc:
-        # A detected record turned into another one's direction (ADR 0076), or
+        # A detected record turned into another one's direction (ADR 0077), or
         # a bill edited into one that exists: a 409, never a 500.
         await session.rollback()
         detected = "detected_key" in str(exc.orig)
@@ -380,7 +380,7 @@ async def delete_recurring_transaction(
         return False
 
     # A detected record someone deletes was not recurring to them: its
-    # pattern is never created again (ADR 0076).
+    # pattern is never created again (ADR 0077).
     await recurring_detection_service.dismiss_detected(session, recurring)
     await session.delete(recurring)
     await session.commit()

@@ -31,7 +31,7 @@ celery_app.conf.beat_schedule = {
     },
     "run-deferred-recurring-detection-hourly": {
         "task": "app.tasks.recurring_tasks.run_deferred_recurring_detection",
-        # Accounts a debounced sync left; queues a run only where some wait (ADR 0076).
+        # Accounts a debounced sync left; queues a run only where some wait (ADR 0077).
         "schedule": 60 * 60,
     },
     "generate-recurring-invoices-daily": {
@@ -100,6 +100,13 @@ if feature_flag("AGENTS_ENABLED"):
         "task": "app.agents.tasks.routines.fire_due_routines",
         "schedule": 60,
     }
+    # Category fallback (ADR 0076): workspaces that picked an agent for what
+    # the rules leave uncategorized. Each workspace runs in its own task, which
+    # calls the model only when a new transaction is waiting.
+    celery_app.conf.beat_schedule["category-fallback-sweep"] = {
+        "task": "app.tasks.category_fallback_tasks.sweep",
+        "schedule": 60,
+    }
 
 celery_app.conf.include = [
     "app.tasks.sync_tasks",
@@ -112,6 +119,8 @@ celery_app.conf.include = [
     "app.tasks.plugin_tasks",
     # Dispatched only by the document routes (DOCUMENT_AI_ENABLED).
     "app.tasks.document_tasks",
+    # Scheduled and dispatched only with AGENTS_ENABLED (ADR 0076).
+    "app.tasks.category_fallback_tasks",
     # Optional agents module — registering the import is harmless when
     # AGENTS_ENABLED=false (the task just won't be dispatched).
     "app.agents.tasks.ingest",

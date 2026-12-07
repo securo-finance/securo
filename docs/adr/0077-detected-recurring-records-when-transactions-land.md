@@ -1,4 +1,4 @@
-# 0076. Detected recurring records are created when transactions land
+# 0077. Detected recurring records are created when transactions land
 
 - Status: Accepted
 - Date: 2026-12-07
@@ -33,4 +33,4 @@ Securo already finds recurring patterns in the transactions (`backend/app/servic
 
 ## Enforced by
 
-`backend/tests/test_recurring_detection.py` (queueing after the commit from each entry point and a failing queue, debounced runs and the deferred pass, the thresholds on whole charges and the two-charge yearly and semiannual bills, duplicates, the bounded key, the 409 on edit, credit cards, dismissal, undo import and its races, idempotency, the notification, backup and restore), `backend/tests/test_provider_plugins.py` (a plugin connection's sync), `backend/tests/test_workspace_boundary_schema.py`, `backend/tests/test_schema_matches_migrations_postgres.py` (migration 159), `frontend/src/pages/recurring.test.tsx`, `frontend/src/lib/notification-text.test.ts`.
+`backend/tests/test_recurring_detection.py` (queueing after the commit from each entry point and a failing queue, debounced runs and the deferred pass, the thresholds on whole charges and the two-charge yearly and semiannual bills, duplicates, the bounded key, the 409 on edit, credit cards, dismissal, undo import and its races, idempotency, the notification, backup and restore), `backend/tests/test_provider_plugins.py` (a plugin connection's sync), `backend/tests/test_workspace_boundary_schema.py`, `backend/tests/test_schema_matches_migrations_postgres.py` (migration 160), `frontend/src/pages/recurring.test.tsx`, `frontend/src/lib/notification-text.test.ts`.

@@ -1940,6 +1940,43 @@
     "activeHint": "ルールは有効です。クリックで無効にします",
     "inactiveHint": "ルールは無効です。クリックで有効にします"
   },
+  "categoryFallback": {
+    "title": "どのルールにも一致しないとき",
+    "hint": "上のどのルールでも分類されなかった取引の扱い。",
+    "leaveUncategorized": "未分類のままにする",
+    "askAgent": "エージェントに任せる",
+    "readOnlyAgent": "エージェントが分類します: {{name}}",
+    "noAgents": "まだエージェントがありません。",
+    "createAgent": "エージェントで作成",
+    "agent": "エージェント",
+    "othersAgent": "{{name}}(他のメンバーのもの)",
+    "mode": "モード",
+    "modeSuggest": "提案",
+    "modeApply": "適用",
+    "modeSuggestHint": "エージェントがカテゴリを提案し、「要対応」で承認または却下します。",
+    "modeApplyHint": "エージェントがカテゴリを自動で設定します。あとから変更できます。",
+    "privacyHint": "エージェント自身のLLM接続を通じて、説明・支払先・金額・日付を読み取ります。",
+    "pending": "確認待ちの提案: {{count}}",
+    "runNow": "過去の取引を分類 · {{count}}",
+    "running": "分類中…",
+    "allRead": "未分類の取引はすべて読み取り済みです。",
+    "runQueued": "エージェントが未分類の取引を読み取っています。",
+    "runError": "エージェントを開始できませんでした。",
+    "saveError": "保存できませんでした。",
+    "suggestedByAgentConfidence": "エージェントの提案(確信度 {{confidence}}%)",
+    "accept": "承認",
+    "reject": "却下",
+    "accepted": "更新したカテゴリ: {{count}}",
+    "ruleHint": "{{label}} → {{category}} を {{count}} 回承認しました。エージェントが不要になるようルールを作成しますか?",
+    "createRule": "ルールを作成",
+    "ruleCreated": "ルールを作成しました",
+    "acceptAll": "すべて承認({{count}})",
+    "queueTitle": "エージェントが提案したカテゴリ",
+    "queueHint": "どのルールでも分類されなかった取引です。エージェントが選んだカテゴリを承認または却下してください。",
+    "mayBe": "候補:",
+    "agentBadge": "エージェント",
+    "autoHint": "新しい取引は1分以内に自動で読み取られます。"
+  },
   "categories": {
     "title": "カテゴリ",
     "addCategory": "カテゴリを追加",
@@ -5097,6 +5134,10 @@
       "title": "確認待ちの照合：{{number}}",
       "detail": "照合の候補が見つかりました。回答が必要です。"
     },
+    "categorySuggestion": {
+      "title": "確認待ちのカテゴリ: {{number}}",
+      "detail": "どのルールにも一致しなかった取引に、エージェントがカテゴリを提案しました。"
+    },
     "invoice": {
       "title": "{{name}}：請求書の期限切れ",
       "detail": "{{amount}}、期日は{{date}}でした。"
@@ -5159,6 +5200,10 @@
       "agent_routine": {
         "label": "ルーティン",
         "hint": "エージェントのルーティンが報告しました。"
+      },
+      "category_suggestions": {
+        "label": "エージェントが提案したカテゴリ",
+        "hint": "どのルールにも一致しなかった取引に、エージェントがカテゴリを提案しました。"
       }
     },
     "group": {

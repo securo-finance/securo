@@ -1541,7 +1541,7 @@ export interface RecurringTransaction {
   /** Split across categories: every occurrence starts with these parts. */
   has_category_lines?: boolean
   category_lines?: TransactionCategoryLine[]
-  /** `detected` when Securo created it from a pattern in the transactions (ADR 0076); null when a person made it. */
+  /** `detected` when Securo created it from a pattern in the transactions (ADR 0077); null when a person made it. */
   source?: 'detected' | null
 }
 
@@ -3090,6 +3090,7 @@ export type AppNotificationKind =
   | 'budget_threshold'
   | 'flag_overdue'
   | 'reconciliation_pending'
+  | 'category_suggestions'
   | 'invoice_overdue'
   | 'group_expense'
   | 'group_settlement'
@@ -3149,6 +3150,7 @@ export type AppNotification = {
     }
   | { kind: 'flag_overdue'; data: { count: number } }
   | { kind: 'reconciliation_pending'; data: { count: number } }
+  | { kind: 'category_suggestions'; data: { count: number } }
   | {
       kind: 'invoice_overdue'
       data: { invoice_id: string; name: string; date: string; amount: string; currency: string }

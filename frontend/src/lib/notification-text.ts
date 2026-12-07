@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Repeat, Unplug, Users, type LucideIcon } from 'lucide-react'
+import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Repeat, Sparkles, Unplug, Users, type LucideIcon } from 'lucide-react'
 import { forwardArrow } from '@/lib/format'
 import type { AppNotification, AppNotificationKind, QuotaCounterExcess } from '@/types'
 
@@ -9,6 +9,7 @@ export const NOTIFICATION_ICONS: Record<AppNotificationKind, LucideIcon> = {
   budget_threshold: PiggyBank,
   flag_overdue: Flag,
   reconciliation_pending: Link2,
+  category_suggestions: Sparkles,
   invoice_overdue: ReceiptText,
   group_expense: Users,
   group_settlement: HandCoins,
@@ -82,6 +83,11 @@ export function describeNotification(
         title: t('notifications.match.title', { number: item.data.count }),
         detail: t('notifications.match.detail'),
       }
+    case 'category_suggestions':
+      return {
+        title: t('notifications.categorySuggestion.title', { number: item.data.count }),
+        detail: t('notifications.categorySuggestion.detail'),
+      }
     case 'invoice_overdue':
       return {
         title: t('notifications.invoice.title', { name: item.data.name }),
@@ -137,7 +143,7 @@ export function describeNotification(
       // The title is the agent's own words, in the person's language (ADR 0070).
       return { title: item.data.title, detail: t('notifications.routine.detail', { name: item.data.routine }) }
     case 'recurring_detected':
-      // The assistant found them when agents are on; otherwise Securo did (ADR 0076).
+      // The assistant found them when agents are on; otherwise Securo did (ADR 0077).
       return {
         title: t(item.data.assistant ? 'notifications.detected.assistant' : 'notifications.detected.neutral', {
           count: item.data.count,
@@ -162,6 +168,7 @@ export function notificationTarget(item: AppNotification): string {
     case 'flag_overdue':
       return '/transactions?flagged=overdue'
     case 'reconciliation_pending':
+    case 'category_suggestions':
       return '/rules?tab=queue'
     case 'invoice_overdue':
       return `/invoices/${item.data.invoice_id}`

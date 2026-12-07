@@ -1,4 +1,4 @@
-"""Recurring records created from patterns when transactions land (ADR 0076)."""
+"""Recurring records created from patterns when transactions land (ADR 0077)."""
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal

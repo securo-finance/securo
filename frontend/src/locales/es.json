@@ -1946,6 +1946,43 @@
     "activeHint": "Regla activa. Haz clic para desactivarla",
     "inactiveHint": "Regla inactiva. Haz clic para activarla"
   },
+  "categoryFallback": {
+    "title": "Cuando ninguna regla coincida",
+    "hint": "Qué pasa con una transacción que ninguna regla de arriba categorizó.",
+    "leaveUncategorized": "Dejar sin categoría",
+    "askAgent": "Pedírselo a un agente",
+    "readOnlyAgent": "Un agente las categoriza: {{name}}",
+    "noAgents": "Aún no tienes agentes.",
+    "createAgent": "Crea uno en Agentes",
+    "agent": "Agente",
+    "othersAgent": "{{name}} (de otro miembro)",
+    "mode": "Modo",
+    "modeSuggest": "Sugerir",
+    "modeApply": "Aplicar",
+    "modeSuggestHint": "El agente sugiere una categoría y tú la aceptas o rechazas en «Esperándote».",
+    "modeApplyHint": "El agente asigna la categoría por sí mismo; aún puedes cambiarla.",
+    "privacyHint": "Lee la descripción, el beneficiario, el importe y la fecha, mediante la conexión LLM del propio agente.",
+    "pending": "Sugerencias por revisar: {{count}}",
+    "runNow": "Categorizar las anteriores · {{count}}",
+    "running": "Categorizando…",
+    "allRead": "Todas las transacciones sin categoría ya se leyeron.",
+    "runQueued": "El agente está leyendo tus transacciones sin categoría.",
+    "runError": "No se pudo iniciar el agente.",
+    "saveError": "No se pudo guardar.",
+    "suggestedByAgentConfidence": "Sugerido por el agente ({{confidence}}% de seguridad)",
+    "accept": "Aceptar",
+    "reject": "Rechazar",
+    "accepted": "Categorías actualizadas: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, aceptado {{count}}×. ¿Crear una regla para no necesitar más al agente?",
+    "createRule": "Crear regla",
+    "ruleCreated": "Regla creada",
+    "acceptAll": "Aceptar todas ({{count}})",
+    "queueTitle": "Categorías sugeridas por el agente",
+    "queueHint": "Transacciones que ninguna regla categorizó. El agente eligió una categoría; acéptala o recházala.",
+    "mayBe": "puede ser",
+    "agentBadge": "Agente",
+    "autoHint": "Las transacciones nuevas se leen automáticamente, en menos de un minuto."
+  },
   "categories": {
     "title": "Categorías",
     "addCategory": "Agregar categoría",
@@ -5112,6 +5149,10 @@
       "title": "Coincidencias por revisar: {{number}}",
       "detail": "Securo encontró posibles coincidencias y necesita tu respuesta."
     },
+    "categorySuggestion": {
+      "title": "Categorías por revisar: {{number}}",
+      "detail": "El agente sugirió categorías para transacciones que ninguna regla cubrió."
+    },
     "invoice": {
       "title": "{{name}}: factura vencida",
       "detail": "{{amount}}, venció el {{date}}."
@@ -5174,6 +5215,10 @@
       "agent_routine": {
         "label": "Rutinas",
         "hint": "La rutina de un agente informó algo."
+      },
+      "category_suggestions": {
+        "label": "Categorías sugeridas por el agente",
+        "hint": "El agente sugirió categorías para transacciones que ninguna regla cubrió."
       }
     },
     "group": {

@@ -1,4 +1,4 @@
-"""State of the recurring detection that runs when transactions land (ADR 0076)."""
+"""State of the recurring detection that runs when transactions land (ADR 0077)."""
 import uuid
 from datetime import datetime
 from typing import Optional

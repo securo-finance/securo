@@ -1255,7 +1255,7 @@ async def test_a_stale_pending_entry_does_not_duplicate_its_posted_row(session: 
 async def test_a_plugin_sync_that_writes_transactions_queues_recurring_detection(
     session: AsyncSession, ids, provider_catalog, plugin_runner, recurring_detection_queue
 ):
-    """ADR 0076: the records a plugin returns go through the bank sync, which
+    """ADR 0077: the records a plugin returns go through the bank sync, which
     queues one detection run after its commit; the first one is a first sync,
     and a sync that adds nothing queues nothing."""
     workspace_id, _ = ids

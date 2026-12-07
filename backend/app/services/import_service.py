@@ -2070,7 +2070,7 @@ async def import_transactions(
         await before_commit(import_log.id)
     import_log_id = import_log.id
     await session.commit()
-    # After the commit, so the run reads what this import wrote (ADR 0076).
+    # After the commit, so the run reads what this import wrote (ADR 0077).
     if imported:
         recurring_detection_service.queue_detection(
             workspace_id, [account_id], "import", import_log_id

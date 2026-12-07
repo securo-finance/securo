@@ -59,7 +59,7 @@ MIN_OCCURRENCES_BY_CADENCE = {
 
 
 # Stricter thresholds for patterns Securo turns into recurring records on its
-# own when transactions land (ADR 0076). A wrong record costs the person a
+# own when transactions land (ADR 0077). A wrong record costs the person a
 # deletion, so a pattern has to be plain: a recognised cadence, enough
 # charges, amounts that barely move, and a charge recent enough to still be
 # running. The suggestions on the forecast keep the looser thresholds above.
@@ -285,7 +285,7 @@ async def detect_recurring_patterns(
 
     ``account_ids`` reads only those accounts' transactions. With
     ``auto_create_only`` a pattern must also pass
-    ``meets_auto_create_thresholds`` (ADR 0076) on its whole charges, the
+    ``meets_auto_create_thresholds`` (ADR 0077) on its whole charges, the
     amounts a record made from it repeats, not only their counted parts.
 
     Amounts are in the workspace currency. Transactions with no FX rate are
