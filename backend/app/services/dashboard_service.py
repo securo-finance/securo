@@ -40,6 +40,7 @@ from app.services._query_filters import (
     viewer_shared_spending_by_category,
 )
 from app.services import financial_month, invoice_forecast_service
+from app.services.financial_month import FinancialMonthRule
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.credit_card_service import compute_effective_date
 from app.services.recurring_transaction_service import (
@@ -71,6 +72,12 @@ def _month_range(month: date) -> tuple[date, date]:
     else:
         month_end = month.replace(month=month.month + 1, day=1)
     return month_start, month_end
+
+
+def _span(rule: FinancialMonthRule, day: date) -> tuple[date, date]:
+    """(start, end exclusive) of the financial month containing `day`."""
+    month = financial_month.month_of(rule, day)
+    return month.start, month.end + timedelta(days=1)
 
 
 async def _materialized_recurring_occurrences(
@@ -1196,7 +1203,14 @@ async def get_monthly_trend(
     today = app_today()
     accounting_mode = await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
-    month_label = func.to_char(report_date, 'YYYY-MM').label('month')
+    rule = await financial_month.load_rule(session, workspace_id)
+    first_day = today
+    if rule != financial_month.DEFAULT_RULE:
+        # The CASE key needs the window it covers: back to the oldest row.
+        first_day = (await session.execute(
+            select(func.min(report_date)).where(Transaction.workspace_id == workspace_id)
+        )).scalar() or today
+    month_label = financial_month.key_expression(rule, report_date, first_day, today).label('month')
     user = await session.get(User, user_id)
     primary_currency = user.primary_currency if user else get_settings().default_currency
     viewer = await viewer_currency(session, primary_currency)
@@ -1229,14 +1243,10 @@ async def get_monthly_trend(
     # Keep the dashboard trend's current month useful even when its only
     # activity is still pending or future-dated. Those rows are forecast data,
     # not actuals, but this endpoint has no separate actual/projected series.
-    forecast_start = today.replace(day=1)
-    for _ in range(max(months - 1, 0)):
-        forecast_start = (
-            forecast_start.replace(year=forecast_start.year - 1, month=12)
-            if forecast_start.month == 1
-            else forecast_start.replace(month=forecast_start.month - 1)
-        )
-    forecast_end = _month_range(today.replace(day=1))[1]
+    current = financial_month.month_of(rule, today)
+    oldest = financial_month.shift_key(current.key, -max(months - 1, 0))
+    forecast_start = financial_month.span_of_key(rule, oldest).start
+    forecast_end = current.end + timedelta(days=1)
     forecast_transactions = await _get_forecast_transactions(
         session, workspace_id, forecast_start, forecast_end, account_ids,
         range_date_col=report_date,
@@ -1250,7 +1260,7 @@ async def get_monthly_trend(
         if not pnl_ratio:
             continue
         tx_report_date = reporting_date_value(tx, accounting_mode)
-        month_key = f"{tx_report_date.year:04d}-{tx_report_date.month:02d}"
+        month_key = financial_month.month_of(rule, tx_report_date).key
         bucket = trend_map.setdefault(month_key, [0.0, 0.0])
         stamped = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
@@ -1279,13 +1289,8 @@ async def get_monthly_trend(
     # viewer's shares of others' splits.
     adjusted: list[MonthlyTrend] = []
     for month_str, income, expenses in trends_raw:
-        year, mnum = month_str.split("-")
-        m_start = date(int(year), int(mnum), 1)
-        m_end = (
-            date(int(year), int(mnum) + 1, 1)
-            if int(mnum) < 12
-            else date(int(year) + 1, 1, 1)
-        )
+        span = financial_month.span_of_key(rule, month_str)
+        m_start, m_end = span.start, span.end + timedelta(days=1)
         if filtered:
             own_inc, own_exp, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0
         else:
@@ -2445,6 +2450,7 @@ def _balance_row_filters(
     exclude_opening_balance: bool = False,
     month_starts: Optional[list[date]] = None,
     date_col=None,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> list:
     """The rows that move the balance curve, over [start, end) or whole months.
 
@@ -2457,11 +2463,8 @@ def _balance_row_filters(
     date_filters = (
         [
             or_(*[
-                and_(
-                    day >= month_start.replace(day=1),
-                    day < _month_range(month_start)[1],
-                )
-                for month_start in month_starts
+                and_(day >= window[0], day < window[1])
+                for window in (_span(rule, month_start) for month_start in month_starts)
             ])
         ]
         if month_starts is not None
@@ -2508,6 +2511,7 @@ async def _daily_balance_deltas_by_date(
     month_starts: Optional[list[date]] = None,
     rates: Optional[RateBook] = None,
     date_col=None,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> dict[date, float]:
     """Get daily balance deltas for a date range [start, end), keyed by date.
 
@@ -2527,6 +2531,7 @@ async def _daily_balance_deltas_by_date(
         include_pending=include_pending,
         exclude_opening_balance=exclude_opening_balance,
         month_starts=month_starts,
+        rule=rule,
         date_col=effective_date_col,
     )
     result = await session.execute(
@@ -2565,6 +2570,7 @@ async def _netting_effects_by_date(
     exclude_opening_balance: bool = False,
     month_starts: Optional[list[date]] = None,
     date_col=None,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> dict[date, float]:
     """What netting adds to each day's balance delta, keyed by date.
 
@@ -2597,6 +2603,7 @@ async def _netting_effects_by_date(
         include_pending=include_pending,
         exclude_opening_balance=exclude_opening_balance,
         month_starts=month_starts,
+        rule=rule,
         date_col=curve_date,
     )
     result = await session.execute(
@@ -2627,7 +2634,8 @@ async def _netting_effects_by_date(
         purchased = _installment_purchased_on(row_date, purchase_date, number, today)
         if month_starts is not None:
             inside = any(
-                m.replace(day=1) <= purchased < _month_range(m)[1] for m in month_starts
+                lower <= purchased < upper
+                for lower, upper in (_span(rule, m) for m in month_starts)
             )
         else:
             inside = start <= purchased < end
@@ -2696,6 +2704,7 @@ async def _installment_purchase_effects_by_date(
     rates: Optional[RateBook] = None,
     include_pending: bool = False,
     date_col=None,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> dict[date, float]:
     """What the installments a provider balance holds add to each day of a
     walk over [start, end), in the primary currency.
@@ -2713,7 +2722,7 @@ async def _installment_purchase_effects_by_date(
         return {}
     today = app_today()
     curve_date = date_col if date_col is not None else Transaction.date
-    first = min(m.replace(day=1) for m in month_starts) if month_starts else start
+    first = min(_span(rule, m)[0] for m in month_starts) if month_starts else start
     result = await session.execute(
         select(
             Transaction.date,
@@ -2737,8 +2746,8 @@ async def _installment_purchase_effects_by_date(
         if month_starts is None:
             return start <= day < end
         return any(
-            month_start.replace(day=1) <= day < _month_range(month_start)[1]
-            for month_start in month_starts
+            lower <= day < upper
+            for lower, upper in (_span(rule, month_start) for month_start in month_starts)
         )
 
     # Summed per day and currency before converting, as the daily deltas are,
@@ -2783,7 +2792,10 @@ async def _daily_deltas(
     rates: Optional[RateBook] = None,
     date_col=None,
 ) -> dict[int, float]:
-    """Get daily balance deltas for a date range [start, end), keyed by day-of-month."""
+    """Daily balance deltas for [start, end), keyed by the day's place in it.
+
+    The first day is 1, so for a calendar month the key is the day of the month.
+    """
     by_date = await _daily_balance_deltas_by_date(
         session,
         workspace_id,
@@ -2796,7 +2808,7 @@ async def _daily_deltas(
         rates=rates,
         date_col=date_col,
     )
-    return {tx_date.day: amount for tx_date, amount in by_date.items()}
+    return {(tx_date - start).days + 1: amount for tx_date, amount in by_date.items()}
 
 
 def _baseline_from_deltas(
@@ -2804,23 +2816,23 @@ def _baseline_from_deltas(
     month_starts: list[date],
     target_days: int,
     today: date,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> list[DailyBaseline]:
     """Per-day median and P25/P75 of cumulative change across months with data."""
     by_day: dict[int, list[float]] = {}
     for month_start in month_starts:
-        month_start = month_start.replace(day=1)
-        month_end = _month_range(month_start)[1]
+        month_start, month_end = _span(rule, month_start)
         days = (month_end - month_start).days
         if any(month_start <= d < month_end for d in deltas):
             cumulative = []
             running = 0.0
             for day in range(1, days + 1):
-                running += deltas.get(month_start.replace(day=day), 0.0)
+                running += deltas.get(month_start + timedelta(days=day - 1), 0.0)
                 cumulative.append(running)
             for day in range(1, target_days + 1):
                 source_day = _source_day(day, target_days, days)
                 # Days after today have no data yet; don't carry the balance flat.
-                if month_start.replace(day=source_day) > today:
+                if month_start + timedelta(days=source_day - 1) > today:
                     continue
                 by_day.setdefault(day, []).append(cumulative[source_day - 1])
 
@@ -2905,10 +2917,18 @@ async def get_balance_history_months(
     if accounting_mode is None:
         accounting_mode = await get_credit_card_accounting_mode(session)
     date_col = _balance_history_date_expr(accounting_mode)
-    tx_year = extract("year", date_col)
-    tx_month = extract("month", date_col)
+    rule = await financial_month.load_rule(session, workspace_id)
+    today = app_today()
+    if rule == financial_month.DEFAULT_RULE:
+        group_by = [extract("year", date_col), extract("month", date_col)]
+    else:
+        # The CASE key needs the window it covers: back to the oldest row.
+        first_day = (await session.execute(
+            select(func.min(date_col)).where(Transaction.workspace_id == workspace_id)
+        )).scalar() or today
+        group_by = [financial_month.key_expression(rule, date_col, first_day, today).label("month")]
     result = await session.execute(
-        select(tx_year, tx_month)
+        select(*group_by)
         .join(Account, Transaction.account_id == Account.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
         .where(
@@ -2925,10 +2945,12 @@ async def get_balance_history_months(
             ),
             *([Transaction.account_id.in_(account_ids)] if account_ids is not None else []),
         )
-        .group_by(tx_year, tx_month)
-        .order_by(tx_year, tx_month)
+        .group_by(*group_by)
+        .order_by(*group_by)
     )
-    return [f"{int(year):04d}-{int(month):02d}" for year, month in result.all()]
+    if rule == financial_month.DEFAULT_RULE:
+        return [f"{int(year):04d}-{int(month):02d}" for year, month in result.all()]
+    return [row[0] for row in result.all() if row[0] is not None]
 
 
 async def _default_comparison_months(
@@ -2972,25 +2994,33 @@ async def get_balance_history(
     cannot say which side of a link it holds, so a filtered chart stays real.
     `BalanceHistory.netted` says whether it was applied.
     """
-    if not month:
-        month = app_today().replace(day=1)
-
-    month_start, month_end = _month_range(month)
+    today = app_today()
+    rule = await financial_month.load_rule(session, workspace_id)
+    span = financial_month.resolve(rule, month or None, today)
+    # Months are chosen by key (its first day); their rows are read over spans.
+    viewed_key = financial_month.key_date(span)
+    month_start, month_end = span.start, span.end + timedelta(days=1)
     accounting_mode = await get_credit_card_accounting_mode(session)
     date_col = _balance_history_date_expr(accounting_mode)
 
     if comparison_months is None:
         comparison_months = await _default_comparison_months(
-            session, workspace_id, month_start, account_ids, accounting_mode
+            session, workspace_id, viewed_key, account_ids, accounting_mode
         )
     selected_comparison_months = _normalize_comparison_months(
-        comparison_months, month_start
+        comparison_months, viewed_key
     )
+    comparison_starts = [
+        financial_month.span_of_key(rule, f"{key.year:04d}-{key.month:02d}").start
+        for key in selected_comparison_months
+    ]
 
-    today = app_today()
-    is_current = month_start.year == today.year and month_start.month == today.month
+    is_current = month_start <= today < month_end
     days_in_month = (month_end - month_start).days
-    cutoff_day = today.day if is_current else days_in_month
+    cutoff_day = (today - month_start).days + 1 if is_current else days_in_month
+
+    def day_of(day: date) -> int:
+        return (day - month_start).days + 1
 
     # Look up the user's primary currency once so the helpers can avoid
     # re-querying.
@@ -3019,20 +3049,23 @@ async def get_balance_history(
         return await _netting_effects_by_date(
             session, workspace_id, start, end,
             primary_currency_hint=primary_currency, account_ids=balance_account_ids,
-            exclude_opening_balance=True, date_col=date_col, **kwargs,
+            exclude_opening_balance=True, date_col=date_col, rule=rule, **kwargs,
         )
 
     async def purchase_effects(start: date, end: date, **kwargs) -> dict[date, float]:
         return await _installment_purchase_effects_by_date(
             session, workspace_id, start, end,
             primary_currency_hint=primary_currency, account_ids=balance_account_ids,
-            rates=rates, date_col=date_col, **kwargs,
+            rates=rates, date_col=date_col, rule=rule, **kwargs,
         )
 
-    def with_effects(deltas: dict[int, float], effects: dict[date, float]) -> dict[int, float]:
+    def with_effects(
+        deltas: dict[int, float], effects: dict[date, float], start: date
+    ) -> dict[int, float]:
         merged = dict(deltas)
         for effect_date, effect in effects.items():
-            merged[effect_date.day] = merged.get(effect_date.day, 0.0) + effect
+            index = (effect_date - start).days + 1
+            merged[index] = merged.get(index, 0.0) + effect
         return merged
 
     # Every conversion below uses today's rate, so one book answers them all.
@@ -3062,8 +3095,12 @@ async def get_balance_history(
         primary_currency_hint=primary_currency, account_ids=balance_account_ids,
         exclude_opening_balance=True, rates=rates, date_col=date_col,
     )
-    current_deltas = with_effects(current_deltas, await netting_effects(month_start, month_end))
-    current_deltas = with_effects(current_deltas, await purchase_effects(month_start, month_end))
+    current_deltas = with_effects(
+        current_deltas, await netting_effects(month_start, month_end), month_start
+    )
+    current_deltas = with_effects(
+        current_deltas, await purchase_effects(month_start, month_end), month_start
+    )
 
     comparison = None
     comparison_month = None
@@ -3071,7 +3108,7 @@ async def get_balance_history(
     baseline: list[DailyBaseline] = []
     if len(selected_comparison_months) == 1:
         comparison_month = selected_comparison_months[0]
-        comparison_start, comparison_end = _month_range(comparison_month)
+        comparison_start, comparison_end = _span(rule, comparison_starts[0])
         comparison_opening_balance = await _balance_at(
             session,
             workspace_id,
@@ -3106,18 +3143,22 @@ async def get_balance_history(
         # A month whose only change is a purchase's future installments still
         # moves the curve (#2280), so they count before asking for data.
         comparison_deltas = with_effects(
-            comparison_deltas, await purchase_effects(comparison_start, comparison_end)
+            comparison_deltas,
+            await purchase_effects(comparison_start, comparison_end),
+            comparison_start,
         )
         if comparison_deltas:
             comparison_deltas = with_effects(
-                comparison_deltas, await netting_effects(comparison_start, comparison_end)
+                comparison_deltas,
+                await netting_effects(comparison_start, comparison_end),
+                comparison_start,
             )
             comparison = []
             comparison_balance = comparison_opening_balance
             comparison_days = (comparison_end - comparison_start).days
             for day in range(1, comparison_days + 1):
                 comparison_balance += comparison_deltas.get(day, 0.0)
-                is_future = comparison_start.replace(day=day) > today
+                is_future = comparison_start + timedelta(days=day - 1) > today
                 comparison.append(DailyBalance(
                     day=day,
                     balance=None if is_future else round(comparison_balance, 2),
@@ -3126,29 +3167,30 @@ async def get_balance_history(
         baseline_deltas = await _daily_balance_deltas_by_date(
             session,
             workspace_id,
-            selected_comparison_months[0],
-            _month_range(selected_comparison_months[-1])[1],
+            comparison_starts[0],
+            _span(rule, comparison_starts[-1])[1],
             primary_currency_hint=primary_currency,
             account_ids=balance_account_ids,
             exclude_opening_balance=True,
-            month_starts=selected_comparison_months,
+            month_starts=comparison_starts,
             rates=rates,
             date_col=date_col,
+            rule=rule,
         )
         for effect_date, effect in (await netting_effects(
-            selected_comparison_months[0],
-            _month_range(selected_comparison_months[-1])[1],
-            month_starts=selected_comparison_months,
+            comparison_starts[0],
+            _span(rule, comparison_starts[-1])[1],
+            month_starts=comparison_starts,
         )).items():
             baseline_deltas[effect_date] = baseline_deltas.get(effect_date, 0.0) + effect
         for effect_date, effect in (await purchase_effects(
-            selected_comparison_months[0],
-            _month_range(selected_comparison_months[-1])[1],
-            month_starts=selected_comparison_months,
+            comparison_starts[0],
+            _span(rule, comparison_starts[-1])[1],
+            month_starts=comparison_starts,
         )).items():
             baseline_deltas[effect_date] = baseline_deltas.get(effect_date, 0.0) + effect
         baseline = _baseline_from_deltas(
-            baseline_deltas, selected_comparison_months, days_in_month, today
+            baseline_deltas, comparison_starts, days_in_month, today, rule
         )
 
     async def forecast_netting_shares(transactions: list[Transaction]) -> dict[uuid.UUID, float]:
@@ -3232,7 +3274,7 @@ async def get_balance_history(
                 tx.account.currency if tx.account else tx.currency,
                 primary_currency,
             )
-            eff_day = _balance_history_tx_date(tx, accounting_mode).day
+            eff_day = day_of(_balance_history_tx_date(tx, accounting_mode))
             proj_deltas[eff_day] = proj_deltas.get(eff_day, 0) + float(converted)
 
         projections = await _get_recurring_projections(
@@ -3242,7 +3284,7 @@ async def get_balance_history(
         for proj in projections:
             if proj["account_id"] in loan_ids:
                 continue
-            day = proj["date"].day
+            day = day_of(proj["date"])
             proj_converted, _ = await rates.convert(
                 Decimal(str(proj["amount"])), proj["currency"], primary_currency,
             )
