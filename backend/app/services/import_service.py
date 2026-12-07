@@ -153,13 +153,17 @@ def _normalize_ofx_encoding(text: str, encoding: str) -> str:
     if not raw_match:
         return text
 
-    raw_value = raw_match.group(2).strip().upper().replace("-", "").replace(" ", "")
+    raw_value = raw_match.group(2).strip()
 
     # Only the three exact values that ofxparse 0.21 handles are left alone.
+    # It strips the value and compares it as is, case and hyphen included, so
+    # "UTF - 8", "UTF8" and "utf-8" crash it like any other unknown value.
     # Everything else — including valid IANA names like ISO-8859-1 — must be
     # rewritten so ofxparse doesn't crash on the UnboundLocalError.
-    if raw_value in ("USASCII", "UNICODE", "UTF8"):
+    if raw_value in ("USASCII", "UNICODE", "UTF-8"):
         return text
+
+    raw_value = raw_value.upper().replace("-", "").replace(" ", "")
 
     # Unknown or unsupported encoding — rewrite to match the actual byte
     # encoding so ofxparse decodes consistently.
