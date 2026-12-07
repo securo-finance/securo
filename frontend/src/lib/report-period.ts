@@ -7,9 +7,12 @@
  * the same window back by its own length: the window keeps its shape and every
  * date inside it moves back together. Shifted windows are sent to the API as
  * explicit `start_date` / `end_date`.
+ *
+ * "Month" means the workspace's financial month (ADR 0086); every function
+ * that needs it takes the rule and defaults to the calendar month.
  */
 
-import { monthRange, shiftMonth } from './month-utils'
+import { DEFAULT_RULE, monthOf, shiftKey, spanOfKey, type FinancialMonthRule } from './financial-month'
 
 /** Explicit report window as timezone-naive `YYYY-MM-DD` strings. */
 export interface PeriodWindow {
@@ -56,28 +59,49 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.UTC(t.y, t.m - 1, t.d) - Date.UTC(f.y, f.m - 1, f.d)) / 86_400_000)
 }
 
-/**
- * Start of the rolling window for a `months` preset. Mirrors the backend:
- * first day of the current month, back by `months * 30` days, snapped to the
- * first day of that month (so 6M today means "since the 1st, ~6 months back").
- */
-export function rollingStart(today: string, months: number): string {
-  const { y, m } = parseIso(today)
-  return addDaysIso(iso(y, m, 1), -(months * 30)).slice(0, 8) + '01'
+/** Months from one `YYYY-MM` key to another. */
+function keysBetween(from: string, to: string): number {
+  const f = parseIso(`${from}-01`)
+  const t = parseIso(`${to}-01`)
+  return (t.y - f.y) * 12 + (t.m - f.m)
 }
 
 /**
- * Whole calendar months a range covers, or null when it does not line up with
- * month boundaries. A range that starts on the 1st and ends on a month's last
- * day has an exact width in months; the day-based estimate below does not,
+ * Start of the rolling window for a `months` preset. Mirrors the backend:
+ * the current month's key, back by `months * 30` days from its 1st, and the
+ * start of the month with that key (so 6M today means "since a month start,
+ * ~6 months back").
+ */
+export function rollingStart(today: string, months: number, rule: FinancialMonthRule = DEFAULT_RULE): string {
+  const first = `${monthOf(rule, today).key}-01`
+  return spanOfKey(rule, addDaysIso(first, -(months * 30)).slice(0, 7)).start
+}
+
+/** The whole months `count` keys long that start at `firstKey`. */
+function keyWindow(rule: FinancialMonthRule, firstKey: string, count: number): PeriodWindow {
+  return {
+    from: spanOfKey(rule, firstKey).start,
+    to: spanOfKey(rule, shiftKey(firstKey, count - 1)).end,
+  }
+}
+
+/** Key of the first month of the financial year `today` is in. */
+function financialYearKey(rule: FinancialMonthRule, today: string, fyStartMonth: number): string {
+  const { y, m } = parseIso(`${monthOf(rule, today).key}-01`)
+  return `${y - (m < fyStartMonth ? 1 : 0)}-${String(fyStartMonth).padStart(2, '0')}`
+}
+
+/**
+ * Whole months a range covers, or null when it does not line up with month
+ * boundaries. A range that starts on a month's first day and ends on a month's
+ * last has an exact width in months; the day-based estimate below does not,
  * because a calendar year is 364 or 365 days and rounds up to thirteen.
  */
-export function alignedSpanMonths(window: PeriodWindow): number | null {
-  const s = parseIso(window.from)
-  const t = parseIso(window.to)
-  if (s.d !== 1) return null
-  if (t.d !== new Date(t.y, t.m, 0).getDate()) return null
-  return (t.y - s.y) * 12 + (t.m - s.m) + 1
+export function alignedSpanMonths(window: PeriodWindow, rule: FinancialMonthRule = DEFAULT_RULE): number | null {
+  const first = monthOf(rule, window.from)
+  const last = monthOf(rule, window.to)
+  if (first.start !== window.from || last.end !== window.to) return null
+  return keysBetween(first.key, last.key) + 1
 }
 
 /**
@@ -94,12 +118,12 @@ export function windowMonths(window: PeriodWindow): number {
  *
  * - Month presets (This Month / Last Month) always return dates: the API has
  *   no equivalent preset. `This Month` at offset 0 ends on `today`; every
- *   other combination is a full calendar month.
+ *   other combination is a full month.
  * - `ytd` at offset 0 returns null (the API's `period=ytd` path); other
  *   offsets span whole previous financial years.
  * - `rolling` / `days` at offset 0 return null (the API's `months` / `days`
  *   path); negative offsets step back by whole windows of the same number
- *   of calendar months, each ending the day before the next one starts.
+ *   of months, each ending the day before the next one starts.
  *
  * `offset` counts periods of the preset (months, financial years, the
  * rolling length or the custom span), not calendar months.
@@ -113,11 +137,12 @@ export function periodWindow(
   today: string,
   offset: number,
   customRange?: PeriodWindow,
+  rule: FinancialMonthRule = DEFAULT_RULE,
 ): PeriodWindow | null {
   switch (preset.kind) {
     case 'month': {
-      const anchor = shiftMonth(today.slice(0, 7), preset.anchorDelta + offset)
-      const full = monthRange(anchor)
+      const anchor = shiftKey(monthOf(rule, today).key, preset.anchorDelta + offset)
+      const full = keyWindow(rule, anchor, 1)
       if (offset === 0 && preset.anchorDelta === 0) {
         return { from: full.from, to: today }
       }
@@ -125,25 +150,17 @@ export function periodWindow(
     }
     case 'ytd': {
       if (offset === 0) return null
-      const fy = preset.fyStartMonth ?? 1
-      const t = parseIso(today)
-      const startYear = t.y - (t.m < fy ? 1 : 0) + offset
-      const from = iso(startYear, fy, 1)
-      return { from, to: addDaysIso(addMonthsIso(from, 12), -1) }
+      const first = financialYearKey(rule, today, preset.fyStartMonth ?? 1)
+      return keyWindow(rule, shiftKey(first, 12 * offset), 12)
     }
     case 'rolling': {
       if (offset === 0) return null
-      // The current window runs from the 1st of its first month to today, so
-      // it spans whole calendar months. Earlier windows are that many full
-      // months each and end the day before the next one starts: no overlap.
-      const start = rollingStart(today, preset.months)
-      const s = parseIso(start)
-      const t = parseIso(today)
-      const span = (t.y - s.y) * 12 + (t.m - s.m) + 1
-      return {
-        from: addMonthsIso(start, span * offset),
-        to: addDaysIso(addMonthsIso(start, span * (offset + 1)), -1),
-      }
+      // The current window runs from the start of its first month to today,
+      // so it spans whole months. Earlier windows are that many full months
+      // each and end the day before the next one starts: no overlap.
+      const firstKey = monthOf(rule, rollingStart(today, preset.months, rule)).key
+      const span = keysBetween(firstKey, monthOf(rule, today).key) + 1
+      return keyWindow(rule, shiftKey(firstKey, span * offset), span)
     }
     case 'days': {
       if (offset === 0) return null
@@ -159,12 +176,9 @@ export function periodWindow(
       // does any month-to-month pick) steps by exactly that many months, each
       // window ending the day before the next one starts. Rounding its day
       // span instead would move a year back by thirteen months.
-      const aligned = alignedSpanMonths(customRange)
+      const aligned = alignedSpanMonths(customRange, rule)
       if (aligned !== null) {
-        return {
-          from: addMonthsIso(customRange.from, aligned * offset),
-          to: addDaysIso(addMonthsIso(customRange.from, aligned * (offset + 1)), -1),
-        }
+        return keyWindow(rule, shiftKey(monthOf(rule, customRange.from).key, aligned * offset), aligned)
       }
       const spanMonths = Math.max(1, Math.ceil(daysBetween(customRange.from, customRange.to) / 30))
       return {
@@ -186,17 +200,17 @@ export function explicitWindow(
   today: string,
   offset: number,
   customRange?: PeriodWindow,
+  rule: FinancialMonthRule = DEFAULT_RULE,
 ): PeriodWindow | null {
-  const stepped = periodWindow(preset, today, offset, customRange)
+  const stepped = periodWindow(preset, today, offset, customRange, rule)
   if (stepped) return stepped
   switch (preset.kind) {
     case 'ytd': {
-      const fy = preset.fyStartMonth ?? 1
-      const t = parseIso(today)
-      return { from: iso(t.y - (t.m < fy ? 1 : 0), fy, 1), to: today }
+      const first = financialYearKey(rule, today, preset.fyStartMonth ?? 1)
+      return { from: spanOfKey(rule, first).start, to: today }
     }
     case 'rolling':
-      return { from: rollingStart(today, preset.months), to: today }
+      return { from: rollingStart(today, preset.months, rule), to: today }
     case 'days':
       return { from: addDaysIso(today, -(preset.days - 1)), to: today }
     case 'custom':
