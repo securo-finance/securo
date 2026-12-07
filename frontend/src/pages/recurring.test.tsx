@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 
 import RecurringPage from '@/pages/recurring'
+import { formatCurrency } from '@/lib/format'
 import { renderWithProviders, t } from '@/test/utils'
 import type { RecurringTransaction } from '@/types'
 
@@ -29,7 +30,6 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/lib/api', () => api)
 vi.mock('@/components/card-recurring-section', () => ({ CardRecurringSection: () => null }))
-vi.mock('@/components/recurring-month-summary', () => ({ RecurringMonthSummary: () => null }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
@@ -92,7 +92,20 @@ beforeEach(() => {
   api.currencies.list.mockResolvedValue([])
   api.recurring.list.mockResolvedValue([rent, streaming])
   api.recurring.recentPriceChanges.mockResolvedValue([])
+  // What the backend answers for each scope: with ?source=detected only the
+  // detected definitions count (#900).
+  api.recurring.monthSummary.mockImplementation(async (month: string, source?: string) => ({
+    month: `${month}-01`,
+    currency: 'BRL',
+    income: '0.00',
+    expenses: source === 'detected' ? '520.58' : '576.48',
+    net: source === 'detected' ? '-520.58' : '-576.48',
+    transfer_count: 0,
+    unconverted_count: 0,
+  }))
 })
+
+const money = (value: number) => formatCurrency(value, 'BRL', 'en-US')
 
 describe('Detected recurring records', () => {
   it('labels the records Securo detected and only those', async () => {
@@ -111,10 +124,16 @@ describe('Detected recurring records', () => {
     expect(screen.queryByText('Rent')).not.toBeInTheDocument()
     expect(screen.getByText(t('recurring.detectedFilter'))).toBeInTheDocument()
 
+    // The month totals above the list follow the same filter (#900).
+    expect(await screen.findByText(money(520.58))).toBeInTheDocument()
+    expect(screen.queryByText(money(576.48))).not.toBeInTheDocument()
+
     await user.click(screen.getByRole('button', { name: t('recurring.showAll') }))
 
     expect(await screen.findByText('Rent')).toBeInTheDocument()
     expect(screen.queryByTestId('recurring-detected-filter')).not.toBeInTheDocument()
+    expect(await screen.findByText(money(576.48))).toBeInTheDocument()
+    expect(screen.queryByText(money(520.58))).not.toBeInTheDocument()
   })
 
   it('says so when nothing was detected', async () => {

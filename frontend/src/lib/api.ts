@@ -1621,10 +1621,16 @@ export const recurring = {
     const { data } = await api.get(`/recurring-transactions/${id}/price-changes`)
     return data
   },
-  /** `month` is `"YYYY-MM"`; totals come in the primary currency. */
-  monthSummary: async (month: string): Promise<RecurringMonthSummary> => {
+  /**
+   * `month` is `"YYYY-MM"`; totals come in the primary currency. With
+   * `source: 'detected'` only the definitions Securo detected count.
+   */
+  monthSummary: async (
+    month: string,
+    source?: 'detected',
+  ): Promise<RecurringMonthSummary> => {
     const { data } = await api.get('/recurring-transactions/summary', {
-      params: { month: `${month}-01` },
+      params: source ? { month: `${month}-01`, source } : { month: `${month}-01` },
     })
     return data
   },

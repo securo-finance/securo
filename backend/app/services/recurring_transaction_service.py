@@ -597,6 +597,7 @@ async def get_month_summary(
     workspace_id: uuid.UUID,
     month: date,
     primary_currency: str,
+    source: Optional[str] = None,
 ) -> RecurringMonthSummary:
     """Income, expenses and net the definitions expect in ``month``.
 
@@ -614,6 +615,9 @@ async def get_month_summary(
     not from the stamped primary amount, which was taken in the currency of
     whoever created the definition; without a rate, it is left out and
     counted, never read 1:1.
+
+    ``source="detected"`` keeps only the definitions Securo detected, so the
+    totals match the list the notification's link shows.
     """
     month_start = month.replace(day=1)
     month_end = _advance_months(month_start, 1, 1)
@@ -633,6 +637,7 @@ async def get_month_summary(
             ),
             RecurringTransaction.start_date < month_end + timedelta(days=2),
             or_(Account.id.is_(None), Account.is_closed == False),
+            *([RecurringTransaction.source == source] if source else []),
         )
         .options(selectinload(RecurringTransaction.category))
     )
