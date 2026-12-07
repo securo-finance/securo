@@ -883,7 +883,7 @@ export default function ReportsPage() {
       </Hint>
       <span className="min-w-0 break-words px-2 text-center text-xs font-semibold tabular-nums sm:min-w-24" data-testid="reports-period-label">
         {compact && displayedWindow
-          ? formatDateRange(displayedWindow.from, displayedWindow.to, i18n.resolvedLanguage ?? i18n.language)
+          ? formatDateRange(displayedWindow.from, displayedWindow.to, dateLocale)
           : periodLabel}
       </span>
       <Hint label={t('reports.periodNext')}>

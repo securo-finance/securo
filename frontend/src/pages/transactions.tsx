@@ -1982,12 +1982,12 @@ export default function TransactionsPage() {
                         ? setRecurringSource
                         : undefined
                     }
-                    onClick={(t) => {
+                    onClick={(t, returnFocusTo) => {
                       if (t.is_shared) {
                         if (t.group_id) navigate(`/groups/${t.group_id}`)
                         return
                       }
-                      openTransaction(t)
+                      openTransaction(t, returnFocusTo)
                     }}
                   />
                 ))}
@@ -2610,13 +2610,7 @@ export default function TransactionsPage() {
       {/* Add/Edit Dialog */}
       <TransactionDialog
         open={dialogOpen}
-        onCloseAutoFocus={(event) => {
-          const target = editorReturnFocus.current
-          editorReturnFocus.current = null
-          if (!target?.isConnected) return
-          event.preventDefault()
-          target.focus({ preventScroll: true })
-        }}
+        returnFocusRef={editorReturnFocus}
         onClose={() => {
           setDialogOpen(false)
           setEditingTx(null)

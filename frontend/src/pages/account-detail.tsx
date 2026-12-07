@@ -285,6 +285,7 @@ export default function AccountDetailPage() {
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
   const {
@@ -1720,11 +1721,12 @@ export default function AccountDetailPage() {
                       onSelect={() => {}}
                       showPayee
                       localizeOpeningBalance
-                      onClick={(clickedTx) => {
+                      onClick={(clickedTx, returnFocusTo) => {
                         // The opening-balance row is synthetic; the desktop
                         // table makes it non-clickable and mobile must match.
                         if (clickedTx.source === 'opening_balance') return
                         if (!clickedTx.is_shared && canWrite) {
+                          editorReturnFocus.current = returnFocusTo ?? null
                           setEditingTx(clickedTx)
                           setDialogOpen(true)
                         }
@@ -1886,6 +1888,7 @@ export default function AccountDetailPage() {
 
       <TransactionDialog
         open={dialogOpen}
+        returnFocusRef={editorReturnFocus}
         onClose={() => {
           setDialogOpen(false)
           setEditingTx(null)

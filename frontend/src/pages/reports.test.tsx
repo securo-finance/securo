@@ -45,9 +45,10 @@ vi.mock('@/lib/api', () => ({
   reports: api.reports, timezones: api.timezones, uiLayouts: api.uiLayouts, info: api.info, plugins: api.plugins,
 }))
 
+const dateFormat = vi.hoisted(() => ({ locale: 'en-US' }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
-  useDateLocale: () => 'en-US',
+  useDateLocale: () => dateFormat.locale,
 }))
 
 vi.mock('@/contexts/auth-context', () => ({
@@ -81,6 +82,7 @@ beforeEach(() => {
   layouts.saved = {}
   layouts.saves = []
   privacy.on = false
+  dateFormat.locale = 'en-US'
   api.reports.netWorth.mockResolvedValue(emptyReport('net_worth'))
   api.reports.incomeExpenses.mockResolvedValue(emptyReport('income_expenses'))
   api.reports.cashFlow.mockResolvedValue(emptyReport('cash_flow'))
@@ -981,6 +983,7 @@ describe('Reports page controls on a phone', () => {
   afterEach(() => vi.mocked(window.matchMedia).mockRestore())
 
   it('lets users change the report, year, and interval with the compact controls', async () => {
+    dateFormat.locale = 'en-GB'
     api.reports.dataRange.mockResolvedValue({ min_date: '2024-01-01', max_date: '2026-09-12' })
     const { user } = renderWithProviders(<ReportsPage />)
     const report = screen.getByRole('combobox', { name: t('nav.reports') })
@@ -995,7 +998,7 @@ describe('Reports page controls on a phone', () => {
     await user.selectOptions(range, 'year:2024')
     await user.selectOptions(interval, 'weekly')
     expect(range).toHaveValue('year:2024')
-    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('2024')
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('01 Jan 2024 - 31 Dec 2024')
     expect(interval).toHaveValue('weekly')
 
     await user.selectOptions(report, 'cash_flow')
