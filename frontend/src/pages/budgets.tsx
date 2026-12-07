@@ -7,7 +7,8 @@ import { AlertCircle, CalendarIcon, Copy as CopyIcon, Repeat, Sparkles } from 'l
 import { format } from 'date-fns'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { readAmountField, type AmountFieldError, type AmountFieldReading } from '@/lib/amount-field'
-import { monthLabel, monthRange, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { categories as categoriesApi, categoryGroups as groupsApi, budgets as budgetsApi, dashboard } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
@@ -28,10 +29,8 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useSidebarState } from '@/contexts/sidebar-state-context'
 import { cn } from '@/lib/utils'
-import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { budgetDisplayAmount, parseBudgetDraft, planBudgetChange, type BudgetOperation } from '@/lib/budget-settings-utils'
-import { todayInTimezone } from '@/lib/date-utils'
 import { formatAmountInput, formatCurrency } from '@/lib/format'
 import type { BudgetSuggestion, Category } from '@/types'
 
@@ -86,8 +85,6 @@ export default function BudgetsPage() {
   const { activeAccountIds } = useCollectionFilter()
   const noAccounts = activeAccountIds !== null && activeAccountIds.length === 0
   const { collapsed: sidebarCollapsed } = useSidebarState()
-  const timeZone = useEffectiveTimezone()
-  const today = todayInTimezone(timeZone)
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedMonth = searchParams.get('month')
   const validRequestedMonth = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)
@@ -98,7 +95,8 @@ export default function BudgetsPage() {
   const localeSettled = useDisplayLocaleSettled()
   const queryClient = useQueryClient()
   const [monthOverride, setMonthOverride] = useState<string | null>(() => validRequestedMonth)
-  const selectedMonth = monthOverride ?? today.slice(0, 7)
+  const financialMonth = useFinancialMonth()
+  const selectedMonth = monthOverride ?? financialMonth.currentKey
   const [monthCalOpen, setMonthCalOpen] = useState(false)
   const [drillDownCategoryId, setDrillDownCategoryId] = useState<string | null>(null)
   const [focusedCategoryId, setFocusedCategoryId] = useState<string | null>(null)
@@ -110,7 +108,7 @@ export default function BudgetsPage() {
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const monthParam = `${selectedMonth}-01`
-  const monthTitle = monthLabel(selectedMonth, uiLocale).replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase(uiLocale))
+  const monthTitle = financialMonth.label(selectedMonth, uiLocale).replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase(uiLocale))
   const selectMonth = (nextMonth: string) => {
     setMonthOverride(nextMonth)
     const next = new URLSearchParams(searchParams)
@@ -282,7 +280,7 @@ export default function BudgetsPage() {
     onError: (error: unknown) => toast.error(extractApiError(error, t('common.error'))),
   })
 
-  const historyLabels = [...historyMonthKeys].reverse().map((key) => monthLabel(key, uiLocale))
+  const historyLabels = [...historyMonthKeys].reverse().map((key) => financialMonth.label(key, uiLocale))
 
   return (
     <div className={canWrite ? 'pb-28' : undefined}>
@@ -399,7 +397,7 @@ export default function BudgetsPage() {
                               event.currentTarget.focus()
                               setDrillDownCategoryId(category.id)
                             }}
-                            aria-label={t('dashboard.drillDownCategory', { category: category.name, month: monthLabel(selectedMonth, uiLocale) })}
+                            aria-label={t('dashboard.drillDownCategory', { category: category.name, month: financialMonth.label(selectedMonth, uiLocale) })}
                             className="max-w-full break-words text-start text-sm font-medium text-foreground hover:text-primary rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             {category.name}
@@ -581,7 +579,7 @@ export default function BudgetsPage() {
           filter={{
             title: t('dashboard.drillDownCategory', {
               category: allCategories.find((category) => category.id === drillDownCategoryId)?.name ?? drillDownCategoryId,
-              month: monthLabel(selectedMonth, uiLocale),
+              month: financialMonth.label(selectedMonth, uiLocale),
             }),
             category_id: drillDownCategoryId,
             // The budget's spending less what came back to it (#1177).
@@ -589,7 +587,7 @@ export default function BudgetsPage() {
             // With no accounts picked, the spending is the user's own: less
             // what was settled or reimbursed, too.
             ownShareCredits: activeAccountIds === null,
-            ...monthRange(selectedMonth),
+            ...financialMonth.range(selectedMonth),
             account_ids: activeAccountIds ?? undefined,
           }}
           onClose={() => setDrillDownCategoryId(null)}

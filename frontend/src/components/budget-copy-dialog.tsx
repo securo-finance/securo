@@ -7,7 +7,8 @@ import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { monthLabel, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { formatCurrency, parseAmountInput } from '@/lib/format'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { extractApiError } from '@/lib/api-errors'
@@ -113,6 +114,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
   // another tab cannot send one workspace's amounts into another.
   const workspaceId = workspace?.id ?? null
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
+  const financialMonth = useFinancialMonth()
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const currency = user?.preferences?.currency_display ?? 'USD'
 
@@ -187,7 +189,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
   }, [sourceBudgets, targetBudgets, overwriteExisting, adjustmentPercent])
   const rowsToCopy = preview.rows
   const copiedTotal = rowsToCopy.reduce((sum, cents) => sum + cents, 0) / 100
-  const targetLabel = capitalize(monthLabel(targetMonth, uiLocale))
+  const targetLabel = capitalize(financialMonth.label(targetMonth, uiLocale))
 
   const copyMutation = useMutation({
     // The options and the workspace come from the confirmation, not from the
@@ -234,7 +236,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-all hover:bg-muted/50"
                 >
                   <CalendarIcon className="size-3.5 text-muted-foreground" />
-                  {capitalize(monthLabel(sourceMonth, uiLocale))}
+                  {capitalize(financialMonth.label(sourceMonth, uiLocale))}
                 </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-auto p-0">
