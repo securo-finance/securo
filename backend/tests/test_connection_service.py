@@ -2242,7 +2242,7 @@ def _eb_txn(raw: dict, status: str = "posted") -> TransactionData:
 async def _sync_eb(
     session, conn, workspace_id, user_id, txns: list[TransactionData], *,
     incomplete=False, truncated=False, cancelled: set[str] | None = None,
-    rules=False, complete_feed=False,
+    rules=False, complete_feed=False, fetched_since: date | None = None,
 ):
     """One Enable Banking sync of `txns`. The user's rules run only with
     `rules=True`."""
@@ -2253,6 +2253,8 @@ async def _sync_eb(
     mock_provider.incomplete_account_ids = {"eb-account"} if incomplete else set()
     mock_provider.truncated_account_ids = {"eb-account"} if truncated else set()
     mock_provider.cancelled_transaction_ids = {"eb-account": cancelled or set()}
+    if fetched_since is not None:
+        mock_provider.fetched_since_by_account = {"eb-account": fetched_since}
     if complete_feed:
         mock_provider.complete_feed = True
     mock_provider.refresh_credentials = AsyncMock(return_value={"token": "refreshed"})
@@ -4442,7 +4444,7 @@ def test_sim_rekey_path4_reserves_at_most_one_row_per_claimant():
         live_external_ids={other_1.external_id, beta_13.external_id},
     )
     assert picked is not None
-    assert picked.row_id in {held_1.row_id, held_2.row_id}
+    assert picked.row_id == held_2.row_id
 
 
 @pytest.mark.asyncio
@@ -4523,7 +4525,9 @@ async def test_sync_connection_enable_banking_lookahead_honors_path5_local_impor
         eb_payload_dates=True,
     )
     assert resolved.get(0) == local_id
-    assert held_pending.id not in replaced_turns
+    # Turn 0 claimed `local_import` instead of settling `held_pending`, so
+    # `held_pending` was NOT replaced before turn 1 (turn 1 itself settles it).
+    assert replaced_turns.get(held_pending.id, 1) >= 1
 
 
 @pytest.mark.asyncio
@@ -4589,6 +4593,7 @@ async def test_sync_connection_enable_banking_complete_fetch_reconciles_truncate
     assert len(rows_after_trunc) == 4
     conflict_new = next(r for r in rows_after_trunc if r.external_id == conflict_revised_txn.external_id)
     conflict_new.notes = "user note new"
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
     await session.commit()
     conflict_new_id = conflict_new.id
 
@@ -4612,6 +4617,396 @@ async def test_sync_connection_enable_banking_complete_fetch_reconciles_truncate
     assert rows_by_id[orig_id].notes == "morning espresso"
     assert rows_by_id[conflict_orig_id].notes == "user note old"
     assert rows_by_id[conflict_new_id].notes == "user note new"
+
+
+@pytest.mark.asyncio
+async def test_eb_lookahead_stops_reserving_ref_when_settlement_takes_external_id(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When a simulated Path 2 settlement updates a pending hold's `external_id`
+    to a batch entry's ID without changing `entry_reference`, `replaced_ref_turns`
+    must record that turn so later claimants on the same reference are no longer
+    suppressed by the settled hold."""
+    from app.services.connection_service import _eb_earlier_resolved_claimants
+
+    _, account = await _eb_account(session, test_user.id, test_workspace.id)
+
+    hold_payload = _santander_payload(
+        "SAME-REF-99",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA SHOP",
+    )
+    hold_payload.pop("booking_date", None)
+    hold_payload["status"] = "PDNG"
+    hold_txn = _eb_txn(hold_payload, status="pending")
+    held_pending = _bankinter_row(test_user.id, test_workspace.id, account, hold_txn)
+    held_pending.status = "pending"
+    session.add(held_pending)
+    await session.commit()
+
+    posted_settling = _eb_txn(_santander_payload(
+        "SAME-REF-99",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA SHOP",
+    ))
+    assert hold_txn.external_id != posted_settling.external_id
+    current_txn = _eb_txn(_santander_payload(
+        "OTHER-REF-1",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA SHOP",
+    ))
+    later_claimant = _eb_txn(_santander_payload(
+        "SAME-REF-99",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA SHOP",
+    ))
+    later_claimant.external_id = "eb-later-claimant"
+
+    incoming_ids = {current_txn.external_id, posted_settling.external_id, later_claimant.external_id}
+    resolved, replaced_turns = await _eb_earlier_resolved_claimants(
+        session,
+        account.id,
+        current_txn,
+        [posted_settling, later_claimant],
+        full_batch=[current_txn, posted_settling, later_claimant],
+        matched_incoming_ids=set(),
+        incoming_external_ids=incoming_ids,
+        live_external_ids=incoming_ids,
+        eb_payload_dates=True,
+    )
+    assert resolved.get(0) == held_pending.id
+    assert replaced_turns.get(held_pending.id) == 0
+
+
+@pytest.mark.asyncio
+async def test_eb_lookahead_pending_entry_honors_path5_local_import_before_synthetic_insert(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When a pending entry in `remaining_batch` matches an unclaimed local-import
+    row via Path 5, the lookahead must adopt that local row instead of inserting a
+    synthetic pending row that a subsequent posted entry would falsely settle."""
+    from app.services.connection_service import _eb_earlier_resolved_claimants
+
+    _, account = await _eb_account(session, test_user.id, test_workspace.id)
+
+    local_row = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="COMPRA CAFE",
+        original_description="COMPRA CAFE",
+        amount=Decimal("71.40"),
+        currency="EUR",
+        date=date(2026, 9, 21),
+        effective_date=date(2026, 9, 21),
+        type="debit",
+        source="csv",
+        status="posted",
+    )
+    session.add(local_row)
+    await session.commit()
+    local_id = local_row.id
+
+    current_txn = _eb_txn(_santander_payload(
+        "CUR-REF-1",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA OTHER",
+    ))
+    pending_payload = _santander_payload(
+        "PEND-LOCAL-1",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA CAFE",
+    )
+    pending_payload["status"] = "PDNG"
+    pending_entry = _eb_txn(pending_payload, status="pending")
+
+    posted_after = _eb_txn(_santander_payload(
+        "POSTED-AFTER-2",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA CAFE",
+    ))
+
+    incoming_ids = {current_txn.external_id, pending_entry.external_id, posted_after.external_id}
+    resolved, _ = await _eb_earlier_resolved_claimants(
+        session,
+        account.id,
+        current_txn,
+        [pending_entry, posted_after],
+        full_batch=[current_txn, pending_entry, posted_after],
+        matched_incoming_ids=set(),
+        incoming_external_ids=incoming_ids,
+        live_external_ids=incoming_ids,
+        eb_payload_dates=True,
+    )
+    # Pending entry adopts the local import (status="posted"); posted_after must NOT
+    # settle a phantom pending row on turn 1.
+    assert resolved.get(0) == local_id
+    assert 1 not in resolved
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_legacy_window_and_since_lower_bound(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """1. Complete-fetch reconciliation loads legacy booking-date rows up to
+    `+3 + MAX_VALUE_DATE_LEAD` (10) days after the live value date.
+    2. Complete-fetch reconciliation never deletes a genuine earlier payment
+    whose booking date sits before the fetch's `since` lower bound."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+
+    # Case 1: Legacy row stored on booking_date 2026-09-28 with value_date 2026-09-21
+    # (7 days after the revised live row's date 2026-09-21).
+    legacy_orig_txn = _eb_txn(_santander_payload(
+        "202609281430250991110001",
+        booking_date="2026-09-28",
+        value_date="2026-09-21",
+        remittance="COMPRA LEGACY SHOP",
+        amount="42.00",
+    ))
+    legacy_row = _bankinter_row(test_user.id, test_workspace.id, account, legacy_orig_txn)
+    legacy_row.date = date(2026, 9, 28)
+    legacy_row.effective_date = date(2026, 9, 28)
+    legacy_row.notes = "legacy note"
+    session.add(legacy_row)
+    await session.commit()
+    legacy_id = legacy_row.id
+
+    legacy_revised_txn = _eb_txn(_santander_payload(
+        "202609281430250991110002",
+        booking_date="2026-09-27",
+        value_date="2026-09-21",
+        remittance="COMPRA LEGACY SHOP",
+        amount="42.00",
+    ))
+    # Truncated fetch inserts revised copy; complete fetch reconciles into legacy_id.
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [legacy_revised_txn], truncated=True)
+    assert len(await _account_rows(session, account_id)) == 2
+    conn.last_sync_at = datetime(2026, 9, 29, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [legacy_revised_txn], truncated=False)
+    rows_after_legacy = await _account_rows(session, account_id)
+    assert [r.id for r in rows_after_legacy] == [legacy_id]
+    assert rows_after_legacy[0].external_id == legacy_revised_txn.external_id
+    assert rows_after_legacy[0].notes == "legacy note"
+
+    # Case 2: Two genuine payments with shared value_date 2026-09-24, booked
+    # 2026-09-21 and 2026-09-22. With `since = 2026-09-22` (last_sync_at = Oct 6),
+    # a complete fetch returning only the Sept 22 payment must NOT delete either row.
+    await session.refresh(account)
+    pay1_txn = _eb_txn(_santander_payload(
+        "CARD-PURCHASE-REFERENCE-1",
+        booking_date="2026-09-21",
+        value_date="2026-09-24",
+        remittance="COMPRA SUPERMERCADO",
+        amount="71.40",
+    ))
+    pay2_txn = _eb_txn(_santander_payload(
+        "CARD-PURCHASE-REFERENCE-2",
+        booking_date="2026-09-22",
+        value_date="2026-09-24",
+        remittance="COMPRA SUPERMERCADO",
+        amount="71.40",
+    ))
+    pay1_row = _bankinter_row(test_user.id, test_workspace.id, account, pay1_txn)
+    pay2_row = _bankinter_row(test_user.id, test_workspace.id, account, pay2_txn)
+    conn.last_sync_at = datetime(2026, 10, 6, 12, 0, tzinfo=timezone.utc)  # since = 2026-09-22
+    session.add_all([pay1_row, pay2_row])
+    await session.commit()
+    pay1_id, pay2_id = pay1_row.id, pay2_row.id
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [pay2_txn], truncated=False)
+    by_id = {r.id: r for r in await _account_rows(session, account_id)}
+    assert pay1_id in by_id
+    assert pay2_id in by_id
+
+    # Case 3: When `provider.fetched_since_by_account` records a narrower lower
+    # bound than `since` (e.g. Enable Banking's 90-day fallback), reconciliation
+    # honors the provider's actual fetched lower bound.
+    conn.last_sync_at = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)  # old since = 2026-06-17
+    await session.commit()
+    await _sync_eb(
+        session,
+        conn,
+        test_workspace.id,
+        test_user.id,
+        [pay2_txn],
+        truncated=False,
+        fetched_since=date(2026, 9, 22),
+    )
+    by_id_90d = {r.id: r for r in await _account_rows(session, account_id)}
+    assert pay1_id in by_id_90d
+    assert pay2_id in by_id_90d
+
+
+@pytest.mark.asyncio
+async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_and_adopted_description(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Complete-fetch reconciliation must:
+    1. Keep both rows when the revised posted row has a MortgagePaymentAllocation.
+    2. Keep both rows when the original row has a note and the user categorized
+       the revised posted row via `update_transaction` (which does not set
+       `USER_EDITED_KEY` on posted rows).
+    3. Preserve an adopted manual row's description (`ADOPTED_MANUAL_KEY`) even
+       when its description equals `original_description`."""
+    from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+    from app.models.transaction import USER_EDITED_KEY
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+    from app.services.connection_service import ADOPTED_MANUAL_KEY
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    loan_account = Account(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Home Mortgage",
+        type="loan",
+        currency="EUR",
+        balance=Decimal("-100000.00"),
+    )
+    cat_groceries = Category(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Groceries",
+        icon="shopping-cart",
+        color="#22C55E",
+    )
+    session.add_all([loan_account, cat_groceries])
+    await session.flush()
+
+    # Pair 1: Original has a note; user later categorizes the revised posted row via update_transaction.
+    p1_orig_txn = _eb_txn(_santander_payload(
+        "202609211430250111110001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="COMPRA MERCADO",
+        amount="55.00",
+    ))
+    p1_orig = _bankinter_row(test_user.id, test_workspace.id, account, p1_orig_txn)
+    p1_orig.notes = "held note"
+
+    # Pair 2: Revised posted row will receive a MortgagePaymentAllocation.
+    p2_orig_txn = _eb_txn(_santander_payload(
+        "202609211430250222220001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="PRESTACAO HABITACAO",
+        amount="71.40",
+    ))
+    p2_orig = _bankinter_row(test_user.id, test_workspace.id, account, p2_orig_txn)
+    p2_orig.notes = "mortgage note"
+
+    # Pair 3: Adopted manual row whose description equals original_description.
+    p3_orig_txn = _eb_txn(_santander_payload(
+        "202609211430250333330001",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="ALPHA SHOP",
+        amount="19.99",
+    ))
+    p3_orig = _bankinter_row(test_user.id, test_workspace.id, account, p3_orig_txn)
+    p3_orig.description = "ALPHA SHOP"
+    p3_orig.original_description = "ALPHA SHOP"
+    p3_orig.raw_data = {**(p3_orig.raw_data or {}), ADOPTED_MANUAL_KEY: True}
+
+    session.add_all([p1_orig, p2_orig, p3_orig])
+    await session.commit()
+    p1_orig_id, p2_orig_id, p3_orig_id = p1_orig.id, p2_orig.id, p3_orig.id
+
+    p1_rev = _eb_txn(_santander_payload(
+        "202609211430250111110002",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="COMPRA MERCADO",
+        amount="55.00",
+    ))
+    p2_rev = _eb_txn(_santander_payload(
+        "202609211430250222220002",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="PRESTACAO HABITACAO",
+        amount="71.40",
+    ))
+    p3_rev = _eb_txn(_santander_payload(
+        "202609211430250333330002",
+        booking_date="2026-09-22",
+        value_date="2026-09-21",
+        remittance="SHOP ALPHA",
+        amount="19.99",
+    ))
+
+    # Truncated sync inserts the three revised rows alongside the three original rows.
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_rev, p2_rev, p3_rev], truncated=True
+    )
+    after_trunc = {r.external_id: r for r in await _account_rows(session, account_id)}
+    p1_new = after_trunc[p1_rev.external_id]
+    p2_new = after_trunc[p2_rev.external_id]
+    p1_new_id, p2_new_id = p1_new.id, p2_new.id
+
+    # User picks a category on posted p1_new via update_transaction (does NOT set USER_EDITED_KEY).
+    await transaction_service.update_transaction(
+        session,
+        p1_new_id,
+        test_workspace.id,
+        test_user.id,
+        TransactionUpdate(category_id=cat_groceries.id),
+    )
+    await session.refresh(p1_new)
+    assert not (p1_new.raw_data or {}).get(USER_EDITED_KEY)
+
+    # User splits mortgage payment p2_new without editing the transaction itself.
+    loan_tx = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=loan_account.id,
+        description="Principal",
+        amount=Decimal("60.00"),
+        currency="EUR",
+        date=date(2026, 9, 21),
+        effective_date=date(2026, 9, 21),
+        type="credit",
+        source="manual",
+        status="posted",
+    )
+    session.add(loan_tx)
+    await session.flush()
+    breakdown = MortgagePaymentAllocation(
+        workspace_id=test_workspace.id,
+        payment_transaction_id=p2_new_id,
+        loan_account_id=loan_account.id,
+        loan_transaction_id=loan_tx.id,
+        principal_amount=Decimal("60.00"),
+        interest_amount=Decimal("11.40"),
+    )
+    session.add(breakdown)
+    conn.last_sync_at = datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc)
+    await session.commit()
+    breakdown_id = breakdown.id
+
+    # Complete sync must preserve:
+    # - Both p1 rows (p1_orig note + p1_new user category)
+    # - Both p2 rows and the MortgagePaymentAllocation breakdown
+    # - Single p3 row keeping adopted manual description "ALPHA SHOP"
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, [p1_rev, p2_rev, p3_rev], truncated=False
+    )
+    final_rows = {r.id: r for r in await _account_rows(session, account_id)}
+    assert set(final_rows) == {p1_orig_id, p1_new_id, p2_orig_id, p2_new_id, p3_orig_id}
+    assert final_rows[p1_orig_id].notes == "held note"
+    assert final_rows[p1_new_id].category_id == cat_groceries.id
+    assert await session.get(MortgagePaymentAllocation, breakdown_id) is not None
+    assert final_rows[p3_orig_id].external_id == p3_rev.external_id
+    assert final_rows[p3_orig_id].description == "ALPHA SHOP"
 
 
 @pytest.mark.asyncio

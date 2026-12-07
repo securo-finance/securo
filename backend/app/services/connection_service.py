@@ -34,9 +34,12 @@ from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.category import Category
+from app.models.document_extraction import DocumentExtraction
+from app.models.group_settlement import GroupSettlement
 from app.models.institution import Institution
-from app.models.invoice import Invoice, InvoiceAllocation
+from app.models.invoice import Invoice, InvoiceAllocation, InvoiceDeduction
 from app.models.invoice_schedule import InvoiceSchedule
+from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.goal import Goal
 from app.models.collection import collection_asset_groups
@@ -5275,9 +5278,17 @@ async def _eb_earlier_resolved_claimants(
 
     def _apply_and_track(sim: _SimRow, other_entry: TransactionData, turn: int) -> None:
         old_ref = _eb_entry_ref_of(sim.raw_data)
+        old_ext = sim.external_id
         _sim_apply_twin_match(sim, other_entry, sim_by_ext)
         new_ref = _eb_entry_ref_of(sim.raw_data)
-        if sim.row_id is not None and old_ref and new_ref != old_ref:
+        if sim.row_id is not None and old_ref and (
+            new_ref != old_ref
+            or (
+                sim.external_id != old_ext
+                and sim.external_id is not None
+                and sim.external_id in incoming_external_ids
+            )
+        ):
             replaced_ref_turns.setdefault(sim.row_id, turn)
 
     for pos, other in enumerate(remaining_batch):
@@ -5440,10 +5451,29 @@ async def _eb_earlier_resolved_claimants(
             if rekeyed is not None:
                 _apply_and_track(rekeyed, other, pos)
             else:
-                sim = _sim_row_from_incoming(other)
-                if other.external_id:
-                    sim_by_ext.setdefault(other.external_id, sim)
-                sim_rows.append(sim)
+                local_match = await find_unique_transaction_match(
+                    session,
+                    account_id,
+                    other,
+                    LOCAL_IMPORT_SOURCES,
+                    unclaimed_only=True,
+                    exclude_ids=claimed_local_ids,
+                    exclude_external_ids=incoming_external_ids,
+                )
+                if local_match is not None:
+                    claimed_local_ids.add(local_match.id)
+                    resolved[pos] = local_match.id
+                    matched_sim = sim_by_id.get(local_match.id)
+                    if matched_sim is None:
+                        matched_sim = _sim_row_from_tx(local_match)
+                        sim_by_id[local_match.id] = matched_sim
+                        sim_rows.append(matched_sim)
+                    _apply_and_track(matched_sim, other, pos)
+                else:
+                    sim = _sim_row_from_incoming(other)
+                    if other.external_id:
+                        sim_by_ext.setdefault(other.external_id, sim)
+                    sim_rows.append(sim)
         elif other.status == "posted":
             rekeyed = _sim_rekey_path4(
                 sim_rows,
@@ -5454,7 +5484,7 @@ async def _eb_earlier_resolved_claimants(
             )
             if rekeyed is not None:
                 _apply_and_track(rekeyed, other, pos)
-            elif live_external_ids is not None:
+            else:
                 # Honor live Path 5 (local import match) before simulated Path 6
                 # so an entry that will claim a local import row does not settle
                 # a pending hold in the lookahead.
@@ -5471,15 +5501,12 @@ async def _eb_earlier_resolved_claimants(
                     claimed_local_ids.add(local_match.id)
                     resolved[pos] = local_match.id
                     matched_sim = sim_by_id.get(local_match.id)
-                    if matched_sim is not None:
-                        _apply_and_track(matched_sim, other, pos)
-                    else:
-                        sim = _sim_row_from_incoming(other)
-                        sim.row_id = local_match.id
-                        if other.external_id:
-                            sim_by_ext.setdefault(other.external_id, sim)
-                        sim_rows.append(sim)
-                else:
+                    if matched_sim is None:
+                        matched_sim = _sim_row_from_tx(local_match)
+                        sim_by_id[local_match.id] = matched_sim
+                        sim_rows.append(matched_sim)
+                    _apply_and_track(matched_sim, other, pos)
+                elif live_external_ids is not None:
                     settled_hold = _sim_find_settled_eb_hold(
                         sim_rows,
                         other,
@@ -5493,11 +5520,11 @@ async def _eb_earlier_resolved_claimants(
                         if other.external_id:
                             sim_by_ext.setdefault(other.external_id, sim)
                         sim_rows.append(sim)
-            else:
-                sim = _sim_row_from_incoming(other)
-                if other.external_id:
-                    sim_by_ext.setdefault(other.external_id, sim)
-                sim_rows.append(sim)
+                else:
+                    sim = _sim_row_from_incoming(other)
+                    if other.external_id:
+                        sim_by_ext.setdefault(other.external_id, sim)
+                    sim_rows.append(sim)
         else:
             sim = _sim_row_from_incoming(other)
             if other.external_id:
@@ -6356,6 +6383,8 @@ async def _reconcile_eb_deferred_value_date_revisions(
     account: Account,
     live_external_ids: set[str],
     new_tx_ids: list[uuid.UUID],
+    *,
+    fetch_since: Optional[date] = None,
 ) -> None:
     """Reconcile revised-booking-date duplicates deferred by an earlier
     truncated Enable Banking fetch once a complete fetch sees the full feed.
@@ -6366,8 +6395,9 @@ async def _reconcile_eb_deferred_value_date_revisions(
     complete fetch matches the new row by `external_id` and leaves the dropped
     old row behind. When a complete fetch confirms an unambiguous 1:1
     value-date revision pair `(old_dropped, new_live)` sharing a reference
-    stem, merge them while preserving user edits and linked records on either
-    row (leaving both intact if both carry distinct user work).
+    stem within the fetched window, merge them while preserving user edits and
+    linked records on either row (leaving both intact if both carry distinct
+    user work).
     """
     if not live_external_ids:
         return
@@ -6403,7 +6433,15 @@ async def _reconcile_eb_deferred_value_date_revisions(
         return
 
     min_date = min(tx.date for tx, _, _, _ in eligible_live) - timedelta(days=5)
-    max_date = max(tx.date for tx, _, _, _ in eligible_live) + timedelta(days=5)
+    if fetch_since is not None:
+        min_date = max(min_date, fetch_since)
+    max_date = (
+        max(tx.date for tx, _, _, _ in eligible_live)
+        + timedelta(days=3)
+        + MAX_VALUE_DATE_LEAD
+    )
+    if min_date > max_date:
+        return
     dropped_rows = list(
         (
             await session.execute(
@@ -6435,8 +6473,16 @@ async def _reconcile_eb_deferred_value_date_revisions(
         ref = _eb_entry_ref_of(raw)
         if not ref or ref == "0":
             continue
+        stored_date = entry_date(raw)
+        if fetch_since is not None:
+            raw_booking = booking_date(raw)
+            if (
+                (stored_date is not None and stored_date < fetch_since)
+                or (raw_booking is not None and raw_booking < fetch_since)
+            ):
+                continue
         eligible_dropped.append(
-            (tx, raw, entry_date(raw), ref, tx.original_description or tx.description)
+            (tx, raw, stored_date, ref, tx.original_description or tx.description)
         )
     if not eligible_dropped:
         return
@@ -6475,7 +6521,16 @@ async def _reconcile_eb_deferred_value_date_revisions(
 
     candidate_ids = [tx.id for pair in pairs for tx in pair]
     linked_ids = await _rows_with_links(session, candidate_ids)
-    for col in (ReimbursementAllocation.anchor_id, ReimbursementAllocation.counterpart_id):
+    for col in (
+        InvoiceDeduction.transaction_id,
+        MortgagePaymentAllocation.payment_transaction_id,
+        MortgagePaymentAllocation.loan_transaction_id,
+        GroupSettlement.transaction_id,
+        GroupSettlement.receiver_transaction_id,
+        DocumentExtraction.transaction_id,
+        ReimbursementAllocation.anchor_id,
+        ReimbursementAllocation.counterpart_id,
+    ):
         linked_ids.update(
             tx_id
             for tx_id in (
@@ -6485,28 +6540,19 @@ async def _reconcile_eb_deferred_value_date_revisions(
         )
 
     def _has_explicit_work(tx: Transaction) -> bool:
-        raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
         return bool(
             tx.id in linked_ids
-            or raw.get(ADOPTED_MANUAL_KEY)
-            or raw.get(USER_EDITED_KEY)
+            or _holds_user_work(tx)
             or tx.transfer_pair_id is not None
-            or tx.recurring_transaction_id is not None
-            or tx.reporting_date_override is not None
-            or tx.effective_bill_date is not None
             or tx.is_flagged
-            or tx.has_category_lines
             or tx.exclude_from_pnl
             or tx.is_paid is False
             or tx.amount_primary_typed is not None
-            or description_is_manual(tx)
+            or tx.amount_account_source == ACCOUNT_AMOUNT_FROM_USER
             or bool((tx.notes or "").strip())
         )
 
-    def _has_exclusive_assignments(tx: Transaction, other: Transaction) -> bool:
-        raw = tx.raw_data if isinstance(tx.raw_data, dict) else {}
-        if raw.get(USER_EDITED_KEY) or raw.get(ADOPTED_MANUAL_KEY):
-            return True
+    def _has_exclusive_sync_assignments(tx: Transaction, other: Transaction) -> bool:
         if tx.category_id is not None and tx.category_id != other.category_id:
             return True
         if tx.payee_id is not None and tx.payee_id != other.payee_id:
@@ -6518,13 +6564,14 @@ async def _reconcile_eb_deferred_value_date_revisions(
         new_work = _has_explicit_work(new_tx)
         old_raw = old_tx.raw_data if isinstance(old_tx.raw_data, dict) else {}
         new_raw = new_tx.raw_data if isinstance(new_tx.raw_data, dict) else {}
+        # Any row carrying explicit user work (including a category/payee that
+        # differs from SYNC_CATEGORY_KEY/SYNC_PAYEE_KEY or lacks provenance) is
+        # never pristine, so conflicting user work keeps both rows intact.
         new_is_pristine = not new_work and (
-            not _has_exclusive_assignments(new_tx, old_tx)
-            or (old_work and not new_raw.get(USER_EDITED_KEY))
+            not _has_exclusive_sync_assignments(new_tx, old_tx) or old_work
         )
         old_is_pristine = not old_work and (
-            not _has_exclusive_assignments(old_tx, new_tx)
-            or (new_work and not old_raw.get(USER_EDITED_KEY))
+            not _has_exclusive_sync_assignments(old_tx, new_tx) or new_work
         )
         if new_is_pristine:
             # Keep the original row (preserving all user work & FKs) and update
@@ -6547,7 +6594,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
             if old_tx.effective_bill_date is None and old_tx.reporting_date_override is None:
                 old_tx.effective_date = new_effective_date
                 old_tx.bill_id = new_bill_id
-            if not description_is_manual(old_tx):
+            if not old_raw.get(ADOPTED_MANUAL_KEY) and not description_is_manual(old_tx):
                 old_tx.description = new_desc
                 old_tx.description_is_rule_managed = new_desc_rule_managed
             if new_orig_desc:
@@ -8154,6 +8201,14 @@ async def _sync_connection(
                 await sync_opening_balance_for_connected_account(session, account)
                 continue
             transactions_fetched += 1
+            fetched_since_map = getattr(provider, "fetched_since_by_account", None)
+            eb_fetch_since = (
+                fetched_since_map.get(acc_data.external_id)
+                if isinstance(fetched_since_map, dict)
+                else None
+            )
+            if eb_fetch_since is None:
+                eb_fetch_since = since
 
             # Every id the provider returned, pending ones included, so the
             # phantom cleanup still sees a pending row the filter below skips.
@@ -8654,6 +8709,7 @@ async def _sync_connection(
                         account,
                         live_txn_external_ids[account.id],
                         new_tx_ids,
+                        fetch_since=eb_fetch_since,
                     )
                 await _remove_cancelled_posted_rows(session, account.id)
 

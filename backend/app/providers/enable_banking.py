@@ -694,6 +694,11 @@ class EnableBankingProvider(BankProvider):
         # are not imported, but the bank still lists them: a hold stored under
         # one of them has not left the feed, so no booking may claim it.
         self.cancelled_transaction_ids: dict[str, set[str]] = {}
+        # Effective lower-bound `date_from` that succeeded for each account's
+        # transaction fetch (reflecting any 90-day / 30-day fallback), so
+        # complete-fetch reconciliation never treats rows before `date_from`
+        # as dropped from the feed.
+        self.fetched_since_by_account: dict[str, date] = {}
 
     def _use_credentials(self, credentials: dict) -> None:
         aspsp = credentials.get("aspsp") if isinstance(credentials, dict) else None
@@ -1650,6 +1655,7 @@ class EnableBankingProvider(BankProvider):
         # dropped here and the sync re-keys the row it already holds. Only an
         # unambiguous pair counts: a reference shared by several entries on
         # either side is #753's case, where each entry is its own transaction.
+        self.fetched_since_by_account[account_external_id] = start
         return [
             parsed
             for parsed, key in collected
