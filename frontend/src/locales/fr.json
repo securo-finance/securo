@@ -1942,6 +1942,43 @@
     "activeHint": "Règle active. Cliquez pour la désactiver",
     "inactiveHint": "Règle inactive. Cliquez pour l'activer"
   },
+  "categoryFallback": {
+    "title": "Quand aucune règle ne correspond",
+    "hint": "Ce qui arrive à une transaction qu'aucune règle ci-dessus n'a catégorisée.",
+    "leaveUncategorized": "Laisser sans catégorie",
+    "askAgent": "Demander à un agent",
+    "readOnlyAgent": "Un agent les catégorise : {{name}}",
+    "noAgents": "Vous n'avez pas encore d'agent.",
+    "createAgent": "Créez-en un dans Agents",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (d'un autre membre)",
+    "mode": "Mode",
+    "modeSuggest": "Suggérer",
+    "modeApply": "Appliquer",
+    "modeSuggestHint": "L'agent suggère une catégorie et vous l'acceptez ou la refusez dans « En attente de vous ».",
+    "modeApplyHint": "L'agent définit la catégorie lui-même ; vous pouvez toujours la changer.",
+    "privacyHint": "Il lit la description, le bénéficiaire, le montant et la date, via la connexion LLM de l'agent.",
+    "pending": "Suggestions à revoir : {{count}}",
+    "runNow": "Catégoriser les anciennes · {{count}}",
+    "running": "Catégorisation…",
+    "allRead": "Toutes les transactions sans catégorie ont été lues.",
+    "runQueued": "L'agent lit vos transactions sans catégorie.",
+    "runError": "Impossible de lancer l'agent.",
+    "saveError": "Impossible d'enregistrer.",
+    "suggestedByAgentConfidence": "Suggéré par l'agent (sûr à {{confidence}} %)",
+    "accept": "Accepter",
+    "reject": "Refuser",
+    "accepted": "Catégories mises à jour : {{count}}",
+    "ruleHint": "{{label}} → {{category}}, accepté {{count}}×. Créer une règle pour ne plus avoir besoin de l'agent ?",
+    "createRule": "Créer la règle",
+    "ruleCreated": "Règle créée",
+    "acceptAll": "Tout accepter ({{count}})",
+    "queueTitle": "Catégories suggérées par l'agent",
+    "queueHint": "Transactions qu'aucune règle n'a catégorisées. L'agent a choisi une catégorie ; acceptez-la ou refusez-la.",
+    "mayBe": "peut-être",
+    "agentBadge": "Agent",
+    "autoHint": "Les nouvelles transactions sont lues automatiquement, en moins d'une minute."
+  },
   "categories": {
     "title": "Catégories",
     "addCategory": "Ajouter une catégorie",
@@ -5108,6 +5145,10 @@
       "title": "Correspondances à vérifier : {{number}}",
       "detail": "Securo a trouvé des correspondances possibles et attend votre réponse."
     },
+    "categorySuggestion": {
+      "title": "Catégories à revoir : {{number}}",
+      "detail": "L'agent a suggéré des catégories pour des transactions qu'aucune règle n'a couvertes."
+    },
     "invoice": {
       "title": "{{name}} : facture en retard",
       "detail": "{{amount}}, échéance le {{date}}."
@@ -5166,6 +5207,10 @@
       "agent_routine": {
         "label": "Routines",
         "hint": "La routine d'un agent a rapporté quelque chose."
+      },
+      "category_suggestions": {
+        "label": "Catégories suggérées par l'agent",
+        "hint": "L'agent a suggéré des catégories pour des transactions qu'aucune règle n'a couvertes."
       }
     },
     "group": {
