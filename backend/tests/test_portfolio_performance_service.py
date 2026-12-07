@@ -1989,6 +1989,64 @@ async def test_what_a_partial_sale_leaves_exits_whole_after_a_valuation_with_no_
 
 
 @pytest.mark.asyncio
+async def test_what_a_partial_sale_leaves_exits_at_its_gross_valuation(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Performance values the holding gross of tax, so the shares a sale left
+    leave at the gross unit price, not the net one sync stores."""
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="ABCD3",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        sell_date=date(2026, 3, 10),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind=kind,
+            quantity=Decimal(quantity),
+            price=Decimal(price),
+            date=trade_date,
+            source="pluggy",
+        )
+        for kind, quantity, price, trade_date in [
+            ("buy", "10", "20.00", date(2026, 3, 2)),
+            ("sell", "5", "22.00", date(2026, 3, 5)),
+        ]
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            gross_amount=Decimal(gross),
+            price=Decimal(price),
+            date=point_date,
+            source="sync",
+        )
+        for point_date, amount, gross, price in [
+            (date(2026, 3, 3), "200.00", "200.00", "20.00"),
+            (date(2026, 3, 8), "105.00", "110.00", "21.00"),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=date(2026, 3, 20)
+    )
+    assert result.portfolio_return == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
 async def test_a_holding_gone_without_a_sale_leaves_at_its_gross_valuation(
     session: AsyncSession, test_user: User, test_workspace
 ):

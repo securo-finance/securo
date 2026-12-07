@@ -1298,7 +1298,13 @@ async def _cash_flows(
     last_snapshot_price: dict[uuid.UUID, tuple[date, Decimal]] = {}
     if partly_sold:
         price_rows = await session.execute(
-            select(AssetValue.asset_id, AssetValue.date, AssetValue.price)
+            select(
+                AssetValue.asset_id,
+                AssetValue.date,
+                AssetValue.price,
+                AssetValue.amount,
+                AssetValue.gross_amount,
+            )
             .where(
                 AssetValue.asset_id.in_(partly_sold),
                 AssetValue.price.is_not(None),
@@ -1306,10 +1312,16 @@ async def _cash_flows(
             )
             .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
         )
-        for asset_id, point_date, price in price_rows:
+        for asset_id, point_date, price, amount, gross_amount in price_rows:
             sell_date = asset_by_id[asset_id].sell_date
-            if sell_date is not None and point_date <= sell_date:
-                last_snapshot_price[asset_id] = (point_date, Decimal(str(price)))
+            if sell_date is None or point_date > sell_date:
+                continue
+            unit_price = Decimal(str(price))
+            if use_gross_values and gross_amount is not None and amount and amount > 0:
+                # Sync derives the unit price from the net value; Performance
+                # values the holding gross.
+                unit_price = unit_price * Decimal(str(gross_amount)) / Decimal(str(amount))
+            last_snapshot_price[asset_id] = (point_date, unit_price)
 
     async def value_left_after_sale(asset: Asset, sell_date: date) -> float:
         """The shares the trades still hold on sell_date, at the last price."""
