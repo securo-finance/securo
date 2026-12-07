@@ -181,9 +181,13 @@
 
 /* With the gutter reserved, the margin Radix adds to the body to stand in for
    the scrollbar it hides while a dialog is open would reserve that space
-   twice and squeeze the page. Unlayered and more specific than Radix's rule. */
-html body[data-scroll-locked] {
-  margin-right: 0 !important;
+   twice and squeeze the page. Unlayered and more specific than Radix's rule.
+   Only where the gutter is reserved: a browser without `scrollbar-gutter`
+   (Safari before 18.2) still needs Radix's margin. */
+@supports (scrollbar-gutter: stable) {
+  html body[data-scroll-locked] {
+    margin-right: 0 !important;
+  }
 }
 
 /* Installed PWA: there is no browser chrome to refresh from, so a rubber-band
