@@ -901,7 +901,7 @@ async def preview_rules_for_transaction(
     *,
     skip_description: bool = False,
     skip_payee: bool = False,
-    allow_category_override: bool = False,
+    seed_category_id: uuid.UUID | None = None,
     workspace_rules: "WorkspaceRules | None" = None,
 ) -> Transaction:
     """Apply active rules to a detached preview and return it without persistence."""
@@ -913,7 +913,7 @@ async def preview_rules_for_transaction(
         skip_category_rules=skip_category_rules,
         skip_description=skip_description,
         skip_payee=skip_payee,
-        allow_category_override=allow_category_override,
+        seed_category_id=seed_category_id,
         workspace_rules=workspace_rules,
     )
     return preview
@@ -1171,7 +1171,7 @@ async def apply_rules_to_transaction(
     *,
     skip_description: bool = False,
     skip_payee: bool = False,
-    allow_category_override: bool = False,
+    seed_category_id: uuid.UUID | None = None,
     workspace_rules: WorkspaceRules | None = None,
 ) -> None:
     """Apply all active rules to a transaction, modifying it in-place. Commits nothing.
@@ -1222,12 +1222,21 @@ async def apply_rules_to_transaction(
     )
 
     # A row split across categories is categorized: its lines hold the
-    # categories and its own category_id stays null. When `allow_category_override`
-    # is set (e.g. an import row seeded with its file's category so category
-    # conditions see it), the first matching `set_category` rule may still
-    # replace the seed.
+    # categories and its own category_id stays null. When `seed_category_id`
+    # is supplied (e.g. a CSV fallback category), expose it to category
+    # conditions during this pass while keeping `category_set=False` so a
+    # matching `set_category` rule still wins; if no rule assigns a category,
+    # restore `transaction.category_id` to None so downstream fallbacks (such
+    # as a split recurring bill before CSV fallback) run in their normal order.
+    used_seed = (
+        seed_category_id is not None
+        and transaction.category_id is None
+        and not transaction.has_category_lines
+    )
+    if used_seed:
+        transaction.category_id = seed_category_id
     category_set = (
-        (transaction.category_id is not None and not allow_category_override)
+        (transaction.category_id is not None and not used_seed)
         or transaction.has_category_lines
         or skip_category_rules
     )
@@ -1236,26 +1245,34 @@ async def apply_rules_to_transaction(
     )
 
     tx_split_categories = split_cats.get(transaction.id) if transaction.id else None
-    for rule in rules:
-        conditions = rule.conditions or []
-        actions = rule.actions or []
-        if evaluate_conditions(
-            rule.conditions_op,
-            conditions,
-            transaction,
-            category_group_map=category_group_map,
-            split_category_ids=tx_split_categories,
-        ):
-            category_set = apply_rule_actions(
-                actions,
+    rule_assigned_category = False
+    try:
+        for rule in rules:
+            conditions = rule.conditions or []
+            actions = rule.actions or []
+            if evaluate_conditions(
+                rule.conditions_op,
+                conditions,
                 transaction,
-                category_set,
-                skip_description=skip_description,
-                skip_payee=skip_payee,
-                assignable_category_ids=assignable_categories,
-                existing_payee_ids=existing_payees,
-                ignored_category_ids=transfer_unsafe_categories,
-            )
+                category_group_map=category_group_map,
+                split_category_ids=tx_split_categories,
+            ):
+                was_set = category_set
+                category_set = apply_rule_actions(
+                    actions,
+                    transaction,
+                    category_set,
+                    skip_description=skip_description,
+                    skip_payee=skip_payee,
+                    assignable_category_ids=assignable_categories,
+                    existing_payee_ids=existing_payees,
+                    ignored_category_ids=transfer_unsafe_categories,
+                )
+                if not was_set and category_set:
+                    rule_assigned_category = True
+    finally:
+        if used_seed and not rule_assigned_category:
+            transaction.category_id = None
 
 
 def _rule_effect_state(tx: Transaction) -> tuple:

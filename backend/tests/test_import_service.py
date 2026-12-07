@@ -3664,6 +3664,169 @@ async def test_import_transactions_seed_csv_category_for_category_conditions(
 
 
 @pytest.mark.asyncio
+async def test_import_csv_seed_keeps_recurring_split_ahead_of_csv_fallback(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """A CSV row matching a split recurring bill must keep the bill's split
+    ahead of the CSV category fallback when no rule assigns a category, while a
+    matching `set_category` rule (even setting the same category as the CSV)
+    still wins over the split."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.recurring_transaction_category_line import (
+        RecurringTransactionCategoryLine,
+    )
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.schemas.transaction import TransactionImport
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Rent", icon="home", color="#336699",
+    )
+    utilities = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Utilities", icon="zap", color="#cc8800",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    session.add_all([rent, utilities, misc])
+    await session.flush()
+
+    day = date(2025, 5, 1)
+    split_bill = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="APARTMENT BUNDLE", amount=Decimal("1000.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+        has_category_lines=True,
+    )
+    split_bill_rule = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="LOCKED RENT BILL", amount=Decimal("900.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+        has_category_lines=True,
+    )
+    session.add_all([split_bill, split_bill_rule])
+    await session.flush()
+
+    session.add_all([
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill.id,
+            category_id=rent.id, amount=Decimal("800.00"),
+            share_type="percent", share_pct=Decimal("80.00"), position=0,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill.id,
+            category_id=utilities.id, amount=Decimal("200.00"),
+            share_type="percent", share_pct=Decimal("20.00"), position=1,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill_rule.id,
+            category_id=rent.id, amount=Decimal("700.00"),
+            share_type="percent", share_pct=Decimal("77.78"), position=0,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill_rule.id,
+            category_id=utilities.id, amount=Decimal("200.00"),
+            share_type="percent", share_pct=Decimal("22.22"), position=1,
+        ),
+        # Non-rent fallback rule must NOT fire on either Rent-labeled row.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        # Note-only rule matching the seeded CSV category must still run without
+        # blocking the recurring split.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "equals", "value": str(rent.id)}],
+            actions=[{"op": "append_notes", "value": "#rent-csv"}],
+            priority=1,
+            is_active=True,
+        ),
+        # Explicit set_category rule (even to the same Rent category) must win
+        # over the recurring split.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Force rent on locked bill",
+            conditions_op="and",
+            conditions=[{"field": "description", "op": "contains", "value": "LOCKED RENT"}],
+            actions=[{"op": "set_category", "value": str(rent.id)}],
+            priority=2,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    imported, skipped, _, import_id = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="APARTMENT BUNDLE", amount=Decimal("1000.00"),
+                date=day, type="debit", category_name="Rent",
+            ),
+            TransactionImport(
+                description="LOCKED RENT BILL", amount=Decimal("900.00"),
+                date=day, type="debit", category_name="Rent",
+            ),
+        ],
+        "csv",
+        detected_format="csv",
+    )
+    assert (imported, skipped) == (2, 0)
+
+    by_desc = {
+        tx.description: tx
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    bundle_tx = by_desc["APARTMENT BUNDLE"]
+    assert bundle_tx.recurring_transaction_id == split_bill.id
+    assert bundle_tx.has_category_lines is True
+    assert bundle_tx.category_id is None
+    assert bundle_tx.notes == "#rent-csv"
+    bundle_lines = (
+        await session.scalars(
+            select(TransactionCategoryLine)
+            .where(TransactionCategoryLine.transaction_id == bundle_tx.id)
+            .order_by(TransactionCategoryLine.position)
+        )
+    ).all()
+    assert [(line.category_id, line.amount) for line in bundle_lines] == [
+        (rent.id, Decimal("800.00")),
+        (utilities.id, Decimal("200.00")),
+    ]
+
+    locked_tx = by_desc["LOCKED RENT BILL"]
+    assert locked_tx.recurring_transaction_id == split_bill_rule.id
+    assert locked_tx.has_category_lines is False
+    assert locked_tx.category_id == rent.id
+    assert locked_tx.notes == "#rent-csv"
+
+
+@pytest.mark.asyncio
 async def test_import_posted_status_rule_applies_to_matched_recurring_placeholder(
     session: AsyncSession, test_user, test_workspace, test_account, test_categories,
 ):

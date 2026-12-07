@@ -1835,22 +1835,23 @@ async def import_transactions(
             if txn_data.category_name
             else None
         )
-        explicit_category_id = (
+        category_id = (
             None
             if txn_data.force_uncategorized
             else user_category_id or suggested_category_id
         )
         # Seed rules with the file's own category (matching preview in
-        # `enrich_with_category_suggestions`) when the user has not chosen a
-        # category and the row is not split, while letting matching
-        # `set_category` rules override that seed.
-        seed_csv_category = (
-            explicit_category_id is None
+        # `enrich_with_category_suggestions`) when no explicit/suggested
+        # category is set and the row is not split. If no rule sets a category,
+        # `incoming.category_id` returns to None so a split recurring bill
+        # still takes precedence over the CSV fallback.
+        seed_csv_category_id = (
+            csv_category_id
+            if category_id is None
             and not txn_data.force_uncategorized
             and split_payload is None
-            and csv_category_id is not None
+            else None
         )
-        category_id = csv_category_id if seed_csv_category else explicit_category_id
 
         incoming = Transaction(
             user_id=user_id,
@@ -1880,7 +1881,7 @@ async def import_transactions(
             user_id,
             incoming,
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
-            allow_category_override=seed_csv_category,
+            seed_category_id=seed_csv_category_id,
             workspace_rules=workspace_rules,
         )
         if preview.category_id is None and not txn_data.force_uncategorized:
@@ -2036,7 +2037,7 @@ async def import_transactions(
             # A split brought back from an export keeps its categories; rules
             # never categorize a split row.
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
-            allow_category_override=seed_csv_category,
+            seed_category_id=seed_csv_category_id,
             workspace_rules=workspace_rules,
         )
         if split_payload is not None:
