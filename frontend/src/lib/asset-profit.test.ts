@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { getAssetProfit } from '@/lib/asset-profit'
 
 const baseAsset = {
+  average_price: null,
   gain_loss: null,
   purchase_price: null,
   realized_gain: null,
@@ -45,6 +46,18 @@ describe('getAssetProfit', () => {
       total_invested: 2000,
       value_count: 1,
     })).toEqual({ amount: 200, percentage: 5 })
+  })
+
+  it('keeps a quote-derived ledger gain without valuation history', () => {
+    expect(getAssetProfit({
+      ...baseAsset,
+      average_price: 100,
+      gain_loss: 300,
+      purchase_price: 600,
+      realized_gain: 80,
+      sold_cost: 400,
+      total_invested: 600,
+    })).toEqual({ amount: 380, percentage: 38 })
   })
 
   it('hides fallback zero profit until a manual valuation exists', () => {
