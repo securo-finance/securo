@@ -83,8 +83,12 @@ describe('CategorySuggestionsQueue', () => {
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
     expect(await screen.findByText('STARBUCKS STORE 1123')).toBeInTheDocument()
     expect(screen.getByText('Food & Dining')).toBeInTheDocument()
+    // Once accepted, nothing waits: the row has to leave the list.
+    api.categoryFallback.suggestions.mockResolvedValue([])
     fireEvent.click(screen.getByRole('button', { name: t('categoryFallback.accept') }))
-    await waitFor(() => expect(api.categoryFallback.accept).toHaveBeenCalledWith(['t1']))
+    await waitFor(() => expect(api.categoryFallback.accept).toHaveBeenCalled())
+    expect(api.categoryFallback.accept.mock.calls[0][0]).toEqual(['t1'])
+    await waitFor(() => expect(screen.queryByText('STARBUCKS STORE 1123')).not.toBeInTheDocument())
   })
 
   it('shows nothing when nothing waits', async () => {
@@ -99,5 +103,26 @@ describe('CategorySuggestionsQueue', () => {
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
     await waitFor(() => expect(api.info.get).toHaveBeenCalled())
     expect(api.categoryFallback.suggestions).not.toHaveBeenCalled()
+  })
+})
+
+describe('CategoryFallbackRow choices', () => {
+  it('keeps the picked agent when "Ask an agent" is clicked again', async () => {
+    api.categoryFallback.get.mockResolvedValue({
+      ...settings,
+      agent_id: 'a2',
+      agent_name: 'Second',
+      agents: [...settings.agents, { id: 'a2', name: 'Second', model: null }],
+    })
+    renderWithProviders(<CategoryFallbackRow canWrite />)
+    fireEvent.click(await screen.findByText(t('categoryFallback.askAgent')))
+    expect(api.categoryFallback.update).not.toHaveBeenCalled()
+  })
+
+  it('shows the mode of another member\'s agent without offering to change it', async () => {
+    api.categoryFallback.get.mockResolvedValue({ ...settings, agent_id: 'a9', agent_name: 'Theirs', agent_is_mine: false, mode: 'apply' })
+    renderWithProviders(<CategoryFallbackRow canWrite />)
+    expect(await screen.findByText(t('categoryFallback.modeApply'))).toBeInTheDocument()
+    expect(screen.queryByText(t('categoryFallback.modeSuggest'))).not.toBeInTheDocument()
   })
 })

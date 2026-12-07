@@ -642,7 +642,15 @@ async def category_suggestions_changed(session: AsyncSession, workspace_id: uuid
         workspace = await session.get(Workspace, workspace_id)
         if workspace is None or workspace.is_archived or await is_suspended(session, workspace_id):
             return
+        # Held active through the check and its commit, so a suspension waits
+        # for it and a suspended workspace takes no write (ADR 0052).
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return
         await _check_category_suggestions(session, workspace)
+        if workspace_id not in await hold_active(session, [workspace_id]):
+            await session.rollback()
+            return
         await session.commit()
     except Exception:
         await session.rollback()

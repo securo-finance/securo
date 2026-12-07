@@ -46,6 +46,8 @@ export function useCategorySuggestionActions() {
     onSuccess: () => {
       toast.success(t('categoryFallback.ruleCreated'))
       queryClient.invalidateQueries({ queryKey: ['rules'] })
+      // The rule applies to the transactions already there too.
+      invalidateFinancialQueries(queryClient)
     },
     onError: (err) => toast.error(extractApiError(err) || t('categoryFallback.saveError')),
   })

@@ -82,7 +82,11 @@ export function CategoryFallbackRow({ canWrite }: { canWrite: boolean }) {
           {canWrite ? (
             <Segmented<'none' | 'agent'>
               value={usingAgent ? 'agent' : 'none'}
-              onChange={(v) => (v === 'none' ? update({ agent_id: null }) : chooseAgent())}
+              onChange={(v) => {
+                if (v === 'none') update({ agent_id: null })
+                // Clicking the active option keeps the agent already picked.
+                else if (!usingAgent) chooseAgent()
+              }}
               testIdPrefix="category-fallback-choice"
               options={[
                 { value: 'none', label: t('categoryFallback.leaveUncategorized') },
@@ -136,6 +140,13 @@ export function CategoryFallbackRow({ canWrite }: { canWrite: boolean }) {
               </label>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 {t('categoryFallback.mode')}
+                {/* Another member's agent can only be replaced, not changed:
+                    its mode is theirs until someone picks an agent of their own. */}
+                {!data.agent_is_mine ? (
+                  <span className="text-foreground">
+                    {t(data.mode === 'apply' ? 'categoryFallback.modeApply' : 'categoryFallback.modeSuggest')}
+                  </span>
+                ) : (
                 <Segmented<CategoryFallbackMode>
                   value={data.mode}
                   onChange={(mode) => update({ mode })}
@@ -145,6 +156,7 @@ export function CategoryFallbackRow({ canWrite }: { canWrite: boolean }) {
                     { value: 'apply', label: t('categoryFallback.modeApply') },
                   ]}
                 />
+                )}
               </div>
             </div>
           )}
