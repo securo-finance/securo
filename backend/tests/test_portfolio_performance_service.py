@@ -1989,6 +1989,24 @@ async def test_what_a_partial_sale_leaves_exits_whole_after_a_valuation_with_no_
 
 
 @pytest.mark.asyncio
+async def test_what_a_partial_sale_leaves_exits_at_a_later_valuation_with_no_unit_price(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Half sold on Mar 5, the other half valued at 120 on Mar 10 with no
+    unit price: it leaves at 120, not at the sale's price."""
+    portfolio_return = await _withdrawn_holding(
+        session, test_user, test_workspace,
+        trades=[
+            ("buy", "10", "20.00", date(2026, 3, 2)),
+            ("sell", "5", "22.00", date(2026, 3, 5)),
+        ],
+        values=[(date(2026, 3, 3), "200.00", None), (date(2026, 3, 10), "120.00", None)],
+    )
+    # Mar 2 to Mar 10: 200 grew to 110 taken out plus 120 left.
+    assert portfolio_return == pytest.approx(15.0)
+
+
+@pytest.mark.asyncio
 async def test_what_a_partial_sale_leaves_exits_at_its_gross_valuation(
     session: AsyncSession, test_user: User, test_workspace
 ):

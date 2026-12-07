@@ -1285,55 +1285,30 @@ async def _cash_flows(
             held += quantity if tx.kind == "buy" else -quantity
             if tx.kind == "sell":
                 sold_by_trade.add(asset.id)
-            if tx.price and tx.price > 0:
-                last_trade_price[asset.id] = (tx.date, Decimal(str(tx.price)))
+            last_trade_price[asset.id] = (tx.date, Decimal(str(tx.price or 0)))
         held_at_sale[asset.id] = held
 
-    # After a sale trade, the valuations may or may not show it yet, so what
-    # the trades still hold leaves at the last unit price on or before
-    # sell_date: the shares the sale took out are not counted again.
+    # After a sale trade, a valuation dated later counts just the shares the
+    # trades still hold (a provider row shows the trades made before its
+    # date), so the holding leaves at it, like any other. With none, the
+    # sale's own price is the latest: what the trades still hold leaves at
+    # it, and the shares the sale took out are not counted again.
     partly_sold = [
         asset_id for asset_id in sold_by_trade if held_at_sale.get(asset_id, Decimal("0")) > 0
     ]
-    last_snapshot_price: dict[uuid.UUID, tuple[date, Decimal]] = {}
+    valued_after_trades: set[uuid.UUID] = set()
     if partly_sold:
-        price_rows = await session.execute(
-            select(
-                AssetValue.asset_id,
-                AssetValue.date,
-                AssetValue.price,
-                AssetValue.amount,
-                AssetValue.gross_amount,
-            )
-            .where(
-                AssetValue.asset_id.in_(partly_sold),
-                AssetValue.price.is_not(None),
-                AssetValue.price > 0,
-            )
-            .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
+        value_dates = await session.execute(
+            select(AssetValue.asset_id, AssetValue.date).where(AssetValue.asset_id.in_(partly_sold))
         )
-        for asset_id, point_date, price, amount, gross_amount in price_rows:
+        for asset_id, point_date in value_dates:
             sell_date = asset_by_id[asset_id].sell_date
-            if sell_date is None or point_date > sell_date:
-                continue
-            unit_price = Decimal(str(price))
-            if use_gross_values and gross_amount is not None and amount and amount > 0:
-                # Sync derives the unit price from the net value; Performance
-                # values the holding gross.
-                unit_price = unit_price * Decimal(str(gross_amount)) / Decimal(str(amount))
-            last_snapshot_price[asset_id] = (point_date, unit_price)
+            if sell_date is not None and last_trade_price[asset_id][0] < point_date <= sell_date:
+                valued_after_trades.add(asset_id)
 
     async def value_left_after_sale(asset: Asset, sell_date: date) -> float:
-        """The shares the trades still hold on sell_date, at the last price."""
-        # The later price wins; on the same day the trade's, a price actually
-        # paid that day.
-        found = last_trade_price.get(asset.id)
-        snapshot = last_snapshot_price.get(asset.id)
-        if snapshot is not None and (found is None or snapshot[0] > found[0]):
-            found = snapshot
-        if found is None:
-            return 0.0
-        price_date, price = found
+        """The shares the trades still hold on sell_date, at the sale's price."""
+        price_date, price = last_trade_price[asset.id]
         for split_date, old_units, new_units in splits_to_sale.get(asset.id, []):
             if split_date > price_date:
                 price = price * old_units / new_units
@@ -1365,24 +1340,24 @@ async def _cash_flows(
         if not start_date < liquidation_date <= end_date:
             continue
         sell_price = asset.sell_price
-        if asset.id in sold_by_trade:
+        if sell_price is not None and sell_price <= 0:
+            # An explicit price of 0 writes the holding off.
+            proceeds = 0.0
+        elif asset.id in sold_by_trade and asset.id not in valued_after_trades:
             # The trades' own sale already paid out the rest; a stored sale
             # price would count it twice.
             proceeds = await value_left_after_sale(asset, asset.sell_date)
-        elif sell_price is None:
+        elif sell_price is None or asset.id in sold_by_trade:
             # Sold without a price (left blank, or a provider redemption with
-            # no sale trade): the holding left at its last valuation, rather
-            # than vanishing as a total loss.
+            # no sale trade), or valued after its trades' sale: the holding
+            # left at its last valuation, rather than vanishing as a total loss.
             proceeds = 0.0
             for row in trend_rows:
                 if date.fromisoformat(str(row["date"])) > asset.sell_date:
                     break
                 proceeds = float(row.get(aid, 0.0) or 0.0)
-        elif sell_price > 0:
-            proceeds = await in_primary(Decimal(str(sell_price)), asset.currency, asset.sell_date)
         else:
-            # An explicit price of 0 writes the holding off.
-            proceeds = 0.0
+            proceeds = await in_primary(Decimal(str(sell_price)), asset.currency, asset.sell_date)
         if proceeds > 0:
             record(liquidation_date, -proceeds)
 

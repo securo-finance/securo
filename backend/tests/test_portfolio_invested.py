@@ -604,3 +604,31 @@ async def test_a_connected_holding_gone_after_a_partial_sale_takes_out_what_it_s
 
     # 200 in; the sale's 110 back; the other 5 shares' 110 back.
     assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
+
+
+@pytest.mark.asyncio
+async def test_a_write_off_after_a_partial_sale_takes_nothing_more_out(
+    session: AsyncSession, test_user: User, test_workspace, test_connection
+):
+    """Half sold at 22, the rest written off with a sale price of 0: only
+    the sale's 110 comes back."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        connection_id=test_connection.id,
+        external_metadata={"type": "EQUITY"},
+        units=Decimal("5"),
+        sell_date=day(8),
+        sell_price=Decimal("0"),
+    )
+    buy = trade(asset, "buy", day(0), "10", "20")
+    sale = trade(asset, "sell", day(3), "5", "22")
+    buy.source = sale.source = "pluggy"
+    session.add_all([buy, sale, close(asset, day(1), "20"), close(asset, day(5), "22", "5")])
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
+
+    assert as_pairs(points)[-1][1] == pytest.approx(90.0)
