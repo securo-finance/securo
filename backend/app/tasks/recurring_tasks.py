@@ -1,9 +1,13 @@
 import asyncio
 import logging
+import uuid
+from typing import Optional
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
-from app.core.app_clock import get_timezone, use_resolved_timezone
+from app.core import row_security
+from app.core.app_clock import get_timezone, use_resolved_timezone, use_timezone
 from app.worker import celery_app
 from app.core.config import get_settings
 from app.core.row_security import bound_to, workspace_makers
@@ -74,6 +78,42 @@ async def _generate_in(session: AsyncSession) -> int:
             logger.info("Generated %d recurring transactions for user %s", count, user_id)
             total += count
     return total
+
+
+async def _detect(
+    workspace_id: str, account_ids: list[str], trigger: str, import_log_id: Optional[str]
+) -> dict:
+    from app.services import recurring_detection_service
+
+    engine, session_maker = _make_session_maker()
+    workspace = uuid.UUID(workspace_id)
+    outcome: dict = {"ran": False, "skipped": "not_run", "created": 0}
+    try:
+        maker = row_security.scoped_maker(session_maker, workspace) if row_security.enabled() else session_maker
+        async with maker() as session, use_timezone(session, workspace, fresh=True):
+            run = await recurring_detection_service.detect_and_create_recurring(
+                session,
+                workspace,
+                [uuid.UUID(value) for value in account_ids],
+                trigger,
+                uuid.UUID(import_log_id) if import_log_id else None,
+            )
+            outcome = {"ran": run.ran, "skipped": run.skipped, "created": len(run.created_ids)}
+    finally:
+        await engine.dispose()
+    return outcome
+
+
+@celery_app.task(name="app.tasks.recurring_tasks.detect_recurring_on_new_transactions")
+def detect_recurring_on_new_transactions(
+    workspace_id: str,
+    account_ids: list[str],
+    trigger: str,
+    import_log_id: Optional[str] = None,
+) -> dict:
+    """Celery task: create recurring records from patterns in the transactions
+    that just landed (ADR 0076). Queued after a sync or an import commits."""
+    return asyncio.run(_detect(workspace_id, account_ids, trigger, import_log_id))
 
 
 @celery_app.task(name="app.tasks.recurring_tasks.generate_all_recurring")

@@ -360,10 +360,15 @@ async def update_recurring_transaction(
 async def delete_recurring_transaction(
     session: AsyncSession, recurring_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> bool:
+    from app.services import recurring_detection_service
+
     recurring = await get_recurring_transaction(session, recurring_id, workspace_id)
     if not recurring:
         return False
 
+    # A detected record someone deletes was not recurring to them: its
+    # pattern is never created again (ADR 0076).
+    await recurring_detection_service.dismiss_detected(session, recurring)
     await session.delete(recurring)
     await session.commit()
     return True

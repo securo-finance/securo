@@ -1822,7 +1822,11 @@
     "generated_few": "Wygenerowano {{count}} transakcje",
     "generated_many": "Wygenerowano {{count}} transakcji",
     "generated_other": "Wygenerowano {{count}} transakcji",
-    "generatePending": "Generuj oczekujące",
+    "detected": "Wykryte",
+    "detectedFilter": "Pokazywane są cykliczne pozycje znalezione w Twoich transakcjach",
+    "detectedEmpty": "Brak wykrytych cyklicznych pozycji",
+    "showAll": "Pokaż wszystkie",
+    "generatePending":"Generuj oczekujące",
     "autoGenerate": "Automatycznie generuj transakcje",
     "autoGenerateHelp": "Tworzy transakcję za każdym razem, gdy ten rachunek jest wymagalny. Wyłącz, aby poczekać na rzeczywiste obciążenie (np. z synchronizacji bankowej) i do tego czasu pokazywać je tylko jako nadchodzące.",
     "fxEstimate": "Szacunek na podstawie najnowszego kursu wymiany ({{rate}}). Ostateczna kwota może się zmienić.",
@@ -5310,6 +5314,10 @@
         "label": "Zamknięcie konta",
         "hint": "Ustalono lub zmieniono dzień zamknięcia Twojego konta."
       },
+      "recurring_detected": {
+        "label": "Wykryte pozycje cykliczne",
+        "hint": "Na podstawie wzorców w Twoich transakcjach utworzono pozycje cykliczne."
+      },
       "agent_routine": {
         "label": "Rutyny",
         "hint": "Rutyna agenta coś zaraportowała."
@@ -5321,6 +5329,17 @@
       "batch": "{{actor}}: dodano wspólne wydatki: {{number}}",
       "share": "Twoja część w {{group}}: {{amount}}",
       "paid": "{{actor}}: zapisano płatność"
+    },
+    "detected": {
+      "assistant_one": "Twój asystent znalazł wzorce w Twoich transakcjach i utworzył {{count}} pozycję cykliczną.",
+      "assistant_few": "Twój asystent znalazł wzorce w Twoich transakcjach i utworzył {{count}} pozycje cykliczne.",
+      "assistant_many": "Twój asystent znalazł wzorce w Twoich transakcjach i utworzył {{count}} pozycji cyklicznych.",
+      "assistant_other": "Twój asystent znalazł wzorce w Twoich transakcjach i utworzył {{count}} pozycji cyklicznej.",
+      "neutral_one": "Znaleźliśmy wzorce w Twoich transakcjach i utworzyliśmy {{count}} pozycję cykliczną.",
+      "neutral_few": "Znaleźliśmy wzorce w Twoich transakcjach i utworzyliśmy {{count}} pozycje cykliczne.",
+      "neutral_many": "Znaleźliśmy wzorce w Twoich transakcjach i utworzyliśmy {{count}} pozycji cyklicznych.",
+      "neutral_other": "Znaleźliśmy wzorce w Twoich transakcjach i utworzyliśmy {{count}} pozycji cyklicznej.",
+      "detail": "Jeśli któraś z nich nie jest naprawdę cykliczna, możesz ją usunąć."
     },
     "routine": {
       "detail": "Rutyna: {{name}}"

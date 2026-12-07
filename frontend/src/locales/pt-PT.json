@@ -1763,7 +1763,11 @@
     "deleted": "Transação recorrente eliminada",
     "confirmDeleteTitle": "Eliminar transação recorrente?",
     "generated": "{{count}} transações geradas",
-    "generatePending": "Gerar Pendentes",
+    "detected": "Detetada",
+    "detectedFilter": "A mostrar as recorrências encontradas nas suas transações",
+    "detectedEmpty": "Nenhuma recorrência detetada",
+    "showAll": "Mostrar todas",
+    "generatePending":"Gerar Pendentes",
     "autoGenerate": "Gerar transações automaticamente",
     "autoGenerateHelp": "Cria uma transação sempre que esta conta vence. Desativa para aguardar o lançamento real (por exemplo, da sincronização bancária) e mostrá-la apenas como prevista até lá.",
     "fxEstimate": "Estimativa baseada na última taxa de câmbio ({{rate}}). O valor final pode mudar.",
@@ -5162,6 +5166,10 @@
         "label": "Encerramento da conta",
         "hint": "O dia de encerramento da sua conta foi definido ou alterado."
       },
+      "recurring_detected": {
+        "label": "Recorrências detetadas",
+        "hint": "Foram criadas recorrências a partir de padrões nas suas transações."
+      },
       "agent_routine": {
         "label": "Rotinas",
         "hint": "A rotina de um agente relatou algo."
@@ -5173,6 +5181,15 @@
       "batch": "{{actor}} adicionou despesas partilhadas: {{number}}",
       "share": "A sua parte em {{group}}: {{amount}}",
       "paid": "{{actor}} registou um pagamento"
+    },
+    "detected": {
+      "assistant_one": "O seu assistente encontrou padrões nas suas transações e criou {{count}} recorrência.",
+      "assistant_many": "O seu assistente encontrou padrões nas suas transações e criou {{count}} recorrências.",
+      "assistant_other": "O seu assistente encontrou padrões nas suas transações e criou {{count}} recorrências.",
+      "neutral_one": "Encontrámos padrões nas suas transações e criámos {{count}} recorrência.",
+      "neutral_many": "Encontrámos padrões nas suas transações e criámos {{count}} recorrências.",
+      "neutral_other": "Encontrámos padrões nas suas transações e criámos {{count}} recorrências.",
+      "detail": "Se alguma não for realmente recorrente, pode eliminá-la."
     },
     "routine": {
       "detail": "Rotina: {{name}}"

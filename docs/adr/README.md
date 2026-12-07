@@ -89,3 +89,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0073](0073-agents-open-pages.md) | The assistant opens Securo's pages for the person |
 | [0074](0074-plugin-readme-images-from-the-pinned-commit.md) | Plugin README images load only from the plugin's repository at the pinned commit |
 | [0075](0075-interface-conventions-guide.md) | Interface conventions live in a guide that changes with the code |
+| [0076](0076-detected-recurring-records-when-transactions-land.md) | Detected recurring records are created when transactions land |

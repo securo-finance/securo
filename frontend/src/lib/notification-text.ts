@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Unplug, Users, type LucideIcon } from 'lucide-react'
+import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Repeat, Unplug, Users, type LucideIcon } from 'lucide-react'
 import { forwardArrow } from '@/lib/format'
 import type { AppNotification, AppNotificationKind, QuotaCounterExcess } from '@/types'
 
@@ -16,6 +16,7 @@ export const NOTIFICATION_ICONS: Record<AppNotificationKind, LucideIcon> = {
   quota_excess: Gauge,
   account_closing: CalendarX,
   agent_routine: CalendarClock,
+  recurring_detected: Repeat,
 }
 
 /** One line per limit the account is above: where it stands and how many to remove to fit. */
@@ -135,6 +136,14 @@ export function describeNotification(
     case 'agent_routine':
       // The title is the agent's own words, in the person's language (ADR 0070).
       return { title: item.data.title, detail: t('notifications.routine.detail', { name: item.data.routine }) }
+    case 'recurring_detected':
+      // The assistant found them when agents are on; otherwise Securo did (ADR 0076).
+      return {
+        title: t(item.data.assistant ? 'notifications.detected.assistant' : 'notifications.detected.neutral', {
+          count: item.data.count,
+        }),
+        detail: t('notifications.detected.detail'),
+      }
     // A kind newer than this bundle: said without its words, so the rest still shows.
     default:
       return { title: t('notifications.title'), detail: '' }
@@ -171,6 +180,8 @@ export function notificationTarget(item: AppNotification): string {
       return '/backups'
     case 'agent_routine':
       return `/agents/${item.data.agent_id}?tab=routines&run=${item.data.run_id}`
+    case 'recurring_detected':
+      return '/recurring?source=detected'
     // A kind newer than this bundle.
     default:
       return '/notifications'

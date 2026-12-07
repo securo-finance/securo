@@ -19,6 +19,7 @@ from app.models.plugin_connection import PluginConnection, PluginConnectionRouti
 from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
 from app.models.budget import Budget
 from app.models.import_log import ImportLog
 from app.models.asset import Asset
@@ -97,6 +98,8 @@ __all__ = [
     "PluginLogo",
     "UiLayout",
     "RecurringTransaction",
+    "RecurringDetectionState",
+    "RecurringDismissal",
     "Budget",
     "ImportLog",
     "Asset",

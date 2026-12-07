@@ -1764,7 +1764,11 @@
     "deleted": "Transacción recurrente eliminada",
     "confirmDeleteTitle": "¿Eliminar transacción recurrente?",
     "generated": "{{count}} transacciones generadas",
-    "generatePending": "Generar pendientes",
+    "detected": "Detectada",
+    "detectedFilter": "Mostrando las recurrencias encontradas en tus transacciones",
+    "detectedEmpty": "No hay recurrencias detectadas",
+    "showAll": "Mostrar todas",
+    "generatePending":"Generar pendientes",
     "autoGenerate": "Generar transacciones automáticamente",
     "autoGenerateHelp": "Crea una transacción cada vez que vence esta factura. Desactívalo para esperar el cargo real (por ejemplo, de la sincronización bancaria) y mostrarla solo como próxima hasta entonces.",
     "fxEstimate": "Estimación basada en el último tipo de cambio ({{rate}}). El importe final puede cambiar.",
@@ -5163,6 +5167,10 @@
         "label": "Cierre de la cuenta",
         "hint": "Se fijó o cambió el día en que se cierra tu cuenta."
       },
+      "recurring_detected": {
+        "label": "Recurrencias detectadas",
+        "hint": "Se crearon recurrencias a partir de patrones en tus transacciones."
+      },
       "agent_routine": {
         "label": "Rutinas",
         "hint": "La rutina de un agente informó algo."
@@ -5174,6 +5182,15 @@
       "batch": "{{actor}} añadió gastos compartidos: {{number}}",
       "share": "Tu parte en {{group}}: {{amount}}",
       "paid": "{{actor}} registró un pago"
+    },
+    "detected": {
+      "assistant_one": "Tu asistente encontró patrones en tus transacciones y creó {{count}} recurrencia.",
+      "assistant_many": "Tu asistente encontró patrones en tus transacciones y creó {{count}} recurrencias.",
+      "assistant_other": "Tu asistente encontró patrones en tus transacciones y creó {{count}} recurrencias.",
+      "neutral_one": "Encontramos patrones en tus transacciones y creamos {{count}} recurrencia.",
+      "neutral_many": "Encontramos patrones en tus transacciones y creamos {{count}} recurrencias.",
+      "neutral_other": "Encontramos patrones en tus transacciones y creamos {{count}} recurrencias.",
+      "detail": "Si alguna no es realmente recurrente, puedes eliminarla."
     },
     "routine": {
       "detail": "Rutina: {{name}}"
