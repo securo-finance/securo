@@ -27,6 +27,8 @@ export function useFeatureFlags() {
     // Build identity of the backend answering — null until /api/info lands.
     version: data?.version ?? null,
     revision: data?.revision ?? null,
+    /** Voice input can be turned on per workspace, in its settings (ADR 0066). */
+    voiceInputEnabled: !!data?.features?.voice_input,
     /** A hosted instance (ADR 0045): the shell hides what only a self-hoster acts on. */
     managedInstance: !!data?.features?.managed,
     /** The operator's page for the account holder's subscription; null when there is none. */

@@ -6,6 +6,7 @@ import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { goals as goalsApi, accounts as accountsApi, assets as assetsApi, assetGroups as assetGroupsApi, currencies as currenciesApi } from '@/lib/api'
 import { toast } from 'sonner'
+import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Input } from '@/components/ui/input'
@@ -184,7 +185,7 @@ export default function GoalsPage() {
       setDialogOpen(false)
       toast.success(t('goals.created'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const updateMutation = useMutation({
@@ -195,7 +196,7 @@ export default function GoalsPage() {
       setEditing(null)
       toast.success(t('goals.updated'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const deleteMutation = useMutation({
@@ -205,7 +206,7 @@ export default function GoalsPage() {
       setDeletingGoal(null)
       toast.success(t('goals.deleted'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const statusMutation = useMutation({

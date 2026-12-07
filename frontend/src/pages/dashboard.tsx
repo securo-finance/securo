@@ -43,6 +43,7 @@ import {
 import { Check, CheckCircle2, CalendarIcon, ChevronDown, Clock, Paperclip, Plus, RotateCcw, ArrowUpDown, HelpCircle, EyeClosed, AlertCircle, LayoutDashboard } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
+import { GettingStartedCard } from '@/components/getting-started-card'
 import { PageRefreshButton } from '@/components/page-refresh-button'
 import { BudgetSpendingProgress } from '@/components/budget-spending-progress'
 import { CategoryIcon } from '@/components/category-icon'
@@ -452,10 +453,23 @@ export default function DashboardPage() {
   const canWrite = useContext(WorkspaceContext)?.canWrite ?? false
 
   // Unlike updateMutation, this leaves the panel and dialog open.
+  // A quick pick sets one row. The toast offers the same rule the transaction
+  // dialog's "Create rule" builds, so the rows like it can follow in one step.
   const quickCategorizeMutation = useMutation({
-    mutationFn: ({ id, categoryId }: { id: string; categoryId: string }) =>
-      transactions.update(id, { category_id: categoryId }),
-    onSuccess: () => invalidateFinancialQueries(queryClient),
+    mutationFn: ({ tx, categoryId }: { tx: Transaction; categoryId: string }) =>
+      transactions.update(tx.id, { category_id: categoryId }),
+    onSuccess: (_result, { tx, categoryId }) => {
+      invalidateFinancialQueries(queryClient)
+      // Without the Rules module there is no rule to offer (the API refuses it).
+      if (!hasModule('rules')) return
+      toast.success(t('dashboard.quickCategorized'), {
+        duration: 8000,
+        action: {
+          label: t('transactions.createRule'),
+          onClick: () => handleCreateRuleFromTransaction({ ...tx, category_id: categoryId }),
+        },
+      })
+    },
     onError: (err: unknown) => toast.error(extractApiError(err, t('common.error'))),
   })
 
@@ -2045,6 +2059,8 @@ export default function DashboardPage() {
         }
       />
 
+      {!editing && <GettingStartedCard />}
+
       {editing && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
           <p className="text-sm text-muted-foreground">{t('library.editingDashboard')}</p>
@@ -2108,7 +2124,7 @@ export default function DashboardPage() {
           categories: categoriesList ?? [],
           groups: categoryGroupsList ?? [],
           onCategorize: (tx, categoryId) =>
-            quickCategorizeMutation.mutateAsync({ id: tx.id, categoryId }),
+            quickCategorizeMutation.mutateAsync({ tx, categoryId }),
         } : undefined}
       />
 

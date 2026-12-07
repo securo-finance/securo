@@ -7,6 +7,7 @@ import pytest
 
 from app.services.risk_metrics import (
     DEFAULT_PERIODS_PER_YEAR,
+    MIN_ANNUALIZED_RETURN_DAYS,
     MIN_ANNUALIZED_RETURN_OBSERVATIONS,
     MIN_RATIO_OBSERVATIONS,
     RiskMetricsError,
@@ -39,9 +40,8 @@ def test_known_series_matches_hand_computed_statistics():
     metrics = compute_risk_metrics(values)
 
     assert metrics.observations == 5
-    assert metrics.annualized_return == pytest.approx(
-        (values[-1] / values[0]) ** (DEFAULT_PERIODS_PER_YEAR / len(returns)) - 1
-    )
+    # Five trading days are not compounded into a yearly rate.
+    assert metrics.annualized_return is None
     assert metrics.annualized_volatility == pytest.approx(expected_volatility)
     # The second dip measures against the 110 peak, not the 108.9 one.
     assert metrics.max_drawdown == pytest.approx(98.01 / 110.0 - 1)
@@ -61,31 +61,35 @@ def test_ratios_use_the_full_hand_computed_series_at_the_minimum_sample():
     daily_vol = math.sqrt(
         sum((value - daily_mean) ** 2 for value in returns) / (len(returns) - 1)
     )
-    annualized = (values[-1] / values[0]) ** (
-        DEFAULT_PERIODS_PER_YEAR / len(returns)
-    ) - 1
     downside = math.sqrt(sum(min(0.0, value) ** 2 for value in returns) / len(returns))
-    peak = values[0]
-    drawdowns = []
-    for value in values:
-        peak = max(peak, value)
-        drawdowns.append(value / peak - 1)
-    max_drawdown = min(drawdowns)
 
     metrics = compute_risk_metrics(values)
 
     assert metrics.observations == MIN_RATIO_OBSERVATIONS
-    assert metrics.annualized_return == pytest.approx(annualized)
+    # Sixty trading days are under a year: no annualized return, no Calmar.
+    assert metrics.annualized_return is None
+    assert metrics.calmar is None
     assert metrics.sharpe == pytest.approx(
         daily_mean / daily_vol * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
     )
     assert metrics.sortino == pytest.approx(
         daily_mean / downside * math.sqrt(DEFAULT_PERIODS_PER_YEAR)
     )
-    if max_drawdown < 0:
-        assert metrics.calmar == pytest.approx(annualized / abs(max_drawdown))
-    else:
-        assert metrics.calmar is None
+
+
+def test_calmar_uses_the_annualized_return_once_the_window_spans_a_year():
+    values = [100.0]
+    for index in range(DEFAULT_PERIODS_PER_YEAR):
+        values.append(values[-1] * (1.002 if index % 3 else 0.997))
+    max_drawdown = min(drawdown_series(values))
+
+    metrics = compute_risk_metrics(values)
+
+    # 252 trading days are exactly one year, so the rate is the window return.
+    annualized = values[-1] / values[0] - 1
+    assert metrics.annualized_return == pytest.approx(annualized)
+    assert max_drawdown < 0
+    assert metrics.calmar == pytest.approx(annualized / abs(max_drawdown))
 
 
 def test_ratios_stay_undefined_one_observation_below_the_minimum():
@@ -98,7 +102,7 @@ def test_ratios_stay_undefined_one_observation_below_the_minimum():
     assert metrics.observations == MIN_RATIO_OBSERVATIONS - 1
     assert metrics.annualized_volatility is not None
     assert metrics.max_drawdown is not None
-    assert metrics.annualized_return is not None
+    assert metrics.annualized_return is None
     assert metrics.sharpe is None
     assert metrics.sortino is None
     assert metrics.calmar is None
@@ -166,7 +170,7 @@ def test_zero_volatility_leaves_the_ratios_undefined():
     assert metrics.observations == MIN_RATIO_OBSERVATIONS
     assert metrics.annualized_volatility == pytest.approx(0.0)
     assert metrics.max_drawdown == 0.0
-    assert metrics.annualized_return == pytest.approx(0.0)
+    assert metrics.annualized_return is None
     assert metrics.sharpe is None
     assert metrics.sortino is None
     assert metrics.calmar is None
@@ -182,7 +186,7 @@ def test_a_window_without_losses_has_no_sortino():
     assert metrics.sortino is None
     assert metrics.sharpe is None
     assert metrics.max_drawdown == 0.0
-    assert metrics.annualized_return is not None
+    assert metrics.annualized_return is None
     assert metrics.calmar is None
 
 
@@ -198,16 +202,64 @@ def test_two_values_report_drawdown_but_no_annualized_or_ratio_metrics():
     assert metrics.calmar is None
 
 
-def test_annualized_return_starts_at_two_observed_returns():
+def test_annualized_return_starts_at_two_observed_returns_over_a_year():
     values = [100.0, 101.0, 102.0]
-    metrics = compute_risk_metrics(values)
+    metrics = compute_risk_metrics(values, elapsed_days=730.5)
 
     assert metrics.observations == MIN_ANNUALIZED_RETURN_OBSERVATIONS
-    assert metrics.annualized_return == pytest.approx(
-        (values[-1] / values[0]) ** (DEFAULT_PERIODS_PER_YEAR / 2) - 1
-    )
+    assert metrics.annualized_return == pytest.approx(1.02**0.5 - 1)
     assert metrics.sharpe is None
     assert metrics.sortino is None
+
+
+def test_one_return_over_more_than_a_year_is_not_annualized():
+    # The year of calendar time alone is not enough: a single return says
+    # nothing about the path, so it stays the period return it is.
+    metrics = compute_risk_metrics([100.0, 110.0], elapsed_days=730.5)
+
+    assert metrics.observations == MIN_ANNUALIZED_RETURN_OBSERVATIONS - 1
+    assert metrics.annualized_return is None
+    assert metrics.calmar is None
+
+
+def test_two_returns_in_a_few_days_are_not_annualized():
+    # 100 -> 150 -> 225 over two days used to compound into ~1.9e64.
+    metrics = compute_risk_metrics([100.0, 150.0, 225.0], elapsed_days=2)
+
+    assert metrics.observations == 2
+    assert metrics.annualized_return is None
+    assert metrics.annualized_volatility is not None
+    assert metrics.calmar is None
+
+
+def test_annualized_return_needs_a_full_year_of_calendar_time():
+    values = [100.0, 104.0, 110.0]
+
+    short = compute_risk_metrics(values, elapsed_days=MIN_ANNUALIZED_RETURN_DAYS - 1)
+    year = compute_risk_metrics(values, elapsed_days=MIN_ANNUALIZED_RETURN_DAYS)
+
+    assert short.annualized_return is None
+    assert year.annualized_return == pytest.approx(1.10 ** (365.25 / 365) - 1)
+
+
+def test_a_sparse_series_is_annualized_by_elapsed_days_not_periods():
+    # Four returns over 2.76 years: a rounded frequency of one period a year
+    # read it as four years (2.4% a year) instead of 2.76 (3.5% a year).
+    elapsed = (date(2026, 12, 1) - date(2024, 2, 29)).days
+    metrics = compute_risk_metrics(
+        [100.0, 103.0, 99.0, 110.0, 110.0],
+        periods_per_year=1,
+        elapsed_days=elapsed,
+    )
+
+    assert metrics.annualized_return == pytest.approx(1.10 ** (365.25 / elapsed) - 1)
+    assert metrics.annualized_return == pytest.approx(0.035, abs=5e-4)
+
+
+@pytest.mark.parametrize("elapsed", [0, -1, math.inf, math.nan, "soon"])
+def test_invalid_elapsed_days_are_rejected(elapsed):
+    with pytest.raises(RiskMetricsError):
+        compute_risk_metrics([100.0, 101.0, 102.0], elapsed_days=elapsed)
 
 
 def test_periods_per_year_is_configurable_for_calendar_series():

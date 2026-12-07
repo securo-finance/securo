@@ -483,6 +483,90 @@ async def test_get_summary_basic(session: AsyncSession, test_user, test_workspac
     assert summary.accounts_count >= 1
 
 
+async def _summary_accounts(session, test_user, test_workspace, test_connection):
+    """Cash, investment, a foreign account and a shared credit line."""
+    accounts = [
+        await _make_account(session, test_user.id, "Checking", currency="BRL"),
+        await _make_account(session, test_user.id, "Broker", acc_type="investment", currency="BRL"),
+        await _make_account(session, test_user.id, "Abroad", currency="USD"),
+    ]
+    for card in ("Visa", "Master"):
+        accounts.append(await _make_account(
+            session, test_user.id, card, acc_type="credit_card", balance="300.00",
+            connection_id=test_connection.id,
+        ))
+    for account in accounts:
+        account.workspace_id = test_workspace.id
+    accounts[3].shared_balance_group = accounts[4].shared_balance_group = "pluggy:shared"
+    session.add(FxRate(
+        id=uuid.uuid4(), base_currency="USD", quote_currency="BRL",
+        date=app_today(), rate=Decimal("5"), source="test",
+    ))
+    await session.commit()
+    for account, amount, currency in zip(accounts[:3], (100.0, 40.0, 10.0), ("BRL", "BRL", "USD")):
+        await _fund_manual(session, test_user.id, account.id, amount, currency)
+    await _add_txn(session, test_user.id, accounts[3].id, 50, "debit", app_today())
+    return accounts
+
+
+@pytest.mark.asyncio
+async def test_summary_typed_balances_match_their_own_totals(
+    session: AsyncSession, test_user, test_workspace, test_connection,
+):
+    """Net worth, cash and investment accounts read in one pass (issue #697)
+    keep the numbers each filter gives on its own."""
+    await _summary_accounts(session, test_user, test_workspace, test_connection)
+    cutoff = app_today()
+
+    summary = await get_summary(session, test_workspace.id, test_user.id)
+
+    for field, types in (
+        ("total_balance", None),
+        ("cash_balance", frozenset({"checking", "savings", "wallet"})),
+        ("investment_accounts", frozenset({"investment"})),
+    ):
+        alone = await _total_balance_by_currency(
+            session, test_workspace.id, cutoff, account_types=types, open_on_cutoff=True,
+        )
+        assert getattr(summary, field) == pytest.approx(alone), field
+    assert summary.total_balance == pytest.approx({"BRL": -160.0, "USD": 10.0})
+    assert summary.cash_balance_primary == pytest.approx(150.0)
+    assert summary.investment_accounts_primary == pytest.approx(40.0)
+
+
+@pytest.mark.asyncio
+async def test_summary_loads_accounts_and_rates_once(
+    session: AsyncSession, test_user, test_workspace, test_connection,
+):
+    """Twenty people opening the dashboard at once queue on the one event loop,
+    so every statement a summary repeats costs all of them (issue #697). The
+    accounts are loaded once for net worth, cash and investment accounts, and
+    the cutoff rate of each currency is resolved once for their totals."""
+    from sqlalchemy import event
+
+    await _summary_accounts(session, test_user, test_workspace, test_connection)
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = session.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        await get_summary(session, test_workspace.id, test_user.id)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    open_accounts = [
+        s for s in statements
+        if s.startswith("SELECT accounts.id, accounts.user_id")
+        and "FROM accounts LEFT OUTER JOIN bank_connections" in s
+    ]
+    rate_lookups = [s for s in statements if "FROM fx_rates" in s]
+    assert len(open_accounts) == 1
+    assert len(rate_lookups) == 1
+
+
 # ---------------------------------------------------------------------------
 # get_summary: mixed currencies and the FX fallback flag (issue #1165)
 # ---------------------------------------------------------------------------

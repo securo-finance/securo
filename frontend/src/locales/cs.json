@@ -937,6 +937,7 @@
     "uncategorizedTotal": "{{amount}} celkem",
     "categorizeNow": "Kategorizovat teď",
     "drillDownQuickCategorize": "Vybrat kategorii",
+    "quickCategorized": "Kategorie uložena. Použít ji pravidlem na podobné transakce?",
     "drillDownOpenTransaction": "Otevřít transakci",
     "allCategorized": "Vše hotovo!",
     "allCategorizedDesc": "Všechny transakce mají kategorii",
@@ -1646,7 +1647,9 @@
     "syncAssetsHint": "Pokud je vypnuto, propojení synchronizuje účty a transakce, ale investiční pozice od poskytovatele nechá beze změny.",
     "initialSyncSettings": "Možnosti synchronizace",
     "initialSyncSettingsDesc": "Vyberte, co má Securo importovat, než otevřete konektor.",
-    "continueToConnector": "Pokračovat ke konektoru"
+    "continueToConnector": "Pokračovat ke konektoru",
+    "providerFailed": "Bankovní poskytovatel nemohl požadavek dokončit. Zkuste to za chvíli znovu.",
+    "syncFailed": "Synchronizace selhala. Zkuste to za chvíli znovu."
   },
   "settings": {
     "rules": "Pravidla",
@@ -1794,7 +1797,8 @@
     "trackingWallet": "Peněženka",
     "wallet": "Peněženka",
     "selectWallet": "Vybrat peněženku",
-    "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence."
+    "walletHint": "Sledujte tento cíl podle celkové hodnoty všech aktiv ve vybrané peněžence.",
+    "saveFailed": "Cíl se nepodařilo uložit. Zkuste to znovu."
   },
   "recurring": {
     "makeFromTransaction": "Nová opakovaná transakce z této transakce",
@@ -2603,7 +2607,8 @@
     "performanceSelectAssets": "Vyberte peněženky a aktiva",
     "performanceBenchmarks": "Benchmarky",
     "performanceRisk": "Riziko",
-    "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskHint": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
+    "performanceRiskHintLimited": "Sledováno od {{start}} do {{end}} ({{observations}} výnosů). Období omezují dostupná ocenění; Sharpe, Sortino a Calmar vyžadují alespoň 60 výnosů.",
     "performanceRiskSeries": "Řada",
     "performanceRiskObservations": "Výnosy",
     "performanceRiskAnnualizedReturn": "Roční výnos",
@@ -3389,9 +3394,208 @@
     "next": "Další",
     "back": "Zpět",
     "finish": "Začít",
-    "firstAccessTitle": "Než začnete",
-    "firstAccessDesc": "Vyberte jazyk a motiv Securo. Obojí můžete později změnit v nabídce účtu.",
-    "firstAccessContinue": "Pokračovat"
+    "gettingStarted": "Vaše první kroky",
+    "gettingStartedDesc": "K tomuto seznamu se můžete kdykoli vrátit. Každý krok se odškrtne sám."
+  },
+  "onboardingChat": {
+    "hello": "Dobrý den! Jsem Securo. Pár rychlých klepnutí a vše nastavím podle toho, co chcete.",
+    "askName": "Jak vám mám říkat?",
+    "namePlaceholder": "Vaše křestní jméno",
+    "niceNamed": "Rád vás poznávám, {{name}}.",
+    "niceAnon": "Žádný problém.",
+    "askAudience": "Pro koho to je?",
+    "audiences": {
+      "personal": "Jen pro mě",
+      "couple": "Pro mě a partnera nebo rodinu",
+      "business": "Pro moji firmu"
+    },
+    "askBusinessName": "Jak se firma jmenuje? Otevřu pro ni samostatný pracovní prostor, oddělený od vašich osobních peněz.",
+    "businessNameLabel": "Název firmy",
+    "defaultBusinessName": "Moje firma",
+    "askIntents": "S čím by vám Securo mělo pomoci?",
+    "askIntentsCouple": "S čím by vám oběma mělo Securo pomoci?",
+    "askIntentsBusiness": "S čím má Securo pomoci firmě?",
+    "pickUpTo": "Vyberte až {{count}}",
+    "intents": {
+      "debt": "Zbavit se dluhů a úroků z karty",
+      "spending": "Vidět, kam mi jdou peníze",
+      "reserve": "Vytvořit finanční rezervu",
+      "dream": "Spořit na sen",
+      "investments": "Sledovat a zhodnocovat investice",
+      "household": "Spravovat peníze domácnosti společně",
+      "separate_money": "Oddělit firemní a osobní peníze",
+      "cash_flow": "Znát hotovost na příštích 30 dní",
+      "get_paid": "Fakturovat a dostávat zaplaceno včas",
+      "expenses": "Mít firemní výdaje pod kontrolou"
+    },
+    "questions": {
+      "weight": "Co vás tíží nejvíc?",
+      "cap": "Víte už, kolik chcete měsíčně utratit?",
+      "months": "Kolik měsíců jistoty chcete?",
+      "what": "Na co spoříte?",
+      "when": "Kdy byste tam chtěli být?",
+      "where": "Kam dnes investujete?",
+      "split": "Jak si dělíte výdaje?",
+      "own_account": "Má firma vlastní bankovní účet?",
+      "receive": "Jak obvykle dostáváte zaplaceno?",
+      "issue": "Vystavujete faktury?",
+      "people": "Kolik lidí utrácí jménem firmy?"
+    },
+    "answers": {
+      "weight": {
+        "card": "Kreditní karta",
+        "overdraft": "Kontokorent",
+        "loan": "Úvěr nebo půjčka"
+      },
+      "cap": {
+        "yes": "Ano, mám částku",
+        "not_yet": "Zatím ne"
+      },
+      "months": {
+        "3": "3 měsíce",
+        "6": "6 měsíců",
+        "12": "12 měsíců"
+      },
+      "what": {
+        "trip": "Cesta",
+        "home": "Bydlení",
+        "car": "Auto",
+        "other": "Něco jiného"
+      },
+      "when": {
+        "6m": "Za 6 měsíců",
+        "1y": "Za rok",
+        "2y": "Za 2 roky nebo později"
+      },
+      "where": {
+        "broker": "Broker nebo banka",
+        "treasury": "Státní dluhopisy",
+        "bank": "Spořicí účet nebo vklad v bance",
+        "crypto": "Krypto nebo v zahraničí",
+        "none": "Zatím neinvestuji"
+      },
+      "split": {
+        "half": "Napůl",
+        "income": "Podle příjmů",
+        "joint": "Jeden společný účet"
+      },
+      "own_account": {
+        "yes": "Ano",
+        "not_yet": "Zatím používám svůj"
+      },
+      "receive": {
+        "transfer": "Bankovní převod",
+        "slip": "Složenka",
+        "card": "Karta",
+        "invoice": "Faktury, které vystavuji"
+      },
+      "issue": {
+        "here": "Ano, rád bych to dělal tady",
+        "elsewhere": "Ano, v jiném nástroji"
+      },
+      "people": {
+        "me": "Jen já",
+        "few": "2 až 5",
+        "many": "Více než 5"
+      }
+    },
+    "freeTextLabel": "Řekněte mi to vlastními slovy",
+    "freeTextPlaceholder": "Nebo mi to řekněte vlastními slovy…",
+    "send": "Odeslat",
+    "reading": "Čtu…",
+    "understood": "Rozumím: {{intents}}.",
+    "notUnderstood": "Tohle jsem nedokázal zařadit. Vyberte nejbližší možnost výše.",
+    "numbers": {
+      "debt": "Zjistěme, kolik vás karta doopravdy stojí. Odkud jsou vaše čísla?",
+      "spending": "Přidejte svá čísla a ukážu vám, kam peníze odešly.",
+      "reserve": "S vašimi čísly spočítám, jak velká by měla být vaše rezerva.",
+      "dream": "Přidejte svá čísla a řeknu vám, kolik si měsíčně odkládat.",
+      "investments": "Propojte nebo importujte a dám vaše portfolio dohromady na jedno místo.",
+      "household": "Přidejte svá čísla a pomůžu vám vidět, kdo co zaplatil.",
+      "separate_money": "Přidejte účty a pomůžu oddělit firemní a osobní.",
+      "cash_flow": "Přidejte účty a během pár sekund uvidíte příštích 30 dní.",
+      "get_paid": "Přidejte svá čísla a ukážu, co přijde a co je po splatnosti.",
+      "expenses": "Přidejte firemní účty a roztřídím výdaje.",
+      "default": "Poslední krok: odkud jsou vaše čísla?"
+    },
+    "numbersChoice": {
+      "accounts": "Propojit banku",
+      "import": "Importovat výpis",
+      "dashboard": "Později"
+    },
+    "settingUp": "Nastavuji vaše Securo…",
+    "skip": "Přeskočit",
+    "continue": "Pokračovat",
+    "skipped": "Přeskočit",
+    "skipAll": "Přeskočit nastavení",
+    "helloNamed": "Dobrý den, {{name}}! Jsem Securo. Pár rychlých klepnutí a vše připravím podle toho, co chcete.",
+    "pickUpToOrWrite": "Vyberte až {{count}}, nebo to napište po svém níže",
+    "followUpPlaceholder": "Nebo odpovězte vlastními slovy…",
+    "thinking": "Přemýšlím…",
+    "signOff": "Kdykoli budete potřebovat, můžete se na mě spolehnout. Najdete mě tady v chatu. Budu vás provázet celou cestou k vašim finančním cílům.",
+    "typing": "Securo píše",
+    "introWelcome": "Vítejte",
+    "introWelcomeNamed": "Vítejte, {{name}}",
+    "introTagline": "Vaše peníze, po vašem.",
+    "introSkip": "Pokračujte kliknutím nebo libovolnou klávesou",
+    "loadFailed": "Otázky se nepodařilo načíst."
+  },
+  "gettingStarted": {
+    "doneTitle": "Máte nastaveno",
+    "doneDesc": "To podstatné je připravené. Přehled se plní s přibývajícími daty.",
+    "close": "Zavřít",
+    "hide": "Skrýt první kroky",
+    "optional": "Volitelné",
+    "progress": "{{done}} z {{total}}",
+    "steps": {
+      "accounts": {
+        "title": "Přidejte své účty",
+        "desc": "Běžný, spořicí, karty: každý začněte jeho zůstatkem."
+      },
+      "transactions": {
+        "title": "Přeneste své transakce",
+        "desc": "Importujte výpis z banky nebo je zadejte ručně."
+      },
+      "bank": {
+        "title": "Připojte banku",
+        "desc": "Udržujte účty automaticky synchronizované."
+      },
+      "budget": {
+        "title": "Nastavte rozpočet",
+        "desc": "Zvolte, kolik měsíčně utratit za kategorii."
+      },
+      "goal": {
+        "title": "Vytvořte cíl",
+        "desc": "Šetřete na cestu, rezervu nebo cokoli jiného."
+      },
+      "share": {
+        "title": "Pozvěte někoho",
+        "desc": "Sdílejte tento prostor s partnerem nebo členem rodiny."
+      },
+      "sharePartner": {
+        "title": "Pozvěte partnera",
+        "desc": "Oba uvidíte stejná čísla, každý s vlastním přihlášením."
+      },
+      "shareTeam": {
+        "title": "Pozvěte tým",
+        "desc": "Lidé, kteří utrácejí za firmu, každý s vlastním přihlášením."
+      }
+    },
+    "finding": {
+      "topCategory": "{{category}} si tento měsíc vzala {{amount}}.",
+      "topCategoryVs": "{{category}} si tento měsíc vzala {{amount}}, {{ratio}}x víc než {{next}}.",
+      "reserve": "V průměrném měsíci utratíte {{average}}. {{months}} měs. jistoty je {{target}}; váš zůstatek z toho pokrývá {{covered}} %.",
+      "subscriptions": "Nalezené opakované platby: {{count}}, celkem {{amount}} měsíčně.",
+      "topCategoryPast": "{{category}}: {{amount}} v měsíci {{month}}.",
+      "topCategoryPastVs": "{{category}}: {{amount}} v měsíci {{month}}, {{ratio}}x víc než {{next}}."
+    },
+    "welcomeNamed": "Vítejte, {{name}}! Pojďme připravit vaše Securo",
+    "welcome": "Vítejte! Pojďme připravit vaše Securo",
+    "startHere": "Začněte zvýrazněným krokem. Každý se odškrtne sám a tento seznam tu zůstane, dokud neskončíte.",
+    "nextStep": "Další krok",
+    "start": "Začít",
+    "askAssistant": "Zeptat se asistenta",
+    "askAssistantHint": "Nevíte, kde začít? Asistent vás provede každým krokem."
   },
   "agents": {
     "templates": {
@@ -3463,7 +3667,13 @@
       "knowledge": "Znalostní báze",
       "managedUnavailable": "Asistent teď není k dispozici. Zkuste to za chvíli znovu.",
       "notAvailable": "Tady to není k dispozici.",
-      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech."
+      "toolLimit": "Asistent se zastavil po příliš mnoha krocích. Zkuste se ptát po menších částech.",
+      "float": "Otevřít jako plovoucí okno",
+      "dock": "Ukotvit na boku",
+      "move": "Přesunout okno",
+      "unknownError": "Při odpovídání se něco pokazilo. Zkuste to znovu.",
+      "resize": "Táhněte pro změnu velikosti. Dvojklikem obnovíte velikost.",
+      "moveHint": "Táhněte pro přesun. Šipky okno posouvají; Shift se šipkami mění velikost."
     },
     "form": {
       "createTitle": "Nový agent",
@@ -3486,14 +3696,14 @@
       "saveFailed": "Uložení se nezdařilo",
       "created": "Agent vytvořen",
       "updated": "Agent aktualizován",
-      "connection": "Připojení",
-      "connectionRequired": "Vyberte připojení — agenti ho potřebují ke komunikaci s LLM.",
-      "connectionPlaceholder": "Vybrat připojení",
-      "needConnectionTitle": "Nejprve je potřeba přidat LLM připojení",
-      "needConnectionHint": "Agent potřebuje připojení (OpenAI, Anthropic, Ollama, …), aby mohl komunikovat s modelem. Nastavte ho a pak se sem vraťte.",
-      "goToConnections": "Přejít na připojení",
+      "connection": "Poskytovatel AI",
+      "connectionRequired": "Vyberte poskytovatele AI: agenti ho potřebují, aby mohli mluvit s modelem.",
+      "connectionPlaceholder": "Vyberte poskytovatele AI",
+      "needConnectionTitle": "Nejprve přidejte poskytovatele AI",
+      "needConnectionHint": "Agent potřebuje poskytovatele AI (OpenAI, Anthropic, Ollama, …), aby mohl mluvit s modelem. Nastavte ho a vraťte se sem.",
+      "goToConnections": "Přejít na poskytovatele AI",
       "manageConnections": "spravovat",
-      "willUseConnectionDefault": "Použije se výchozí model připojení: {{model}}",
+      "willUseConnectionDefault": "Použije výchozí model poskytovatele: {{model}}",
       "autoContext": "Automaticky vložit kontext účtů",
       "autoContextHint": "Na začátek každé konverzace přidá krátký úvod s vaším jménem, měnou, dnešním datem a seznamem účtů. Agent se tak nemusí ptát. Vypněte u agentů postavených čistě na znalostní bázi.",
       "isDefault": "Výchozí agent",
@@ -3508,7 +3718,8 @@
       "tabs": {
         "chat": "Chat",
         "knowledge": "Znalosti",
-        "tools": "Nástroje"
+        "tools": "Nástroje",
+        "routines": "Rutiny"
       },
       "conversations": "Konverzace",
       "newConversation": "Nová konverzace",
@@ -3544,10 +3755,42 @@
       "proposeBadge": "navrhuje",
       "enabledCount": "Zapnuto {{enabled}} z {{total}}",
       "enableAll": "Zapnout vše",
-      "loading": "Načítání nástrojů…"
+      "loading": "Načítání nástrojů…",
+      "unreachable": "Tyto servery neodpověděly, proto jejich nástroje níže chybí: {{servers}}"
     },
     "chat": {
-      "placeholder": "Napsat agentovi {{name}}..."
+      "placeholder": "Napsat agentovi {{name}}...",
+      "thinking": "Přemýšlím…",
+      "activity": {
+        "accounts": "Kontroluji vaše účty…",
+        "transactions": "Procházím vaše transakce…",
+        "budgets": "Kontroluji vaše rozpočty…",
+        "categories": "Kontroluji vaše kategorie…",
+        "goals": "Kontroluji vaše cíle…",
+        "payees": "Kontroluji vaše příjemce…",
+        "rules": "Kontroluji vaše pravidla…",
+        "recurring": "Kontroluji vaše opakované transakce…",
+        "assets": "Kontroluji vaše aktiva…",
+        "groups": "Kontroluji sdílené výdaje…",
+        "reports": "Počítám…",
+        "transfers": "Hledám převody…",
+        "search": "Hledám…",
+        "knowledge": "Prohledávám znalostní bázi…",
+        "proposal": "Připravuji návrh…",
+        "other": "Používám nástroj…"
+      },
+      "toolCalls": "Volání nástrojů ({{n}})",
+      "toolArguments": "Argumenty",
+      "toolResult": "Výsledek",
+      "toolEmpty": "(prázdné)",
+      "toolResultCount": "Výsledky: {{n}}",
+      "send": "Odeslat",
+      "stop": "Zastavit",
+      "stopped": "Zastaveno.",
+      "interrupted": "Odpověď se přerušila při restartu serveru. Zeptejte se znovu a pokračujte.",
+      "stillAnswering": "Agent v této konverzaci stále odpovídá. Počkejte nebo odpověď nejprve zastavte.",
+      "connectionLost": "Spojení s odpovědí se ztratilo. Pokračuje dál: znovu otevřete chat a sledujte ji.",
+      "stopFailed": "Odpověď se nepodařilo zastavit. Zkuste to znovu."
     },
     "chart": {
       "noData": "Žádná data pro graf"
@@ -3575,7 +3818,11 @@
         "update_budget": "Upravit rozpočet",
         "delete_budget": "Smazat rozpočet",
         "update_transaction_notes": "Upravit poznámku transakce",
-        "create_category_group": "Vytvořit skupinu kategorií"
+        "create_category_group": "Vytvořit skupinu kategorií",
+        "create_routine": "Nová rutina",
+        "update_routine": "Změnit rutinu",
+        "delete_routine": "Odebrat rutinu",
+        "run_routine": "Spustit rutinu hned"
       },
       "summary": {
         "categorize": "{{count}} transakcí → {{category}}",
@@ -3605,7 +3852,17 @@
         "manualAccountMoney": "{{label}}: {{amount}}",
         "manualAccountDate": "{{label}}: {{date}}",
         "manualAccountChange": "{{field}}: {{before}} → {{after}}",
-        "manualAccountNoChanges": "Žádné změny"
+        "manualAccountNoChanges": "Žádné změny",
+        "createRoutine": "Rutina „{{name}}“: {{when}}. {{instructions}}",
+        "updateRoutine": "Rutina „{{name}}“: {{changes}}",
+        "deleteRoutine": "Odebrat rutinu „{{name}}“ i s jejími zprávami",
+        "runRoutine": "Spustit „{{name}}“ hned; zpráva přijde jako oznámení"
+      },
+      "routineChange": {
+        "pause": "pozastavit",
+        "resume": "znovu zapnout",
+        "name": "přejmenovat na „{{name}}“",
+        "instructions": "nové pokyny: {{instructions}}"
       }
     },
     "conversation": {
@@ -3641,12 +3898,12 @@
       }
     },
     "connections": {
-      "title": "LLM připojení",
-      "subtitle": "Přidat poskytovatele LLM, které chcete používat — lokální Ollamu, OpenAI, Anthropic nebo libovolný OpenAI-compatible endpoint. Pro každého agenta vyberte jednoho.",
-      "manage": "Spravovat připojení",
-      "add": "Přidat připojení",
-      "createTitle": "Nové připojení",
-      "editTitle": "Upravit připojení",
+      "title": "Poskytovatelé AI",
+      "subtitle": "Služby AI, které Securo může používat: lokální Ollama, OpenAI, Anthropic nebo jakýkoli server kompatibilní s OpenAI. Přidejte každého jednou; agenti, čtení dokumentů a hlasový vstup si z něj vybírají model.",
+      "manage": "Spravovat poskytovatele AI",
+      "add": "Přidat poskytovatele",
+      "createTitle": "Nový poskytovatel AI",
+      "editTitle": "Upravit poskytovatele AI",
       "name": "Název",
       "namePlaceholder": "Moje Ollama (lokální)",
       "kind": "Typ poskytovatele",
@@ -3670,17 +3927,272 @@
       "save": "Uložit",
       "saving": "Ukládání…",
       "create": "Vytvořit",
-      "created": "Připojení vytvořeno",
-      "updated": "Připojení aktualizováno",
-      "deleted": "Připojení odstraněno",
+      "created": "Poskytovatel přidán",
+      "updated": "Poskytovatel aktualizován",
+      "deleted": "Poskytovatel odebrán",
       "saveFailed": "Uložení se nezdařilo",
       "nameRequired": "Název je povinný",
-      "deleteConfirm": "Smazat připojení „{{name}}“? Agenti, kteří ho používají, přejdou na výchozí nastavení instance.",
+      "deleteConfirm": "Smazat poskytovatele \"{{name}}\"? Agenti, kteří ho používají, se vrátí k výchozímu nastavení instance.",
       "optional": "volitelné",
       "empty": {
-        "title": "Zatím žádná připojení",
-        "subtitle": "Přidejte připojení a nasměrujte Securo na lokální Ollamu, OpenAI, Anthropic nebo libovolný OpenAI-compatible endpoint."
+        "title": "Zatím žádní poskytovatelé AI",
+        "subtitle": "Přidejte poskytovatele a propojte Securo s lokální Ollamou, OpenAI, Anthropic nebo serverem kompatibilním s OpenAI."
+      },
+      "capabilities": {
+        "chat": "Chat",
+        "documents": "Dokumenty",
+        "voice": "Hlas",
+        "inUse": "Používáno v tomto pracovním prostoru",
+        "agentsUsing": "Agenti používající tohoto poskytovatele: {{count}}"
       }
+    },
+    "voice": {
+      "start": "Nadiktovat zprávu",
+      "stop": "Zastavit a přepsat",
+      "cancel": "Zahodit nahrávku",
+      "listening": "Poslouchám…",
+      "transcribing": "Přepisuji…",
+      "errors": {
+        "denied": "Přístup k mikrofonu je zablokovaný. Povolte ho v nastavení webu v prohlížeči.",
+        "noDevice": "Nebyl nalezen žádný mikrofon.",
+        "unsupported": "Tento prohlížeč neumí nahrávat zvuk.",
+        "empty": "Nebyla zachycena žádná řeč. Zkuste to znovu.",
+        "failed": "Nahrávku se nepodařilo přepsat. Zkuste to znovu.",
+        "tooLong": "Nahrávka je příliš dlouhá. Vejděte se do dvou minut.",
+        "format": "Tento formát zvuku není podporován.",
+        "service": "Služba přepisu teď není dostupná.",
+        "off": "Hlasový vstup není v tomto pracovním prostoru zapnutý."
+      },
+      "settings": {
+        "title": "Hlasový vstup",
+        "description": "Mluvte s asistentem místo psaní. Jeden z vašich poskytovatelů AI převede nahrávku na text, který se objeví v poli zprávy, abyste ho před odesláním zkontrolovali.",
+        "connection": "Poskytovatel AI",
+        "off": "Vypnuto",
+        "model": "Model přepisu",
+        "modelHint": "whisper-1 u OpenAI. Na vlastním serveru název modelu, například Systran/faster-whisper-small.",
+        "noConnections": "Hlasový vstup potřebuje poskytovatele OpenAI nebo kompatibilního s OpenAI. Přidejte ho v Agenti → Poskytovatelé AI.",
+        "manageConnections": "Spravovat poskytovatele AI",
+        "current": "Přepis přes {{connection}} · {{model}}",
+        "privacy": "Securo nahrávky nikdy neukládá. Jdou na server tohoto poskytovatele, který je podle svých pravidel uchová, nebo ne; se serverem ve vlastní síti ji neopustí.",
+        "saved": "Nastavení hlasového vstupu uloženo",
+        "saveError": "Nastavení se nepodařilo uložit",
+        "cannotTranscribe": "Tento poskytovatel neumí přepisovat zvuk. Vyberte OpenAI nebo kompatibilního s OpenAI.",
+        "loadError": "Nastavení hlasového vstupu se nepodařilo načíst.",
+        "providersLoadError": "Vaše poskytovatele AI se nepodařilo načíst."
+      },
+      "providers": {
+        "use": "Použít pro hlasový vstup",
+        "stop": "Vypnout hlasový vstup",
+        "turnedOn": "{{name}} nyní přepisuje hlasový vstup v tomto pracovním prostoru",
+        "turnedOff": "Hlasový vstup vypnut",
+        "dialogTitle": "Použít {{name}} pro hlasový vstup",
+        "dialogDescription": "Jaký model přepisu má použít? Výchozí model poskytovatele je chatovací, uveďte tedy model převodu řeči na text.",
+        "confirm": "Použít pro hlasový vstup"
+      }
+    },
+    "attachments": {
+      "attach": "Připojit fotku nebo PDF",
+      "list": "Připojené soubory",
+      "remove": "Odebrat {{name}}",
+      "errors": {
+        "type": "Připojit lze jen fotky (PNG, JPEG, WebP) a PDF.",
+        "count": "Připojte najednou nejvýše 3 soubory.",
+        "size": "Soubory jsou příliš velké. Celkem musí být pod 10 MB.",
+        "encrypted": "Toto PDF je chráněné heslem.",
+        "unreadable": "Jeden ze souborů se nepodařilo přečíst.",
+        "vision": "Model tohoto agenta nečte obrázky. V nastavení agenta vyberte model, který to umí, nebo připojte PDF s textem."
+      },
+      "preview": "Náhled {{name}}"
+    },
+    "working": {
+      "title": "Právě pracuje ({{count}})",
+      "buttonBusy": "Pracuje: {{count}}",
+      "writing": "Píše odpověď",
+      "thinking": "Přemýšlí",
+      "tool": "Používá {{tool}}",
+      "untitled": "Bez názvu",
+      "hint": "Pokračuje i se zavřeným chatem. Klikněte pro otevření."
+    },
+    "unread": {
+      "title": "Nové odpovědi ({{count}})",
+      "count": "Nepřečtené odpovědi: {{count}}"
+    },
+    "mcpServers": {
+      "title": "Servery MCP",
+      "subtitle": "Nástroje, které vaši agenti mohou používat kromě nástrojů Securo. Přidejte server ručně nebo nainstalujte plugin, který ho přinese; pak u každého agenta vyberte, které nástroje smí volat.",
+      "browsePlugins": "Procházet pluginy",
+      "add": "Přidat server",
+      "manage": "Spravovat servery MCP",
+      "builtinHint": "Vaše účty, transakce, rozpočty a zbytek tohoto workspace.",
+      "check": "Zkontrolovat",
+      "setUp": "Nastavit",
+      "edit": "Upravit",
+      "remove": "Odebrat",
+      "enabled": "Zapnout nebo vypnout {{name}}",
+      "removed": "Server odebrán",
+      "removeTitle": "Odebrat {{name}}?",
+      "removeHint": "Agenti přestanou používat jeho nástroje. Později ho můžete přidat znovu.",
+      "saveFailed": "Server se nepodařilo uložit",
+      "checkFailed": "Server se nepodařilo zkontrolovat",
+      "saved": "Uloženo",
+      "noTools": "Odpověděl, bez nástrojů.",
+      "source": {
+        "builtin": "Vestavěný",
+        "instance": "Nastavený touto instancí",
+        "manual": "Přidaný ručně",
+        "plugin": "Z pluginu"
+      },
+      "status": {
+        "off": "Vypnuto",
+        "needsSetup": "Vyžaduje nastavení",
+        "tools": "Nástroje: {{count}}",
+        "unchecked": "Zatím nezkontrolováno"
+      },
+      "editTitle": "Upravit server MCP",
+      "addTitle": "Přidat server MCP",
+      "addHint": "Server MCP dostupný přes HTTP. Dostává to, co agenti posílají, a jen hlavičku nastavenou zde.",
+      "fields": {
+        "label": "Název",
+        "url": "Adresa",
+        "header": "Hlavička",
+        "headerValue": "Hodnota hlavičky"
+      },
+      "keepUrl": "Nechte prázdné, chcete-li zachovat současnou adresu.",
+      "kept": "Vyplněno, ponecháno",
+      "headerHint": "Pro klíč, který server vyžaduje, např. Authorization: Bearer <klíč>. Uložen šifrovaně, už nikdy nezobrazen.",
+      "save": "Uložit",
+      "setUpTitle": "Nastavit {{name}}",
+      "setUpHint": "Co vyplníte, je uloženo šifrovaně a posíláno jen na {{host}}.",
+      "optional": "volitelné"
+    },
+    "routines": {
+      "title": "Rutiny",
+      "subtitle": "Práce, kterou tento agent dělá sám podle plánu. Když najde něco, co stojí za řeč, dostanete jeho zprávu jako oznámení.",
+      "add": "Nová rutina",
+      "empty": "Zatím žádné rutiny. Vytvořte jednu nebo požádejte agenta v chatu.",
+      "off": "Vypnuto",
+      "next": "další {{when}}",
+      "history": "Historie",
+      "runNow": "Spustit nyní",
+      "edit": "Upravit",
+      "remove": "Odebrat",
+      "removeTitle": "Odebrat {{name}}?",
+      "removeHint": "Přestane běžet. Její zprávy odejdou s ní.",
+      "saveFailed": "Rutinu se nepodařilo uložit",
+      "runFailed": "Rutinu se nepodařilo spustit",
+      "started": "Spuštěno: zpráva se tu objeví, až skončí",
+      "saved": "Uloženo",
+      "neverRan": "Ještě neběžela",
+      "openReport": "Otevřít zprávu",
+      "report": "Zpráva",
+      "reportMissing": "Tuto zprávu už nelze přečíst.",
+      "ask": "Zeptat se na to",
+      "editTitle": "Upravit rutinu",
+      "addTitle": "Nová rutina",
+      "formHint": "Napište, co má agent dělat sám, jak často a kdy vám to stojí za oznámení.",
+      "timezoneHint": "Časy jsou v časovém pásmu workspace ({{tz}}).",
+      "save": "Uložit",
+      "paused": {
+        "failing": "Pozastaveno po několika selháních",
+        "creator_left": "Pozastaveno: kdo ji vytvořil, opustil workspace"
+      },
+      "status": {
+        "queued": "Čeká",
+        "running": "Běží",
+        "reported": "Podala zprávu",
+        "silent": "Nic nového",
+        "failed": "Selhala"
+      },
+      "schedule": {
+        "hourly": "Každých {{count}} h",
+        "daily": "Každý den v {{time}}",
+        "weekly": "Každý týden ({{days}}) v {{time}}",
+        "monthly": "Každý měsíc {{day}}. dne v {{time}}",
+        "once": "Jednou, {{when}}",
+        "weekdays": "Každý pracovní den v {{time}}"
+      },
+      "frequency": {
+        "hourly": "Každých pár hodin",
+        "daily": "Každý den",
+        "weekly": "Každý týden",
+        "monthly": "Každý měsíc",
+        "once": "Jednou"
+      },
+      "fields": {
+        "name": "Název",
+        "instructions": "Pokyny",
+        "instructionsPlaceholder": "Např.: Projdi transakce za tento týden a hledej na webu levnější alternativy k mým největším předplatným. Ozvi se jen, když najdeš úsporu aspoň 500 Kč.",
+        "frequency": "Jak často",
+        "weekdays": "Dny v týdnu",
+        "every": "Každých (hodin)",
+        "at": "Kdy",
+        "day": "Den",
+        "time": "Čas",
+        "notify": "Zpráva"
+      },
+      "notify": {
+        "new": "Jen když je něco nového",
+        "always": "Pokaždé"
+      },
+      "loadFailed": "Rutiny se nepodařilo načíst.",
+      "retry": "Zkusit znovu",
+      "reason": {
+        "creator_left": "Ten, kdo ji vytvořil, opustil workspace",
+        "cannot_write": "Ten, kdo ji vytvořil, už nemůže tento workspace měnit",
+        "agent_gone": "Její agent byl odebrán",
+        "timeout": "Trvalo déle než 10 minut",
+        "stopped": "Přestala odpovídat",
+        "agent_error": "Agent nemohl odpovědět"
+      }
+    },
+    "memory": {
+      "title": "Paměť",
+      "subtitle": "Co se vaši agenti naučí v konverzacích, sdílené všemi, pokud to není jen pro tohoto. Ukládá se samo; cokoli můžete upravit nebo smazat.",
+      "on": "Zapnuto",
+      "off": "Vypnuto",
+      "toggle": "Pamatovat si mezi konverzacemi",
+      "offHint": "Paměť je vypnutá: agent ji nečte a nic neukládá.",
+      "usage": "{{count}} z {{max}}",
+      "add": "Přidat",
+      "edit": "Upravit",
+      "editLabel": "Upravit záznam",
+      "forget": "Zapomenout",
+      "saveFailed": "Nepodařilo se uložit",
+      "undo": "Zpět",
+      "undone": "Vráceno",
+      "undoFailed": "Nepodařilo se vrátit",
+      "person": {
+        "title": "O vás",
+        "hint": "Vidíte to jen vy a používá se jen ve vašich konverzacích.",
+        "empty": "Zatím nic. Řekněte agentovi, jak to máte rádi, a zapamatuje si to.",
+        "placeholder": "např. Výplatu dostávám 5."
+      },
+      "receipt": {
+        "add": "Zapamatováno:",
+        "update": "Aktualizováno:",
+        "remove": "Zapomenuto:",
+        "everyone": "pro všechny",
+        "full": "Paměť je plná, takže se to neuložilo. Otevřete kartu Znalosti a sloučte nebo smažte záznamy."
+      },
+      "general": {
+        "title": "Co ví",
+        "hint": "Používá se v konverzacích všech v tomto workspace.",
+        "empty": "Zatím nic. Sem patří obecná fakta o tomto workspace.",
+        "placeholder": "např. Kategorie Bydlení zahrnuje nájem a energie"
+      },
+      "allAgents": "Všichni agenti",
+      "thisAgent": "Tento agent",
+      "onlyThisAgent": "Jen tento agent",
+      "moveToAll": "Sdílet se všemi agenty",
+      "moveToThis": "Nechat jen pro tohoto agenta",
+      "loadFailed": "Paměť se nepodařilo načíst",
+      "retry": "Zkusit znovu",
+      "changedSince": "Nevráceno: záznam jste mezitím změnili.",
+      "usageOthers": "{{count}} z {{max}} · {{others}} u jiných agentů"
+    },
+    "navigate": {
+      "open": "Otevřít",
+      "again": "Otevřít znovu"
     }
   },
   "reconciliation": {
@@ -4107,7 +4619,8 @@
       "type": {
         "data": "Data",
         "interface": "Rozhraní",
-        "code": "Kód"
+        "code": "Kód",
+        "agents": "Agenti"
       },
       "status": {
         "installed": "Nainstalované",
@@ -4171,7 +4684,8 @@
       "price_providers": "Poskytovatelé cen",
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrace",
-      "themes": "Motivy"
+      "themes": "Motivy",
+      "mcp_servers": "Servery MCP"
     },
     "detail": {
       "overview": "Přehled",
@@ -4247,7 +4761,19 @@
         "bills": "vyúčtování karet",
         "holdings": "investice",
         "trades": "nákupy a prodeje"
-      }
+      },
+      "mcpOnly": "Tento plugin nespouští žádný kód. Přidává servery MCP, které mohou volat vaši agenti: dostávají, co agent pošle, a jen na hostitelích níže.",
+      "mcpServers": "Servery MCP pro agenty",
+      "mcpServersHint": "Každý agent jejich nástroje používá, až je zapnete na kartě Tools.",
+      "introMcp": {
+        "install": "Tento plugin nepřináší data ani nespouští kód. Zkontrolujte, kde jsou jeho servery MCP:",
+        "update": "Zkontrolujte, kde jsou servery MCP nové verze:",
+        "remove": "Jeho servery MCP zmizí z agentů tohoto workspace."
+      },
+      "removeMcp": "Nic z něj neběží na vašem serveru: agenti jen přestanou volat jeho servery.",
+      "mcpServersRemoved": "Servery MCP, které zmizí",
+      "mcpServersRemovedHint": "Vyplněné hodnoty se smažou s nimi.",
+      "introMcpGone": "Nová verze už tyto servery MCP nepřináší:"
     },
     "connections": {
       "title": "Připojení",
@@ -4532,7 +5058,7 @@
     "suggestedAccount": "Účet byl vybrán podle posledního výpisu se stejným rozvržením.",
     "textOnlyModel": "{{model}} čte jen text: PDF s textem fungují, ale fotografie a naskenovaná PDF potřebují model, který čte obrázky.",
     "errors": {
-      "not_configured": "Čtení dokumentů není v tomto pracovním prostoru nastaveno. Vyberte připojení LLM v jeho nastavení, nebo v Agenti → Připojení.",
+      "not_configured": "Čtení dokumentů není v tomto pracovním prostoru nastaveno. Vyberte poskytovatele AI v nastavení pracovního prostoru nebo v Agenti → Poskytovatelé AI.",
       "vision_required": "Tento dokument je fotografie nebo sken a model neumí číst obrázky. Vyberte v nastavení pracovního prostoru model, který to umí (qwen2.5vl, llama3.2-vision, gpt-4o-mini, Claude).",
       "unsupported_file": "Číst lze pouze soubory PDF, PNG, JPEG a WebP.",
       "file_too_large": "Soubor je příliš velký.",
@@ -4571,7 +5097,7 @@
     },
     "settings": {
       "title": "Čtení dokumentů",
-      "description": "Připojení LLM, které čte výpisy, účtenky a přílohy v tomto pracovním prostoru, vybrané z vašich připojení v Agentech.",
+      "description": "Poskytovatel AI, který čte výpisy, účtenky a přílohy v tomto pracovním prostoru, vybraný z vašich poskytovatelů v sekci Agenti.",
       "current": "Čte pomocí {{connection}} · {{model}}",
       "vision_yes": "Čte obrázky: fotografie a naskenovaná PDF fungují.",
       "vision_no": "Čte jen text: fotografie a naskenovaná PDF potřebují model, který čte obrázky.",
@@ -4585,16 +5111,16 @@
       "visionYes": "Ano",
       "visionNo": "Ne, jen text",
       "visionHint": "Zjišťování se ptá Ollama, nebo rozpozná název modelu. Pokud model určí špatně, nastavte to ručně.",
-      "privacy": "Dokumenty se odesílají poskytovateli tohoto připojení. S Ollamou na vlastním serveru ho nikdy neopustí.",
+      "privacy": "Dokumenty se posílají tomuto poskytovateli. S Ollamou na vlastním serveru ho neopustí.",
       "reset": "Použít výchozí nastavení instance",
       "saved": "Nastavení čtení dokumentů uloženo",
       "saveError": "Nastavení se nepodařilo uložit",
       "resetDone": "Obnoveno výchozí nastavení instance",
-      "connection": "Připojení LLM",
+      "connection": "Poskytovatel AI",
       "off": "Vypnuto",
-      "modelPlaceholder": "Model připojení ({{model}})",
-      "manageConnections": "Spravovat připojení",
-      "noConnections": "Zatím nemáte žádné připojení LLM. Přidejte ho v Agentech, abyste mohli číst dokumenty."
+      "modelPlaceholder": "Výchozí model poskytovatele ({{model}})",
+      "manageConnections": "Spravovat poskytovatele AI",
+      "noConnections": "Zatím nemáte poskytovatele AI. Přidejte ho v sekci Agenti, abyste mohli číst dokumenty."
     },
     "fill": {
       "read": "Vyplnit z tohoto souboru",
@@ -4753,6 +5279,10 @@
       "account_closing": {
         "label": "Uzavření účtu",
         "hint": "Den uzavření vašeho účtu byl stanoven nebo změněn."
+      },
+      "agent_routine": {
+        "label": "Rutiny",
+        "hint": "Rutina agenta něco oznámila."
       }
     },
     "group": {
@@ -4761,6 +5291,9 @@
       "batch": "{{actor}}: přidány sdílené výdaje: {{number}}",
       "share": "Váš podíl ve skupině {{group}}: {{amount}}",
       "paid": "{{actor}}: zaznamenána platba"
+    },
+    "routine": {
+      "detail": "Rutina: {{name}}"
     }
   },
   "accessLog": {
@@ -4820,15 +5353,36 @@
       "max_assistant_messages_per_month": "Zprávy asistentovi tento měsíc"
     },
     "reached": {
-      "max_personal_workspaces": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
-      "max_business_workspaces": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
-      "max_bank_connections": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
-      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
-      "max_assistant_messages_per_month": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce."
+      "max_personal_workspaces_one": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud nezůstane žádný, a pak vytvořte další.",
+      "max_personal_workspaces_other": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_personal_workspaces_few": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_personal_workspaces_many": "Tento účet dosáhl limitu osobních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces_one": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud nezůstane žádný, a pak vytvořte další.",
+      "max_business_workspaces_other": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces_few": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_business_workspaces_many": "Tento účet dosáhl limitu firemních pracovních prostorů ({{maximum}}). Archivujte pracovní prostory, dokud jich nezůstane méně než {{maximum}}, a pak vytvořte další.",
+      "max_bank_connections_one": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud nezůstane žádné, a pak přidejte další.",
+      "max_bank_connections_other": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_bank_connections_few": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_bank_connections_many": "Tento účet dosáhl limitu bankovních připojení ({{maximum}}) v pracovních prostorech, které vytvořil. Odeberte připojení, dokud jich nezůstane méně než {{maximum}}, a pak přidejte další.",
+      "max_members_per_workspace_one": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud nezůstane žádný, a pak přidejte dalšího.",
+      "max_members_per_workspace_other": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_members_per_workspace_few": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_members_per_workspace_many": "Tento pracovní prostor dosáhl limitu členů ({{maximum}}). Odeberte členy, dokud jich nezůstane méně než {{maximum}}, a pak přidejte dalšího.",
+      "max_assistant_messages_per_month_one": "Byl dosažen limit {{maximum}} zprávy asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce.",
+      "max_assistant_messages_per_month_other": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce.",
+      "max_assistant_messages_per_month_few": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce.",
+      "max_assistant_messages_per_month_many": "Byl dosažen limit {{maximum}} zpráv asistentovi pro tento měsíc. Začíná znovu prvním dnem příštího měsíce."
     },
     "ownerReached": {
-      "max_bank_connections": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
-      "max_members_per_workspace": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}."
+      "max_bank_connections_one": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až vlastníkovi nezůstane žádné.",
+      "max_bank_connections_other": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_bank_connections_few": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_bank_connections_many": "Vlastník tohoto pracovního prostoru dosáhl limitu bankovních připojení ({{maximum}}). Kdokoli, kdo může tento pracovní prostor upravovat, může odebírat jeho připojení; nové se vejde, až bude mít vlastník méně než {{maximum}}.",
+      "max_members_per_workspace_one": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud nezůstane žádný.",
+      "max_members_per_workspace_other": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}.",
+      "max_members_per_workspace_few": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}.",
+      "max_members_per_workspace_many": "Tento pracovní prostor dosáhl limitu členů svého vlastníka ({{maximum}}). Pro přidání dalšího je třeba odebírat členy, dokud jich nezůstane méně než {{maximum}}."
     },
     "none": "{{label}}: limit tohoto účtu na této instanci je 0, takže nelze nic přidat.",
     "ownerNone": "{{label}}: vlastník tohoto pracovního prostoru má na této instanci limit 0, takže nelze nic přidat.",

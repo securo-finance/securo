@@ -11,6 +11,12 @@ import { monthLabel } from '@/lib/month-utils'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account, DashboardSummary } from '@/types'
 
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('sonner')>()),
+  toast: toastMock,
+}))
+
 const layouts = vi.hoisted(() => ({
   saved: {} as Record<string, { id: string }[] | null>,
   saves: [] as { surface: string; ids: string[]; items: { id: string; span?: number }[] }[],
@@ -65,6 +71,9 @@ vi.mock('@/hooks/use-display-locale', () => ({
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
 }))
+
+// Covered on its own in getting-started-card.test.tsx.
+vi.mock('@/components/getting-started-card', () => ({ GettingStartedCard: () => null }))
 
 const preferences = vi.hoisted(() => ({ currency_display: 'USD' }))
 
@@ -1254,6 +1263,74 @@ describe('Dashboard uncategorized drill-down', () => {
     status: 'posted', source: 'manual', notes: null, attachment_count: 0, splits: [],
     viewer_share: null, is_shared: false, user_id: 'user-1', transfer_pair_id: null,
     is_ignored: false, tags: [],
+  })
+
+  it('offers a rule for the rows like it after a quick pick', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
+    api.categories.list.mockResolvedValue([
+      { id: 'cat-invest', name: 'Investments', icon: null, color: '#10b981', group_id: null },
+    ])
+    api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
+      params?.uncategorized
+        ? { items: [uncategorized('first', 'Investment income', '2026-09-01')], total: 1 }
+        : { items: [], total: 0 }
+    ))
+    api.transactions.update.mockResolvedValue({})
+    toastMock.success.mockClear()
+
+    const workspace = { canWrite: true, hasModule: () => true }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <TooltipProvider delayDuration={0}><DashboardPage /></TooltipProvider>
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-09' },
+    )
+
+    await user.click(await screen.findByText(t('dashboard.categorizeNow'), { exact: false }))
+    await user.click(await screen.findByRole('button', { name: t('dashboard.drillDownQuickCategorize') }))
+    await user.click(await screen.findByText('Investments'))
+
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith('first', { category_id: 'cat-invest' }))
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalled())
+    const [message, options] = toastMock.success.mock.calls.at(-1)!
+    expect(message).toBe(t('dashboard.quickCategorized'))
+    expect(options.action.label).toBe(t('transactions.createRule'))
+
+    act(() => options.action.onClick())
+
+    // The rule dialog opens on the picked row: its description, its new category.
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByDisplayValue('Investment income')).toBeInTheDocument()
+    expect(within(dialog).getByText('Investments')).toBeInTheDocument()
+  })
+
+  it('offers no rule after a quick pick when the Rules module is off', async () => {
+    api.dashboard.summary.mockResolvedValue({ ...summary, pending_categorization: 2, pending_categorization_amount: 24 })
+    api.categories.list.mockResolvedValue([
+      { id: 'cat-invest', name: 'Investments', icon: null, color: '#10b981', group_id: null },
+    ])
+    api.transactions.list.mockImplementation(async (params?: { uncategorized?: boolean }) => (
+      params?.uncategorized
+        ? { items: [uncategorized('first', 'Investment income', '2026-09-01')], total: 1 }
+        : { items: [], total: 0 }
+    ))
+    api.transactions.update.mockResolvedValue({})
+    toastMock.success.mockClear()
+
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'rules' }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <TooltipProvider delayDuration={0}><DashboardPage /></TooltipProvider>
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-09' },
+    )
+
+    await user.click(await screen.findByText(t('dashboard.categorizeNow'), { exact: false }))
+    await user.click(await screen.findByRole('button', { name: t('dashboard.drillDownQuickCategorize') }))
+    await user.click(await screen.findByText('Investments'))
+
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith('first', { category_id: 'cat-invest' }))
+    expect(toastMock.success).not.toHaveBeenCalledWith(t('dashboard.quickCategorized'), expect.anything())
   })
 
   it('saves a row and loads the next one into the open dialog with Save & Next', async () => {

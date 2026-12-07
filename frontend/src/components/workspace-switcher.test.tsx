@@ -154,7 +154,7 @@ it('says which limit filled when the new workspace is refused', async () => {
 
   await waitFor(() =>
     expect(api.toastError).toHaveBeenCalledWith(
-      t('quota.reached.max_business_workspaces', { maximum: 1 }),
+      t('quota.reached.max_business_workspaces', { maximum: 1, count: 1 }),
       undefined,
     ),
   )
@@ -173,7 +173,7 @@ it('stops before the attempt when the chosen kind is already full', async () => 
   await openCreateDialog(user)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    t('quota.reached.max_personal_workspaces', { maximum: 1 }),
+    t('quota.reached.max_personal_workspaces', { maximum: 1, count: 1 }),
   )
   expect(screen.queryByRole('link', { name: t('quota.learnMore') })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: t('common.create') })).toBeDisabled()

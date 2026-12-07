@@ -230,6 +230,29 @@ async def test_only_the_operator_writes_the_default(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, {"extra": 1}, {"max_bank_connection": 1}, {"max_bank_connections": 1, "extra": 1}])
+async def test_a_body_naming_no_known_limit_is_refused_and_changes_nothing(
+    operator, client: AsyncClient, session: AsyncSession, clean_db, body,
+):
+    """A typo must not quietly hold every account without a row to "a default with no limit"."""
+    assert (await client.put(DEFAULTS_URL, json=body, headers=operator)).status_code == 422
+    assert (await client.get(DEFAULTS_URL, headers=operator)).json()["is_set"] is False
+
+    await client.put(DEFAULTS_URL, json=ONE_PERSONAL, headers=operator)
+    assert (await client.put(DEFAULTS_URL, json=body, headers=operator)).status_code == 422
+    assert await quota_service.get_defaults(session) == {
+        **dict.fromkeys(quota_service.COUNTERS), **ONE_PERSONAL,
+    }
+
+
+@pytest.mark.asyncio
+async def test_explicit_nulls_still_set_an_unbounded_default(operator, client: AsyncClient, clean_db):
+    resp = await client.put(DEFAULTS_URL, json={"max_bank_connections": None}, headers=operator)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"is_set": True, **dict.fromkeys(quota_service.COUNTERS)}
+
+
+@pytest.mark.asyncio
 async def test_a_default_below_the_count_refuses_and_removes_nothing(managed, session: AsyncSession, test_user):
     """The defaults change the maximum, not the count: an existing excess is reported, not removed."""
     await quota_service.set_defaults(session, {"max_personal_workspaces": 0})
