@@ -19,6 +19,9 @@ async def undo_transaction_import(
     from app.services.attachment_service import cleanup_attachment_files
 
     log_id = log.id
+    # A detection run of this import holds the log until it commits: waiting
+    # here means its records exist by the time `forget_import` looks.
+    await session.execute(select(ImportLog.id).where(ImportLog.id == log_id).with_for_update())
     tx_ids = list(
         (await session.scalars(select(Transaction.id).where(Transaction.import_id == log_id))).all()
     )

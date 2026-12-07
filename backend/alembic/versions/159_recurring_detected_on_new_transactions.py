@@ -70,6 +70,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("pending_account_ids", sa.JSON(), nullable=True),
     )
     op.create_index(
         "ix_recurring_detection_states_workspace_id",

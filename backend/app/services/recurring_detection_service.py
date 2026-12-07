@@ -9,9 +9,15 @@ plain pattern nobody has yet: `auto_generate=False`, `source="detected"`.
 A person who deletes one dismisses its pattern for good
 (`dismiss_detected`); undoing the import whose run created one takes it back
 unless other transactions still show the pattern (`forget_import`).
+
+The workspace's `RecurringDetectionState` row is the lock every write here
+takes: a run holds it from its claim to its commit, and deleting a detected
+record takes it before writing the dismissal, so neither reads what the other
+is about to change. A run and an import undo meet on the import log's row.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -37,16 +43,22 @@ from app.services.workspace_status_service import hold_active, is_suspended
 
 logger = logging.getLogger(__name__)
 
-#: What queued a run: a connection's sync, its first one, or a file import.
-TRIGGERS: tuple[str, ...] = ("sync", "first_sync", "import")
+#: What queued a run: a connection's sync, its first one, a file import, or
+#: the hourly pass over the accounts a debounced sync left waiting.
+TRIGGERS: tuple[str, ...] = ("sync", "first_sync", "import", "deferred")
+#: The runs that wait `DEBOUNCE_WINDOW` after the workspace's last one. A first
+#: sync and an import run at once: one is rare, the other was asked for, and an
+#: import's run is the one that ties its records to its log.
+DEBOUNCED_TRIGGERS = frozenset({"sync", "deferred"})
 
 SOURCE_DETECTED = "detected"
 
-#: An import with at least this many new transactions runs in full, like a
-#: first sync: it is a history, not a few new rows.
-FULL_RUN_MIN_IMPORTED = 20
-#: Any other run waits this long after the last one in the workspace.
+#: A sync waits this long after the last run in the workspace; its accounts
+#: are kept and read by the next run that goes.
 DEBOUNCE_WINDOW = timedelta(hours=24)
+
+#: Room for a merchant key in `detected_key` and `RecurringDismissal.merchant_key`.
+KEY_MAX_LENGTH = 255
 
 #: The detector's cadence as a recurring record's frequency.
 CADENCE_TO_FREQUENCY: dict[CadenceEnum, str] = {
@@ -81,6 +93,25 @@ def _record_type(direction: FlowDirectionEnum) -> str:
     return "credit" if direction == FlowDirectionEnum.INFLOW else "debit"
 
 
+def bounded_key(key: str) -> str:
+    """A merchant key that fits `KEY_MAX_LENGTH`: itself when it does, else its
+    start and a SHA-256 of all of it, so two long keys that share a start stay
+    apart. Merchant keys are letters, digits and symbols, never "#"."""
+    if len(key) <= KEY_MAX_LENGTH:
+        return key
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return f"{key[: KEY_MAX_LENGTH - len(digest) - 1]}#{digest}"
+
+
+def pattern_key(name: Optional[str]) -> str:
+    """The key a pattern, a detected record and a dismissal are compared by."""
+    return bounded_key(recurring_detector_service.merchant_key(name))
+
+
+def _record_key(record: RecurringTransaction) -> str:
+    return record.detected_key or pattern_key(record.description)
+
+
 # --- Queueing -----------------------------------------------------------------
 
 
@@ -113,24 +144,9 @@ def queue_detection(
 # --- The run ------------------------------------------------------------------
 
 
-async def _is_full(
-    session: AsyncSession, trigger: str, import_log_id: Optional[uuid.UUID]
-) -> bool:
-    if trigger == "first_sync":
-        return True
-    if trigger == "import" and import_log_id is not None:
-        imported = await session.scalar(
-            select(ImportLog.transaction_count).where(ImportLog.id == import_log_id)
-        )
-        return (imported or 0) >= FULL_RUN_MIN_IMPORTED
-    return False
-
-
-async def _claim_run(session: AsyncSession, workspace_id: uuid.UUID, full: bool) -> bool:
-    """Lock the workspace's detection state and say whether this run goes.
-
-    Two runs of one workspace wait for each other here; the second one reads
-    the time the first one stamped, so a debounced one stops."""
+async def lock_state(session: AsyncSession, workspace_id: uuid.UUID) -> RecurringDetectionState:
+    """The workspace's detection state, created when missing, locked until the
+    caller commits."""
     query = (
         select(RecurringDetectionState)
         .where(RecurringDetectionState.workspace_id == workspace_id)
@@ -145,14 +161,42 @@ async def _claim_run(session: AsyncSession, workspace_id: uuid.UUID, full: bool)
         except IntegrityError:
             logger.debug("Detection state of workspace %s created by another run", workspace_id)
         state = await session.scalar(query)
-    if state is None:  # pragma: no cover - the row was just created
-        return False
+    assert state is not None  # just created, by this run or another
+    return state
+
+
+async def _claim_run(
+    session: AsyncSession, workspace_id: uuid.UUID, account_ids: list[uuid.UUID], debounced: bool
+) -> Optional[set[uuid.UUID]]:
+    """Lock the workspace's detection state and say which accounts this run
+    reads, or None when it waits.
+
+    Two runs of one workspace wait for each other here; the second one reads
+    the time the first one stamped. A run that waits leaves its accounts
+    pending, and the next run that goes reads them as well."""
+    state = await lock_state(session, workspace_id)
+    pending = {uuid.UUID(value) for value in state.pending_account_ids or []}
+    wanted = pending | set(account_ids)
     now = _now()
-    if not full and state.last_run_at is not None and now - _aware(state.last_run_at) < DEBOUNCE_WINDOW:
-        return False
+    if debounced and state.last_run_at is not None and now - _aware(state.last_run_at) < DEBOUNCE_WINDOW:
+        if wanted != pending:
+            state.pending_account_ids = sorted(str(account_id) for account_id in wanted)
+        await session.flush()
+        return None
     state.last_run_at = now
+    state.pending_account_ids = None
     await session.flush()
-    return True
+    return wanted
+
+
+async def _hold_import(session: AsyncSession, import_log_id: uuid.UUID) -> bool:
+    """Lock an import's log until the run commits, so undoing it waits for the
+    run (and sees its records) or went first (and the run stops). False when
+    the import is already undone."""
+    held = await session.scalar(
+        select(ImportLog.id).where(ImportLog.id == import_log_id).with_for_update()
+    )
+    return held is not None
 
 
 async def _eligible_accounts(
@@ -189,7 +233,7 @@ def matches_record(
     the same band (any amount when the currencies differ)."""
     if record.type != record_type or record.frequency != frequency:
         return False
-    names = {recurring_detector_service.merchant_key(record.description)}
+    names = {pattern_key(record.description)}
     if record.detected_key:
         names.add(record.detected_key)
     if key not in names:
@@ -232,8 +276,9 @@ async def detect_and_create_recurring(
 ) -> DetectionRun:
     """One detection run for the accounts that got new transactions. Commits.
 
-    Runs in full on a first sync and on an import of `FULL_RUN_MIN_IMPORTED`
-    rows or more; any other run waits `DEBOUNCE_WINDOW` after the last one."""
+    A sync waits `DEBOUNCE_WINDOW` after the workspace's last run and leaves
+    its accounts pending for the next one; a first sync and an import run at
+    once. A `deferred` run reads only the pending accounts."""
     run = DetectionRun(run_id=uuid.uuid4())
     if trigger not in TRIGGERS:
         run.skipped = "unknown_trigger"
@@ -247,19 +292,30 @@ async def detect_and_create_recurring(
         return run
     if import_log_id is not None and trigger != "import":
         import_log_id = None
-
-    full = await _is_full(session, trigger, import_log_id)
-    if not await _claim_run(session, workspace_id, full):
+    # The import log first, then the state: an undo takes only the log, a
+    # deletion only the state, so no two of them wait on each other in turn.
+    if import_log_id is not None and not await _hold_import(session, import_log_id):
         await session.rollback()
+        run.skipped = "import_undone"
+        return run
+
+    accounts = await _claim_run(
+        session, workspace_id, account_ids, debounced=trigger in DEBOUNCED_TRIGGERS
+    )
+    if accounts is None:
+        # Kept: the accounts it leaves for the next run.
+        await session.commit()
         run.skipped = "debounced"
+        return run
+    if trigger == "deferred" and not accounts:
+        await session.rollback()
+        run.skipped = "nothing_pending"
         return run
     run.ran = True
 
-    eligible = await _eligible_accounts(session, workspace_id, account_ids)
+    eligible = await _eligible_accounts(session, workspace_id, sorted(accounts))
     if eligible:
-        run.created_ids = await _create_from_patterns(
-            session, workspace_id, eligible, import_log_id if trigger == "import" else None
-        )
+        run.created_ids = await _create_from_patterns(session, workspace_id, eligible, import_log_id)
     if run.created_ids:
         try:
             async with session.begin_nested():
@@ -286,6 +342,49 @@ async def detect_and_create_recurring(
     return run
 
 
+async def _auto_patterns(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    account_ids: set[uuid.UUID],
+    exclude_recurring_ids: Optional[set[uuid.UUID]] = None,
+) -> list[DetectedRecurringItem]:
+    """The patterns plain enough to become records, in these accounts.
+
+    The detector's year of history and three charges would never admit a
+    yearly bill, which shows up twice in `AUTO_CREATE_LONG_LOOKBACK_DAYS` at
+    most, and rarely a semiannual one. A second, longer read adds those two
+    cadences only; the others keep the year, where a pause or an old price
+    long ago does not blur a monthly bill."""
+    detector = recurring_detector_service
+    items = (
+        await detector.detect_recurring_patterns(
+            session,
+            workspace_id,
+            min_occurrences=2,
+            account_ids=account_ids,
+            auto_create_only=True,
+            exclude_recurring_ids=exclude_recurring_ids,
+        )
+    ).items
+    seen = {(pattern_key(item.merchant_name), item.direction) for item in items}
+    longer = await detector.detect_recurring_patterns(
+        session,
+        workspace_id,
+        min_occurrences=2,
+        lookback_days=detector.AUTO_CREATE_LONG_LOOKBACK_DAYS,
+        account_ids=account_ids,
+        auto_create_only=True,
+        exclude_recurring_ids=exclude_recurring_ids,
+    )
+    for item in longer.items:
+        if item.cadence not in detector.AUTO_CREATE_LONG_CADENCES:
+            continue
+        if (pattern_key(item.merchant_name), item.direction) in seen:
+            continue
+        items.append(item)
+    return items
+
+
 async def _create_from_patterns(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -300,27 +399,26 @@ async def _create_from_patterns(
         ).all()
     )
     dismissed = {
-        (row.merchant_key, row.direction)
+        (bounded_key(row.merchant_key), row.direction)
         for row in (
             await session.scalars(
                 select(RecurringDismissal).where(RecurringDismissal.workspace_id == workspace_id)
             )
         ).all()
     }
-    detected = await recurring_detector_service.detect_recurring_patterns(
+    detected = await _auto_patterns(
         session,
         workspace_id,
-        account_ids=account_ids,
-        auto_create_only=True,
+        account_ids,
         # Charges already linked to a record are that record's.
         exclude_recurring_ids={record.id for record in existing},
     )
     created: list[uuid.UUID] = []
-    for item in detected.items:
+    for item in detected:
         frequency = CADENCE_TO_FREQUENCY.get(item.cadence)
         if frequency is None:
             continue
-        key = recurring_detector_service.merchant_key(item.merchant_name)
+        key = pattern_key(item.merchant_name)
         record_type = _record_type(item.direction)
         if (key, record_type) in dismissed:
             continue
@@ -378,7 +476,7 @@ async def _insert(
         auto_generate=False,
         source=SOURCE_DETECTED,
         import_log_id=import_log_id,
-        detected_key=key[:255],
+        detected_key=key,
     )
     try:
         async with session.begin_nested():
@@ -399,7 +497,11 @@ async def dismiss_detected(session: AsyncSession, record: RecurringTransaction) 
     Does not commit."""
     if record.source != SOURCE_DETECTED:
         return
-    key = record.detected_key or recurring_detector_service.merchant_key(record.description)
+    # Taken before the dismissal is written and held through the caller's
+    # commit: a run that read the dismissals before it would otherwise write
+    # the pattern again once the record is gone.
+    await lock_state(session, record.workspace_id)
+    key = _record_key(record)
     exists = await session.scalar(
         select(RecurringDismissal.id).where(
             RecurringDismissal.workspace_id == record.workspace_id,
@@ -420,15 +522,36 @@ async def dismiss_detected(session: AsyncSession, record: RecurringTransaction) 
         logger.debug("Pattern %s already dismissed", key)
 
 
+async def _supports(
+    session: AsyncSession, record: RecurringTransaction, item: DetectedRecurringItem
+) -> bool:
+    """Whether a pattern found in the transactions is the one a record stands
+    for: the same merchant, direction, account and cadence, and an amount in
+    the same band."""
+    if item.account_id != record.account_id:
+        return False
+    frequency = CADENCE_TO_FREQUENCY.get(item.cadence)
+    if frequency is None:
+        return False
+    terms = await _native_terms(session, item)
+    if terms is None:
+        return False
+    amount, currency, _ = terms
+    return matches_record(
+        record, pattern_key(item.merchant_name), _record_type(item.direction), frequency, amount, currency
+    )
+
+
 async def forget_import(
     session: AsyncSession, workspace_id: uuid.UUID, import_log_id: uuid.UUID
 ) -> list[uuid.UUID]:
     """Undoing an import: delete the detected records its run created, unless
-    transactions outside it still show the pattern. Writes no dismissal: the
-    person undid an import, not the record.
+    transactions outside it still show the same pattern. Writes no dismissal:
+    the person undid an import, not the record.
 
-    Call it once the import's transactions are deleted (flushed), before the
-    import log goes. Does not commit; returns the deleted ids."""
+    Call it with the import log locked (a run of that import holds it until
+    it commits) and once the import's transactions are deleted (flushed),
+    before the log goes. Does not commit; returns the deleted ids."""
     records = list(
         (
             await session.scalars(
@@ -442,26 +565,16 @@ async def forget_import(
     )
     if not records:
         return []
-    accounts = set(
-        (
-            await session.scalars(
-                select(Account.id).where(
-                    Account.workspace_id == workspace_id, Account.type != "credit_card"
-                )
-            )
-        ).all()
-    )
-    detected = await recurring_detector_service.detect_recurring_patterns(
-        session, workspace_id, account_ids=accounts, auto_create_only=True
-    )
-    still_shown = {
-        (recurring_detector_service.merchant_key(item.merchant_name), _record_type(item.direction))
-        for item in detected.items
-    }
+    accounts = {record.account_id for record in records if record.account_id is not None}
+    detected = await _auto_patterns(session, workspace_id, accounts) if accounts else []
     deleted: list[uuid.UUID] = []
     for record in records:
-        key = record.detected_key or recurring_detector_service.merchant_key(record.description)
-        if (key, record.type) in still_shown:
+        still_shown = False
+        for item in detected:
+            if await _supports(session, record, item):
+                still_shown = True
+                break
+        if still_shown:
             record.import_log_id = None
             continue
         deleted.append(record.id)

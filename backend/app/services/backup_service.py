@@ -155,9 +155,9 @@ RESTORE_ORDER: list[str] = [
     "rules",
     "reconciliation_rules",
     "budgets",
+    "import_logs",
     "recurring_transactions",
     "recurring_transaction_category_lines",
-    "import_logs",
     "credit_card_bills",
     "groups",
     "group_members",
@@ -1385,9 +1385,12 @@ def _prepare_model_data(
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
         elif key == "import_log_id" and model is RecurringTransaction:
-            # Import logs are restored after recurring records; the link only
-            # serves undoing that import, which a restored copy does not do.
-            rewritten = None
+            # The restored import log, which comes first in RESTORE_ORDER, so
+            # undoing it still takes back the detected records only it
+            # supports (ADR 0076); none when that log is not in the backup.
+            rewritten = (
+                id_maps.by_table.get("import_logs", {}).get(str(value)) if value is not None else None
+            )
         elif key == "share_token":
             rewritten = None
         elif key == "logo_id":

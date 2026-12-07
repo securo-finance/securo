@@ -88,6 +88,11 @@ AUTO_CREATE_AMOUNT_BAND = Decimal("0.20")
 AUTO_CREATE_MIN_GAP_FRACTION = 0.5
 # The last charge no older than this many cadences: older, it may have stopped.
 AUTO_CREATE_MAX_CADENCES_SINCE_LAST = 1.5
+# History read for the cadences two charges can show (semiannual, annual): the
+# last one up to 1.5 cadences ago and the one before it a cadence earlier
+# (up to 385 days for a yearly bill), which a single year never holds.
+AUTO_CREATE_LONG_CADENCES = frozenset({CadenceEnum.SEMI_ANNUAL, CadenceEnum.ANNUAL})
+AUTO_CREATE_LONG_LOOKBACK_DAYS = 940
 
 
 def within_amount_band(amounts: list[Decimal], band: Decimal = AUTO_CREATE_AMOUNT_BAND) -> bool:
@@ -122,7 +127,7 @@ def meets_auto_create_thresholds(
     return within_amount_band(amounts)
 
 
-DATE_AND_ID_CLEANUP_REGEX =re.compile(r"(\b\d{2}/\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|#\s*\w+|\b\d{4,}\b|\*+)", re.IGNORECASE)
+DATE_AND_ID_CLEANUP_REGEX = re.compile(r"(\b\d{2}/\d{2}\b|\b\d{4}-\d{2}-\d{2}\b|#\s*\w+|\b\d{4,}\b|\*+)", re.IGNORECASE)
 # Trailing city/state/country abbreviations like 'CA', 'NY', 'CA USA'
 TRAILING_PLACE_REGEX = re.compile(r"\s+[A-Z]{2}(\s+[A-Z]{2,3})?$")
 
@@ -280,7 +285,8 @@ async def detect_recurring_patterns(
 
     ``account_ids`` reads only those accounts' transactions. With
     ``auto_create_only`` a pattern must also pass
-    ``meets_auto_create_thresholds`` (ADR 0076).
+    ``meets_auto_create_thresholds`` (ADR 0076) on its whole charges, the
+    amounts a record made from it repeats, not only their counted parts.
 
     Amounts are in the workspace currency. Transactions with no FX rate are
     left out of them and their currency is reported, rather than adding
@@ -369,11 +375,17 @@ async def detect_recurring_patterns(
                 amounts.append(amount)
         if not amounts:
             continue
-        if auto_create_only and (
-            len(amounts) != len(sorted_txs)
-            or not meets_auto_create_thresholds(cadence, expected_interval, dates, amounts, today)
-        ):
-            continue
+        if auto_create_only:
+            whole: list[Decimal] = []
+            for tx in sorted_txs:
+                amount = await amount_in_currency(session, tx, base_currency)
+                if amount is None:
+                    break
+                whole.append(amount)
+            if len(whole) != len(sorted_txs) or not meets_auto_create_thresholds(
+                cadence, expected_interval, dates, whole, today
+            ):
+                continue
 
         # Interval variance & standard deviation
         interval_variance = sum((i - expected_interval) ** 2 for i in positive_intervals) / len(positive_intervals)

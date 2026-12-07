@@ -29,6 +29,11 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.recurring_tasks.generate_all_recurring",
         "schedule": 60 * 60,  # every hour; generate_pending is idempotent (advances next_occurrence)
     },
+    "run-deferred-recurring-detection-hourly": {
+        "task": "app.tasks.recurring_tasks.run_deferred_recurring_detection",
+        # Accounts a debounced sync left; queues a run only where some wait (ADR 0076).
+        "schedule": 60 * 60,
+    },
     "generate-recurring-invoices-daily": {
         "task": "app.tasks.invoice_schedule_tasks.generate_recurring_invoices",
         # Hourly, like recurring transactions: a period is emitted the

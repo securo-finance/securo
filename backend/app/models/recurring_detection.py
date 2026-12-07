@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -34,7 +34,9 @@ class RecurringDismissal(Base):
 
 
 class RecurringDetectionState(Base):
-    """When the detection last ran in a workspace, for the 24 hour debounce."""
+    """When the detection last ran in a workspace, for the 24 hour debounce,
+    and the accounts a debounced sync left for the next run. Its row is also
+    the lock that keeps a run and a deletion of a detected record apart."""
 
     __tablename__ = "recurring_detection_states"
 
@@ -46,3 +48,6 @@ class RecurringDetectionState(Base):
         unique=True,
     )
     last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Ids (as text) of accounts whose new transactions a debounced sync did not
+    # read; null when none wait.
+    pending_account_ids: Mapped[Optional[list]] = mapped_column(JSON(none_as_null=True), nullable=True)

@@ -116,6 +116,46 @@ def detect_recurring_on_new_transactions(
     return asyncio.run(_detect(workspace_id, account_ids, trigger, import_log_id))
 
 
+async def _queue_deferred() -> int:
+    """Queue a `deferred` run for every workspace whose debounced syncs left
+    accounts waiting and whose window has passed (ADR 0076)."""
+    from datetime import datetime, timezone
+
+    from app.models.recurring_detection import RecurringDetectionState
+    from app.services import recurring_detection_service
+
+    engine, session_maker = _make_session_maker()
+    cutoff = datetime.now(timezone.utc) - recurring_detection_service.DEBOUNCE_WINDOW
+    queued = 0
+    try:
+        for maker in await workspace_makers(session_maker):
+            async with maker() as session:
+                workspace_ids = (
+                    await session.scalars(
+                        select(RecurringDetectionState.workspace_id).where(
+                            row_security.in_session_workspace(
+                                session, RecurringDetectionState.workspace_id
+                            ),
+                            RecurringDetectionState.pending_account_ids.is_not(None),
+                            RecurringDetectionState.last_run_at <= cutoff,
+                        )
+                    )
+                ).all()
+            for workspace_id in workspace_ids:
+                if recurring_detection_service.queue_detection(workspace_id, [], "deferred"):
+                    queued += 1
+    finally:
+        await engine.dispose()
+    return queued
+
+
+@celery_app.task(name="app.tasks.recurring_tasks.run_deferred_recurring_detection")
+def run_deferred_recurring_detection() -> int:
+    """Celery task: read the accounts debounced syncs left waiting, once their
+    workspace's window has passed. Hourly; a workspace with none costs a read."""
+    return asyncio.run(_queue_deferred())
+
+
 @celery_app.task(name="app.tasks.recurring_tasks.generate_all_recurring")
 def generate_all_recurring() -> dict:
     """Celery task: generate pending recurring transactions for all users."""

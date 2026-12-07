@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, inspect, select
+from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -409,25 +409,22 @@ async def test_a_sync_run_is_debounced_for_a_day_and_a_first_sync_is_not(
     assert (await _run(session, test_workspace, [account], "sync")).ran
 
 
-async def test_a_large_import_runs_in_full_and_a_small_one_is_debounced(
+async def test_an_import_runs_at_once_whatever_its_size(
     session: AsyncSession, test_user, test_workspace
 ):
+    """An import's run is the one that ties its records to its log, so it is
+    never left for later, however few rows it brought."""
     account = await _account(session, test_user, test_workspace)
-    small, large = (
-        ImportLog(
-            user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
-            filename=f"{count}.csv", format="csv", transaction_count=count,
-        )
-        for count in (recurring_detection_service.FULL_RUN_MIN_IMPORTED - 1,
-                      recurring_detection_service.FULL_RUN_MIN_IMPORTED)
+    log = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        filename="small.csv", format="csv", transaction_count=1,
     )
-    session.add_all([small, large])
+    session.add(log)
     await session.commit()
-    small_id, large_id = small.id, large.id
+    log_id = log.id
 
     assert (await _run(session, test_workspace, [account], "sync")).ran
-    assert (await _run(session, test_workspace, [account], "import", small_id)).skipped == "debounced"
-    assert (await _run(session, test_workspace, [account], "import", large_id)).ran
+    assert (await _run(session, test_workspace, [account], "import", log_id)).ran
 
 
 # --- What becomes a record -------------------------------------------------------------
@@ -723,3 +720,288 @@ async def test_the_notification_reads_back_through_the_api(
     assert item["data"]["recurring_ids"] == [str(value) for value in run.created_ids]
     recurring = (await client.get("/api/recurring-transactions", headers=auth_headers)).json()
     assert [entry["source"] for entry in recurring] == ["detected"]
+
+
+# --- Waiting accounts and the deferred pass ------------------------------------------
+
+
+async def _state(session: AsyncSession, workspace: Workspace) -> RecurringDetectionState:
+    state = await session.scalar(
+        select(RecurringDetectionState)
+        .where(RecurringDetectionState.workspace_id == _id(workspace))
+        .execution_options(populate_existing=True)
+    )
+    assert state is not None
+    return state
+
+
+async def _age_window(session: AsyncSession, workspace: Workspace) -> None:
+    state = await _state(session, workspace)
+    state.last_run_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    await session.commit()
+
+
+class _Engine:
+    async def dispose(self):
+        return None
+
+
+async def test_a_debounced_sync_leaves_its_accounts_for_the_deferred_run(
+    session: AsyncSession, test_user, test_workspace, recurring_detection_queue
+):
+    """A sync of another account inside the window is not lost: its account
+    waits in the state, the hourly pass queues a deferred run once the window
+    is over, and that run reads it."""
+    first = await _account(session, test_user, test_workspace)
+    second = await _account(session, test_user, test_workspace, name="Savings")
+    await _streaming(session, second)
+
+    assert (await _run(session, test_workspace, [first], "sync")).ran
+    waiting = await _run(session, test_workspace, [second], "sync")
+    assert (waiting.ran, waiting.skipped) == (False, "debounced")
+    assert (await _state(session, test_workspace)).pending_account_ids == [str(_id(second))]
+    assert await _records(session, test_workspace) == []
+
+    from app.tasks import recurring_tasks
+
+    maker = lambda: (_Engine(), lambda: session)  # noqa: E731
+    with patch.object(recurring_tasks, "_make_session_maker", maker):
+        # Still inside the window: nothing is queued yet.
+        assert await recurring_tasks._queue_deferred() == 0
+        await _age_window(session, test_workspace)
+        assert await recurring_tasks._queue_deferred() == 1
+    [call] = recurring_detection_queue.call_args_list
+    assert call.args == (str(test_workspace.id), [], "deferred", None)
+
+    deferred = await _run(session, test_workspace, [], "deferred")
+
+    assert deferred.ran and len(deferred.created_ids) == 1
+    assert [record.description for record in await _records(session, test_workspace)] == ["Streaming Plus"]
+    assert (await _state(session, test_workspace)).pending_account_ids is None
+
+    await _age_window(session, test_workspace)
+    assert (await _run(session, test_workspace, [], "deferred")).skipped == "nothing_pending"
+
+
+async def test_a_run_reads_the_accounts_earlier_syncs_left_waiting(
+    session: AsyncSession, test_user, test_workspace
+):
+    first = await _account(session, test_user, test_workspace)
+    second = await _account(session, test_user, test_workspace, name="Savings")
+    await _streaming(session, second)
+    await _run(session, test_workspace, [first], "sync")
+    await _run(session, test_workspace, [second], "sync")
+
+    run = await _run(session, test_workspace, [first], "first_sync")
+
+    assert len(run.created_ids) == 1
+    assert (await _state(session, test_workspace)).pending_account_ids is None
+
+
+# --- Races with an undo and a deletion ----------------------------------------------------
+
+
+async def test_a_run_for_an_undone_import_writes_nothing(session: AsyncSession, test_user, test_workspace):
+    account = await _account(session, test_user, test_workspace)
+    await _streaming(session, account)
+
+    run = await _run(session, test_workspace, [account], "import", uuid.uuid4())
+
+    assert (run.ran, run.skipped) == (False, "import_undone")
+    assert await _records(session, test_workspace) == []
+
+
+async def test_deleting_a_detected_record_takes_the_detection_state(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """The deletion and a run both hold the workspace's state row until they
+    commit, so a run never reads the dismissals from before the deletion and
+    writes the record back after it."""
+    account = await _account(session, test_user, test_workspace)
+    await _streaming(session, account)
+    await _run(session, test_workspace, [account])
+    await session.execute(
+        delete(RecurringDetectionState).where(RecurringDetectionState.workspace_id == _id(test_workspace))
+    )
+    await session.commit()
+    [record] = await _records(session, test_workspace)
+
+    locked = []
+    real = recurring_detection_service.lock_state
+
+    async def recording(session_, workspace_id):
+        locked.append(workspace_id)
+        return await real(session_, workspace_id)
+
+    with patch.object(recurring_detection_service, "lock_state", recording):
+        response = await client.delete(f"/api/recurring-transactions/{record.id}", headers=auth_headers)
+
+    assert response.status_code == 204
+    assert locked == [test_workspace.id]
+    assert (await _state(session, test_workspace)).workspace_id == test_workspace.id
+
+
+async def test_undoing_an_import_keeps_nothing_for_the_same_merchant_on_another_account(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """Another account's charges at the same merchant, at another price, do
+    not hold a record the import alone made."""
+    account = await _account(session, test_user, test_workspace)
+    other = await _account(session, test_user, test_workspace, name="Savings")
+    log = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        filename="statement.csv", format="csv", transaction_count=4,
+    )
+    session.add(log)
+    await session.commit()
+    await _charges(session, account, "Academia Forte", ["99.00"] * 4, _monthly(4), import_id=log.id)
+    await _charges(session, other, "Academia Forte", ["250.00"] * 4, _monthly(4))
+    await _run(session, test_workspace, [account], "import", log.id)
+    [record] = await _records(session, test_workspace)
+    assert (record.account_id, record.amount) == (account.id, Decimal("99.00"))
+
+    response = await client.delete(f"/api/import-logs/{log.id}", headers=auth_headers)
+
+    assert response.status_code == 204
+    assert await _records(session, test_workspace) == []
+
+
+# --- Keys, cadences and amounts ------------------------------------------------------------
+
+
+async def test_a_long_merchant_key_is_stored_bounded_and_stays_dismissed(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    account = await _account(session, test_user, test_workspace)
+    payee = "Clube " + "abcdefghij" * 30
+    await _charges(session, account, payee, ["59.00"] * 4, _monthly(4))
+
+    await _run(session, test_workspace, [account])
+
+    [record] = await _records(session, test_workspace)
+    key = record.detected_key
+    assert key is not None and len(key) == recurring_detection_service.KEY_MAX_LENGTH and "#" in key
+    assert key == recurring_detection_service.pattern_key(payee)
+
+    response = await client.delete(f"/api/recurring-transactions/{record.id}", headers=auth_headers)
+    assert response.status_code == 204
+    [dismissal] = (await session.scalars(select(RecurringDismissal))).all()
+    assert dismissal.merchant_key == key
+
+    await _run(session, test_workspace, [account])
+    assert await _records(session, test_workspace) == []
+
+
+async def test_a_bounded_key_tells_two_long_keys_with_one_start_apart():
+    bounded = recurring_detection_service.bounded_key
+    start = "x" * 300
+    assert bounded("short") == "short"
+    assert bounded(start + "a") != bounded(start + "b")
+    assert len(bounded(start + "a")) == recurring_detection_service.KEY_MAX_LENGTH
+
+
+async def test_a_yearly_bill_seen_twice_is_created(session: AsyncSession, test_user, test_workspace):
+    account = await _account(session, test_user, test_workspace)
+    today = app_today()
+    await _charges(
+        session, account, "Seguro Residencial", ["1200.00", "1260.00"],
+        [today - timedelta(days=370), today - timedelta(days=5)],
+    )
+    await _charges(
+        session, account, "Anuidade Conselho", ["480.00", "480.00"],
+        [today - timedelta(days=187), today - timedelta(days=4)],
+    )
+
+    await _run(session, test_workspace, [account])
+
+    records = await _records(session, test_workspace)
+    assert [(record.description, record.frequency) for record in records] == [
+        ("Anuidade Conselho", "semiannual"), ("Seguro Residencial", "yearly"),
+    ]
+
+
+async def test_the_gate_reads_whole_charges_not_their_counted_parts(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Charges of 100, 200 and 300 whose counted part is 10 each are not one
+    bill: a record would repeat the whole charge, which moves too much."""
+    account = await _account(session, test_user, test_workspace)
+    await _charges(session, account, "Loja Parcelada", ["100.00", "200.00", "300.00", "250.00"], _monthly(4))
+    real = recurring_detector_service.amount_in_currency
+
+    async def counted_parts(session_, tx, currency, amount=None):
+        if amount is not None:
+            return Decimal("10.00")
+        return await real(session_, tx, currency)
+
+    with patch.object(recurring_detector_service, "amount_in_currency", counted_parts):
+        run = await _run(session, test_workspace, [account])
+
+    assert run.ran and run.created_ids == []
+
+
+# --- Editing ----------------------------------------------------------------------------------
+
+
+async def test_editing_a_detected_record_into_another_ones_direction_is_a_conflict(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    account = await _account(session, test_user, test_workspace)
+    rows = [
+        RecurringTransaction(
+            user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+            description="Streaming Plus", amount=Decimal("39.90"), currency="BRL", type=kind,
+            frequency="monthly", start_date=app_today() + timedelta(days=days),
+            next_occurrence=app_today() + timedelta(days=days),
+            source="detected", detected_key="streamingplus",
+        )
+        for kind, days in (("debit", 0), ("credit", 1))
+    ]
+    session.add_all(rows)
+    await session.commit()
+
+    response = await client.patch(
+        f"/api/recurring-transactions/{rows[1].id}", json={"type": "debit"}, headers=auth_headers
+    )
+
+    assert response.status_code == 409, response.text
+    assert "detected" in response.json()["detail"]
+
+
+# --- Backup ---------------------------------------------------------------------------------
+
+
+async def test_a_restored_detected_record_keeps_its_import(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace, tmp_path, monkeypatch
+):
+    from app.services import backup_service
+
+    monkeypatch.setattr(backup_service, "BACKUP_STORAGE_PATH", tmp_path)
+    account = await _account(session, test_user, test_workspace)
+    log = ImportLog(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+        filename="statement.csv", format="csv", transaction_count=4,
+    )
+    session.add(log)
+    await session.commit()
+    log_id = log.id
+    await _charges(session, account, "Academia Forte", ["99.00"] * 4, _monthly(4), import_id=log_id)
+    await _run(session, test_workspace, [account], "import", log_id)
+
+    backup = await client.post("/api/backups/run", json={"content": "both"}, headers=auth_headers)
+    assert backup.status_code == 200, backup.text
+    restored = await client.post(
+        f"/api/backups/{backup.json()['id']}/restore",
+        json={"content": "both", "mode": "new_workspace"},
+        headers=auth_headers,
+    )
+    assert restored.status_code == 200, restored.text
+    restored_id = uuid.UUID(restored.json()["workspace_id"])
+
+    session.expire_all()
+    [record] = (
+        await session.scalars(select(RecurringTransaction).where(RecurringTransaction.workspace_id == restored_id))
+    ).all()
+    restored_log = await session.scalar(select(ImportLog).where(ImportLog.workspace_id == restored_id))
+    assert restored_log is not None and restored_log.id != log_id
+    assert (record.source, record.import_log_id) == ("detected", restored_log.id)

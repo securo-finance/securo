@@ -46,6 +46,9 @@ DUPLICATE_RECURRING_MESSAGE = (
     "A recurring transaction with the same description, frequency and start date already exists"
 )
 SOURCE_ALREADY_LINKED_MESSAGE = "This transaction already belongs to a recurring transaction"
+DUPLICATE_DETECTED_MESSAGE = (
+    "Another detected recurring transaction already covers this merchant and direction"
+)
 
 
 async def _verify_account_in_workspace(
@@ -319,6 +322,16 @@ async def update_recurring_transaction(
         await category_line_service.replace_template_lines(session, recurring, lines_payload)
     for key, value in update_data.items():
         setattr(recurring, key, value)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        # A detected record turned into another one's direction (ADR 0076), or
+        # a bill edited into one that exists: a 409, never a 500.
+        await session.rollback()
+        detected = "detected_key" in str(exc.orig)
+        raise RecurringConflictError(
+            DUPLICATE_DETECTED_MESSAGE if detected else DUPLICATE_RECURRING_MESSAGE
+        ) from exc
     if splitting:
         await session.flush()
         await category_line_service.replace_template_lines(session, recurring, lines_payload)
