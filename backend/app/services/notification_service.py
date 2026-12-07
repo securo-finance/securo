@@ -617,6 +617,14 @@ async def _check_category_suggestions(session: AsyncSession, workspace: Workspac
     """
     from app.services import category_fallback_service
 
+    # One reconciliation per workspace at a time, from the count read to the
+    # commit: a Reject resolving the notification can no longer be undone by
+    # a run that read the count just before it. PostgreSQL only; SQLite, which
+    # the tests use, serialises writers itself.
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        await session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtext(f"category-suggestions:{workspace.id}")))
+        )
     count, newest = 0, None
     if _has(workspace, CATEGORY_SUGGESTIONS) and category_fallback_service.available():
         count, newest = await category_fallback_service.waiting_for_people(session, workspace.id)

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import DateTime, ForeignKey, SmallInteger, String, func
@@ -69,5 +69,9 @@ class CategorySuggestion(Base):
     confidence: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
     agent_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Set here too, to the microsecond: the notification asks again when a
+    # newer suggestion arrives, and two runs within one second must differ.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
+    )
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
