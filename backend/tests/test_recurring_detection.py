@@ -872,8 +872,9 @@ async def test_undoing_an_import_keeps_nothing_for_the_same_merchant_on_another_
 async def test_a_record_two_imports_hold_goes_with_the_second_undo(
     session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
 ):
-    """Undoing the first import keeps a record the second one still holds
-    and ties it to that one, so undoing the second takes it back."""
+    """The record is tied to the newer import its latest charges came from,
+    even when the older one's run made it. Undoing the older one keeps it,
+    since the newer one still holds it; undoing the newer one takes it back."""
     account = await _account(session, test_user, test_workspace)
     first, second = (
         ImportLog(
@@ -890,7 +891,7 @@ async def test_a_record_two_imports_hold_goes_with_the_second_undo(
     await _charges(session, account, "Streaming Plus", ["39.90"] * 3, dates[:3], import_id=first_id)
     await _run(session, test_workspace, [account], "import", first_id)
     [record] = await _records(session, test_workspace)
-    assert record.import_log_id == first_id
+    assert record.import_log_id == second_id
 
     assert (await client.delete(f"/api/import-logs/{first_id}", headers=auth_headers)).status_code == 204
     [record] = await _records(session, test_workspace)
@@ -900,7 +901,94 @@ async def test_a_record_two_imports_hold_goes_with_the_second_undo(
     assert await _records(session, test_workspace) == []
 
 
-@pytest.mark.parametrize(("usd_amount", "kept"),[("1000.00", False), ("20.00", True)])
+def _logs(session: AsyncSession, user: User, workspace: Workspace, account: Account, *names: str) -> list[ImportLog]:
+    logs = [
+        ImportLog(
+            user_id=user.id, workspace_id=workspace.id, account_id=account.id,
+            filename=name, format="csv", transaction_count=3,
+        )
+        for name in names
+    ]
+    session.add_all(logs)
+    return logs
+
+
+async def test_a_record_is_tied_to_the_import_its_charges_came_from(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """Two imports land on one account before the first one's run: the run
+    finds a pattern only the second one brought, and ties it to that one."""
+    account = await _account(session, test_user, test_workspace)
+    first, second = _logs(session, test_user, test_workspace, account, "a.csv", "b.csv")
+    await session.commit()
+    first_id, second_id = first.id, second.id
+    await _charges(session, account, "Academia Forte", ["99.00"] * 4, _monthly(4), import_id=first_id)
+    await _charges(
+        session, account, "Streaming Plus", ["39.90"] * 4, _monthly(4, latest_days_ago=2), import_id=second_id
+    )
+
+    await _run(session, test_workspace, [account], "import", first_id)
+
+    records = await _records(session, test_workspace)
+    assert [(row.description, row.import_log_id) for row in records] == [
+        ("Academia Forte", first_id), ("Streaming Plus", second_id),
+    ]
+    assert (await client.delete(f"/api/import-logs/{second_id}", headers=auth_headers)).status_code == 204
+    assert [row.description for row in await _records(session, test_workspace)] == ["Academia Forte"]
+
+
+async def test_any_import_a_kept_record_needed_checks_it_again(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """Undoing A leaves one charge from B and two newer ones from C: the
+    record is kept, and undoing B (not C) still checks it, since C's two
+    charges alone are no monthly bill."""
+    account = await _account(session, test_user, test_workspace)
+    a, b, c = _logs(session, test_user, test_workspace, account, "a.csv", "b.csv", "c.csv")
+    await session.commit()
+    a_id, b_id, c_id = a.id, b.id, c.id
+    dates = _monthly(6, latest_days_ago=2)
+    await _charges(session, account, "Streaming Plus", ["39.90"] * 3, dates[:3], import_id=a_id)
+    await _charges(session, account, "Streaming Plus", ["39.90"], dates[3:4], import_id=b_id)
+    await _charges(session, account, "Streaming Plus", ["39.90"] * 2, dates[4:], import_id=c_id)
+    await _run(session, test_workspace, [account], "import", a_id)
+    assert len(await _records(session, test_workspace)) == 1
+
+    assert (await client.delete(f"/api/import-logs/{a_id}", headers=auth_headers)).status_code == 204
+    assert len(await _records(session, test_workspace)) == 1
+
+    assert (await client.delete(f"/api/import-logs/{b_id}", headers=auth_headers)).status_code == 204
+    assert await _records(session, test_workspace) == []
+
+
+async def test_undoing_an_import_values_another_currency_at_its_charges_dates(
+    session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace
+):
+    """20 USD charges worth 100 BRL each on their dates still hold a 100 BRL
+    record when the rate today is 10."""
+    account = await _account(session, test_user, test_workspace)
+    [log] = _logs(session, test_user, test_workspace, account, "statement.csv")
+    await session.commit()
+    log_id = log.id
+    await _charges(session, account, "Academia Forte", ["100.00"] * 4, _monthly(4), import_id=log_id)
+    await _run(session, test_workspace, [account], "import", log_id)
+    usd_dates = _monthly(4, latest_days_ago=3)
+    session.add_all(
+        [
+            FxRate(base_currency="USD", quote_currency="BRL", date=when, rate=Decimal("5"), source="test")
+            for when in usd_dates
+        ]
+        + [FxRate(base_currency="USD", quote_currency="BRL", date=app_today(), rate=Decimal("10"), source="test")]
+    )
+    await _charges(session, account, "Academia Forte", ["20.00"] * 4, usd_dates, currency="USD", rate="5")
+
+    assert (await client.delete(f"/api/import-logs/{log_id}", headers=auth_headers)).status_code == 204
+
+    [record] = await _records(session, test_workspace)
+    assert (record.amount, record.import_log_id) == (Decimal("100.00"), None)
+
+
+@pytest.mark.parametrize(("usd_amount", "kept"), [("1000.00", False), ("20.00", True)])
 async def test_undoing_an_import_compares_another_currency_in_the_records_currency(
     session: AsyncSession, client: AsyncClient, auth_headers, test_user, test_workspace, usd_amount, kept
 ):

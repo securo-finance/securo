@@ -315,13 +315,7 @@ async def detect_and_create_recurring(
 
     eligible = await _eligible_accounts(session, workspace_id, sorted(accounts))
     if eligible:
-        # An import's log claims only what this run finds on the import's own
-        # accounts: accounts a sync left waiting are read here too, and
-        # undoing the import must never take their records.
-        imported = set(account_ids) if import_log_id is not None else set()
-        run.created_ids = await _create_from_patterns(
-            session, workspace_id, eligible, import_log_id, imported
-        )
+        run.created_ids = await _create_from_patterns(session, workspace_id, eligible)
     if run.created_ids:
         try:
             async with session.begin_nested():
@@ -400,8 +394,6 @@ async def _create_from_patterns(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     account_ids: set[uuid.UUID],
-    import_log_id: Optional[uuid.UUID],
-    imported_accounts: set[uuid.UUID],
 ) -> list[uuid.UUID]:
     existing = list(
         (
@@ -445,7 +437,9 @@ async def _create_from_patterns(
             continue
         record = await _insert(
             session, workspace_id, item, key, record_type, frequency, amount, currency,
-            user_id, import_log_id if item.account_id in imported_accounts else None,
+            # Whichever run finds it, a record is tied to the import its own
+            # charges came from, so undoing that import checks it again.
+            user_id, await _latest_import(session, item),
         )
         if record is not None:
             existing.append(record)
@@ -534,14 +528,43 @@ async def dismiss_detected(session: AsyncSession, record: RecurringTransaction) 
         logger.debug("Pattern %s already dismissed", key)
 
 
+async def _amount_in(
+    session: AsyncSession, item: DetectedRecurringItem, currency: str
+) -> Optional[Decimal]:
+    """A pattern's amount in another currency: each of its recent charges in
+    the latest charge's currency valued at the stored rate of its own date,
+    then averaged. None when one has no rate."""
+    rows = list(
+        (
+            await session.scalars(
+                select(Transaction).where(Transaction.id.in_(item.sample_transaction_ids))
+            )
+        ).all()
+    )
+    if not rows:
+        return None
+    latest = max(rows, key=lambda tx: tx.date)
+    values: list[Decimal] = []
+    for tx in rows:
+        if tx.currency != latest.currency:
+            continue
+        converted, _rate = await convert_or_none(
+            session, abs(Decimal(str(tx.amount))), tx.currency, currency, tx.date, allow_fetch=False
+        )
+        if converted is None:
+            return None
+        values.append(converted)
+    return (sum(values, Decimal("0")) / Decimal(len(values))).quantize(Decimal("0.01"))
+
+
 async def _supports(
     session: AsyncSession, record: RecurringTransaction, item: DetectedRecurringItem
 ) -> bool:
     """Whether a pattern found in the transactions is the one a record stands
     for: the same merchant, direction, account and cadence, and an amount in
     the same band. A pattern in another currency is compared in the record's,
-    at a stored rate; with none, it holds nothing (the next run makes the
-    record again if the pattern deserves one)."""
+    each charge at the stored rate of its date; without one, it holds nothing
+    (the next run makes the record again if the pattern deserves one)."""
     if item.account_id != record.account_id:
         return False
     frequency = CADENCE_TO_FREQUENCY.get(item.cadence)
@@ -552,9 +575,7 @@ async def _supports(
         return False
     amount, currency, _ = terms
     if currency != record.currency:
-        converted, _rate = await convert_or_none(
-            session, amount, currency, record.currency, allow_fetch=False
-        )
+        converted = await _amount_in(session, item, record.currency)
         if converted is None:
             return False
         amount, currency = converted, record.currency
@@ -566,28 +587,48 @@ async def _supports(
 async def forget_import(
     session: AsyncSession, workspace_id: uuid.UUID, import_log_id: uuid.UUID
 ) -> list[uuid.UUID]:
-    """Undoing an import: delete the detected records its run created, unless
-    transactions outside it still show the same pattern. Writes no dismissal:
-    the person undid an import, not the record.
+    """Undoing an import: check again every detected record tied to an import
+    on the accounts it touched, and delete the ones the transactions left no
+    longer show. A record tied to another import is checked too, since its
+    pattern may have leaned on this one's charges as well. Records tied to no
+    import (only synced or typed charges showed them) are left alone. Writes
+    no dismissal: the person undid an import, not the record.
 
     Call it with the import log locked (a run of that import holds it until
     it commits) and once the import's transactions are deleted (flushed),
     before the log goes. Does not commit; returns the deleted ids."""
+    accounts: set[uuid.UUID] = {
+        account_id
+        for account_id in (
+            await session.scalars(
+                select(RecurringTransaction.account_id).where(
+                    RecurringTransaction.workspace_id == workspace_id,
+                    RecurringTransaction.import_log_id == import_log_id,
+                )
+            )
+        ).all()
+        if account_id is not None
+    }
+    log_account = await session.scalar(select(ImportLog.account_id).where(ImportLog.id == import_log_id))
+    if log_account is not None:
+        accounts.add(log_account)
+    if not accounts:
+        return []
     records = list(
         (
             await session.scalars(
                 select(RecurringTransaction).where(
                     RecurringTransaction.workspace_id == workspace_id,
-                    RecurringTransaction.import_log_id == import_log_id,
                     RecurringTransaction.source == SOURCE_DETECTED,
+                    RecurringTransaction.import_log_id.is_not(None),
+                    RecurringTransaction.account_id.in_(accounts),
                 )
             )
         ).all()
     )
     if not records:
         return []
-    accounts = {record.account_id for record in records if record.account_id is not None}
-    detected = await _auto_patterns(session, workspace_id, accounts) if accounts else []
+    detected = await _auto_patterns(session, workspace_id, accounts)
     deleted: list[uuid.UUID] = []
     for record in records:
         support = None
@@ -596,7 +637,7 @@ async def forget_import(
                 support = item
                 break
         if support is not None:
-            record.import_log_id = await _latest_import(session, support, import_log_id)
+            record.import_log_id = await _latest_import(session, support)
             continue
         deleted.append(record.id)
         await session.delete(record)
@@ -604,18 +645,16 @@ async def forget_import(
     return deleted
 
 
-async def _latest_import(
-    session: AsyncSession, item: DetectedRecurringItem, undone: uuid.UUID
-) -> Optional[uuid.UUID]:
-    """The import a kept record now leans on: the latest of the pattern's
-    recent charges that came from another import, so undoing that import
-    checks the record again. None when they came from no import."""
+async def _latest_import(session: AsyncSession, item: DetectedRecurringItem) -> Optional[uuid.UUID]:
+    """The import a record leans on: the latest of its pattern's recent
+    charges that came from an import, so undoing that import (or any other on
+    the account) checks the record again. None when they came from no
+    import."""
     row = await session.execute(
         select(Transaction.import_id)
         .where(
             Transaction.id.in_(item.sample_transaction_ids),
             Transaction.import_id.is_not(None),
-            Transaction.import_id != undone,
         )
         .order_by(Transaction.date.desc())
         .limit(1)
