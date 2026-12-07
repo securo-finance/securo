@@ -576,3 +576,31 @@ async def test_route_returns_points_for_owner_and_viewer(
     )
     assert filtered.status_code == 200
     assert filtered.json() == [{"date": day(0).isoformat(), "amount": 1000.0}]
+
+
+@pytest.mark.asyncio
+async def test_a_connected_holding_gone_after_a_partial_sale_takes_out_what_it_still_held(
+    session: AsyncSession, test_user: User, test_workspace, test_connection
+):
+    """The connection's trades sold half, then it reported the rest gone with
+    no sale: the other half comes out at its last price, once."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        connection_id=test_connection.id,
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        units=Decimal("5"),
+        sell_date=day(8),
+    )
+    buy = trade(asset, "buy", day(0), "10", "20")
+    sale = trade(asset, "sell", day(8), "5", "22")
+    buy.source = sale.source = "pluggy"
+    session.add_all([buy, sale, close(asset, day(3), "22")])
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
+
+    # 200 in; the sale's 110 back; the other 5 shares' 110 back.
+    assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
