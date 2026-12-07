@@ -257,7 +257,7 @@
       "presetTrackingHint": "您透過其他工具開票，僅在此追蹤應收款項及到賬情況。",
       "presetDocumentHint": "由 Securo 生成發送給客戶的發票文件，需要填寫收費明細。",
       "numberPrefix": "編號前綴",
-      "paymentTerms": "付款結單期（天）",
+      "paymentTerms": "付款條款",
       "issuerName": "您的企業名稱",
       "logoHint": "將應用於此後新開具的發票。已開具的文件保留原有徽標。",
       "footerNote": "頁腳備注",
@@ -4803,7 +4803,7 @@
     "viewAll": "檢視全部",
     "spendingPace": {
       "title": "本月支出",
-      "hint": "對比本月支出與預算，並檢視每日剩餘可用信用額。",
+      "hint": "對比本月支出與預算，並檢視每日剩餘預算。",
       "noBudget": "設定預算以追蹤支出節奏。",
       "used": "已使用 {{percent}}% 預算",
       "paceMark": "標記線表示按均勻節奏今日應處的進度",

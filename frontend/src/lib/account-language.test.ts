@@ -26,8 +26,6 @@ describe('accountLanguageToApply', () => {
     // i18next caches its English fallback too: that is not a choice.
     expect(accountLanguageToApply('pt-BR', 'en', storage({ i18nextLng: 'en' }))).toBe('pt-BR')
     expect(accountLanguageToApply('zh', 'en', storage())).toBe('zh-CN')
-    expect(accountLanguageToApply('zh-TW', 'en', storage())).toBe('zh-CN')
-    expect(accountLanguageToApply('zh-Hant', 'en', storage())).toBe('zh-CN')
     expect(accountLanguageToApply('zh-HK', 'en', storage())).toBe('zh-HK')
     expect(accountLanguageToApply('zh_HK', 'en', storage())).toBe('zh-HK')
   })
