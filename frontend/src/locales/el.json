@@ -1982,7 +1982,8 @@
     "similarHint": "Να μπουν κι αυτές στην κατηγορία {{category}};",
     "applyToAll": "Εφαρμογή σε όλες ({{count}})",
     "onlyThisOne": "Μόνο αυτή",
-    "moreSimilar": "και {{count}} ακόμη"
+    "moreSimilar": "και {{count}} ακόμη",
+    "similarError": "Δεν ήταν δυνατή η αναζήτηση παρόμοιων συναλλαγών. Δεν αποθηκεύτηκε τίποτα· δοκιμάστε ξανά."
   },
   "categories": {
     "title": "Κατηγορίες",

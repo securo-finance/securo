@@ -59,7 +59,7 @@ beforeEach(() => {
   api.categoryFallback.suggestions.mockResolvedValue([suggestion])
   api.categoryFallback.accept.mockResolvedValue({ changed: 1, rule_hints: [] })
   api.categoryFallback.decide.mockResolvedValue({ changed: 1, rule_hints: [] })
-  api.categoryFallback.similar.mockResolvedValue([])
+  api.categoryFallback.similar.mockResolvedValue({ transactions: [], total: 0 })
   api.categories.list.mockResolvedValue([
     { id: 'c1', name: 'Food & Dining', icon: 'utensils', color: '#f00', group_id: null, is_hidden: false },
   ])
@@ -88,6 +88,11 @@ describe('CategoryFallbackRow', () => {
   })
 })
 
+const similarOne = {
+  transaction_id: 't2', description: 'STARBUCKS STORE 1187', payee: null, date: '2026-11-20',
+  amount: '5.10', currency: 'USD', suggested_category_id: null,
+}
+
 describe('CategorySuggestionsQueue', () => {
   it('lists what waits and accepts one', async () => {
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
@@ -104,12 +109,7 @@ describe('CategorySuggestionsQueue', () => {
   })
 
   it('offers to file the similar ones along with it', async () => {
-    api.categoryFallback.similar.mockResolvedValue([
-      {
-        transaction_id: 't2', description: 'STARBUCKS STORE 1187', payee: null, date: '2026-11-20',
-        amount: '5.10', currency: 'USD', suggested_category_id: null,
-      },
-    ])
+    api.categoryFallback.similar.mockResolvedValue({ transactions: [similarOne], total: 1 })
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
     fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
     expect(await screen.findByText('STARBUCKS STORE 1187')).toBeInTheDocument()
@@ -123,17 +123,45 @@ describe('CategorySuggestionsQueue', () => {
   })
 
   it('files only this one when asked', async () => {
-    api.categoryFallback.similar.mockResolvedValue([
-      {
-        transaction_id: 't2', description: 'STARBUCKS STORE 1187', payee: null, date: '2026-11-20',
-        amount: '5.10', currency: 'USD', suggested_category_id: null,
-      },
-    ])
+    api.categoryFallback.similar.mockResolvedValue({ transactions: [similarOne], total: 1 })
     renderWithProviders(<CategorySuggestionsQueue canWrite />)
     fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
     fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.onlyThisOne') }))
     await waitFor(() => expect(api.categoryFallback.decide).toHaveBeenCalled())
     expect(api.categoryFallback.decide.mock.calls[0][0]).toEqual([{ transaction_id: 't1', category_id: 'c1' }])
+  })
+
+  it('files nothing when the lookup for similar ones fails', async () => {
+    api.categoryFallback.similar.mockRejectedValue(new Error('network'))
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
+    await waitFor(() => expect(api.categoryFallback.similar).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(api.categoryFallback.decide).not.toHaveBeenCalled()
+  })
+
+  it('locks the row while the lookup runs', async () => {
+    let finish: (value: unknown) => void = () => {}
+    api.categoryFallback.similar.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
+    await waitFor(() => expect(screen.getByRole('button', { name: t('categoryFallback.reject') })).toBeDisabled())
+    expect(screen.getByRole('button', { name: /Food & Dining/ })).toBeDisabled()
+    finish({ transactions: [], total: 0 })
+    await waitFor(() => expect(api.categoryFallback.decide).toHaveBeenCalled())
+    expect(api.categoryFallback.reject).not.toHaveBeenCalled()
+  })
+
+  it('files the similar ones past the first page', async () => {
+    api.categoryFallback.similar
+      .mockResolvedValueOnce({ transactions: [similarOne], total: 2 })
+      .mockResolvedValueOnce({ transactions: [{ ...similarOne, transaction_id: 't3' }], total: 1 })
+      .mockResolvedValue({ transactions: [], total: 0 })
+    renderWithProviders(<CategorySuggestionsQueue canWrite />)
+    fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.accept') }))
+    fireEvent.click(await screen.findByRole('button', { name: t('categoryFallback.applyToAll', { count: 3 }) }))
+    await waitFor(() => expect(api.categoryFallback.decide).toHaveBeenCalledTimes(2))
+    expect(api.categoryFallback.decide.mock.calls[1][0]).toEqual([{ transaction_id: 't3', category_id: 'c1' }])
   })
 
   it('shows a viewer the suggestion without a picker', async () => {

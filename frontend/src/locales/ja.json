@@ -1982,7 +1982,8 @@
     "similarHint": "これらも {{category}} に分類しますか?",
     "applyToAll": "すべてに適用({{count}})",
     "onlyThisOne": "これだけ",
-    "moreSimilar": "ほか {{count}} 件"
+    "moreSimilar": "ほか {{count}} 件",
+    "similarError": "似た取引を検索できませんでした。何も保存されていません。もう一度お試しください。"
   },
   "categories": {
     "title": "カテゴリ",

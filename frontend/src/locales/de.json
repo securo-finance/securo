@@ -1983,7 +1983,8 @@
     "similarHint": "Auch diese unter {{category}} einordnen?",
     "applyToAll": "Auf alle anwenden ({{count}})",
     "onlyThisOne": "Nur diese",
-    "moreSimilar": "und {{count}} weitere"
+    "moreSimilar": "und {{count}} weitere",
+    "similarError": "Ähnliche Transaktionen konnten nicht gesucht werden. Nichts wurde gespeichert; versuche es erneut."
   },
   "categories": {
     "title": "Kategorien",

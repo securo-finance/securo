@@ -48,7 +48,8 @@ RULE_HINT_AFTER = 3
 # How many of the person's past decisions travel with each request, and how
 # many similar transactions one correction offers to file along with it.
 PAST_DECISIONS_LIMIT = 50
-SIMILAR_LIMIT = 200
+# One fewer than a decision takes, so the row itself fits with them.
+SIMILAR_LIMIT = 499
 # Decided rows read back to pick the past decisions from.
 _PAST_DECISIONS_SCAN = 500
 
@@ -295,7 +296,10 @@ async def past_decisions(
     ranked: list[tuple[int, int, int, PastDecision]] = []
     for order, (description, payee, status, suggested, final) in enumerate(decided):
         rejected = status == "rejected"
-        category_id = suggested if rejected else (final or suggested)
+        # A rejection is about the agent's category; anything else about the
+        # person's. A person's category deleted since teaches nothing, and the
+        # agent's answer it replaced must not stand in for it.
+        category_id = suggested if rejected else final
         if category_id is None:
             continue
         key = similarity_key(description)
@@ -706,6 +710,7 @@ async def run(
             break
         parsed = parse_answer(answer.content, len(categories), len(batch))
         to_apply: dict[uuid.UUID, list[tuple[uuid.UUID, Optional[int]]]] = {}
+        to_suggest: list[tuple[uuid.UUID, Optional[uuid.UUID], Optional[int]]] = []
         for i, row in enumerate(batch, start=1):
             cat_n, confidence = parsed.get(i, (None, None))
             category = categories[cat_n - 1] if cat_n else None
@@ -714,31 +719,87 @@ async def run(
                 # Written by `_apply`, with the category, or not at all.
                 to_apply.setdefault(category.id, []).append((row.id, confidence))
                 continue
-            session.add(
-                CategorySuggestion(
-                    workspace_id=workspace_id,
-                    transaction_id=row.id,
-                    category_id=category.id if category else None,
-                    confidence=confidence,
-                    status="none" if category is None else "pending",
-                    agent_id=answerer.agent_id,
-                )
-            )
-            if category is None:
-                result.unanswered += 1
-            else:
-                result.suggested += 1
-        if not await _held(session, workspace_id):
-            await session.rollback()
+            to_suggest.append((row.id, category.id if category else None, confidence))
+        written = await _write_suggestions(session, workspace_id, to_suggest, answerer.agent_id)
+        if written is None:
             result.status, result.error = "stopped", "the workspace is suspended"
             break
-        await session.commit()
+        result.suggested += written["pending"]
+        result.unanswered += written["none"]
         for category_id, answers in to_apply.items():
             result.applied += await _apply(session, workspace_id, answers, category_id, answerer.agent_id)
 
     if result.suggested:
         await _notify(session, workspace_id)
     return result
+
+
+async def _decided_meanwhile(
+    session: AsyncSession, workspace_id: uuid.UUID, transaction_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Rows of a batch that got a record while the model was answering.
+
+    A person may file one (with similar ones) during the call; their record
+    stays, and the model's answer for that row is dropped.
+    """
+    if not transaction_ids:
+        return set()
+    return set(
+        (
+            await session.execute(
+                select(CategorySuggestion.transaction_id).where(
+                    CategorySuggestion.workspace_id == workspace_id,
+                    CategorySuggestion.transaction_id.in_(transaction_ids),
+                )
+            )
+        ).scalars()
+    )
+
+
+async def _write_suggestions(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    answers: list[tuple[uuid.UUID, Optional[uuid.UUID], Optional[int]]],
+    agent_id: Optional[uuid.UUID],
+) -> Optional[dict[str, int]]:
+    """Record the model's answers for one batch, skipping rows decided meanwhile.
+
+    A record written between the check and the commit makes the commit fail
+    on the one-per-transaction key: the batch is then checked and written
+    once more, so the other answers are kept. None when the workspace was
+    suspended and nothing was written.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    for attempt in range(2):
+        taken = await _decided_meanwhile(session, workspace_id, [a[0] for a in answers])
+        counts = {"pending": 0, "none": 0}
+        for transaction_id, category_id, confidence in answers:
+            if transaction_id in taken:
+                continue
+            status = "none" if category_id is None else "pending"
+            counts[status] += 1
+            session.add(
+                CategorySuggestion(
+                    workspace_id=workspace_id,
+                    transaction_id=transaction_id,
+                    category_id=category_id,
+                    confidence=confidence,
+                    status=status,
+                    agent_id=agent_id,
+                )
+            )
+        if not await _held(session, workspace_id):
+            await session.rollback()
+            return None
+        try:
+            await session.commit()
+            return counts
+        except IntegrityError:
+            await session.rollback()
+            if attempt:
+                raise
+    return {"pending": 0, "none": 0}
 
 
 async def _notify(session: AsyncSession, workspace_id: uuid.UUID) -> None:
@@ -786,7 +847,11 @@ async def _apply(
     """
     from app.services.transaction_service import bulk_update_category
 
+    taken = await _decided_meanwhile(session, workspace_id, [transaction_id for transaction_id, _ in answers])
+    answers = [a for a in answers if a[0] not in taken]
     ids = [transaction_id for transaction_id, _ in answers]
+    if not ids:
+        return 0
     try:
         await bulk_update_category(session, workspace_id, ids, category_id, only_uncategorized=True, commit=False)
         written = set(
@@ -1012,15 +1077,36 @@ async def decide(
     now = datetime.now(timezone.utc)
     try:
         for category_id, ids in by_category.items():
+            # The rows this call may write, locked until it commits: one
+            # filed meanwhile, even under the same category, is not counted
+            # and keeps its record as it is.
+            eligible = list(
+                (
+                    await session.execute(
+                        select(Transaction.id)
+                        .where(
+                            Transaction.id.in_(ids),
+                            Transaction.workspace_id == workspace_id,
+                            Transaction.category_id.is_(None),
+                            Transaction.transfer_pair_id.is_(None),
+                            Transaction.is_ignored.is_(False),
+                            Transaction.has_category_lines.is_(False),
+                            Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
+                        )
+                        .with_for_update()
+                    )
+                ).scalars()
+            )
+            if not eligible:
+                continue
             await bulk_update_category(
-                session, workspace_id, ids, category_id, only_uncategorized=True, commit=False
+                session, workspace_id, eligible, category_id, only_uncategorized=True, commit=False
             )
             done = list(
                 (
                     await session.execute(
                         select(Transaction.id).where(
-                            Transaction.id.in_(ids),
-                            Transaction.workspace_id == workspace_id,
+                            Transaction.id.in_(eligible),
                             Transaction.category_id == category_id,
                         )
                     )
@@ -1069,12 +1155,15 @@ class SimilarTransaction:
 
 async def similar(
     session: AsyncSession, workspace_id: uuid.UUID, transaction_id: uuid.UUID, limit: int = SIMILAR_LIMIT
-) -> list[SimilarTransaction]:
-    """Uncategorized transactions with a description like this one's, newest first.
+) -> tuple[list[SimilarTransaction], int]:
+    """Uncategorized transactions with a description like this one's, and how many there are.
 
     Offered when a person files one, so the same purchase is filed once for
     all its occurrences: whether the agent read them or not. Rows a person
     could not file here (split, transfer legs, ignored, bookkeeping) are out.
+    Every uncategorized row is compared; the newest `limit` come back, with
+    the total, so a caller files the rest by asking again once those are
+    filed (the row itself may already have its category).
     """
     tx = (
         await session.execute(
@@ -1085,17 +1174,10 @@ async def similar(
         raise LookupError("Transaction not found")
     key = similarity_key(tx.description)
     if not key:
-        return []
+        return [], 0
     candidates = (
         await session.execute(
-            select(
-                Transaction.id,
-                Transaction.description,
-                Transaction.payee,
-                Transaction.date,
-                Transaction.amount,
-                Transaction.currency,
-            )
+            select(Transaction.id, Transaction.description)
             .where(
                 Transaction.workspace_id == workspace_id,
                 Transaction.id != transaction_id,
@@ -1106,12 +1188,27 @@ async def similar(
                 Transaction.source.not_in(_NEVER_SENT_SOURCES),
             )
             .order_by(Transaction.date.desc(), Transaction.id)
-            .limit(5000)
         )
     ).all()
-    matches = [c for c in candidates if similarity_key(c.description) == key][:limit]
-    if not matches:
-        return []
+    matched = [c.id for c in candidates if similarity_key(c.description) == key]
+    if not matched:
+        return [], 0
+    order = {transaction_id: n for n, transaction_id in enumerate(matched[:limit])}
+    matches = sorted(
+        (
+            await session.execute(
+                select(
+                    Transaction.id,
+                    Transaction.description,
+                    Transaction.payee,
+                    Transaction.date,
+                    Transaction.amount,
+                    Transaction.currency,
+                ).where(Transaction.id.in_(list(order)))
+            )
+        ).all(),
+        key=lambda m: order[m.id],
+    )
     suggested = {
         transaction_id: category_id
         for transaction_id, category_id in (
@@ -1135,7 +1232,7 @@ async def similar(
             suggested_category_id=suggested.get(m.id),
         )
         for m in matches
-    ]
+    ], len(matched)
 
 
 async def reject(session: AsyncSession, workspace_id: uuid.UUID, transaction_ids: list[uuid.UUID]) -> int:
@@ -1238,7 +1335,11 @@ async def _rule_hints(
             rule_value = value
         elif field_ == "description":
             # What every one of them contains, so the rule matches them all.
-            rule_value = _shared_start(descriptions[key]) or labels[key]
+            # Descriptions that share no start ("123 PADARIA", "456 PADARIA")
+            # get no offer: a rule on one of them would miss the others.
+            rule_value = _shared_start(descriptions[key])
+            if len(rule_value) < 3:
+                continue
             label = rule_value
         else:
             label = rule_value = labels[key]

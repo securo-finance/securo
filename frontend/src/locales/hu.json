@@ -1982,7 +1982,8 @@
     "similarHint": "Ezeket is a(z) {{category}} kategóriába teszed?",
     "applyToAll": "Alkalmazás mindegyikre ({{count}})",
     "onlyThisOne": "Csak ezt",
-    "moreSimilar": "és még {{count}}"
+    "moreSimilar": "és még {{count}}",
+    "similarError": "Nem sikerült hasonló tranzakciókat keresni. Semmi sem lett mentve; próbáld újra."
   },
   "categories": {
     "title": "Kategóriák",

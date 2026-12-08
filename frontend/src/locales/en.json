@@ -1982,7 +1982,8 @@
     "similarHint": "File them under {{category}} too?",
     "applyToAll": "Apply to all ({{count}})",
     "onlyThisOne": "Only this one",
-    "moreSimilar": "and {{count}} more"
+    "moreSimilar": "and {{count}} more",
+    "similarError": "Could not look for similar transactions. Nothing was filed; try again."
   },
   "categories": {
     "title": "Categories",

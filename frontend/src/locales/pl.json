@@ -2065,7 +2065,8 @@
     "similarHint": "Przypisać je też do {{category}}?",
     "applyToAll": "Zastosuj do wszystkich ({{count}})",
     "onlyThisOne": "Tylko tę",
-    "moreSimilar": "i jeszcze {{count}}"
+    "moreSimilar": "i jeszcze {{count}}",
+    "similarError": "Nie udało się wyszukać podobnych transakcji. Nic nie zapisano; spróbuj ponownie."
   },
   "categories": {
     "title": "Kategorie",

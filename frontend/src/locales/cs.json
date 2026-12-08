@@ -2102,7 +2102,8 @@
     "similarHint": "Zařadit je také do {{category}}?",
     "applyToAll": "Použít na všechny ({{count}})",
     "onlyThisOne": "Jen tuto",
-    "moreSimilar": "a dalších {{count}}"
+    "moreSimilar": "a dalších {{count}}",
+    "similarError": "Podobné transakce se nepodařilo vyhledat. Nic nebylo uloženo; zkuste to znovu."
   },
   "categories": {
     "title": "Kategorie",

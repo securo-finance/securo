@@ -1982,7 +1982,8 @@
     "similarHint": "也归入 {{category}} 吗?",
     "applyToAll": "全部应用({{count}})",
     "onlyThisOne": "仅此一笔",
-    "moreSimilar": "还有 {{count}} 笔"
+    "moreSimilar": "还有 {{count}} 笔",
+    "similarError": "无法查找相似交易。没有保存任何内容;请重试。"
   },
   "categories": {
     "title": "分类",

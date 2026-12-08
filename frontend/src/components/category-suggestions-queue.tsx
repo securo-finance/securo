@@ -13,6 +13,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Check, CheckCheck, Loader2, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
@@ -38,6 +39,8 @@ interface Offer {
   transactionId: string
   categoryId: string
   similar: SimilarTransaction[]
+  // All of them, listed or not: more than listed are filed page by page.
+  total: number
 }
 
 export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
@@ -79,27 +82,33 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
     setOffer(null)
   }
 
-  const file = (ids: string[], categoryId: string) =>
+  const file = (ids: string[], categoryId: string, similarTo?: string) =>
     decide(
       ids.map((id) => ({ transaction_id: id, category_id: categoryId })),
-      { onSuccess: () => forget(ids) },
+      {
+        onSuccess: () => forget(ids),
+        similarTo: similarTo ? { transactionId: similarTo, categoryId } : undefined,
+      },
     )
 
   // Filing one first looks for the others like it; only when there are
-  // some does the person get asked, otherwise it is filed at once.
+  // some does the person get asked, otherwise it is filed at once. A lookup
+  // that fails files nothing: the person tries again rather than missing
+  // the similar ones without knowing.
   const apply = async (s: CategorySuggestion) => {
     const categoryId = chosen(s)
     setChecking(s.transaction_id)
-    let similar: SimilarTransaction[] = []
+    let found: { transactions: SimilarTransaction[]; total: number }
     try {
-      similar = await categoryFallback.similar(s.transaction_id)
+      found = await categoryFallback.similar(s.transaction_id)
     } catch {
-      similar = []
+      toast.error(t('categoryFallback.similarError'))
+      return
     } finally {
       setChecking(null)
     }
-    if (similar.length > 0) {
-      setOffer({ transactionId: s.transaction_id, categoryId, similar })
+    if (found.transactions.length > 0) {
+      setOffer({ transactionId: s.transaction_id, categoryId, similar: found.transactions, total: found.total })
       return
     }
     file([s.transaction_id], categoryId)
@@ -201,7 +210,7 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                         groups={groupList}
                         currentCategory={categoryList.find((c) => c.id === s.category_id) ?? null}
                         placeholder={s.category_name}
-                        disabled={busy}
+                        disabled={busy || checking !== null}
                         labelledBy={`category-for-${s.transaction_id}`}
                         className={cn(
                           'h-8 w-48 text-xs',
@@ -228,7 +237,7 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                           size="sm"
                           variant="ghost"
                           className={cn('h-8 gap-1', iconAction)}
-                          disabled={busy}
+                          disabled={busy || checking !== null}
                           onClick={() => {
                             if (open) setOffer(null)
                             reject([s.transaction_id])
@@ -248,7 +257,7 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                   data-testid="category-similar-offer"
                 >
                   <p className="text-xs font-semibold text-foreground">
-                    {t('categoryFallback.similarTitle', { count: open.similar.length })}
+                    {t('categoryFallback.similarTitle', { count: open.total })}
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {t('categoryFallback.similarHint', { category: categoryName(open.categoryId, s.category_name) })}
@@ -263,9 +272,9 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                       </li>
                     ))}
                   </ul>
-                  {open.similar.length > SIMILAR_SHOWN && (
+                  {open.total > SIMILAR_SHOWN && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {t('categoryFallback.moreSimilar', { count: open.similar.length - SIMILAR_SHOWN })}
+                      {t('categoryFallback.moreSimilar', { count: open.total - SIMILAR_SHOWN })}
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -274,11 +283,15 @@ export function CategorySuggestionsQueue({ canWrite }: { canWrite: boolean }) {
                       className="h-8 gap-1.5"
                       disabled={busy}
                       onClick={() =>
-                        file([s.transaction_id, ...open.similar.map((o) => o.transaction_id)], open.categoryId)
+                        file(
+                          [s.transaction_id, ...open.similar.map((o) => o.transaction_id)],
+                          open.categoryId,
+                          open.total > open.similar.length ? s.transaction_id : undefined,
+                        )
                       }
                     >
                       <CheckCheck size={13} />
-                      {t('categoryFallback.applyToAll', { count: open.similar.length + 1 })}
+                      {t('categoryFallback.applyToAll', { count: open.total + 1 })}
                     </Button>
                     <Button
                       size="sm"

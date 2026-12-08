@@ -2002,7 +2002,8 @@
     "similarHint": "לסווג גם אותן ל-{{category}}?",
     "applyToAll": "להחיל על כולן ({{count}})",
     "onlyThisOne": "רק את זו",
-    "moreSimilar": "ועוד {{count}}"
+    "moreSimilar": "ועוד {{count}}",
+    "similarError": "לא ניתן היה לחפש עסקאות דומות. דבר לא נשמר; נסו שוב."
   },
   "categories": {
     "title": "קטגוריות",

@@ -2086,7 +2086,8 @@
     "similarHint": "Zaradiť ich tiež do {{category}}?",
     "applyToAll": "Použiť na všetky ({{count}})",
     "onlyThisOne": "Len túto",
-    "moreSimilar": "a ďalších {{count}}"
+    "moreSimilar": "a ďalších {{count}}",
+    "similarError": "Podobné transakcie sa nepodarilo vyhľadať. Nič sa neuložilo; skúste to znova."
   },
   "categories": {
     "title": "Kategórie",

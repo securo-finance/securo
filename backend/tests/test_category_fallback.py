@@ -718,8 +718,8 @@ async def test_a_person_corrects_the_suggestion_and_files_similar_ones_with_it(
     await session.commit()
 
     r = await client.get(f"/api/category-fallback/suggestions/{first.id}/similar", headers=auth_headers)
-    assert r.status_code == 200
-    similar = {s["transaction_id"]: s for s in r.json()}
+    assert r.status_code == 200 and r.json()["total"] == 2
+    similar = {s["transaction_id"]: s for s in r.json()["transactions"]}
     # Uncategorized ones only, read by the agent or not; never the row itself.
     assert set(similar) == {str(queued.id), str(unread.id)}
     assert similar[str(queued.id)]["suggested_category_id"] == str(cats["Transport"].id)
@@ -857,3 +857,85 @@ async def test_each_transaction_of_a_batch_gets_its_own_past_decision_first(
     past = await fallback.past_decisions(session, test_workspace.id, batch, limit=2)
     # Two slots: one for each transaction of the batch, not both for the padaria.
     assert {fallback.similarity_key(d.description) for d in past} == {"padaria sao joao", "shell oil"}
+
+
+async def test_similar_reports_the_total_when_more_than_listed(session, test_workspace, test_account):
+    first = await _tx(session, test_account, "UBER TRIP 1")
+    for i in range(3):
+        await _tx(session, test_account, f"UBER TRIP {i + 2}")
+    listed, total = await fallback.similar(session, test_workspace.id, first.id, limit=2)
+    assert len(listed) == 2 and total == 3
+
+
+async def test_deciding_skips_a_row_already_filed_under_the_same_category(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    filed = await _tx(session, test_account, "UBER TRIP", category_id=cats["Transport"].id)
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=filed.id, category_id=cats["Groceries"].id, status="rejected",
+    ))
+    await session.commit()
+    changed, _ = await fallback.decide(session, test_workspace.id, [(filed.id, cats["Transport"].id)])
+    assert changed == 0
+    row = (await session.execute(
+        select(CategorySuggestion).where(CategorySuggestion.transaction_id == filed.id)
+    )).scalar_one()
+    assert row.status == "rejected" and row.final_category_id is None
+
+
+async def test_a_decision_whose_category_is_gone_teaches_nothing(session, test_user, test_workspace, test_account):
+    cats = await _categories(session, test_workspace, test_user)
+    tx = await _tx(session, test_account, "SHELL OIL 1")
+    # Corrected from Transport to a category deleted since: the agent's
+    # Transport must not come back as the person's choice.
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cats["Transport"].id,
+        final_category_id=None, status="corrected", decided_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+    batch = [fallback._Row(uuid.uuid4(), "SHELL OIL 2", None, "debit", Decimal("-5"), "USD", date(2026, 12, 1))]
+    assert await fallback.past_decisions(session, test_workspace.id, batch) == []
+
+
+async def test_a_row_filed_while_the_model_answers_keeps_the_persons_record(
+    session, test_user, test_workspace, test_account, test_agent
+):
+    cats = await _categories(session, test_workspace, test_user)
+    filed = await _tx(session, test_account, "WHOLE FOODS 1")
+    other = await _tx(session, test_account, "UBER TRIP")
+    await _settings(session, test_workspace, test_agent)
+
+    class _PersonFilesDuringTheCall(_ScriptedProvider):
+        async def chat_stream(self, messages, **kw):  # type: ignore[override]
+            session.add(CategorySuggestion(
+                workspace_id=test_workspace.id, transaction_id=filed.id,
+                final_category_id=cats["Groceries"].id, status="corrected",
+            ))
+            await session.commit()
+            async for chunk in super().chat_stream(messages, **kw):
+                yield chunk
+
+    provider = _PersonFilesDuringTheCall([_answer([
+        {"t": 1, "c": 2, "confidence": 90}, {"t": 2, "c": 2, "confidence": 90},
+    ])])
+    with patch("app.agents.runtime.executor._provider_for", return_value=provider):
+        result = await fallback.run(session, test_workspace.id, backfill=True)
+
+    assert result.status == "done" and result.suggested == 1
+    rows = {s.transaction_id: s for s in (await session.execute(select(CategorySuggestion))).scalars()}
+    assert rows[filed.id].status == "corrected" and rows[filed.id].final_category_id == cats["Groceries"].id
+    assert rows[other.id].status == "pending" and rows[other.id].category_id == cats["Transport"].id
+
+
+async def test_no_rule_is_offered_for_descriptions_that_share_no_start(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    txs = [await _tx(session, test_account, f"{n} PADARIA 0{i}") for i, n in enumerate(("123", "456", "789"))]
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(t.id), "category_id": str(cats["Groceries"].id)} for t in txs]},
+        headers=auth_headers,
+    )
+    assert r.json()["changed"] == 3 and r.json()["rule_hints"] == []

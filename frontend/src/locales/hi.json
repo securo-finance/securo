@@ -1982,7 +1982,8 @@
     "similarHint": "इन्हें भी {{category}} में रखें?",
     "applyToAll": "सभी पर लागू करें ({{count}})",
     "onlyThisOne": "केवल यही",
-    "moreSimilar": "और {{count}}"
+    "moreSimilar": "और {{count}}",
+    "similarError": "मिलते-जुलते लेनदेन नहीं खोजे जा सके। कुछ भी सहेजा नहीं गया; फिर से कोशिश करें।"
   },
   "categories": {
     "title": "श्रेणियाँ",

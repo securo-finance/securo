@@ -18,6 +18,7 @@ from app.schemas.category_fallback import (
     CategoryFallbackUpdate,
     CategorySuggestionRead,
     SimilarTransactionRead,
+    SimilarTransactionsRead,
     FallbackAgent,
     RuleHintRead,
     SuggestionAcceptResponse,
@@ -164,18 +165,18 @@ async def decide_suggestions(
     return _decided(changed, hints)
 
 
-@router.get("/suggestions/{transaction_id}/similar", response_model=list[SimilarTransactionRead])
+@router.get("/suggestions/{transaction_id}/similar", response_model=SimilarTransactionsRead)
 async def similar_transactions(
     transaction_id: uuid.UUID,
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Uncategorized transactions with a description like this one's."""
+    """Uncategorized transactions with a description like this one's, and how many."""
     try:
-        rows = await fallback.similar(session, ctx.workspace.id, transaction_id)
+        rows, total = await fallback.similar(session, ctx.workspace.id, transaction_id)
     except LookupError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
-    return [SimilarTransactionRead(**r.__dict__) for r in rows]
+    return SimilarTransactionsRead(transactions=[SimilarTransactionRead(**r.__dict__) for r in rows], total=total)
 
 
 def _decided(changed: int, hints: list) -> SuggestionAcceptResponse:

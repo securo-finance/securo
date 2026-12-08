@@ -2748,7 +2748,8 @@ export const categoryFallback = {
     decisions: { transaction_id: string; category_id: string }[],
   ): Promise<{ changed: number; rule_hints: CategoryRuleHint[] }> =>
     (await api.post('/category-fallback/suggestions/decide', { decisions })).data,
-  similar: async (transactionId: string): Promise<SimilarTransaction[]> =>
+  /** The newest similar ones, at most 499, and how many there are in all. */
+  similar: async (transactionId: string): Promise<{ transactions: SimilarTransaction[]; total: number }> =>
     (await api.get(`/category-fallback/suggestions/${transactionId}/similar`)).data,
 }
 

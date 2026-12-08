@@ -2015,7 +2015,8 @@
     "similarHint": "Отнести их тоже к {{category}}?",
     "applyToAll": "Применить ко всем ({{count}})",
     "onlyThisOne": "Только эту",
-    "moreSimilar": "и ещё {{count}}"
+    "moreSimilar": "и ещё {{count}}",
+    "similarError": "Не удалось найти похожие транзакции. Ничего не сохранено; попробуйте ещё раз."
   },
   "categories": {
     "title": "Категории",

@@ -27,6 +27,12 @@ export interface CategoryChoice {
   category_id: string
 }
 
+/** File every similar transaction of this one under this category, past the first page. */
+export interface SimilarTo {
+  transactionId: string
+  categoryId: string
+}
+
 /**
  * Decide and reject, with the rule offer once a payee (or a description)
  * has been filed under one category often enough. Deciding takes the
@@ -63,7 +69,25 @@ export function useCategorySuggestionActions() {
   })
 
   const decide = useMutation({
-    mutationFn: (choices: CategoryChoice[]) => categoryFallback.decide(choices),
+    // With `similarTo`, the similar ones beyond the first page are filed
+    // too: each page leaves the list once filed, so asking again brings the
+    // next, until none is left (or a page changes nothing).
+    mutationFn: async ({ choices, similarTo }: { choices: CategoryChoice[]; similarTo?: SimilarTo }) => {
+      const result = await categoryFallback.decide(choices)
+      if (!similarTo) return result
+      let { changed, rule_hints } = result
+      for (;;) {
+        const next = await categoryFallback.similar(similarTo.transactionId)
+        if (next.transactions.length === 0) break
+        const page = await categoryFallback.decide(
+          next.transactions.map((s) => ({ transaction_id: s.transaction_id, category_id: similarTo.categoryId })),
+        )
+        changed += page.changed
+        if (page.rule_hints.length) rule_hints = page.rule_hints
+        if (page.changed === 0) break
+      }
+      return { changed, rule_hints }
+    },
     onSuccess: (result) => {
       refresh()
       toast.success(t('categoryFallback.accepted', { count: result.changed }))
@@ -86,8 +110,11 @@ export function useCategorySuggestionActions() {
   })
 
   return {
-    decide: (choices: CategoryChoice[], options?: { onSuccess?: () => void }) =>
-      decide.mutate(choices, { onSuccess: () => options?.onSuccess?.() }),
+    decide: (choices: CategoryChoice[], options?: { onSuccess?: () => void; similarTo?: SimilarTo }) =>
+      decide.mutate(
+        { choices, similarTo: options?.similarTo },
+        { onSuccess: () => options?.onSuccess?.() },
+      ),
     reject: (ids: string[]) => reject.mutate(ids),
     busy: decide.isPending || reject.isPending,
   }

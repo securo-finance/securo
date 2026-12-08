@@ -1984,7 +1984,8 @@
     "similarHint": "Ook deze onder {{category}} zetten?",
     "applyToAll": "Op alle toepassen ({{count}})",
     "onlyThisOne": "Alleen deze",
-    "moreSimilar": "en nog {{count}}"
+    "moreSimilar": "en nog {{count}}",
+    "similarError": "Kon niet naar vergelijkbare transacties zoeken. Er is niets opgeslagen; probeer het opnieuw."
   },
   "categories": {
     "title": "Categorieën",

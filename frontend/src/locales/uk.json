@@ -2015,7 +2015,8 @@
     "similarHint": "Віднести їх теж до {{category}}?",
     "applyToAll": "Застосувати до всіх ({{count}})",
     "onlyThisOne": "Лише цю",
-    "moreSimilar": "і ще {{count}}"
+    "moreSimilar": "і ще {{count}}",
+    "similarError": "Не вдалося знайти схожі транзакції. Нічого не збережено; спробуйте ще раз."
   },
   "categories": {
     "title": "Категорії",

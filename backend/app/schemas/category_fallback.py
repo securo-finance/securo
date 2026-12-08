@@ -72,6 +72,13 @@ class SimilarTransactionRead(BaseModel):
     suggested_category_id: Optional[uuid.UUID] = None
 
 
+class SimilarTransactionsRead(BaseModel):
+    # The newest ones, at most one fewer than a decision takes.
+    transactions: list[SimilarTransactionRead]
+    # How many there are in all: more than listed means file these, then ask again.
+    total: int
+
+
 class RuleHintRead(BaseModel):
     field: Literal["payee_id", "payee", "description"]
     value: str

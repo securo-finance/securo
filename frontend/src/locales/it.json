@@ -1988,7 +1988,8 @@
     "similarHint": "Metterle anche in {{category}}?",
     "applyToAll": "Applica a tutte ({{count}})",
     "onlyThisOne": "Solo questa",
-    "moreSimilar": "e altre {{count}}"
+    "moreSimilar": "e altre {{count}}",
+    "similarError": "Impossibile cercare transazioni simili. Non è stato salvato nulla; riprova."
   },
   "categories": {
     "title": "Categorie",
