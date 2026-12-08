@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -702,6 +703,33 @@ def test_the_similarity_key_ignores_numbers_case_and_accents():
     assert fallback.similarity_key("12345 / 67") == ""
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "key"),
+    [
+        ("Пятёрочка 1", "ПЯТЁРОЧКА 5", "пятёрочка"),
+        ("Сільпо 12/03", "СІЛЬПО 15/04", "сільпо"),
+        ("セブンイレブン 1", "セブンイレブン 3", "セブンイレブン"),
+        ("ファミリーマート店 0012", "ファミリーマート店 0345", "ファミリーマート店"),
+        ("美团外卖 12345", "美团外卖 67890", "美团外卖"),
+        ("ΣΚΛΑΒΕΝΙΤΗΣ 12", "Σκλαβενίτης 34", "σκλαβενιτησ"),
+        ("שופרסל דיל 123", "שופרסל דיל 456", "שופרסל דיל"),
+        ("बिग बाज़ार 01", "बिग बाज़ार 02", "बिग बाज़ार"),
+    ],
+)
+def test_the_similarity_key_keeps_letters_of_every_alphabet(first, second, key):
+    # Only digits, punctuation, case and (Greek) accents set them apart:
+    # they name one place.
+    expected = unicodedata.normalize("NFC", key)
+    assert fallback.similarity_key(first) == fallback.similarity_key(second) == expected
+
+
+def test_the_similarity_key_keeps_the_marks_that_change_a_letter_outside_latin():
+    # A Latin accent goes ("SAO" is "São"), but a mark that makes another
+    # letter in its own script stays: "ブ" is not "フ".
+    assert fallback.similarity_key("ブック 1") != fallback.similarity_key("フック 1")
+    assert fallback.similarity_key("Padaria São João") == "padaria sao joao"
+
+
 async def test_a_person_corrects_the_suggestion_and_files_similar_ones_with_it(
     client, session, auth_headers, test_user, test_workspace, test_account
 ):
@@ -926,6 +954,33 @@ async def test_a_row_filed_while_the_model_answers_keeps_the_persons_record(
     rows = {s.transaction_id: s for s in (await session.execute(select(CategorySuggestion))).scalars()}
     assert rows[filed.id].status == "corrected" and rows[filed.id].final_category_id == cats["Groceries"].id
     assert rows[other.id].status == "pending" and rows[other.id].category_id == cats["Transport"].id
+
+
+@pytest.mark.parametrize("name", ["Пятёрочка", "セブンイレブン"])
+async def test_similar_finds_the_others_in_another_alphabet(session, test_workspace, test_account, name):
+    first = await _tx(session, test_account, f"{name} 1")
+    others = {(await _tx(session, test_account, f"{name} {i}")).id for i in range(2, 5)}
+    await _tx(session, test_account, "UBER TRIP 1")
+    listed, total = await fallback.similar(session, test_workspace.id, first.id)
+    assert total == 3 and {t.transaction_id for t in listed} == others
+
+
+@pytest.mark.parametrize("name", ["Пятёрочка", "セブンイレブン"])
+async def test_a_rule_is_offered_for_descriptions_in_another_alphabet(
+    client, session, auth_headers, test_user, test_workspace, test_account, name
+):
+    cats = await _categories(session, test_workspace, test_user)
+    txs = [await _tx(session, test_account, f"{name} {i}") for i in range(1, 4)]
+    r = await client.post(
+        "/api/category-fallback/suggestions/decide",
+        json={"decisions": [{"transaction_id": str(t.id), "category_id": str(cats["Groceries"].id)} for t in txs]},
+        headers=auth_headers,
+    )
+    hints = r.json()["rule_hints"]
+    assert r.json()["changed"] == 3
+    assert len(hints) == 1 and hints[0]["field"] == "description" and hints[0]["count"] == 3
+    # As written, not with its marks taken off: "ブ" stays "ブ".
+    assert hints[0]["value"] == name.upper()
 
 
 async def test_no_rule_is_offered_for_descriptions_that_share_no_start(
