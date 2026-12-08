@@ -217,13 +217,19 @@ unknown fields are refused. The rules that catch people out:
   `loan_term_months`, `loan_first_payment_date`, `loan_amortization`,
   `payment_due_day`, and `minimum_payment`. Omitted fields keep existing values.
 - **Hosted sign-in & PKCE (`auth: "oauth"`)**: `oauth_url` receives
-  `redirect_uri`, `state`, and `connection_state`, and may return `secrets`
-  and/or `state` alongside its `https://` `url` to persist handshake values
-  (such as a link token or PKCE verifier) for `oauth_exchange`. Returning
-  `None` for a key in `secrets` removes it from the sealed store. Services that
-  redirect back to `/plugins/oauth/callback` without `?code=` or `?state=` are
-  supported: Securo restores its single-use `state` from browser
-  `sessionStorage` and passes all other query parameters in `params["params"]`.
+  `redirect_uri`, `state`, and `connection_state`, and may return `secrets`,
+  `state`, and/or `callback_match` alongside its `https://` `url` to persist
+  handshake values (such as a link token or PKCE verifier) for `oauth_exchange`.
+  Returning `None` for a key in `secrets` removes it from the sealed store.
+  Services that redirect back to `/plugins/oauth/callback` without `?code=` are
+  supported: either echo Securo's `?state=<oauth_state>` on the completion
+  redirect URI (as `examples/plugins/plaid/plaid_plugin.py` does) or return
+  `callback_match: {"param": "<query-param>", "value": "<per-attempt-id>"}`
+  from `oauth_url` so Securo pre-binds that return parameter to `oauth_state` in
+  browser `sessionStorage` before redirecting (unassociated codeless returns
+  such as bare `?status=success` are rejected; custom plugins using them should
+  append `state` to their completion URI or return `callback_match`). All other
+  query parameters are forwarded in `params["params"]`.
 - `masked_number` is the last four characters only.
 - A transaction's `card_masked_number` is the last four letters or digits of
   the card used for that charge, never the full number. Securo shows it on the

@@ -1,13 +1,24 @@
 /**
  * Browser-side handoff for plugin redirect sign-in flows whose external service
  * does not echo Securo's single-use `state` parameter back on the completion
- * redirect (for example Plaid Hosted Link, ADR 0058).
+ * redirect (ADR 0058).
+ *
+ * A codeless return can claim a saved `oauth_state` only when the plugin
+ * pre-bound a per-attempt `(param, value)` matcher via `oauth_url`'s
+ * `callback_match` BEFORE the browser was redirected. Unassociated query
+ * parameters (or bare `?status=success` returns) are never dynamically bound to
+ * whatever attempt happened to start most recently.
  */
 const PLUGIN_OAUTH_STATE_KEY = 'securo:pluginOAuthState'
 const PLUGIN_OAUTH_BINDINGS_KEY = 'securo:pluginOAuthBindings'
 const HISTORY_OAUTH_STATE_FIELD = '__securoPluginOAuthState'
 const MAX_STORED_BINDINGS = 20
 const CALLBACK_PATHNAME = '/plugins/oauth/callback'
+
+export type PluginOAuthCallbackMatch = {
+  param: string
+  value: string
+}
 
 function hasControlOrWhitespace(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -37,6 +48,13 @@ export function isSafeAuthorizeUrl(url: string): boolean {
   }
 }
 
+function callbackMatchKey(match: PluginOAuthCallbackMatch): string | null {
+  const param = match.param.trim()
+  const value = match.value.trim()
+  if (!param || !value || param === 'state' || param === 'code') return null
+  return `match:${encodeURIComponent(param)}=${encodeURIComponent(value)}`
+}
+
 function readBindings(): Record<string, string> {
   try {
     const raw = sessionStorage.getItem(PLUGIN_OAUTH_BINDINGS_KEY)
@@ -53,17 +71,17 @@ function readBindings(): Record<string, string> {
   }
 }
 
-function writeBindings(bindings: Record<string, string>): void {
-  try {
-    const entries = Object.entries(bindings)
-    const trimmed =
-      entries.length > MAX_STORED_BINDINGS
-        ? Object.fromEntries(entries.slice(entries.length - MAX_STORED_BINDINGS))
-        : bindings
-    sessionStorage.setItem(PLUGIN_OAUTH_BINDINGS_KEY, JSON.stringify(trimmed))
-  } catch {
-    // Ignore unavailable storage.
+function writeBindingsStrict(bindings: Record<string, string>): void {
+  const entries = Object.entries(bindings)
+  const trimmed =
+    entries.length > MAX_STORED_BINDINGS
+      ? Object.fromEntries(entries.slice(entries.length - MAX_STORED_BINDINGS))
+      : bindings
+  if (Object.keys(trimmed).length === 0) {
+    sessionStorage.removeItem(PLUGIN_OAUTH_BINDINGS_KEY)
+    return
   }
+  sessionStorage.setItem(PLUGIN_OAUTH_BINDINGS_KEY, JSON.stringify(trimmed))
 }
 
 function readHistoryBoundState(): string | null {
@@ -97,10 +115,24 @@ function writeHistoryBoundState(state: string | null): void {
   }
 }
 
-export function rememberPluginOAuthState(state: string | null | undefined): boolean {
+export function rememberPluginOAuthState(
+  state: string | null | undefined,
+  callbackMatch?: PluginOAuthCallbackMatch | null,
+): boolean {
   try {
-    if (state) sessionStorage.setItem(PLUGIN_OAUTH_STATE_KEY, state)
-    else sessionStorage.removeItem(PLUGIN_OAUTH_STATE_KEY)
+    if (state) {
+      sessionStorage.setItem(PLUGIN_OAUTH_STATE_KEY, state)
+      if (callbackMatch) {
+        const matchKey = callbackMatchKey(callbackMatch)
+        if (matchKey) {
+          const bindings = readBindings()
+          bindings[matchKey] = state
+          writeBindingsStrict(bindings)
+        }
+      }
+    } else {
+      sessionStorage.removeItem(PLUGIN_OAUTH_STATE_KEY)
+    }
     return true
   } catch {
     clearPluginOAuthState()
@@ -127,69 +159,66 @@ export function clearPluginOAuthState(): void {
 }
 
 /**
- * Bind a codeless callback visit (no `state` query param) to the exact
- * sign-in attempt that opened it, keyed by an attempt-specific return
- * identifier recognized by the callback page (and recorded on the browser
- * history entry).
+ * Resolve a codeless callback visit (no `state` query param) to the current
+ * pending sign-in attempt ONLY when the callback URL carries a `(param, value)`
+ * pair that Securo pre-bound to that exact attempt before redirecting.
  *
- * A codeless return without an attempt-specific identifier cannot be tied to a
- * pending sign-in attempt and returns `null` rather than consuming another
- * attempt's saved state. Returning to an older callback history entry (for
- * example after a 409) once a newer attempt has saved its own state also
- * returns `null`.
+ * Unassociated parameters (including bare `?status=success` or a unique ID from
+ * an earlier attempt that never reached the callback) cannot claim another
+ * attempt's saved state and return `null`.
  */
-export function claimPluginOAuthStateForCallback(
-  entryKey: string | null | undefined,
-  returnId: string | null | undefined,
-): string | null {
+export function claimPluginOAuthStateForCallback(params: URLSearchParams): string | null {
   const currentPending = peekPluginOAuthState()
-  const bindings = readBindings()
-  const entryBindingKey = entryKey && entryKey !== 'default' ? `entry:${entryKey}` : null
-  const returnBindingKey = returnId ? `ret:${returnId}` : null
-
-  if (!returnBindingKey) {
-    return null
-  }
-
-  const existingBound =
-    readHistoryBoundState() ??
-    (entryBindingKey ? bindings[entryBindingKey] : null) ??
-    bindings[returnBindingKey] ??
-    null
-
-  if (existingBound) {
-    return existingBound === currentPending ? existingBound : null
-  }
-
   if (!currentPending) {
     return null
   }
 
-  // Do not let an unrelated fresh callback entry claim a state that another
-  // callback visit has already claimed.
-  if (Object.values(bindings).includes(currentPending)) {
+  const historyBound = readHistoryBoundState()
+  if (historyBound && historyBound !== currentPending) {
     return null
   }
 
-  if (entryBindingKey) bindings[entryBindingKey] = currentPending
-  bindings[returnBindingKey] = currentPending
-  writeBindings(bindings)
-  writeHistoryBoundState(currentPending)
-  return currentPending
+  const bindings = readBindings()
+  for (const [param, rawValue] of params.entries()) {
+    const key = callbackMatchKey({ param, value: rawValue })
+    if (!key) continue
+    const boundState = bindings[key]
+    if (boundState) {
+      if (boundState !== currentPending) return null
+      writeHistoryBoundState(boundState)
+      return boundState
+    }
+  }
+
+  return null
 }
 
 /**
- * Clear saved hosted-flow state only if sessionStorage still holds the state
- * owned by this callback attempt, so revisiting an older expired callback URL
- * cannot wipe a newer sign-in attempt's saved state.
+ * Clear saved hosted-flow state and any pre-bound matchers owned by
+ * `expectedState`, so revisiting an older expired callback URL cannot wipe a
+ * newer sign-in attempt's saved state.
  */
 export function clearPluginOAuthStateIfMatches(expectedState: string | null | undefined): void {
   if (!expectedState) return
-  if (peekPluginOAuthState() === expectedState) {
-    try {
+  try {
+    if (peekPluginOAuthState() === expectedState) {
       sessionStorage.removeItem(PLUGIN_OAUTH_STATE_KEY)
-    } catch {
-      // Ignore unavailable storage.
     }
+    const bindings = readBindings()
+    let changed = false
+    for (const [key, value] of Object.entries(bindings)) {
+      if (value === expectedState) {
+        delete bindings[key]
+        changed = true
+      }
+    }
+    if (changed) {
+      writeBindingsStrict(bindings)
+    }
+  } catch {
+    // Ignore unavailable storage.
+  }
+  if (readHistoryBoundState() === expectedState) {
+    writeHistoryBoundState(null)
   }
 }

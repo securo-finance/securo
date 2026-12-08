@@ -44,6 +44,7 @@ from app.core.shared_scope import (
 )
 from app.models.transaction import (
     USER_EDITED_CATEGORY_KEY,
+    USER_EDITED_DESCRIPTION_KEY,
     USER_EDITED_KEY,
     USER_EDITED_PAYEE_KEY,
     Transaction,
@@ -2886,6 +2887,8 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
         updates[USER_EDITED_CATEGORY_KEY] = True
     if "payee_id" in changed:
         updates[USER_EDITED_PAYEE_KEY] = True
+    if "description" in changed:
+        updates[USER_EDITED_DESCRIPTION_KEY] = True
     row.raw_data = {**raw, **updates}
 
 
@@ -3222,6 +3225,7 @@ async def bulk_update_category(
     category_id: Optional[uuid.UUID] = None,
     *,
     only_uncategorized: bool = False,
+    origin: Literal["user", "automatic"] = "user",
     commit: bool = True,
 ) -> int:
     """Set one category on these transactions.
@@ -3229,6 +3233,10 @@ async def bulk_update_category(
     `only_uncategorized` is for a category nobody typed (ADR 0076): it writes
     only rows still without a category, not a transfer leg and not ignored, checked in
     the update itself, so a person's choice made meanwhile is never replaced.
+    `origin="automatic"` skips user-edit provenance markers on synced rows so
+    automatic fallback categorizations do not override user or posted choices
+    during settlement, whereas `origin="user"` (manual edits and accepted
+    suggestions) records user-edit provenance.
     `commit=False` leaves the transaction open for a caller that writes more
     with it.
     """
@@ -3269,15 +3277,16 @@ async def bulk_update_category(
         )
     if linked is not None:
         raise ValueError("Remove the mortgage breakdown before changing this payment")
-    held = (await session.execute(
-        select(Transaction).where(
-            *target,
-            Transaction.source == "sync",
-            Transaction.category_id.is_distinct_from(category_id),
-        )
-    )).scalars()
-    for row in held:
-        _mark_user_edited_hold(row, {"category_id": category_id})
+    if origin == "user":
+        held = (await session.execute(
+            select(Transaction).where(
+                *target,
+                Transaction.source == "sync",
+                Transaction.category_id.is_distinct_from(category_id),
+            )
+        )).scalars()
+        for row in held:
+            _mark_user_edited_hold(row, {"category_id": category_id})
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )

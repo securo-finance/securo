@@ -4408,3 +4408,79 @@ def test_plaid_holdings_null_balances_never_pair_older_gross_with_new_holdings()
         "acc-avail-only:sec-vti",
         "acc-ok:sec-vti",
     }
+
+
+def test_plaid_empty_holdings_without_holdings_balance_stays_authoritative_and_avoids_stale_gross():
+    """When `/investments/holdings/get` returns `holdings: []` and omits a usable
+    balance for an investment account, that account must stay authoritative
+    (so `holdings: []` is emitted and liquidated positions are archived) without
+    treating `/accounts/get`'s older gross `current` balance as uninvested cash."""
+    mod = _module()
+    ctx = type(
+        "Ctx",
+        (),
+        {
+            "config": {
+                "client_id": "cid",
+                "environment": "sandbox",
+                "enable_investments": "true",
+            },
+            "secrets": {"secret": "sec", "access_token": "tok-1"},
+            "securo": {},
+        },
+    )()
+
+    def _req(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-empty-avail",
+                        "name": "Liquidated With Cash",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {
+                            "current": 5000.0,
+                            "available": 120.0,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                    {
+                        "account_id": "acc-empty-zero",
+                        "name": "Liquidated Empty",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {
+                            "current": 5000.0,
+                            "available": None,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                ]
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-empty-avail",
+                        "balances": {
+                            "current": None,
+                            "available": None,
+                            "iso_currency_code": "USD",
+                        },
+                    },
+                ],
+                "securities": [],
+                "holdings": [],
+            }
+        if url.endswith("/investments/transactions/get"):
+            return {"total_investment_transactions": 0, "investment_transactions": []}
+        raise AssertionError(url)
+
+    res = mod.PlaidPlugin(requester=_req).sync({"state": {}}, ctx)
+    accts = {a["external_id"]: a for a in res["data"]["accounts"]}
+    assert res["data"]["holdings"] == []
+    assert "holdings_incomplete" not in accts["acc-empty-avail"]
+    assert "holdings_incomplete" not in accts["acc-empty-zero"]
+    assert accts["acc-empty-avail"]["balance"] == "120.00"
+    assert accts["acc-empty-zero"]["balance"] == "0.00"

@@ -2071,8 +2071,11 @@ async def test_follow_manifest_locks_and_refreshes_retained_connection_before_re
         update(PluginConnection)
         .where(PluginConnection.id == conn.id)
         .values(secrets=vault.seal({"access_token": "tok-1", "link_token": "lt-fresh"}))
+        .execution_options(synchronize_session=False)
     )
     await session.commit()
+    # Keep the loaded `conn` stale so a missing under-lock refresh would fail this test.
+    assert "link_token" not in vault.unseal(conn.secrets)
 
     await connections.follow_manifest(session, workspace_id, parsed, lang="en")
     await session.commit()
@@ -2081,3 +2084,218 @@ async def test_follow_manifest_locks_and_refreshes_retained_connection_before_re
     unsealed = vault.unseal(reloaded.secrets)
     assert unsealed["link_token"] == "lt-fresh"
     assert connections._API_TOKEN in unsealed
+
+
+@pytest.mark.asyncio
+async def test_rotated_sync_secrets_retire_prior_disconnect_snapshot_even_on_payload_failure(
+    session: AsyncSession, ids, monkeypatch
+):
+    """If an OAuth form edit created `_PRIOR_DISCONNECT_SNAPSHOT`, committing
+    rotated secrets during sync retires the snapshot even when payload parsing
+    fails, so deleting the connection passes the rotated token to `disconnect`.
+    When sync fails with `NeedsAuth` without returning replacement credentials,
+    the old-environment snapshot stays active for `disconnect`."""
+    from app.plugins import runner
+
+    workspace_id, user_id = ids
+    provider_manifest = copy.deepcopy(MANIFEST)
+    for integration in provider_manifest["contributes"]["integrations"]:
+        if integration["key"] == "signin":
+            integration["provides"] = ["accounts"]
+            integration["fields"] = [
+                {"key": "client", "label": "Client ID", "secret": False, "required": True},
+                {"key": "environment", "label": "Environment", "secret": False, "required": False},
+                {"key": "client_secret", "label": "Client secret", "secret": True, "required": True},
+            ]
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=provider_manifest["name"],
+            version=provider_manifest["version"],
+            commit=V1,
+            manifest=provider_manifest,
+        )
+    )
+
+    from app.models.bank_connection import BankConnection
+
+    def _make_conn(name: str, token: str) -> tuple[BankConnection, PluginConnection]:
+        bank = BankConnection(
+            id=uuid.uuid4(),
+            workspace_id=workspace_id,
+            user_id=user_id,
+            provider=f"plugin:{PLUGIN}",
+            institution_name="Ledger",
+            external_id=f"ext-{name}",
+            status="active",
+        )
+        conn = PluginConnection(
+            id=uuid.uuid4(),
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            integration="signin",
+            name=name,
+            status="active",
+            config={"client": "prod-cid", "environment": "production"},
+            secrets=vault.seal({"client_secret": "prod-sec", "access_token": token}),
+            state={},
+            bank_connection_id=bank.id,
+            created_by=user_id,
+        )
+        return bank, conn
+
+    bank_rotated, conn_rotated = _make_conn("Rotated", "tok-A")
+    bank_needs_auth, conn_needs_auth = _make_conn("AuthFail", "tok-old-env")
+    session.add_all([bank_rotated, bank_needs_auth, conn_rotated, conn_needs_auth])
+    await session.commit()
+
+    # Edit both OAuth connections so each captures a prior disconnect snapshot.
+    await connections.update_values(
+        session,
+        conn_rotated,
+        name=None,
+        values={"client": "prod-cid-2", "environment": "production", "client_secret": "prod-sec-2"},
+    )
+    await connections.update_values(
+        session,
+        conn_needs_auth,
+        name=None,
+        values={"client": "sbx-cid", "environment": "sandbox", "client_secret": "sbx-sec"},
+    )
+
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    disconnect_calls: list[tuple[dict, dict]] = []
+
+    class FakeRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, _plugin_id, method, _params, *, config=None, secrets=None, **_kwargs):
+            if method == "sync":
+                if (secrets or {}).get("access_token") == "tok-A":
+                    # Rotates token A -> B, then returns malformed payload data.
+                    return {
+                        "secrets": {"access_token": "tok-B"},
+                        "data": {"contract": 1, "accounts": "not-a-list"},
+                    }
+                raise runner.PluginCallFailed("NeedsAuth", "item login required")
+            if method == "disconnect":
+                disconnect_calls.append((dict(config or {}), dict(secrets or {})))
+                return {"removed": True}
+            raise AssertionError(method)
+
+    monkeypatch.setattr(runner, "RunnerClient", FakeRunnerClient)
+
+    # 1. Rotated token B commits before malformed payload fails -> snapshot retired.
+    await connections.sync(session, conn_rotated)
+    reloaded_rotated = await session.get(PluginConnection, conn_rotated.id, populate_existing=True)
+    assert reloaded_rotated is not None
+    assert reloaded_rotated.status == "error"
+    unsealed_rotated = vault.unseal(reloaded_rotated.secrets)
+    assert unsealed_rotated["access_token"] == "tok-B"
+    assert connections._PRIOR_DISCONNECT_SNAPSHOT not in unsealed_rotated
+
+    await connections.delete(session, reloaded_rotated)
+    assert len(disconnect_calls) == 1
+    cfg1, sec1 = disconnect_calls[0]
+    assert cfg1 == {"client": "prod-cid-2", "environment": "production"}
+    assert sec1["access_token"] == "tok-B"
+    assert sec1["client_secret"] == "prod-sec-2"
+
+    # 2. NeedsAuth without replacement credentials preserves old-environment snapshot.
+    await connections.sync(session, conn_needs_auth)
+    reloaded_auth = await session.get(PluginConnection, conn_needs_auth.id, populate_existing=True)
+    assert reloaded_auth is not None
+    assert reloaded_auth.status == "needs_auth"
+    assert connections._PRIOR_DISCONNECT_SNAPSHOT in vault.unseal(reloaded_auth.secrets)
+
+    await connections.delete(session, reloaded_auth)
+    assert len(disconnect_calls) == 2
+    cfg2, sec2 = disconnect_calls[1]
+    assert cfg2 == {"client": "prod-cid", "environment": "production"}
+    assert sec2["access_token"] == "tok-old-env"
+    assert sec2["client_secret"] == "prod-sec"
+
+
+@pytest.mark.asyncio
+async def test_oauth_url_callback_match_prebinding_and_validation(
+    session: AsyncSession, ids, states, monkeypatch
+):
+    """`oauth_url` may return an optional `callback_match` to pre-bind a
+    per-attempt return parameter before redirecting, while malformed matchers
+    are rejected without leaving OAuth state behind."""
+    from app.plugins import runner
+
+    workspace_id, user_id = ids
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=MANIFEST["name"],
+            version=MANIFEST["version"],
+            commit=V1,
+            manifest=MANIFEST,
+        )
+    )
+    await session.commit()
+    monkeypatch.setattr(runner, "configured", lambda: True)
+
+    reply_box: list[dict] = [
+        {
+            "url": "https://hosted.example/signin/1",
+            "secrets": {"link_token": "lt-1"},
+            "callback_match": {"param": "oauth_state_id", "value": "osid-1"},
+        }
+    ]
+
+    class FakeRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, _plugin_id, method, _params, **_kwargs):
+            assert method == "oauth_url"
+            return reply_box[0]
+
+    monkeypatch.setattr(runner, "RunnerClient", FakeRunnerClient)
+
+    conn, flow = await connections.create_with_oauth_flow(
+        session,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        can_write=True,
+        plugin_id=PLUGIN,
+        integration_key="signin",
+        name="Hosted",
+        values={"client": "cid-1"},
+        lang="en",
+    )
+    assert flow is not None
+    assert flow.url == "https://hosted.example/signin/1"
+    assert flow.callback_match == {"param": "oauth_state_id", "value": "osid-1"}
+
+    # Re-authorizing returns the updated pre-bound callback_match too.
+    reply_box[0] = {
+        "url": "https://hosted.example/signin/2",
+        "callback_match": {"param": "oauth_state_id", "value": "osid-2"},
+    }
+    flow2 = await connections.start_oauth_flow(session, conn, user_id=user_id)
+    assert flow2.callback_match == {"param": "oauth_state_id", "value": "osid-2"}
+
+    # Malformed matchers (reserved `state`, extra keys, empty value) are rejected.
+    for bad in (
+        {"param": "state", "value": "x"},
+        {"param": "code", "value": "x"},
+        {"param": "oauth_state_id", "value": "x", "extra": "y"},
+        {"param": "oauth_state_id", "value": "   "},
+        "not-a-dict",
+    ):
+        reply_box[0] = {"url": "https://hosted.example/signin/bad", "callback_match": bad}
+        with pytest.raises(connections.PluginConnectionError, match="callback matcher"):
+            await connections.start_oauth_flow(session, conn, user_id=user_id)

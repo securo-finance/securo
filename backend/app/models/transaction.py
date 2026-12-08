@@ -38,6 +38,12 @@ USER_EDITED_CATEGORY_KEY = "securo_user_edited_category"
 #: payee clear without blocking payee transfer after an unrelated edit.
 USER_EDITED_PAYEE_KEY = "securo_user_edited_payee"
 
+#: Key a synced row carries in `raw_data` once the user specifically edited its
+#: `description`, so hold-to-posted reconciliation still distinguishes a
+#: description-only edit from a legacy category edit even if the provider later
+#: reports the exact same text.
+USER_EDITED_DESCRIPTION_KEY = "securo_user_edited_description"
+
 #: Key a stored row carries in `raw_data`: the statement rows it stands for,
 #: each as {"external_id", "date", "description"}. A row a sync adopted from
 #: an import keeps there the FITID the sync replaced, and a synced row an

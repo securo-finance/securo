@@ -49,6 +49,7 @@ from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
 from app.models.transaction import (
     USER_EDITED_CATEGORY_KEY,
+    USER_EDITED_DESCRIPTION_KEY,
     USER_EDITED_KEY,
     USER_EDITED_PAYEE_KEY,
     Transaction,
@@ -3487,6 +3488,10 @@ def _merge_sync_metadata(
             if (
                 not transaction.description_is_rule_managed
                 and transaction.description == previous_original
+                and not (
+                    isinstance(transaction.raw_data, dict)
+                    and transaction.raw_data.get(USER_EDITED_DESCRIPTION_KEY)
+                )
             ):
                 transaction.description = provider_description
             transaction.original_description = provider_description
@@ -3976,6 +3981,7 @@ _SECURO_RAW_KEYS = frozenset(
         SYNC_NOTES_KEY,
         SYNC_PAYEE_KEY,
         USER_EDITED_CATEGORY_KEY,
+        USER_EDITED_DESCRIPTION_KEY,
         USER_EDITED_KEY,
         USER_EDITED_PAYEE_KEY,
     }
@@ -5384,9 +5390,19 @@ async def _reconcile_replaced_hold_with_existing_posted(
     if claimed_replaced_ids is not None:
         claimed_replaced_ids.add(txn_data.replaces_external_id)
 
-    if description_is_manual(pending_tx) and not description_is_manual(existing_tx):
+    pending_raw = pending_tx.raw_data if isinstance(pending_tx.raw_data, dict) else {}
+    existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
+    pending_desc_is_manual = bool(
+        description_is_manual(pending_tx) or pending_raw.get(USER_EDITED_DESCRIPTION_KEY)
+    )
+    existing_desc_is_manual = bool(
+        description_is_manual(existing_tx) or existing_raw.get(USER_EDITED_DESCRIPTION_KEY)
+    )
+    copied_description_from_pending = False
+    if pending_desc_is_manual and not existing_desc_is_manual:
         existing_tx.description = pending_tx.description
         existing_tx.description_is_rule_managed = False
+        copied_description_from_pending = True
     if pending_tx.notes:
         existing_tx.notes = merge_notes(existing_tx.notes, pending_tx.notes)
     if pending_tx.is_flagged and not existing_tx.is_flagged:
@@ -5426,8 +5442,6 @@ async def _reconcile_replaced_hold_with_existing_posted(
                 type_flipped_tx_ids.append(existing_tx.id)
             else:
                 await _unlink_same_direction_settled_transfers(session, [existing_tx.id])
-    pending_raw = pending_tx.raw_data if isinstance(pending_tx.raw_data, dict) else {}
-    existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
     pending_category_is_user = bool(
         pending_raw.get(ADOPTED_MANUAL_KEY)
         or pending_raw.get(USER_EDITED_CATEGORY_KEY)
@@ -5439,6 +5453,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
             pending_raw.get(USER_EDITED_KEY)
             and SYNC_CATEGORY_KEY not in pending_raw
             and USER_EDITED_PAYEE_KEY not in pending_raw
+            and USER_EDITED_DESCRIPTION_KEY not in pending_raw
             and not description_is_manual(pending_tx)
             and pending_tx.category_id is not None
         )
@@ -5451,13 +5466,15 @@ async def _reconcile_replaced_hold_with_existing_posted(
             and _differs_from_sync(existing_raw, SYNC_CATEGORY_KEY, existing_tx.category_id)
         )
         or (
-            # Legacy rows edited before `USER_EDITED_CATEGORY_KEY` existed carry
-            # only broad `USER_EDITED_KEY`. When the only recorded change was a
-            # manual rename or payee edit, allow the hold's category through;
-            # otherwise preserve the legacy row's category conservatively.
+            # Legacy rows edited before field-specific markers existed carry
+            # only broad `USER_EDITED_KEY`. When the recorded change was a
+            # description or payee edit (including a rename later echoed by
+            # the provider), allow the hold's category through; otherwise
+            # preserve the legacy row's category conservatively.
             existing_raw.get(USER_EDITED_KEY)
             and SYNC_CATEGORY_KEY not in existing_raw
             and USER_EDITED_PAYEE_KEY not in existing_raw
+            and USER_EDITED_DESCRIPTION_KEY not in existing_raw
             and not description_is_manual(existing_tx)
         )
     )
@@ -5549,13 +5566,18 @@ async def _reconcile_replaced_hold_with_existing_posted(
         existing_tx.category_id = pending_tx.category_id
         copied_category_from_pending = True
 
-    if pending_raw.get(USER_EDITED_KEY) or pending_category_is_user or pending_payee_is_user:
+    extra_markers: dict[str, Any] = {}
+    if copied_category_from_pending and pending_category_is_user:
+        extra_markers[USER_EDITED_KEY] = True
+        extra_markers[USER_EDITED_CATEGORY_KEY] = True
+    if copied_payee_from_pending and (pending_payee_is_user or pending_payee_explicitly_cleared):
+        extra_markers[USER_EDITED_KEY] = True
+        extra_markers[USER_EDITED_PAYEE_KEY] = True
+    if copied_description_from_pending:
+        extra_markers[USER_EDITED_KEY] = True
+        extra_markers[USER_EDITED_DESCRIPTION_KEY] = True
+    if extra_markers:
         existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
-        extra_markers: dict[str, Any] = {USER_EDITED_KEY: True}
-        if copied_category_from_pending and pending_category_is_user:
-            extra_markers[USER_EDITED_CATEGORY_KEY] = True
-        if copied_payee_from_pending and (pending_payee_is_user or pending_payee_explicitly_cleared):
-            extra_markers[USER_EDITED_PAYEE_KEY] = True
         existing_tx.raw_data = {**existing_raw, **extra_markers}
 
     # Re-point attachments onto the surviving posted row.

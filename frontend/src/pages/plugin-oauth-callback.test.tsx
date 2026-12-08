@@ -28,8 +28,8 @@ describe('PluginOAuthCallbackPage', () => {
     clearPluginOAuthState()
   })
 
-  it('completes a hosted sign-in callback with no code using sessionStorage state and query params', async () => {
-    rememberPluginOAuthState('state-hosted-1')
+  it('completes a hosted sign-in callback with no code using pre-bound callback_match state and query params', async () => {
+    rememberPluginOAuthState('state-hosted-1', { param: 'oauth_state_id', value: 'osid-1' })
     api.plugins.oauthCallback.mockResolvedValue({
       id: 'c1',
       plugin_id: 'your-name/plaid',
@@ -43,14 +43,14 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-1' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-1' },
     )
 
     await waitFor(() =>
       expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
         null,
         'state-hosted-1',
-        { status: 'success', link_session_id: 'ls-1' },
+        { status: 'success', oauth_state_id: 'osid-1' },
       ),
     )
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
@@ -101,7 +101,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('submits only once under React StrictMode without losing sessionStorage state', async () => {
-    rememberPluginOAuthState('state-strict-1')
+    rememberPluginOAuthState('state-strict-1', { param: 'oauth_state_id', value: 'osid-strict' })
     api.plugins.oauthCallback.mockResolvedValue({
       id: 'c-strict',
       plugin_id: 'your-name/plaid',
@@ -117,7 +117,7 @@ describe('PluginOAuthCallbackPage', () => {
           <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
         </Routes>
       </StrictMode>,
-      { route: '/plugins/oauth/callback?state=&=ignored&status=success&link_session_id=ls-strict' },
+      { route: '/plugins/oauth/callback?state=&=ignored&status=success&oauth_state_id=osid-strict' },
     )
 
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
@@ -125,13 +125,13 @@ describe('PluginOAuthCallbackPage', () => {
     expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
       null,
       'state-strict-1',
-      { status: 'success', link_session_id: 'ls-strict' },
+      { status: 'success', oauth_state_id: 'osid-strict' },
     )
     expect(peekPluginOAuthState()).toBeNull()
   })
 
   it('preserves sessionStorage state on 409 busy error and allows retrying', async () => {
-    rememberPluginOAuthState('state-busy-1')
+    rememberPluginOAuthState('state-busy-1', { param: 'oauth_state_id', value: 'osid-busy' })
     const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 409,
       statusText: 'Conflict',
@@ -155,7 +155,7 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-busy' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-busy' },
     )
 
     const retryButton = await screen.findByRole('button', { name: t('common.retry') })
@@ -177,19 +177,19 @@ describe('PluginOAuthCallbackPage', () => {
       1,
       null,
       'state-busy-1',
-      { status: 'success', link_session_id: 'ls-busy' },
+      { status: 'success', oauth_state_id: 'osid-busy' },
     )
     expect(api.plugins.oauthCallback).toHaveBeenNthCalledWith(
       2,
       null,
       'state-busy-1',
-      { status: 'success', link_session_id: 'ls-busy' },
+      { status: 'success', oauth_state_id: 'osid-busy' },
     )
     expect(peekPluginOAuthState()).toBeNull()
   })
 
   it('clears sessionStorage and returns to plugins on non-retryable 422 error', async () => {
-    rememberPluginOAuthState('state-expired-1')
+    rememberPluginOAuthState('state-expired-1', { param: 'oauth_state_id', value: 'osid-expired' })
     const expiredError = new axios.AxiosError('Unprocessable', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 422,
       statusText: 'Unprocessable Content',
@@ -204,7 +204,7 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-expired' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-expired' },
     )
 
     await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
@@ -212,7 +212,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('resubmits cleanly if unmounted on the 409 retry screen and remounted later', async () => {
-    rememberPluginOAuthState('state-busy-remount')
+    rememberPluginOAuthState('state-busy-remount', { param: 'oauth_state_id', value: 'osid-remount' })
     const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 409,
       statusText: 'Conflict',
@@ -230,7 +230,7 @@ describe('PluginOAuthCallbackPage', () => {
         status: 'pending',
       })
 
-    const route = '/plugins/oauth/callback?status=success&link_session_id=ls-remount'
+    const route = '/plugins/oauth/callback?status=success&oauth_state_id=osid-remount'
     const first = renderWithProviders(
       <Routes>
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
@@ -260,7 +260,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('does not offer Retry on a lost response (no HTTP status) because server state may be spent', async () => {
-    rememberPluginOAuthState('state-network-lost')
+    rememberPluginOAuthState('state-network-lost', { param: 'oauth_state_id', value: 'osid-net' })
     const networkErr = new axios.AxiosError('Network Error', 'ERR_NETWORK')
     api.plugins.oauthCallback.mockRejectedValueOnce(networkErr)
 
@@ -269,7 +269,7 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-net' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-net' },
     )
 
     await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
@@ -278,7 +278,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('delivers an in-flight 409 Retry outcome to a remounted page without sending a duplicate request', async () => {
-    rememberPluginOAuthState('state-inflight-remount')
+    rememberPluginOAuthState('state-inflight-remount', { param: 'oauth_state_id', value: 'osid-inflight' })
     let rejectFirst!: (reason?: unknown) => void
     const firstPromise = new Promise<never>((_resolve, reject) => {
       rejectFirst = reject
@@ -293,7 +293,7 @@ describe('PluginOAuthCallbackPage', () => {
         status: 'pending',
       })
 
-    const route = '/plugins/oauth/callback?status=success&link_session_id=ls-inflight'
+    const route = '/plugins/oauth/callback?status=success&oauth_state_id=osid-inflight'
     const first = renderWithProviders(
       <Routes>
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
@@ -339,7 +339,7 @@ describe('PluginOAuthCallbackPage', () => {
       2,
       null,
       'state-inflight-remount',
-      { status: 'success', link_session_id: 'ls-inflight' },
+      { status: 'success', oauth_state_id: 'osid-inflight' },
     )
     expect(peekPluginOAuthState()).toBeNull()
   })
@@ -403,7 +403,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('preserves saved state when a provider error has no URL state', async () => {
-    rememberPluginOAuthState('state-attempt-B')
+    rememberPluginOAuthState('state-attempt-B', { param: 'oauth_state_id', value: 'osid-B' })
     api.plugins.oauthCallback.mockResolvedValue({
       id: 'c-b',
       plugin_id: 'your-name/plaid',
@@ -427,20 +427,20 @@ describe('PluginOAuthCallbackPage', () => {
     expect(peekPluginOAuthState()).toBe('state-attempt-B')
     errVisit.unmount()
 
-    // Attempt B's later codeless success callback still completes cleanly.
+    // Attempt B's later pre-bound codeless success callback still completes cleanly.
     renderWithProviders(
       <Routes>
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-B' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-B' },
     )
 
     await waitFor(() =>
       expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
         null,
         'state-attempt-B',
-        { status: 'success', link_session_id: 'ls-B' },
+        { status: 'success', oauth_state_id: 'osid-B' },
       ),
     )
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
@@ -448,7 +448,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('does not submit or consume attempt B state when revisiting codeless callback A after a 409', async () => {
-    rememberPluginOAuthState('state-attempt-A')
+    rememberPluginOAuthState('state-attempt-A', { param: 'oauth_state_id', value: 'osid-A' })
     const busyError = new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 409,
       statusText: 'Conflict',
@@ -464,25 +464,25 @@ describe('PluginOAuthCallbackPage', () => {
       status: 'pending',
     })
 
-    // 1. Attempt A lands on a codeless callback and hits 409.
+    // 1. Attempt A lands on its pre-bound callback and hits 409.
     const visitA = renderWithProviders(
       <Routes>
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-A' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-A' },
     )
     await screen.findByRole('button', { name: t('common.retry') })
     expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
     expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
       null,
       'state-attempt-A',
-      { status: 'success', link_session_id: 'ls-A' },
+      { status: 'success', oauth_state_id: 'osid-A' },
     )
     visitA.unmount()
 
-    // 2. User leaves and starts attempt B, saving B's state in sessionStorage.
-    rememberPluginOAuthState('state-attempt-B')
+    // 2. User leaves and starts attempt B, saving B's state and matcher in sessionStorage.
+    rememberPluginOAuthState('state-attempt-B', { param: 'oauth_state_id', value: 'osid-B' })
 
     // 3. User returns to callback A: A must not submit or clear attempt B's state.
     const revisitA = renderWithProviders(
@@ -490,27 +490,84 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-A' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-A' },
     )
     await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
     expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
     expect(peekPluginOAuthState()).toBe('state-attempt-B')
     revisitA.unmount()
 
-    // 4. Attempt B's own codeless callback completes cleanly with state-attempt-B.
+    // 4. Attempt B's own pre-bound callback completes cleanly with state-attempt-B.
     renderWithProviders(
       <Routes>
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-B' },
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-B' },
     )
     await waitFor(() => expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2))
     expect(api.plugins.oauthCallback).toHaveBeenNthCalledWith(
       2,
       null,
       'state-attempt-B',
-      { status: 'success', link_session_id: 'ls-B' },
+      { status: 'success', oauth_state_id: 'osid-B' },
+    )
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBeNull()
+  })
+
+  it('does not let an earlier unseen attempt with a unique link_session_id steal attempt B state', async () => {
+    // Attempt A started (never reached callback), then Attempt B started in the same tab.
+    rememberPluginOAuthState('state-unseen-A', { param: 'oauth_state_id', value: 'osid-unseen-A' })
+    rememberPluginOAuthState('state-active-B', { param: 'oauth_state_id', value: 'osid-active-B' })
+
+    // Attempt A's delayed first arrival carrying an unassociated link_session_id must NOT claim B.
+    const delayedUnassociated = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-unseen-A' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-active-B')
+    delayedUnassociated.unmount()
+
+    // Attempt A's delayed first arrival carrying its own old pre-bound matcher must NOT claim B.
+    const delayedOldBound = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-unseen-A' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-active-B')
+    delayedOldBound.unmount()
+
+    // Attempt B's own pre-bound return still succeeds.
+    api.plugins.oauthCallback.mockResolvedValue({
+      id: 'c-active-b',
+      plugin_id: 'your-name/plaid',
+      integration: 'plaid',
+      name: 'Plaid',
+      status: 'pending',
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&oauth_state_id=osid-active-B' },
+    )
+    await waitFor(() =>
+      expect(api.plugins.oauthCallback).toHaveBeenCalledWith(
+        null,
+        'state-active-B',
+        { status: 'success', oauth_state_id: 'osid-active-B' },
+      ),
     )
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
     expect(peekPluginOAuthState()).toBeNull()
@@ -569,7 +626,7 @@ describe('PluginOAuthCallbackPage', () => {
   })
 
   it('keeps saved state alive across remount while post-success query invalidation is in flight', async () => {
-    rememberPluginOAuthState('state-slow-invalidate')
+    rememberPluginOAuthState('state-slow-invalidate', { param: 'oauth_state_id', value: 'osid-slow' })
     api.plugins.oauthCallback.mockResolvedValue({
       id: 'c-slow',
       plugin_id: 'your-name/plaid',
@@ -582,7 +639,7 @@ describe('PluginOAuthCallbackPage', () => {
     const invalidationGate = new Promise<void>((resolve) => {
       finishInvalidation = resolve
     })
-    const route = '/plugins/oauth/callback?status=success&link_session_id=ls-slow'
+    const route = '/plugins/oauth/callback?status=success&oauth_state_id=osid-slow'
     const first = renderWithProviders(
       <Routes>
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />

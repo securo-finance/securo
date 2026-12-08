@@ -31,6 +31,7 @@ from app.schemas.plugin import (
     PluginConnectionRead,
     PluginConnectionRoutineRead,
     PluginOAuthCallback,
+    PluginOAuthCallbackMatch,
     PluginCatalogRead,
     PluginDetailRead,
     PluginItemRead,
@@ -214,8 +215,8 @@ async def create_connection(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Set up a connection. Sign-in integrations come back with the link to open."""
-    connection, link, state = await _connection_guarded(
-        connections.create_with_oauth(
+    connection, flow = await _connection_guarded(
+        connections.create_with_oauth_flow(
             session,
             workspace_id=ctx.workspace.id,
             user_id=ctx.user_id,
@@ -227,9 +228,18 @@ async def create_connection(
             lang=_lang(ctx),
         )
     )
-    if link is None:
+    if flow is None:
         await _start(session, connection)
-    return PluginConnectionCreated(connection=await _read(session, connection), authorize_url=link, oauth_state=state)
+    return PluginConnectionCreated(
+        connection=await _read(session, connection),
+        authorize_url=flow.url if flow else None,
+        oauth_state=flow.state if flow else None,
+        oauth_callback_match=(
+            PluginOAuthCallbackMatch(**flow.callback_match)
+            if flow and flow.callback_match
+            else None
+        ),
+    )
 
 
 @router.put("/connections/{connection_id}/values", response_model=PluginConnectionRead)
@@ -259,8 +269,17 @@ async def authorize_connection(
 ):
     """A fresh sign-in link, to finish or redo the sign-in."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
-    link, state = await _connection_guarded(connections.start_oauth(session, connection, user_id=ctx.user_id))
-    return PluginAuthorizeRead(authorize_url=link, redirect_uri=connections.redirect_uri(), oauth_state=state)
+    flow = await _connection_guarded(connections.start_oauth_flow(session, connection, user_id=ctx.user_id))
+    return PluginAuthorizeRead(
+        authorize_url=flow.url,
+        redirect_uri=connections.redirect_uri(),
+        oauth_state=flow.state,
+        oauth_callback_match=(
+            PluginOAuthCallbackMatch(**flow.callback_match)
+            if flow.callback_match
+            else None
+        ),
+    )
 
 
 @router.post("/oauth/callback", response_model=PluginConnectionRead)

@@ -299,12 +299,23 @@ class PluginConnectionUpdate(BaseModel):
     values: dict[str, Any] = Field(default={}, description="Fields left out or blank keep their value.")
 
 
+class PluginOAuthCallbackMatch(BaseModel):
+    """Per-attempt query parameter pre-bound before redirecting for codeless OAuth flows."""
+
+    param: str
+    value: str
+
+
 class PluginConnectionCreated(BaseModel):
     connection: PluginConnectionRead
     authorize_url: str | None = Field(description="For sign-in integrations: send the browser here.")
     oauth_state: str | None = Field(
         default=None,
         description="Single-use state token for the browser to keep across hosted sign-in redirects that omit state.",
+    )
+    oauth_callback_match: PluginOAuthCallbackMatch | None = Field(
+        default=None,
+        description="Optional pre-bound return query parameter/value associated with oauth_state before redirecting.",
     )
 
 
@@ -314,6 +325,10 @@ class PluginAuthorizeRead(BaseModel):
     oauth_state: str | None = Field(
         default=None,
         description="Single-use state token for the browser to keep across hosted sign-in redirects that omit state.",
+    )
+    oauth_callback_match: PluginOAuthCallbackMatch | None = Field(
+        default=None,
+        description="Optional pre-bound return query parameter/value associated with oauth_state before redirecting.",
     )
 
 

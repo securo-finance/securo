@@ -675,7 +675,15 @@ async def _apply(
 
     ids = [transaction_id for transaction_id, _ in answers]
     try:
-        await bulk_update_category(session, workspace_id, ids, category_id, only_uncategorized=True, commit=False)
+        await bulk_update_category(
+            session,
+            workspace_id,
+            ids,
+            category_id,
+            only_uncategorized=True,
+            commit=False,
+            origin="automatic",
+        )
         written = set(
             (
                 await session.execute(
@@ -823,7 +831,13 @@ async def accept(
     try:
         for category_id, ids in by_category.items():
             await bulk_update_category(
-                session, workspace_id, ids, category_id, only_uncategorized=True, commit=False
+                session,
+                workspace_id,
+                ids,
+                category_id,
+                only_uncategorized=True,
+                commit=False,
+                origin="user",
             )
             accepted_ids += list(
                 (

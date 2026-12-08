@@ -3764,6 +3764,13 @@ async def test_replaced_hold_category_rename_explicit_payee_clear_and_receipt_li
         TransactionUpdate(category_id=cat_posted_user.id),
     )
 
+    from app.models.transaction import USER_EDITED_DESCRIPTION_KEY
+
+    await session.refresh(posted_1)
+    await session.refresh(posted_2)
+    assert (posted_1.raw_data or {}).get(USER_EDITED_DESCRIPTION_KEY) is True
+    assert (posted_2.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
+
     prov = _provider(
         {
             "contract": 1,
@@ -3822,3 +3829,573 @@ async def test_replaced_hold_category_rename_explicit_payee_clear_and_receipt_li
     assert p2.category_id == cat_posted_user.id
     assert p2.payee_id == payee_auto.id
     assert await session.get(Transaction, hold_2.id) is None
+
+
+@pytest.mark.asyncio
+async def test_reconcile_replaced_hold_keeps_hold_category_when_provider_echoes_posted_rename(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Renaming a synced posting stamps `USER_EDITED_DESCRIPTION_KEY`. Even if
+    the provider later echoes that exact text (making `description == original_description`),
+    reconciling a replaced hold must still transfer the hold's user category
+    instead of misreading `USER_EDITED_KEY` as category provenance, while an
+    explicit category clear on a renamed posting stays authoritative."""
+    from app.models.transaction import (
+        USER_EDITED_CATEGORY_KEY,
+        USER_EDITED_DESCRIPTION_KEY,
+    )
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    cat_hold = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Dining Echo",
+    )
+    cat_initial = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="General Echo",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-echo-rename",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("500.00"),
+    )
+    session.add_all([cat_hold, cat_initial, account])
+    await session.flush()
+
+    hold_1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-echo-1",
+        description="Cafe Hold",
+        original_description="Cafe Hold",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_hold.id,
+        raw_data={USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    posted_1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-echo-1",
+        description="CARD PURCHASE 1234",
+        original_description="CARD PURCHASE 1234",
+        amount=Decimal("20.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_initial.id,
+        raw_data={},
+    )
+    hold_2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-echo-2",
+        description="Bakery Hold",
+        original_description="Bakery Hold",
+        amount=Decimal("12.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_hold.id,
+        raw_data={USER_EDITED_KEY: True, USER_EDITED_CATEGORY_KEY: True},
+    )
+    posted_2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-echo-2",
+        description="BAKERY POS",
+        original_description="BAKERY POS",
+        amount=Decimal("12.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_initial.id,
+        raw_data={},
+    )
+    session.add_all([hold_1, posted_1, hold_2, posted_2])
+    await session.commit()
+
+    # User renames posted_1 only; user renames posted_2 AND explicitly clears its category.
+    await transaction_service.update_transaction(
+        session, posted_1.id, test_workspace.id, test_user.id,
+        TransactionUpdate(description="Corner Bistro"),
+    )
+    await transaction_service.update_transaction(
+        session, posted_2.id, test_workspace.id, test_user.id,
+        TransactionUpdate(description="Artisan Bakery", category_id=None),
+    )
+
+    # Sync 1: provider echoes the exact renamed text on both posted rows so
+    # `original_description` becomes equal to `description`.
+    prov_echo = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-echo-rename",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "500.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-echo-1",
+                            "description": "Corner Bistro",
+                            "amount": "20.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-echo-2",
+                            "description": "Artisan Bakery",
+                            "amount": "12.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov_echo
+    )
+    p1_mid = await session.get(Transaction, posted_1.id, populate_existing=True)
+    assert p1_mid is not None
+    assert p1_mid.description == p1_mid.original_description == "Corner Bistro"
+    assert (p1_mid.raw_data or {}).get(USER_EDITED_DESCRIPTION_KEY) is True
+
+    # Sync 2: provider sends a new description and links the holds via `replaces_external_id`.
+    prov_settle = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-echo-rename",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "500.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-echo-1",
+                            "replaces_external_id": "hold-echo-1",
+                            "description": "CORNER BISTRO #004",
+                            "amount": "20.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-echo-2",
+                            "replaces_external_id": "hold-echo-2",
+                            "description": "ARTISAN BAKERY #009",
+                            "amount": "12.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov_settle
+    )
+
+    p1 = await session.get(Transaction, posted_1.id, populate_existing=True)
+    p2 = await session.get(Transaction, posted_2.id, populate_existing=True)
+    assert p1 is not None and p2 is not None
+    assert p1.description == "Corner Bistro"
+    assert p1.category_id == cat_hold.id
+    assert (p1.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
+    assert p2.description == "Artisan Bakery"
+    assert p2.category_id is None
+    assert await session.get(Transaction, hold_1.id) is None
+    assert await session.get(Transaction, hold_2.id) is None
+
+
+@pytest.mark.asyncio
+async def test_automatic_category_fallback_does_not_mark_hold_as_user_edited_unlike_accept(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Automatic bulk category application (`origin='automatic'`, used by
+    `category_fallback_service._apply`) must not mark synced holds as
+    user-edited, whereas `origin='user'` (manual edits and accepted
+    suggestions) must record user-edit markers."""
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY
+
+    bank, _ = await _make_plugin_bank(session, test_user, test_workspace)
+    cat_auto_hold = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Auto Fallback",
+    )
+    cat_accepted = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="User Accepted",
+    )
+    cat_posted = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Posted Rule",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-origin-bulk",
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("500.00"),
+    )
+    session.add_all([cat_auto_hold, cat_accepted, cat_posted, account])
+    await session.flush()
+
+    hold_auto = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-origin-auto",
+        description="Coffee Auto",
+        original_description="Coffee Auto",
+        amount=Decimal("10.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=None,
+        raw_data={},
+    )
+    posted_auto = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-origin-auto",
+        description="Coffee Auto",
+        original_description="Coffee Auto",
+        amount=Decimal("10.00"),
+        currency="USD",
+        date=date(2026, 11, 6),
+        effective_date=date(2026, 11, 6),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_posted.id,
+        raw_data={},
+    )
+    hold_user = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-origin-user",
+        description="Coffee Accepted",
+        original_description="Coffee Accepted",
+        amount=Decimal("14.00"),
+        currency="USD",
+        date=date(2026, 11, 5),
+        effective_date=date(2026, 11, 5),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=None,
+        raw_data={},
+    )
+    posted_user = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-origin-user",
+        description="Coffee Accepted",
+        original_description="Coffee Accepted",
+        amount=Decimal("14.00"),
+        currency="USD",
+        date=date(2026, 11, 6),
+        effective_date=date(2026, 11, 6),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_posted.id,
+        raw_data={},
+    )
+    session.add_all([hold_auto, posted_auto, hold_user, posted_user])
+    await session.commit()
+
+    await transaction_service.bulk_update_category(
+        session,
+        test_workspace.id,
+        [hold_auto.id],
+        cat_auto_hold.id,
+        only_uncategorized=True,
+        origin="automatic",
+    )
+    await transaction_service.bulk_update_category(
+        session,
+        test_workspace.id,
+        [hold_user.id],
+        cat_accepted.id,
+        only_uncategorized=True,
+        origin="user",
+    )
+
+    h_auto = await session.get(Transaction, hold_auto.id, populate_existing=True)
+    h_user = await session.get(Transaction, hold_user.id, populate_existing=True)
+    assert h_auto is not None and h_user is not None
+    assert h_auto.category_id == cat_auto_hold.id
+    assert not (h_auto.raw_data or {}).get(USER_EDITED_KEY)
+    assert not (h_auto.raw_data or {}).get(USER_EDITED_CATEGORY_KEY)
+    assert h_user.category_id == cat_accepted.id
+    assert (h_user.raw_data or {}).get(USER_EDITED_KEY) is True
+    assert (h_user.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-origin-bulk",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "500.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-origin-auto",
+                            "replaces_external_id": "hold-origin-auto",
+                            "description": "Coffee Auto",
+                            "amount": "10.00",
+                            "date": "2026-11-06",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-origin-user",
+                            "replaces_external_id": "hold-origin-user",
+                            "description": "Coffee Accepted",
+                            "amount": "14.00",
+                            "date": "2026-11-06",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    p_auto = await session.get(Transaction, posted_auto.id, populate_existing=True)
+    p_user = await session.get(Transaction, posted_user.id, populate_existing=True)
+    assert p_auto is not None and p_user is not None
+    assert p_auto.category_id == cat_posted.id
+    assert not (p_auto.raw_data or {}).get(USER_EDITED_CATEGORY_KEY)
+    assert p_user.category_id == cat_accepted.id
+    assert (p_user.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
+
+
+@pytest.mark.asyncio
+async def test_attach_receipt_commits_atomically_and_releases_claim_on_deleted_hold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch
+):
+    """`attach_receipt` commits the `TransactionAttachment` row and
+    `extraction.transaction_id` atomically. If a concurrent settlement deletes
+    the target hold and raises `IntegrityError` at commit time, the uploaded
+    blob is removed, the attachment row is rolled back, the claim is released,
+    and retrying against the surviving posted row attaches cleanly without
+    duplicates."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.document_extraction import DocumentExtraction
+    from app.models.transaction_attachment import TransactionAttachment
+    from app.providers.storage import StoredFile
+    from app.services import document_extraction_service
+
+    class FakeStorage:
+        def __init__(self) -> None:
+            self.blobs: dict[str, bytes] = {}
+            self.deleted: list[str] = []
+
+        async def upload(self, key: str, data: bytes, content_type: str) -> StoredFile:
+            self.blobs[key] = data
+            return StoredFile(storage_key=key, content_type=content_type, size=len(data))
+
+        async def download(self, key: str) -> bytes:
+            return self.blobs[key]
+
+        async def delete(self, key: str) -> None:
+            self.deleted.append(key)
+            self.blobs.pop(key, None)
+
+    storage = FakeStorage()
+    monkeypatch.setattr("app.services.attachment_service.get_storage_provider", lambda: storage)
+    monkeypatch.setattr("app.services.document_extraction_service.get_storage_provider", lambda: storage)
+
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Checking",
+        type="checking",
+        currency="USD",
+        balance=Decimal("500.00"),
+    )
+    session.add(account)
+    await session.flush()
+
+    hold = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Hold",
+        amount=Decimal("18.00"),
+        currency="USD",
+        date=date(2026, 11, 7),
+        effective_date=date(2026, 11, 7),
+        type="debit",
+        source="sync",
+        status="pending",
+    )
+    posted = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Posted",
+        amount=Decimal("18.00"),
+        currency="USD",
+        date=date(2026, 11, 8),
+        effective_date=date(2026, 11, 8),
+        type="debit",
+        source="sync",
+        status="posted",
+    )
+    receipt_key = f"{test_workspace.id}/receipts/orig.jpg"
+    storage.blobs[receipt_key] = b"\xff\xd8\xffreceipt-bytes"
+    extraction = DocumentExtraction(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        user_id=test_user.id,
+        kind="receipt",
+        status="done",
+        filename="receipt.jpg",
+        content_type="image/jpeg",
+        size=len(storage.blobs[receipt_key]),
+        sha256="b" * 64,
+        storage_key=receipt_key,
+    )
+    session.add_all([hold, posted, extraction])
+    await session.commit()
+
+    ws_id = test_workspace.id
+    uid = test_user.id
+    hold_id = hold.id
+    posted_id = posted.id
+    extraction_id = extraction.id
+
+    # Simulate settlement deleting the hold right before the combined commit lands:
+    # the first commit (inside _claim_receipt) succeeds, the second commit (attachment + link)
+    # raises IntegrityError.
+    real_commit = session.commit
+    commit_count = 0
+
+    async def _fail_second_commit():
+        nonlocal commit_count
+        commit_count += 1
+        if commit_count == 2:
+            raise IntegrityError("INSERT/UPDATE FK violation", {}, Exception("fk"))
+        return await real_commit()
+
+    monkeypatch.setattr(session, "commit", _fail_second_commit)
+
+    with pytest.raises(document_extraction_service.ExtractionError) as exc_info:
+        await document_extraction_service.attach_receipt(
+            session, ws_id, uid, extraction_id, hold_id
+        )
+    assert exc_info.value.code == "not_found"
+    assert exc_info.value.status == 404
+
+    monkeypatch.setattr(session, "commit", real_commit)
+
+    # No attachment row survived, the orphaned blob was deleted, and the claim was released.
+    atts_after_fail = (
+        await session.scalars(
+            select(TransactionAttachment).where(
+                TransactionAttachment.workspace_id == ws_id
+            )
+        )
+    ).all()
+    assert atts_after_fail == []
+    assert len(storage.deleted) == 1
+    assert set(storage.blobs.keys()) == {receipt_key}
+    reloaded = await session.get(DocumentExtraction, extraction_id, populate_existing=True)
+    assert reloaded is not None
+    assert reloaded.confirmed_at is None
+    assert reloaded.transaction_id is None
+
+    # Retrying against the surviving posted row commits exactly one attachment + link.
+    attached = await document_extraction_service.attach_receipt(
+        session, ws_id, uid, extraction_id, posted_id
+    )
+    assert attached.transaction_id == posted_id
+    assert attached.confirmed_at is not None
+    atts_after_retry = (
+        await session.scalars(
+            select(TransactionAttachment).where(
+                TransactionAttachment.transaction_id == posted_id
+            )
+        )
+    ).all()
+    assert len(atts_after_retry) == 1

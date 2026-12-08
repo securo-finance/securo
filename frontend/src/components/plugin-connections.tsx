@@ -100,13 +100,13 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
 
   const authorizeMutation = useMutation({
     mutationFn: pluginsApi.authorize,
-    onSuccess: ({ authorize_url, oauth_state }) => {
+    onSuccess: ({ authorize_url, oauth_state, oauth_callback_match }) => {
       if (!isSafeAuthorizeUrl(authorize_url)) {
         clearPluginOAuthState()
         toast.error(t('plugins.oauth.failed'))
         return
       }
-      if (oauth_state && !rememberPluginOAuthState(oauth_state)) {
+      if (oauth_state && !rememberPluginOAuthState(oauth_state, oauth_callback_match)) {
         toast.error(t('plugins.oauth.storageFailed'))
         return
       }
@@ -317,21 +317,26 @@ export function PluginConnectionDialog({
     !!connection && (field in (connection.config ?? {}) || connection.secret_fields.includes(field))
 
   const mutation = useMutation({
-    mutationFn: async (): Promise<{ connection: PluginConnection; authorize_url: string | null; oauth_state?: string | null }> => {
+    mutationFn: async (): Promise<{
+      connection: PluginConnection
+      authorize_url: string | null
+      oauth_state?: string | null
+      oauth_callback_match?: { param: string; value: string } | null
+    }> => {
       if (!connection) {
         return pluginsApi.connect({ plugin_id: plugin.plugin_id, integration: key, name, values })
       }
       const updated = await pluginsApi.updateValues(connection.id, { name, values })
       if (integration?.auth !== 'oauth') return { connection: updated, authorize_url: null }
       try {
-        const { authorize_url, oauth_state } = await pluginsApi.authorize(connection.id)
-        return { connection: updated, authorize_url, oauth_state }
+        const { authorize_url, oauth_state, oauth_callback_match } = await pluginsApi.authorize(connection.id)
+        return { connection: updated, authorize_url, oauth_state, oauth_callback_match }
       } catch (err) {
         onDone(updated)
         throw err
       }
     },
-    onSuccess: ({ connection: saved, authorize_url, oauth_state }) => {
+    onSuccess: ({ connection: saved, authorize_url, oauth_state, oauth_callback_match }) => {
       onDone(saved)
       if (authorize_url) {
         if (!isSafeAuthorizeUrl(authorize_url)) {
@@ -340,7 +345,7 @@ export function PluginConnectionDialog({
           onClose()
           return
         }
-        if (oauth_state && !rememberPluginOAuthState(oauth_state)) {
+        if (oauth_state && !rememberPluginOAuthState(oauth_state, oauth_callback_match)) {
           toast.error(t('plugins.oauth.storageFailed'))
           onClose()
           return

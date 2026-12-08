@@ -888,4 +888,64 @@ describe('PluginConnections: files and routines', () => {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
     }
   })
+
+  it('pre-binds oauth_callback_match from authorize and connect before redirecting', async () => {
+    const { claimPluginOAuthStateForCallback, clearPluginOAuthState } = await import('@/lib/plugin-oauth')
+    clearPluginOAuthState()
+    const oauthPlugin: InstalledPlugin = {
+      ...PLUGIN,
+      integrations: [
+        {
+          key: 'plaid',
+          name: { en: 'Plaid' },
+          auth: 'oauth',
+          fields: [{ key: 'client_id', label: { en: 'Client ID' }, secret: false, required: true }],
+          sync_minutes: 360,
+          provides: ['accounts', 'transactions'],
+        },
+      ],
+    }
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
+    try {
+      api.plugins.connections.mockResolvedValue([
+        { ...CONNECTION, id: 'c-plaid', integration: 'plaid', status: 'needs_auth' },
+      ])
+      api.plugins.authorize.mockResolvedValue({
+        authorize_url: 'https://hosted.plaid.com/link/reauth-bound',
+        oauth_state: 'state-bound-auth',
+        oauth_callback_match: { param: 'oauth_state_id', value: 'osid-auth-1' },
+      })
+      const { user } = renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginConnections plugin={oauthPlugin} />
+        </WorkspaceContext.Provider>,
+      )
+      await user.click(await screen.findByRole('button', { name: t('plugins.connections.signIn') }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/reauth-bound'))
+      expect(claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))).toBe('state-bound-auth')
+      expect(claimPluginOAuthStateForCallback(new URLSearchParams('link_session_id=unassociated'))).toBeNull()
+
+      assign.mockReset()
+      api.plugins.connect.mockResolvedValue({
+        connection: { ...CONNECTION, id: 'c-plaid-2', integration: 'plaid', status: 'needs_auth' },
+        authorize_url: 'https://hosted.plaid.com/link/create-bound',
+        oauth_state: 'state-bound-create',
+        oauth_callback_match: { param: 'oauth_state_id', value: 'osid-create-2' },
+      })
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.add') }))
+      await user.type(screen.getByLabelText('Client ID'), 'cid-bound')
+      await user.click(screen.getByRole('button', { name: t('plugins.connections.continueSignIn') }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://hosted.plaid.com/link/create-bound'))
+      expect(claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-create-2'))).toBe('state-bound-create')
+      expect(claimPluginOAuthStateForCallback(new URLSearchParams('oauth_state_id=osid-auth-1'))).toBeNull()
+    } finally {
+      clearPluginOAuthState()
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    }
+  })
 })

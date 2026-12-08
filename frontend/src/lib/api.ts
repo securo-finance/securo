@@ -2821,7 +2821,12 @@ export const plugins = {
     integration: string
     name: string
     values: Record<string, string | PluginFileValue>
-  }): Promise<{ connection: PluginConnection; authorize_url: string | null; oauth_state?: string | null }> => {
+  }): Promise<{
+    connection: PluginConnection
+    authorize_url: string | null
+    oauth_state?: string | null
+    oauth_callback_match?: { param: string; value: string } | null
+  }> => {
     const { data } = await api.post('/plugins/connections', body)
     return data
   },
@@ -2833,7 +2838,12 @@ export const plugins = {
     const { data } = await api.put(`/plugins/connections/${connectionId}/values`, body)
     return data
   },
-  authorize: async (connectionId: string): Promise<{ authorize_url: string; redirect_uri: string; oauth_state?: string | null }> => {
+  authorize: async (connectionId: string): Promise<{
+    authorize_url: string
+    redirect_uri: string
+    oauth_state?: string | null
+    oauth_callback_match?: { param: string; value: string } | null
+  }> => {
     const { data } = await api.post(`/plugins/connections/${connectionId}/authorize`)
     return data
   },

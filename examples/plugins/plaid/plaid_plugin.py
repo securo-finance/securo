@@ -1493,15 +1493,22 @@ class PlaidPlugin:
             if current_value > 0 and currency == acc_currency:
                 auto_invested[acc_id] = auto_invested.get(acc_id, Decimal(0)) + current_value
 
+        accounts_with_holdings = {acc_id for acc_id, _ in holding_keys}
         for acc_id in investment_account_ids:
             if acc_id in holdings_balances_by_account:
                 continue
+            if acc_id not in accounts_with_holdings:
+                # An empty holdings list for this account leaves its positions
+                # authoritative (so liquidated positions can be archived) instead
+                # of marking the account incomplete.
+                continue
             fallback_balances = (accounts_by_id.get(acc_id) or {}).get("balances") or {}
             if _decimal(fallback_balances.get("current")) is not None:
-                # /investments/holdings/get omitted a usable balance for this
-                # account, so do not combine /accounts/get's older gross balance
-                # with this response's holdings total; fall back to an explicit
-                # incomplete snapshot while preserving available-only cash.
+                # /investments/holdings/get reported positions for this account
+                # without a usable balance, so do not combine /accounts/get's
+                # older gross balance with this response's holdings total; fall
+                # back to an explicit incomplete snapshot while preserving
+                # available-only cash.
                 incomplete_accounts.add(acc_id)
 
         if incomplete_accounts:
@@ -1976,11 +1983,23 @@ class PlaidPlugin:
                     else:
                         balance = Decimal(0)
             else:
-                balance = (
-                    current_balance
-                    if current_balance is not None
-                    else (available_balance if available_balance is not None else Decimal(0))
-                )
+                if (
+                    acc_type == "investment"
+                    and holdings_payload is not None
+                    and acc_id not in incomplete_holdings_accounts
+                    and acc_id not in holdings_balances_by_account
+                ):
+                    # /investments/holdings/get returned an authoritative empty
+                    # holdings set for this account without a usable balance; do
+                    # not treat /accounts/get's older gross `current` balance as
+                    # uninvested cash.
+                    balance = available_balance if available_balance is not None else Decimal(0)
+                else:
+                    balance = (
+                        current_balance
+                        if current_balance is not None
+                        else (available_balance if available_balance is not None else Decimal(0))
+                    )
 
             entry: dict[str, Any] = {
                 "external_id": acc_id,

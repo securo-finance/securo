@@ -93,6 +93,8 @@ async def upload_attachment(
     transaction_id: uuid.UUID,
     filename: str,
     data: bytes,
+    *,
+    commit: bool = True,
 ) -> TransactionAttachment:
     filename = sanitize_filename(filename)
     _validate_file(filename, len(data))
@@ -127,8 +129,18 @@ async def upload_attachment(
         size=stored.size,
     )
     session.add(attachment)
-    await session.commit()
-    await session.refresh(attachment)
+    try:
+        if commit:
+            await session.commit()
+            await session.refresh(attachment)
+        else:
+            await session.flush()
+    except Exception:
+        try:
+            await storage.delete(stored.storage_key)
+        except Exception:
+            pass
+        raise
     return attachment
 
 

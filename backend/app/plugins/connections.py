@@ -165,7 +165,39 @@ async def create(
     return connection, link
 
 
-async def create_with_oauth(
+@dataclass(frozen=True)
+class OAuthStartResult:
+    """Sign-in link, single-use state, and optional pre-bound callback matcher."""
+
+    url: str
+    state: str
+    callback_match: dict[str, str] | None = None
+
+
+def _parse_callback_match(raw: Any) -> dict[str, str] | None:
+    """Validate optional ``callback_match`` returned by ``oauth_url`` before redirect."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw.keys()) != {"param", "value"}:
+        raise PluginConnectionError("the plugin returned an invalid sign-in callback matcher")
+    param = raw.get("param")
+    value = raw.get("value")
+    if (
+        not isinstance(param, str)
+        or not isinstance(value, str)
+        or not param.strip()
+        or not value.strip()
+        or param.strip() in ("state", "code")
+        or len(param.strip()) > 128
+        or len(value.strip()) > 4096
+        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in param.strip())
+        or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+    ):
+        raise PluginConnectionError("the plugin returned an invalid sign-in callback matcher")
+    return {"param": param.strip(), "value": value.strip()}
+
+
+async def create_with_oauth_flow(
     session: AsyncSession,
     *,
     workspace_id: uuid.UUID,
@@ -176,8 +208,8 @@ async def create_with_oauth(
     name: str,
     values: dict[str, Any],
     lang: str,
-) -> tuple[PluginConnection, str | None, str | None]:
-    """A new connection, its sign-in link, and its single-use OAuth state when the integration uses OAuth."""
+) -> tuple[PluginConnection, OAuthStartResult | None]:
+    """A new connection and its sign-in handshake result when the integration uses OAuth."""
     record, manifest = await _installed(session, workspace_id, plugin_id)
     integration = _integration(manifest, integration_key)
     if integration.is_provider:
@@ -229,11 +261,10 @@ async def create_with_oauth(
     await session.commit()
     await session.refresh(connection)
     connection_id = connection.id
-    link: str | None = None
-    state: str | None = None
+    flow: OAuthStartResult | None = None
     if integration.auth == "oauth":
         try:
-            link, state = await start_oauth(session, connection, user_id=user_id, record=record)
+            flow = await start_oauth_flow(session, connection, user_id=user_id, record=record)
         except Exception:
             # Without a sign-in link the connection can't be finished: don't leave it (or its token) behind.
             await session.rollback()
@@ -241,7 +272,34 @@ async def create_with_oauth(
             if stale is not None:
                 await delete(session, stale, notify_plugin=False)
             raise
-    return connection, link, state
+    return connection, flow
+
+
+async def create_with_oauth(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    can_write: bool,
+    plugin_id: str,
+    integration_key: str,
+    name: str,
+    values: dict[str, Any],
+    lang: str,
+) -> tuple[PluginConnection, str | None, str | None]:
+    """A new connection, its sign-in link, and its single-use OAuth state when the integration uses OAuth."""
+    connection, flow = await create_with_oauth_flow(
+        session,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        can_write=can_write,
+        plugin_id=plugin_id,
+        integration_key=integration_key,
+        name=name,
+        values=values,
+        lang=lang,
+    )
+    return connection, (flow.url if flow else None), (flow.state if flow else None)
 
 
 async def _add_bank(session: AsyncSession, connection: PluginConnection, institution: str, user_id: uuid.UUID) -> None:
@@ -589,6 +647,7 @@ async def authorize_url(
     user_id: uuid.UUID,
     record: WorkspacePlugin | None = None,
     state: str | None = None,
+    out_callback_match: list[dict[str, str]] | None = None,
 ) -> str:
     """The service's sign-in link for this connection, built by the plugin.
 
@@ -637,19 +696,55 @@ async def authorize_url(
             record,
         )
         url = _validate_authorize_url(result.get("url") if isinstance(result, dict) else result)
+        callback_match = (
+            _parse_callback_match(result.get("callback_match"))
+            if isinstance(result, dict)
+            else None
+        )
         bound_secrets = {**secrets, _OAUTH_STATE_HASH: _state_hash(token)}
         connection.secrets = vault.seal(bound_secrets)
         if isinstance(result, dict) and (
             isinstance(result.get("secrets"), dict) or isinstance(result.get("state"), dict)
         ):
-            _keep(connection, result, bound_secrets)
+            _keep(connection, result, bound_secrets, retire_prior_snapshot=False)
         await session.commit()
         owned_token = None
+        if callback_match is not None and out_callback_match is not None:
+            out_callback_match.append(callback_match)
         return url
     finally:
         if owned_token is not None:
             await _discard_oauth_state(owned_token)
         await _release(lock)
+
+
+async def start_oauth_flow(
+    session: AsyncSession,
+    connection: PluginConnection,
+    *,
+    user_id: uuid.UUID,
+    record: WorkspacePlugin | None = None,
+) -> OAuthStartResult:
+    """Start a sign-in flow and return URL, state, and optional pre-bound callback match."""
+    token = await _new_oauth_state(connection, user_id)
+    captured_match: list[dict[str, str]] = []
+    try:
+        url = await authorize_url(
+            session,
+            connection,
+            user_id=user_id,
+            record=record,
+            state=token,
+            out_callback_match=captured_match,
+        )
+    except Exception:
+        await _discard_oauth_state(token)
+        raise
+    return OAuthStartResult(
+        url=url,
+        state=token,
+        callback_match=captured_match[0] if captured_match else None,
+    )
 
 
 async def start_oauth(
@@ -660,13 +755,8 @@ async def start_oauth(
     record: WorkspacePlugin | None = None,
 ) -> tuple[str, str]:
     """Start a sign-in flow and return ``(authorize_url, state)``."""
-    token = await _new_oauth_state(connection, user_id)
-    try:
-        url = await authorize_url(session, connection, user_id=user_id, record=record, state=token)
-    except Exception:
-        await _discard_oauth_state(token)
-        raise
-    return url, token
+    flow = await start_oauth_flow(session, connection, user_id=user_id, record=record)
+    return flow.url, flow.state
 
 
 def _oauth_state_connection_id(
@@ -808,13 +898,23 @@ async def _clear_bank_replay_state(session: AsyncSession, connection: PluginConn
         bank.settings = {k: v for k, v in settings.items() if k not in replay_keys}
 
 
-def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> bool:
+def _keep(
+    connection: PluginConnection,
+    result: Any,
+    secrets: dict[str, Any],
+    *,
+    retire_prior_snapshot: bool = True,
+) -> bool:
     """Store what a call handed back: new secrets (merged) and a replacement cursor dict.
 
     A key set to ``None`` in ``secrets`` is removed from the sealed store,
     letting a plugin clean up ephemeral handshake values (e.g. a link token).
     Because ``state`` replaces ``connection.state`` as a whole, plugins should
     keep ephemeral sign-in handshake values in ``secrets`` rather than ``state``.
+    When ``retire_prior_snapshot`` is True and at least one non-null plugin
+    secret is written (for example token rotation during sync or OAuth exchange),
+    any saved ``_PRIOR_DISCONNECT_SNAPSHOT`` is retired so disconnect never uses
+    superseded pre-rotation credentials even if later payload processing fails.
     Returns True when the call handed back at least one non-null secret of its
     own to store.
     """
@@ -832,6 +932,8 @@ def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) ->
                 else:
                     merged[key] = value
                     stored = True
+            if stored and retire_prior_snapshot:
+                merged.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
             connection.secrets = vault.seal(merged)
     new_state = result.get("state")
     if isinstance(new_state, dict):
@@ -977,6 +1079,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             if provides is None:
                 await _recheck_quota(session, connection, result, secrets)
                 _keep(connection, result, secrets)
+                _clear_prior_disconnect_snapshot(connection)
                 _succeeded(connection)
             else:
                 await _write_payload(
@@ -1208,15 +1311,20 @@ async def _write_payload(
                     new_settings[CLOSED_ACCOUNT_REPLAY_SEQ_KEY] = seq
             bank.settings = new_settings
     _keep(connection, {"state": reply.get("state")}, secrets)
-    if _PRIOR_DISCONNECT_SNAPSHOT in secrets:
-        try:
-            current_sealed = vault.unseal(connection.secrets)
-        except vault.SealBroken:
-            current_sealed = None
-        if isinstance(current_sealed, dict) and _PRIOR_DISCONNECT_SNAPSHOT in current_sealed:
-            current_sealed.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
-            connection.secrets = vault.seal(current_sealed)
+    _clear_prior_disconnect_snapshot(connection)
     _succeeded(connection)
+
+
+def _clear_prior_disconnect_snapshot(connection: PluginConnection) -> None:
+    if not connection.secrets:
+        return
+    try:
+        current_sealed = vault.unseal(connection.secrets)
+    except vault.SealBroken:
+        return
+    if isinstance(current_sealed, dict) and _PRIOR_DISCONNECT_SNAPSHOT in current_sealed:
+        current_sealed.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
+        connection.secrets = vault.seal(current_sealed)
 
 
 async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:
@@ -1434,7 +1542,10 @@ async def run_routine(
                 if isinstance(new_secrets, dict):
                     own = {k: v for k, v in new_secrets.items() if not str(k).startswith("__securo_")}
                     if own:
-                        connection.secrets = vault.seal({**secrets, **own})
+                        merged = {**secrets, **own}
+                        if any(v is not None for v in own.values()):
+                            merged.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
+                        connection.secrets = vault.seal(merged)
                 if isinstance(result.get("state"), dict):
                     routine.state = result["state"]
             routine.last_run_at = _now()
