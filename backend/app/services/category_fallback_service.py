@@ -1,0 +1,979 @@
+"""An agent for the transactions no categorization rule matched (ADR 0076).
+
+Rules run first and stay the only deterministic part. What they leave
+without a category can go to one of the workspace's agents, picked on the
+rules page: the agent gets the workspace's categories and the transactions,
+answers with one category per transaction (or none), and this module
+writes the answer. The model never writes anything itself.
+
+It is part of the agents module: available while AGENTS_ENABLED is on. On a
+managed instance nobody configures it: the operator sets the mode
+(MANAGED_CATEGORY_FALLBACK) and the model (MANAGED_CATEGORY_FALLBACK_PROVIDER,
+MANAGED_CATEGORY_FALLBACK_MODEL). There it is no agent at all: nothing shows
+in the chat or the agents list. Off, or with no agent picked, nothing here
+runs and no transaction leaves the instance.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.feature_flags import feature_flag
+from app.models.category import Category
+from app.models.category_suggestion import CategoryFallbackSettings, CategorySuggestion
+from app.models.mortgage_payment_allocation import MORTGAGE_PRINCIPAL_SOURCE
+from app.models.payee import Payee
+from app.models.rule import Rule
+from app.models.transaction import Transaction
+
+logger = logging.getLogger(__name__)
+
+MODES = ("suggest", "apply")
+# How many transactions go in one request to the model, and at most per run.
+BATCH_SIZE = 25
+RUN_LIMIT = 200
+# Accepted this many times for the same payee and category, and the person
+# is offered a rule, so the next one never needs the agent.
+RULE_HINT_AFTER = 3
+
+
+
+# Rows that are bookkeeping, not spending or income.
+_NEVER_SENT_SOURCES = (MORTGAGE_PRINCIPAL_SOURCE, "opening_balance")
+
+
+def _managed() -> bool:
+    return get_settings().managed_instance
+
+
+def available() -> bool:
+    """Whether the fallback can run here at all.
+
+    Self-hosted: whenever the agents module is on (each workspace still has
+    to pick an agent). Managed: only when the operator turned it on.
+    """
+    if not feature_flag("AGENTS_ENABLED"):
+        return False
+    return not _managed() or get_settings().managed_category_fallback != "off"
+
+
+def configurable() -> bool:
+    """Whether people choose the agent and the mode (never on a managed instance)."""
+    return feature_flag("AGENTS_ENABLED") and not _managed()
+
+
+async def get_settings_row(
+    session: AsyncSession, workspace_id: uuid.UUID
+) -> Optional[CategoryFallbackSettings]:
+    return (
+        await session.execute(
+            select(CategoryFallbackSettings).where(CategoryFallbackSettings.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
+
+
+async def _agent(session: AsyncSession, workspace_id: uuid.UUID, agent_id: Optional[uuid.UUID]):
+    if agent_id is None:
+        return None
+    from app.agents.models.agent import Agent
+
+    return (
+        await session.execute(
+            select(Agent).where(
+                Agent.id == agent_id, Agent.workspace_id == workspace_id, Agent.is_archived.is_(False)
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def selectable_agents(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> list[Any]:
+    """The person's own agents in this workspace.
+
+    Only their own: the agent runs on its creator's connection and key, and
+    a key is its owner's to spend, never another member's.
+    """
+    if not configurable():
+        return []
+    from app.agents.models.agent import Agent
+
+    return list(
+        (
+            await session.execute(
+                select(Agent)
+                .where(
+                    Agent.workspace_id == workspace_id,
+                    Agent.user_id == user_id,
+                    Agent.is_archived.is_(False),
+                    Agent.is_managed.is_(False),
+                )
+                .order_by(Agent.name)
+            )
+        ).scalars()
+    )
+
+
+async def save_settings(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    agent_id: Optional[uuid.UUID],
+    mode: str,
+) -> CategoryFallbackSettings:
+    mode = (mode or "suggest").strip().lower()
+    if mode not in MODES:
+        raise ValueError(f"Unknown mode: {mode}")
+    if agent_id is not None:
+        allowed = {a.id for a in await selectable_agents(session, workspace_id, user_id)}
+        if agent_id not in allowed:
+            raise LookupError("Agent not found")
+    row = await get_settings_row(session, workspace_id)
+    if row is None:
+        row = CategoryFallbackSettings(workspace_id=workspace_id)
+        session.add(row)
+    if agent_id is not None and row.agent_id != agent_id:
+        row.enabled_at = datetime.now(timezone.utc)
+    row.agent_id = agent_id
+    row.mode = mode
+    row.updated_by_user_id = user_id
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+def _candidates_query(workspace_id: uuid.UUID):
+    """Transactions the rules left without a category, not yet read by the agent.
+
+    A split row has a category in each part, a transfer leg is not spending,
+    an opening balance is not a purchase or an income, a mortgage principal
+    entry keeps no category, and a row the person ignored is out of their
+    numbers: none of them go.
+    """
+    already = select(CategorySuggestion.transaction_id).where(CategorySuggestion.workspace_id == workspace_id)
+    return select(Transaction).where(
+        Transaction.workspace_id == workspace_id,
+        Transaction.category_id.is_(None),
+        Transaction.has_category_lines.is_(False),
+        Transaction.transfer_pair_id.is_(None),
+        Transaction.source.not_in(_NEVER_SENT_SOURCES),
+        Transaction.is_ignored.is_(False),
+        Transaction.id.not_in(already),
+    )
+
+
+async def count_waiting(
+    session: AsyncSession, workspace_id: uuid.UUID, *, created_before: Optional[datetime] = None
+) -> int:
+    """Uncategorized transactions the agent has not read yet.
+
+    With `created_before`, only the ones from before the agent was picked:
+    the history the background pass leaves alone until someone asks.
+    """
+    q = _candidates_query(workspace_id).with_only_columns(func.count(Transaction.id))
+    if created_before is not None:
+        q = q.where(Transaction.created_at < created_before)
+    return int(await session.scalar(q) or 0)
+
+
+async def waiting_for_people(session: AsyncSession, workspace_id: uuid.UUID) -> tuple[int, Optional[datetime]]:
+    """How many suggestions wait for a person, and when the newest arrived."""
+    count, newest = (
+        await session.execute(
+            select(func.count(CategorySuggestion.id), func.max(CategorySuggestion.created_at))
+            .join(Transaction, Transaction.id == CategorySuggestion.transaction_id)
+            .where(
+                CategorySuggestion.workspace_id == workspace_id,
+                CategorySuggestion.status == "pending",
+                CategorySuggestion.category_id.is_not(None),
+                Transaction.category_id.is_(None),
+                Transaction.transfer_pair_id.is_(None),
+                Transaction.is_ignored.is_(False),
+                Transaction.has_category_lines.is_(False),
+            )
+        )
+    ).one()
+    return int(count or 0), (newest if count else None)
+
+
+async def count_pending(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    """Suggestions waiting for a person, on rows still without a category."""
+    return int(
+        await session.scalar(
+            select(func.count(CategorySuggestion.id))
+            .join(Transaction, Transaction.id == CategorySuggestion.transaction_id)
+            .where(
+                CategorySuggestion.workspace_id == workspace_id,
+                CategorySuggestion.status == "pending",
+                CategorySuggestion.category_id.is_not(None),
+                Transaction.category_id.is_(None),
+                Transaction.transfer_pair_id.is_(None),
+                Transaction.is_ignored.is_(False),
+                Transaction.has_category_lines.is_(False),
+            )
+        )
+        or 0
+    )
+
+
+# --- The model -----------------------------------------------------------
+
+_SYSTEM = (
+    "You categorize personal finance transactions. You get a numbered list of "
+    "categories and a numbered list of transactions. For each transaction pick "
+    "the one category that fits best, by its number, or null when none fits or "
+    "you cannot tell. Never invent a category. Answer with JSON only, no prose: "
+    '{"results": [{"t": <transaction number>, "c": <category number or null>, '
+    '"confidence": <0-100>}]}'
+)
+
+
+def _transaction_line(n: int, tx: Any) -> str:
+    kind = "income" if tx.type == "credit" else "expense"
+    parts = [f"{n}. {tx.description}"]
+    if tx.payee and tx.payee.strip().lower() != (tx.description or "").strip().lower():
+        parts.append(f"payee: {tx.payee}")
+    parts.append(f"{kind} {tx.amount} {tx.currency}")
+    parts.append(str(tx.date))
+    return " | ".join(parts)
+
+
+def _prompt(categories: list[Any], txs: list[Any], guidance: str) -> str:
+    cats = "\n".join(f"{i}. {c.name}" for i, c in enumerate(categories, start=1))
+    rows = "\n".join(_transaction_line(i, t) for i, t in enumerate(txs, start=1))
+    extra = f"\n\nThe person's own guidance:\n{guidance.strip()}" if guidance and guidance.strip() else ""
+    return f"Categories:\n{cats}\n\nTransactions:\n{rows}{extra}"
+
+
+def parse_answer(text: str, n_categories: int, n_transactions: int) -> dict[int, tuple[Optional[int], Optional[int]]]:
+    """The model's JSON as {transaction number: (category number, confidence)}.
+
+    Anything out of range or malformed is dropped: a wrong answer becomes no
+    answer, never a category the workspace does not have.
+    """
+    cleaned = re.sub(r"^```(?:json)?|```$", "", (text or "").strip(), flags=re.MULTILINE).strip()
+    try:
+        value = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start < 0 or end <= start:
+            return {}
+        try:
+            value = json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            return {}
+    items = value.get("results") if isinstance(value, dict) else value
+    if not isinstance(items, list):
+        return {}
+    out: dict[int, tuple[Optional[int], Optional[int]]] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        t, c, conf = item.get("t"), item.get("c"), item.get("confidence")
+        if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= n_transactions:
+            continue
+        cat = c if isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= n_categories else None
+        confidence = None
+        if isinstance(conf, (int, float)) and not isinstance(conf, bool):
+            confidence = max(0, min(100, int(round(conf))))
+        out[t] = (cat, confidence)
+    return out
+
+
+async def _assignable_categories(session: AsyncSession, workspace_id: uuid.UUID) -> list[Category]:
+    """Categories a person could pick for a purchase or an income.
+
+    Hidden ones are out, as in the pickers. So are the ones that change
+    balances (ignored, treated as transfer): that is a decision for a person
+    or a rule, not a guess.
+    """
+    return list(
+        (
+            await session.execute(
+                select(Category)
+                .where(
+                    Category.workspace_id == workspace_id,
+                    Category.is_hidden.is_(False),
+                    Category.is_ignored.is_(False),
+                    Category.treat_as_transfer.is_(False),
+                )
+                .order_by(Category.name)
+            )
+        ).scalars()
+    )
+
+
+@dataclass
+class RunResult:
+    status: str  # done, off, no_agent, cannot_run, failed
+    read: int = 0
+    suggested: int = 0
+    applied: int = 0
+    unanswered: int = 0
+    error: Optional[str] = None
+    detail: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {
+            "status": self.status,
+            "read": self.read,
+            "suggested": self.suggested,
+            "applied": self.applied,
+            "unanswered": self.unanswered,
+            "error": self.error,
+        }
+
+
+@dataclass
+class _Answerer:
+    """Who answers, on whose behalf, and with what extra guidance."""
+
+    user_id: uuid.UUID
+    agent_id: Optional[uuid.UUID]
+    guidance: str
+    agent: Any = None  # self-hosted: the picked agent; managed: none
+
+
+async def _managed_setup(session: AsyncSession, workspace_id: uuid.UUID):
+    """The operator's mode and a classifier that is no agent, on a managed instance.
+
+    The settings row is made the first time the workspace is seen, so only
+    transactions created from then on are read: turning this on for an
+    instance never sends anyone's history to the model. The run acts for the
+    workspace's creator, as everything else done in the background does.
+    """
+    from app.models.workspace import Workspace
+
+    mode = get_settings().managed_category_fallback
+    # Held active before anything is written, so a suspended workspace takes
+    # not even its settings row (ADR 0052).
+    if not await _held(session, workspace_id):
+        await session.rollback()
+        return None, None
+    row = await get_settings_row(session, workspace_id)
+    if row is None:
+        row = CategoryFallbackSettings(workspace_id=workspace_id, enabled_at=datetime.now(timezone.utc), mode=mode)
+        session.add(row)
+        await session.commit()
+    elif row.mode != mode or row.enabled_at is None:
+        # A row left by the self-hosted settings may have no cutoff: start one
+        # now, so the history before this never goes out.
+        row.mode = mode
+        if row.enabled_at is None:
+            row.enabled_at = datetime.now(timezone.utc)
+        await session.commit()
+    else:
+        await session.commit()
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None:
+        return row, None
+    return row, _Answerer(user_id=workspace.created_by_user_id, agent_id=None, guidance="")
+
+
+def _managed_provider():
+    """The operator's classifier model, falling back to the assistant's, then the default."""
+    import os
+
+    from app.agents.runtime.executor import instance_provider
+    from app.agents.services import managed_assistant
+
+    settings = get_settings()
+    name = settings.managed_category_fallback_provider.strip() or managed_assistant.managed_provider_name()
+    model = (
+        settings.managed_category_fallback_model.strip()
+        or managed_assistant.managed_model()
+        or os.getenv("AGENTS_DEFAULT_MODEL", "")
+    )
+    return instance_provider(name, model or None), model
+
+
+async def _creator_refusal(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> Optional[str]:
+    """Why the agent's creator can no longer categorize here, if they cannot."""
+    from app.models.user import User
+    from app.models.workspace import Workspace
+    from app.services.workspace_service import get_membership, is_workspace_manager
+    from app.services.workspace_status_service import account_write_refusal, write_hold
+
+    member = await get_membership(session, workspace_id, user_id)
+    if member is None and not await is_workspace_manager(session, workspace_id, user_id):
+        return "the agent's creator left the workspace"
+    if member is not None and getattr(member, "role", None) == "viewer":
+        return "the agent's creator can no longer change this workspace"
+    workspace = await session.get(Workspace, workspace_id)
+    user = await session.get(User, user_id)
+    if workspace is None or user is None:
+        return "the workspace or the agent's creator is gone"
+    return write_hold(workspace, user) or account_write_refusal(user)
+
+
+@dataclass(frozen=True)
+class _Row:
+    """What the model reads of one transaction, kept apart from the ORM row.
+
+    A rollback in the middle of a run (a usage record that failed) expires
+    loaded rows; plain values survive it.
+    """
+
+    id: uuid.UUID
+    description: str
+    payee: Optional[str]
+    type: str
+    amount: Any
+    currency: str
+    date: Any
+
+
+@dataclass(frozen=True)
+class _Cat:
+    id: uuid.UUID
+    name: str
+
+
+async def _refusal(
+    session: AsyncSession, workspace_id: uuid.UUID, answerer: _Answerer, mode: Optional[str] = None
+) -> Optional[str]:
+    """Why this run must not send or write anything more, checked before each step.
+
+    The fallback turned off or pointed at another agent, the rules module
+    removed, the workspace suspended, or the person it acts for no longer
+    able to write: whatever changed while the model was answering stops it.
+    """
+    from app.models.workspace import Workspace
+    from app.services.module_service import ModuleId, resolve_modules
+    from app.services.workspace_status_service import is_suspended
+
+    if not available():
+        return "off"
+    if await is_suspended(session, workspace_id):
+        return "the workspace is suspended"
+    workspace = await session.get(Workspace, workspace_id, populate_existing=True)
+    if workspace is None or ModuleId.RULES.value not in resolve_modules(workspace):
+        return "the rules module is off"
+    if _managed():
+        if mode is not None and get_settings().managed_category_fallback != mode:
+            return "the mode was changed"
+    else:
+        current = (
+            await session.execute(
+                select(CategoryFallbackSettings.agent_id, CategoryFallbackSettings.mode).where(
+                    CategoryFallbackSettings.workspace_id == workspace_id
+                )
+            )
+        ).first()
+        if current is None or current.agent_id is None or current.agent_id != answerer.agent_id:
+            return "the agent was changed or removed"
+        if mode is not None and current.mode != mode:
+            return "the mode was changed"
+    return await _creator_refusal(session, workspace_id, answerer.user_id)
+
+
+async def _held(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    """Whether the workspace is active, held so until this transaction commits (ADR 0052)."""
+    from app.services.workspace_status_service import hold_active
+
+    return workspace_id in await hold_active(session, [workspace_id])
+
+
+async def run(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    *,
+    backfill: bool = False,
+    heartbeat: Optional[Any] = None,
+) -> RunResult:
+    """Read what the rules left uncategorized and write the agent's answers.
+
+    The background pass (`backfill=False`) only reads transactions created
+    since the agent was picked. "Categorize older ones" (`backfill=True`)
+    reads any. `heartbeat`, awaited before each request to the model, lets
+    the caller keep its lock for as long as the run lasts.
+    """
+    if not available():
+        return RunResult(status="off")
+    answerer: Optional[_Answerer]
+    if _managed():
+        settings, answerer = await _managed_setup(session, workspace_id)
+        if settings is None:
+            return RunResult(status="cannot_run", error="the workspace is suspended")
+    else:
+        settings = await get_settings_row(session, workspace_id)
+        if settings is None or settings.agent_id is None:
+            return RunResult(status="no_agent")
+        agent = await _agent(session, workspace_id, settings.agent_id)
+        answerer = (
+            _Answerer(user_id=agent.user_id, agent_id=agent.id, guidance=agent.system_prompt or "", agent=agent)
+            if agent is not None
+            else None
+        )
+    if answerer is None:
+        return RunResult(status="no_agent")
+    refusal = await _refusal(session, workspace_id, answerer)
+    if refusal:
+        return RunResult(status="cannot_run", error=refusal)
+
+    q = _candidates_query(workspace_id)
+    if not backfill and settings.enabled_at is not None:
+        q = q.where(Transaction.created_at >= settings.enabled_at)
+    rows = [
+        _Row(t.id, t.description, t.payee, t.type, t.amount, t.currency, t.date)
+        for t in (await session.execute(q.order_by(Transaction.date.desc()).limit(RUN_LIMIT))).scalars()
+    ]
+    categories = [_Cat(c.id, c.name) for c in await _assignable_categories(session, workspace_id)]
+    mode = settings.mode
+    settings.last_run_at = datetime.now(timezone.utc)
+    if not await _held(session, workspace_id):
+        await session.rollback()
+        return RunResult(status="cannot_run", error="the workspace is suspended")
+    await session.commit()
+    if not rows or not categories:
+        return RunResult(status="done")
+
+    from app.agents.runtime.executor import _provider_and_model_for
+    from app.agents.services.usage_service import record_usage
+
+    if answerer.agent is not None:
+        provider, model = await _provider_and_model_for(session, answerer.agent)
+    else:
+        provider, model = _managed_provider()
+    result = RunResult(status="done")
+
+    for start in range(0, len(rows), BATCH_SIZE):
+        if start:
+            refusal = await _refusal(session, workspace_id, answerer, mode)
+            if refusal:
+                result.status, result.error = "stopped", refusal
+                break
+        # Rows that changed since they were read (categorized, paired as a
+        # transfer, ignored, split) never go out.
+        batch = await _still_candidates(session, workspace_id, rows[start : start + BATCH_SIZE])
+        if not batch:
+            continue
+        if heartbeat is not None and not await heartbeat():
+            result.status, result.error = "stopped", "another run took over"
+            break
+        try:
+            started = datetime.now(timezone.utc)
+            answer = await provider.chat(_messages(categories, batch, answerer.guidance), model=model, temperature=0.0)
+            latency = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
+        except Exception as exc:  # the provider's error, kept short for the person
+            logger.warning("category fallback: model call failed for workspace %s: %s", workspace_id, exc)
+            result.status = "failed"
+            result.error = str(exc)[:300]
+            break
+        try:
+            await record_usage(
+                session,
+                user_id=answerer.user_id,
+                agent_id=answerer.agent_id,
+                conversation_id=None,
+                message_id=None,
+                provider=getattr(provider, "name", "") or "",
+                model=model,
+                kind="categorize",
+                input_tokens=answer.usage.input_tokens,
+                output_tokens=answer.usage.output_tokens,
+                latency_ms=latency,
+            )
+        except Exception:  # usage is bookkeeping: never lose the answers for it
+            logger.exception("category fallback: could not record usage")
+            await session.rollback()
+        # Whatever changed while the model was answering decides what is kept.
+        refusal = await _refusal(session, workspace_id, answerer, mode)
+        if refusal:
+            await session.rollback()
+            result.status, result.error = "stopped", refusal
+            break
+        parsed = parse_answer(answer.content, len(categories), len(batch))
+        to_apply: dict[uuid.UUID, list[tuple[uuid.UUID, Optional[int]]]] = {}
+        for i, row in enumerate(batch, start=1):
+            cat_n, confidence = parsed.get(i, (None, None))
+            category = categories[cat_n - 1] if cat_n else None
+            result.read += 1
+            if category is not None and mode == "apply":
+                # Written by `_apply`, with the category, or not at all.
+                to_apply.setdefault(category.id, []).append((row.id, confidence))
+                continue
+            session.add(
+                CategorySuggestion(
+                    workspace_id=workspace_id,
+                    transaction_id=row.id,
+                    category_id=category.id if category else None,
+                    confidence=confidence,
+                    status="none" if category is None else "pending",
+                    agent_id=answerer.agent_id,
+                )
+            )
+            if category is None:
+                result.unanswered += 1
+            else:
+                result.suggested += 1
+        if not await _held(session, workspace_id):
+            await session.rollback()
+            result.status, result.error = "stopped", "the workspace is suspended"
+            break
+        await session.commit()
+        for category_id, answers in to_apply.items():
+            result.applied += await _apply(session, workspace_id, answers, category_id, answerer.agent_id)
+
+    if result.suggested:
+        await _notify(session, workspace_id)
+    return result
+
+
+async def _notify(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    from app.services import notification_service
+
+    await notification_service.category_suggestions_changed(session, workspace_id)
+
+
+def _messages(categories: list[_Cat], rows: list[_Row], guidance: str):
+    from app.agents.providers.base import ChatMessage
+
+    return [
+        ChatMessage(role="system", content=_SYSTEM),
+        ChatMessage(role="user", content=_prompt(categories, rows, guidance)),
+    ]
+
+
+async def _still_candidates(session: AsyncSession, workspace_id: uuid.UUID, rows: list[_Row]) -> list[_Row]:
+    """The rows of this batch the agent may still read, in their order."""
+    ids = {
+        row_id
+        for row_id in (
+            await session.execute(
+                _candidates_query(workspace_id)
+                .with_only_columns(Transaction.id)
+                .where(Transaction.id.in_([r.id for r in rows]))
+            )
+        ).scalars()
+    }
+    return [r for r in rows if r.id in ids]
+
+
+async def _apply(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    answers: list[tuple[uuid.UUID, Optional[int]]],
+    category_id: uuid.UUID,
+    agent_id: Optional[uuid.UUID],
+) -> int:
+    """Set the agent's category, in apply mode, with its record, in one commit.
+
+    Only rows still open for it are written, and only those get an `applied`
+    record. If nothing can be written (the category deleted meanwhile, the
+    workspace suspended), nothing is kept and a later run reads them again.
+    """
+    from app.services.transaction_service import bulk_update_category
+
+    ids = [transaction_id for transaction_id, _ in answers]
+    try:
+        await bulk_update_category(session, workspace_id, ids, category_id, only_uncategorized=True, commit=False)
+        written = set(
+            (
+                await session.execute(
+                    select(Transaction.id).where(Transaction.id.in_(ids), Transaction.category_id == category_id)
+                )
+            ).scalars()
+        )
+        now = datetime.now(timezone.utc)
+        for transaction_id, confidence in answers:
+            if transaction_id in written:
+                session.add(
+                    CategorySuggestion(
+                        workspace_id=workspace_id,
+                        transaction_id=transaction_id,
+                        category_id=category_id,
+                        confidence=confidence,
+                        status="applied",
+                        agent_id=agent_id,
+                        decided_at=now,
+                    )
+                )
+        if not await _held(session, workspace_id):
+            await session.rollback()
+            return 0
+        await session.commit()
+        return len(written)
+    except Exception:
+        await session.rollback()
+        logger.warning("category fallback: could not apply a category in workspace %s", workspace_id)
+        return 0
+
+
+# --- Suggestions, for people ---------------------------------------------
+
+@dataclass
+class PendingSuggestion:
+    transaction_id: uuid.UUID
+    description: str
+    payee: Optional[str]
+    date: Any
+    amount: Any
+    currency: str
+    category_id: uuid.UUID
+    category_name: str
+    confidence: Optional[int]
+
+
+async def pending_suggestions(
+    session: AsyncSession, workspace_id: uuid.UUID, limit: int = 500
+) -> list[PendingSuggestion]:
+    """Suggestions waiting for a person, on rows still without a category.
+
+    They are reviewed where everything else the software proposes is: the
+    rules page's waiting list.
+    """
+    rows = (
+        await session.execute(
+            select(CategorySuggestion, Transaction, Category.name)
+            .join(Transaction, Transaction.id == CategorySuggestion.transaction_id)
+            .join(Category, Category.id == CategorySuggestion.category_id)
+            .where(
+                CategorySuggestion.workspace_id == workspace_id,
+                CategorySuggestion.status == "pending",
+                Transaction.category_id.is_(None),
+                Transaction.transfer_pair_id.is_(None),
+                Transaction.is_ignored.is_(False),
+                Transaction.has_category_lines.is_(False),
+            )
+            .order_by(Transaction.date.desc(), Transaction.id)
+            .limit(limit)
+        )
+    ).all()
+    return [
+        PendingSuggestion(
+            transaction_id=tx.id,
+            description=tx.description,
+            payee=tx.payee,
+            date=tx.date,
+            amount=tx.amount,
+            currency=tx.currency,
+            category_id=s.category_id,
+            category_name=name,
+            confidence=s.confidence,
+        )
+        for s, tx, name in rows
+    ]
+
+
+@dataclass
+class RuleHint:
+    """A rule the person could create so the agent is no longer needed."""
+
+    field: str  # payee_id, payee or description
+    value: str
+    label: str
+    category_id: uuid.UUID
+    category_name: str
+    count: int
+
+
+def _still_open():
+    """A transaction a suggestion can still be decided for.
+
+    Still without a category, and still the kind of row the agent reads: a
+    row paired as a transfer, ignored or split since drops out of the list.
+    """
+    return select(Transaction.id).where(
+        Transaction.category_id.is_(None),
+        Transaction.transfer_pair_id.is_(None),
+        Transaction.is_ignored.is_(False),
+        Transaction.has_category_lines.is_(False),
+    )
+
+
+async def accept(
+    session: AsyncSession, workspace_id: uuid.UUID, transaction_ids: list[uuid.UUID]
+) -> tuple[int, list[RuleHint]]:
+    """Set the suggested category on each of these transactions, all or nothing.
+
+    Each suggestion is claimed by the same update that marks it accepted, so
+    a Reject that lands at the same moment either wins or finds nothing; the
+    claims and the category writes commit together.
+    """
+    from app.services.transaction_service import bulk_update_category
+
+    claimed = (
+        await session.execute(
+            update(CategorySuggestion)
+            .where(
+                CategorySuggestion.workspace_id == workspace_id,
+                CategorySuggestion.transaction_id.in_(transaction_ids),
+                CategorySuggestion.status == "pending",
+                CategorySuggestion.category_id.is_not(None),
+                CategorySuggestion.transaction_id.in_(_still_open().where(Transaction.workspace_id == workspace_id)),
+            )
+            .values(status="accepted", decided_at=datetime.now(timezone.utc))
+            .returning(CategorySuggestion.transaction_id, CategorySuggestion.category_id)
+            .execution_options(synchronize_session=False)
+        )
+    ).all()
+    by_category: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for transaction_id, category_id in claimed:
+        by_category.setdefault(category_id, []).append(transaction_id)
+    accepted_ids: list[uuid.UUID] = []
+    try:
+        for category_id, ids in by_category.items():
+            await bulk_update_category(
+                session, workspace_id, ids, category_id, only_uncategorized=True, commit=False
+            )
+            accepted_ids += list(
+                (
+                    await session.execute(
+                        select(Transaction.id).where(Transaction.id.in_(ids), Transaction.category_id == category_id)
+                    )
+                ).scalars()
+            )
+        # A row that changed between the claim and the write keeps its
+        # suggestion undecided; it is not counted, and teaches no rule.
+        skipped = [transaction_id for transaction_id, _ in claimed if transaction_id not in set(accepted_ids)]
+        if skipped:
+            await session.execute(
+                update(CategorySuggestion)
+                .where(
+                    CategorySuggestion.workspace_id == workspace_id,
+                    CategorySuggestion.transaction_id.in_(skipped),
+                )
+                .values(status="pending", decided_at=None)
+                .execution_options(synchronize_session=False)
+            )
+        if not await _held(session, workspace_id):
+            raise ValueError("This workspace is suspended")
+    except Exception:
+        await session.rollback()
+        raise
+    await session.commit()
+    changed = len(accepted_ids)
+    if accepted_ids:
+        await _notify(session, workspace_id)
+    return changed, await _rule_hints(session, workspace_id, accepted_ids)
+
+
+async def reject(session: AsyncSession, workspace_id: uuid.UUID, transaction_ids: list[uuid.UUID]) -> int:
+    result = await session.execute(
+        update(CategorySuggestion)
+        .where(
+            CategorySuggestion.workspace_id == workspace_id,
+            CategorySuggestion.transaction_id.in_(transaction_ids),
+            CategorySuggestion.status == "pending",
+        )
+        .values(status="rejected", decided_at=datetime.now(timezone.utc))
+    )
+    await session.commit()
+    await _notify(session, workspace_id)
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def _rule_key(tx: Transaction) -> tuple[str, str, str]:
+    """What a rule for this transaction would match: its payee, else its description."""
+    if tx.payee_id is not None:
+        return ("payee_id", str(tx.payee_id), tx.payee or "")
+    if tx.payee and tx.payee.strip():
+        return ("payee", tx.payee.strip(), tx.payee.strip())
+    return ("description", tx.description, tx.description)
+
+
+async def _rule_hints(
+    session: AsyncSession, workspace_id: uuid.UUID, accepted_ids: list[uuid.UUID]
+) -> list[RuleHint]:
+    """Payees (or descriptions) accepted often enough for one category to deserve a rule."""
+    if not accepted_ids:
+        return []
+    rows = (
+        await session.execute(
+            select(Transaction, CategorySuggestion.category_id)
+            .join(CategorySuggestion, CategorySuggestion.transaction_id == Transaction.id)
+            .where(
+                CategorySuggestion.workspace_id == workspace_id,
+                CategorySuggestion.status == "accepted",
+            )
+        )
+    ).all()
+    counts: dict[tuple[str, str, uuid.UUID], int] = {}
+    labels: dict[tuple[str, str, uuid.UUID], str] = {}
+    just_now: set[tuple[str, str, uuid.UUID]] = set()
+    accepted = set(accepted_ids)
+    for tx, category_id in rows:
+        field_, value, label = _rule_key(tx)
+        key = (field_, value if field_ == "payee_id" else value.strip().lower(), category_id)
+        counts[key] = counts.get(key, 0) + 1
+        labels.setdefault(key, label)
+        if tx.id in accepted:
+            just_now.add(key)
+    wanted = [k for k in just_now if counts[k] >= RULE_HINT_AFTER]
+    if not wanted:
+        return []
+    covered = await _payees_with_rules(session, workspace_id)
+    names = {
+        c.id: c.name
+        for c in (
+            await session.execute(select(Category).where(Category.id.in_({k[2] for k in wanted})))
+        ).scalars()
+    }
+    hints = []
+    for key in wanted:
+        field_, value, category_id = key
+        if field_ == "payee_id" and value in covered:
+            continue
+        if field_ == "payee_id":
+            payee = await session.get(Payee, uuid.UUID(value))
+            label = payee.name if payee else labels[key]
+        else:
+            label = labels[key]
+        hints.append(
+            RuleHint(
+                field=field_,
+                value=value if field_ == "payee_id" else labels[key],
+                label=label,
+                category_id=category_id,
+                category_name=names.get(category_id, ""),
+                count=counts[key],
+            )
+        )
+    return hints
+
+
+async def _payees_with_rules(session: AsyncSession, workspace_id: uuid.UUID) -> set[str]:
+    """Payees a rule already matches on, so no rule is offered for them twice."""
+    from app.services.rule_service import _flatten_conditions, _rule_item_value
+
+    rules = (await session.execute(select(Rule).where(Rule.workspace_id == workspace_id))).scalars().all()
+    out: set[str] = set()
+    for rule in rules:
+        for condition in _flatten_conditions(rule.conditions or []):
+            if _rule_item_value(condition, "field") == "payee_id":
+                out.add(str(_rule_item_value(condition, "value")).lower())
+    return out
+
+
+async def workspaces_with_agent(session: AsyncSession) -> list[uuid.UUID]:
+    """Workspaces the background pass visits.
+
+    Managed: every workspace in use, since the operator turned it on for the
+    instance. Self-hosted: the ones that picked an agent.
+    """
+    if _managed():
+        from app.models.workspace import Workspace
+
+        return list(
+            (
+                await session.execute(
+                    select(Workspace.id).where(Workspace.is_archived.is_(False), Workspace.status == "active")
+                )
+            ).scalars()
+        )
+    return list(
+        (
+            await session.execute(
+                select(CategoryFallbackSettings.workspace_id).where(CategoryFallbackSettings.agent_id.is_not(None))
+            )
+        ).scalars()
+    )

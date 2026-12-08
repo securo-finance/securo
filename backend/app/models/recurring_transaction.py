@@ -39,6 +39,15 @@ class RecurringTransaction(Base):
             "start_date",
             name="uq_recurring_tx",
         ),
+        # One detected record per merchant and direction in a workspace, so two
+        # detection runs that race each other create one set (ADR 0077).
+        # Records a person made by hand leave `detected_key` empty.
+        UniqueConstraint(
+            "workspace_id",
+            "detected_key",
+            "type",
+            name="uq_recurring_tx_detected_key",
+        ),
         CheckConstraint(
             "weekend_adjustment IN ('none', 'previous_friday', 'next_monday')",
             name="ck_recurring_transactions_weekend_adjustment",
@@ -90,6 +99,20 @@ class RecurringTransaction(Base):
     has_category_lines: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
+    # "detected" when Securo created it from a pattern in the transactions
+    # (ADR 0077); null when a person made it.
+    source: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    # The import whose run created this detected record, so undoing that
+    # import can take it back.
+    import_log_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("import_logs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # The merchant key (`recurring_detector_service.merchant_key`) of the
+    # pattern a detected record came from.
+    detected_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     user: Mapped["User"] = relationship()
     account: Mapped[Optional["Account"]] = relationship()

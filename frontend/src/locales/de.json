@@ -1759,7 +1759,11 @@
     "deleted": "Wiederkehrende Transaktion gelöscht",
     "confirmDeleteTitle": "Wiederkehrende Transaktion löschen?",
     "generated": "{{count}} Transaktionen erstellt",
-    "generatePending": "Ausstehende erstellen",
+    "detected": "Erkannt",
+    "detectedFilter": "Wiederkehrende Einträge, die in deinen Transaktionen gefunden wurden",
+    "detectedEmpty": "Keine erkannten wiederkehrenden Einträge",
+    "showAll": "Alle anzeigen",
+    "generatePending":"Ausstehende erstellen",
     "autoGenerate": "Transaktionen automatisch erstellen",
     "autoGenerateHelp": "Erstellt bei jeder Fälligkeit dieser Rechnung eine Transaktion. Deaktivieren, um auf die tatsächliche Belastung (z. B. aus der Banksynchronisierung) zu warten und sie bis dahin nur als anstehend anzuzeigen.",
     "fxEstimate": "Schätzung basierend auf dem aktuellsten Wechselkurs ({{rate}}). Der endgültige Betrag kann abweichen.",
@@ -1936,6 +1940,43 @@
     },
     "activeHint": "Regel aktiv. Klicken zum Deaktivieren",
     "inactiveHint": "Regel inaktiv. Klicken zum Aktivieren"
+  },
+  "categoryFallback": {
+    "title": "Wenn keine Regel greift",
+    "hint": "Was mit einer Transaktion passiert, die keine der Regeln oben kategorisiert hat.",
+    "leaveUncategorized": "Ohne Kategorie lassen",
+    "askAgent": "Einen Agenten fragen",
+    "readOnlyAgent": "Ein Agent kategorisiert sie: {{name}}",
+    "noAgents": "Du hast noch keine Agenten.",
+    "createAgent": "Erstelle einen unter Agenten",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (von einem anderen Mitglied)",
+    "mode": "Modus",
+    "modeSuggest": "Vorschlagen",
+    "modeApply": "Anwenden",
+    "modeSuggestHint": "Der Agent schlägt eine Kategorie vor, und du nimmst sie unter „Wartet auf Sie“ an oder lehnst sie ab.",
+    "modeApplyHint": "Der Agent setzt die Kategorie selbst; du kannst sie weiterhin ändern.",
+    "privacyHint": "Er liest Beschreibung, Empfänger, Betrag und Datum über die LLM-Verbindung des Agenten.",
+    "pending": "Vorschläge zu prüfen: {{count}}",
+    "runNow": "Ältere kategorisieren · {{count}}",
+    "running": "Wird kategorisiert…",
+    "allRead": "Alle Transaktionen ohne Kategorie wurden gelesen.",
+    "runQueued": "Der Agent liest deine Transaktionen ohne Kategorie.",
+    "runError": "Der Agent konnte nicht gestartet werden.",
+    "saveError": "Speichern fehlgeschlagen.",
+    "suggestedByAgentConfidence": "Vom Agenten vorgeschlagen ({{confidence}} % sicher)",
+    "accept": "Annehmen",
+    "reject": "Ablehnen",
+    "accepted": "Kategorien aktualisiert: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× angenommen. Eine Regel erstellen, damit der Agent nicht mehr nötig ist?",
+    "createRule": "Regel erstellen",
+    "ruleCreated": "Regel erstellt",
+    "acceptAll": "Alle annehmen ({{count}})",
+    "queueTitle": "Vom Agenten vorgeschlagene Kategorien",
+    "queueHint": "Transaktionen, die keine Regel kategorisiert hat. Der Agent hat eine Kategorie gewählt; nimm sie an oder lehne sie ab.",
+    "mayBe": "vielleicht",
+    "agentBadge": "Agent",
+    "autoHint": "Neue Transaktionen werden automatisch gelesen, innerhalb einer Minute."
   },
   "categories": {
     "title": "Kategorien",
@@ -5095,6 +5136,10 @@
       "title": "Zuordnungen zu prüfen: {{number}}",
       "detail": "Securo hat mögliche Zuordnungen gefunden und braucht deine Antwort."
     },
+    "categorySuggestion": {
+      "title": "Kategorien zu prüfen: {{number}}",
+      "detail": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
+    },
     "invoice": {
       "title": "{{name}}: Rechnung überfällig",
       "detail": "{{amount}}, fällig am {{date}}."
@@ -5150,9 +5195,17 @@
         "label": "Kontoschließung",
         "hint": "Der Tag, an dem Ihr Konto geschlossen wird, wurde festgelegt oder geändert."
       },
+      "recurring_detected": {
+        "label": "Erkannte wiederkehrende Einträge",
+        "hint": "Aus Mustern in deinen Transaktionen wurden wiederkehrende Einträge erstellt."
+      },
       "agent_routine": {
         "label": "Routinen",
         "hint": "Die Routine eines Agenten hat etwas berichtet."
+      },
+      "category_suggestions": {
+        "label": "Vom Agenten vorgeschlagene Kategorien",
+        "hint": "Der Agent hat Kategorien für Transaktionen vorgeschlagen, die keine Regel erfasst hat."
       }
     },
     "group": {
@@ -5161,6 +5214,13 @@
       "batch": "{{actor}} hat geteilte Ausgaben hinzugefügt: {{number}}",
       "share": "Dein Anteil in {{group}}: {{amount}}",
       "paid": "{{actor}} hat eine Zahlung erfasst"
+    },
+    "detected": {
+      "assistant_one": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "assistant_other": "Dein Assistent hat Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "neutral_one": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrenden Eintrag erstellt.",
+      "neutral_other": "Wir haben Muster in deinen Transaktionen gefunden und {{count}} wiederkehrende Einträge erstellt.",
+      "detail": "Wenn einer davon nicht wirklich wiederkehrend ist, kannst du ihn löschen."
     },
     "routine": {
       "detail": "Routine: {{name}}"

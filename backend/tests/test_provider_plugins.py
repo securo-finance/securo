@@ -4157,3 +4157,41 @@ plugin = Plugin()
     bank = await _bank(session, connection)
     assert PENDING_REPLAY_STATE_KEY not in (bank.settings or {})
     assert CLOSED_ACCOUNT_REPLAY_STATES_KEY not in (bank.settings or {})
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_sync_that_writes_transactions_queues_recurring_detection(
+    session: AsyncSession, ids, provider_catalog, plugin_runner, recurring_detection_queue
+):
+    """ADR 0077: the records a plugin returns go through the bank sync, which
+    queues one detection run after its commit; the first one is a first sync,
+    and a sync that adds nothing queues nothing."""
+    workspace_id, _ = ids
+    connection = await _provider_connection(session, ids)
+    calls: list[tuple[tuple, bool]] = []
+    recurring_detection_queue.side_effect = lambda *args: calls.append((args, session.in_transaction()))
+
+    await connections.sync(session, connection)
+
+    bank = await _bank(session, connection)
+    (account,) = await _rows(session, Account, connection_id=bank.id)
+    assert calls == [((str(workspace_id), [str(account.id)], "first_sync", None), False)]
+
+    await connections.sync(session, connection)
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_sync_survives_a_failing_queue(
+    session: AsyncSession, ids, provider_catalog, plugin_runner, recurring_detection_queue
+):
+    connection = await _provider_connection(session, ids)
+    recurring_detection_queue.side_effect = ConnectionError("broker down")
+
+    await connections.sync(session, connection)
+
+    assert (connection.status, connection.last_error) == ("active", None)
+    recurring_detection_queue.assert_called_once()
+    bank = await _bank(session, connection)
+    (account,) = await _rows(session, Account, connection_id=bank.id)
+    assert len(await _rows(session, Transaction, account_id=account.id)) == 2

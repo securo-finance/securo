@@ -1764,7 +1764,11 @@
     "deleted": "Transazione ricorrente eliminata",
     "confirmDeleteTitle": "Eliminare la transazione ricorrente?",
     "generated": "{{count}} transazioni generate",
-    "generatePending": "Genera in sospeso",
+    "detected": "Rilevata",
+    "detectedFilter": "Ricorrenze trovate nelle tue transazioni",
+    "detectedEmpty": "Nessuna ricorrenza rilevata",
+    "showAll": "Mostra tutte",
+    "generatePending":"Genera in sospeso",
     "autoGenerate": "Genera transazioni automaticamente",
     "autoGenerateHelp": "Crea una transazione ogni volta che questa spesa è in scadenza. Disattiva per attendere l'addebito reale (ad es. dalla sincronizzazione bancaria) e mostrarla solo come in arrivo fino ad allora.",
     "fxEstimate": "Stima basata sull'ultimo tasso di cambio ({{rate}}). L'importo finale può variare.",
@@ -1941,6 +1945,43 @@
     },
     "activeHint": "Regola attiva. Fai clic per disattivarla",
     "inactiveHint": "Regola inattiva. Fai clic per attivarla"
+  },
+  "categoryFallback": {
+    "title": "Quando nessuna regola corrisponde",
+    "hint": "Cosa succede a una transazione che nessuna regola sopra ha categorizzato.",
+    "leaveUncategorized": "Lascia senza categoria",
+    "askAgent": "Chiedi a un agente",
+    "readOnlyAgent": "Le categorizza un agente: {{name}}",
+    "noAgents": "Non hai ancora agenti.",
+    "createAgent": "Creane uno in Agenti",
+    "agent": "Agente",
+    "othersAgent": "{{name}} (di un altro membro)",
+    "mode": "Modalità",
+    "modeSuggest": "Suggerisci",
+    "modeApply": "Applica",
+    "modeSuggestHint": "L'agente suggerisce una categoria e tu la accetti o la rifiuti in «In attesa di te».",
+    "modeApplyHint": "L'agente imposta la categoria da solo; puoi sempre cambiarla.",
+    "privacyHint": "Legge descrizione, beneficiario, importo e data, tramite la connessione LLM dell'agente.",
+    "pending": "Suggerimenti da rivedere: {{count}}",
+    "runNow": "Categorizza le precedenti · {{count}}",
+    "running": "Categorizzazione…",
+    "allRead": "Tutte le transazioni senza categoria sono state lette.",
+    "runQueued": "L'agente sta leggendo le tue transazioni senza categoria.",
+    "runError": "Impossibile avviare l'agente.",
+    "saveError": "Impossibile salvare.",
+    "suggestedByAgentConfidence": "Suggerito dall'agente (sicuro al {{confidence}}%)",
+    "accept": "Accetta",
+    "reject": "Rifiuta",
+    "accepted": "Categorie aggiornate: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, accettato {{count}}×. Creare una regola così l'agente non serve più?",
+    "createRule": "Crea regola",
+    "ruleCreated": "Regola creata",
+    "acceptAll": "Accetta tutti ({{count}})",
+    "queueTitle": "Categorie suggerite dall'agente",
+    "queueHint": "Transazioni che nessuna regola ha categorizzato. L'agente ha scelto una categoria; accettala o rifiutala.",
+    "mayBe": "potrebbe essere",
+    "agentBadge": "Agente",
+    "autoHint": "Le nuove transazioni vengono lette automaticamente, entro un minuto."
   },
   "categories": {
     "title": "Categorie",
@@ -5109,6 +5150,10 @@
       "title": "Corrispondenze da verificare: {{number}}",
       "detail": "Securo ha trovato possibili corrispondenze e attende la tua risposta."
     },
+    "categorySuggestion": {
+      "title": "Categorie da rivedere: {{number}}",
+      "detail": "L'agente ha suggerito categorie per transazioni che nessuna regola ha coperto."
+    },
     "invoice": {
       "title": "{{name}}: fattura scaduta",
       "detail": "{{amount}}, scadeva il {{date}}."
@@ -5164,9 +5209,17 @@
         "label": "Chiusura dell'account",
         "hint": "Il giorno di chiusura del tuo account è stato fissato o cambiato."
       },
+      "recurring_detected": {
+        "label": "Ricorrenze rilevate",
+        "hint": "Sono state create ricorrenze a partire da schemi nelle tue transazioni."
+      },
       "agent_routine": {
         "label": "Routine",
         "hint": "La routine di un agente ha riportato qualcosa."
+      },
+      "category_suggestions": {
+        "label": "Categorie suggerite dall'agente",
+        "hint": "L'agente ha suggerito categorie per transazioni che nessuna regola ha coperto."
       }
     },
     "group": {
@@ -5175,6 +5228,15 @@
       "batch": "{{actor}} ha aggiunto spese condivise: {{number}}",
       "share": "La tua quota in {{group}}: {{amount}}",
       "paid": "{{actor}} ha registrato un pagamento"
+    },
+    "detected": {
+      "assistant_one": "Il tuo assistente ha trovato schemi nelle tue transazioni e ha creato {{count}} ricorrenza.",
+      "assistant_many": "Il tuo assistente ha trovato schemi nelle tue transazioni e ha creato {{count}} ricorrenze.",
+      "assistant_other": "Il tuo assistente ha trovato schemi nelle tue transazioni e ha creato {{count}} ricorrenze.",
+      "neutral_one": "Abbiamo trovato schemi nelle tue transazioni e creato {{count}} ricorrenza.",
+      "neutral_many": "Abbiamo trovato schemi nelle tue transazioni e creato {{count}} ricorrenze.",
+      "neutral_other": "Abbiamo trovato schemi nelle tue transazioni e creato {{count}} ricorrenze.",
+      "detail": "Se qualcuna non è davvero ricorrente, puoi eliminarla."
     },
     "routine": {
       "detail": "Routine: {{name}}"
