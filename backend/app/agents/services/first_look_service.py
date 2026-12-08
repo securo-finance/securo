@@ -68,25 +68,84 @@ _UNCATEGORIZED_LABEL = {
     "es": "Ver las transacciones sin categoría",
     "en": "See the uncategorized transactions",
 }
-_ROUTINE_NAME = {"pt": "Resumo semanal", "es": "Resumen semanal", "en": "Weekly check-in"}
-#: Run later, alone, by the assistant: written to make sense without this chat.
-_ROUTINE_INSTRUCTIONS = (
-    "Look at what changed in the last 7 days: new transactions, the categories that took the most, "
-    "anything unusual (a charge much larger than usual, a new subscription, a recurring bill that did "
-    "not come), budgets close to their limit and how the goals moved. Tell the person in a few short "
-    "sentences, with the numbers, and suggest one thing they could do this week. If transactions are "
-    "waiting for a category, say how many."
-)
-_ROUTINE_SCHEDULE = {"frequency": "weekly", "weekdays": ["mon"], "time": "09:00"}
+#: The routines the first look offers, each a `create_routine` card the
+#: person applies or not. Name and instructions in their language: the card
+#: shows both, and the assistant reads either when the routine runs. Each one
+#: is written to make sense alone, without this chat. The investments one is
+#: offered only when investments came in.
+WEEKLY = "weekly_spending"
+INVESTMENTS = "investments_bulletin"
+_ROUTINES: dict[str, dict[str, Any]] = {
+    WEEKLY: {
+        "schedule": {"frequency": "weekly", "weekdays": ["mon"], "time": "09:00"},
+        "when": "every Monday at 9:00",
+        "what": "a summary of how last week's spending went",
+        "name": {"pt": "Resumo semanal dos gastos", "es": "Resumen semanal de gastos", "en": "Weekly spending summary"},
+        "instructions": {
+            "en": (
+                "Look at the last 7 days: what was spent and received, the categories that took the most "
+                "compared with an ordinary week, anything unusual (a charge much larger than usual, a new "
+                "subscription, a recurring bill that did not come), budgets close to their limit and how the "
+                "goals moved. Tell the person in a few short sentences, with the numbers, and suggest one "
+                "thing they could do this week. If transactions wait for a category, say how many."
+            ),
+            "pt": (
+                "Olhe os últimos 7 dias: o que foi gasto e recebido, as categorias que mais pesaram em "
+                "comparação com uma semana normal, qualquer coisa fora do comum (uma cobrança bem maior que "
+                "o normal, uma assinatura nova, uma conta recorrente que não veio), orçamentos perto do limite "
+                "e como as metas andaram. Conte para a pessoa em poucas frases, com os números, e sugira uma "
+                "coisa que ela possa fazer nesta semana. Se houver transações sem categoria, diga quantas."
+            ),
+            "es": (
+                "Mira los últimos 7 días: lo gastado y lo recibido, las categorías que más pesaron frente a "
+                "una semana normal, cualquier cosa fuera de lo común (un cargo mucho mayor de lo habitual, una "
+                "suscripción nueva, una factura recurrente que no llegó), presupuestos cerca del límite y cómo "
+                "avanzaron las metas. Cuéntaselo a la persona en pocas frases, con los números, y sugiere una "
+                "cosa que pueda hacer esta semana. Si hay transacciones sin categoría, di cuántas."
+            ),
+        },
+    },
+    INVESTMENTS: {
+        "schedule": {"frequency": "weekly", "weekdays": ["fri"], "time": "19:00"},
+        "when": "every Friday at 19:00, after the markets close",
+        "what": "a bulletin on their investments for the week",
+        "name": {
+            "pt": "Boletim semanal dos investimentos",
+            "es": "Boletín semanal de inversiones",
+            "en": "Weekly investments bulletin",
+        },
+        "instructions": {
+            "en": (
+                "The markets just closed for the week. Look at the person's investments: the total and how it "
+                "moved this week, the holdings that rose or fell the most, how the money is spread across "
+                "types and whether one holding or type weighs too much, and any maturity coming up. Tell them "
+                "in a few short sentences, with the numbers. Explain, never tell them to buy or sell."
+            ),
+            "pt": (
+                "O mercado acabou de fechar a semana. Olhe os investimentos da pessoa: o total e como ele "
+                "variou na semana, os ativos que mais subiram ou caíram, como o dinheiro está distribuído "
+                "entre os tipos e se algum ativo ou tipo pesa demais, e algum vencimento próximo. Conte em "
+                "poucas frases, com os números. Explique, nunca diga para comprar ou vender."
+            ),
+            "es": (
+                "Los mercados acaban de cerrar la semana. Mira las inversiones de la persona: el total y cómo "
+                "varió en la semana, las posiciones que más subieron o bajaron, cómo se reparte el dinero entre "
+                "tipos y si alguna posición o tipo pesa demasiado, y algún vencimiento cercano. Cuéntaselo en "
+                "pocas frases, con los números. Explica, nunca digas que compre o venda."
+            ),
+        },
+    },
+}
 
 _PROMPT = """You are the person's finance assistant in Securo. Their first transactions just came in ({how}), and when they set up the app you promised to tell them what you see. This message continues that chat.
-Write in the language "{language}", plain text, two or three short paragraphs, no headings, no lists, at most 7 sentences.
-- Say briefly what came in (how many transactions, over which months) and the one or two things that stand out most in the facts: where most of the money goes, recurring charges, transactions waiting for a category (a statement often arrives with none categorized yet: say you can help sort them).
-- If investments are listed, comment on them in one or two sentences: how the money is spread across types and whether it is concentrated in one. Never tell them to buy or sell anything.
-- If no investments or assets are listed, ask whether they have any (investments, a home, a car) and say that adding them in Assets completes their net worth.
-- End by offering a weekly check-in where you look at what changed and tell them.
-Buttons for Assets and the check-in appear under your message by themselves: never mention buttons, cards or the app's screens.
-Quote numbers exactly as given, never invent one. Write amounts as money is written in that language (for example $4,200 or R$ 4.200,00) and dates as a person would say them (for example September to December). Do not use em dashes.
+Write in the language "{language}", plain text, short paragraphs, no headings, no lists, at most 10 sentences, in this order:
+1. What came in (how many transactions, over which months) and the one or two things that stand out most in the facts: where most of the money goes, recurring charges, transactions waiting for a category (a statement often arrives with none categorized yet: say you can help sort them).
+2. The weekly spending summary from the offers: say plainly what you would do and when (for example: every Monday morning I look at how last week's spending went and send you a short summary, with what changed and one thing worth doing), and ask whether they want it.
+3. If investments are listed, comment on them in one or two sentences: how the money is spread across types and whether it is concentrated in one. Never tell them to buy or sell anything. Then, if the offers include the investments bulletin, offer it the same way: when, and what it would cover.
+   If no investments or assets are listed instead, ask whether they have any (investments, a home, a car) and say that adding them in Assets completes their net worth.
+The summaries arrive in their notifications. Buttons for each offer and for Assets appear under your message by themselves: never mention buttons, cards or the app's screens.
+Quote numbers exactly as given, never invent one. Write amounts as money is written in that language (for example $4,200 or R$ 4.200,00), dates and times as a person would say them (for example September to December, Monday at 9). Do not use em dashes.
+Offers: {offers}
 Facts: {facts}"""
 
 
@@ -233,14 +292,15 @@ def _link(page: str, label: str, filters: Optional[dict] = None) -> Optional[dic
     return result["data"] if result.get("ok") else None
 
 
-def _routine(agent: Agent, workspace: Workspace, language: str) -> Optional[dict]:
+def _routine(key: str, agent: Agent, workspace: Workspace, language: str) -> Optional[dict]:
     from app.agents.services import routine_schedule
     from app.core.app_clock import workspace_timezone
 
+    spec = _ROUTINES[key]
     tz_name = workspace_timezone(workspace.timezone).key
     now = datetime.now(timezone.utc)
     try:
-        rule = routine_schedule.normalize(dict(_ROUTINE_SCHEDULE), tz=tz_name, now=now)
+        rule = routine_schedule.normalize(dict(spec["schedule"]), tz=tz_name, now=now)
     except routine_schedule.ScheduleError:
         return None
     first = routine_schedule.next_run(rule, tz=tz_name, after=now)
@@ -248,8 +308,8 @@ def _routine(agent: Agent, workspace: Workspace, language: str) -> Optional[dict
         "kind": "create_routine",
         "proposed": {
             "agent_id": str(agent.id),
-            "name": _label(_ROUTINE_NAME, language),
-            "instructions": _ROUTINE_INSTRUCTIONS,
+            "name": _label(spec["name"], language),
+            "instructions": _label(spec["instructions"], language),
             "schedule": rule,
             "notify": "always",
             "timezone": tz_name,
@@ -259,22 +319,33 @@ def _routine(agent: Agent, workspace: Workspace, language: str) -> Optional[dict
     }
 
 
+def offers(found: dict[str, Any]) -> list[str]:
+    """The routines to offer, in the order the message speaks of them."""
+    return [WEEKLY, INVESTMENTS] if found.get("investments") else [WEEKLY]
+
+
 def buttons(found: dict[str, Any], agent: Agent, workspace: Workspace, language: str) -> list[tuple[str, dict]]:
-    """(tool name, result data) for each button under the message, in order."""
+    """(tool name, result data) for each button under the message, in the
+    order the message speaks of them: the transactions and the weekly
+    summary, then the investments (or Assets) and their bulletin."""
     out: list[tuple[str, dict]] = []
+    if found.get("waiting_for_category"):
+        link = _link("transactions", _label(_UNCATEGORIZED_LABEL, language), {"uncategorized": True})
+        if link:
+            out.append(("show_page", link))
+    weekly = _routine(WEEKLY, agent, workspace, language)
+    if weekly:
+        out.append(("propose_create_routine", weekly))
     if found.get("investments"):
         link = _link("assets", _label(_INVESTMENTS_LABEL, language))
     else:
         link = _link("assets", _label(_ASSETS_LABEL, language))
     if link:
         out.append(("show_page", link))
-    if found.get("waiting_for_category"):
-        link = _link("transactions", _label(_UNCATEGORIZED_LABEL, language), {"uncategorized": True})
-        if link:
-            out.append(("show_page", link))
-    routine = _routine(agent, workspace, language)
-    if routine:
-        out.append(("propose_create_routine", routine))
+    if INVESTMENTS in offers(found):
+        bulletin = _routine(INVESTMENTS, agent, workspace, language)
+        if bulletin:
+            out.append(("propose_create_routine", bulletin))
     return out
 
 
@@ -348,13 +419,19 @@ async def _release(session: AsyncSession, workspace_id: uuid.UUID, done: bool) -
 
 
 async def _write(session: AsyncSession, agent: Agent, language: str, how: str, found: dict) -> Optional[str]:
+    offered = [{"what": _ROUTINES[k]["what"], "when": _ROUTINES[k]["when"]} for k in offers(found)]
     from app.agents.providers.base import ChatMessage
     from app.agents.runtime.executor import _provider_and_model_for
 
     provider, model = await _provider_and_model_for(session, agent)
     if not model:
         return None
-    system = _PROMPT.format(how=how, language=language, facts=json.dumps(found, ensure_ascii=False, default=str))
+    system = _PROMPT.format(
+        how=how,
+        language=language,
+        offers=json.dumps(offered, ensure_ascii=False),
+        facts=json.dumps(found, ensure_ascii=False, default=str),
+    )
     response = await provider.chat(
         [ChatMessage(role="system", content=system), ChatMessage(role="user", content="Write the message now.")],
         model=model,
@@ -443,7 +520,20 @@ The first steps they have not taken yet, most useful first:
 How to use them: always answer what the person asked first. Then, only when the conversation leaves room for it, offer the next step in one short sentence, in your own words, and act with your tools (propose, open a page) once they agree. Never more than one step per message, never a list of steps. When they decline one or change the subject, drop it and do not bring it back in this chat. When nothing above is left, or they only want to talk about something else, just help them."""
 
 
-def _topics(progress, found_assets: bool, found_investments: bool, waiting: int, has_routine: bool, audience: str) -> list[str]:
+def _about_investments(text: str) -> bool:
+    folded = text.casefold()
+    return "invest" in folded or "inversi" in folded
+
+
+def _topics(
+    progress,
+    found_assets: bool,
+    found_investments: bool,
+    waiting: int,
+    has_weekly: bool,
+    has_bulletin: bool,
+    audience: str,
+) -> list[str]:
     out: list[str] = []
     if not progress.transactions:
         out.append("Bring their numbers in: connect a bank or import a statement (open the import page).")
@@ -457,8 +547,16 @@ def _topics(progress, found_assets: bool, found_investments: bool, waiting: int,
         out.append("No budget yet: propose one on the category that takes the most flexible money.")
     if not progress.goal:
         out.append("No goal yet: ask what they are saving for (an emergency fund is a good first one) and propose the goal.")
-    if not has_routine:
-        out.append("No weekly check-in yet: offer a routine where you look at what changed each week and tell them.")
+    if not has_weekly:
+        out.append(
+            "No weekly spending summary yet: offer a routine where every Monday morning you look at how last "
+            "week's spending went and send them a short summary (propose the routine)."
+        )
+    if found_investments and not has_bulletin:
+        out.append(
+            "No investments bulletin yet: offer a routine every Friday evening, after the markets close, on "
+            "how their investments moved that week (propose the routine)."
+        )
     if not progress.shared and audience in ("couple", "business"):
         out.append("They share their money with others: suggest inviting them to the workspace, each with their own login.")
     return out
@@ -495,9 +593,13 @@ async def agenda_primer(
             select(Asset.type).where(Asset.workspace_id == workspace_id, Asset.is_archived.is_(False))
         )
     ).scalars().all()
-    has_routine = bool(
-        await session.scalar(select(AgentRoutine.id).where(AgentRoutine.workspace_id == workspace_id).limit(1))
-    )
+    routines = (
+        await session.execute(
+            select(AgentRoutine.name, AgentRoutine.instructions).where(AgentRoutine.workspace_id == workspace_id)
+        )
+    ).all()
+    has_bulletin = any(_about_investments(f"{name} {text}") for name, text in routines)
+    has_weekly = any(not _about_investments(f"{name} {text}") for name, text in routines)
     waiting = 0
     if progress.transactions:
         summary = await dashboard_service.get_summary(session, workspace_id, user_id)
@@ -507,7 +609,8 @@ async def agenda_primer(
         found_assets=bool(assets),
         found_investments=any(t in INVESTMENT_TYPES for t in assets),
         waiting=waiting,
-        has_routine=has_routine,
+        has_weekly=has_weekly,
+        has_bulletin=has_bulletin,
         audience=str(record.get("audience") or "personal"),
     )
     listed = "\n".join(f"- {t}" for t in topics) or "- (none left)"

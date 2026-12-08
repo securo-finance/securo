@@ -97,21 +97,26 @@ async def test_comes_back_once_with_what_came_in(session, test_user, test_worksp
     assert [m.role for m in rows] == ["assistant", "assistant", "tool", "tool", "tool"]
     look = rows[1]
     assert look.content.startswith("Five transactions")
-    assert [c["name"] for c in look.tool_calls] == ["show_page", "show_page", "propose_create_routine"]
+    # In the order the message speaks of them: the transactions and the
+    # weekly summary, then Assets.
+    assert [c["name"] for c in look.tool_calls] == ["show_page", "propose_create_routine", "show_page"]
     assert all(c["id"].startswith(f"first_look_{conversation.id.hex}_") for c in look.tool_calls)
-    assets, uncategorized, routine = (m.tool_result["data"] for m in rows[2:])
-    # No investments came in: the button asks for them.
-    assert assets["url"] == "/assets" and assets["label"] == "Add an asset or investment"
+    uncategorized, routine, assets = (m.tool_result["data"] for m in rows[2:])
     assert uncategorized["url"].startswith("/transactions") and "uncategorized" in uncategorized["url"]
     assert routine["kind"] == "create_routine"
     assert routine["proposed"]["agent_id"] == str(agent.id)
-    assert routine["proposed"]["schedule"]["frequency"] == "weekly"
+    assert routine["proposed"]["name"] == "Weekly spending summary"
+    assert routine["proposed"]["schedule"]["weekdays"] == [0]
+    # No investments came in: the button asks for them, and no bulletin is offered.
+    assert assets["url"] == "/assets" and assets["label"] == "Add an asset or investment"
     # The model saw the numbers it may quote.
     system = provider.prompts[0][0].content
     facts = json.loads(system.split("Facts: ", 1)[1])
     assert facts["transactions"] == 5
     assert facts["waiting_for_category"] >= 1
     assert "investments" not in facts
+    offered = json.loads(system.split("Offers: ", 1)[1].split("\n", 1)[0])
+    assert [o["when"] for o in offered] == ["every Monday at 9:00"]
 
     await session.refresh(test_workspace)
     assert test_workspace.onboarding.get(first_look_service.DONE_KEY)
@@ -141,7 +146,14 @@ async def test_looks_at_the_investments_that_came_in(session, test_user, test_wo
     assert facts["investments"]["count"] == 1
     assert facts["investments"]["by_type"][0]["type"] == "fund"
     rows = await _messages(session, outcome.conversation_id)
-    assert rows[2].tool_result["data"]["label"] == "See your investments"
+    names = [c["name"] for c in rows[1].tool_calls]
+    assert names == ["show_page", "propose_create_routine", "show_page", "propose_create_routine"]
+    assert rows[4].tool_result["data"]["label"] == "See your investments"
+    bulletin = rows[5].tool_result["data"]["proposed"]
+    assert bulletin["name"] == "Weekly investments bulletin"
+    assert bulletin["schedule"]["weekdays"] == [4] and bulletin["schedule"]["time"] == "19:00"
+    offered = json.loads(provider.prompts[0][0].content.split("Offers: ", 1)[1].split("\n", 1)[0])
+    assert len(offered) == 2 and "markets close" in offered[1]["when"]
 
 
 @pytest.mark.asyncio
@@ -153,8 +165,10 @@ async def test_speaks_the_persons_language(session, test_user, test_workspace, t
         outcome = await first_look_service.run(session, test_workspace.id)
 
     rows = await _messages(session, outcome.conversation_id)
-    assert rows[2].tool_result["data"]["label"] == "Adicionar um bem ou investimento"
-    assert rows[4].tool_result["data"]["proposed"]["name"] == "Resumo semanal"
+    routine = rows[3].tool_result["data"]["proposed"]
+    assert routine["name"] == "Resumo semanal dos gastos"
+    assert routine["instructions"].startswith("Olhe os últimos 7 dias")
+    assert rows[4].tool_result["data"]["label"] == "Adicionar um bem ou investimento"
     assert '"pt-BR"' in provider.prompts[0][0].content
 
 
@@ -259,7 +273,9 @@ async def test_the_agenda_carries_what_was_said_and_the_open_steps(session, test
     assert "Whenever you need me..." in primer
     assert "wait for a category" in primer
     assert "investments, a home or a car" in primer
-    assert "No budget yet" in primer and "No goal yet" in primer and "weekly check-in" in primer
+    assert "No budget yet" in primer and "No goal yet" in primer and "weekly spending summary" in primer
+    # No investments: no bulletin to offer.
+    assert "investments bulletin" not in primer
     assert "Never more than one step per message" in primer
 
 
@@ -277,7 +293,28 @@ async def test_a_step_taken_leaves_the_agenda(session, test_user, test_workspace
 
     assert primer is not None
     assert "investments, a home or a car" not in primer
-    assert "weekly check-in" not in primer
+    assert "weekly spending summary" not in primer
+
+
+@pytest.mark.asyncio
+async def test_the_agenda_offers_the_bulletin_with_investments(session, test_user, test_workspace, test_transactions):
+    from app.agents.models.routine import AgentRoutine
+
+    agent, conversation = await _chat(session, test_user, test_workspace)
+    session.add(Asset(user_id=test_user.id, workspace_id=test_workspace.id, name="Ibovespa ETF", type="etf", currency="BRL"))
+    await session.commit()
+
+    primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert "investments bulletin" in primer
+
+    session.add(AgentRoutine(workspace_id=test_workspace.id, user_id=test_user.id, agent_id=agent.id,
+                             name="Boletim semanal dos investimentos", instructions="Olhe",
+                             schedule={"frequency": "weekly"}))
+    await session.commit()
+    primer = await first_look_service.agenda_primer(session, test_workspace.id, conversation.id, test_user.id)
+    assert "investments bulletin" not in primer
+    # The bulletin is not the spending summary: that one is still to offer.
+    assert "weekly spending summary" in primer
 
 
 @pytest.mark.asyncio

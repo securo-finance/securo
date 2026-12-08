@@ -293,7 +293,9 @@ async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, age
         facts=json.dumps(facts, ensure_ascii=False, default=str),
     )
     try:
-        text = await _ask(session, agent, system, "Write the opening message now.", max_tokens=300)
+        # Room for a model that reasons before it writes; the prompt keeps the
+        # text itself to a few sentences.
+        text = await _ask(session, agent, system, "Write the opening message now.", max_tokens=2000)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 (the opening is a bonus: any failure means none)
