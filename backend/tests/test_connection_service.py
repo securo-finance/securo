@@ -5762,6 +5762,19 @@ async def test_eb_exact_ref_agreeing_counterparty_promotes_generic_pending_label
     )
     assert _eb_exact_ref_contradicts(no_party_a, no_party_b) is True
 
+    # Held row with no creditor name (shared IBAN only) and generic label in
+    # `additional_information` (no remittance) still settles to the named merchant.
+    iban_hold_raw = dict(pending_raw)
+    iban_hold_raw.pop("creditor", None)
+    iban_hold_raw.pop("remittance_information", None)
+    iban_hold_raw["additional_information"] = "CARD AUTHORIZATION"
+    assert _eb_exact_ref_contradicts(iban_hold_raw, booked_raw) is False
+
+    # Blank entry with no text still matches a named entry under the same reference.
+    blank_raw = dict(iban_hold_raw)
+    blank_raw.pop("additional_information", None)
+    assert _eb_exact_ref_contradicts(blank_raw, booked_raw) is False
+
 
 @pytest.mark.asyncio
 async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
@@ -5842,6 +5855,97 @@ async def test_eb_exact_ref_shared_processor_keeps_distinct_merchants_apart(
     pp_same = dict(pp_b)
     pp_same["remittance_information"] = ["PAYPAL *SPOTIFY AB LONDON"]
     assert _eb_exact_ref_contradicts(pp_a, pp_same) is False
+
+    # Asymmetric shared-processor cases: when only one side names `PAYPAL`, its
+    # sub-merchant (`SPOTIFY` or `NETFLIX`) must still appear in the other side.
+    pp_asym_spotify = dict(pending_raw)
+    pp_asym_spotify["entry_reference"] = "AUTH-9912"
+    pp_asym_spotify["creditor"] = {"name": "PAYPAL"}
+    pp_asym_spotify["remittance_information"] = ["PAYPAL *SPOTIFY"]
+    pp_asym_netflix = dict(booked_raw)
+    pp_asym_netflix["entry_reference"] = "AUTH-9912"
+    pp_asym_netflix["creditor"] = {"name": "PAYPAL"}
+    pp_asym_netflix["remittance_information"] = ["NETFLIX INTL"]
+    assert _eb_exact_ref_contradicts(pp_asym_spotify, pp_asym_netflix) is True
+
+    pp_asym_rev_a = dict(pending_raw)
+    pp_asym_rev_a["entry_reference"] = "AUTH-9913"
+    pp_asym_rev_a["creditor"] = {"name": "PAYPAL"}
+    pp_asym_rev_a["remittance_information"] = ["SPOTIFY AB"]
+    pp_asym_rev_b = dict(booked_raw)
+    pp_asym_rev_b["entry_reference"] = "AUTH-9913"
+    pp_asym_rev_b["creditor"] = {"name": "PAYPAL"}
+    pp_asym_rev_b["remittance_information"] = ["PAYPAL *NETFLIX"]
+    assert _eb_exact_ref_contradicts(pp_asym_rev_a, pp_asym_rev_b) is True
+
+    # End-to-end sync check for asymmetric PAYPAL *SPOTIFY -> NETFLIX INTL:
+    # must keep two separate rows and preserve Spotify's note on Spotify.
+    conn2, account2 = await _eb_account(session, test_user.id, test_workspace.id)
+    account2_id = account2.id
+    asym_hold_txn = _eb_txn(pp_asym_spotify, status="pending")
+    asym_hold_row = _bankinter_row(test_user.id, test_workspace.id, account2, asym_hold_txn)
+    asym_hold_row.status = "pending"
+    asym_hold_row.notes = "spotify note"
+    session.add(asym_hold_row)
+    await session.commit()
+    asym_hold_id = asym_hold_row.id
+
+    await _sync_eb(
+        session, conn2, test_workspace.id, test_user.id, [_eb_txn(pp_asym_netflix, status="posted")]
+    )
+    rows2 = await _account_rows(session, account2_id)
+    assert len(rows2) == 2
+    by_id2 = {row.id: row for row in rows2}
+    assert by_id2[asym_hold_id].notes == "spotify note"
+    assert by_id2[asym_hold_id].description == "PAYPAL *SPOTIFY"
+    other2 = next(row for row in rows2 if row.id != asym_hold_id)
+    assert other2.description == "NETFLIX INTL"
+    assert other2.notes != "spotify note"
+
+    # Two posted debits on consecutive booking dates sharing entry_reference and
+    # creditor IBAN, with no creditor name and no remittance, naming distinct
+    # merchants in `additional_information` (`SPOTIFY AB` vs `NETFLIX INTL`),
+    # must stay two rows rather than merging via Path 4.
+    conn3, account3 = await _eb_account(session, test_user.id, test_workspace.id)
+    account3_id = account3.id
+    addinfo_a = _santander_payload(
+        "AUTH-9914",
+        booking_date="2026-09-21",
+        value_date="2026-09-21",
+        remittance="placeholder",
+        amount="11.99",
+    )
+    addinfo_a.pop("remittance_information", None)
+    addinfo_a["creditor_account"] = {"iban": "LU12000000000000000001"}
+    addinfo_a["additional_information"] = "SPOTIFY AB"
+    addinfo_b = _santander_payload(
+        "AUTH-9914",
+        booking_date="2026-09-22",
+        value_date="2026-09-22",
+        remittance="placeholder",
+        amount="11.99",
+    )
+    addinfo_b.pop("remittance_information", None)
+    addinfo_b["creditor_account"] = {"iban": "LU12000000000000000001"}
+    addinfo_b["additional_information"] = "NETFLIX INTL"
+    assert _eb_exact_ref_contradicts(addinfo_a, addinfo_b) is True
+
+    tx_add_a = _eb_txn(addinfo_a, status="posted")
+    row_add_a = _bankinter_row(test_user.id, test_workspace.id, account3, tx_add_a)
+    row_add_a.notes = "spotify addinfo note"
+    session.add(row_add_a)
+    await session.commit()
+    add_a_id = row_add_a.id
+
+    await _sync_eb(
+        session, conn3, test_workspace.id, test_user.id, [_eb_txn(addinfo_b, status="posted")]
+    )
+    rows3 = await _account_rows(session, account3_id)
+    assert len(rows3) == 2
+    by_id3 = {row.id: row for row in rows3}
+    assert by_id3[add_a_id].notes == "spotify addinfo note"
+    other3 = next(row for row in rows3 if row.id != add_a_id)
+    assert other3.notes != "spotify addinfo note"
 
 
 @pytest.mark.asyncio

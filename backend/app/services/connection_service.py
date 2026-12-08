@@ -3739,43 +3739,59 @@ def _eb_remittance_matches_counterparty(
     )
 
 
+def _eb_entry_text(raw: dict) -> Optional[str]:
+    """Merchant or remittance text outside structured counterparty fields."""
+    rem = _eb_remittance(raw)
+    if rem is not None:
+        return rem
+    additional = raw.get("additional_information")
+    if isinstance(additional, str) and additional.strip():
+        return additional.strip()
+    return None
+
+
 def _eb_agreed_counterparty_allows_remittance_change(
     held: dict, incoming: dict,
 ) -> bool:
     """Whether agreeing structured counterparties justify a remittance change.
 
-    Allows a generic pending authorization label (e.g. `CARD AUTHORIZATION`)
-    to settle into the named merchant (`ALPHA MARKET`) when structured
-    counterparty identity agrees and at least one side's remittance agrees with
-    that counterparty name. Refuses to override conflicting merchant
-    remittances under a shared payment processor (e.g. `PAYPAL EUROPE` with
-    `SPOTIFY AB` vs `NETFLIX INTL`, a 1-word processor like `PAYPAL` with
-    `PAYPAL *SPOTIFY` vs `PAYPAL *NETFLIX`, or a shared processor IBAN with no
-    matching counterparty name).
+    Allows a blank entry (no remittance or `additional_information`) or a
+    generic pending authorization label (e.g. `CARD AUTHORIZATION`) to settle
+    into the named merchant (`ALPHA MARKET`) when structured counterparty
+    identity agrees and at least one side's text confirms that counterparty
+    without introducing conflicting sub-merchant tokens. Refuses to override
+    conflicting merchant text under a shared payment processor (including
+    asymmetric `PAYPAL *SPOTIFY` vs `NETFLIX INTL` or no-remittance entries
+    carrying conflicting `additional_information` under a shared IBAN).
     """
     if not _eb_counterparties_agree(held, incoming):
         return False
-    held_rem = _eb_remittance(held)
-    incoming_rem = _eb_remittance(incoming)
-    if held_rem is None or incoming_rem is None:
+    held_text = _eb_entry_text(held)
+    incoming_text = _eb_entry_text(incoming)
+    if held_text is None or incoming_text is None:
         return True
     held_party = _eb_counterparty(held)
     incoming_party = _eb_counterparty(incoming)
-    held_matches = _eb_remittance_matches_counterparty(held_party, held_rem)
-    incoming_matches = _eb_remittance_matches_counterparty(incoming_party, incoming_rem)
+    held_matches = _eb_remittance_matches_counterparty(held_party, held_text)
+    incoming_matches = _eb_remittance_matches_counterparty(incoming_party, incoming_text)
     if not held_matches and not incoming_matches:
         return False
+    party_words = _eb_merchant_words(held_party) | _eb_merchant_words(incoming_party)
+    held_words = _eb_merchant_words(held_text)
+    incoming_words = _eb_merchant_words(incoming_text)
+    held_extra = held_words - party_words
+    incoming_extra = incoming_words - party_words
     if held_matches and incoming_matches:
-        party_words = _eb_merchant_words(held_party) | _eb_merchant_words(incoming_party)
-        held_extra = _eb_merchant_words(held_rem) - party_words
-        incoming_extra = _eb_merchant_words(incoming_rem) - party_words
         if held_extra and incoming_extra:
             return (
                 len(held_extra & incoming_extra)
                 / min(len(held_extra), len(incoming_extra))
                 >= 0.9
             )
-    return True
+        return True
+    if held_matches:
+        return not held_extra or held_extra <= incoming_words
+    return not incoming_extra or incoming_extra <= held_words
 
 
 def _eb_exact_ref_contradicts(held: dict, incoming: dict) -> bool:
