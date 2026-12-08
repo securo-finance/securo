@@ -47,7 +47,7 @@ RUN_LIMIT = 200
 RULE_HINT_AFTER = 3
 # How many of the person's past decisions travel with each request, and how
 # many similar transactions one correction offers to file along with it.
-PAST_DECISIONS_LIMIT = 30
+PAST_DECISIONS_LIMIT = 50
 SIMILAR_LIMIT = 200
 # Decided rows read back to pick the past decisions from.
 _PAST_DECISIONS_SCAN = 500
