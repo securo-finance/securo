@@ -1341,8 +1341,7 @@ async def get_account_summary(
             )
         )
         cycle = start_after_published_bill(
-            cycle, date_from, account.statement_close_day,
-            account.payment_due_day, latest_due,
+            cycle, date_from, account.statement_close_day, latest_due,
         )
 
     def _membership():

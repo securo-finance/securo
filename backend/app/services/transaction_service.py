@@ -873,7 +873,7 @@ async def get_transactions(
                         )
                     )
                     cycle = start_after_published_bill(
-                        cycle, from_date, acct_row[1], acct_row[2], latest_due,
+                        cycle, from_date, acct_row[1], latest_due,
                     )
     if cycle is not None and bill_id is not None:
         # A published bill's view sends its due-to-due window, which can

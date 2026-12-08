@@ -2134,6 +2134,47 @@ class TestOverrideOnCycleWithoutPublishedBill:
         assert open_total == pytest.approx(255.55)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("today", [date(2026, 11, 28), date(2026, 12, 1)])
+    async def test_override_after_an_earlier_due_day_stays_on_one_bar(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch, today,
+    ):
+        """The newest bill closed 10-25 and was published due 11-20, and
+        the card's due day then moved earlier, to 5. Only the bar whose
+        cycle opens on that bill's close starts at its due date. The bar
+        after it keeps its own previous due date (12-05), so an override
+        on 11-28 shows on the first bar and not on both."""
+        from app.models.credit_card_bill import CreditCardBill
+
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, today)
+        now = datetime.now(timezone.utc)
+        session.add(CreditCardBill(
+            user_id=test_user.id, account_id=account.id, external_id="nov",
+            due_date=date(2026, 11, 20), total_amount=Decimal("0"),
+            currency="BRL", created_at=now, updated_at=now,
+        ))
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 15), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = date(2026, 11, 28)
+        apply_effective_date(moved, account)
+        await session.commit()
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert moved.id in closed_ids
+        assert closed_total == pytest.approx(55.55)
+        assert moved.id not in open_ids
+        assert open_total == pytest.approx(0)
+
+    @pytest.mark.asyncio
     async def test_cycle_follows_the_account_list_over_account_id(
         self, session, test_user, test_workspace, test_connection,
         cc_account_close25_due5, monkeypatch,
