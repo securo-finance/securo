@@ -1745,8 +1745,13 @@ export const onboarding = {
   ): Promise<{ question: string | null; suggestions: { label: string; value: string | null }[] }> =>
     (await api.post('/agents/onboarding/follow-up', body)).data,
   /** The assistant's opening message, saved as a new chat (agents on only). */
-  greeting: async (signOff?: string): Promise<{ agent_id: string; conversation_id: string }> =>
-    (await api.post('/agents/onboarding/greeting', signOff ? { sign_off: signOff } : {})).data,
+  greeting: async (signOff?: string, title?: string): Promise<{ agent_id: string; conversation_id: string }> =>
+    (
+      await api.post('/agents/onboarding/greeting', {
+        ...(signOff ? { sign_off: signOff } : {}),
+        ...(title ? { title } : {}),
+      })
+    ).data,
 }
 
 export const dashboard = {

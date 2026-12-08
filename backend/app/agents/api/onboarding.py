@@ -261,6 +261,9 @@ class GreetingRequest(BaseModel):
     #: chat's first message: where to find the assistant from now on. Written
     #: by the app, not by the model.
     sign_off: Optional[str] = Field(default=None, max_length=500)
+    #: The chat's name in the conversations list, in the person's language;
+    #: written by the app, like the sign-off.
+    title: Optional[str] = Field(default=None, max_length=200)
 
 
 async def _opening(session: AsyncSession, ctx: WorkspaceContext, user: User, agent: Agent, record: dict):
@@ -328,7 +331,11 @@ async def greeting(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "assistant_unavailable"})
 
     conversation = await conversation_service.create_conversation(
-        session, workspace_id=ctx.workspace.id, user_id=ctx.user_id, agent_id=agent.id
+        session,
+        workspace_id=ctx.workspace.id,
+        user_id=ctx.user_id,
+        agent_id=agent.id,
+        title=(body.title or "").strip() or None,
     )
     if sign_off:
         await conversation_service.append_message(
