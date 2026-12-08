@@ -1,6 +1,8 @@
 """The assistant's first look at a person's own numbers (ADR 0078)."""
 
 import json
+from datetime import date
+from decimal import Decimal
 import uuid
 from unittest.mock import patch
 
@@ -357,7 +359,8 @@ async def test_the_agenda_ends_after_a_while(session, test_user, test_workspace)
 async def test_an_investment_with_no_rate_stays_out_of_the_total(session, test_user, test_workspace, test_transactions):
     await _chat(session, test_user, test_workspace)
     session.add(Asset(user_id=test_user.id, workspace_id=test_workspace.id, name="Mystery fund", type="fund",
-                      currency="XAU", source="manual"))
+                      currency="XAU", source="manual", purchase_price=Decimal("1000.00"),
+                      purchase_date=date(2026, 1, 1)))
     await session.commit()
     provider = _Scripted("Your investments.")
 
