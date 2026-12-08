@@ -1975,7 +1975,16 @@
     "queueHint": "沒有規則分類的交易。智能體選了一個分類,請接受或拒絕。",
     "mayBe": "可能是",
     "agentBadge": "智能體",
-    "autoHint": "新交易會在一分鐘內自動讀取。"
+    "autoHint": "新交易會在一分鐘內自動讀取。",
+    "agentSuggested": "智能體建議 {{category}}",
+    "categoryFor": "{{description}} 的分類",
+    "similarTitle": "沒有分類的相似交易：{{count}}",
+    "similarHint": "也歸入 {{category}} 嗎？",
+    "applyToAll": "全部套用（{{count}}）",
+    "onlyThisOne": "僅此一筆",
+    "moreSimilar": "還有 {{count}} 筆",
+    "similarError": "無法搜尋相似交易。未有儲存任何內容，請重試。",
+    "partlyFiled": "已儲存 {{count}} 筆，但部分相似交易未能儲存。請重試。"
   },
   "categories": {
     "title": "分類",

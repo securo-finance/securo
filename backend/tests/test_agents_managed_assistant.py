@@ -375,10 +375,6 @@ def test_language_instruction_names_zh_hk():
         "zh-HK"
     )
 
-def test_language_instruction_names_zh_hk():
-    assert "Chinese (Traditional, Hong Kong), language code 'zh-hant-HK'" in language_instruction(
-        "zh-HK"
-    )
 
 async def test_a_refusal_to_a_pt_br_account_is_asked_in_portuguese(
     session: AsyncSession, test_user, test_workspace, setting
