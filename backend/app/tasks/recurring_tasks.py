@@ -88,6 +88,7 @@ async def _detect(
     engine, session_maker = _make_session_maker()
     workspace = uuid.UUID(workspace_id)
     outcome: dict = {"ran": False, "skipped": "not_run", "created": 0}
+    look_agent: Optional[uuid.UUID] = None
     try:
         maker = row_security.scoped_maker(session_maker, workspace) if row_security.enabled() else session_maker
         async with maker() as session, use_timezone(session, workspace, fresh=True):
@@ -99,9 +100,33 @@ async def _detect(
                 uuid.UUID(import_log_id) if import_log_id else None,
             )
             outcome = {"ran": run.ran, "skipped": run.skipped, "created": len(run.created_ids)}
+            look_agent = await _first_look_agent(session, workspace, trigger)
     finally:
         await engine.dispose()
+    if look_agent is not None:
+        from app.agents.services import first_look_service
+
+        first_look_service.queue(workspace, look_agent, trigger)
     return outcome
+
+
+async def _first_look_agent(session: AsyncSession, workspace_id: uuid.UUID, trigger: str) -> Optional[uuid.UUID]:
+    """After the first data lands, the assistant whose first look is due
+    (ADR 0078): asked from here so the look reads the recurring records this
+    run created. Never fails the run."""
+    from app.core.feature_flags import feature_flag
+
+    if not feature_flag("AGENTS_ENABLED"):
+        return None
+    try:
+        from app.agents.services import first_look_service
+
+        if trigger not in first_look_service.TRIGGERS:
+            return None
+        return await first_look_service.pending_agent(session, workspace_id)
+    except Exception:
+        logger.exception("first look check failed for workspace %s", workspace_id)
+        return None
 
 
 @celery_app.task(name="app.tasks.recurring_tasks.detect_recurring_on_new_transactions")

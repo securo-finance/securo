@@ -480,6 +480,18 @@ class AgentExecutor:
         page_primer = _format_page_context(page_context)
         if page_primer:
             messages.append(ChatMessage(role="system", content=page_primer))
+        # The first-run chat: what the assistant said before the person wrote
+        # (the replay starts at their first message) and the first steps still
+        # open, offered one at a time as they answer (ADR 0078).
+        if channel == "web" and workspace_id is not None:
+            try:
+                from app.agents.services import first_look_service
+
+                agenda = await first_look_service.agenda_primer(session, workspace_id, conversation_id, user_id)
+                if agenda:
+                    messages.append(ChatMessage(role="system", content=agenda))
+            except Exception:  # noqa: BLE001 -- the chat goes on without it
+                logger.exception("first steps primer failed; continuing without it")
         # What a run started on its own is about (a routine, ADR 0070).
         if extra_system:
             messages.append(ChatMessage(role="system", content=extra_system))
