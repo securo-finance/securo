@@ -182,10 +182,48 @@ def _backfill_account_connection_links() -> None:
         )
 
 
+_PG_TX_BACKFILL_SQL = """
+UPDATE transactions AS t
+SET source_connection_id = a.connection_id
+FROM accounts AS a
+WHERE t.account_id = a.id
+  AND t.source = 'sync'
+  AND t.source_connection_id IS NULL
+  AND a.connection_id IS NOT NULL
+"""
+
+
+def _backfill_transaction_source_connections() -> None:
+    ctx = op.get_context()
+    if ctx.dialect.name == "postgresql":
+        op.execute(sa.text(_PG_TX_BACKFILL_SQL))
+        return
+    if ctx.as_sql:
+        return
+    op.execute(
+        sa.text(
+            """
+            UPDATE transactions
+            SET source_connection_id = (
+                SELECT a.connection_id
+                FROM accounts a
+                WHERE a.id = transactions.account_id
+            )
+            WHERE source = 'sync'
+              AND source_connection_id IS NULL
+            """
+        )
+    )
+
+
 def upgrade() -> None:
     op.add_column(
         "accounts",
         sa.Column("account_fingerprint", sa.String(length=64), nullable=True),
+    )
+    op.add_column(
+        "transactions",
+        sa.Column("source_connection_id", postgresql.UUID(as_uuid=True), nullable=True),
     )
     op.create_index(
         "ix_accounts_account_fingerprint",
@@ -286,6 +324,7 @@ def upgrade() -> None:
     )
 
     _backfill_account_connection_links()
+    _backfill_transaction_source_connections()
 
 
 def downgrade() -> None:
@@ -316,4 +355,5 @@ def downgrade() -> None:
     op.drop_table("account_connection_links")
 
     op.drop_index("ix_accounts_account_fingerprint", table_name="accounts")
+    op.drop_column("transactions", "source_connection_id")
     op.drop_column("accounts", "account_fingerprint")

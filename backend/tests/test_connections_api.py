@@ -853,8 +853,26 @@ async def test_plugin_payload_provider_server_hmacs_account_fingerprint(monkeypa
                         "type": "checking",
                         "balance": "100.00",
                         "currency": "USD",
+                        "institution_external_id": "bank-alpha",
                         "account_fingerprint": raw_fp,
-                    }
+                    },
+                    {
+                        "external_id": "A2",
+                        "name": "Other Bank Checking",
+                        "type": "checking",
+                        "balance": "100.00",
+                        "currency": "USD",
+                        "institution_external_id": "bank-beta",
+                        "account_fingerprint": raw_fp,
+                    },
+                    {
+                        "external_id": "A3",
+                        "name": "No Inst Checking",
+                        "type": "checking",
+                        "balance": "100.00",
+                        "currency": "USD",
+                        "account_fingerprint": raw_fp,
+                    },
                 ],
             },
             ["accounts"],
@@ -862,10 +880,10 @@ async def test_plugin_payload_provider_server_hmacs_account_fingerprint(monkeypa
         assert payload is not None
         p1 = PluginPayloadProvider("plugin:acme/one", payload)
         p2 = PluginPayloadProvider("plugin:acme/two", payload)
-        (a1,) = await p1.get_accounts({})
-        (a2,) = await p2.get_accounts({})
+        a1, a1_other_inst, a1_no_inst = await p1.get_accounts({})
+        a2, _, _ = await p2.get_accounts({})
 
-        msg = f"plugin-account-fingerprint:v1:plugin:acme/one:{raw_fp}".encode("utf-8")
+        msg = f"plugin-account-fingerprint:v2:plugin:acme/one:bank-alpha:{raw_fp}".encode("utf-8")
         expected_hmac = hmac.new(
             test_secret.encode("utf-8"), msg, hashlib.sha256
         ).hexdigest()
@@ -876,8 +894,10 @@ async def test_plugin_payload_provider_server_hmacs_account_fingerprint(monkeypa
         assert a1.account_fingerprint == expected_hmac
         assert a1.account_fingerprint != unkeyed_sha256
         assert a1.account_fingerprint != a2.account_fingerprint
+        assert a1.account_fingerprint != a1_other_inst.account_fingerprint
+        assert a1_no_inst.account_fingerprint is None
         assert a1.account_fingerprint != hash_account_identifier(
-            "plugin:acme/one", raw_fp, institution="acme"
+            "plugin:acme/one", raw_fp, institution="bank-alpha"
         )
     finally:
         monkeypatch.delenv("SECRET_KEY", raising=False)

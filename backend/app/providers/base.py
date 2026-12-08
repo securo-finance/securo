@@ -1,6 +1,5 @@
 import hashlib
 import hmac
-import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -231,9 +230,6 @@ def fingerprints_conflict(
     return True
 
 
-_INTERIOR_X_MASK_RE = re.compile(r"[^X]X{2,}[^X]")
-
-
 def hash_account_identifier_with_fallbacks(
     provider: str,
     raw_id: Optional[str],
@@ -274,17 +270,9 @@ def hash_account_identifier_with_fallbacks(
         return None, ()
     cleaned = "".join(ch for ch in stripped if ch.isalnum()).upper()
     if (
-        "XXXX" in cleaned
-        or bool(_INTERIOR_X_MASK_RE.search(cleaned))
+        "XX" in cleaned
         or len(cleaned) < min_length
         or len(set(cleaned)) <= 1
-        or (cleaned.startswith("XX") and len(cleaned.lstrip("X")) < min_length)
-        or (cleaned.endswith("XX") and len(cleaned.rstrip("X")) < min_length)
-        or (
-            cleaned.startswith("XX")
-            and cleaned.endswith("XX")
-            and len(cleaned.strip("X")) < min_length
-        )
     ):
         return None, ()
     from app.core.config import get_settings
@@ -327,17 +315,27 @@ def hash_account_identifier(
 
 
 def hash_plugin_account_fingerprint_with_fallbacks(
-    provider: str, plugin_fingerprint: Optional[str]
+    provider: str,
+    plugin_fingerprint: Optional[str],
+    *,
+    institution: Optional[str] = None,
 ) -> tuple[Optional[str], tuple[str, ...]]:
     """Server-HMAC a plugin-supplied account fingerprint with ``secret_key``
-    plus any configured ``secret_key_fallbacks`` using the plugin domain.
+    plus any configured ``secret_key_fallbacks`` scoped to plugin and institution.
 
     Plugins run without access to ``SECRET_KEY`` and emit an unkeyed 64-hex
-    digest. Re-HMACing on the host binds the fingerprint to this instance and
-    plugin provider so a plugin cannot forge a native or cross-plugin match,
-    while fallback digests preserve Tier 1 matching across key rotations.
+    digest. Re-HMACing on the host binds the fingerprint to this instance,
+    plugin provider, and ``institution`` (``institution_external_id``) so a
+    plugin cannot auto-link accounts across different banks. When
+    ``institution`` is omitted, returns ``(None, ())`` so the account is
+    excluded from Tier 1 automatic linking.
     """
     if not plugin_fingerprint or not isinstance(plugin_fingerprint, str):
+        return None, ()
+    if not institution or not isinstance(institution, str):
+        return None, ()
+    inst_clean = " ".join(institution.strip().lower().split())
+    if not inst_clean:
         return None, ()
     cleaned = plugin_fingerprint.strip().lower()
     if not cleaned:
@@ -348,7 +346,7 @@ def hash_plugin_account_fingerprint_with_fallbacks(
     secret = settings.secret_key.get_secret_value()
     if not secret:
         return None, ()
-    msg = f"plugin-account-fingerprint:v1:{provider.strip().lower()}:{cleaned}".encode("utf-8")
+    msg = f"plugin-account-fingerprint:v2:{provider.strip().lower()}:{inst_clean}:{cleaned}".encode("utf-8")
     primary = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
     fallbacks = tuple(
         hmac.new(fb.encode("utf-8"), msg, hashlib.sha256).hexdigest()
@@ -358,12 +356,37 @@ def hash_plugin_account_fingerprint_with_fallbacks(
     return primary, fallbacks
 
 
-def hash_plugin_account_fingerprint(
+def hash_legacy_plugin_account_fingerprints(
     provider: str, plugin_fingerprint: Optional[str]
+) -> tuple[str, ...]:
+    """Compute legacy unscoped v1 plugin fingerprint digests under ``secret_key``
+    and ``secret_key_fallbacks`` so existing same-institution plugin links stay
+    matchable and upgrade cleanly to institution-scoped v2 digests."""
+    if not plugin_fingerprint or not isinstance(plugin_fingerprint, str):
+        return ()
+    cleaned = plugin_fingerprint.strip().lower()
+    if not cleaned:
+        return ()
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
+    if not secret:
+        return ()
+    msg = f"plugin-account-fingerprint:v1:{provider.strip().lower()}:{cleaned}".encode("utf-8")
+    keys = [secret, *(fb for fb in dict.fromkeys(settings.secret_key_fallbacks) if fb and fb != secret)]
+    return tuple(hmac.new(k.encode("utf-8"), msg, hashlib.sha256).hexdigest() for k in keys)
+
+
+def hash_plugin_account_fingerprint(
+    provider: str,
+    plugin_fingerprint: Optional[str],
+    *,
+    institution: Optional[str] = None,
 ) -> Optional[str]:
-    """Server-HMAC a plugin-supplied account fingerprint with ``secret_key`` and ``provider``."""
+    """Server-HMAC a plugin-supplied account fingerprint scoped by ``provider`` and ``institution``."""
     primary, _ = hash_plugin_account_fingerprint_with_fallbacks(
-        provider, plugin_fingerprint
+        provider, plugin_fingerprint, institution=institution
     )
     return primary
 
@@ -423,6 +446,10 @@ class AccountData:
     # allowing Tier 1 matching to survive SECRET_KEY rotations and upgrade the
     # persisted fingerprint to the current key.
     fallback_account_fingerprints: tuple[str, ...] = ()
+    # Legacy unscoped v1 plugin fingerprints, matched ONLY when the stored
+    # account's institution matches `institution_external_id` so existing
+    # plugin links upgrade cleanly without risking cross-institution merges.
+    legacy_plugin_fingerprints: tuple[str, ...] = ()
     # Per-account institution override (SimpleFIN — issue #345). None = same
     # as connection. The external id is the provider's stable org id
     # (SimpleFIN conn_id) so a renamed bank updates its row instead of

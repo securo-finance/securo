@@ -2628,6 +2628,62 @@ def _disambiguate_account_candidates(
     return narrowed[0] if len(narrowed) == 1 else None
 
 
+def _effective_fallbacks_for_candidate(
+    acc: Account,
+    acc_data: AccountData,
+    *,
+    require_matching_institution: bool,
+) -> tuple[str, ...]:
+    """Return fallback fingerprints applicable to ``acc``.
+
+    Institution-scoped key-rotation fallbacks always apply. Legacy unscoped v1
+    plugin fingerprints apply ONLY when the stored account's institution
+    matches ``acc_data.institution_external_id`` (or, for same-connection
+    rebinds only, when the stored account has no institution recorded),
+    preventing cross-institution auto-linking during v1→v2 upgrade.
+    """
+    if not acc_data.legacy_plugin_fingerprints:
+        return acc_data.fallback_account_fingerprints
+    inc_inst = " ".join((acc_data.institution_external_id or "").strip().lower().split())
+    if not inc_inst:
+        return acc_data.fallback_account_fingerprints
+    cand_inst_raw = acc.institution.external_id if acc.institution is not None else None
+    cand_inst = " ".join((cand_inst_raw or "").strip().lower().split())
+    if cand_inst == inc_inst or (not require_matching_institution and not cand_inst):
+        return (
+            *acc_data.fallback_account_fingerprints,
+            *acc_data.legacy_plugin_fingerprints,
+        )
+    return acc_data.fallback_account_fingerprints
+
+
+def _source_conn_matches_feed(
+    stored_connection_id: Optional[uuid.UUID],
+    current_connection_id: Optional[uuid.UUID],
+    *,
+    allow_untagged: bool = True,
+) -> bool:
+    """Whether a stored transaction's owning feed matches ``current_connection_id``."""
+    if current_connection_id is None:
+        return True
+    if stored_connection_id is not None:
+        return stored_connection_id == current_connection_id
+    return allow_untagged
+
+
+def _tx_matches_feed(
+    tx: Transaction,
+    current_connection_id: Optional[uuid.UUID],
+    *,
+    allow_untagged: bool = True,
+) -> bool:
+    return _source_conn_matches_feed(
+        tx.source_connection_id,
+        current_connection_id,
+        allow_untagged=allow_untagged,
+    )
+
+
 def _same_provider_fingerprints(
     acc: Account,
     cand_conn: BankConnection,
@@ -2669,9 +2725,10 @@ async def _find_cross_connection_match(
                 Account.is_closed.is_(False),
             )
             .options(
+                selectinload(Account.institution),
                 selectinload(Account.connection_links).selectinload(
                     AccountConnectionLink.connection
-                )
+                ),
             )
         )
     ).all()
@@ -2703,18 +2760,21 @@ async def _find_cross_connection_match(
             )
             if not same_provider_fps:
                 continue
+            cand_fallbacks = _effective_fallbacks_for_candidate(
+                acc, acc_data, require_matching_institution=True
+            )
             if any(
                 fingerprints_match(
                     fp,
                     acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
+                    fallback_fps=cand_fallbacks,
                 )
                 for fp in same_provider_fps
             ) and not any(
                 fingerprints_conflict(
                     fp,
                     acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
+                    fallback_fps=cand_fallbacks,
                 )
                 for fp in same_provider_fps
             ):
@@ -3037,18 +3097,21 @@ async def handle_oauth_callback(
                 session, matched_account.id, connection.id
             )
             if matched_account.is_closed or has_primary:
+                eff_fallbacks = _effective_fallbacks_for_candidate(
+                    matched_account, acc_data, require_matching_institution=True
+                )
                 if acc_data.account_fingerprint is not None and (
                     matched_account.account_fingerprint is None
                     or fingerprints_match(
                         matched_account.account_fingerprint,
                         acc_data.account_fingerprint,
-                        fallback_fps=acc_data.fallback_account_fingerprints,
+                        fallback_fps=eff_fallbacks,
                     )
                 ):
                     matched_account.account_fingerprint = prefer_fingerprint(
                         matched_account.account_fingerprint,
                         acc_data.account_fingerprint,
-                        fallback_fps=acc_data.fallback_account_fingerprints,
+                        fallback_fps=eff_fallbacks,
                     )
                 await _ensure_account_link(
                     session,
@@ -3365,21 +3428,30 @@ async def _run_first_import(
             if (connection.provider == "enable_banking" and not partial_feed)
             else None
         )
+        account_failover_dedup = bool(
+            failover_account_ids and account.id in failover_account_ids
+        )
+        allow_untagged_feed = not (
+            account_failover_dedup and connection.provider != "enable_banking"
+        )
         seen_external_ids: set[str] = set()
         claimed_booked_ids: set[uuid.UUID] = set()
         matched_incoming_external_ids: set[str] = set()
         if incoming_external_ids:
             matched_incoming_external_ids = {
                 ext_id
-                for ext_id in (
+                for ext_id, src_conn_id in (
                     await session.execute(
-                        select(Transaction.external_id).where(
+                        select(Transaction.external_id, Transaction.source_connection_id).where(
                             Transaction.account_id == account.id,
                             Transaction.external_id.in_(incoming_external_ids),
                         )
                     )
-                ).scalars()
+                ).all()
                 if ext_id is not None
+                and _source_conn_matches_feed(
+                    src_conn_id, connection.id, allow_untagged=allow_untagged_feed
+                )
             }
         for txn_data in _order_sync_batch(transactions_data, connection.provider):
             # Providers should return each external transaction once, but an
@@ -3392,8 +3464,9 @@ async def _run_first_import(
                 session, account, txn_data.card_masked_number, known_linked_card_numbers
             )
 
-            # Pass 1: exact external_id match (e.g., when a joint-account
-            # OAuth takeover promotes a new connection onto an existing account).
+            # Pass 1: exact external_id match within the SAME feed. Rows from
+            # another feed that reuse the same external_id continue through
+            # Pass 3 cross-feed reconciliation rather than colliding here.
             existing = await session.execute(
                 select(Transaction)
                 .where(
@@ -3402,8 +3475,19 @@ async def _run_first_import(
                 )
                 .order_by(Transaction.created_at)
             )
-            existing_tx = existing.scalars().first()
+            existing_tx = next(
+                (
+                    row
+                    for row in existing.scalars()
+                    if _tx_matches_feed(
+                        row, connection.id, allow_untagged=allow_untagged_feed
+                    )
+                ),
+                None,
+            )
             if existing_tx is not None:
+                if existing_tx.source_connection_id is None:
+                    existing_tx.source_connection_id = connection.id
                 matched_incoming_external_ids.add(txn_data.external_id)
                 if existing_tx.is_ignored:
                     continue
@@ -3447,6 +3531,7 @@ async def _run_first_import(
                 claimed_booked_ids.add(fuzzy_match.id)
                 _merge_sync_metadata(fuzzy_match, txn_data)
                 fuzzy_match.source = "sync"
+                fuzzy_match.source_connection_id = connection.id
                 fuzzy_match.is_paid = True
                 _mark_adopted_manual(fuzzy_match)
                 continue
@@ -3455,9 +3540,6 @@ async def _run_first_import(
             # When the same logical operation comes back under a new external
             # id with a different status, fingerprint match prevents the
             # second copy from landing.
-            account_failover_dedup = bool(
-                failover_account_ids and account.id in failover_account_ids
-            )
             synced_dup = await _find_synced_duplicate(
                 session,
                 account.id,
@@ -3469,6 +3551,8 @@ async def _run_first_import(
                 allow_booked_dedup=account_failover_dedup,
                 claimed_booked_ids=claimed_booked_ids,
                 matched_incoming_external_ids=matched_incoming_external_ids,
+                source_connection_id=connection.id,
+                allow_untagged=allow_untagged_feed,
             )
             if synced_dup:
                 matched_incoming_external_ids.add(txn_data.external_id)
@@ -3488,6 +3572,7 @@ async def _run_first_import(
                     synced_dup.card_masked_number = txn_data.card_masked_number
                 if settles:
                     synced_dup.status = "posted"
+                    synced_dup.source_connection_id = connection.id
                     linked_payee_id = await _refresh_twin_payee(session, synced_dup, txn_data)
                     _merge_sync_metadata(
                         synced_dup,
@@ -3512,13 +3597,19 @@ async def _run_first_import(
                             apply_effective_date(
                                 synced_dup, account, bill_due_date=bill.due_date
                             )
-                elif synced_dup.external_id != txn_data.external_id:
+                elif (
+                    synced_dup.external_id != txn_data.external_id
+                    or synced_dup.source_connection_id != connection.id
+                ):
                     await _refresh_twin_payee(session, synced_dup, txn_data)
+                    takes_key = _takes_twin_key(synced_dup, txn_data)
                     _merge_sync_metadata(
                         synced_dup,
                         txn_data,
-                        replace_external_id=_takes_twin_key(synced_dup, txn_data),
+                        replace_external_id=takes_key,
                     )
+                    if takes_key:
+                        synced_dup.source_connection_id = connection.id
                 continue
 
             if (
@@ -3572,6 +3663,7 @@ async def _run_first_import(
                 workspace_id=workspace_id,
                 account_id=account.id,
                 external_id=txn_data.external_id,
+                source_connection_id=connection.id,
                 description=txn_data.description,
                 original_description=txn_data.description,
                 amount=txn_data.amount,
@@ -3711,18 +3803,23 @@ async def _rebind_account(
     connection: BankConnection,
     account: Account,
     new_external_id: str,
+    *,
+    adopt_from_connection_id: Optional[uuid.UUID] = None,
 ) -> None:
     """Point `account` at the provider's new id for it.
 
     An Enable Banking entry without a reference is keyed by a fingerprint of
     the account uid (#2193). Move the held rows to the id the new uid gives
-    them, or the first sync after the reauthorisation inserts each one again
-    and the categories and notes on the held rows are left on the duplicates'
-    twins. A row whose new id another held row already carries keeps its id.
+    them, or the first sync after the reauthorisation or EB-to-EB takeover
+    inserts each one again and the categories and notes on the held rows are
+    left on the duplicates' twins. A row whose new id another held row already
+    carries keeps its id.
     """
     old_uid = account.external_id
     account.external_id = new_external_id
-    if connection.provider != "enable_banking" or not old_uid or old_uid == new_external_id:
+    if connection.provider != "enable_banking" or not old_uid:
+        return
+    if old_uid == new_external_id and adopt_from_connection_id is None:
         return
     held = (await session.execute(
         select(Transaction).where(
@@ -3732,11 +3829,25 @@ async def _rebind_account(
     )).scalars().all()
     taken = {tx.external_id for tx in held}
     for tx in held:
-        new_id = rekeyed_txn_id(old_uid, new_external_id, tx.external_id, tx.raw_data)
-        if new_id is None or new_id in taken:
-            continue
-        taken.add(new_id)
-        tx.external_id = new_id
+        rekeyed = False
+        if old_uid != new_external_id:
+            new_id = rekeyed_txn_id(old_uid, new_external_id, tx.external_id, tx.raw_data)
+            if new_id is not None and new_id not in taken:
+                taken.add(new_id)
+                tx.external_id = new_id
+                tx.source_connection_id = connection.id
+                rekeyed = True
+        if (
+            not rekeyed
+            and adopt_from_connection_id is not None
+            and (
+                tx.source_connection_id is None
+                or tx.source_connection_id == adopt_from_connection_id
+            )
+            and isinstance(tx.raw_data, dict)
+            and tx.raw_data.get("entry_reference")
+        ):
+            tx.source_connection_id = connection.id
 
 async def _find_existing_connected_account(
     session: AsyncSession,
@@ -3768,12 +3879,14 @@ async def _find_existing_connected_account(
     if acc_data.account_fingerprint or acc_data.fallback_account_fingerprints:
         fp_rows = (
             await session.execute(
-                select(Account).where(
+                select(Account)
+                .where(
                     Account.connection_id == connection.id,
                     Account.currency == acc_data.currency,
                     Account.type == acc_data.type,
                     Account.account_fingerprint.is_not(None),
                 )
+                .options(selectinload(Account.institution))
             )
         ).scalars().all()
         fp_rows = [
@@ -3783,7 +3896,9 @@ async def _find_existing_connected_account(
             and fingerprints_match(
                 row.account_fingerprint,
                 acc_data.account_fingerprint,
-                fallback_fps=acc_data.fallback_account_fingerprints,
+                fallback_fps=_effective_fallbacks_for_candidate(
+                    row, acc_data, require_matching_institution=False
+                ),
             )
         ]
         picked_fp = _disambiguate_account_candidates(fp_rows, acc_data)
@@ -3929,7 +4044,11 @@ async def _resolve_sync_account(
         await session.execute(
             select(AccountConnectionLink)
             .where(AccountConnectionLink.connection_id == connection.id)
-            .options(selectinload(AccountConnectionLink.account))
+            .options(
+                selectinload(AccountConnectionLink.account).selectinload(
+                    Account.institution
+                )
+            )
         )
     ).scalars().all()
 
@@ -3967,7 +4086,9 @@ async def _resolve_sync_account(
             and fingerprints_match(
                 link.account_fingerprint,
                 acc_data.account_fingerprint,
-                fallback_fps=acc_data.fallback_account_fingerprints,
+                fallback_fps=_effective_fallbacks_for_candidate(
+                    link.account, acc_data, require_matching_institution=False
+                ),
             )
         ]
         picked_acc = _disambiguate_account_candidates(
@@ -3975,13 +4096,16 @@ async def _resolve_sync_account(
         )
         if picked_acc is not None:
             matched_link = next(link for link in fp_links if link.account_id == picked_acc.id)
+            eff_fallbacks = _effective_fallbacks_for_candidate(
+                picked_acc, acc_data, require_matching_institution=False
+            )
             if rebind_existing:
                 matched_link.external_id = acc_data.external_id
                 if acc_data.account_fingerprint is not None:
                     matched_link.account_fingerprint = prefer_fingerprint(
                         matched_link.account_fingerprint,
                         acc_data.account_fingerprint,
-                        fallback_fps=acc_data.fallback_account_fingerprints,
+                        fallback_fps=eff_fallbacks,
                     )
             if matched_link.status == "pending":
                 return picked_acc, matched_link, "pending"
@@ -3994,20 +4118,20 @@ async def _resolve_sync_account(
                         picked_acc.account_fingerprint = prefer_fingerprint(
                             picked_acc.account_fingerprint,
                             acc_data.account_fingerprint,
-                            fallback_fps=acc_data.fallback_account_fingerprints,
+                            fallback_fps=eff_fallbacks,
                         )
                 elif acc_data.account_fingerprint is not None and (
                     picked_acc.account_fingerprint is None
                     or fingerprints_match(
                         picked_acc.account_fingerprint,
                         acc_data.account_fingerprint,
-                        fallback_fps=acc_data.fallback_account_fingerprints,
+                        fallback_fps=eff_fallbacks,
                     )
                 ):
                     picked_acc.account_fingerprint = prefer_fingerprint(
                         picked_acc.account_fingerprint,
                         acc_data.account_fingerprint,
-                        fallback_fps=acc_data.fallback_account_fingerprints,
+                        fallback_fps=eff_fallbacks,
                     )
             return (
                 picked_acc,
@@ -4090,6 +4214,9 @@ async def _resolve_sync_account(
     )
     if cross_match is not None:
         matched_account, link_status = cross_match
+        eff_fallbacks = _effective_fallbacks_for_candidate(
+            matched_account, acc_data, require_matching_institution=True
+        )
         if (
             rebind_existing
             and link_status == "active"
@@ -4099,14 +4226,14 @@ async def _resolve_sync_account(
                 or fingerprints_match(
                     matched_account.account_fingerprint,
                     acc_data.account_fingerprint,
-                    fallback_fps=acc_data.fallback_account_fingerprints,
+                    fallback_fps=eff_fallbacks,
                 )
             )
         ):
             matched_account.account_fingerprint = prefer_fingerprint(
                 matched_account.account_fingerprint,
                 acc_data.account_fingerprint,
-                fallback_fps=acc_data.fallback_account_fingerprints,
+                fallback_fps=eff_fallbacks,
             )
         link = await _ensure_account_link(
             session,
@@ -4275,6 +4402,11 @@ async def _maybe_promote_secondary_link(
     )
     if healthy_primary:
         return False
+    old_primary_conn = (
+        await session.get(BankConnection, locked_account.connection_id)
+        if locked_account.connection_id is not None
+        else None
+    )
     await session.execute(
         update(AccountConnectionLink)
         .where(
@@ -4290,8 +4422,21 @@ async def _maybe_promote_secondary_link(
     # imported earlier before becoming secondary still pulls full history until
     # a complete import succeeds.
     link.last_synced_at = None
+    if (
+        connection.provider == "enable_banking"
+        and old_primary_conn is not None
+        and old_primary_conn.provider == "enable_banking"
+    ):
+        await _rebind_account(
+            session,
+            connection,
+            locked_account,
+            acc_data.external_id,
+            adopt_from_connection_id=old_primary_conn.id,
+        )
+    else:
+        locked_account.external_id = acc_data.external_id
     locked_account.connection_id = connection.id
-    locked_account.external_id = acc_data.external_id
     locked_account.user_id = user_id
     locked_account.institution_id = institution.id if institution is not None else None
     if locked_account.display_name is None and institution is not None:
@@ -4299,11 +4444,16 @@ async def _maybe_promote_secondary_link(
     if link.stable_external_id is not None:
         locked_account.stable_external_id = link.stable_external_id
     if link.account_fingerprint is not None:
-        locked_account.account_fingerprint = prefer_fingerprint(
-            locked_account.account_fingerprint,
-            link.account_fingerprint,
-            fallback_fps=acc_data.fallback_account_fingerprints,
-        )
+        if old_primary_conn is not None and old_primary_conn.provider == connection.provider:
+            chosen_fp = prefer_fingerprint(
+                locked_account.account_fingerprint,
+                link.account_fingerprint,
+                fallback_fps=acc_data.fallback_account_fingerprints,
+            )
+            locked_account.account_fingerprint = chosen_fp
+            link.account_fingerprint = chosen_fp
+        else:
+            locked_account.account_fingerprint = link.account_fingerprint
     await session.flush()
     return True
 
@@ -5373,6 +5523,8 @@ async def _resolve_booked_rekey_component(
     provider: Optional[str],
     claimed_booked_ids: Optional[set[uuid.UUID]],
     default_currency: Optional[str] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged: bool = True,
 ) -> Optional[Transaction]:
     """Resolve one-to-one Path 4b booked rekey pairings for the connected
     component containing ``target_txn``.
@@ -5437,6 +5589,8 @@ async def _resolve_booked_rekey_component(
                 provider=provider,
                 claimed_ids=claimed_booked_ids,
                 default_currency=default_currency,
+                source_connection_id=source_connection_id,
+                allow_untagged=allow_untagged,
             )
             for cand in item_cands:
                 if cand.id not in comp_cands:
@@ -5502,8 +5656,10 @@ async def _find_booked_rekey_candidates(
     provider: Optional[str],
     claimed_ids: Optional[set[uuid.UUID]] = None,
     default_currency: Optional[str] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged: bool = True,
 ) -> list[Transaction]:
-    """Find stored posted sync transactions that match ``txn_data`` under another external_id."""
+    """Find stored posted sync transactions that match ``txn_data`` under another external_id or another feed."""
     is_eb = provider == "enable_banking"
     if default_currency is None and txn_data.currency is None:
         default_currency = await session.scalar(
@@ -5524,8 +5680,9 @@ async def _find_booked_rekey_candidates(
         Transaction.date <= date_upper,
         Transaction.amount == txn_data.amount,
         Transaction.type == txn_data.type,
-        Transaction.external_id != txn_data.external_id,
     )
+    if source_connection_id is None:
+        stmt = stmt.where(Transaction.external_id != txn_data.external_id)
     if resolved_currency is not None:
         stmt = stmt.where(Transaction.currency == resolved_currency)
     stmt = stmt.order_by(Transaction.created_at, Transaction.id)
@@ -5534,7 +5691,13 @@ async def _find_booked_rekey_candidates(
     for candidate in result.scalars():
         if claimed_ids and candidate.id in claimed_ids:
             continue
-        if candidate.external_id in incoming_external_ids:
+        same_feed = _tx_matches_feed(
+            candidate, source_connection_id, allow_untagged=allow_untagged
+        )
+        if same_feed and (
+            candidate.external_id == txn_data.external_id
+            or candidate.external_id in incoming_external_ids
+        ):
             continue
         if not _booked_rekey_matches_candidate(
             candidate,
@@ -5594,6 +5757,8 @@ async def _find_synced_duplicate(
     claimed_booked_ids: Optional[set[uuid.UUID]] = None,
     matched_incoming_external_ids: Optional[set[str]] = None,
     default_currency: Optional[str] = None,
+    source_connection_id: Optional[uuid.UUID] = None,
+    allow_untagged: bool = True,
 ) -> Optional[Transaction]:
     """Find an existing row that the incoming `txn_data` is a twin of.
 
@@ -5642,10 +5807,16 @@ async def _find_synced_duplicate(
                 Transaction.total_installments == txn_data.total_installments,
                 Transaction.amount == txn_data.amount,
                 Transaction.type == txn_data.type,
-                Transaction.external_id != txn_data.external_id,
             )
         )
         for candidate in result.scalars():
+            if (
+                candidate.external_id == txn_data.external_id
+                and _tx_matches_feed(
+                    candidate, source_connection_id, allow_untagged=allow_untagged
+                )
+            ):
+                continue
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
                 continue
             return candidate
@@ -5676,10 +5847,16 @@ async def _find_synced_duplicate(
             Transaction.amount == txn_data.amount,
             Transaction.type == txn_data.type,
             Transaction.status != txn_data.status,
-            Transaction.external_id != txn_data.external_id,
         )
     )
     for candidate in result.scalars():
+        if (
+            candidate.external_id == txn_data.external_id
+            and _tx_matches_feed(
+                candidate, source_connection_id, allow_untagged=allow_untagged
+            )
+        ):
+            continue
         if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
             continue
         # A pending row the provider still returns, cancelled ones included,
@@ -5726,13 +5903,18 @@ async def _find_synced_duplicate(
                 Transaction.amount == txn_data.amount,
                 Transaction.type == txn_data.type,
                 Transaction.status == txn_data.status,
-                Transaction.external_id != txn_data.external_id,
             )
         )
         for candidate in result.scalars():
             if candidate.external_id and candidate.external_id.startswith("bill_charge:"):
                 continue
-            if candidate.external_id in incoming_external_ids:
+            same_feed = _tx_matches_feed(
+                candidate, source_connection_id, allow_untagged=allow_untagged
+            )
+            if same_feed and (
+                candidate.external_id == txn_data.external_id
+                or candidate.external_id in incoming_external_ids
+            ):
                 continue
             candidate_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
             candidate_descriptions = (
@@ -5907,6 +6089,8 @@ async def _find_synced_duplicate(
             provider=provider,
             claimed_ids=claimed_booked_ids,
             default_currency=default_currency,
+            source_connection_id=source_connection_id,
+            allow_untagged=allow_untagged,
         )
         if booked_matches:
             seen_batch_ids: set[str] = set()
@@ -5935,6 +6119,8 @@ async def _find_synced_duplicate(
                 provider=provider,
                 claimed_booked_ids=claimed_booked_ids,
                 default_currency=default_currency,
+                source_connection_id=source_connection_id,
+                allow_untagged=allow_untagged,
             )
             if matched_cand is not None:
                 return matched_cand
@@ -8015,18 +8201,21 @@ async def _sync_connection(
                                 else account.credit_limit
                             ),
                         )
+                        eff_fallbacks = _effective_fallbacks_for_candidate(
+                            account, acc_data, require_matching_institution=True
+                        )
                         if acc_data.account_fingerprint is not None and (
                             account.account_fingerprint is None
                             or fingerprints_match(
                                 account.account_fingerprint,
                                 acc_data.account_fingerprint,
-                                fallback_fps=acc_data.fallback_account_fingerprints,
+                                fallback_fps=eff_fallbacks,
                             )
                         ):
                             account.account_fingerprint = prefer_fingerprint(
                                 account.account_fingerprint,
                                 acc_data.account_fingerprint,
-                                fallback_fps=acc_data.fallback_account_fingerprints,
+                                fallback_fps=eff_fallbacks,
                             )
                     continue
 
@@ -8386,20 +8575,29 @@ async def _sync_connection(
             expires_holds = (connection.provider == "enable_banking" or vouches_feed) and not partial_feed
             hold_live_ids = live_txn_external_ids[account.id] if claims_holds else None
             account_failover_dedup = promoted or (str(account.id) in failover_dedup_ids)
+            allow_untagged_feed = not (
+                account_failover_dedup and connection.provider != "enable_banking"
+            )
             claimed_booked_ids: set[uuid.UUID] = set()
             matched_incoming_external_ids: set[str] = set()
             if incoming_txn_external_ids:
                 matched_incoming_external_ids = {
                     ext_id
-                    for ext_id in (
+                    for ext_id, src_conn_id in (
                         await session.execute(
-                            select(Transaction.external_id).where(
+                            select(
+                                Transaction.external_id,
+                                Transaction.source_connection_id,
+                            ).where(
                                 Transaction.account_id == account.id,
                                 Transaction.external_id.in_(incoming_txn_external_ids),
                             )
                         )
-                    ).scalars()
+                    ).all()
                     if ext_id is not None
+                    and _source_conn_matches_feed(
+                        src_conn_id, connection.id, allow_untagged=allow_untagged_feed
+                    )
                 }
             acct_currency = acc_data.currency or user_currency
             for txn_data in _order_sync_batch(transactions_data, connection.provider):
@@ -8415,15 +8613,23 @@ async def _sync_connection(
                     )
                     .order_by(Transaction.created_at)
                 )
-                # `.first()` rather than `.scalar_one_or_none()`: a prior sync
-                # race (two overlapping passes both select-then-insert the same
-                # external_id before either commits) can leave two rows sharing
-                # (account_id, external_id). scalar_one_or_none() would raise
-                # MultipleResultsFound and abort the whole connection's sync;
-                # we instead reconcile onto the oldest matching row and skip
-                # re-inserting, so a stray duplicate is harmless and never grows.
-                existing_tx = existing.scalars().first()
+                # Match by external_id only within the SAME feed (never another
+                # feed's row that happens to reuse the same local ID string).
+                # Reconcile onto the oldest same-feed match so a stray duplicate
+                # is harmless and never grows.
+                existing_tx = next(
+                    (
+                        row
+                        for row in existing.scalars()
+                        if _tx_matches_feed(
+                            row, connection.id, allow_untagged=allow_untagged_feed
+                        )
+                    ),
+                    None,
+                )
                 if existing_tx:
+                    if existing_tx.source_connection_id is None:
+                        existing_tx.source_connection_id = connection.id
                     matched_incoming_external_ids.add(txn_data.external_id)
                     # User-flagged rows are frozen: skip status/bill drift so
                     # a re-sync can't revive a transaction the user hid.
@@ -8474,6 +8680,7 @@ async def _sync_connection(
                     claimed_booked_ids.add(fuzzy_match.id)
                     _merge_sync_metadata(fuzzy_match, txn_data)
                     fuzzy_match.source = "sync"
+                    fuzzy_match.source_connection_id = connection.id
                     # The bank just confirmed the row the user typed (#15).
                     fuzzy_match.is_paid = True
                     _mark_adopted_manual(fuzzy_match)
@@ -8498,6 +8705,8 @@ async def _sync_connection(
                     claimed_booked_ids=claimed_booked_ids,
                     matched_incoming_external_ids=matched_incoming_external_ids,
                     default_currency=acct_currency,
+                    source_connection_id=connection.id,
+                    allow_untagged=allow_untagged_feed,
                 )
                 if synced_dup:
                     matched_incoming_external_ids.add(txn_data.external_id)
@@ -8519,6 +8728,7 @@ async def _sync_connection(
                         # Posted truth wins: swap in the new id so subsequent
                         # syncs match by external_id and update raw_data.
                         synced_dup.status = "posted"
+                        synced_dup.source_connection_id = connection.id
                         linked_payee_id = await _refresh_twin_payee(
                             session, synced_dup, txn_data
                         )
@@ -8557,17 +8767,24 @@ async def _sync_connection(
                             synced_payee_id=linked_payee_id,
                         )
                         _relink_bill(synced_dup, txn_data, account, bills_by_external_id)
-                    elif synced_dup.external_id != txn_data.external_id:
+                    elif (
+                        synced_dup.external_id != txn_data.external_id
+                        or synced_dup.source_connection_id != connection.id
+                    ):
                         # Same logical posted row re-keyed by a provider such
-                        # as SimpleFIN. Keep the user's row and move its
-                        # idempotency key forward instead of inserting a twin.
+                        # as SimpleFIN or adopted across feeds during failover.
+                        # Keep the user's row and move its idempotency key and
+                        # owning feed forward instead of inserting a twin.
                         # A stale pending twin of a posted row moves nothing.
                         await _refresh_twin_payee(session, synced_dup, txn_data)
+                        takes_key = _takes_twin_key(synced_dup, txn_data)
                         _merge_sync_metadata(
                             synced_dup,
                             txn_data,
-                            replace_external_id=_takes_twin_key(synced_dup, txn_data),
+                            replace_external_id=takes_key,
                         )
+                        if takes_key:
+                            synced_dup.source_connection_id = connection.id
                     continue
 
                 if (
@@ -8628,6 +8845,7 @@ async def _sync_connection(
                     workspace_id=workspace_id,
                     account_id=account.id,
                     external_id=txn_data.external_id,
+                    source_connection_id=connection.id,
                     description=txn_data.description,
                     original_description=txn_data.description,
                     amount=txn_data.amount,
@@ -8682,6 +8900,7 @@ async def _sync_connection(
                         continue
                     placeholder.external_id = txn_data.external_id
                     placeholder.source = "sync"
+                    placeholder.source_connection_id = connection.id
                     # The bill's charge reached the statement (#15).
                     placeholder.is_paid = True
                     placeholder.status = txn_data.status
@@ -9681,6 +9900,17 @@ async def _detach_or_promote_joint_accounts(
             fallback_conn.settings = _with_failover_dedup_accounts(
                 fallback_conn.settings, {str(account.id)}
             )
+            if (
+                connection.provider == "enable_banking"
+                and fallback_conn.provider == "enable_banking"
+            ):
+                await _rebind_account(
+                    session,
+                    fallback_conn,
+                    account,
+                    fallback_link.external_id,
+                    adopt_from_connection_id=connection.id,
+                )
             values: dict[str, object] = {
                 "connection_id": fallback_link.connection_id,
                 "external_id": fallback_link.external_id,
@@ -9690,7 +9920,15 @@ async def _detach_or_promote_joint_accounts(
             if fallback_link.stable_external_id is not None:
                 values["stable_external_id"] = fallback_link.stable_external_id
             if fallback_link.account_fingerprint is not None:
-                values["account_fingerprint"] = fallback_link.account_fingerprint
+                if fallback_conn.provider == connection.provider:
+                    chosen_fp = prefer_fingerprint(
+                        account.account_fingerprint,
+                        fallback_link.account_fingerprint,
+                    )
+                    values["account_fingerprint"] = chosen_fp
+                    fallback_link.account_fingerprint = chosen_fp
+                else:
+                    values["account_fingerprint"] = fallback_link.account_fingerprint
             await session.execute(
                 update(Account)
                 .where(Account.id == account.id)
@@ -9938,6 +10176,11 @@ async def resolve_account_link(
             session, link.account_id, connection_id
         )
         if not healthy_primary and (target_account is None or not target_account.is_closed):
+            old_primary_conn = (
+                await session.get(BankConnection, target_account.connection_id)
+                if target_account is not None and target_account.connection_id is not None
+                else None
+            )
             await session.execute(
                 update(AccountConnectionLink)
                 .where(
@@ -9951,13 +10194,39 @@ async def resolve_account_link(
             link.is_primary_feed = True
             link.last_synced_at = None
             if target_account is not None:
+                if (
+                    link_connection is not None
+                    and link_connection.provider == "enable_banking"
+                    and old_primary_conn is not None
+                    and old_primary_conn.provider == "enable_banking"
+                ):
+                    await _rebind_account(
+                        session,
+                        link_connection,
+                        target_account,
+                        link.external_id,
+                        adopt_from_connection_id=old_primary_conn.id,
+                    )
+                else:
+                    target_account.external_id = link.external_id
                 target_account.connection_id = link.connection_id
-                target_account.external_id = link.external_id
                 target_account.institution_id = None
                 if link.stable_external_id is not None:
                     target_account.stable_external_id = link.stable_external_id
                 if link.account_fingerprint is not None:
-                    target_account.account_fingerprint = link.account_fingerprint
+                    if (
+                        link_connection is not None
+                        and old_primary_conn is not None
+                        and old_primary_conn.provider == link_connection.provider
+                    ):
+                        chosen_fp = prefer_fingerprint(
+                            target_account.account_fingerprint,
+                            link.account_fingerprint,
+                        )
+                        target_account.account_fingerprint = chosen_fp
+                        link.account_fingerprint = chosen_fp
+                    else:
+                        target_account.account_fingerprint = link.account_fingerprint
                 if link_connection is not None:
                     target_account.user_id = link_connection.user_id
             if link_connection is not None:

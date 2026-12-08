@@ -784,24 +784,31 @@ describe('AccountsPage joint accounts & pending links', () => {
       created_at: '2026-10-03T00:00:00Z',
     }
 
+    let currentLinks: Array<typeof linkA | { id: string; account_id: string; account_name: string; connection_id: string; external_id: string; is_primary_feed: boolean; status: 'pending' | 'active'; created_at: string }> = [linkA, linkB]
     let resolveA!: (value: unknown) => void
     let resolveB!: (value: unknown) => void
     api.resolveAccountLink.mockImplementation((_connId: string, linkId: string) => {
       if (linkId === 'link-a') {
         return new Promise((resolve) => {
-          resolveA = resolve
+          resolveA = (val) => {
+            currentLinks = currentLinks.map((l) => (l.id === 'link-a' ? { ...l, status: 'active' } : l))
+            resolve(val)
+          }
         })
       }
       return new Promise((resolve) => {
-        resolveB = resolve
+        resolveB = (val) => {
+          currentLinks = currentLinks.map((l) => (l.id === 'link-b' ? { ...l, status: 'active' } : l))
+          resolve(val)
+        }
       })
     })
     api.accountsList.mockResolvedValue([])
-    api.connectionsList.mockResolvedValue([
+    api.connectionsList.mockImplementation(async () => [
       makeConnection({
         id: 'conn-2',
         institution_name: 'Partner Bank',
-        account_links: [linkA, linkB],
+        account_links: currentLinks,
       }),
     ])
 
@@ -827,19 +834,26 @@ describe('AccountsPage joint accounts & pending links', () => {
     expect(confirmButtons[1]).toBeDisabled()
     expect(rejectButtons[1]).toBeDisabled()
 
-    // Finishing row B first must leave row A disabled until row A finishes.
+    // Finishing row B first updates the cached link immediately (removing row B
+    // from pending candidates) while row A remains disabled until row A finishes.
     resolveB({ ...linkB, status: 'active' })
-    await waitFor(() => expect(confirmButtons[1]).toBeEnabled())
+    await waitFor(() => {
+      expect(
+        within(banner).getAllByRole('button', { name: t('accounts.confirmJointAccount') }),
+      ).toHaveLength(1)
+    })
     expect(confirmButtons[0]).toBeDisabled()
     expect(rejectButtons[0]).toBeDisabled()
 
     resolveA({ ...linkA, status: 'active' })
-    await waitFor(() => expect(confirmButtons[0]).toBeEnabled())
+    await waitFor(() => {
+      expect(screen.queryByTestId('pending-account-links')).not.toBeInTheDocument()
+    })
   })
 
-  it('keeps resolved pending buttons disabled until the connections list finishes refreshing', async () => {
+  it('keeps resolved candidates inactive even when the connections refetch fails', async () => {
     const link = {
-      id: 'link-slow-refresh',
+      id: 'link-failed-refresh',
       account_id: 'acc-slow',
       account_name: 'Slow Account',
       connection_id: 'conn-2',
@@ -853,21 +867,13 @@ describe('AccountsPage joint accounts & pending links', () => {
       institution_name: 'Partner Bank',
       account_links: [link],
     })
-    const connAfterRefresh = makeConnection({
-      id: 'conn-2',
-      institution_name: 'Partner Bank',
-      account_links: [{ ...link, status: 'active' as const }],
-    })
 
-    let resolveRefetch!: (value: BankConnection[]) => void
     let fetchCount = 0
     api.accountsList.mockResolvedValue([])
     api.connectionsList.mockImplementation(() => {
       fetchCount += 1
       if (fetchCount === 1) return Promise.resolve([connWithPending])
-      return new Promise<BankConnection[]>((resolve) => {
-        resolveRefetch = resolve
-      })
+      return Promise.reject(new Error('network error during refresh'))
     })
     api.resolveAccountLink.mockResolvedValue({ ...link, status: 'active' })
 
@@ -876,19 +882,13 @@ describe('AccountsPage joint accounts & pending links', () => {
     const confirmButton = within(banner).getByRole('button', {
       name: t('accounts.confirmJointAccount'),
     })
-    const rejectButton = within(banner).getByRole('button', {
-      name: t('accounts.keepSeparateAccount'),
-    })
 
     await user.click(confirmButton)
     await waitFor(() => expect(api.resolveAccountLink).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(fetchCount).toBeGreaterThanOrEqual(2))
 
-    // Mutation settled, but connections refetch is still pending: controls stay disabled.
-    expect(confirmButton).toBeDisabled()
-    expect(rejectButton).toBeDisabled()
-
-    resolveRefetch([connAfterRefresh])
+    // Even though the refresh failed, the POST response updated the cached link
+    // so the resolved candidate is removed and its actions cannot re-enable.
     await waitFor(() => {
       expect(screen.queryByTestId('pending-account-links')).not.toBeInTheDocument()
     })

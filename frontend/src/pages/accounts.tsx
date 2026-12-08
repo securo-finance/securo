@@ -329,7 +329,19 @@ export default function AccountsPage() {
         return next
       })
     },
-    onSuccess: (_data, { action }) => {
+    onSuccess: (resolvedLink, { connectionId, linkId, action }) => {
+      queryClient.setQueryData<BankConnection[]>(['connections'], (prev) =>
+        prev?.map((conn) =>
+          conn.id !== connectionId
+            ? conn
+            : {
+                ...conn,
+                account_links: (conn.account_links ?? []).map((link) =>
+                  link.id === linkId ? resolvedLink : link,
+                ),
+              },
+        ),
+      )
       invalidateFinancialQueries(queryClient)
       toast.success(
         t(action === 'confirm' ? 'accounts.jointAccountConfirmed' : 'accounts.jointAccountKeptSeparate'),
