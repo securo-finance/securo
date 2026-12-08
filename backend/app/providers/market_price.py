@@ -69,6 +69,9 @@ _MINOR_UNIT_CURRENCIES: dict[str, tuple[str, float]] = {
 # Exchange suffixes whose tickers Yahoo may quote in one of the minor units above.
 _MINOR_UNIT_SUFFIXES = (".L", ".JO", ".TA")
 
+# Entries under "close" may still contain TASE closes in agorot.
+_CLOSE_CACHE_KIND = "close_v2"
+
 
 def _close_to_cache(close: LatestClose) -> dict:
     return {"price": str(close.price), "on": close.on.isoformat() if close.on else None}
@@ -269,7 +272,7 @@ class YFinanceProvider(MarketPriceProvider):
         # cache for as long as a quote is.
         missing: list[str] = []
         for sym in unique:
-            hit = _close_from_cache(await market_data_guard.read("close", sym))
+            hit = _close_from_cache(await market_data_guard.read(_CLOSE_CACHE_KIND, sym))
             if hit is None:
                 missing.append(sym)
             else:
@@ -352,7 +355,8 @@ class YFinanceProvider(MarketPriceProvider):
             for sym, close in chunk_prices.items():
                 if close is not None:
                     await market_data_guard.write(
-                        "close", sym, _close_to_cache(close), market_data_guard.PRICE_TTL_SECONDS
+                        _CLOSE_CACHE_KIND, sym, _close_to_cache(close),
+                        market_data_guard.PRICE_TTL_SECONDS,
                     )
 
             if chunk_refused:
