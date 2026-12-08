@@ -352,6 +352,11 @@ async def update_recurring_transaction(
             floor=previous_next_occurrence,
         )
 
+    if recurring.end_date and recurring.next_occurrence > recurring.end_date:
+        # The same rule generation applies, so an earlier end date stops the
+        # bill now instead of when the generator next reaches it.
+        recurring.is_active = False
+
     if (recurring.amount, recurring.currency) != (old_amount, old_currency):
         # Converted again as on creation, so it follows the edit and one past
         # the column is refused here instead of when an occurrence is written.
