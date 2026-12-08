@@ -64,6 +64,10 @@ logger = logging.getLogger(__name__)
 #: Keys of `secrets` that belong to Securo, not to the plugin.
 _API_TOKEN = "__securo_api_token"
 _OAUTH_STATE_HASH = "__securo_oauth_state_hash"
+# Snapshot of the prior config + plugin secrets saved when an OAuth connection's
+# form fields are edited (e.g. Production -> Sandbox) before a fresh sign-in
+# retires the previous remote Item with its matching credentials.
+_PRIOR_DISCONNECT_SNAPSHOT = "__securo_prior_disconnect"
 _MAX_AUTHORIZE_URL_LENGTH = 4096
 #: Longest wait after repeated failures before the next scheduled sync.
 _MAX_BACKOFF = timedelta(hours=24)
@@ -336,9 +340,22 @@ async def _update_values(
     kept = {**{k: v for k, v in config.items() if k in fields}, **{k: v for k, v in secrets.items() if k in fields}}
     changed = any(kept.get(k) != v for k, v in given.items())
     new_config, new_secrets = _split(integration, {**kept, **given})
+    preserved_secrets = {k: v for k, v in secrets.items() if k not in fields}
+    prior_plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
+    has_plugin_owned_tokens = any(k not in fields for k in prior_plugin_secrets)
+    if (
+        changed
+        and integration.auth == "oauth"
+        and has_plugin_owned_tokens
+        and _PRIOR_DISCONNECT_SNAPSHOT not in preserved_secrets
+    ):
+        preserved_secrets[_PRIOR_DISCONNECT_SNAPSHOT] = {
+            "config": copy.deepcopy(config),
+            "secrets": copy.deepcopy(prior_plugin_secrets),
+        }
     connection.config = new_config
     # The form's secrets replace theirs; everything else the plugin or Securo stored stays.
-    connection.secrets = vault.seal({**{k: v for k, v in secrets.items() if k not in fields}, **new_secrets})
+    connection.secrets = vault.seal({**preserved_secrets, **new_secrets})
     if name is not None and name.strip():
         connection.name = name.strip()[:100]
     if changed:
@@ -721,8 +738,20 @@ async def finish_oauth(
                 "connection_state": dict(connection.state or {}),
             },
         )
-        if _OAUTH_STATE_HASH in secrets:
-            secrets = {**secrets, _OAUTH_STATE_HASH: ""}
+        has_new_plugin_secret = (
+            isinstance(result, dict)
+            and isinstance(result.get("secrets"), dict)
+            and any(
+                v is not None and not str(k).startswith("__securo_")
+                for k, v in result["secrets"].items()
+            )
+        )
+        if _OAUTH_STATE_HASH in secrets or (has_new_plugin_secret and _PRIOR_DISCONNECT_SNAPSHOT in secrets):
+            secrets = dict(secrets)
+            if _OAUTH_STATE_HASH in secrets:
+                secrets[_OAUTH_STATE_HASH] = ""
+            if has_new_plugin_secret:
+                secrets.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
             connection.secrets = vault.seal(secrets)
         signed_in = _keep(connection, result, secrets)
         connection.status = "pending"
@@ -1179,6 +1208,14 @@ async def _write_payload(
                     new_settings[CLOSED_ACCOUNT_REPLAY_SEQ_KEY] = seq
             bank.settings = new_settings
     _keep(connection, {"state": reply.get("state")}, secrets)
+    if _PRIOR_DISCONNECT_SNAPSHOT in secrets:
+        try:
+            current_sealed = vault.unseal(connection.secrets)
+        except vault.SealBroken:
+            current_sealed = None
+        if isinstance(current_sealed, dict) and _PRIOR_DISCONNECT_SNAPSHOT in current_sealed:
+            current_sealed.pop(_PRIOR_DISCONNECT_SNAPSHOT, None)
+            connection.secrets = vault.seal(current_sealed)
     _succeeded(connection)
 
 
@@ -1450,14 +1487,28 @@ def _build_disconnect_target(
 ) -> DisconnectTarget | None:
     if not runner.configured() or not commit:
         return None
-    plugin_secrets = {k: v for k, v in raw_secrets.items() if not k.startswith("__securo_")}
+    prior_snapshot = raw_secrets.get(_PRIOR_DISCONNECT_SNAPSHOT)
+    if (
+        isinstance(prior_snapshot, dict)
+        and isinstance(prior_snapshot.get("config"), dict)
+        and isinstance(prior_snapshot.get("secrets"), dict)
+    ):
+        target_config = copy.deepcopy(prior_snapshot["config"])
+        plugin_secrets = {
+            k: v
+            for k, v in prior_snapshot["secrets"].items()
+            if not str(k).startswith("__securo_")
+        }
+    else:
+        target_config = copy.deepcopy(dict(connection.config or {}))
+        plugin_secrets = {k: v for k, v in raw_secrets.items() if not k.startswith("__securo_")}
     if not plugin_secrets:
         return None
     return DisconnectTarget(
         plugin_id=connection.plugin_id,
         connection_id=connection.id,
         commit=commit,
-        config=copy.deepcopy(dict(connection.config or {})),
+        config=target_config,
         secrets=copy.deepcopy(plugin_secrets),
         state=copy.deepcopy(dict(connection.state or {}) if state is None else dict(state)),
         securo=_securo(connection, raw_secrets),
@@ -1690,6 +1741,18 @@ async def follow_manifest(
                 await _add_bank(session, connection, localized(manifest.name, lang), connection.created_by)
             connection.sync_minutes = integration.sync_minutes
             await _follow_routines(session, connection, integration)
+            token = await session.get(AccessToken, connection.access_token_id) if connection.access_token_id else None
+            if token is not None and token.revoked_at is None and scopes:
+                token.scopes = list(scopes)
+                continue
+            lock = f"plugin-sync:{connection.id}"
+            if not await _acquire(lock):
+                raise ConnectionBusy("this connection is syncing right now; try again in a moment")
+            local_locks.append(lock)
+            refreshed = await session.get(PluginConnection, connection.id, populate_existing=True)
+            if refreshed is None:
+                continue
+            connection = refreshed
             token = await session.get(AccessToken, connection.access_token_id) if connection.access_token_id else None
             if token is not None and token.revoked_at is None and scopes:
                 token.scopes = list(scopes)

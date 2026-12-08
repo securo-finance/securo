@@ -1377,7 +1377,16 @@ def test_plaid_malformed_holdings_null_omits_snapshot_and_real_opener_blocks_red
             if url.endswith("/institutions/get_by_id"):
                 return {"institution": {"name": "Broker"}}
             if url.endswith("/investments/holdings/get"):
-                return {"holdings": holdings_value, "securities": []}
+                return {
+                    "accounts": [
+                        {
+                            "account_id": "acc-inv",
+                            "balances": {"current": 500.00, "iso_currency_code": "USD"},
+                        }
+                    ],
+                    "holdings": holdings_value,
+                    "securities": [],
+                }
             if url.endswith("/investments/transactions/get"):
                 return {"investment_transactions": [], "securities": [], "total_investment_transactions": 0}
             raise AssertionError(f"Unexpected Plaid call: {url}")
@@ -2368,8 +2377,23 @@ async def test_plaid_per_account_incomplete_holdings_retains_cad_asset_and_syncs
         if url.endswith("/institutions/get_by_id"):
             return {"institution": {"name": "Dual Broker"}}
         if url.endswith("/investments/holdings/get"):
+            h_accounts = [
+                {
+                    "account_id": "acc-cad",
+                    "balances": {"current": 1400.0, "available": None, "iso_currency_code": "CAD"},
+                },
+                {
+                    "account_id": "acc-usd",
+                    "balances": {
+                        "current": 2000.0 if phase["n"] == 1 else 2100.0,
+                        "available": None,
+                        "iso_currency_code": "USD",
+                    },
+                },
+            ]
             if phase["n"] == 1:
                 return {
+                    "accounts": h_accounts,
                     "securities": [
                         {"security_id": "sec-xiu", "name": "XIU", "ticker_symbol": "XIU", "type": "etf"},
                         {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
@@ -2394,6 +2418,7 @@ async def test_plaid_per_account_incomplete_holdings_retains_cad_asset_and_syncs
                     ],
                 }
             return {
+                "accounts": h_accounts,
                 "securities": [
                     {"security_id": "sec-xiu", "name": "XIU", "ticker_symbol": "XIU", "type": "etf"},
                     {"security_id": "sec-aapl", "name": "AAPL", "ticker_symbol": "AAPL", "type": "equity"},
@@ -3438,4 +3463,362 @@ async def test_replaced_hold_keeps_cleared_posted_payee_and_preserves_flag_remin
     assert p2.is_flagged is True
     assert p2.flag_due_date == date(2026, 11, 20)
     assert p2.flag_note == "Posted reminder"
+    assert await session.get(Transaction, hold_2.id) is None
+
+
+@pytest.mark.asyncio
+async def test_counted_holdings_no_snapshot_uses_marker_and_excludes_withdrawn_cross_account(
+    session: AsyncSession, test_user, test_workspace
+):
+    """1. When Plaid omits all holdings (`holdings=None`), `_counted_holdings`
+       still attributes an asset moved into a custom wallet via its stored
+       account metadata marker so brokerage cash is not overstated.
+    2. When a mixed snapshot reports a stored holding of incomplete account A as
+       withdrawn under complete account B, `_counted_holdings` excludes it from
+       A's retained holdings so A's balance is not understated."""
+    from app.models.asset import Asset
+    from app.models.asset_group import AssetGroup
+    from app.models.asset_value import AssetValue
+    from app.providers.base import AccountData, HoldingData
+    from app.services.connection_service import (
+        _HOLDING_ACCOUNT_METADATA_KEY,
+        _counted_holdings,
+        _resolve_auto_invested_deductions,
+    )
+
+    bank = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider=provider_name("acme/plaid"),
+        external_id="plugin:plaid-marker-test",
+        institution_name="Plaid",
+        credentials={},
+        status="active",
+    )
+    custom_wallet = AssetGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Custom CAD Wallet",
+        source="manual",
+    )
+    session.add_all([bank, custom_wallet])
+    await session.flush()
+
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        group_id=custom_wallet.id,
+        name="XIU ETF",
+        type="etf",
+        currency="CAD",
+        source=bank.provider,
+        external_id="holding-xiu-1",
+        external_metadata={_HOLDING_ACCOUNT_METADATA_KEY: "acc-cad"},
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetValue(
+            id=uuid.uuid4(),
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            date=date(2026, 11, 1),
+            amount=Decimal("900.00"),
+        )
+    )
+    await session.commit()
+
+    accounts_data = [
+        AccountData(
+            external_id="acc-cad",
+            name="CAD Brokerage",
+            type="investment",
+            balance=Decimal("1400.00"),
+            currency="CAD",
+            auto_invested_balance=Decimal("1400.00"),
+        ),
+        AccountData(
+            external_id="acc-usd",
+            name="USD Brokerage",
+            type="investment",
+            balance=Decimal("500.00"),
+            currency="USD",
+        ),
+    ]
+
+    # 1. No-snapshot branch (`holdings=None`): marker attributes CAD 900 to acc-cad.
+    deductions = await _resolve_auto_invested_deductions(
+        session, bank, None, accounts_data
+    )
+    assert deductions == {"acc-cad": Decimal("900.00")}
+
+    # 2. Mixed snapshot where `holding-xiu-1` is reported withdrawn under complete acc-usd:
+    # must NOT be counted as retained under incomplete acc-cad.
+    counted = await _counted_holdings(
+        session,
+        bank,
+        [
+            HoldingData(
+                external_id="holding-xiu-1",
+                name="XIU ETF",
+                asset_type="etf",
+                currency="CAD",
+                current_value=Decimal("0.00"),
+                account_external_id="acc-usd",
+                is_withdrawn=True,
+            )
+        ],
+        accounts_data,
+        incomplete_holdings_account_ids={"acc-cad"},
+    )
+    assert counted == []
+
+
+@pytest.mark.asyncio
+async def test_replaced_hold_category_rename_explicit_payee_clear_and_receipt_link(
+    session: AsyncSession, test_user, test_workspace
+):
+    """When a replaced pending hold merges into an existing posted row:
+    1. A description-only rename on the posted row does NOT block the hold's
+       user-chosen category from transferring, while an explicit category edit
+       on the posted row DOES block it.
+    2. An explicit payee clear on the hold clears an automatic payee on the
+       posting, while an untouched empty hold keeps the posting's automatic payee.
+    3. A confirmed receipt (`DocumentExtraction`) linked to the hold stays
+       linked to the surviving posted row (both FK column and `confirmed` JSON)."""
+    from app.models.category import Category
+    from app.models.document_extraction import DocumentExtraction
+    from app.models.payee import Payee
+    from app.models.transaction import USER_EDITED_CATEGORY_KEY, USER_EDITED_PAYEE_KEY
+    from app.schemas.transaction import TransactionUpdate
+    from app.services import transaction_service
+
+    bank = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider=provider_name("acme/plaid"),
+        external_id="plugin:plaid-hold-cat-payee-receipt",
+        institution_name="Plaid",
+        credentials={},
+        status="active",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=bank.id,
+        external_id="acc-reconcile-r2",
+        name="Checking",
+        type="checking",
+        balance=Decimal("500.00"),
+        currency="USD",
+    )
+    cat_hold = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Dining Hold",
+        icon="utensils",
+        color="#ef4444",
+    )
+    cat_rule = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Auto Rule",
+        icon="tag",
+        color="#3b82f6",
+    )
+    cat_posted_user = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Posted User Cat",
+        icon="tag",
+        color="#10b981",
+    )
+    payee_auto = Payee(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Corner Cafe",
+    )
+    session.add_all([bank, account, cat_hold, cat_rule, cat_posted_user, payee_auto])
+    await session.flush()
+
+    # Pair 1: Posted row renamed only (not category-edited); hold has user category,
+    # explicitly cleared payee, and a confirmed receipt extraction.
+    hold_1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-r2-1",
+        description="Cafe Hold",
+        original_description="Cafe Hold",
+        amount=Decimal("18.00"),
+        currency="USD",
+        date=date(2026, 11, 1),
+        effective_date=date(2026, 11, 1),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_rule.id,
+        payee_id=payee_auto.id,
+        raw_data={
+            connection_service.SYNC_CATEGORY_KEY: str(cat_rule.id),
+            connection_service.SYNC_PAYEE_KEY: str(payee_auto.id),
+        },
+    )
+    posted_1 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-r2-1",
+        description="Cafe Posted",
+        original_description="Cafe Posted",
+        amount=Decimal("18.00"),
+        currency="USD",
+        date=date(2026, 11, 2),
+        effective_date=date(2026, 11, 2),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_rule.id,
+        payee_id=payee_auto.id,
+        raw_data={},
+    )
+    # Pair 2: Posted row has explicit user category; hold is untouched empty payee.
+    hold_2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="hold-r2-2",
+        description="Shop Hold",
+        original_description="Shop Hold",
+        amount=Decimal("25.00"),
+        currency="USD",
+        date=date(2026, 11, 3),
+        effective_date=date(2026, 11, 3),
+        type="debit",
+        source="sync",
+        status="pending",
+        category_id=cat_hold.id,
+        payee_id=None,
+        raw_data={USER_EDITED_CATEGORY_KEY: True},
+    )
+    posted_2 = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        external_id="posted-r2-2",
+        description="Shop Posted",
+        original_description="Shop Posted",
+        amount=Decimal("25.00"),
+        currency="USD",
+        date=date(2026, 11, 4),
+        effective_date=date(2026, 11, 4),
+        type="debit",
+        source="sync",
+        status="posted",
+        category_id=cat_rule.id,
+        payee_id=payee_auto.id,
+        raw_data={},
+    )
+    receipt = DocumentExtraction(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        user_id=test_user.id,
+        kind="receipt",
+        status="done",
+        filename="cafe.jpg",
+        content_type="image/jpeg",
+        size=1024,
+        sha256="a" * 64,
+        storage_key=f"{test_workspace.id}/receipts/cafe.jpg",
+        transaction_id=hold_1.id,
+        confirmed={"action": "attach", "transaction_id": str(hold_1.id)},
+    )
+    session.add_all([hold_1, posted_1, hold_2, posted_2, receipt])
+    await session.commit()
+
+    # User picks category & clears payee on hold_1; renames posted_1 only; picks category on posted_2.
+    await transaction_service.update_transaction(
+        session, hold_1.id, test_workspace.id, test_user.id,
+        TransactionUpdate(category_id=cat_hold.id, payee_id=None),
+    )
+    await transaction_service.update_transaction(
+        session, posted_1.id, test_workspace.id, test_user.id,
+        TransactionUpdate(description="Team Coffee"),
+    )
+    await transaction_service.update_transaction(
+        session, posted_2.id, test_workspace.id, test_user.id,
+        TransactionUpdate(category_id=cat_posted_user.id),
+    )
+
+    prov = _provider(
+        {
+            "contract": 1,
+            "accounts": [
+                {
+                    "external_id": "acc-reconcile-r2",
+                    "name": "Checking",
+                    "type": "checking",
+                    "balance": "500.00",
+                    "currency": "USD",
+                    "incremental": True,
+                    "transactions": [
+                        {
+                            "external_id": "posted-r2-1",
+                            "replaces_external_id": "hold-r2-1",
+                            "description": "Cafe Posted",
+                            "amount": "18.00",
+                            "date": "2026-11-02",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                        {
+                            "external_id": "posted-r2-2",
+                            "replaces_external_id": "hold-r2-2",
+                            "description": "Shop Posted",
+                            "amount": "25.00",
+                            "date": "2026-11-04",
+                            "type": "debit",
+                            "status": "posted",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    await connection_service.sync_connection(
+        session, bank.id, test_workspace.id, test_user.id, provider=prov
+    )
+
+    p1 = await session.get(Transaction, posted_1.id)
+    assert p1 is not None
+    assert p1.description == "Team Coffee"
+    assert p1.category_id == cat_hold.id
+    assert p1.payee_id is None
+    assert (p1.raw_data or {}).get(USER_EDITED_CATEGORY_KEY) is True
+    assert (p1.raw_data or {}).get(USER_EDITED_PAYEE_KEY) is True
+    assert await session.get(Transaction, hold_1.id) is None
+
+    reloaded_receipt = await session.get(DocumentExtraction, receipt.id)
+    assert reloaded_receipt is not None
+    assert reloaded_receipt.transaction_id == posted_1.id
+    assert reloaded_receipt.confirmed == {"action": "attach", "transaction_id": str(posted_1.id)}
+
+    p2 = await session.get(Transaction, posted_2.id)
+    assert p2 is not None
+    assert p2.category_id == cat_posted_user.id
+    assert p2.payee_id == payee_auto.id
     assert await session.get(Transaction, hold_2.id) is None

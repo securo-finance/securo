@@ -41,7 +41,9 @@ function isRetryableCallbackError(err: unknown): boolean {
 }
 
 function callbackReturnId(params: URLSearchParams): string | null {
-  for (const key of ['link_session_id', 'oauth_state_id', 'session_id', 'attempt']) {
+  // Accept only contract-defined single-use attempt identifiers (never a
+  // generic reusable session_id) when binding a codeless redirect return.
+  for (const key of ['link_session_id', 'oauth_state_id']) {
     const value = params.get(key)?.trim()
     if (value) return `${key}:${value}`
   }
@@ -93,9 +95,12 @@ export default function PluginOAuthCallbackPage() {
         .oauthCallback(code, state, callbackParams)
         .then(
           async (connection): Promise<CallbackOutcome> => {
-            clearPluginOAuthStateIfMatches(state)
-            await queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
-            invalidateSyncedRecords(queryClient)
+            try {
+              await queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
+              invalidateSyncedRecords(queryClient)
+            } finally {
+              clearPluginOAuthStateIfMatches(state)
+            }
             return { ok: true, connection }
           },
           (err): CallbackOutcome => {

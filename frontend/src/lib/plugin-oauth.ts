@@ -128,12 +128,15 @@ export function clearPluginOAuthState(): void {
 
 /**
  * Bind a codeless callback visit (no `state` query param) to the exact
- * sign-in attempt that opened it, keyed by browser history entry and any
- * attempt-specific return identifier from the redirect query string.
+ * sign-in attempt that opened it, keyed by an attempt-specific return
+ * identifier recognized by the callback page (and recorded on the browser
+ * history entry).
  *
- * Returning to an older callback history entry (for example after a 409)
- * once a newer attempt has saved its own state returns `null` rather than
- * submitting or consuming the newer attempt's state.
+ * A codeless return without an attempt-specific identifier cannot be tied to a
+ * pending sign-in attempt and returns `null` rather than consuming another
+ * attempt's saved state. Returning to an older callback history entry (for
+ * example after a 409) once a newer attempt has saved its own state also
+ * returns `null`.
  */
 export function claimPluginOAuthStateForCallback(
   entryKey: string | null | undefined,
@@ -144,10 +147,14 @@ export function claimPluginOAuthStateForCallback(
   const entryBindingKey = entryKey && entryKey !== 'default' ? `entry:${entryKey}` : null
   const returnBindingKey = returnId ? `ret:${returnId}` : null
 
+  if (!returnBindingKey) {
+    return null
+  }
+
   const existingBound =
     readHistoryBoundState() ??
     (entryBindingKey ? bindings[entryBindingKey] : null) ??
-    (returnBindingKey ? bindings[returnBindingKey] : null) ??
+    bindings[returnBindingKey] ??
     null
 
   if (existingBound) {
@@ -165,8 +172,8 @@ export function claimPluginOAuthStateForCallback(
   }
 
   if (entryBindingKey) bindings[entryBindingKey] = currentPending
-  if (returnBindingKey) bindings[returnBindingKey] = currentPending
-  if (entryBindingKey || returnBindingKey) writeBindings(bindings)
+  bindings[returnBindingKey] = currentPending
+  writeBindings(bindings)
   writeHistoryBoundState(currentPending)
   return currentPending
 }

@@ -419,6 +419,12 @@ class FakePlaidServer:
                     error_code="NO_INVESTMENT_ACCOUNTS",
                 )
             return {
+                "accounts": [
+                    {
+                        "account_id": "acc-m1",
+                        "balances": {"current": 2750.00, "iso_currency_code": "USD"},
+                    }
+                ],
                 "securities": [
                     {
                         "security_id": "sec-vti",
@@ -1227,6 +1233,10 @@ def test_plaid_sync_edge_cases_not_ready_unsupported_loan_txns_cursor_guard_and_
             }
         if url.endswith("/investments/holdings/get"):
             return {
+                "accounts": [
+                    {"account_id": "acc-m1", "balances": {"current": 3000.0, "unofficial_currency_code": "BTC"}},
+                    {"account_id": "acc-m2", "balances": {"current": 100.0, "iso_currency_code": "USD"}},
+                ],
                 "securities": [
                     {"security_id": "sec-btc", "name": "Bitcoin", "ticker_symbol": "BTC", "type": "cryptocurrency"},
                     {"security_id": "sec-usdt", "name": "Tether", "ticker_symbol": "USDT", "type": "cryptocurrency"},
@@ -1564,6 +1574,12 @@ def test_plaid_incomplete_holdings_snapshot_omits_holdings_instead_of_archiving(
                 }
             if url.endswith("/investments/holdings/get"):
                 return {
+                    "accounts": [
+                        {
+                            "account_id": "acc-m1",
+                            "balances": {"current": 5000.0, "iso_currency_code": "USD"},
+                        }
+                    ],
                     "securities": [
                         {"security_id": f"sec-{i}", "name": f"ETF {i}", "ticker_symbol": f"E{i}", "type": "etf"}
                         for i in range(5)
@@ -1677,7 +1693,19 @@ async def test_plaid_omitted_incomplete_holdings_retains_assets_and_cash_balance
                         ],
                     }
                 if self.holdings_mode == "empty":
-                    return {"securities": [], "holdings": []}
+                    return {
+                        "accounts": [
+                            {
+                                "account_id": "acc-m1",
+                                "balances": {
+                                    "current": self.gross_override if self.gross_override is not None else 2750.00,
+                                    "iso_currency_code": "USD",
+                                },
+                            }
+                        ],
+                        "securities": [],
+                        "holdings": [],
+                    }
             return super().__call__(url, payload)
 
     fake = _IncompleteHoldingsPlaid(mod)
@@ -1877,8 +1905,15 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
                     ],
                 }
             if url.endswith("/investments/holdings/get"):
+                h_usd_current = 2000.0 if self.phase == 1 else 2100.0
+                h_accounts = [
+                    {"account_id": "acc-cad", "balances": {"current": 1400.0, "available": None, "iso_currency_code": "CAD"}},
+                    {"account_id": "acc-usd", "balances": {"current": h_usd_current, "available": None, "iso_currency_code": "USD"}},
+                    {"account_id": "acc-avail", "balances": {"current": None, "available": 250.0, "iso_currency_code": "USD"}},
+                ]
                 if self.phase == 1:
                     return {
+                        "accounts": h_accounts,
                         "securities": [
                             {"security_id": "sec-xiu", "name": "iShares S&P/TSX 60", "ticker_symbol": "XIU", "type": "etf"},
                             {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
@@ -1903,6 +1938,7 @@ async def test_plaid_null_current_balance_and_cross_currency_holdings_prevent_do
                         ],
                     }
                 return {
+                    "accounts": h_accounts,
                     "securities": [
                         {"security_id": "sec-xiu", "name": "iShares S&P/TSX 60", "ticker_symbol": "XIU", "type": "etf"},
                         {"security_id": "sec-aapl", "name": "Apple", "ticker_symbol": "AAPL", "type": "equity"},
@@ -2769,6 +2805,12 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
             }
         if url.endswith("/investments/holdings/get"):
             return {
+                "accounts": [
+                    {
+                        "account_id": "acc-inv",
+                        "balances": {"current": 1500.0, "iso_currency_code": "USD"},
+                    }
+                ],
                 "securities": [
                     {
                         "security_id": "sec-short",
@@ -2904,7 +2946,13 @@ def test_plaid_investments_and_liabilities_edge_cases(monkeypatch):
                 ],
             }
         if url.endswith("/investments/holdings/get"):
-            return {"securities": [], "holdings": []}
+            return {
+                "accounts": [
+                    {"account_id": "acc-inv", "balances": {"current": 1000.0, "iso_currency_code": "USD"}}
+                ],
+                "securities": [],
+                "holdings": [],
+            }
         if url.endswith("/investments/transactions/get"):
             inv_txn_called = True
             return {"total_investment_transactions": 0, "investment_transactions": []}
@@ -3017,7 +3065,13 @@ def test_plaid_optional_products_default_off_and_primary_products_enable_their_s
         if url.endswith("/transactions/sync"):
             return {"added": [], "modified": [], "removed": [], "next_cursor": "cur-i", "has_more": False}
         if url.endswith("/investments/holdings/get"):
-            return {"securities": [], "holdings": []}
+            return {
+                "accounts": [
+                    {"account_id": "acc-inv", "balances": {"current": 1000.0, "iso_currency_code": "USD"}}
+                ],
+                "securities": [],
+                "holdings": [],
+            }
         raise AssertionError(f"Unexpected endpoint: {url}")
 
     inv_plugin = mod.PlaidPlugin(requester=inv_primary_req)
@@ -4238,3 +4292,119 @@ def test_plaid_holdings_malformed_usdt_same_snapshot_and_missing_bill_due_date()
     assert "produto principal" in fields["enable_investments"]["pt-BR"]
     assert "unless liabilities is a primary product" in fields["enable_liabilities"]["en"]
     assert "produto principal" in fields["enable_liabilities"]["pt-BR"]
+
+
+def test_plaid_holdings_null_balances_never_pair_older_gross_with_new_holdings():
+    """When /accounts/get reports gross $1000 and /investments/holdings/get
+    reports $1000 of securities with BOTH current and available null, Plaid must
+    not pair the older gross with the new deduction; instead it falls back to
+    an incomplete snapshot while preserving available-only cash accounts."""
+    mod = _module()
+    ctx = type(
+        "Ctx",
+        (),
+        {
+            "config": {
+                "client_id": "cid",
+                "environment": "sandbox",
+                "enable_investments": "true",
+            },
+            "secrets": {"secret": "sec", "access_token": "tok-null-bal"},
+            "securo": {"connection_id": "conn-null-bal"},
+        },
+    )()
+
+    def _req(url: str, _payload: dict[str, Any]) -> dict[str, Any]:
+        if url.endswith("/accounts/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-null-bal",
+                        "name": "Stale Gross Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 1000.0, "available": None, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-avail-only",
+                        "name": "Avail Cash Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": None, "available": 250.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-ok",
+                        "name": "Complete Brokerage",
+                        "type": "investment",
+                        "subtype": "brokerage",
+                        "balances": {"current": 1000.0, "available": None, "iso_currency_code": "USD"},
+                    },
+                ]
+            }
+        if url.endswith("/investments/holdings/get"):
+            return {
+                "accounts": [
+                    {
+                        "account_id": "acc-null-bal",
+                        "balances": {"current": None, "available": None, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-avail-only",
+                        "balances": {"current": None, "available": 250.0, "iso_currency_code": "USD"},
+                    },
+                    {
+                        "account_id": "acc-ok",
+                        "balances": {"current": 1200.0, "available": None, "iso_currency_code": "USD"},
+                    },
+                ],
+                "securities": [
+                    {"security_id": "sec-vti", "name": "VTI", "ticker_symbol": "VTI", "type": "etf"},
+                ],
+                "holdings": [
+                    {
+                        "account_id": "acc-null-bal",
+                        "security_id": "sec-vti",
+                        "quantity": 4,
+                        "institution_price": 250.0,
+                        "institution_value": 1000.0,
+                        "iso_currency_code": "USD",
+                    },
+                    {
+                        "account_id": "acc-avail-only",
+                        "security_id": "sec-vti",
+                        "quantity": 2,
+                        "institution_price": 250.0,
+                        "institution_value": 500.0,
+                        "iso_currency_code": "USD",
+                    },
+                    {
+                        "account_id": "acc-ok",
+                        "security_id": "sec-vti",
+                        "quantity": 4,
+                        "institution_price": 250.0,
+                        "institution_value": 1000.0,
+                        "iso_currency_code": "USD",
+                    },
+                ],
+            }
+        if url.endswith("/investments/transactions/get"):
+            return {"total_investment_transactions": 0, "investment_transactions": []}
+        raise AssertionError(url)
+
+    res = mod.PlaidPlugin(requester=_req).sync({"state": {}}, ctx)
+    accts = {a["external_id"]: a for a in res["data"]["accounts"]}
+    # acc-null-bal uses explicit incomplete-snapshot fallback (no new holdings emitted).
+    assert accts["acc-null-bal"]["balance"] == "1000.00"
+    assert accts["acc-null-bal"]["holdings_incomplete"] is True
+    assert accts["acc-null-bal"]["auto_invested_balance"] == "1000.00"
+    # acc-avail-only preserves available-only cash behavior without deduction.
+    assert accts["acc-avail-only"]["balance"] == "250.00"
+    assert "auto_invested_balance" not in accts["acc-avail-only"]
+    assert "holdings_incomplete" not in accts["acc-avail-only"]
+    # acc-ok uses /investments/holdings/get gross ($1200) with $1000 holdings.
+    assert accts["acc-ok"]["balance"] == "1200.00"
+    assert accts["acc-ok"]["auto_invested_balance"] == "1000.00"
+    assert {h["external_id"] for h in res["data"]["holdings"]} == {
+        "acc-avail-only:sec-vti",
+        "acc-ok:sec-vti",
+    }

@@ -28,6 +28,12 @@ if TYPE_CHECKING:
 USER_EDITED_KEY = "securo_user_edited"
 
 #: Key a synced row carries in `raw_data` once the user specifically edited or
+#: cleared its `category_id`, so hold-to-posted reconciliation preserves an
+#: explicit category choice or clear without blocking category transfer after
+#: a description-only or payee-only edit.
+USER_EDITED_CATEGORY_KEY = "securo_user_edited_category"
+
+#: Key a synced row carries in `raw_data` once the user specifically edited or
 #: cleared its `payee_id`, so hold-to-posted reconciliation preserves an explicit
 #: payee clear without blocking payee transfer after an unrelated edit.
 USER_EDITED_PAYEE_KEY = "securo_user_edited_payee"

@@ -1641,6 +1641,7 @@ async def test_create_with_oauth_rollback_skips_disconnect_hook(
 
     assert methods == ["oauth_url"]
     assert await session.scalar(select(PluginConnection.id)) is None
+    assert states == {}
 
 
 @pytest.mark.asyncio
@@ -1916,3 +1917,167 @@ async def test_finish_oauth_retires_previous_item_only_after_commit(
     updated = await session.get(PluginConnection, conn_id, populate_existing=True)
     assert updated is not None
     assert vault.unseal(updated.secrets)["access_token"] == "tok_B"
+
+
+@pytest.mark.asyncio
+async def test_update_values_preserves_prior_oauth_credentials_for_item_retirement(
+    session: AsyncSession, ids, states, sync_locks, monkeypatch
+):
+    """Editing an OAuth connection's environment/credentials (Production ->
+    Sandbox) must preserve the old Item's matching config + credentials until
+    fresh sign-in retires the old Item post-commit."""
+    workspace_id, user_id = ids
+    manifest = copy.deepcopy(MANIFEST)
+    for integration in manifest["contributes"]["integrations"]:
+        if integration["key"] == "signin":
+            integration["fields"] = [
+                {"key": "client", "label": "Client", "required": True},
+                {"key": "environment", "label": "Environment", "required": True},
+                {"key": "client_secret", "label": "Secret", "secret": True, "required": True},
+            ]
+    session.add(
+        WorkspacePlugin(
+            workspace_id=workspace_id,
+            plugin_id=PLUGIN,
+            name=manifest["name"],
+            version=manifest["version"],
+            commit=V1,
+            manifest=manifest,
+        )
+    )
+    conn = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="signin",
+        name="Plaid Prod",
+        status="active",
+        config={"client": "prod-cid", "environment": "production"},
+        secrets=vault.seal({"client_secret": "prod-sec", "access_token": "tok-prod-1"}),
+        state={"cursor": "cur-prod"},
+        created_by=user_id,
+    )
+    session.add(conn)
+    await session.commit()
+    conn_id = conn.id
+
+    # Edit Production -> Sandbox before re-signing in.
+    await connections.update_values(
+        session,
+        conn,
+        name=None,
+        values={"client": "sbx-cid", "environment": "sandbox", "client_secret": "sbx-sec"},
+    )
+    # A second edit on Sandbox settings before sign-in must not overwrite the Production snapshot.
+    await connections.update_values(
+        session,
+        conn,
+        name="Plaid Sandbox",
+        values={"client": "sbx-cid-2"},
+    )
+
+    monkeypatch.setattr(runner, "configured", lambda: True)
+    disconnect_calls: list[tuple[dict, dict]] = []
+
+    class FakeRunnerClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def call(self, _plugin_id, method, _params, *, config=None, secrets=None, **_kwargs):
+            if method == "oauth_exchange":
+                assert config == {"client": "sbx-cid-2", "environment": "sandbox"}
+                assert secrets is not None and secrets["client_secret"] == "sbx-sec"
+                return {
+                    "secrets": {"access_token": "tok-sbx-2"},
+                    "state": {"cursor": ""},
+                    "retire_previous": True,
+                }
+            if method == "disconnect":
+                disconnect_calls.append((dict(config or {}), dict(secrets or {})))
+                return {"removed": True}
+            raise AssertionError(method)
+
+    monkeypatch.setattr(runner, "RunnerClient", FakeRunnerClient)
+    state = await oauth_state.store_state(
+        {
+            "kind": "plugin",
+            "connection_id": str(conn_id),
+            "user_id": str(user_id),
+            "workspace_id": str(workspace_id),
+        }
+    )
+    await connections.finish_oauth(
+        session, workspace_id=workspace_id, user_id=user_id, code="c-sbx", state=state
+    )
+
+    assert len(disconnect_calls) == 1
+    disc_cfg, disc_sec = disconnect_calls[0]
+    assert disc_cfg == {"client": "prod-cid", "environment": "production"}
+    assert disc_sec["client_secret"] == "prod-sec"
+    assert disc_sec["access_token"] == "tok-prod-1"
+
+    reloaded = await session.get(PluginConnection, conn_id, populate_existing=True)
+    assert reloaded is not None
+    unsealed = vault.unseal(reloaded.secrets)
+    assert unsealed["access_token"] == "tok-sbx-2"
+    assert connections._PRIOR_DISCONNECT_SNAPSHOT not in unsealed
+
+
+@pytest.mark.asyncio
+async def test_follow_manifest_locks_and_refreshes_retained_connection_before_rewriting_secrets(
+    session: AsyncSession, ids, sync_locks
+):
+    """Adding the first API scope on a retained connection in `follow_manifest`
+    must acquire `plugin-sync:{connection.id}` (failing with ConnectionBusy
+    while locked) and reload secrets so a concurrent OAuth handshake is not
+    overwritten."""
+    from sqlalchemy import update
+
+    from app.plugins.manifest import Manifest
+
+    workspace_id, user_id = ids
+    conn = PluginConnection(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        plugin_id=PLUGIN,
+        integration="signin",
+        name="Retained",
+        status="active",
+        config={"client": "c1"},
+        secrets=vault.seal({"access_token": "tok-1"}),
+        state={},
+        created_by=user_id,
+    )
+    session.add(conn)
+    await session.commit()
+
+    manifest_with_scope = copy.deepcopy(MANIFEST)
+    manifest_with_scope["api_scopes"] = [{"scope": "accounts:read", "purpose": "Reads accounts"}]
+    parsed = Manifest.model_validate(manifest_with_scope)
+
+    # 1. While the per-connection lock is held (e.g. authorize_url / sync in flight),
+    # follow_manifest refuses with ConnectionBusy rather than clobbering secrets.
+    sync_locks.add(f"plugin-sync:{conn.id}")
+    with pytest.raises(connections.ConnectionBusy):
+        await connections.follow_manifest(session, workspace_id, parsed, lang="en")
+    sync_locks.discard(f"plugin-sync:{conn.id}")
+
+    # 2. Once unlocked, follow_manifest issues the API token while preserving
+    # any handshake secret saved right before the lock was acquired.
+    await session.execute(
+        update(PluginConnection)
+        .where(PluginConnection.id == conn.id)
+        .values(secrets=vault.seal({"access_token": "tok-1", "link_token": "lt-fresh"}))
+    )
+    await session.commit()
+
+    await connections.follow_manifest(session, workspace_id, parsed, lang="en")
+    await session.commit()
+    reloaded = await session.get(PluginConnection, conn.id, populate_existing=True)
+    assert reloaded is not None
+    unsealed = vault.unseal(reloaded.secrets)
+    assert unsealed["link_token"] == "lt-fresh"
+    assert connections._API_TOKEN in unsealed

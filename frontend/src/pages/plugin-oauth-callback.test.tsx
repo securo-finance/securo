@@ -24,7 +24,7 @@ vi.mock('sonner', () => ({ toast }))
 
 describe('PluginOAuthCallbackPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     clearPluginOAuthState()
   })
 
@@ -92,7 +92,7 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success' },
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-expired' },
     )
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
@@ -204,7 +204,7 @@ describe('PluginOAuthCallbackPage', () => {
         <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
         <Route path="/plugins" element={<div>plugins-list</div>} />
       </Routes>,
-      { route: '/plugins/oauth/callback?status=success' },
+      { route: '/plugins/oauth/callback?status=success&link_session_id=ls-expired' },
     )
 
     await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
@@ -512,6 +512,110 @@ describe('PluginOAuthCallbackPage', () => {
       'state-attempt-B',
       { status: 'success', link_session_id: 'ls-B' },
     )
+    await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+    expect(peekPluginOAuthState()).toBeNull()
+  })
+
+  it('does not bind a bare codeless callback or generic reusable session_id to pending state', async () => {
+    rememberPluginOAuthState('state-attempt-B')
+
+    // Bare codeless return with neither `state` nor a recognized per-attempt ID.
+    const bare = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-attempt-B')
+    bare.unmount()
+
+    // Generic `session_id` is not guaranteed unique per attempt, so it must not
+    // bind codeless state or block a later explicit-state attempt sharing the same session_id.
+    const genericSession = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route: '/plugins/oauth/callback?status=success&session_id=reusable-sess-1' },
+    )
+    await waitFor(() => expect(screen.getByText('plugins-list')).toBeInTheDocument())
+    expect(api.plugins.oauthCallback).not.toHaveBeenCalled()
+    expect(peekPluginOAuthState()).toBe('state-attempt-B')
+    genericSession.unmount()
+
+    // Explicit `state` attempts sharing the same `session_id` both complete cleanly.
+    api.plugins.oauthCallback.mockResolvedValue({
+      id: 'c-sess',
+      plugin_id: 'acme/hosted',
+      integration: 'hosted',
+      name: 'Hosted',
+      status: 'pending',
+    })
+    for (const s of ['state-explicit-1', 'state-explicit-2']) {
+      const visit = renderWithProviders(
+        <Routes>
+          <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+          <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+        </Routes>,
+        { route: `/plugins/oauth/callback?state=${s}&session_id=reusable-sess-1` },
+      )
+      await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
+      visit.unmount()
+    }
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps saved state alive across remount while post-success query invalidation is in flight', async () => {
+    rememberPluginOAuthState('state-slow-invalidate')
+    api.plugins.oauthCallback.mockResolvedValue({
+      id: 'c-slow',
+      plugin_id: 'your-name/plaid',
+      integration: 'plaid',
+      name: 'Plaid',
+      status: 'pending',
+    })
+
+    let finishInvalidation!: () => void
+    const invalidationGate = new Promise<void>((resolve) => {
+      finishInvalidation = resolve
+    })
+    const route = '/plugins/oauth/callback?status=success&link_session_id=ls-slow'
+    const first = renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+      </Routes>,
+      { route },
+    )
+    const invalidateSpy = vi
+      .spyOn(first.queryClient, 'invalidateQueries')
+      .mockImplementationOnce(() => invalidationGate)
+
+    await waitFor(() => expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalled())
+    // Saved state must still be present while invalidation is pending.
+    expect(peekPluginOAuthState()).toBe('state-slow-invalidate')
+    first.unmount()
+
+    // Remounting while invalidation is still pending attaches to the shared outcome.
+    renderWithProviders(
+      <Routes>
+        <Route path="/plugins/oauth/callback" element={<PluginOAuthCallbackPage />} />
+        <Route path="/plugins/:owner/:name" element={<div>plugin-detail</div>} />
+        <Route path="/plugins" element={<div>plugins-list</div>} />
+      </Routes>,
+      { route },
+    )
+    expect(api.plugins.oauthCallback).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      finishInvalidation()
+      await invalidationGate
+    })
+
     await waitFor(() => expect(screen.getByText('plugin-detail')).toBeInTheDocument())
     expect(peekPluginOAuthState()).toBeNull()
   })

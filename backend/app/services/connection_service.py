@@ -48,6 +48,7 @@ from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.payee import Payee, PayeeMapping
 from app.models.rule import Rule
 from app.models.transaction import (
+    USER_EDITED_CATEGORY_KEY,
     USER_EDITED_KEY,
     USER_EDITED_PAYEE_KEY,
     Transaction,
@@ -672,12 +673,8 @@ async def _counted_holdings(
     incomplete_set = {acc_id for acc_id in incomplete_holdings_account_ids if acc_id}
     if holdings is not None:
         counted: list[_CountedHolding] = []
-        live = [
-            h
-            for h in holdings
-            if not h.is_withdrawn and h.account_external_id not in incomplete_set
-        ]
-        live_external_ids = [h.external_id for h in live if h.external_id]
+        live = [h for h in holdings if not h.is_withdrawn]
+        reported_external_ids = [h.external_id for h in holdings if h.external_id]
         if live:
             existing_by_external = {
                 asset.external_id: asset
@@ -717,8 +714,8 @@ async def _counted_holdings(
             Asset.is_archived.is_(False),
             Asset.sell_date.is_(None),
         ]
-        if live_external_ids:
-            retained_filters.append(~Asset.external_id.in_(live_external_ids))
+        if reported_external_ids:
+            retained_filters.append(~Asset.external_id.in_(reported_external_ids))
         retained_rows = (
             await session.execute(
                 select(
@@ -733,11 +730,13 @@ async def _counted_holdings(
             )
         ).all()
         for wallet_key, value, currency, metadata in retained_rows:
-            owner_acc = incomplete_wallets.get(wallet_key) if wallet_key else None
-            if owner_acc is None and isinstance(metadata, dict):
+            owner_acc: Optional[str] = None
+            if isinstance(metadata, dict):
                 meta_acc = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
                 if isinstance(meta_acc, str) and meta_acc in incomplete_set:
                     owner_acc = meta_acc
+            if owner_acc is None and wallet_key:
+                owner_acc = incomplete_wallets.get(wallet_key)
             if owner_acc is not None:
                 counted.append(
                     _CountedHolding(
@@ -757,7 +756,12 @@ async def _counted_holdings(
     )
     rows = (
         await session.execute(
-            select(AssetGroup.external_id, latest_value, Asset.currency)
+            select(
+                AssetGroup.external_id,
+                latest_value,
+                Asset.currency,
+                Asset.external_metadata,
+            )
             .select_from(Asset)
             .outerjoin(AssetGroup, Asset.group_id == AssetGroup.id)
             .where(
@@ -775,14 +779,24 @@ async def _counted_holdings(
         for acc in accounts_data
         if acc.external_id
     }
-    return [
-        _CountedHolding(
-            account_by_wallet.get(key) if key else None,
-            Decimal(value) if value is not None else Decimal(0),
-            currency,
+    known_account_ids = {acc.external_id for acc in accounts_data if acc.external_id}
+    no_snapshot_counted: list[_CountedHolding] = []
+    for key, value, currency, metadata in rows:
+        owner_acc = None
+        if isinstance(metadata, dict):
+            meta_acc = metadata.get(_HOLDING_ACCOUNT_METADATA_KEY)
+            if isinstance(meta_acc, str) and meta_acc in known_account_ids:
+                owner_acc = meta_acc
+        if owner_acc is None and key:
+            owner_acc = account_by_wallet.get(key)
+        no_snapshot_counted.append(
+            _CountedHolding(
+                owner_acc,
+                Decimal(value) if value is not None else Decimal(0),
+                currency,
+            )
         )
-        for key, value, currency in rows
-    ]
+    return no_snapshot_counted
 
 
 # How far an unattributed holding's value may sit from an account's
@@ -3956,8 +3970,14 @@ SYNC_NOTES_KEY = "securo_sync_notes"
 #: so payload comparisons leave them out.
 _SECURO_RAW_KEYS = frozenset(
     {
-        ACCOUNT_READ_KEY, ADOPTED_MANUAL_KEY, SYNC_CATEGORY_KEY, SYNC_NOTES_KEY,
-        SYNC_PAYEE_KEY, USER_EDITED_KEY, USER_EDITED_PAYEE_KEY,
+        ACCOUNT_READ_KEY,
+        ADOPTED_MANUAL_KEY,
+        SYNC_CATEGORY_KEY,
+        SYNC_NOTES_KEY,
+        SYNC_PAYEE_KEY,
+        USER_EDITED_CATEGORY_KEY,
+        USER_EDITED_KEY,
+        USER_EDITED_PAYEE_KEY,
     }
 )
 
@@ -5410,6 +5430,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
     existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
     pending_category_is_user = bool(
         pending_raw.get(ADOPTED_MANUAL_KEY)
+        or pending_raw.get(USER_EDITED_CATEGORY_KEY)
         or (
             SYNC_CATEGORY_KEY in pending_raw
             and _differs_from_sync(pending_raw, SYNC_CATEGORY_KEY, pending_tx.category_id)
@@ -5417,15 +5438,27 @@ async def _reconcile_replaced_hold_with_existing_posted(
         or (
             pending_raw.get(USER_EDITED_KEY)
             and SYNC_CATEGORY_KEY not in pending_raw
+            and USER_EDITED_PAYEE_KEY not in pending_raw
+            and not description_is_manual(pending_tx)
             and pending_tx.category_id is not None
         )
     )
     existing_category_is_user = bool(
         existing_raw.get(ADOPTED_MANUAL_KEY)
-        or existing_raw.get(USER_EDITED_KEY)
+        or existing_raw.get(USER_EDITED_CATEGORY_KEY)
         or (
             SYNC_CATEGORY_KEY in existing_raw
             and _differs_from_sync(existing_raw, SYNC_CATEGORY_KEY, existing_tx.category_id)
+        )
+        or (
+            # Legacy rows edited before `USER_EDITED_CATEGORY_KEY` existed carry
+            # only broad `USER_EDITED_KEY`. When the only recorded change was a
+            # manual rename or payee edit, allow the hold's category through;
+            # otherwise preserve the legacy row's category conservatively.
+            existing_raw.get(USER_EDITED_KEY)
+            and SYNC_CATEGORY_KEY not in existing_raw
+            and USER_EDITED_PAYEE_KEY not in existing_raw
+            and not description_is_manual(existing_tx)
         )
     )
     pending_payee_is_user = bool(
@@ -5434,6 +5467,16 @@ async def _reconcile_replaced_hold_with_existing_posted(
         or (
             SYNC_PAYEE_KEY in pending_raw
             and _differs_from_sync(pending_raw, SYNC_PAYEE_KEY, pending_tx.payee_id)
+        )
+    )
+    pending_payee_explicitly_cleared = bool(
+        pending_tx.payee_id is None
+        and (
+            pending_raw.get(USER_EDITED_PAYEE_KEY)
+            or (
+                SYNC_PAYEE_KEY in pending_raw
+                and _differs_from_sync(pending_raw, SYNC_PAYEE_KEY, None)
+            )
         )
     )
 
@@ -5447,13 +5490,16 @@ async def _reconcile_replaced_hold_with_existing_posted(
     )
 
     copied_payee_from_pending = False
-    if (
-        pending_tx.payee_id is not None
-        and not existing_payee_is_user
-        and (existing_tx.payee_id is None or pending_payee_is_user)
+    if not existing_payee_is_user and (
+        (
+            pending_tx.payee_id is not None
+            and (existing_tx.payee_id is None or pending_payee_is_user)
+        )
+        or pending_payee_explicitly_cleared
     ):
         existing_tx.payee_id = pending_tx.payee_id
         copied_payee_from_pending = True
+    copied_category_from_pending = False
     if (
         pending_tx.has_category_lines
         and not existing_tx.has_category_lines
@@ -5467,6 +5513,7 @@ async def _reconcile_replaced_hold_with_existing_posted(
         )
         pending_tx.has_category_lines = False
         existing_tx.has_category_lines = True
+        copied_category_from_pending = True
         await session.flush()
         # Detach the eagerly loaded `category_lines` collection from `pending_tx`
         # without calling `.clear()` (which triggers delete-orphan) so deleting
@@ -5500,11 +5547,14 @@ async def _reconcile_replaced_hold_with_existing_posted(
         )
     ):
         existing_tx.category_id = pending_tx.category_id
+        copied_category_from_pending = True
 
     if pending_raw.get(USER_EDITED_KEY) or pending_category_is_user or pending_payee_is_user:
         existing_raw = existing_tx.raw_data if isinstance(existing_tx.raw_data, dict) else {}
         extra_markers: dict[str, Any] = {USER_EDITED_KEY: True}
-        if copied_payee_from_pending and pending_payee_is_user:
+        if copied_category_from_pending and pending_category_is_user:
+            extra_markers[USER_EDITED_CATEGORY_KEY] = True
+        if copied_payee_from_pending and (pending_payee_is_user or pending_payee_explicitly_cleared):
             extra_markers[USER_EDITED_PAYEE_KEY] = True
         existing_tx.raw_data = {**existing_raw, **extra_markers}
 
@@ -5514,6 +5564,28 @@ async def _reconcile_replaced_hold_with_existing_posted(
         .where(TransactionAttachment.transaction_id == pending_tx.id)
         .values(transaction_id=existing_tx.id)
     )
+
+    # Re-point confirmed receipt extractions before deleting the replaced hold
+    # (whose FK uses ON DELETE SET NULL) and update their confirmation payload.
+    pending_extractions = (
+        await session.scalars(
+            select(DocumentExtraction).where(
+                DocumentExtraction.transaction_id == pending_tx.id
+            )
+        )
+    ).all()
+    if pending_extractions:
+        for extraction in pending_extractions:
+            extraction.transaction_id = existing_tx.id
+            if (
+                isinstance(extraction.confirmed, dict)
+                and extraction.confirmed.get("transaction_id") == str(pending_tx.id)
+            ):
+                extraction.confirmed = {
+                    **extraction.confirmed,
+                    "transaction_id": str(existing_tx.id),
+                }
+        await session.flush()
 
     # Re-point group splits if the posted row has none of its own.
     existing_has_splits = (

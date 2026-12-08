@@ -1493,6 +1493,17 @@ class PlaidPlugin:
             if current_value > 0 and currency == acc_currency:
                 auto_invested[acc_id] = auto_invested.get(acc_id, Decimal(0)) + current_value
 
+        for acc_id in investment_account_ids:
+            if acc_id in holdings_balances_by_account:
+                continue
+            fallback_balances = (accounts_by_id.get(acc_id) or {}).get("balances") or {}
+            if _decimal(fallback_balances.get("current")) is not None:
+                # /investments/holdings/get omitted a usable balance for this
+                # account, so do not combine /accounts/get's older gross balance
+                # with this response's holdings total; fall back to an explicit
+                # incomplete snapshot while preserving available-only cash.
+                incomplete_accounts.add(acc_id)
+
         if incomplete_accounts:
             if incomplete_accounts - set(accounts_by_id):
                 # An incomplete holding belongs to an account absent from /accounts/get,

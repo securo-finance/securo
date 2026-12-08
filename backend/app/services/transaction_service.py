@@ -42,7 +42,12 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, USER_EDITED_PAYEE_KEY, Transaction
+from app.models.transaction import (
+    USER_EDITED_CATEGORY_KEY,
+    USER_EDITED_KEY,
+    USER_EDITED_PAYEE_KEY,
+    Transaction,
+)
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
 from app.models.account import Account
@@ -2877,6 +2882,8 @@ def _mark_user_edited_hold(row: Transaction, row_update: dict) -> None:
         return
     raw = row.raw_data if isinstance(row.raw_data, dict) else {}
     updates: dict[str, object] = {USER_EDITED_KEY: True}
+    if "category_id" in changed:
+        updates[USER_EDITED_CATEGORY_KEY] = True
     if "payee_id" in changed:
         updates[USER_EDITED_PAYEE_KEY] = True
     row.raw_data = {**raw, **updates}
