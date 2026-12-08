@@ -714,3 +714,60 @@ async def test_a_pending_buys_fee_does_not_leave_with_the_holding(
 
     # 200 + 120 in, 330 out.
     assert as_pairs(points)[-1][1] == pytest.approx(-10.0)
+
+
+@pytest.mark.asyncio
+async def test_what_a_pending_sale_leaves_exits_at_the_valuation_not_the_stored_sale_price(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Half sold at 22 after the last valuation, which counts 10 shares at
+    24, and the holding keeps a sale price of 220: the other 5 shares leave
+    at that valuation's 120."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY"},
+        sell_date=day(8),
+        sell_price=Decimal("220"),
+    )
+    buy = trade(asset, "buy", day(0), "10", "20")
+    sale = trade(asset, "sell", day(7), "5", "22")
+    buy.source = sale.source = "pluggy"
+    session.add_all([buy, sale, close(asset, day(1), "20"), close(asset, day(6), "24")])
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
+
+    # 200 in; the sale's 110 and the other 5 shares' 120 back.
+    assert as_pairs(points)[-1][1] == pytest.approx(-30.0)
+
+
+@pytest.mark.asyncio
+async def test_a_connected_holding_whose_sale_day_valuation_misses_the_sale_takes_out_only_the_rest(
+    session: AsyncSession, test_user: User, test_workspace, test_connection
+):
+    """The connection's trades add up, but its sale-day valuation still
+    counts all 10 shares: the chart keeps that figure, so only the 5 left
+    come out on top of the sale."""
+    await use_currency(session, test_user)
+    asset = await holding(
+        session, test_user, test_workspace, "ABCD3",
+        valuation_method="manual",
+        source="pluggy",
+        connection_id=test_connection.id,
+        external_metadata={"type": "EQUITY", "status": "TOTAL_WITHDRAWAL"},
+        units=Decimal("5"),
+        sell_date=day(8),
+    )
+    buy = trade(asset, "buy", day(0), "10", "20")
+    sale = trade(asset, "sell", day(8), "5", "22")
+    buy.source = sale.source = "pluggy"
+    session.add_all([buy, sale, close(asset, day(1), "20"), close(asset, day(8), "22")])
+    await session.commit()
+
+    points = await get_invested_capital(session, test_workspace.id, test_user.id, end_date=day(12))
+
+    # 200 in; the sale's 110 and the other 5 shares' 110 back.
+    assert as_pairs(points)[-1][1] == pytest.approx(-20.0)
