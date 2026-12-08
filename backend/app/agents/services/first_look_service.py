@@ -1,0 +1,411 @@
+"""The assistant's first look at a person's own numbers (ADR 0078).
+
+The first-run conversation ends in a chat where the assistant says what it
+will tell them once their accounts or a statement are in. This keeps that
+promise: when the first transactions land (a connection's first sync or a
+file import), it comes back to that same chat once with what it sees.
+
+The facts are computed here from the services the dashboard uses; the model
+only writes them up. The buttons under the message are computed too, with
+the payloads the chat already renders: a link to Assets (to look at the
+investments that came in, or to add a home, a car or investments), the
+uncategorized transactions when there are some, and a weekly check-in
+routine. Nothing is applied until the person taps it.
+
+Once per workspace, and only for a workspace whose first-run conversation
+handed over to a chat: without it there is no promise to keep and nobody
+asked the assistant to speak first.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.models.agent import Agent
+from app.agents.models.conversation import Conversation
+from app.agents.services import conversation_service
+from app.core.app_clock import app_today
+from app.models.account import Account
+from app.models.transaction import Transaction
+from app.models.user import User
+from app.models.workspace import Workspace
+
+logger = logging.getLogger(__name__)
+
+#: What queues a first look: the same triggers as the recurring detection's
+#: runs that follow new transactions without waiting.
+TRIGGERS = frozenset({"first_sync", "import"})
+
+#: Keys kept in `Workspace.onboarding`. The conversation is the one the
+#: first-run conversation opened; the claim keeps two workers from writing
+#: twice; the date says it was done.
+CONVERSATION_KEY = "conversation_id"
+CLAIM_KEY = "first_look_claimed_at"
+DONE_KEY = "first_look_at"
+#: A claim older than this is a worker that died: the next trigger may go.
+CLAIM_TIMEOUT = timedelta(minutes=10)
+
+#: Investments, as the asset types say it; the rest (a home, a car,
+#: valuables) are things they own.
+INVESTMENT_TYPES = frozenset({"investment", "stock", "etf", "crypto", "fund"})
+
+_ASSETS_LABEL = {
+    "pt": "Adicionar um bem ou investimento",
+    "es": "Añadir un bien o una inversión",
+    "en": "Add an asset or investment",
+}
+_INVESTMENTS_LABEL = {"pt": "Ver seus investimentos", "es": "Ver tus inversiones", "en": "See your investments"}
+_UNCATEGORIZED_LABEL = {
+    "pt": "Ver as transações sem categoria",
+    "es": "Ver las transacciones sin categoría",
+    "en": "See the uncategorized transactions",
+}
+_ROUTINE_NAME = {"pt": "Resumo semanal", "es": "Resumen semanal", "en": "Weekly check-in"}
+#: Run later, alone, by the assistant: written to make sense without this chat.
+_ROUTINE_INSTRUCTIONS = (
+    "Look at what changed in the last 7 days: new transactions, the categories that took the most, "
+    "anything unusual (a charge much larger than usual, a new subscription, a recurring bill that did "
+    "not come), budgets close to their limit and how the goals moved. Tell the person in a few short "
+    "sentences, with the numbers, and suggest one thing they could do this week. If transactions are "
+    "waiting for a category, say how many."
+)
+_ROUTINE_SCHEDULE = {"frequency": "weekly", "weekdays": ["mon"], "time": "09:00"}
+
+_PROMPT = """You are the person's finance assistant in Securo. Their first transactions just came in ({how}), and when they set up the app you promised to tell them what you see. This message continues that chat.
+Write in the language "{language}", plain text, two or three short paragraphs, no headings, no lists, at most 7 sentences.
+- Say briefly what came in (how many transactions, over which months) and the one or two things that stand out most in the facts: where most of the money goes, recurring charges, transactions waiting for a category (a statement often arrives with none categorized yet: say you can help sort them).
+- If investments are listed, comment on them in one or two sentences: how the money is spread across types and whether it is concentrated in one. Never tell them to buy or sell anything.
+- If no investments or assets are listed, ask whether they have any (investments, a home, a car) and say that adding them in Assets completes their net worth.
+- End by offering a weekly check-in where you look at what changed and tell them.
+Buttons for Assets and the check-in appear under your message by themselves: never mention buttons, cards or the app's screens.
+Quote numbers exactly as given, never invent one. Write amounts as money is written in that language (for example $4,200 or R$ 4.200,00) and dates as a person would say them (for example September to December). Do not use em dashes.
+Facts: {facts}"""
+
+
+def _label(names: dict[str, str], language: str) -> str:
+    return names.get(language[:2], names["en"])
+
+
+def _language(user: Optional[User]) -> str:
+    prefs = user.preferences if user is not None and isinstance(user.preferences, dict) else {}
+    return str(prefs.get("language") or "en")
+
+
+# --- Queueing -----------------------------------------------------------------
+
+
+def queue(workspace_id: uuid.UUID, trigger: str) -> bool:
+    """Queue a first look after new transactions landed. Call it after the
+    caller's commit. Never raises, and does nothing when the assistant is
+    off on this instance or the trigger is not one that follows new data."""
+    if trigger not in TRIGGERS:
+        return False
+    from app.core.feature_flags import feature_flag
+
+    if not feature_flag("AGENTS_ENABLED"):
+        return False
+    try:
+        from app.agents.tasks.first_look import first_look
+
+        first_look.delay(str(workspace_id))
+        return True
+    except Exception:
+        logger.exception("Could not queue the first look for workspace %s", workspace_id)
+        return False
+
+
+# --- Facts --------------------------------------------------------------------
+
+
+async def facts(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID) -> dict[str, Any]:
+    """What came in and what it says, as numbers the model may quote."""
+    from app.services import asset_service, dashboard_service
+    from app.services.recurring_detector_service import detect_recurring_patterns
+
+    span = (
+        await session.execute(
+            select(func.count(Transaction.id), func.min(Transaction.date), func.max(Transaction.date)).where(
+                Transaction.workspace_id == workspace.id, Transaction.source != "opening_balance"
+            )
+        )
+    ).one()
+    accounts = await session.scalar(
+        select(func.count(Account.id)).where(Account.workspace_id == workspace.id)
+    ) or 0
+    summary = await dashboard_service.get_summary(session, workspace.id, user_id)
+    currency = summary.primary_currency
+    out: dict[str, Any] = {
+        "transactions": int(span[0] or 0),
+        "from": span[1].isoformat() if span[1] else None,
+        "to": span[2].isoformat() if span[2] else None,
+        "accounts": int(accounts),
+        "currency": currency,
+        "waiting_for_category": int(summary.pending_categorization or 0),
+    }
+
+    # The full months say more than the one under way.
+    current = app_today().isoformat()[:7]
+    trend = await dashboard_service.get_monthly_trend(session, workspace.id, user_id, months=4)
+    full = [m for m in trend if m.month != current and (m.expenses > 0 or m.income > 0)]
+    if full:
+        out["average_month"] = {
+            "income": round(sum(m.income for m in full) / len(full), 2),
+            "expenses": round(sum(m.expenses for m in full) / len(full), 2),
+            "months": len(full),
+        }
+
+    month = app_today().replace(day=1)
+    rows = [r for r in await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month) if r.total > 0 and r.category_id]
+    if not rows and full:
+        last = (month - timedelta(days=1)).replace(day=1)
+        rows = [r for r in await dashboard_service.get_spending_by_category(session, workspace.id, user_id, last) if r.total > 0 and r.category_id]
+        month = last
+    if rows:
+        rows.sort(key=lambda r: r.total, reverse=True)
+        out["top_categories"] = {
+            "month": month.isoformat()[:7],
+            "rows": [{"category": r.category_name, "amount": round(r.total, 2), "share": round(r.percentage, 1)} for r in rows[:3]],
+        }
+
+    detected = await detect_recurring_patterns(session, workspace.id)
+    if detected.active_subscriptions_count:
+        out["recurring_charges"] = {
+            "count": detected.active_subscriptions_count,
+            "monthly": round(float(detected.total_monthly_subscription_cost), 2),
+        }
+
+    assets = [a for a in await asset_service.get_assets(session, workspace.id) if not a.is_sold]
+    investments = [a for a in assets if a.type in INVESTMENT_TYPES]
+    owned = [a for a in assets if a.type not in INVESTMENT_TYPES]
+
+    def value(a) -> float:
+        return float(a.current_value_primary if a.current_value_primary is not None else a.current_value or 0)
+
+    if investments:
+        by_type: dict[str, float] = {}
+        for a in investments:
+            by_type[a.type] = by_type.get(a.type, 0.0) + value(a)
+        total = sum(by_type.values())
+        out["investments"] = {
+            "count": len(investments),
+            "total": round(total, 2),
+            "by_type": [
+                {"type": t, "value": round(v, 2), "share": round(v / total * 100, 1) if total else 0.0}
+                for t, v in sorted(by_type.items(), key=lambda kv: kv[1], reverse=True)
+            ],
+            "largest": [{"name": a.name, "value": round(value(a), 2)} for a in sorted(investments, key=value, reverse=True)[:3]],
+        }
+    if owned:
+        out["other_assets"] = [{"name": a.name, "type": a.type} for a in owned[:5]]
+    return out
+
+
+# --- Buttons ------------------------------------------------------------------
+
+
+def _link(page: str, label: str, filters: Optional[dict] = None) -> Optional[dict]:
+    from app.agents.runtime import app_map
+
+    result = app_map.call({"page": page, "filters": filters or {}, "open": False, "label": label})
+    return result["data"] if result.get("ok") else None
+
+
+def _routine(agent: Agent, workspace: Workspace, language: str) -> Optional[dict]:
+    from app.agents.services import routine_schedule
+    from app.core.app_clock import workspace_timezone
+
+    tz_name = workspace_timezone(workspace.timezone).key
+    now = datetime.now(timezone.utc)
+    try:
+        rule = routine_schedule.normalize(dict(_ROUTINE_SCHEDULE), tz=tz_name, now=now)
+    except routine_schedule.ScheduleError:
+        return None
+    first = routine_schedule.next_run(rule, tz=tz_name, after=now)
+    return {
+        "kind": "create_routine",
+        "proposed": {
+            "agent_id": str(agent.id),
+            "name": _label(_ROUTINE_NAME, language),
+            "instructions": _ROUTINE_INSTRUCTIONS,
+            "schedule": rule,
+            "notify": "always",
+            "timezone": tz_name,
+            "first_run": first.isoformat() if first else None,
+        },
+        "apply_endpoint": "POST /api/agents/routines",
+    }
+
+
+def buttons(found: dict[str, Any], agent: Agent, workspace: Workspace, language: str) -> list[tuple[str, dict]]:
+    """(tool name, result data) for each button under the message, in order."""
+    out: list[tuple[str, dict]] = []
+    if found.get("investments"):
+        link = _link("assets", _label(_INVESTMENTS_LABEL, language))
+    else:
+        link = _link("assets", _label(_ASSETS_LABEL, language))
+    if link:
+        out.append(("show_page", link))
+    if found.get("waiting_for_category"):
+        link = _link("transactions", _label(_UNCATEGORIZED_LABEL, language), {"uncategorized": True})
+        if link:
+            out.append(("show_page", link))
+    routine = _routine(agent, workspace, language)
+    if routine:
+        out.append(("propose_create_routine", routine))
+    return out
+
+
+# --- The run ------------------------------------------------------------------
+
+
+@dataclass
+class Outcome:
+    status: str
+    conversation_id: Optional[uuid.UUID] = None
+
+
+def _record(workspace: Workspace) -> dict:
+    return dict(workspace.onboarding) if isinstance(workspace.onboarding, dict) else {}
+
+
+def _claimed(record: dict, now: datetime) -> bool:
+    raw = record.get(CLAIM_KEY)
+    if not isinstance(raw, str):
+        return False
+    try:
+        return now - datetime.fromisoformat(raw) < CLAIM_TIMEOUT
+    except ValueError:
+        return False
+
+
+async def _claim(session: AsyncSession, workspace_id: uuid.UUID) -> tuple[Optional[Workspace], Optional[Conversation], str]:
+    """The workspace and its first-run chat, claimed for this run; or why not."""
+    workspace = await session.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+    if workspace is None:
+        return None, None, "no_workspace"
+    record = _record(workspace)
+    if record.get(DONE_KEY):
+        return None, None, "done"
+    raw_id = record.get(CONVERSATION_KEY)
+    if not raw_id:
+        return None, None, "no_conversation"
+    now = datetime.now(timezone.utc)
+    if _claimed(record, now):
+        return None, None, "busy"
+    conversation = None
+    try:
+        conversation = await conversation_service.get_conversation(session, uuid.UUID(str(raw_id)), workspace_id)
+    except ValueError:
+        pass
+    if conversation is None:
+        # The chat was deleted: nowhere to come back to, and nothing to retry.
+        workspace.onboarding = {**record, DONE_KEY: now.isoformat()}
+        await session.commit()
+        return None, None, "conversation_gone"
+    has_data = await session.scalar(
+        select(Transaction.id).where(Transaction.workspace_id == workspace_id).limit(1)
+    )
+    if has_data is None:
+        return None, None, "no_data"
+    workspace.onboarding = {**record, CLAIM_KEY: now.isoformat()}
+    await session.commit()
+    return workspace, conversation, "claimed"
+
+
+async def _release(session: AsyncSession, workspace_id: uuid.UUID, done: bool) -> None:
+    workspace = await session.scalar(select(Workspace).where(Workspace.id == workspace_id).with_for_update())
+    if workspace is None:
+        return
+    record = _record(workspace)
+    record.pop(CLAIM_KEY, None)
+    if done:
+        record[DONE_KEY] = datetime.now(timezone.utc).isoformat()
+    workspace.onboarding = record
+    await session.commit()
+
+
+async def _write(session: AsyncSession, agent: Agent, language: str, how: str, found: dict) -> Optional[str]:
+    from app.agents.providers.base import ChatMessage
+    from app.agents.runtime.executor import _provider_and_model_for
+
+    provider, model = await _provider_and_model_for(session, agent)
+    if not model:
+        return None
+    system = _PROMPT.format(how=how, language=language, facts=json.dumps(found, ensure_ascii=False, default=str))
+    response = await provider.chat(
+        [ChatMessage(role="system", content=system), ChatMessage(role="user", content="Write the message now.")],
+        model=model,
+        temperature=0.3,
+        # Room for a model that reasons before it writes: one call, once.
+        max_tokens=2000,
+    )
+    content = (response.content or "").strip()
+    for marker in ("</think>", "</reasoning>"):
+        if marker in content:
+            content = content.split(marker, 1)[1].strip()
+    return content or None
+
+
+async def run(session: AsyncSession, workspace_id: uuid.UUID) -> Outcome:
+    """Come back to the first-run chat with the first look, once.
+
+    A failure leaves it undone, so the next import or first sync tries again;
+    a chat that was deleted or a workspace that never had one ends it.
+    """
+    workspace, conversation, status = await _claim(session, workspace_id)
+    if workspace is None or conversation is None:
+        return Outcome(status)
+    done = False
+    try:
+        agent = await session.get(Agent, conversation.agent_id)
+        if agent is None or agent.is_archived:
+            done = True
+            return Outcome("no_assistant")
+        user = await session.get(User, conversation.user_id)
+        language = _language(user)
+        found = await facts(session, workspace, conversation.user_id)
+        has_connection = bool(
+            await session.scalar(
+                select(Transaction.id).where(
+                    Transaction.workspace_id == workspace_id, Transaction.source == "sync"
+                ).limit(1)
+            )
+        )
+        how = "from a bank connection" if has_connection else "from a statement they imported"
+        text = await _write(session, agent, language, how, found)
+        if not text:
+            return Outcome("no_text")
+        shown = buttons(found, agent, workspace, language)
+        calls = [
+            # Unique per conversation: the chat remembers an applied card by this id.
+            {"id": f"first_look_{conversation.id.hex}_{i}", "name": name, "arguments": {}}
+            for i, (name, _) in enumerate(shown)
+        ]
+        await conversation_service.append_message(
+            session, conversation_id=conversation.id, role="assistant", content=text, tool_calls=calls or None
+        )
+        for call, (name, data) in zip(calls, shown):
+            await conversation_service.append_message(
+                session,
+                conversation_id=conversation.id,
+                role="tool",
+                content=json.dumps(data, default=str),
+                tool_result={"tool_call_id": call["id"], "name": name, "data": data, "ok": True},
+            )
+        await session.commit()
+        done = True
+        return Outcome("posted", conversation.id)
+    except Exception:
+        await session.rollback()
+        logger.exception("first look failed for workspace %s", workspace_id)
+        return Outcome("failed")
+    finally:
+        await _release(session, workspace_id, done)

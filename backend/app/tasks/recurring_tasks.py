@@ -101,7 +101,20 @@ async def _detect(
             outcome = {"ran": run.ran, "skipped": run.skipped, "created": len(run.created_ids)}
     finally:
         await engine.dispose()
+        _queue_first_look(workspace, trigger)
     return outcome
+
+
+def _queue_first_look(workspace_id: uuid.UUID, trigger: str) -> None:
+    """After the first data lands, the assistant's first look (ADR 0078):
+    queued from here so it reads the recurring records this run created."""
+    from app.core.feature_flags import feature_flag
+
+    if not feature_flag("AGENTS_ENABLED"):
+        return
+    from app.agents.services import first_look_service
+
+    first_look_service.queue(workspace_id, trigger)
 
 
 @celery_app.task(name="app.tasks.recurring_tasks.detect_recurring_on_new_transactions")

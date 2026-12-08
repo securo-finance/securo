@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.models.agent import Agent
-from app.agents.services import agent_service, conversation_service, managed_assistant
+from app.agents.services import agent_service, conversation_service, first_look_service, managed_assistant
 from app.core.auth import current_active_user
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
@@ -358,5 +358,9 @@ async def greeting(
                 content=json.dumps(proposal, default=str),
                 tool_result={"tool_call_id": call["id"], "name": call["name"], "data": proposal, "ok": True},
             )
+    # The chat the assistant comes back to with its first look at their
+    # numbers, once they land (ADR 0078).
+    if record is not None:
+        ctx.workspace.onboarding = {**record, first_look_service.CONVERSATION_KEY: str(conversation.id)}
     await session.commit()
     return GreetingRead(agent_id=agent.id, conversation_id=conversation.id)
