@@ -263,8 +263,10 @@ async def past_decisions(
 
     Accepted and corrected suggestions say which category a description
     belongs to; a rejected one says which it does not. Decisions on a
-    description like one in the batch come first, then corrections (the
-    agent was wrong there), then the rest. One per description and category.
+    description like one in the batch come first, taken in turns so each
+    transaction of the batch gets its own before any gets a second; then
+    corrections (the agent was wrong there), then the rest. One per
+    description and category.
     """
     decided = (
         await session.execute(
@@ -286,7 +288,11 @@ async def past_decisions(
     ).all()
     wanted = {similarity_key(r.description) for r in rows} - {""}
     seen: set[tuple[str, uuid.UUID, bool]] = set()
-    ranked: list[tuple[int, int, PastDecision]] = []
+    # Decisions on one description kept so far: the newest of each comes
+    # first, then the second of each, so a description with many decisions
+    # never crowds out another transaction of the batch.
+    per_key: dict[str, int] = {}
+    ranked: list[tuple[int, int, int, PastDecision]] = []
     for order, (description, payee, status, suggested, final) in enumerate(decided):
         rejected = status == "rejected"
         category_id = suggested if rejected else (final or suggested)
@@ -297,10 +303,15 @@ async def past_decisions(
             continue
         seen.add((key, category_id, rejected))
         corrected = status == "corrected"
-        rank = 0 if key and key in wanted else (1 if corrected or rejected else 2)
-        ranked.append((rank, order, PastDecision(description, payee, category_id, rejected, corrected)))
-    ranked.sort(key=lambda r: (r[0], r[1]))
-    return [d for _, _, d in ranked[:limit]]
+        decision = PastDecision(description, payee, category_id, rejected, corrected)
+        if key and key in wanted:
+            turn = per_key.get(key, 0)
+            per_key[key] = turn + 1
+            ranked.append((0, turn, order, decision))
+        else:
+            ranked.append((1 if corrected or rejected else 2, 0, order, decision))
+    ranked.sort(key=lambda r: (r[0], r[1], r[2]))
+    return [d for _, _, _, d in ranked[:limit]]
 
 
 # --- The model -----------------------------------------------------------

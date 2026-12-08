@@ -827,3 +827,33 @@ async def test_the_agent_reads_back_what_the_person_decided(
     assert '"XYZ*7781" is not 2. Transport' in prompt
 
 
+
+
+async def test_each_transaction_of_a_batch_gets_its_own_past_decision_first(
+    session, test_user, test_workspace, test_account
+):
+    cats = await _categories(session, test_workspace, test_user)
+    extra = [Category(user_id=test_user.id, workspace_id=test_workspace.id, name=f"Cat {i}") for i in range(4)]
+    session.add_all(extra)
+    await session.commit()
+    now = datetime.now(timezone.utc)
+    # The padaria was filed under many categories, all newer than the one
+    # decision on the gas station.
+    old = await _tx(session, test_account, "SHELL OIL 57410")
+    session.add(CategorySuggestion(
+        workspace_id=test_workspace.id, transaction_id=old.id, category_id=cats["Transport"].id,
+        final_category_id=cats["Transport"].id, status="accepted", decided_at=now - timedelta(days=30),
+    ))
+    for i, cat in enumerate(extra):
+        tx = await _tx(session, test_account, f"PADARIA SAO JOAO {i}/06")
+        session.add(CategorySuggestion(
+            workspace_id=test_workspace.id, transaction_id=tx.id, category_id=cat.id,
+            final_category_id=cat.id, status="corrected", decided_at=now - timedelta(minutes=i),
+        ))
+    await session.commit()
+
+    batch = [fallback._Row(uuid.uuid4(), d, None, "debit", Decimal("-5"), "USD", date(2026, 12, 1))
+             for d in ("PADARIA SAO JOAO 20/06", "SHELL OIL 99999")]
+    past = await fallback.past_decisions(session, test_workspace.id, batch, limit=2)
+    # Two slots: one for each transaction of the batch, not both for the padaria.
+    assert {fallback.similarity_key(d.description) for d in past} == {"padaria sao joao", "shell oil"}
