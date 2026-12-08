@@ -3207,7 +3207,18 @@ async def bulk_update_category(
     workspace_id: uuid.UUID,
     transaction_ids: list[uuid.UUID],
     category_id: Optional[uuid.UUID] = None,
+    *,
+    only_uncategorized: bool = False,
+    commit: bool = True,
 ) -> int:
+    """Set one category on these transactions.
+
+    `only_uncategorized` is for a category nobody typed (ADR 0076): it writes
+    only rows still without a category, not a transfer leg and not ignored, checked in
+    the update itself, so a person's choice made meanwhile is never replaced.
+    `commit=False` leaves the transaction open for a caller that writes more
+    with it.
+    """
     await _ensure_category_in_workspace(session, workspace_id, category_id)
     # Principal entries keep no category, and a row split across categories
     # keeps its lines; skip both rather than fail the batch.
@@ -3217,6 +3228,12 @@ async def bulk_update_category(
         Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
         Transaction.has_category_lines.is_(False),
     ]
+    if only_uncategorized:
+        target += [
+            Transaction.category_id.is_(None),
+            Transaction.transfer_pair_id.is_(None),
+            Transaction.is_ignored.is_(False),
+        ]
     # A category change can alter whether an allocated bank payment contributes
     # to balances, either by entering or leaving an ignored category.
     await session.execute(
@@ -3252,7 +3269,8 @@ async def bulk_update_category(
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )
-    await session.commit()
+    if commit:
+        await session.commit()
     return cast(CursorResult, result).rowcount
 
 

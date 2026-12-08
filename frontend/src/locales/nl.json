@@ -1769,7 +1769,11 @@
     "updated": "Terugkerende transactie bijgewerkt",
     "deleted": "Terugkerende transactie verwijderd",
     "generated": "{{count}} transacties gegenereerd",
-    "generatePending": "In behandeling genereren",
+    "detected": "Gedetecteerd",
+    "detectedFilter": "Terugkerende posten gevonden in je transacties",
+    "detectedEmpty": "Geen gedetecteerde terugkerende posten",
+    "showAll": "Alles tonen",
+    "generatePending":"In behandeling genereren",
     "autoGenerate": "Transacties automatisch genereren",
     "autoGenerateHelp": "Maak een transactie aan elke keer dat deze rekening moet worden betaald. Schakel uit om te wachten op de werkelijke afschrijving (bijvoorbeeld via banksynchronisatie) en toon deze tot die tijd alleen als aankomend.",
     "fxEstimate": "Schatting gebaseerd op de laatste wisselkoers ({{rate}}). Het eindbedrag kan veranderen.",
@@ -1947,6 +1951,43 @@
     },
     "activeHint": "Regel actief. Klik om uit te zetten",
     "inactiveHint": "Regel inactief. Klik om aan te zetten"
+  },
+  "categoryFallback": {
+    "title": "Als geen regel overeenkomt",
+    "hint": "Wat er gebeurt met een transactie die geen van de regels hierboven heeft gecategoriseerd.",
+    "leaveUncategorized": "Zonder categorie laten",
+    "askAgent": "Een agent vragen",
+    "readOnlyAgent": "Een agent categoriseert ze: {{name}}",
+    "noAgents": "Je hebt nog geen agents.",
+    "createAgent": "Maak er een aan bij Agents",
+    "agent": "Agent",
+    "othersAgent": "{{name}} (van een ander lid)",
+    "mode": "Modus",
+    "modeSuggest": "Voorstellen",
+    "modeApply": "Toepassen",
+    "modeSuggestHint": "De agent stelt een categorie voor en jij accepteert of weigert die bij ‘Wacht op jou’.",
+    "modeApplyHint": "De agent stelt de categorie zelf in; je kunt die nog steeds wijzigen.",
+    "privacyHint": "Hij leest omschrijving, begunstigde, bedrag en datum, via de LLM-verbinding van de agent.",
+    "pending": "Voorstellen te bekijken: {{count}}",
+    "runNow": "Oudere categoriseren · {{count}}",
+    "running": "Bezig met categoriseren…",
+    "allRead": "Alle transacties zonder categorie zijn gelezen.",
+    "runQueued": "De agent leest je transacties zonder categorie.",
+    "runError": "Kon de agent niet starten.",
+    "saveError": "Kon niet opslaan.",
+    "suggestedByAgentConfidence": "Voorgesteld door de agent ({{confidence}}% zeker)",
+    "accept": "Accepteren",
+    "reject": "Weigeren",
+    "accepted": "Categorieën bijgewerkt: {{count}}",
+    "ruleHint": "{{label}} → {{category}}, {{count}}× geaccepteerd. Een regel maken zodat de agent niet meer nodig is?",
+    "createRule": "Regel maken",
+    "ruleCreated": "Regel gemaakt",
+    "acceptAll": "Alles accepteren ({{count}})",
+    "queueTitle": "Categorieën voorgesteld door de agent",
+    "queueHint": "Transacties die geen regel heeft gecategoriseerd. De agent koos een categorie; accepteer of weiger die.",
+    "mayBe": "mogelijk",
+    "agentBadge": "Agent",
+    "autoHint": "Nieuwe transacties worden automatisch gelezen, binnen een minuut."
   },
   "categories": {
     "title": "Categorieën",
@@ -5105,6 +5146,10 @@
       "title": "Koppelingen om te controleren: {{number}}",
       "detail": "Securo vond mogelijke koppelingen en heeft je antwoord nodig."
     },
+    "categorySuggestion": {
+      "title": "Categorieën te bekijken: {{number}}",
+      "detail": "De agent stelde categorieën voor bij transacties die geen regel ving."
+    },
     "invoice": {
       "title": "{{name}}: factuur te laat",
       "detail": "{{amount}}, vervallen op {{date}}."
@@ -5160,9 +5205,17 @@
         "label": "Account sluiten",
         "hint": "De dag waarop je account sluit is vastgesteld of gewijzigd."
       },
+      "recurring_detected": {
+        "label": "Gedetecteerde terugkerende posten",
+        "hint": "Er zijn terugkerende posten gemaakt op basis van patronen in je transacties."
+      },
       "agent_routine": {
         "label": "Routines",
         "hint": "De routine van een agent meldde iets."
+      },
+      "category_suggestions": {
+        "label": "Categorieën voorgesteld door de agent",
+        "hint": "De agent stelde categorieën voor bij transacties die geen regel ving."
       }
     },
     "group": {
@@ -5171,6 +5224,13 @@
       "batch": "{{actor}} heeft gedeelde uitgaven toegevoegd: {{number}}",
       "share": "Jouw deel in {{group}}: {{amount}}",
       "paid": "{{actor}} heeft een betaling vastgelegd"
+    },
+    "detected": {
+      "assistant_one": "Je assistent vond patronen in je transacties en maakte {{count}} terugkerende post aan.",
+      "assistant_other": "Je assistent vond patronen in je transacties en maakte {{count}} terugkerende posten aan.",
+      "neutral_one": "We vonden patronen in je transacties en maakten {{count}} terugkerende post aan.",
+      "neutral_other": "We vonden patronen in je transacties en maakten {{count}} terugkerende posten aan.",
+      "detail": "Is er een niet echt terugkerend, dan kun je die verwijderen."
     },
     "routine": {
       "detail": "Routine: {{name}}"

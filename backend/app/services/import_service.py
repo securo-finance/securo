@@ -33,7 +33,12 @@ from app.schemas.transaction_category_line import (
     TransactionCategoryLineInput,
     TransactionCategoryLinesInput,
 )
-from app.services import category_line_service, reconciliation_service, recurring_match_service
+from app.services import (
+    category_line_service,
+    reconciliation_service,
+    recurring_detection_service,
+    recurring_match_service,
+)
 from app.services.connection_service import LOCAL_IMPORT_SOURCES
 from app.services.credit_card_service import apply_effective_date
 from app.services.category_service import get_assignable_category_ids
@@ -153,13 +158,17 @@ def _normalize_ofx_encoding(text: str, encoding: str) -> str:
     if not raw_match:
         return text
 
-    raw_value = raw_match.group(2).strip().upper().replace("-", "").replace(" ", "")
+    raw_value = raw_match.group(2).strip()
 
     # Only the three exact values that ofxparse 0.21 handles are left alone.
+    # It strips the value and compares it as is, case and hyphen included, so
+    # "UTF - 8", "UTF8" and "utf-8" crash it like any other unknown value.
     # Everything else — including valid IANA names like ISO-8859-1 — must be
     # rewritten so ofxparse doesn't crash on the UnboundLocalError.
-    if raw_value in ("USASCII", "UNICODE", "UTF8"):
+    if raw_value in ("USASCII", "UNICODE", "UTF-8"):
         return text
+
+    raw_value = raw_value.upper().replace("-", "").replace(" ", "")
 
     # Unknown or unsupported encoding — rewrite to match the actual byte
     # encoding so ofxparse decodes consistently.
@@ -2063,8 +2072,14 @@ async def import_transactions(
     # imported) is written into this same commit.
     if before_commit is not None:
         await before_commit(import_log.id)
+    import_log_id = import_log.id
     await session.commit()
-    return imported, skipped, excluded_count, import_log.id
+    # After the commit, so the run reads what this import wrote (ADR 0077).
+    if imported:
+        recurring_detection_service.queue_detection(
+            workspace_id, [account_id], "import", import_log_id
+        )
+    return imported, skipped, excluded_count, import_log_id
 
 # Currency symbols and ISO codes around a number ("R$", "$", "NGN ", " EUR").
 _AMOUNT_EDGE_LEADING = re.compile(r'^[^\d\-+(),.]+')

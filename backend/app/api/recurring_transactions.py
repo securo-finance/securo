@@ -1,6 +1,6 @@
 import uuid
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,6 +61,9 @@ async def recent_price_changes(
 @router.get("/summary", response_model=RecurringMonthSummary)
 async def recurring_month_summary(
     month: Optional[date] = Query(None, description="Any day of the month; defaults to this month"),
+    source: Optional[Literal["detected"]] = Query(
+        None, description="Only the definitions Securo detected (ADR 0077)"
+    ),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
@@ -79,6 +82,7 @@ async def recurring_month_summary(
         ctx.workspace.id,
         month,
         ctx.user.primary_currency or get_settings().default_currency,
+        source=source,
     )
 
 
@@ -126,6 +130,8 @@ async def update_recurring_transaction(
         recurring = await recurring_transaction_service.update_recurring_transaction(
             session, recurring_id, ctx.workspace.id, data
         )
+    except recurring_transaction_service.RecurringConflictError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except (MoneyOutOfRange, UnsupportedCurrency) as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     except ValueError as e:

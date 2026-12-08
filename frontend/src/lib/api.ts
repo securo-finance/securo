@@ -1631,10 +1631,16 @@ export const recurring = {
     const { data } = await api.get(`/recurring-transactions/${id}/price-changes`)
     return data
   },
-  /** `month` is `"YYYY-MM"`; totals come in the primary currency. */
-  monthSummary: async (month: string): Promise<RecurringMonthSummary> => {
+  /**
+   * `month` is `"YYYY-MM"`; totals come in the primary currency. With
+   * `source: 'detected'` only the definitions Securo detected count.
+   */
+  monthSummary: async (
+    month: string,
+    source?: 'detected',
+  ): Promise<RecurringMonthSummary> => {
     const { data } = await api.get('/recurring-transactions/summary', {
-      params: { month: `${month}-01` },
+      params: source ? { month: `${month}-01`, source } : { month: `${month}-01` },
     })
     return data
   },
@@ -2672,7 +2678,7 @@ export const search = {
 
 // App-level feature flags (whether optional modules like agents are mounted)
 export interface AppInfo {
-  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; voice_input?: boolean; managed?: boolean }
+  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; voice_input?: boolean; category_fallback?: boolean; category_fallback_settings?: boolean; managed?: boolean }
   /** The operator's page for the account holder's subscription; only a hosted instance sends one. */
   account_management_url?: string | null
 }
@@ -2682,6 +2688,60 @@ export const info = {
     const { data } = await api.get('/info')
     return data
   },
+}
+
+// What happens to a transaction no rule categorized (ADR 0076) -- only
+// reachable when info.features.category_fallback === true.
+export type CategoryFallbackMode = 'suggest' | 'apply'
+
+export interface CategoryFallback {
+  agent_id: string | null
+  mode: CategoryFallbackMode
+  agents: { id: string; name: string; model: string | null }[]
+  /** Name of the picked agent, also when it belongs to another member. */
+  agent_name: string | null
+  agent_is_mine: boolean
+  /** Uncategorized transactions the agent has not read yet. */
+  waiting: number
+  /** Of those, the ones from before the agent was picked: read only on request. */
+  older: number
+  /** Suggestions waiting for a person. */
+  pending: number
+  last_run_at: string | null
+}
+
+export interface CategorySuggestion {
+  transaction_id: string
+  description: string
+  payee: string | null
+  date: string
+  amount: string
+  currency: string
+  category_id: string
+  category_name: string
+  confidence: number | null
+}
+
+export interface CategoryRuleHint {
+  field: 'payee_id' | 'payee' | 'description'
+  value: string
+  label: string
+  category_id: string
+  category_name: string
+  count: number
+}
+
+export const categoryFallback = {
+  get: async (): Promise<CategoryFallback> => (await api.get('/category-fallback')).data,
+  update: async (body: { agent_id: string | null; mode: CategoryFallbackMode }): Promise<CategoryFallback> =>
+    (await api.put('/category-fallback', body)).data,
+  runNow: async (): Promise<{ queued: boolean }> => (await api.post('/category-fallback/run')).data,
+  /** Suggestions waiting for a person, shown in Rules > Waiting for you. */
+  suggestions: async (): Promise<CategorySuggestion[]> => (await api.get('/category-fallback/suggestions')).data,
+  accept: async (transactionIds: string[]): Promise<{ changed: number; rule_hints: CategoryRuleHint[] }> =>
+    (await api.post('/category-fallback/suggestions/accept', { transaction_ids: transactionIds })).data,
+  reject: async (transactionIds: string[]): Promise<{ rejected: number }> =>
+    (await api.post('/category-fallback/suggestions/reject', { transaction_ids: transactionIds })).data,
 }
 
 // Document reading -- only reachable when info.features.document_ai === true.
